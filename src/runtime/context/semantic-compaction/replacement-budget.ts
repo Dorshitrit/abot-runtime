@@ -14,6 +14,7 @@ const CHECKPOINT_CONTEXT_WINDOW_SHARE = 0.3;
 export function prepareReplacementCompactionBudget(
   params: SemanticCompactionGenerationParams,
   sources: readonly SemanticCompactionSourceIdentity[] = params.sources,
+  completeSource = true,
 ) {
   assertInheritedCompactionSourceDigests(params);
   const expectedSources = Object.freeze(
@@ -48,9 +49,14 @@ export function prepareReplacementCompactionBudget(
       distinctAdmissions.set(measurementIdentity, entry);
   }
   const consumers = Object.freeze([...distinctAdmissions.values()]);
+  const generationTarget = params.checkpointTarget?.sourceCount === expectedSources.length
+    ? params.checkpointTarget.tokens
+    : Infinity;
   return Object.freeze({
     expectedSources,
+    checkConsumerCapacity: completeSource ? params.checkCheckpointCapacity : undefined,
     checkpointTokenAllowance: Math.min(
+      generationTarget,
       ...consumers.map((entry) => entry.checkpointTokenAllowance),
     ),
     consumer,

@@ -45,7 +45,7 @@ export async function selectSuperCompactionWindow(params: {
     selected = candidate;
     low = endBoundaryIndex + 1;
   }
-  if (!selected) throw new Error("super_compaction_input_exceeds_budget");
+  if (!selected) throw new SuperCompactionInputBudgetExceededError();
   return selected;
 
   async function admitWindow(endBoundaryIndex: number) {
@@ -71,4 +71,8 @@ export async function selectSuperCompactionWindow(params: {
     if (!fits) return undefined;
     return Object.freeze({ endBoundaryIndex, baseMessages });
   }
+}
+
+export class SuperCompactionInputBudgetExceededError extends Error {
+  constructor() { super("super_compaction_input_exceeds_budget"); }
 }

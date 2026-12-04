@@ -82,7 +82,7 @@ test("presets keep chat instances lazy, isolate cache and propagate sleep to emb
   expect(argv.slice(argv.indexOf("--sleep-idle-seconds"), -1)).toEqual(["--sleep-idle-seconds", "-1"]);
   await preset.remove(); expect(await readdir(root)).toEqual([]);
 });
-test("Ollama discovery reads supported local blobs and isolates a corrupt manifest", async () => {
+test.each(["linux", "darwin", "win32"] as const)("Ollama discovery on %s reads supported local blobs and isolates a corrupt manifest", async os => {
   const root = await setup(), dir = join(root, "manifests", "registry.ollama.ai", "library", "test");
   await mkdir(dir, { recursive: true }); await mkdir(join(root, "blobs"));
   async function blob(bytes: Buffer) {
@@ -94,7 +94,8 @@ test("Ollama discovery reads supported local blobs and isolates a corrupt manife
   const weights = await blob(ggufBytes([["general.architecture", "llama"], ["llama.context_length", 4096], ["tokenizer.chat_template", "{{ messages }}"]]));
   await writeFile(join(dir, "latest"), JSON.stringify({ schemaVersion: 2, config, layers: [{ ...weights, mediaType: "application/vnd.ollama.image.model" }] }));
   await writeFile(join(dir, "broken"), "{}");
-  const found = await discoverOllamaModels(root, "linux");
+  const found = await discoverOllamaModels(root, os);
   expect(found.candidates).toHaveLength(1); expect(found.candidates[0]!.model.alias).toBe("test:latest");
   expect(found.skipped.map(value => value.alias)).toEqual(["test:broken"]);
+  expect(found.candidates[0]!.model.gpuLayers).toBe(os === "darwin" ? "auto" : 0);
 });

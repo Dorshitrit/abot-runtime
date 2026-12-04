@@ -113,7 +113,7 @@ test("measured pressure falls back before dispatch without consuming the origina
   const f = createSupervisorMemoryFusionFixture({ greeting: true });
   const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
     const invocation = resolveModelInvocation(input);
-    return { inputTokens: memoryFusionFormat(input) === ENTRY_MEMORY ? 25_000 : 1_000,
+    return { inputTokens: memoryFusionFormat(input) === ENTRY_MEMORY ? 31_000 : 1_000,
       profileId: invocation.profile.id, provider: invocation.profile.provider, model: invocation.model,
       contextWindowTokens: invocation.profile.contextWindowTokens, source: "provider_input_token_count" };
   });

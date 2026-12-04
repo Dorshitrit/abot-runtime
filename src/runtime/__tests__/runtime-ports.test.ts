@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { WORKSPACE_SUMMARY_FILE } from "../config/layout.js";
 import {
   createDefaultConversationContextProvider,
   createDefaultEventSinkFactory,

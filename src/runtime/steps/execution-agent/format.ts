@@ -28,6 +28,11 @@ import {
 import { partitionExecutionCapabilityControls } from "./capability-controls-partition.js";
 import { projectCapabilitySelectionProperties } from "./capability-selection-schema.js";
 import { freezeControlsEvidenceEligibility } from "./controls-evidence-contract.js";
+import {
+  LOAD_CAPABILITIES_ACTION,
+  loadCapabilitiesVariantProperties,
+  prepareLoadableCapabilityIds,
+} from "./capability-load-contract.js";
 
 export type PreparedExecutionAgentCapability = Readonly<{
   capabilityId: string;
@@ -39,6 +44,7 @@ export type PreparedExecutionAgentCapability = Readonly<{
 export type PreparedExecutionAgentDecisionContract = Readonly<{
   capabilities: readonly PreparedExecutionAgentCapability[];
   observationCapabilities: readonly PreparedExecutionAgentCapability[];
+  loadableCapabilityIds: readonly string[];
   capabilityCatalogGroupIds: readonly string[];
   activeCapabilityCatalogGroupIds: readonly string[] | null;
   inactiveCapabilityCatalogGroupIds: readonly string[];
@@ -151,6 +157,15 @@ export function createExecutionAgentDecisionFormat(
             catalogGroupIds: capabilityScopeGroupIdsSchema(
               contract.inactiveCapabilityCatalogGroupIds,
             ),
+            ...presentation,
+          }),
+        ]
+      : []),
+    ...(contract.loadableCapabilityIds.length > 0
+      ? [
+          exactObject({
+            action: literal(LOAD_CAPABILITIES_ACTION),
+            ...loadCapabilitiesVariantProperties(contract.loadableCapabilityIds),
             ...presentation,
           }),
         ]
@@ -321,6 +336,10 @@ export function prepareExecutionAgentDecisionContract(
     capabilities,
     observationCapabilities: Object.freeze(
       capabilities.filter(({ effect }) => effect === "observation"),
+    ),
+    loadableCapabilityIds: prepareLoadableCapabilityIds(
+      options.loadableCapabilityIds,
+      capabilities.map(({ capabilityId }) => capabilityId),
     ),
     capabilityCatalogGroupIds,
     activeCapabilityCatalogGroupIds,

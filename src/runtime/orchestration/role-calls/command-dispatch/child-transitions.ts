@@ -1,3 +1,4 @@
+import { isIssuedWorkerReportBinding, isWorkerReportBindingValid } from "../worker-report-binding.js";
 import { isValidRoleResultSteeringVersion, isValidWorkerSteeringBinding } from "../worker-steering.js";
 import { retireRoleCallPlanForSteering } from "../plan-steering-retirement.js";
 import { isRuntimeDelegateRoleId, RUNTIME_ROOT_ROLE_ID } from "../../roles.js";
@@ -183,10 +184,13 @@ export function returnChild(
     roleId: child.roleId,
     outcome,
     summary: summary.trim(),
+    ...(command.workerReportBinding ? { workerReportBinding: command.workerReportBinding } : {}),
     ...(command.steeringVersion !== undefined ? { steeringVersion: command.steeringVersion } : {}),
     ...(receiptResolution.receipt
       ? { receipt: receiptResolution.receipt } : {}),
   };
+  if (command.workerReportBinding && (!isIssuedWorkerReportBinding(command.workerReportBinding, state.requestId) ||
+      !isWorkerReportBindingValid(state, policy, child, result))) return reject(state, "invalid_command");
   if (hasIncompleteCompletedPlannerPlan(state, child, outcome)) {
     return reject(state, "planner_plan_incomplete");
   }

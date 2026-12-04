@@ -80,15 +80,17 @@ function requireSafeRootMarkerOpen(): void {
   if (typeof constants.O_DIRECTORY !== "number") rootIdentityUnavailable();
 }
 
-function readRootMarker(markerPath: string): string {
-  requireSafeRootMarkerOpen();
+function readRootMarker(markerPath: string, windowsReveal = false): string {
+  if (!windowsReveal) requireSafeRootMarkerOpen();
+  const expected = windowsReveal ? lstatSync(markerPath, { bigint: true }) : undefined;
+  if (expected && (!canReadRootMarker(expected) || expected.ino <= 0n || realpathSync(markerPath) !== markerPath)) rootIdentityUnavailable();
   const handle = openSync(
     markerPath,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    windowsReveal ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   );
   try {
     const before = fstatSync(handle, { bigint: true });
-    if (!canReadRootMarker(before)) rootIdentityUnavailable();
+    if (!canReadRootMarker(before) || (expected && !sameMarkerVersion(expected, before))) rootIdentityUnavailable();
     const bytes = Buffer.alloc(markerSize + 1);
     const length = readSync(handle, bytes, 0, bytes.length, 0);
     if (length !== markerSize) rootIdentityUnavailable();
@@ -174,6 +176,13 @@ export function captureFileOutputRootId(
 export function readFileOutputRootId(
   location: ToolFileOutputLocation,
   canonicalRoot: string,
+  forReveal = false,
 ): string {
-  return rootBoundIdentity(location, canonicalRoot, readRootMarker);
+  if (forReveal && process.platform === "win32") {
+    const root = canonicalRootIdentity(canonicalRoot);
+    const token = readRootMarker(join(canonicalRoot, markerName), true);
+    if (!sameRootInstance(root, canonicalRootIdentity(canonicalRoot))) rootIdentityUnavailable();
+    return createFileOutputRootId(location, canonicalRoot, root, token);
+  }
+  return rootBoundIdentity(location, canonicalRoot, path => readRootMarker(path));
 }

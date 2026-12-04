@@ -6,7 +6,7 @@ export function createManagedServerDialog({ client, getEnvironmentId, documentRo
   dialog.className = "model-setup-dialog llama-server-dialog";
   dialog.setAttribute("aria-labelledby", "llama-server-title");
   const state = { server: null, draft: defaultServerSettings(), draftRevision: null, dirty: false, busy: "", error: "",
-    candidates: [], skipped: [], candidate: { modelPath: "", alias: "", templatePath: "", projectorPath: "" } };
+    discoveryComplete: false, candidates: [], skipped: [], candidate: { modelPath: "", alias: "", templatePath: "", projectorPath: "" } };
   let environment, generation = 0, actionRevision = 0, timer, renderedServer = "", invoker;
   function current(revision) { return revision === generation && environment === getEnvironmentId() && dialog.open; }
   function render() {
@@ -82,6 +82,7 @@ export function createManagedServerDialog({ client, getEnvironmentId, documentRo
     if (name === "inspect-model") input = Object.fromEntries(Object.entries(state.candidate).filter(([, value]) => value.trim()));
     state.busy = name;
     state.error = "";
+    if (name === "discover") state.discoveryComplete = false;
     clearTimeout(timer);
     render();
     try {
@@ -93,7 +94,7 @@ export function createManagedServerDialog({ client, getEnvironmentId, documentRo
       } else if (discardsDraft) payload = await client.getManagedLlamaServer(environment);
       else payload = await client.managedLlamaServerAction(request, input, environment);
       if (!current(revision) || operation !== actionRevision) return;
-      if (name === "discover") { state.candidates = payload.candidates; state.skipped = payload.skipped; }
+      if (name === "discover") { state.candidates = payload.candidates; state.skipped = payload.skipped; state.discoveryComplete = true; }
       else if (name === "inspect-model") add(payload.candidate);
       else observe(payload.server, name === "save" || discardsDraft);
     } catch (error) {
@@ -152,7 +153,7 @@ export function createManagedServerDialog({ client, getEnvironmentId, documentRo
   });
   return { close, async open() {
     const next = getEnvironmentId();
-    if (environment !== next) { state.dirty = false; state.candidates = []; state.skipped = []; state.draft = defaultServerSettings(); state.draftRevision = null; }
+    if (environment !== next) { state.dirty = false; state.discoveryComplete = false; state.candidates = []; state.skipped = []; state.draft = defaultServerSettings(); state.draftRevision = null; }
     environment = next; generation++;
     if (!dialog.open) invoker = documentRoot.activeElement;
     if (!dialog.isConnected) documentRoot.body.append(dialog);

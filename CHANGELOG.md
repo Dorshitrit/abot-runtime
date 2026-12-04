@@ -4,6 +4,76 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 2.6.0 - 2026-12-03
+
+ABot 2.6.0 adds a command sandbox and improves how SUPER and the Execution
+Agent use limited model context during longer runs.
+
+### Added
+
+- An optional command sandbox for EXEC and SYSTEM on macOS, Linux and Windows.
+  Approved commands run without network access in a workspace containing
+  eligible project files. Setup and optional helper updates are available in
+  the Web UI.
+- Anthropic model connections with structured tool output and optional prompt
+  caching for Execution Agent decisions.
+- Local Spaces for discussions between people and agents. Home also offers
+  independent read-only Gmail and Google Calendar connections with inbox and
+  calendar previews. Gmail can resume a pending read after the user reviews
+  Google's consent request in chat.
+- One-time Socket enrollment tied to the computer's signing key, and a single
+  QR code to pair a compatible phone with both Socket and Runtime.
+
+### Changed
+
+- Save eligible files created or updated by approved sandbox commands to the
+  selected project. Chat groups files by folder and offers downloads when
+  working without a selected project.
+- Start with one compaction call per SUPER source when it fits. Larger sources
+  use multiple windows. The Worker sizes its checkpoint for the next decision.
+  The Planner can shorten selected sibling reports while retaining tool receipts.
+  Repeated reports and identical observations take up less space.
+- Compact older Execution Agent results first so new tool output stays readable
+  when it fits. Edit references survive compaction, so the agent can still edit
+  a range it has read or insert text after it while preserving surrounding text.
+- Home shows recent Gmail messages with a local unread count. The Calendar
+  card highlights the next event and opens the agenda for a selected day.
+- Keep authorized tools discoverable in smaller Execution Agent context
+  windows and load their detailed instructions on demand. SYSTEM lists
+  desktop and shell tools separately and presents shared guidance once.
+
+### Fixed
+
+- Update the Runtime and bundled Host Companion to `ws` 8.23.0, which fixes
+  a WebSocket memory exhaustion vulnerability. [GHSA-37g9-w4hg-h9qr](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr)
+- Repair invalid Execution Agent decisions on Anthropic with a smaller
+  provider-enforced schema when the full decision schema exceeds its limits.
+- Retry OpenAI API compaction with a smaller batch when its response reaches
+  the output limit. Accept checkpoint lists beyond the suggested item count
+  when they fit the token budget.
+- Skip automatic compaction when the complete model input fits, including
+  when writing a file. The Execution Agent distinguishes an input limit from
+  truncated file output and can retry a truncated decision once if a shorter
+  input makes more room for the response.
+- When an Execution Agent checkpoint is too large for the next step, shorten
+  individual source summaries or use marked excerpts and measure the input
+  again. Retry smaller source slices when compaction output is cut short.
+- Keep Supervisor Skill reads paired with their results during compaction.
+- Retry a provider's native token count once if the connection resets before
+  response headers arrive. Retry tool preparation once after a step timeout,
+  before running the selected tool.
+- Keep the Runtime running if local search cannot stop its helper process.
+- Retry a transient Windows file-access error when reading the memory lock
+  owner during concurrent access.
+
+### Upgrade notes
+
+- Ask, Full and Full+ continue to control command approval. The sandbox applies
+  to shell commands. Desktop actions such as launching apps and using the
+  keyboard or mouse still act on the usual desktop.
+- Remote commands require a compatible Socket, a compatible app and a paired
+  phone. The local Web UI can run independently.
+
 ## 2.5.0 - 2026-11-25
 
 ABot 2.5.0 adds persistent Agents and managed local llama.cpp servers, improves

@@ -10,7 +10,7 @@ export function requireWorkspaceMission(state: AgentState, agentId: string, miss
   if (active && mission.status !== "active") throw new AgentStateError("agents_mission_not_active");
   return mission;
 }
-export function workspaceTransition(state: AgentState, agentId: string, missionId: string, reason: string, unchanged = false): AgentStateTransition {
+export function workspaceTransition(state: AgentState, missionId: string, reason: string, unchanged = false): AgentStateTransition {
   return { state, kind: "agent_workspace_changed", missionId, reason, unchanged };
 }
 export function replaceWorkspaceMission(state: AgentState, mission: AgentMission): AgentState {

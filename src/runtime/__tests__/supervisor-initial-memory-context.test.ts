@@ -60,9 +60,9 @@ test("session compaction retains initial memory in response authoring after the 
     } }), meta: {} };
   }));
   vi.mocked(f.request.modelGatewayClient.countInputTokens!).mockImplementation(async input => ({
-    inputTokens: input.modelStep === "context.compact"
-      || input.modelStep?.startsWith("super.compact.")
-      || JSON.stringify(input.messages).includes("runtime_session_memory_checkpoint_v1") ? 1000 : 24000,
+    inputTokens: !input.modelStep?.startsWith("super.compact.") && input.modelStep !== "context.compact" &&
+      JSON.stringify(input.messages).includes("old detail") &&
+      !JSON.stringify(input.messages).includes("runtime_session_memory_checkpoint_v1") ? 28_000 : 1000,
     profileId: "compaction-test", provider: "openai", model: "compaction-test-model",
     contextWindowTokens: 32000, source: "provider_input_token_count",
   }));

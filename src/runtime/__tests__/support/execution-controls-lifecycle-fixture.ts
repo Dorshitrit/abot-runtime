@@ -225,7 +225,7 @@ export function executionControlsLifecycleFixture(options: {
     if (isControls && options.boundary === "count") supersede();
     const hasRawSource = JSON.stringify(input.messages).includes(RAW_EVIDENCE);
     return {
-      inputTokens: isControls && needsSource && hasRawSource ? 24_000 : 1_000,
+      inputTokens: isControls && needsSource && hasRawSource ? 32_000 : 1_000,
       profileId,
       provider: "openai",
       model: "controls-lifecycle-test",

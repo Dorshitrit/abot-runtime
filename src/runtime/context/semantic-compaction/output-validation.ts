@@ -7,7 +7,7 @@ import {
   CONTEXT_COMPACTION_MODEL_STEP,
   type SemanticCompactionCandidate,
 } from "./contracts.js";
-import type { SemanticCompactionGenerationParams } from "./generation-contracts.js";
+import type { CheckpointEnvelopeMeasurement, SemanticCompactionGenerationParams } from "./generation-contracts.js";
 import { parseSemanticCompactionOutput } from "./parser.js";
 import {
   buildSemanticCompactionTokenBudgetIssue,
@@ -20,6 +20,31 @@ type CheckpointContent = Pick<
   "continuation" | "sourceDigests"
 >;
 type CheckpointBudget = ReturnType<typeof prepareReplacementCompactionBudget>;
+type CheckpointMeasurement = Readonly<{ inputTokens: number; estimated: boolean }>;
+export type MeasuredCheckpointRejection = Readonly<{
+  candidate: SemanticCompactionCandidate;
+  envelope?: CheckpointEnvelopeMeasurement;
+  /** Counts already obtained, in the same order as budget.consumers. */
+  measurements: readonly CheckpointMeasurement[];
+}>;
+
+export async function measureSemanticCheckpoint(
+  params: SemanticCompactionGenerationParams,
+  candidate: SemanticCompactionCandidate,
+  consumerBudget: CheckpointBudget["consumers"][number],
+  abortSignal: AbortSignal,
+) {
+  const messages = [buildCheckpointMessage(candidate)];
+  const measured = await countModelInputTokens({
+    request: params.request, abortSignal, invocation: consumerBudget.admission.invocation,
+    modelStep: consumerBudget.consumer, messages, format: { type: "text" },
+  });
+  abortSignal.throwIfAborted();
+  return {
+    inputTokens: measured ?? estimateMessagesTokens(messages, consumerBudget.admission.budget.tokenEstimation),
+    estimated: measured === undefined,
+  };
+}
 
 /** Parse source identities first, then measure exactly the projected checkpoint. */
 export async function validateSemanticCompactionOutput(
@@ -28,9 +53,11 @@ export async function validateSemanticCompactionOutput(
   budget: CheckpointBudget,
   validation: SemanticCompactionRepairValidation,
   abortSignal: AbortSignal = params.request.abortSignal,
+  parseOutput: typeof parseSemanticCompactionOutput = parseSemanticCompactionOutput,
+  recordRejection?: (rejection: MeasuredCheckpointRejection) => void,
 ): Promise<StructuredModelParseResult<CheckpointContent>> {
   abortSignal.throwIfAborted();
-  const parsed = parseSemanticCompactionOutput(text, budget.expectedSources);
+  const parsed = parseOutput(text, budget.expectedSources);
   if (!parsed.ok)
     return reject(parsed.issueCode, validation.message, params, validation);
   const candidate: SemanticCompactionCandidate = Object.freeze({
@@ -41,25 +68,21 @@ export async function validateSemanticCompactionOutput(
     sourceDigests: parsed.sourceDigests,
     continuation: parsed.continuation,
   });
-  const messages = [buildCheckpointMessage(candidate)];
+  const observed: CheckpointMeasurement[] | undefined = recordRejection ? [] : undefined;
+  let envelope: CheckpointEnvelopeMeasurement | undefined;
   for (const consumerBudget of budget.consumers) {
-    const measured = await countModelInputTokens({
-      request: params.request,
-      abortSignal,
-      invocation: consumerBudget.admission.invocation,
-      modelStep: consumerBudget.consumer,
-      messages,
-      // Measure this passive input without inheriting the consumer's output contract.
-      format: { type: "text" },
-    });
-    const inputTokens =
-      measured ??
-      estimateMessagesTokens(
-        messages,
-        consumerBudget.admission.budget.tokenEstimation,
-      );
-    const fitsCheckpointTokenBudget =
-      inputTokens <= consumerBudget.checkpointTokenAllowance;
+    const measurement = await measureSemanticCheckpoint(params, candidate, consumerBudget, abortSignal);
+    observed?.push(measurement);
+    const { inputTokens, estimated } = measurement;
+    const check = consumerBudget.consumer === budget.consumer ? budget.checkConsumerCapacity : undefined;
+    const checked = await check?.(candidate, {
+      inputTokens, targetTokens: budget.checkpointTokenAllowance, estimated,
+    }, abortSignal);
+    if (typeof checked === "object") envelope = checked;
+    const consumerIssue = typeof checked === "string" ? checked : checked?.issue;
+    abortSignal.throwIfAborted();
+    const allowance = consumerIssue ? budget.checkpointTokenAllowance : consumerBudget.checkpointTokenAllowance;
+    const fitsCheckpointTokenBudget = !consumerIssue && inputTokens <= allowance;
     traceDebug("runtime.context.compaction", "checkpoint.budget", {
       requestId: params.request.requestId,
       scopeId: params.scopeId,
@@ -67,20 +90,20 @@ export async function validateSemanticCompactionOutput(
       consumer: consumerBudget.consumer,
       profileId: consumerBudget.admission.invocation.profile.id,
       contextWindowTokens: consumerBudget.admission.budget.contextWindowTokens,
-      checkpointTokenAllowance: consumerBudget.checkpointTokenAllowance,
+      checkpointTokenAllowance: allowance,
       checkpointInputTokens: inputTokens,
-      measurement: measured === undefined ? "estimated" : "actual",
+      measurement: estimated ? "estimated" : "actual",
       accepted: fitsCheckpointTokenBudget,
     });
     if (!fitsCheckpointTokenBudget) {
+      // A legacy feedback-only check supplies no authoritative measure for targeted recovery.
+      if (typeof checked !== "string" && observed) recordRejection?.({ candidate, measurements: observed, envelope });
       return reject(
         "context_compaction_checkpoint_tokens_exceeded",
-        buildSemanticCompactionTokenBudgetIssue(
-          inputTokens,
-          consumerBudget.checkpointTokenAllowance,
-        ),
+        consumerIssue ?? buildSemanticCompactionTokenBudgetIssue(inputTokens, allowance),
         params,
         validation,
+        !!consumerIssue,
       );
     }
   }
@@ -98,6 +121,7 @@ function reject(
   message: string,
   params: SemanticCompactionGenerationParams,
   validation: SemanticCompactionRepairValidation,
+  finalRepairOnly = false,
 ): StructuredModelParseResult<CheckpointContent> {
   traceDebug("runtime.context.compaction", "model.rejected", {
     requestId: params.request.requestId,
@@ -108,6 +132,7 @@ function reject(
   });
   return Object.freeze({
     ok: false as const,
+    ...(finalRepairOnly ? { finalRepairOnly: true as const } : {}),
     stage: validation.stage,
     issues: Object.freeze([
       Object.freeze({ code: issueCode, path: validation.path, message }),

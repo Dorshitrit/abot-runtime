@@ -133,12 +133,12 @@ test("unavailable knowledge preparation stays secondary and RAW completes withou
   expect(f.memory.scheduleCandidates).not.toHaveBeenCalled();
 });
 
-test("measured pressure defers fusion before invocation and preserves the complete separate path", async () => {
+test("a fused envelope above the measured hard limit defers invocation and preserves the complete separate path", async () => {
   const f = createSupervisorMemoryFusionFixture();
   const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
     const invocation = resolveModelInvocation(input);
     const fused = typeof input.format === "object" && input.format?.name === "supervisor_decision_with_memory_candidates";
-    return { inputTokens: fused ? 25_000 : 1_000,
+    return { inputTokens: fused ? 31_000 : 1_000,
       profileId: invocation.profile.id, provider: invocation.profile.provider, model: invocation.model,
       contextWindowTokens: invocation.profile.contextWindowTokens, source: "provider_input_token_count" };
   });
@@ -158,7 +158,7 @@ test("measured pressure defers fusion before invocation and preserves the comple
   expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === "supervisor_decision_with_memory_candidates")).toBe(false);
 });
 
-test.each([25_000, 33_000])("repair admission at %i tokens preserves the fused attempt budget and hard limit", async inputTokens => {
+test.each([25_000, 31_000, 33_000])("repair admission at %i tokens preserves the fused attempt budget and hard limit", async inputTokens => {
   const f = createSupervisorMemoryFusionFixture();
   const original = f.invoke.getMockImplementation()!;
   let fusedCalls = 0;
@@ -187,13 +187,13 @@ test.each([25_000, 33_000])("repair admission at %i tokens preserves the fused a
     modelGatewayClient: { ...f.request.modelGatewayClient, countInputTokens },
   });
   const result = runRequestRunner(request);
-  if (inputTokens > 32_000) await expect(result).rejects.toThrow("context_compaction_projection_not_reduced");
+  if (inputTokens > 32_000) await expect(result).rejects.toThrow("context_compaction_envelope_exceeds_available_input");
   else await expect(result).resolves.toMatchObject({ disposition: "blocked" });
   expect(pressuredAdmissions).toBeGreaterThan(0);
   expect(fusedCalls).toBe(inputTokens > 32_000 ? 2 : 3);
   expect(afterChildCalls(f).filter(input => input.modelStep === "supervisor.decision").map(memoryFusionFormat))
     .toEqual(Array(fusedCalls).fill("supervisor_decision_with_memory_candidates"));
-  expect(f.invoke.mock.calls.some(([input]) => input.modelStep === "super.compact.continuation")).toBe(true);
+  expect(f.invoke.mock.calls.some(([input]) => input.modelStep === "super.compact.continuation")).toBe(inputTokens === 31_000);
   expect(f.prepare).toHaveBeenCalledTimes(2);
   expect(f.memory.scheduleCandidates).not.toHaveBeenCalled();
 });

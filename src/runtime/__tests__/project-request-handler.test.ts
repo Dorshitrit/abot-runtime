@@ -11,6 +11,7 @@ import {
 import { createInMemorySessionStore } from "../adapters/in-memory-session-store.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createRuntimeProjectService } from "../projects/service.js";
+import { resolveSandboxRequest } from "../command-sandbox/request-authority.js";
 import { handleRunRequest } from "../request/handler.js";
 import { createProjectFixture } from "./support/project-fixture.js";
 
@@ -91,6 +92,7 @@ test("real request handler and shared kernel keep concurrent project writes sepa
     );
     const config = {
       ...fixture.config,
+      toolSandboxEnabled: true,
       plugins: { enabled: false },
       models: {
         defaults: { profileId: "scripted" },
@@ -139,7 +141,13 @@ test("real request handler and shared kernel keep concurrent project writes sepa
         directory: config.paths.agentWorkDir,
       },
     ];
+    const sandboxScopes = new Map<string, string>();
     const module: ToolModuleDeclaration = {
+      async prepareRequest(modules, context) {
+        const bound = await resolveSandboxRequest(context!.sandboxPathResolver!, join(config.paths.runtimeDir, "command-sandbox"), ".");
+        sandboxScopes.set(context!.requestId!, bound.kind === "project" ? bound.target.rootPath : "private");
+        return modules;
+      },
       definition: {
         name: "save_marker",
         routingCapability: "filesystem_mutation",
@@ -238,6 +246,7 @@ test("real request handler and shared kernel keep concurrent project writes sepa
     }
     await running;
     for (const request of requests) {
+      expect(sandboxScopes.get(request.requestId)).toBe(request.sessionId === "ordinary" ? "private" : request.directory);
       expect(reachedAdapters).toContainEqual({
         sessionId: request.sessionId,
         target: join(request.directory, "result.txt"),

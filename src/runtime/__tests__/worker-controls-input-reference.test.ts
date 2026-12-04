@@ -49,7 +49,7 @@ const selection = {
   guidance: "",
 };
 
-async function fixture(descriptors: readonly WorkerCapabilityDescriptor[]) {
+async function fixture(descriptors: readonly WorkerCapabilityDescriptor[], maxCapabilityExecutions = 8) {
   const request: WorkerDecisionInputRequest = {
     requestId: "controls-reference-request",
     prompt: "Inspect the requested source without filtering.",
@@ -61,7 +61,7 @@ async function fixture(descriptors: readonly WorkerCapabilityDescriptor[]) {
   const ledger = createRoleCallLedger({
     requestId: request.requestId,
     policy: { limits: {
-      maxDepth: 4, maxCalls: 8, maxCapabilityExecutions: 8,
+      maxDepth: 4, maxCalls: 8, maxCapabilityExecutions,
       maxObjectiveChars: 4096, maxResultChars: 8192, maxResponseChars: 8192,
     } },
   });
@@ -222,6 +222,48 @@ describe("selected Worker controls input reference", () => {
       mode: { type: "string", enum: ["all", "visible"], description: "COUNT_MODE_DESCRIPTION", example: "all" },
     });
     expect(JSON.stringify(pending[2])).not.toContain("OPTIONAL_QUERY_DESCRIPTION");
+  });
+
+  test("shares identical controls documentation for 95 exact slots only in the bound budget projection", async () => {
+    const other = { ...documented, capabilityId: "example.other", controlDocumentation: {
+      ...documented.controlDocumentation, query: { description: "SECOND_CAPABILITY_ONLY" },
+    } };
+    const sameSchemaDifferentCapability = { ...documented, capabilityId: "example.separate" };
+    const base = await fixture([documented, other, sameSchemaDifferentCapability], 100);
+    const invocations = Array.from({ length: 95 }, (_, index) => ({
+      ...selection, capabilityId: index % 7 === 0 ? other.capabilityId : index % 11 === 0 ? sameSchemaDifferentCapability.capabilityId : documented.capabilityId,
+      selectionControls: { path: `requested-${index}.txt` }, guidance: index % 7 === 0 ? "OTHER guidance" : "INSPECT guidance",
+    }));
+    const input = buildWorkerDecisionInput(base.request, {
+      ...base.options, selectedCapabilityBatchExecution: { invocations },
+    });
+    const project = input.projectForCompaction!;
+    const kind = "runtime_worker_capability_execution_assignment";
+    const original = capsule(input.context.messages, kind).pendingCapabilityBatchSelection;
+    const projected = project(input.context.messages);
+    const slots = capsule(projected, kind).pendingCapabilityBatchSelection;
+    expect(slots).toHaveLength(95);
+    expect(slots.filter((row: { remainingControls?: object }) => row.remainingControls)).toHaveLength(3);
+    for (const [index, row] of slots.entries()) {
+      expect(row.slot).toBe(`invocation_${index + 1}`);
+      if (!row.controlsInputFrom) {
+        expect(row).toEqual(original[index]);
+        continue;
+      }
+      const source = slots.find((entry: { slot: string }) => entry.slot === row.controlsInputFrom.slot);
+      expect(source.capabilityId).toBe(row.capabilityId);
+      const { controlsInputFrom, ...selectionFields } = row;
+      expect(controlsInputFrom.fields).toEqual(["remainingControls", "controlsReference"]);
+      expect({ ...selectionFields, remainingControls: source.remainingControls, controlsReference: source.controlsReference }).toEqual(original[index]);
+    }
+    expect(projected.map(m => m.content.length).reduce((sum, size) => sum + size, 0))
+      .toBeLessThan(input.context.messages.map(m => m.content.length).reduce((sum, size) => sum + size, 0) - 55_000);
+    const copied = input.context.messages.map(message => ({ ...message }));
+    expect(project(copied)).toBe(copied);
+    const ambiguous = [...input.context.messages, ...input.context.messages];
+    expect(project(ambiguous)).toBe(ambiguous);
+    expect(project(projected)).toBe(projected);
+    expect(capsule(input.context.messages, kind).pendingCapabilityBatchSelection).toEqual(original);
   });
 
   test("keeps optional null omission and required-null rejection independent of examples", async () => {

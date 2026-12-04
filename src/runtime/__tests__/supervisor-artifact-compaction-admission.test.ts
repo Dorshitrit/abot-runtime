@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ModelGatewayJsonSchemaFormat } from "../../model-gateway/types.js";
-import { resolveModelInvocation } from "../../model-gateway/invocation-policy.js";
 import { isCapabilityBriefMessage } from "../context/capability-brief.js";
 import {
   configureDebugLogger,
@@ -9,6 +8,7 @@ import {
 import type { ModelGatewayClient } from "../ports.js";
 import {
   createArtifactReadmissionFixture,
+  countWithProviderOverhead,
   isArtifactMessage,
   modelFormatName,
   modelMessages,
@@ -18,26 +18,6 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 const steeringText = "Keep the requested update in the existing project.";
-
-function countWithProviderOverhead(
-  fixture: ReturnType<typeof createArtifactReadmissionFixture>,
-  input: Parameters<NonNullable<ModelGatewayClient["countInputTokens"]>>[0],
-  overheadTokens = 25,
-) {
-  const invocation = resolveModelInvocation(input);
-  return {
-    inputTokens:
-      fixture.assess(
-        modelMessages(input),
-        input.format as ModelGatewayJsonSchemaFormat,
-      ).estimatedInputTokens + overheadTokens,
-    profileId: invocation.profile.id,
-    provider: invocation.profile.provider,
-    model: invocation.model,
-    contextWindowTokens: invocation.profile.contextWindowTokens,
-    source: "provider_input_token_count" as const,
-  };
-}
 
 function appendSteering(
   fixture: ReturnType<typeof createArtifactReadmissionFixture>,
@@ -82,10 +62,11 @@ test.each([80, 4_000])(
       ),
     );
     const contextWindowTokens = Math.ceil((largestEnvelope + 100) / 0.7);
-    const triggerTokens = Math.ceil(contextWindowTokens * 0.7);
+    const { outputReserveTokens, safetyReserveTokens } = ample.request.runnerConfig.context;
+    const inputLimit = contextWindowTokens - outputReserveTokens - safetyReserveTokens;
     // Use the same provider overhead before and after optional-path removal.
     // Only the selected phase should cross the measured admission threshold.
-    const phaseOverheadTokens = triggerTokens - estimated + 25;
+    const phaseOverheadTokens = inputLimit - estimated + 25;
     let fixture: ReturnType<typeof createArtifactReadmissionFixture>;
     const countInputTokens = vi.fn<
       NonNullable<ModelGatewayClient["countInputTokens"]>
@@ -117,7 +98,7 @@ test.each([80, 4_000])(
     expect(fixture.assess(
       modelMessages(phaseCounts[0]!),
       phaseCounts[0]!.format as ModelGatewayJsonSchemaFormat,
-    ).estimatedInputTokens).toBeLessThan(triggerTokens);
+    ).estimatedInputTokens).toBeLessThan(inputLimit);
     const phaseMeasurements = await Promise.all(
       countInputTokens.mock.results
         .filter((_, index) =>
@@ -125,8 +106,8 @@ test.each([80, 4_000])(
         )
         .map(({ value }) => value),
     );
-    expect(phaseMeasurements[0]!.inputTokens).toBeGreaterThan(triggerTokens);
-    expect(phaseMeasurements[1]!.inputTokens).toBeLessThan(triggerTokens);
+    expect(phaseMeasurements[0]!.inputTokens).toBeGreaterThan(inputLimit);
+    expect(phaseMeasurements[1]!.inputTokens).toBeLessThan(inputLimit);
     expect(countInputTokens.mock.calls.map(([input]) => modelFormatName(input)))
       .toEqual(["supervisor_fused_entry", phase, phase]);
     const result = fixture
@@ -157,8 +138,8 @@ test.each([80, 4_000])(
     );
     expect(snapshots).toHaveLength(2);
     for (const { extra } of snapshots) {
-      expect(extra?.measuredInputTokens).toBeLessThan(
-        Number(extra?.compactionTriggerInputTokens),
+      expect(extra?.measuredInputTokens).toBeLessThanOrEqual(
+        Number(extra?.availableInputTokens),
       );
     }
   },

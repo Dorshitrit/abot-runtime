@@ -6,7 +6,7 @@ import { createPassiveLearningHome } from "../../web-ui/app/components/passive-l
 // @ts-expect-error Browser-only component has no declaration surface.
 import { createPassiveLearningMemory } from "../../web-ui/app/components/passive-learning/memory.js";
 // @ts-expect-error Browser-only presentation has no declaration surface.
-import { learningCoveragePresentation, learningIntroText, learningStateLabel } from "../../web-ui/app/components/passive-learning/presentation.js";
+import { learningCoveragePresentation, learningStateLabel } from "../../web-ui/app/components/passive-learning/presentation.js";
 // @ts-expect-error Browser-only workspace view has no declaration surface.
 import { navigateLearningTabs } from "../../web-ui/app/components/passive-learning/workspace-view.js";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
@@ -190,7 +190,6 @@ describe("passive learning coverage presentation", () => {
       label: "Visible app content",
       detail: expect.stringMatching(/content.*apps/i),
     }));
-    expect(learningIntroText(status)).toMatch(/visible computer activity/i);
   });
 
   test("distinguishes an accessibility read failure from ordinary app coverage", () => {
@@ -205,12 +204,10 @@ describe("passive learning coverage presentation", () => {
     }));
   });
 
-  test("explains that collection is off while earlier memories remain", () => {
+  test("reports collection stopped when earlier memories remain", () => {
     const status = { ...readyStatus(false), recentMemories: [{ id: "saved" }] };
     expect(learningStateLabel(status)).toBe("Collection stopped");
     expect(learningCoveragePresentation(status).label).toBe("Not collecting");
-    expect(learningIntroText(status)).toMatch(/saved insights.*(?:kept|saved|review)/i);
-    expect(learningIntroText(status)).not.toMatch(/available in conversations/i);
   });
 });
 

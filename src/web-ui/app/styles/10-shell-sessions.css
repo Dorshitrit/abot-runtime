@@ -61,28 +61,12 @@
   transform: none;
 }
 
-.panel-resizer {
-  display: none;
-}
-
-.mobile-only {
-  display: none !important;
-}
-
-#closeSessionsButton.mobile-only {
-  display: inline-grid !important;
-}
-
-.sidebar-topline,
-.connection-row,
-.session-create-row,
-.sessions-heading-row {
+.sidebar-topline {
   display: flex;
   align-items: center;
 }
 
-.sidebar-topline,
-.sessions-heading-row {
+.sidebar-topline {
   justify-content: space-between;
 }
 
@@ -108,8 +92,7 @@
   letter-spacing: -0.02em;
 }
 
-.icon-button,
-.icon-action-button {
+.icon-button {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -125,16 +108,10 @@
   box-shadow: none;
 }
 
-.icon-button:hover,
-.icon-action-button:hover {
+.icon-button:hover {
   border-color: transparent;
   background: var(--control-bg-hover);
   color: var(--text);
-}
-
-.session-create-row {
-  order: 1;
-  gap: 7px;
 }
 
 .primary-button {
@@ -172,30 +149,6 @@
   min-height: 0;
 }
 
-.sessions-heading-row h2 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--font-size-lg);
-  font-weight: 400;
-}
-
-.sessions-list-label {
-  color: var(--muted);
-  font-size: var(--font-size-md);
-  font-weight: 400;
-}
-
-.count-badge {
-  min-width: 22px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--control-bg);
-  color: var(--muted);
-  text-align: center;
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-}
-
 .session-search {
   position: relative;
   display: flex;
@@ -229,8 +182,7 @@
   background: var(--control-bg-hover);
 }
 
-.sessions-list,
-.events-list {
+.sessions-list {
   min-height: 0;
   overflow: auto;
 }
@@ -413,22 +365,6 @@
   color: var(--danger);
 }
 
-.runtime-summary {
-  order: 3;
-  display: grid;
-  gap: 8px;
-  margin-top: auto;
-  padding: 12px 2px 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-
-.connection-row {
-  min-height: 20px;
-}
-
 #connectionLabel {
   display: inline-flex;
   align-items: center;
@@ -468,10 +404,6 @@
 .agent-picker {
   position: relative;
   min-width: 0;
-}
-
-.agent-picker-button {
-  display: none;
 }
 
 .agent-picker-menu {
@@ -517,16 +449,6 @@
   color: var(--text);
 }
 
-.agent-option-check {
-  display: none;
-}
-
-.sidebar-command-surface,
-.sidebar-command-grid,
-.sidebar-actions {
-  display: contents;
-}
-
 @media (max-width: 760px) {
   .app-shell {
     grid-template-columns: 1fr;
@@ -545,10 +467,6 @@
     inset-inline-start: 0;
     width: min(320px, calc(100vw - 28px));
     padding: 16px 14px;
-  }
-
-  .mobile-only {
-    display: inline-grid !important;
   }
 
   .session-actions {

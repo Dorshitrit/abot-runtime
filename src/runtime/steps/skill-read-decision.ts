@@ -1,6 +1,5 @@
 import {
   isKnowledgeSkillReadReference,
-  KNOWLEDGE_SKILL_READ_REFERENCE_MAX_LENGTH,
 } from "../capabilities/knowledge-skills/read-targets.js";
 import { KNOWLEDGE_SKILL_READ_MAX_ITEMS } from "../knowledge-skills/store.js";
 
@@ -26,32 +25,6 @@ type SkillReadValidationIssue = Readonly<{
   path: string;
   message: string;
 }>;
-
-export function createSkillReadDecisionSchemas(
-  options: SkillReadPresentationContract,
-): readonly Record<string, unknown>[] {
-  const presentation = {
-    ...(options.includeAcknowledgement
-      ? { acknowledgement: { type: "string", minLength: 2, maxLength: options.acknowledgementMaxLength } }
-      : {}),
-    ...(options.includeTitle
-      ? { title: { type: "string", minLength: 2, maxLength: options.titleMaxLength } }
-      : {}),
-  };
-  return ["list_skills", "read_skills"].map((action) => {
-    const properties = {
-      action: { type: "string", enum: [action] },
-      ...(action === "read_skills"
-        ? { skillIds: {
-            type: "array", minItems: 1, maxItems: KNOWLEDGE_SKILL_READ_MAX_ITEMS,
-            items: { type: "string", minLength: 1, maxLength: KNOWLEDGE_SKILL_READ_REFERENCE_MAX_LENGTH },
-          } }
-        : {}),
-      ...presentation,
-    };
-    return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
-  });
-}
 
 export function isSkillReadDecisionRecord(
   record: Readonly<Record<string, unknown>>,

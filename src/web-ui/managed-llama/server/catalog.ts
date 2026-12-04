@@ -67,8 +67,23 @@ async function manifests(root: string): Promise<string[]> {
   }
   return found.sort();
 }
-export async function discoverOllamaModels(directory = join(homedir(), ".ollama", "models"), os = process.platform) {
-  const root = serverPath(await realpath(serverPath(directory)));
+function isMissingImplicitCatalog(error: unknown, directory: string | undefined): boolean {
+  if (directory !== undefined) return false;
+  return (error as NodeJS.ErrnoException)?.code === "ENOENT";
+}
+async function resolveOllamaCatalogRoot(directory: string | undefined): Promise<string | null> {
+  const configured = process.env.OLLAMA_MODELS || undefined;
+  const path = serverPath(directory ?? configured ?? join(homedir(), ".ollama", "models"));
+  try { return serverPath(await realpath(path)); }
+  catch (error) {
+    if (!isMissingImplicitCatalog(error, directory)) throw error;
+    if (configured) throw serverFailure("ollama_models_directory_not_found");
+    return null;
+  }
+}
+export async function discoverOllamaModels(directory?: string, os = process.platform) {
+  const root = await resolveOllamaCatalogRoot(directory);
+  if (root === null) return { candidates: [], skipped: [] };
   const manifestRoot = join(root, "manifests");
   if (await realpath(manifestRoot) !== manifestRoot || await realpath(join(root, "blobs")) !== join(root, "blobs")) throw serverFailure("invalid_model_manifest");
   const candidates: Awaited<ReturnType<typeof inspectModelCandidate>>[] = [], skipped: { alias: string; reason: string }[] = [];

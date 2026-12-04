@@ -1,10 +1,13 @@
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, type FileHandle } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   isWindowsLockObservationDenial,
   rethrowLockObservationError,
 } from "./lock-path-observation.js";
+
+const WINDOWS_OWNER_OPEN_RECHECK_MS = 10;
 
 function lockOwnerOpenError(code: "ELOOP" | "EAGAIN"): Error {
   return Object.assign(new Error("Memory lock owner is not a stable regular file."), {
@@ -26,17 +29,22 @@ async function openObservedLockOwner(
   flags: number,
   before: BigIntStats,
 ): Promise<FileHandle> {
-  try {
-    return await open(path, flags);
-  } catch (error) {
-    if (!isWindowsLockObservationDenial(error)) throw error;
-    // Windows can report a pending deletion as EPERM. Only a fresh name
-    // observation may classify it as a vanished or replaced owner.
-    const named = await lstat(path, { bigint: true });
-    if (!hasSameRegularOwnerIdentity(before, named)) {
-      throw lockOwnerOpenError("EAGAIN");
+  let retried = false;
+  for (;;) {
+    try {
+      return await open(path, flags);
+    } catch (error) {
+      if (!isWindowsLockObservationDenial(error)) throw error;
+      // A concurrent release can leave the name visible while Windows denies open.
+      // Give it one interval to settle, then retry only the same regular file.
+      if (!retried) await delay(WINDOWS_OWNER_OPEN_RECHECK_MS);
+      const named = await lstat(path, { bigint: true });
+      if (!hasSameRegularOwnerIdentity(before, named)) {
+        throw lockOwnerOpenError("EAGAIN");
+      }
+      if (retried) throw error;
+      retried = true;
     }
-    throw error;
   }
 }
 

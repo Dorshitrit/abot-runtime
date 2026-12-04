@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { finished } from "node:stream/promises";
+import { confirmedSandboxProjectWrites, type PluginCommandSandbox, type RuntimeToolPathResolver, type SandboxCommandProcess, type SandboxWorkspaceReceipt } from "../../../src/plugin-sdk/index.js";
+import { startCommandProcess } from "./command-process.js";
 import { ExecTerminalDelivery } from "./terminal-delivery.js";
 import { createExecProcessOutput } from "./process-output.js";
 import { createExecOutputStore } from "./output-store.js";
@@ -12,11 +15,6 @@ import {
 
 import { ExecPluginError } from "./errors.js";
 import { assertSupportedShell } from "./shell-platform.js";
-import {
-  spawnExecShell,
-  killExecProcessTree,
-  type ExecChild,
-} from "./shell-process.js";
 import type { ExecProcessSnapshot, ExecTerminationReason } from "./types.js";
 
 const MAX_ACTIVE_PROCESSES_PER_SCOPE = 4;
@@ -24,13 +22,16 @@ const MAX_ACTIVE_PROCESSES_PER_SCOPE = 4;
 type ManagedExecProcess = {
   processId: string;
   scope: string;
-  child: ExecChild;
+  child: SandboxCommandProcess;
   startedAt: number;
   cursor: number;
   output: Awaited<ReturnType<typeof createExecProcessOutput>>;
   settling: boolean;
   settled: boolean;
   exitCode?: number;
+  changeSetId?: string;
+  appliedFiles?: number;
+  workspace?: SandboxWorkspaceReceipt;
   terminationReason?: ExecTerminationReason;
   settlePromise: Promise<void>;
   resolveSettled: () => void;
@@ -54,6 +55,7 @@ export type ExecProcessManager = Readonly<{
       idleTimeoutMs: number;
       hardTimeoutMs: number;
       abortSignal?: AbortSignal;
+      pathResolver?: RuntimeToolPathResolver;
       onDisposed?: (processId: string) => void;
       onStarted?: (processId: string, settled: Promise<void>) => void;
     }>,
@@ -89,6 +91,7 @@ export function createExecProcessManager(
   store: ExecOutputStore = createExecOutputStore({
     stateDir: join(tmpdir(), "abot-exec"),
   }),
+  sandbox?: PluginCommandSandbox,
 ): ExecProcessDeliveryManager {
   const processes = new Map<string, ManagedExecProcess>();
   const opening = new Map<string, number>();
@@ -115,7 +118,7 @@ export function createExecProcessManager(
   ): void => {
     if (managed.settled || managed.terminationReason) return;
     managed.terminationReason = reason;
-    killExecProcessTree(managed.child);
+    managed.child.cancel();
     if (reason === "output_storage_failed") {
       // A failed sink cannot drain the pipes; close them so child close settles.
       managed.child.stdout.destroy();
@@ -193,6 +196,9 @@ export function createExecProcessManager(
         ...(managed.exitCode === undefined
           ? {}
           : { exitCode: managed.exitCode }),
+        ...(managed.changeSetId ? { changeSetId: managed.changeSetId } : {}),
+        ...(managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {}),
+        ...(managed.workspace ? { workspace: managed.workspace } : {}),
         ...output,
         ...(managed.terminationReason
           ? { terminationReason: managed.terminationReason }
@@ -255,7 +261,7 @@ export function createExecProcessManager(
 
   return Object.freeze({
     async start(params) {
-      await assertSupportedShell();
+      if (!sandbox) await assertSupportedShell();
       if (activeProcessCount(params.scope) >= MAX_ACTIVE_PROCESSES_PER_SCOPE) {
         throw new ExecPluginError(
           "exec_process_limit_reached",
@@ -265,6 +271,7 @@ export function createExecProcessManager(
       opening.set(params.scope, (opening.get(params.scope) ?? 0) + 1);
       const processId = `exec_${randomUUID()}`;
       let output: ManagedExecProcess["output"];
+      let child: SandboxCommandProcess;
       try {
         await store.cleanupExpired();
         output = await createExecProcessOutput(
@@ -275,6 +282,17 @@ export function createExecProcessManager(
           await output.dispose();
           params.abortSignal.throwIfAborted();
         }
+        try {
+          child = await startCommandProcess({
+            command: params.shellCommand,
+            cwd: params.cwd,
+            timeoutMs: params.hardTimeoutMs,
+            ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+          }, sandbox, params.pathResolver);
+        } catch (error) {
+          await output.dispose();
+          throw error;
+        }
       } finally {
         const count = opening.get(params.scope)! - 1;
         if (count) opening.set(params.scope, count);
@@ -284,16 +302,6 @@ export function createExecProcessManager(
       const settlePromise = new Promise<void>((resolve) => {
         resolveSettled = resolve;
       });
-      let child: ExecChild;
-      try {
-        child = spawnExecShell(params.shellCommand, params.cwd);
-      } catch {
-        await output.dispose();
-        throw new ExecPluginError(
-          "exec_spawn_failed",
-          "The runtime could not start the configured non-interactive shell.",
-        );
-      }
       const managed: ManagedExecProcess = {
         processId,
         scope: params.scope,
@@ -319,12 +327,20 @@ export function createExecProcessManager(
         () => scheduleIdleTimeout(managed, params.idleTimeoutMs),
         () => requestTermination(managed, "output_storage_failed"),
       );
-      child.on("error", () => {
-        void settle(managed, -1, "spawn_failed");
-      });
-      child.on("close", (code) => {
-        void settle(managed, typeof code === "number" ? code : -1, "completed");
-      });
+      const streamsDrained = Promise.allSettled([
+        finished(child.stdout, { cleanup: true, writable: false }),
+        finished(child.stderr, { cleanup: true, writable: false }),
+      ]);
+      void child.completion.then(
+        async (result) => {
+          await streamsDrained;
+          if (sandbox) managed.appliedFiles = confirmedSandboxProjectWrites(result);
+          managed.changeSetId = result.changeSetId;
+          managed.workspace = result.workspace;
+          return settle(managed, result.exitCode ?? -1, result.timedOut ? "hard_timeout" : "completed");
+        },
+        () => settle(managed, -1, sandbox ? "sandbox_failed" : "spawn_failed"),
+      );
       managed.hardTimeout = setTimeout(
         () => requestTermination(managed, "hard_timeout"),
         params.hardTimeoutMs,
@@ -407,6 +423,9 @@ export function createExecProcessManager(
           ...(managed.exitCode === undefined
             ? {}
             : { exitCode: managed.exitCode }),
+          ...(managed.changeSetId ? { changeSetId: managed.changeSetId } : {}),
+          ...(managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {}),
+          ...(managed.workspace ? { workspace: managed.workspace } : {}),
           ...managed.output.checkpoint(),
           ...(managed.terminationReason
             ? { terminationReason: managed.terminationReason }

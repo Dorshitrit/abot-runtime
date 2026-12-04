@@ -46,6 +46,10 @@ export type ModelStepInvocationInput<T> = Readonly<{
   format?: "json" | Record<string, unknown>;
   /** Attempt-local format repair; never persisted or projected into messages. */
   structuredOutputRepair?: ModelStructuredOutputRepair;
+  /** One output-capacity recovery claim across every schema or steering attempt of this decision. */
+  takeOutputHeadroomRetry?(): boolean;
+  /** Claims the single local deadline rescue shared by this controls preparation's schema attempts. */
+  takeTimeoutRetry?(): boolean;
   /** Exact input bypasses compaction, but must fit the shared input budget. */
   contextRetention?: "exact";
   /** Isolated internal phases may omit the semantic step's configured guidance. */

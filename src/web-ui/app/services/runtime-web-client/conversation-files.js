@@ -38,7 +38,7 @@ export function createConversationFileRequests({
 
   function conversationFileUrl(input) {
     if (!supportsConversationFiles()) return "";
-    const url = new URL(resolveApiPath(path(input)), origin);
+    const url = new URL(resolveApiPath(path(input, input.mode === "reveal" ? "/reveal" : "")), origin);
     if (url.origin !== new URL(origin).origin) return "";
     if (!["http:", "https:"].includes(url.protocol)) return "";
     return url.pathname + url.search;

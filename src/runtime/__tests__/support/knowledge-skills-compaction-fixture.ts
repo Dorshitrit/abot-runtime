@@ -38,7 +38,7 @@ export async function createKnowledgeSkillsCompactionFixture(policy: RequestExec
   const sessionId = `session-${requestId}`;
   const profileId = "skills-compaction-model";
   const compactionSteps = policy === "supervisor-worker-v1"
-    ? ["super.compact.coverage", "super.compact.content", "super.compact.merge", "super.compact.continuation"]
+    ? ["super.compact.whole_source", "super.compact.coverage", "super.compact.content", "super.compact.merge", "super.compact.continuation"]
     : ["context.compact"];
   const store = createKnowledgeSkillStore([
     { skillId: "abot-studio", name: "ABot Studio", description: "A procedural reference.", content: SKILL_COMPACTION_CONTENT },
@@ -58,6 +58,8 @@ export async function createKnowledgeSkillsCompactionFixture(policy: RequestExec
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     const messages = input.messages as readonly ChatMessage[];
     modelInputs.push({ step: input.modelStep!, messages });
+    if (input.modelStep === "super.compact.whole_source")
+      return { text: JSON.stringify({ digest: SKILL_COMPACTION_FACT, continuation: SKILL_COMPACTION_FACT }), meta: {} };
     if (policy === "supervisor-worker-v1" && compactionSteps.includes(input.modelStep!))
       return { text: SKILL_COMPACTION_FACT, meta: {} };
     if (input.modelStep === "context.compact") {

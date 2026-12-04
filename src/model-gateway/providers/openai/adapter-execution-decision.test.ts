@@ -115,6 +115,9 @@ describe.each(["chat", "raw"] as const)("OpenAI Execution Agent native decision:
 
   test.each([
     ["partial call without terminal response", undefined, "not completed"],
+    ["output limit", { type: "response.incomplete", response: {
+      status: "incomplete", output: [functionCall], incomplete_details: { reason: "max_output_tokens" },
+    } }, "openai response incomplete: max_output_tokens"],
     ["commentary without a function", completedResponse([commentary]), "exactly one call"],
     ["multiple calls", completedResponse([functionCall, { ...functionCall, call_id: "decision-2" }]), "exactly one call"],
     ["wrong function name", completedResponse([{ ...functionCall, name: "runtime_capability" }]), "name mismatch"],

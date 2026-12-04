@@ -58,7 +58,7 @@ export async function createWorkerHandoffFixture(
       const hasLateCanonicalEvidence = lateExecutionId !== undefined &&
         messages.some((message) => hasUncompactedHandoffResult(message, lateExecutionId));
       const inputTokens = input.modelStep === options.pressureStep && hasLateCanonicalEvidence
-        ? 95_000
+        ? 128_000
         : Math.ceil(Buffer.byteLength(JSON.stringify(messages), "utf8") / 4);
       measurements.push({ modelStep: input.modelStep, inputTokens, messages });
       return {

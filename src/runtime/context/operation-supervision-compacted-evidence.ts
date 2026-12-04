@@ -8,6 +8,7 @@ import type {
   SemanticCompactionSource,
 } from "./semantic-compaction/contracts.js";
 import type { RequestContextCompactionStore } from "./semantic-compaction/store.js";
+import { projectSupervisedObservationSummary } from "./supervised-observation-summary.js";
 import { traceDebug } from "../observability/debug-logger.js";
 
 export type OperationSupervisionCompaction = Readonly<{
@@ -63,6 +64,8 @@ export function resolveCompactedOperationSupervisionEvidence(
     ...receipt,
     adapterResult: evidence.adapterResult,
   });
+  const summary = projectSupervisedObservationSummary(receipt, evidence.adapterResult, context.consumer)
+    ?? { summary: compactedReceipt.summary };
   traceDebug("runtime.context.compaction", "supervision.evidence_reused", {
     requestId: context.requestId,
     modelStep: context.consumer,
@@ -86,7 +89,7 @@ export function resolveCompactedOperationSupervisionEvidence(
       declaredEffect: receipt.declaredEffect,
       outcome: receipt.outcome,
       observedEffect: receipt.observedEffect,
-      summary: compactedReceipt.summary,
+      ...summary,
     }),
   });
 }

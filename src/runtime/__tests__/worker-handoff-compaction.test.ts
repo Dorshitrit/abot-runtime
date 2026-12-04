@@ -88,7 +88,7 @@ test("decision admission compacts late evidence once and the report preserves th
   expect(lifecycle.map(([name]) => name)).toEqual([
     "context.compaction.started", "context.compaction.completed",
   ]);
-  expect(lifecycle[0]![1]).toMatchObject({ modelStep: "worker.decision", beforeInputTokens: 95000 });
+  expect(lifecycle[0]![1]).toMatchObject({ modelStep: "worker.decision", beforeInputTokens: 128_000 });
   expect(lifecycle[1]![1]).toMatchObject({
     modelStep: "worker.decision", invocationId: lifecycle[0]![1]!.invocationId,
   });

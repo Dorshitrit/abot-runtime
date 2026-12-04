@@ -12,6 +12,7 @@ import { createProjectChangesRequests } from "./runtime-web-client/project-chang
 import { createProjectRequests } from "./runtime-web-client/projects.js";
 import { createSystemHostRequests } from "./runtime-web-client/system-host.js";
 import { toolPermissionRequestError } from "../lib/tool-permission-mode.js";
+import { createSandboxFileRequests } from "./runtime-web-client/sandbox-files.js";
 import { createConversationFileRequests } from "./runtime-web-client/conversation-files.js";
 import { createConfigurationRequests } from "./runtime-web-client/configuration.js";
 import { createScheduleRequests } from "./runtime-web-client/schedules.js";
@@ -377,6 +378,7 @@ export function createRuntimeWebClient({
       });
     },
 
+    ...createSandboxFileRequests({ requestApi, resolveApiPath, origin, fetchImpl }),
     ...createConversationFileRequests({
       requestApi,
       resolveApiPath,
@@ -384,7 +386,7 @@ export function createRuntimeWebClient({
       getConfig,
     }),
     ...createRuntimeMaintenanceRequests({ requestApi, environmentQuery, getConfig }),
-    ...createConfigurationRequests({ requestApi, environmentQuery }),
+    ...createConfigurationRequests({ requestApi, environmentQuery, getConfig }),
     ...createChatgptAccountRequests({ requestApi, getConfig }),
     ...createStepTimeoutRequests({ requestApi, getConfig }),
     ...createModelParameterRequests({ requestApi, getConfig, getEnvironmentId }),

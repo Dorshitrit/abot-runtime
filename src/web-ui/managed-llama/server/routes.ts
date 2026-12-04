@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { assertConfigMutationRequest, ConfigMutationRequestError } from "../../local-runtime/config-mutation-request.js";
-import { isLocalNativeFileRequest } from "../../local-runtime/conversation-file-native-request.js";
+import { isLocalRuntimeManagementRequest } from "../../local-runtime/local-management-request-authority.js";
 import { readBody, readJsonBody, sendJson } from "../../local-runtime/http.js";
 import { ManagedLlamaError } from "../contracts.js";
 import { discoverOllamaModels, inspectModelCandidate } from "./catalog.js";
@@ -14,14 +14,14 @@ function exact(body: Record<string, unknown>, required: string[], optional: stri
     throw serverFailure("invalid_server_settings");
 }
 export class ManagedLlamaServerRoutes {
-  constructor(private readonly manager: ManagedLlamaServerManager) {}
+  constructor(private readonly manager: ManagedLlamaServerManager, private readonly allowPublishedLoopback = false) {}
   async handle({ method, route, request, response }: {
     method: string; route: string; request: IncomingMessage; response: ServerResponse;
   }): Promise<boolean> {
     if (route !== BASE && !route.startsWith(BASE + "/")) return false;
     response.setHeader("cache-control", "no-store");
     try {
-      if (!isLocalNativeFileRequest(request)) { sendJson(response, 403, { ok: false, error: "local_request_required" }); return true; }
+      if (!isLocalRuntimeManagementRequest(request, this.allowPublishedLoopback)) { sendJson(response, 403, { ok: false, error: "local_request_required" }); return true; }
       if (route === BASE && method === "GET") {
         await this.manager.observe();
         sendJson(response, 200, { ok: true, server: this.manager.status() });

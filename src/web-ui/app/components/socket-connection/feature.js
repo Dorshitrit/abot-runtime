@@ -59,6 +59,7 @@ export function createSocketConnectionFeature({ panel, client, getEnvironmentId,
     }
     const next = Boolean(active && !suspended && supported() && ready() && id && documentRoot.visibilityState !== "hidden");
     if (next === watching && !changed) return;
+    if (watching && !next) dialog.close(false);
     watching = next;
     revision++;
     clearTimeout(timer);

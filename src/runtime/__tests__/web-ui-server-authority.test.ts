@@ -141,6 +141,28 @@ test.each(["127.0.0.1", "localhost"])(
   },
 );
 
+test("only a local top-level navigation receives the review dialog key in the app shell", async () => {
+  const host = "127.0.0.1:" + port;
+  const navigation = {
+    "sec-fetch-site": "none",
+    "sec-fetch-mode": "navigate",
+    "sec-fetch-dest": "document",
+  };
+  const trusted = await send("/", host, navigation, "GET");
+  expect(trusted.status).toBe(200);
+  expect(trusted.body).toMatch(/<head><meta name="abot-review-shell" content="[a-f0-9]{64}">/u);
+
+  for (const headers of [
+    { ...navigation, "sec-fetch-dest": "iframe" },
+    { ...navigation, "sec-fetch-site": "cross-site" },
+    { ...navigation, "sec-fetch-mode": "cors" },
+  ]) {
+    const response = await send("/", host, headers, "GET");
+    expect(response.status).toBe(200);
+    expect(response.body).not.toContain("abot-review-shell");
+  }
+});
+
 test("rejects unknown WebSocket authority before realtime dispatch", async () => {
   const socket = new WebSocket("ws://127.0.0.1:" + port + "/web-realtime", {
     headers: { host: "attacker.example:" + port },

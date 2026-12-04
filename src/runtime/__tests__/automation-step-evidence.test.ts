@@ -5,7 +5,7 @@ import { readAutomationRunEffectSummary } from "../automations/step-evidence-eff
 import type { AutomationRevision } from "../automations/definition-contracts.js";
 import type { AutomationPersistence } from "../automations/persistence.js";
 import type { AutomationResultStore } from "../automations/result-store.js";
-import { emptyAutomationJournalState, type AutomationJournalState } from "../automations/storage-records.js";
+import { emptyAutomationJournalState } from "../automations/storage-records.js";
 import type { SchedulerAutomationRun, SchedulerService } from "../scheduler/contracts.js";
 
 const operation = { toolName: "fixture", operationId: "write", contractVersion: 1 };

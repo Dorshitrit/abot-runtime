@@ -208,7 +208,7 @@ function readHistoryGenerationSources(
       const source = JSON.parse(messages.at(-1)!.content) as HistorySource;
       return source.kind === "runtime_session_memory_compaction_input_v1" ? [source] : [];
     }
-    if (!step.startsWith("super.compact.")) return [];
+    if (step !== "super.compact.coverage" && step !== "super.compact.content") return [];
     const stage = JSON.parse(messages.find(({ role }) => role === "user")!.content) as {
       baseCapsule: { authority: string; sourceSlice?: { content: string } };
     };

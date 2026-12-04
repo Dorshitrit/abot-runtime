@@ -55,6 +55,12 @@ export async function runHostCompanionEntry(
     runCli?: typeof runHostCompanionCli;
   }> = {},
 ): Promise<void> {
+  if (args[0] === "sandbox-owner") {
+    const { runWindowsSandboxOwner } = await import("./sandbox-owner.js");
+    const code = await runWindowsSandboxOwner(args.slice(1), options.input ?? stdin);
+    if (code) process.exitCode = code;
+    return;
+  }
   const cliPath = options.cliPath ?? fileURLToPath(import.meta.url);
   const runCli = options.runCli ?? runHostCompanionCli;
   if (args[0] === "setup") {

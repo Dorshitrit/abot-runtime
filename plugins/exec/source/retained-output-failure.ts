@@ -1,5 +1,6 @@
 import {
   failureResult,
+  projectSandboxWriteReceipt,
   type ToolExecutionContext,
   type ToolImplementationOutput,
 } from "../../../src/plugin-sdk/index.js";
@@ -11,6 +12,12 @@ export function retainedOutputFailure(
   context?: ToolExecutionContext,
 ): ToolImplementationOutput {
   const expired = hasUnavailableOutput(snapshot);
+  const writes = projectSandboxWriteReceipt(snapshot);
+  const message = expired
+    ? "The retained output expired or is no longer available. The command was already started; it has not been run again."
+    : snapshot.outputFailure
+      ? "Output storage or delivery failed. The command was already started; do not run it again. Any committed bytes are retained for the configured retention period; complete output delivery is not confirmed."
+      : "The output exceeds the delivery envelope and remains retained. The command was already executed; do not run it again.";
   return failureResult(
     {
       errorCode: expired
@@ -18,14 +25,13 @@ export function retainedOutputFailure(
         : snapshot.outputFailure
           ? "exec_output_storage_failed"
           : "exec_output_delivery_pending",
-      message: expired
-        ? "The retained output expired or is no longer available. The command was already started; it has not been run again."
-        : snapshot.outputFailure
-          ? "Output storage or delivery failed. The command was already started; do not run it again. Any committed bytes are retained for the configured retention period; complete output delivery is not confirmed."
-          : "The output exceeds the delivery envelope and remains retained. The command was already executed; do not run it again.",
+      message,
+      ...(writes.summary ? { output: message + "\n" + writes.summary } : {}),
       data: {
         processId: snapshot.processId,
         processStatus: snapshot.status,
+        ...(snapshot.workspace?.temporary ? { workspace: snapshot.workspace } : {}),
+        ...writes.data,
         nextCursor: snapshot.nextCursor,
         ...(snapshot.exitCode !== undefined
           ? { exitCode: snapshot.exitCode }

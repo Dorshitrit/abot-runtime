@@ -69,10 +69,10 @@ export async function createRootCompactionFixture(
 ) {
   const profileId = options.profileId ?? "compaction-test";
   const contextWindowTokens = options.contextWindowTokens ?? 32000;
-  // Keep both staged replacements under pressure at each root's soft trigger.
-  const pressureCounts = policy === "execution-agent-v1"
-    ? [29_814, 28_673, 18_000] as const
-    : [23_814, 22_673, 18_000] as const;
+  // Both roots need the history and active source reductions to fit the 26,704-token input budget.
+  const pressureCounts = [29_814, 28_673, 18_000] as const;
+  const measuresFixedDecision = policy === "execution-agent-v1" && !options.response && !options.noActiveEvidence;
+  const fixedDecisionInputTokens = 17_000;
   const prompt = options.prompt ?? ROOT_REQUEST;
   const sessionId = `root-compaction-${policy}-session`;
   const requestId = `root-compaction-${policy}-${++nextRequestSequence}`;
@@ -155,14 +155,16 @@ export async function createRootCompactionFixture(
     modelInputs.push({ step: input.modelStep!, messages });
     if (input.modelStep?.startsWith("super.compact.")) {
       const envelope = JSON.parse(messages.find(({ role }) => role === "user")!.content);
-      const source = JSON.stringify(envelope.baseCapsule);
+      const capsule = input.modelStep === "super.compact.whole_source" ? envelope : envelope.baseCapsule;
+      const source = JSON.stringify(capsule);
       const facts = [HISTORY_FACT, ACTIVE_FACT, RECALL_FACT].filter((fact) =>
         source.includes(fact),
       );
       const text = input.modelStep === "super.compact.coverage"
-        ? `Supplied range: ${JSON.stringify(envelope.baseCapsule.sourceSlice.range)}.`
+        ? `Supplied range: ${JSON.stringify(capsule.sourceSlice.range)}.`
         : facts.join("\n") || "No additional fixture fact occurs in this source.";
-      return { text, meta: {} };
+      return { text: input.modelStep === "super.compact.whole_source"
+        ? JSON.stringify({ digest: text, continuation: text }) : text, meta: {} };
     }
     if (input.modelStep !== "context.compact") {
       rootInputs.push([...messages]);
@@ -220,6 +222,7 @@ export async function createRootCompactionFixture(
           serialized,
           options.baseInputTokens,
           pressureCounts,
+          measuresFixedDecision ? fixedDecisionInputTokens : undefined,
         );
     if (input.modelStep === rootStep && !checkpointMeasurement)
       counts.push({
@@ -366,7 +369,11 @@ export async function createRootCompactionFixture(
     rootInputs,
     modelInputs,
     counts,
-    pressureCounts,
+    pressureCounts: measuresFixedDecision
+      ? [pressureCounts[0], pressureCounts[1], fixedDecisionInputTokens, pressureCounts[2], pressureCounts[2]]
+      : policy === "supervisor-worker-v1"
+        ? [...pressureCounts, pressureCounts[2], pressureCounts[2]]
+        : [...pressureCounts, pressureCounts[2]],
     events,
     invoke,
   };
@@ -377,10 +384,15 @@ function compactionInputCount(
   serialized: string,
   baseInputTokens: number | undefined,
   pressureCounts: readonly [number, number, number],
+  fixedDecisionInputTokens?: number,
 ) {
   if (modelStep === "context.compact" || modelStep?.startsWith("super.compact.")) return 2012;
   if (serialized.includes("runtime_semantic_compaction_checkpoint_v2"))
     return pressureCounts[2];
-  if (serialized.includes("runtime_session_memory_checkpoint_v1")) return pressureCounts[1];
+  if (serialized.includes("runtime_session_memory_checkpoint_v1")) {
+    if (modelStep === "execution.decision" && fixedDecisionInputTokens !== undefined && !serialized.includes(ACTIVE_FACT))
+      return fixedDecisionInputTokens;
+    return pressureCounts[1];
+  }
   return baseInputTokens ?? pressureCounts[0];
 }

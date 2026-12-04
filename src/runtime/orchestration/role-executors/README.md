@@ -32,8 +32,8 @@ They return a passive failed result to the exact caller through the existing
 terminal normalization and child-return transaction.
 Planner and Worker failures retain runtime-issued work receipts; an invalid
 Reviewer output does not acquire a review verdict. Existing model repair
-budgets are unchanged; provider failures, truncated or timed-out output are not
-retried or treated as evidence. Advisory `planner.graph` and `auditor.decision` failures bind to
+budgets are unchanged. A Worker retries a local `capability.controls` timeout
+once before returning an exhausted timeout to its caller. Advisory `planner.graph` and `auditor.decision` failures bind to
 their canonical Planner and Reviewer calls. Request cancellation and the
 request-wide deadline retain priority over a local step timeout.
 Gateway invocation failures are typed at their transport boundary and bound to

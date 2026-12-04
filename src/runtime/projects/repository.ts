@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { RuntimeProject, RuntimeProjectCatalog } from "./contracts.js";
 import { readProjectCatalog } from "./registry-format.js";
+
+export function runtimeProjectRepository(runtimeDirectory: string) {
+  return new FileProjectRepository(join(runtimeDirectory, "projects", "registry.json"));
+}
 
 /** One environment owner serializes updates; rename publishes a complete catalog. */
 export class FileProjectRepository {

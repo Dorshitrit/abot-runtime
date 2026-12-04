@@ -1,10 +1,10 @@
+import { projectOutputDiagnostics } from "./provider-completion.js";
 import {
   resolveInvocationSteeringContext,
   modelStepSteeringDisposition,
   isUnboundSteeringDeferred,
 } from "./model-step-steering-context.js";
-import { resolveContextCompactionTriggerRatio } from "../context/request-context-budget.js";
-import type { ChatMessage } from "../../model-gateway/types.js";
+import { createContextAdmissionError, resolveContextCompactionTriggerRatio } from "../context/request-context-budget.js";
 import { resolveModelInvocationStep } from "../../shared/model-step-registry.js";
 import { projectConfiguredStepMessages } from "../config/runner/step-instructions.js";
 import { traceDebug } from "../observability/debug-logger.js";
@@ -24,7 +24,6 @@ import { acceptModelStepOutput } from "./model-step-acceptance.js";
 import {
   MODEL_STEP_TIMED_OUT_EVENT,
   projectModelStepTimeoutEvent,
-  type ModelStepTimeoutIdentity,
 } from "./model-step-timeout-event.js";
 import { ModelStepAttempt } from "./model-step-provider-attempt.js";
 import { projectInvocationReasoning } from "./invocation-reasoning-presentation.js";
@@ -65,7 +64,6 @@ export type {
 import { createModelInvocationIdentity } from "./invocation-identity.js";
 import {
   admitCompactedContext,
-  requiresContextCompaction,
 } from "./context-compaction-admission.js";
 
 /** Binds the immutable request services used by every model step in a request. */
@@ -237,6 +235,16 @@ class ModelStepInvocation<T> {
           continue;
         }
         if (isModelStepSteeringSuperseded(error)) throw error;
+        if (attempt.signal.aborted && !this.input.request.abortSignal.aborted &&
+            this.input.params.takeTimeoutRetry?.()) {
+          const { request, params } = this.input;
+          request.onThinkingTrace({ step: params.modelStep, status: "timeout", text: this.thinkingText });
+          this.thinkingText = "";
+          traceDebug("runtime.model", "step.timeout_retry", {
+            requestId: request.requestId, invocationId: attempt.identity.invocationId, modelStep: params.modelStep,
+          });
+          continue;
+        }
         this.recordFailure(attempt, error, outputDiagnostics);
         this.input.request.abortSignal.throwIfAborted();
         attempt.signal.throwIfAborted();
@@ -322,7 +330,7 @@ class ModelStepInvocation<T> {
     assertCurrent();
     let assessment = await assess(messages);
     assertCurrent();
-    if (params.optionalContextProjection) {
+    if (!assessment.fits && params.optionalContextProjection) {
       const optional = await admitOptionalModelContext({
         messages, assessment, project: params.optionalContextProjection, assess, assertCurrent,
         diagnostic: { requestId: request.requestId, modelStep: params.modelStep },
@@ -331,7 +339,7 @@ class ModelStepInvocation<T> {
       assessment = optional.assessment;
     }
     const invocationId = this.input.nextInvocationId();
-    if (requiresContextCompaction(compactionTriggerEligible, assessment)) {
+    if (compactionTriggerEligible && !assessment.fits) {
       const admitted = await admitCompactedContext({
         messages,
         assessment,
@@ -409,7 +417,7 @@ class ModelStepInvocation<T> {
       ...assessment.budget,
     });
     if (!assessment.fits) {
-      throw new Error("request_context_final_envelope_exceeds_window");
+      throw createContextAdmissionError("request_context_final_envelope_exceeds_window", params.modelStep, assessment);
     }
 
     const stepAbort = createModelStepAbort({
@@ -440,10 +448,9 @@ class ModelStepInvocation<T> {
       ...this.input.formatDiagnostics,
     });
 
+    const sentMessages = projectEnvelope(messages, assessment);
     return new ModelStepAttempt({
-      request,
-      params,
-      messages: projectEnvelope(messages),
+      request, params, messages: sentMessages,
       steeringSnapshot,
       identity: {
         invocationId,
@@ -465,7 +472,7 @@ class ModelStepInvocation<T> {
       },
       ...(contextCompaction ? {
         recoverContext: createProviderContextRecoveryPreparation({
-          request, params, admission, messages, assessment, controller: contextCompaction,
+          request, params, admission, messages, assessment, sentMessages, controller: contextCompaction,
           assertCurrent, invocationTailMessages,
           identity: {
             requestId: request.requestId, invocationId, modelStep: params.modelStep,
@@ -587,46 +594,6 @@ class ModelStepInvocation<T> {
 }
 
 
-function projectOutputDiagnostics(
-  text: string,
-  meta: Record<string, unknown>,
-  steeringVersion: number,
-): ModelStepOutputDiagnostics {
-  const usage =
-    meta.usage && typeof meta.usage === "object" && !Array.isArray(meta.usage)
-      ? (meta.usage as Record<string, unknown>)
-      : {};
-  const transportOutputLength = readNonNegativeInteger(meta.outputLength);
-  const terminalEventCount = readNonNegativeInteger(meta.terminalEventCount);
-  const providerInputTokens = readNonNegativeInteger(usage.inputTokens);
-  const providerOutputTokens = readNonNegativeInteger(usage.outputTokens);
-  const providerTotalTokens = readNonNegativeInteger(usage.totalTokens);
-  const hasCompletionReason = Object.prototype.hasOwnProperty.call(
-    meta,
-    "providerCompletionReason",
-  );
-  const completionReason = meta.providerCompletionReason;
-
-  return Object.freeze({
-    outputLength: text.length,
-    steeringVersion,
-    ...(transportOutputLength !== undefined ? { transportOutputLength } : {}),
-    ...(terminalEventCount !== undefined ? { terminalEventCount } : {}),
-    ...(hasCompletionReason &&
-    (completionReason === null || typeof completionReason === "string")
-      ? {
-          providerCompletionReason:
-            typeof completionReason === "string"
-              ? completionReason.slice(0, 160)
-              : null,
-        }
-      : {}),
-    ...(providerInputTokens !== undefined ? { providerInputTokens } : {}),
-    ...(providerOutputTokens !== undefined ? { providerOutputTokens } : {}),
-    ...(providerTotalTokens !== undefined ? { providerTotalTokens } : {}),
-  });
-}
-
 function projectFormatDiagnostics(
   format: "json" | Record<string, unknown> | undefined,
 ): Record<string, unknown> {
@@ -670,12 +637,6 @@ function projectFormatDiagnostics(
       ? schema.oneOf.length
       : 0,
   };
-}
-
-function readNonNegativeInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? Math.floor(value)
-    : undefined;
 }
 
 function safeJsonLength(value: unknown): number {

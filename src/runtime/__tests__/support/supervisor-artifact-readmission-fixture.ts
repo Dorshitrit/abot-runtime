@@ -1,5 +1,6 @@
 import { vi } from "vitest";
-import type { ChatMessage } from "../../../model-gateway/types.js";
+import { resolveModelInvocation } from "../../../model-gateway/invocation-policy.js";
+import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { assessRequestMessagesBudget } from "../../context/request-context-budget.js";
 import { SESSION_ARTIFACT_PATHS_MESSAGE_KIND } from "../../context/session-artifact-paths.js";
 import { resolveModelContextAdmission } from "../../model/model-context-budget.js";
@@ -149,5 +150,25 @@ export function createArtifactReadmissionFixture(
     // The fused routing decision owns both objective and directory; entry has no references.
     workInputs: () => invoke.mock.calls.map(([input]) => input)
       .filter((input) => modelFormatName(input) !== "supervisor_fused_entry"),
+  };
+}
+
+export function countWithProviderOverhead(
+  fixture: ReturnType<typeof createArtifactReadmissionFixture>,
+  input: Parameters<NonNullable<ModelGatewayClient["countInputTokens"]>>[0],
+  overheadTokens = 25,
+) {
+  const invocation = resolveModelInvocation(input);
+  return {
+    inputTokens:
+      fixture.assess(
+        modelMessages(input),
+        input.format as ModelGatewayJsonSchemaFormat,
+      ).estimatedInputTokens + overheadTokens,
+    profileId: invocation.profile.id,
+    provider: invocation.profile.provider,
+    model: invocation.model,
+    contextWindowTokens: invocation.profile.contextWindowTokens,
+    source: "provider_input_token_count" as const,
   };
 }

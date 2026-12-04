@@ -1,5 +1,10 @@
 import type { ExecutionChildContinuation } from "./child-continuation.js";
 import {
+  allocateExecutionResultWindow,
+  groupExecutionsByDecision,
+  type ExecutionResultBudget,
+} from "./capability-result-budget.js";
+import {
   buildExecutionCapabilityResultMessage,
   EXECUTION_CAPABILITY_TOOL_NAME,
 } from "./capability-result-context.js";
@@ -199,19 +204,28 @@ function buildExecutionStateMessageForConsumer(
 
 export function buildExecutionCapabilityCatalogMessage(
   capabilities: readonly CapabilityDescriptor[],
+  loadableCapabilities: readonly CapabilityDescriptor[] = [],
 ): ChatMessage {
   return Object.freeze({
     role: "user" as const,
     content: JSON.stringify({
       kind: EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND,
       authority: "runtime_registry",
-      capabilities: capabilities.map((capability) => ({
-        capabilityId: capability.capabilityId,
-        summary: capability.summary,
-        effect: capability.effect,
-      })),
+      capabilities: capabilities.map(projectCapabilityCatalogEntry),
+      ...(loadableCapabilities.length > 0 ? {
+        loadable: {
+          purpose: "authorized_capabilities_whose_full_detail_is_not_loaded",
+          eligibility: "invocable_only_after_load_capabilities",
+          presenceEffect: "no_user_intent_pending_work_or_completion_evidence",
+          capabilities: loadableCapabilities.map(projectCapabilityCatalogEntry),
+        },
+      } : {}),
     }),
   });
+}
+
+function projectCapabilityCatalogEntry(capability: CapabilityDescriptor) {
+  return { capabilityId: capability.capabilityId, summary: capability.summary, effect: capability.effect };
 }
 
 function hasChronologicalChildResults(nativeChildResultRefs: readonly string[]): boolean {
@@ -232,8 +246,9 @@ export function buildExecutionContinuationMessages(
   call: RoleCallFrame = requireActiveRootCall(head),
   memoryRecalls: readonly MemoryRecallContinuation[] = [],
   childContinuations: readonly ExecutionChildContinuation[] = [],
+  resultBudget?: ExecutionResultBudget,
 ): readonly ChatMessage[] {
-  return buildExecutionContinuation(head, call, memoryRecalls, childContinuations).messages;
+  return buildExecutionContinuation(head, call, memoryRecalls, childContinuations, resultBudget).messages;
 }
 
 /** Keep the final ledger group intact for consumers that place current evidence at the tail. */
@@ -242,6 +257,7 @@ export function buildExecutionContinuation(
   call: RoleCallFrame,
   memoryRecalls: readonly MemoryRecallContinuation[],
   childContinuations: readonly ExecutionChildContinuation[],
+  resultBudget?: ExecutionResultBudget,
 ): Readonly<{ messages: readonly ChatMessage[]; latestGroup: readonly ChatMessage[] }> {
   assertExecutionRoot(head, call);
   const executions = head.state.capabilityExecutions.filter(
@@ -250,21 +266,12 @@ export function buildExecutionContinuation(
   if (executions.some((execution) => execution.status !== "settled")) {
     throw new Error("execution_agent_continuation_unsettled");
   }
-  const groups: RoleCapabilityExecution[][] = [];
-  for (const execution of executions) {
-    const current = groups.at(-1);
-    if (current?.[0]?.invocationAttempt === execution.invocationAttempt) {
-      current.push(execution);
-    } else {
-      groups.push([execution]);
-    }
-  }
   const continuations = [
-    ...groups.map((group) => ({
+    ...groupExecutionsByDecision(executions).map((group) => ({
       invocationAttempt: group[0]!.invocationAttempt,
       messages: [
         buildAcceptedActionMessage(group),
-        ...group.map((execution) => buildExecutionCapabilityResultMessage(head, execution, "model")),
+        ...buildBatchResultMessages(head, group, resultBudget),
       ],
     })),
     ...memoryRecalls,
@@ -277,6 +284,18 @@ export function buildExecutionContinuation(
     messages: Object.freeze(continuations.flatMap(({ messages }) => messages)),
     latestGroup: continuations.at(-1)?.messages ?? [],
   };
+}
+
+/** Without a budget every result is shown whole, as before the result budget existed. */
+function buildBatchResultMessages(
+  head: RoleCallLedgerHead,
+  batch: readonly RoleCapabilityExecution[],
+  resultBudget: ExecutionResultBudget | undefined,
+): readonly ChatMessage[] {
+  return batch.map((execution) => buildExecutionCapabilityResultMessage(
+    head, execution, "model",
+    resultBudget ? allocateExecutionResultWindow(execution, resultBudget) : undefined,
+  ));
 }
 
 function buildAcceptedActionMessage(

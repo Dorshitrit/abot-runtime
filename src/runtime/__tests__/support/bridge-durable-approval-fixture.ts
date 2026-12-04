@@ -19,6 +19,7 @@ import type {
 import { createLocalRuntimeConnection } from "../../local-host/transport.js";
 import { createBridgeApprovalScript } from "./bridge-approval-script.js";
 import { createSchedulerRuntimeFixture } from "./scheduler-runtime-fixture.js";
+import { createSignedBridgePhone } from "./signed-bridge-phone.js";
 
 export type BridgeApprovalFrame = Record<string, unknown>;
 
@@ -65,23 +66,28 @@ export async function createBridgeApprovalFixture(options: {
   let owner: LocalRuntimeOwner | undefined;
   let correlationSequence = 0;
   let discardedReply: { correlationId: string; received: boolean } | undefined;
+  let phone: Awaited<ReturnType<typeof createSignedBridgePhone>>;
   server.on("connection", (connected) => {
     socket = connected;
     connected.on("message", (data) => {
-      const frame = JSON.parse(data.toString()) as BridgeApprovalFrame;
+      const frame = phone.receive(JSON.parse(data.toString()) as BridgeApprovalFrame);
+      if (!frame) return;
       if (frame.correlationId === discardedReply?.correlationId && discardedReply) {
         discardedReply.received = true;
         return;
       }
       frames.push(frame);
-      if (frame.type === "register")
+      if (frame.type === "register") {
         connected.send(JSON.stringify({ type: "registered", ok: true, agentId: base.config.runtimeId }));
+        phone.connect(connected);
+      }
     });
   });
   await once(server, "listening");
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("fixture_listener_missing");
   const url = `ws://127.0.0.1:${address.port}`;
+  phone = await createSignedBridgePhone(base.config, url);
 
   async function startOwner() {
     owner = await createLocalRuntimeOwner(base.config, {
@@ -118,6 +124,7 @@ export async function createBridgeApprovalFixture(options: {
       const status = await client.socketConnection.status();
       if (status.state === "not_configured") await client.socketConnection.import({ bundle, expectedRevision: status.revision });
       await vi.waitFor(async () => expect((await client!.socketConnection.status()).state).toBe("connected"));
+      await phone.ready();
       return;
     }
     const requestHandler = options.legacyHandler
@@ -138,6 +145,7 @@ export async function createBridgeApprovalFixture(options: {
       statusLogIntervalMs: 0,
     });
     await vi.waitFor(() => expect(bridge?.getStatus().registered).toBe(true), { timeout: 5000 });
+    await phone.ready();
   }
 
   async function stopBridge() {
@@ -172,10 +180,11 @@ export async function createBridgeApprovalFixture(options: {
 
   function send(frame: BridgeApprovalFrame) {
     if (!socket) throw new Error("fixture_bridge_not_connected");
-    socket.send(JSON.stringify(frame));
+    phone.send(frame);
   }
 
   async function command(frame: BridgeApprovalFrame) {
+    await phone.ready();
     const correlationId = `fixture-command-${++correlationSequence}`;
     const after = frames.length;
     send({ ...frame, correlationId });
@@ -187,6 +196,7 @@ export async function createBridgeApprovalFixture(options: {
     socket?.close(1011, "fixture remote reconnect");
     await waitForFrame((frame) => frame.type === "register", after);
     await vi.waitFor(() => expect(bridge?.getStatus().registered).toBe(true));
+    await phone.ready();
   }
 
   async function sendLosingReply(frame: BridgeApprovalFrame) {
@@ -228,6 +238,7 @@ export async function createBridgeApprovalFixture(options: {
     sendLosingReply, disconnectLocalRpc,
     get owner() { return owner!; },
     get management() { return client!.socketConnection; },
+    get localRequests() { return client!.requests; },
     bundle,
   };
 }

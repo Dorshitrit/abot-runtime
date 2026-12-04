@@ -76,23 +76,6 @@ export function validateCompanionInstaller(
   };
 }
 
-export function validateWslDistribution(
-  distribution?: string,
-): string | undefined {
-  if (distribution === undefined) return undefined;
-  if (!/^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$/u.test(distribution))
-    throw new InstallerInputError("The WSL distribution name is invalid.");
-  if (distribution.toLowerCase().startsWith("docker-desktop"))
-    throw new InstallerInputError(
-      "Docker Desktop internal distributions cannot be changed by this setup.",
-    );
-  return distribution;
-}
-
-export function installerMetadataBase64(value: unknown): string {
-  return Buffer.from(JSON.stringify(value), "utf8").toString("base64");
-}
-
 export function shellString(value: string): string {
   return "'" + value.replaceAll("'", "'\"'\"'") + "'";
 }

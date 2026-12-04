@@ -43,6 +43,7 @@ test("the CLI shutdown handler closes the gateway even when Web UI close rejects
   const running = runAbotCli(["start"]);
   const result = running.catch((error) => error);
   await vi.waitFor(() => expect(handles.startWeb).toHaveBeenCalledOnce());
+  expect(handles.startWeb).toHaveBeenCalledWith(expect.objectContaining({sandboxMaintenanceOnStart:true}));
   const shutdown = process
     .listeners("SIGINT")
     .find((listener) => !prior.SIGINT.has(listener))!;

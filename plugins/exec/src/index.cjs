@@ -247,6 +247,44 @@ function failureFromError(error, options) {
   });
 }
 
+// src/plugin-sdk/sandbox-write-receipt.ts
+function isConfirmedSandboxWriteCount(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function confirmedSandboxProjectWrites(receipt) {
+  if (receipt.workspace?.temporary) return void 0;
+  return isConfirmedSandboxWriteCount(receipt.appliedFiles) ? receipt.appliedFiles : void 0;
+}
+function projectSandboxWriteReceipt(result) {
+  const lines = [];
+  const count = confirmedSandboxProjectWrites(result);
+  if (count) {
+    lines.push("ABot wrote " + count + (count === 1 ? " file" : " files") + " to the selected project.");
+  }
+  if (result.workspace?.temporary) {
+    lines.push(result.changeSetId ? "Files were saved in the temporary workspace. Download them from this reply. Snapshot ID: " + result.changeSetId + "." : "The command ran in a temporary workspace.");
+  } else if (result.changeSetId) {
+    lines.push("Review the changed files in this reply. Change set: " + result.changeSetId + ".");
+  }
+  const summary = lines.join(" ");
+  const fileReceiptId = result.workspace?.fileReceiptId;
+  const changeSetId = result.changeSetId;
+  const sandboxFiles = fileReceiptId || changeSetId ? {
+    source: "local",
+    temporary: result.workspace?.temporary === true,
+    ...fileReceiptId ? { fileReceiptId } : {},
+    ...changeSetId ? { changeSetId } : {}
+  } : void 0;
+  return {
+    summary,
+    data: {
+      ...sandboxFiles ? { eventMeta: { sandboxFiles } } : {},
+      ...count ? { appliedFiles: count, mutationEvidence: true, mutationGrounding: summary } : {},
+      ...result.changeSetId ? { changeSetId: result.changeSetId } : {}
+    }
+  };
+}
+
 // src/plugin-sdk/context-text-result.ts
 function deliverPluginTextResult(result, fields, budget) {
   const assessed = enforcePluginResultByteBudget(result, budget);
@@ -569,6 +607,46 @@ function summarizeExecFilesystemObservation(delta, logicalRoot) {
   return `No filesystem changes observed ${scope}; observation ${coverage}.`;
 }
 
+// plugins/exec/source/errors.ts
+function terminalExecError(reason, exitCode, execution) {
+  switch (reason) {
+    case "aborted":
+      return { errorCode: "exec_aborted", message: "The exec request was aborted." };
+    case "spawn_failed":
+      return { errorCode: "exec_spawn_failed", message: "The runtime could not start the configured non-interactive shell." };
+    case "sandbox_failed":
+      return { errorCode: "exec_sandbox_failed", message: "The sandbox could not finish the command or collect its changes." };
+    case "idle_timeout":
+      return { errorCode: "exec_idle_timeout", message: `The command produced no output for ${execution.idleTimeoutMs}ms.` };
+    case "hard_timeout":
+      return { errorCode: "exec_hard_timeout", message: `The command exceeded the ${execution.hardTimeoutMs}ms hard timeout.` };
+    default:
+      return { errorCode: "non_zero_exit", message: `The command exited with code ${exitCode}.` };
+  }
+}
+var ExecPluginError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "ExecPluginError";
+    this.code = code;
+  }
+};
+function execFailureFromError(error, operation) {
+  if (error instanceof ExecPluginError) {
+    return failureResult({
+      errorCode: error.code,
+      message: error.message,
+      output: `${operation} failed: ${error.message}`
+    });
+  }
+  return failureFromError(error, {
+    fallbackCode: `${operation}_failed`,
+    fallbackMessage: `${operation} failed without a safe diagnostic.`,
+    operation
+  });
+}
+
 // plugins/exec/source/result-presentation.ts
 var EXEC_CONTEXT_TEXT_FIELDS = Object.freeze(["stdout", "stderr"]);
 function streamReceipt(snapshot, field) {
@@ -679,22 +757,20 @@ async function finalizeExecResult(params) {
   const { snapshot, execution } = params;
   const exitCode = snapshot.exitCode ?? -1;
   const cancellationIsSuccess = params.cancellationIsSuccess === true && snapshot.terminationReason === "cancelled";
-  const filesystemDelta = await captureFilesystemDelta(execution);
-  const filesystemSummary = summarizeExecFilesystemObservation(
-    filesystemDelta,
-    execution.cwd.logicalPath
-  );
-  const observedStateChange = filesystemDelta?.observedStateChange === true;
+  const filesystemDelta = execution.sandboxed ? null : await captureFilesystemDelta(execution);
+  const writes = execution.sandboxed ? projectSandboxWriteReceipt(snapshot) : void 0;
+  const filesystemSummary = execution.sandboxed ? writes?.summary || "Execution environment: sandbox." : summarizeExecFilesystemObservation(filesystemDelta, execution.cwd.logicalPath);
+  const observedStateChange = filesystemDelta?.observedStateChange === true || writes?.data.mutationEvidence === true;
   const filesystemEvidence = observedStateChange && filesystemDelta ? projectExecFilesystemEvidence(
     filesystemDelta,
     execution.cwd.logicalPath
   ) : null;
   const commandHasData = snapshot.stdout.sawOutput || snapshot.stderr.sawOutput;
   const ok = exitCode === 0 || cancellationIsSuccess;
-  const inconclusiveSuccess = exitCode === 0 && !commandHasData && !observedStateChange;
-  const producedNewInformation = observedStateChange || cancellationIsSuccess || ok && commandHasData;
+  const inconclusiveSuccess = exitCode === 0 && !commandHasData && !observedStateChange && !writes?.data.changeSetId;
+  const producedNewInformation = observedStateChange || Boolean(writes?.data.changeSetId) || cancellationIsSuccess || ok && commandHasData;
   const actions = filesystemDelta?.actions ?? [];
-  const resultSummary = cancellationIsSuccess ? "Result summary: the running command was cancelled." : inconclusiveSuccess ? "Result summary: the command completed without observable output or filesystem change. Inspect a concrete target or use a dedicated creation capability." : "";
+  const resultSummary = cancellationIsSuccess ? "Result summary: the running command was cancelled." : inconclusiveSuccess ? execution.sandboxed ? "Result summary: the sandbox command completed without output or a file receipt." : "Result summary: the command completed without observable output or filesystem change. Inspect a concrete target or use a dedicated creation capability." : "";
   const rendered = renderedOutput(
     [
       `Command: ${execution.commandPreview}`,
@@ -703,6 +779,9 @@ async function finalizeExecResult(params) {
       `Process status: ${snapshot.terminationReason ?? "completed"}`,
       `Exit code: ${exitCode}`,
       filesystemSummary,
+      ...execution.sandboxed && snapshot.workspace ? [
+        `The isolated copy contained ${snapshot.workspace.includedFiles} files. Excluded entries: ${snapshot.workspace.excludedInputs} at input and ${snapshot.workspace.excludedOutputs} at export.`
+      ] : [],
       ...filesystemEvidence ? filesystemEvidence.outputLines : [],
       "STDOUT:",
       streamReceipt(snapshot.stdout, "stdout"),
@@ -719,7 +798,7 @@ async function finalizeExecResult(params) {
     processId: snapshot.processId,
     processStatus,
     outputBounds: outputBoundsData(snapshot, rendered.metadata),
-    ...filesystemDelta ? { filesystemObservation: filesystemDelta.observation } : { filesystemObservation: { available: false } },
+    ...execution.sandboxed ? { sandboxed: true, ...snapshot.workspace ? { workspace: snapshot.workspace } : {}, ...writes?.data } : { filesystemObservation: filesystemDelta?.observation ?? { available: false } },
     observationMeta: {
       kind: "volatile_external",
       carryPolicy: "never"
@@ -738,26 +817,31 @@ async function finalizeExecResult(params) {
   if (ok && (!inconclusiveSuccess || cancellationIsSuccess)) {
     return deliverPluginTextResult({ ok: true, ...common }, EXEC_CONTEXT_TEXT_FIELDS, params.resultBudget);
   }
-  const errorCode = inconclusiveSuccess ? "no_observable_result" : snapshot.terminationReason === "aborted" ? "exec_aborted" : snapshot.terminationReason === "spawn_failed" ? "exec_spawn_failed" : snapshot.terminationReason === "idle_timeout" ? "exec_idle_timeout" : snapshot.terminationReason === "hard_timeout" ? "exec_hard_timeout" : "non_zero_exit";
-  const error = inconclusiveSuccess ? resultSummary : errorCode === "exec_aborted" ? "The exec request was aborted." : errorCode === "exec_spawn_failed" ? "The runtime could not start the configured non-interactive shell." : errorCode === "exec_idle_timeout" ? `The command produced no output for ${execution.idleTimeoutMs}ms.` : errorCode === "exec_hard_timeout" ? `The command exceeded the ${execution.hardTimeoutMs}ms hard timeout.` : `The command exited with code ${exitCode}.`;
+  const failure = inconclusiveSuccess ? { errorCode: "no_observable_result", message: resultSummary } : terminalExecError(snapshot.terminationReason, exitCode, execution);
+  const failureSummary = `${failure.message} ${filesystemSummary}`;
   return deliverPluginTextResult({
     ok: false,
     ...common,
-    error: `${error} ${filesystemSummary} Process exit status does not establish that earlier effects were undone.`,
-    errorCode
+    error: execution.sandboxed ? failureSummary : `${failureSummary} Process exit status does not establish that earlier effects were undone.`,
+    errorCode: failure.errorCode
   }, EXEC_CONTEXT_TEXT_FIELDS, params.resultBudget);
 }
 
 // plugins/exec/source/retained-output-failure.ts
 function retainedOutputFailure(snapshot, context) {
   const expired = hasUnavailableOutput(snapshot);
+  const writes = projectSandboxWriteReceipt(snapshot);
+  const message = expired ? "The retained output expired or is no longer available. The command was already started; it has not been run again." : snapshot.outputFailure ? "Output storage or delivery failed. The command was already started; do not run it again. Any committed bytes are retained for the configured retention period; complete output delivery is not confirmed." : "The output exceeds the delivery envelope and remains retained. The command was already executed; do not run it again.";
   return failureResult(
     {
       errorCode: expired ? "exec_output_expired" : snapshot.outputFailure ? "exec_output_storage_failed" : "exec_output_delivery_pending",
-      message: expired ? "The retained output expired or is no longer available. The command was already started; it has not been run again." : snapshot.outputFailure ? "Output storage or delivery failed. The command was already started; do not run it again. Any committed bytes are retained for the configured retention period; complete output delivery is not confirmed." : "The output exceeds the delivery envelope and remains retained. The command was already executed; do not run it again.",
+      message,
+      ...writes.summary ? { output: message + "\n" + writes.summary } : {},
       data: {
         processId: snapshot.processId,
         processStatus: snapshot.status,
+        ...snapshot.workspace?.temporary ? { workspace: snapshot.workspace } : {},
+        ...writes.data,
         nextCursor: snapshot.nextCursor,
         ...snapshot.exitCode !== void 0 ? { exitCode: snapshot.exitCode } : {},
         ...snapshot.terminationReason ? { terminationReason: snapshot.terminationReason } : {},
@@ -772,30 +856,6 @@ function retainedOutputFailure(snapshot, context) {
 function hasUnavailableOutput(snapshot) {
   if (snapshot.outputFailure?.code === "exec_output_expired") return true;
   return snapshot.outputFailure?.code === "exec_output_expired_or_unavailable";
-}
-
-// plugins/exec/source/errors.ts
-var ExecPluginError = class extends Error {
-  code;
-  constructor(code, message) {
-    super(message);
-    this.name = "ExecPluginError";
-    this.code = code;
-  }
-};
-function execFailureFromError(error, operation) {
-  if (error instanceof ExecPluginError) {
-    return failureResult({
-      errorCode: error.code,
-      message: error.message,
-      output: `${operation} failed: ${error.message}`
-    });
-  }
-  return failureFromError(error, {
-    fallbackCode: `${operation}_failed`,
-    fallbackMessage: `${operation} failed without a safe diagnostic.`,
-    operation
-  });
 }
 
 // plugins/exec/source/terminal-delivery.ts
@@ -967,9 +1027,10 @@ async function readOutputSnapshot(directory, ownerId, body) {
 
 // plugins/exec/source/request-resources.ts
 var ExecRequestResources = class {
-  constructor(manager, pending, preparation) {
+  constructor(manager, pending, preparation, sandboxed = false) {
     this.manager = manager;
     this.pending = pending;
+    this.sandboxed = sandboxed;
     const state = preparation?.requestState;
     if (!state) return;
     const saved = state.read("exec.terminal.v1");
@@ -981,6 +1042,7 @@ var ExecRequestResources = class {
   }
   manager;
   pending;
+  sandboxed;
   owned = /* @__PURE__ */ new Map();
   restored = /* @__PURE__ */ new Map();
   deliveries = /* @__PURE__ */ new Map();
@@ -1043,6 +1105,8 @@ var ExecRequestResources = class {
     for (const entry of value.executions) {
       if (!isSavedExecution(entry) || this.restored.has(entry.processId))
         throw invalid();
+      if (entry.execution.sandboxed === true !== this.sandboxed)
+        throw new Error("exec_terminal_isolation_changed");
       const before = entry.execution.filesystemStateBefore;
       this.restored.set(entry.processId, structuredClone(entry));
       this.deliveries.set(entry.processId, new ExecTerminalDelivery());
@@ -1077,7 +1141,18 @@ function isSavedExecution(value) {
     Number.isFinite
   ))
     return false;
+  if (value.snapshot.appliedFiles !== void 0 && (!value.execution.sandboxed || !isConfirmedSandboxWriteCount(value.snapshot.appliedFiles))) return false;
+  const receipt = value.snapshot.workspace;
+  if (receipt !== void 0 && (!value.execution.sandboxed || !isRecord(receipt) || ![receipt.includedFiles, receipt.excludedInputs, receipt.excludedOutputs].every(
+    (count) => typeof count === "number" && Number.isSafeInteger(count) && count >= 0 && count <= 24e3
+  ))) return false;
+  if (receipt?.fileReceiptId !== void 0 && (typeof receipt.fileReceiptId !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.fileReceiptId))) return false;
+  if (receipt?.temporary !== void 0 && (receipt.temporary !== true || value.snapshot.appliedFiles !== void 0)) return false;
   const before = value.execution.filesystemStateBefore;
+  if (value.execution.sandboxed !== void 0 && value.execution.sandboxed !== true)
+    return false;
+  if (value.execution.sandboxed && before !== null) return false;
+  if (value.snapshot.changeSetId !== void 0 && (!value.execution.sandboxed || typeof value.snapshot.changeSetId !== "string")) return false;
   return before === null || isRecord(before) && typeof before.absoluteRoot === "string" && typeof before.logicalRoot === "string" && typeof before.rootExists === "boolean" && typeof before.complete === "boolean" && Array.isArray(before.entries) && before.entries.every(
     (entry) => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === "string" && isRecord(entry[1]) && typeof entry[1].kind === "string" && [entry[1].mode, entry[1].size, entry[1].mtimeMs].every(
       Number.isFinite
@@ -1143,6 +1218,10 @@ async function resolveExecWorkingDirectory(pluginContext, executionContext, rawP
     executionContext,
     requestedPath
   );
+  if (pluginContext.commandSandbox) {
+    const absolutePath2 = (0, import_node_path3.resolve)(target.absolutePath);
+    return Object.freeze({ absolutePath: absolutePath2, logicalPath: logicalDirectory(absolutePath2, target.base) });
+  }
   let absolutePath;
   let info;
   try {
@@ -1176,629 +1255,19 @@ async function resolveExecWorkingDirectory(pluginContext, executionContext, rawP
 var import_node_crypto6 = require("node:crypto");
 var import_node_os = require("node:os");
 var import_node_path7 = require("node:path");
+var import_promises12 = require("node:stream/promises");
 
-// plugins/exec/source/process-output.ts
-function streamReceipt2(body) {
-  return {
-    text: "",
-    sawOutput: (body?.endByte ?? 0) > 0,
-    metadata: {
-      truncated: false,
-      originalChars: 0,
-      returnedChars: 0,
-      omittedChars: 0
-    },
-    ...body ? { body } : {}
-  };
-}
-async function createExecProcessOutput(store, ownerId) {
-  const stdout = await store.createWriter({ ownerId, stream: "stdout" });
-  let stderr;
-  try {
-    stderr = await store.createWriter({ ownerId, stream: "stderr" });
-  } catch (error) {
-    await stdout.dispose();
-    throw error;
-  }
-  const offsets = { stdout: 0, stderr: 0 };
-  let settled;
-  let failure;
-  let finished2 = false;
-  let tail = Promise.resolve();
-  const serialize = async (operation) => {
-    const previous = tail;
-    let release = () => {
-    };
-    tail = new Promise((resolve2) => {
-      release = resolve2;
-    });
-    await previous;
-    try {
-      return await operation();
-    } finally {
-      release();
-    }
-  };
-  const recordFailure = (error) => {
-    failure ??= error instanceof Error ? error.message : "exec_output_write_failed";
-  };
-  const capture = async () => {
-    try {
-      const out = await stdout.snapshot({
-        startByte: offsets.stdout,
-        endByte: finished2 ? stdout.byteLength : stdout.utf8ByteLength
-      });
-      const err = await stderr.snapshot({
-        startByte: offsets.stderr,
-        endByte: finished2 ? stderr.byteLength : stderr.utf8ByteLength
-      });
-      return {
-        stdout: streamReceipt2(out),
-        stderr: streamReceipt2(err),
-        ...failureReceipt()
-      };
-    } catch (error) {
-      recordFailure(error);
-      return {
-        stdout: streamReceipt2(),
-        stderr: streamReceipt2(),
-        ...failureReceipt()
-      };
-    }
-  };
-  const failureReceipt = () => failure ? {
-    outputFailure: {
-      code: failure,
-      stdoutBytes: stdout.byteLength,
-      stderrBytes: stderr.byteLength
-    }
-  } : {};
-  return Object.freeze({
-    attach(streams, onActivity, onFailure) {
-      for (const name of ["stdout", "stderr"]) {
-        const source = streams[name];
-        const writer = name === "stdout" ? stdout : stderr;
-        source.on("data", onActivity);
-        const failed = (error) => {
-          recordFailure(error);
-          source.pause();
-          onFailure();
-        };
-        writer.sink.on("error", failed);
-        source.on("error", failed);
-        source.pipe(writer.sink);
-      }
-    },
-    async finish() {
-      if (!stdout.sink.writableEnded) stdout.sink.end();
-      if (!stderr.sink.writableEnded) stderr.sink.end();
-      const outcomes = await Promise.allSettled([
-        stdout.completion,
-        stderr.completion
-      ]);
-      for (const outcome of outcomes)
-        if (outcome.status === "rejected") recordFailure(outcome.reason);
-      await serialize(async () => {
-        finished2 = true;
-        settled = await capture();
-      });
-    },
-    peek() {
-      return serialize(async () => settled ?? await capture());
-    },
-    checkpoint() {
-      if (!settled) throw new Error("exec_snapshot_not_quiescent");
-      return settled;
-    },
-    accept(snapshot) {
-      return serialize(async () => {
-        if (snapshot.outputFailure)
-          throw new Error("exec_output_not_delivered");
-        for (const name of ["stdout", "stderr"]) {
-          const body = snapshot[name].body;
-          const writer = name === "stdout" ? stdout : stderr;
-          if (!body || body.startByte !== offsets[name] || body.endByte > writer.byteLength)
-            throw new Error("exec_output_snapshot_mismatch");
-        }
-        offsets.stdout = snapshot.stdout.body.endByte;
-        offsets.stderr = snapshot.stderr.body.endByte;
-        if (finished2) settled = await capture();
-      });
-    },
-    async dispose() {
-      await Promise.all([stdout.dispose(), stderr.dispose()]);
-    }
-  });
-}
-
-// plugins/exec/source/output-store.ts
-var import_promises10 = require("node:fs/promises");
-var import_node_path5 = require("node:path");
-
-// plugins/exec/source/output-contracts.ts
-var DEFAULT_EXEC_OUTPUT_RETENTION_MS = 7 * 24 * 60 * 6e4;
-var EXEC_OUTPUT_IO_CHUNK_BYTES = 64 * 1024;
-
-// plugins/exec/source/output-range-reader.ts
-var import_node_crypto4 = require("node:crypto");
-var import_promises5 = require("node:fs/promises");
-function assertOutputRange(startByte, endByte, availableBytes) {
-  if (!Number.isSafeInteger(startByte) || startByte < 0)
-    throw outputFailure("range_invalid");
-  if (!Number.isSafeInteger(endByte) || endByte < startByte)
-    throw outputFailure("range_invalid");
-  if (endByte > availableBytes) throw outputFailure("range_invalid");
-}
-async function* readOutputFileRange(path, range) {
-  assertOutputRange(
-    range.offset,
-    range.offset + range.length,
-    Number.MAX_SAFE_INTEGER
-  );
-  if (!Number.isSafeInteger(range.maxChunkBytes) || range.maxChunkBytes < 1 || range.maxChunkBytes > EXEC_OUTPUT_IO_CHUNK_BYTES)
-    throw outputFailure("chunk_size_invalid");
-  range.signal?.throwIfAborted();
-  const handle = await (0, import_promises5.open)(path, "r").catch((error) => {
-    throw outputFailure("read_failed", error);
-  });
-  try {
-    const end = range.offset + range.length;
-    let position = range.offset;
-    while (position < end) {
-      range.signal?.throwIfAborted();
-      const buffer = Buffer.allocUnsafe(
-        Math.min(range.maxChunkBytes, end - position)
-      );
-      const { bytesRead } = await handle.read(
-        buffer,
-        0,
-        buffer.length,
-        position
-      );
-      if (bytesRead === 0) throw outputFailure("body_incomplete");
-      position += bytesRead;
-      yield buffer.subarray(0, bytesRead);
-    }
-    range.signal?.throwIfAborted();
-  } catch (error) {
-    if (range.signal?.aborted) throw error;
-    if (error instanceof ExecPluginError) throw error;
-    throw outputFailure("read_failed", error);
-  } finally {
-    await handle.close();
-  }
-}
-async function hashOutputRange(path, startByte, endByte, signal) {
-  const hash = (0, import_node_crypto4.createHash)("sha256");
-  for await (const chunk of readOutputFileRange(path, {
-    offset: startByte,
-    length: endByte - startByte,
-    maxChunkBytes: EXEC_OUTPUT_IO_CHUNK_BYTES,
-    ...signal ? { signal } : {}
-  }))
-    hash.update(chunk);
-  return `sha256:${hash.digest("hex")}`;
-}
-async function assertOutputBodyHash(path, body, signal) {
-  assertOutputRange(body.startByte, body.endByte, Number.MAX_SAFE_INTEGER);
-  if (body.byteLength !== body.endByte - body.startByte)
-    throw outputFailure("snapshot_binding_invalid");
-  if (await hashOutputRange(path, body.startByte, body.endByte, signal) !== body.sha256)
-    throw outputFailure("body_hash_mismatch");
-}
-
-// plugins/exec/source/output-maintenance.ts
-var import_promises6 = require("node:fs/promises");
-var MAX_CLEANUP_INTERVAL_MS = 60 * 6e4;
-var jobs = /* @__PURE__ */ new Map();
-function scheduleExecOutputCleanup(root, retentionMs, cleanup) {
-  const intervalMs = Math.max(
-    1,
-    Math.min(retentionMs, MAX_CLEANUP_INTERVAL_MS)
-  );
-  const previous = jobs.get(root);
-  if (previous) {
-    previous.cleanup = cleanup;
-    previous.intervalMs = intervalMs;
-    previous.requested = true;
-    return;
-  }
-  const job = { cleanup, intervalMs, requested: false };
-  jobs.set(root, job);
-  const sweep = async () => {
-    job.requested = false;
-    let empty = false;
-    try {
-      await job.cleanup();
-      empty = (await (0, import_promises6.readdir)(root).catch((error) => {
-        if (error.code === "ENOENT") return [];
-        throw error;
-      })).length === 0;
-    } catch {
-      process.emitWarning(
-        "EXEC output cleanup failed; a later sweep will retry.",
-        {
-          code: "EXEC_OUTPUT_CLEANUP_FAILED"
-        }
-      );
-    }
-    if (empty && !job.requested) {
-      jobs.delete(root);
-      return;
-    }
-    const timer = setTimeout(() => {
-      void sweep();
-    }, job.intervalMs);
-    timer.unref();
-  };
-  void sweep();
-}
-
-// plugins/exec/source/output-retention.ts
-var import_promises7 = require("node:fs/promises");
-var import_node_path4 = require("node:path");
-async function outputCaptureCompletedAt(directory, owner) {
-  if (owner?.completedAt !== null && owner?.completedAt !== void 0)
-    return owner.completedAt;
-  const entries = await (0, import_promises7.readdir)(directory, { withFileTypes: true });
-  const captures = entries.filter(
-    (entry) => entry.isFile() && entry.name.endsWith(".bytes")
-  );
-  if (!captures.length) return (await (0, import_promises7.stat)(directory)).mtimeMs;
-  const times = await Promise.all(
-    captures.map(
-      async (entry) => (await (0, import_promises7.stat)((0, import_node_path4.join)(directory, entry.name))).mtimeMs
-    )
-  );
-  return Math.max(...times);
-}
-async function hasOutputExpired(directory, owner, now, retentionMs) {
-  return now - await outputCaptureCompletedAt(directory, owner) >= retentionMs;
-}
-
-// plugins/exec/source/output-utf8-boundary.ts
-function incompleteUtf8TailBytes(tail) {
-  if (tail.length === 0) return 0;
-  let lead = tail.length - 1;
-  while (lead >= 0 && (tail[lead] & 192) === 128) lead -= 1;
-  if (lead < 0) return 0;
-  const byte = tail[lead];
-  let expected = 1;
-  if (byte >= 194 && byte <= 223) expected = 2;
-  if (byte >= 224 && byte <= 239) expected = 3;
-  if (byte >= 240 && byte <= 244) expected = 4;
-  const available = tail.length - lead;
-  return available < expected ? available : 0;
-}
-
-// plugins/exec/source/output-writer.ts
-var import_node_crypto5 = require("node:crypto");
-var import_promises8 = require("node:fs/promises");
-var import_node_stream = require("node:stream");
-var import_promises9 = require("node:stream/promises");
-var OutputFileSink = class extends import_node_stream.Writable {
-  constructor(file) {
-    super({ highWaterMark: EXEC_OUTPUT_IO_CHUNK_BYTES });
-    this.file = file;
-  }
-  file;
-  committedBytes = 0;
-  utf8ByteLength = 0;
-  tail = Buffer.alloc(0);
-  _write(chunk, _encoding, callback) {
-    this.writeChunk(chunk).then(
-      () => callback(),
-      (error) => callback(outputFailure("write_failed", error))
-    );
-  }
-  async writeChunk(chunk) {
-    let offset = 0;
-    while (offset < chunk.length) {
-      const length = Math.min(
-        EXEC_OUTPUT_IO_CHUNK_BYTES,
-        chunk.length - offset
-      );
-      const { bytesWritten } = await this.file.write(
-        chunk,
-        offset,
-        length,
-        this.committedBytes
-      );
-      if (bytesWritten === 0) throw outputFailure("write_zero_progress");
-      const written = chunk.subarray(offset, offset + bytesWritten);
-      this.tail = Buffer.concat([this.tail, written.subarray(-4)]).subarray(-4);
-      offset += bytesWritten;
-      this.committedBytes += bytesWritten;
-      this.utf8ByteLength = this.committedBytes - incompleteUtf8TailBytes(this.tail);
-    }
-  }
-  _final(callback) {
-    this.file.datasync().then(
-      () => callback(),
-      (error) => callback(outputFailure("write_failed", error))
-    );
-  }
-  _destroy(error, callback) {
-    this.file.close().then(
-      () => callback(error),
-      (cause) => callback(error ?? outputFailure("close_failed", cause))
-    );
-  }
-};
-async function createOutputWriter(params) {
-  const streamId = (0, import_node_crypto5.randomUUID)();
-  const path = outputStreamPath(params.directory, streamId);
-  const file = await (0, import_promises8.open)(path, "wx+", 384).catch((error) => {
-    throw outputFailure("write_failed", error);
-  });
-  const sink = new OutputFileSink(file);
-  const completion = (0, import_promises9.finished)(sink).finally(params.onClosed);
-  void completion.catch(() => void 0);
-  return Object.freeze({
-    sink,
-    get byteLength() {
-      return sink.committedBytes;
-    },
-    get utf8ByteLength() {
-      return sink.utf8ByteLength;
-    },
-    completion,
-    async snapshot(range = {
-      startByte: 0
-    }) {
-      if (sink.errored) throw sink.errored;
-      const startByte = range.startByte;
-      const endByte = range.endByte ?? sink.committedBytes;
-      assertOutputRange(startByte, endByte, sink.committedBytes);
-      const body = Object.freeze({
-        id: (0, import_node_crypto5.randomUUID)(),
-        stream: params.stream,
-        startByte,
-        endByte,
-        byteLength: endByte - startByte,
-        sha256: await hashOutputRange(path, startByte, endByte)
-      });
-      await writeOutputMetadata(outputSnapshotPath(params.directory, body.id), {
-        kind: "exec_output_snapshot_v1",
-        ownerId: params.ownerId,
-        streamId,
-        body
-      });
-      return body;
-    },
-    async dispose() {
-      if (!sink.destroyed) sink.destroy();
-      await completion.catch(() => void 0);
-    }
-  });
-}
-
-// plugins/exec/source/output-store.ts
-var activeWriters = /* @__PURE__ */ new Map();
-var activeReaders = /* @__PURE__ */ new Map();
-var ownerOperations = /* @__PURE__ */ new Map();
-async function withOutputOwnerLock(directory, operation) {
-  const previous = ownerOperations.get(directory) ?? Promise.resolve();
-  let release = () => {
-  };
-  const current = new Promise((resolve2) => {
-    release = resolve2;
-  });
-  ownerOperations.set(directory, current);
-  await previous;
-  try {
-    return await operation();
-  } finally {
-    release();
-    if (ownerOperations.get(directory) === current)
-      ownerOperations.delete(directory);
-  }
-}
-function createExecOutputStore(params) {
-  const root = outputStorageRoot(params.stateDir);
-  const retentionMs = params.retentionMs ?? DEFAULT_EXEC_OUTPUT_RETENTION_MS;
-  if (!Number.isSafeInteger(retentionMs) || retentionMs < 0)
-    throw outputFailure("retention_invalid");
-  const now = params.now ?? Date.now;
-  async function retain(directory, ownerId) {
-    await prepareOutputOwnerDirectory(directory);
-    const previous = await readOutputOwner(directory);
-    if (previous && previous.ownerId !== ownerId)
-      throw outputFailure("owner_binding_invalid");
-    if (previous?.completedAt === null) return;
-    await writeOutputMetadata((0, import_node_path5.join)(directory, "owner.json"), {
-      kind: "exec_output_owner_v1",
-      ownerId,
-      completedAt: null
-    });
-  }
-  const store = Object.freeze({
-    async createWriter(input) {
-      if (input.stream !== "stdout" && input.stream !== "stderr")
-        throw outputFailure("stream_invalid");
-      const directory = outputOwnerDirectory(root, input.ownerId);
-      return withOutputOwnerLock(directory, async () => {
-        await retain(directory, input.ownerId);
-        const writer = await createOutputWriter({
-          directory,
-          ownerId: input.ownerId,
-          stream: input.stream,
-          async onClosed() {
-            await withOutputOwnerLock(directory, async () => {
-              const count = (activeWriters.get(directory) ?? 1) - 1;
-              if (count > 0) activeWriters.set(directory, count);
-              if (count > 0) return;
-              activeWriters.delete(directory);
-              await writeOutputMetadata((0, import_node_path5.join)(directory, "owner.json"), {
-                kind: "exec_output_owner_v1",
-                ownerId: input.ownerId,
-                completedAt: now()
-              });
-            });
-          }
-        });
-        activeWriters.set(directory, (activeWriters.get(directory) ?? 0) + 1);
-        store.startMaintenance();
-        return writer;
-      });
-    },
-    async *readRange(input) {
-      const directory = outputOwnerDirectory(root, input.ownerId);
-      assertOutputRange(
-        input.offset,
-        input.offset + input.length,
-        input.body.byteLength
-      );
-      await withOutputOwnerLock(directory, async () => {
-        const owner = await readOutputOwner(directory);
-        if (!owner) throw outputFailure("expired_or_unavailable");
-        if (owner.ownerId !== input.ownerId)
-          throw outputFailure("owner_binding_invalid");
-        if (!activeWriters.has(directory) && await hasOutputExpired(directory, owner, now(), retentionMs))
-          throw outputFailure("expired");
-        activeReaders.set(directory, (activeReaders.get(directory) ?? 0) + 1);
-      });
-      try {
-        const snapshot = await readOutputSnapshot(
-          directory,
-          input.ownerId,
-          input.body
-        );
-        const path = outputStreamPath(directory, snapshot.streamId);
-        await assertOutputBodyHash(path, input.body, input.signal);
-        yield* readOutputFileRange(path, {
-          offset: input.body.startByte + input.offset,
-          length: input.length,
-          maxChunkBytes: input.maxChunkBytes,
-          ...input.signal ? { signal: input.signal } : {}
-        });
-      } finally {
-        const count = (activeReaders.get(directory) ?? 1) - 1;
-        if (count > 0) activeReaders.set(directory, count);
-        if (count === 0) activeReaders.delete(directory);
-      }
-    },
-    startMaintenance() {
-      scheduleExecOutputCleanup(
-        root,
-        retentionMs,
-        () => store.cleanupExpired()
-      );
-    },
-    async cleanupExpired() {
-      const directories = await (0, import_promises10.readdir)(root, { withFileTypes: true }).catch(
-        (error) => {
-          if (error.code === "ENOENT") return [];
-          throw outputFailure("cleanup_failed", error);
-        }
-      );
-      let removed = 0;
-      for (const entry of directories) {
-        if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name))
-          continue;
-        const directory = (0, import_node_path5.join)(root, entry.name);
-        await withOutputOwnerLock(directory, async () => {
-          if (activeWriters.has(directory)) return;
-          if (activeReaders.has(directory)) return;
-          const owner = await readOutputOwner(directory);
-          if (owner && outputOwnerDirectory(root, owner.ownerId) !== directory)
-            throw outputFailure("owner_binding_invalid");
-          if (!await hasOutputExpired(directory, owner, now(), retentionMs))
-            return;
-          await (0, import_promises10.rm)(directory, { recursive: true });
-          removed += 1;
-        });
-      }
-      return removed;
-    }
-  });
-  return store;
-}
-
-// plugins/exec/source/output-snapshot.ts
-var import_node_string_decoder = require("node:string_decoder");
-
-// plugins/exec/source/process-output-buffer.ts
-var ExecOutputBuffer = class {
-  text = "";
-  sawOutput = false;
-  append(chunk) {
-    if (!chunk) return;
-    this.sawOutput = true;
-    this.text += sanitizeJsonText(chunk);
-  }
-  peek() {
-    const text = this.text;
-    return Object.freeze({
-      text,
-      sawOutput: this.sawOutput,
-      metadata: Object.freeze({
-        truncated: false,
-        originalChars: text.length,
-        returnedChars: text.length,
-        omittedChars: 0
-      })
-    });
-  }
-  accept(snapshot) {
-    if (!this.text.startsWith(snapshot.text)) {
-      throw new Error("exec_output_snapshot_mismatch");
-    }
-    this.text = this.text.slice(snapshot.text.length);
-  }
-  consume() {
-    const result = this.peek();
-    this.accept(result);
-    return result;
-  }
-};
-
-// plugins/exec/source/output-snapshot.ts
-function execOutputOwner(scope, processId) {
-  return JSON.stringify([scope, processId]);
-}
-async function materializeExecOutput(store, scope, snapshot) {
-  if (snapshot.outputFailure) return snapshot;
-  const ownerId = execOutputOwner(scope, snapshot.processId);
-  async function read(stream) {
-    if (!stream.body) return stream;
-    const decoder = new import_node_string_decoder.StringDecoder("utf8");
-    const buffer = new ExecOutputBuffer();
-    for await (const chunk of store.readRange({
-      ownerId,
-      body: stream.body,
-      offset: 0,
-      length: stream.body.byteLength,
-      maxChunkBytes: EXEC_OUTPUT_IO_CHUNK_BYTES
-    }))
-      buffer.append(decoder.write(Buffer.from(chunk)));
-    buffer.append(decoder.end());
-    return { ...buffer.peek(), sawOutput: stream.sawOutput, body: stream.body };
-  }
-  try {
-    const stdout = await read(snapshot.stdout);
-    const stderr = await read(snapshot.stderr);
-    return { ...snapshot, stdout, stderr };
-  } catch (error) {
-    return {
-      ...snapshot,
-      outputFailure: {
-        code: error instanceof ExecPluginError ? error.code : "exec_output_read_failed",
-        stdoutBytes: snapshot.stdout.body?.byteLength ?? 0,
-        stderrBytes: snapshot.stderr.body?.byteLength ?? 0
-      }
-    };
-  }
-}
+// plugins/exec/source/shell-process.ts
+var import_node_child_process = require("node:child_process");
 
 // plugins/exec/source/shell-platform.ts
 var import_node_fs2 = require("node:fs");
-var import_promises11 = require("node:fs/promises");
-var import_node_path6 = require("node:path");
+var import_promises5 = require("node:fs/promises");
+var import_node_path4 = require("node:path");
 var EXEC_SHELL = "/bin/bash";
 function execShell(platform = process.platform) {
   if (platform === "win32")
-    return import_node_path6.win32.join(
+    return import_node_path4.win32.join(
       process.env.SystemRoot ?? "C:\\Windows",
       "System32",
       "WindowsPowerShell",
@@ -1819,7 +1288,7 @@ async function assertSupportedShell(platform = process.platform) {
     );
   }
   try {
-    await (0, import_promises11.access)(execShell(platform), import_node_fs2.constants.X_OK);
+    await (0, import_promises5.access)(execShell(platform), import_node_fs2.constants.X_OK);
   } catch {
     throw new ExecPluginError(
       "exec_shell_unavailable",
@@ -1827,9 +1296,6 @@ async function assertSupportedShell(platform = process.platform) {
     );
   }
 }
-
-// plugins/exec/source/shell-process.ts
-var import_node_child_process = require("node:child_process");
 
 // plugins/exec/source/windows-shell-bootstrap.ts
 var WINDOWS_EXEC_BOOTSTRAP = [
@@ -1961,11 +1427,665 @@ function killExecProcessTree(child) {
   child.kill("SIGKILL");
 }
 
+// plugins/exec/source/command-process.ts
+async function startCommandProcess(request, sandbox, pathResolver) {
+  if (sandbox) {
+    try {
+      return await sandbox.start(request, pathResolver);
+    } catch (error) {
+      if (error instanceof Error && error.message === "sandbox_setup_busy")
+        throw new ExecPluginError("exec_sandbox_busy", "Sandbox maintenance is in progress. Retry after it finishes.");
+      if (error instanceof Error && error.message === "sandbox_update_verification_pending")
+        throw new ExecPluginError("exec_sandbox_update_required", "The sandbox update still needs verification. Open Plugins on the target computer to finish it.");
+      if (error instanceof Error && error.message === "sandbox_helper_update_required")
+        throw new ExecPluginError("exec_sandbox_update_required", "Open Plugins on the target computer and choose Update sandbox before running a terminal command.");
+      if (error instanceof Error && error.message === "sandbox_guest_unavailable")
+        throw new ExecPluginError("exec_sandbox_unavailable", "Open Plugins on the target computer and check its terminal sandbox status.");
+      throw new ExecPluginError(
+        "exec_sandbox_start_failed",
+        "The runtime could not start this command in the sandbox."
+      );
+    }
+  }
+  try {
+    const child = spawnExecShell(request.command, request.cwd);
+    const completion = new Promise((resolve3, reject) => {
+      child.once("error", reject);
+      child.once("close", (exitCode) => resolve3({ exitCode }));
+    });
+    return {
+      stdout: child.stdout,
+      stderr: child.stderr,
+      completion,
+      cancel: () => killExecProcessTree(child)
+    };
+  } catch {
+    throw new ExecPluginError(
+      "exec_spawn_failed",
+      "The runtime could not start the configured non-interactive shell."
+    );
+  }
+}
+
+// plugins/exec/source/process-output.ts
+function streamReceipt2(body) {
+  return {
+    text: "",
+    sawOutput: (body?.endByte ?? 0) > 0,
+    metadata: {
+      truncated: false,
+      originalChars: 0,
+      returnedChars: 0,
+      omittedChars: 0
+    },
+    ...body ? { body } : {}
+  };
+}
+async function createExecProcessOutput(store, ownerId) {
+  const stdout = await store.createWriter({ ownerId, stream: "stdout" });
+  let stderr;
+  try {
+    stderr = await store.createWriter({ ownerId, stream: "stderr" });
+  } catch (error) {
+    await stdout.dispose();
+    throw error;
+  }
+  const offsets = { stdout: 0, stderr: 0 };
+  let settled;
+  let failure;
+  let finished3 = false;
+  let tail = Promise.resolve();
+  const serialize = async (operation) => {
+    const previous = tail;
+    let release = () => {
+    };
+    tail = new Promise((resolve3) => {
+      release = resolve3;
+    });
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  };
+  const recordFailure = (error) => {
+    failure ??= error instanceof Error ? error.message : "exec_output_write_failed";
+  };
+  const capture = async () => {
+    try {
+      const out = await stdout.snapshot({
+        startByte: offsets.stdout,
+        endByte: finished3 ? stdout.byteLength : stdout.utf8ByteLength
+      });
+      const err = await stderr.snapshot({
+        startByte: offsets.stderr,
+        endByte: finished3 ? stderr.byteLength : stderr.utf8ByteLength
+      });
+      return {
+        stdout: streamReceipt2(out),
+        stderr: streamReceipt2(err),
+        ...failureReceipt()
+      };
+    } catch (error) {
+      recordFailure(error);
+      return {
+        stdout: streamReceipt2(),
+        stderr: streamReceipt2(),
+        ...failureReceipt()
+      };
+    }
+  };
+  const failureReceipt = () => failure ? {
+    outputFailure: {
+      code: failure,
+      stdoutBytes: stdout.byteLength,
+      stderrBytes: stderr.byteLength
+    }
+  } : {};
+  return Object.freeze({
+    attach(streams, onActivity, onFailure) {
+      for (const name of ["stdout", "stderr"]) {
+        const source = streams[name];
+        const writer = name === "stdout" ? stdout : stderr;
+        source.on("data", onActivity);
+        const failed = (error) => {
+          recordFailure(error);
+          source.pause();
+          onFailure();
+        };
+        writer.sink.on("error", failed);
+        source.on("error", failed);
+        source.pipe(writer.sink);
+      }
+    },
+    async finish() {
+      if (!stdout.sink.writableEnded) stdout.sink.end();
+      if (!stderr.sink.writableEnded) stderr.sink.end();
+      const outcomes = await Promise.allSettled([
+        stdout.completion,
+        stderr.completion
+      ]);
+      for (const outcome of outcomes)
+        if (outcome.status === "rejected") recordFailure(outcome.reason);
+      await serialize(async () => {
+        finished3 = true;
+        settled = await capture();
+      });
+    },
+    peek() {
+      return serialize(async () => settled ?? await capture());
+    },
+    checkpoint() {
+      if (!settled) throw new Error("exec_snapshot_not_quiescent");
+      return settled;
+    },
+    accept(snapshot) {
+      return serialize(async () => {
+        if (snapshot.outputFailure)
+          throw new Error("exec_output_not_delivered");
+        for (const name of ["stdout", "stderr"]) {
+          const body = snapshot[name].body;
+          const writer = name === "stdout" ? stdout : stderr;
+          if (!body || body.startByte !== offsets[name] || body.endByte > writer.byteLength)
+            throw new Error("exec_output_snapshot_mismatch");
+        }
+        offsets.stdout = snapshot.stdout.body.endByte;
+        offsets.stderr = snapshot.stderr.body.endByte;
+        if (finished3) settled = await capture();
+      });
+    },
+    async dispose() {
+      await Promise.all([stdout.dispose(), stderr.dispose()]);
+    }
+  });
+}
+
+// plugins/exec/source/output-store.ts
+var import_promises11 = require("node:fs/promises");
+var import_node_path6 = require("node:path");
+
+// plugins/exec/source/output-contracts.ts
+var DEFAULT_EXEC_OUTPUT_RETENTION_MS = 7 * 24 * 60 * 6e4;
+var EXEC_OUTPUT_IO_CHUNK_BYTES = 64 * 1024;
+
+// plugins/exec/source/output-range-reader.ts
+var import_node_crypto4 = require("node:crypto");
+var import_promises6 = require("node:fs/promises");
+function assertOutputRange(startByte, endByte, availableBytes) {
+  if (!Number.isSafeInteger(startByte) || startByte < 0)
+    throw outputFailure("range_invalid");
+  if (!Number.isSafeInteger(endByte) || endByte < startByte)
+    throw outputFailure("range_invalid");
+  if (endByte > availableBytes) throw outputFailure("range_invalid");
+}
+async function* readOutputFileRange(path, range) {
+  assertOutputRange(
+    range.offset,
+    range.offset + range.length,
+    Number.MAX_SAFE_INTEGER
+  );
+  if (!Number.isSafeInteger(range.maxChunkBytes) || range.maxChunkBytes < 1 || range.maxChunkBytes > EXEC_OUTPUT_IO_CHUNK_BYTES)
+    throw outputFailure("chunk_size_invalid");
+  range.signal?.throwIfAborted();
+  const handle = await (0, import_promises6.open)(path, "r").catch((error) => {
+    throw outputFailure("read_failed", error);
+  });
+  try {
+    const end = range.offset + range.length;
+    let position = range.offset;
+    while (position < end) {
+      range.signal?.throwIfAborted();
+      const buffer = Buffer.allocUnsafe(
+        Math.min(range.maxChunkBytes, end - position)
+      );
+      const { bytesRead } = await handle.read(
+        buffer,
+        0,
+        buffer.length,
+        position
+      );
+      if (bytesRead === 0) throw outputFailure("body_incomplete");
+      position += bytesRead;
+      yield buffer.subarray(0, bytesRead);
+    }
+    range.signal?.throwIfAborted();
+  } catch (error) {
+    if (range.signal?.aborted) throw error;
+    if (error instanceof ExecPluginError) throw error;
+    throw outputFailure("read_failed", error);
+  } finally {
+    await handle.close();
+  }
+}
+async function hashOutputRange(path, startByte, endByte, signal) {
+  const hash = (0, import_node_crypto4.createHash)("sha256");
+  for await (const chunk of readOutputFileRange(path, {
+    offset: startByte,
+    length: endByte - startByte,
+    maxChunkBytes: EXEC_OUTPUT_IO_CHUNK_BYTES,
+    ...signal ? { signal } : {}
+  }))
+    hash.update(chunk);
+  return `sha256:${hash.digest("hex")}`;
+}
+async function assertOutputBodyHash(path, body, signal) {
+  assertOutputRange(body.startByte, body.endByte, Number.MAX_SAFE_INTEGER);
+  if (body.byteLength !== body.endByte - body.startByte)
+    throw outputFailure("snapshot_binding_invalid");
+  if (await hashOutputRange(path, body.startByte, body.endByte, signal) !== body.sha256)
+    throw outputFailure("body_hash_mismatch");
+}
+
+// plugins/exec/source/output-maintenance.ts
+var import_promises7 = require("node:fs/promises");
+var MAX_CLEANUP_INTERVAL_MS = 60 * 6e4;
+var jobs = /* @__PURE__ */ new Map();
+function scheduleExecOutputCleanup(root, retentionMs, cleanup) {
+  const intervalMs = Math.max(
+    1,
+    Math.min(retentionMs, MAX_CLEANUP_INTERVAL_MS)
+  );
+  const previous = jobs.get(root);
+  if (previous) {
+    previous.cleanup = cleanup;
+    previous.intervalMs = intervalMs;
+    previous.requested = true;
+    return;
+  }
+  const job = { cleanup, intervalMs, requested: false };
+  jobs.set(root, job);
+  const sweep = async () => {
+    job.requested = false;
+    let empty = false;
+    try {
+      await job.cleanup();
+      empty = (await (0, import_promises7.readdir)(root).catch((error) => {
+        if (error.code === "ENOENT") return [];
+        throw error;
+      })).length === 0;
+    } catch {
+      process.emitWarning(
+        "EXEC output cleanup failed; a later sweep will retry.",
+        {
+          code: "EXEC_OUTPUT_CLEANUP_FAILED"
+        }
+      );
+    }
+    if (empty && !job.requested) {
+      jobs.delete(root);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void sweep();
+    }, job.intervalMs);
+    timer.unref();
+  };
+  void sweep();
+}
+
+// plugins/exec/source/output-retention.ts
+var import_promises8 = require("node:fs/promises");
+var import_node_path5 = require("node:path");
+async function outputCaptureCompletedAt(directory, owner) {
+  if (owner?.completedAt !== null && owner?.completedAt !== void 0)
+    return owner.completedAt;
+  const entries = await (0, import_promises8.readdir)(directory, { withFileTypes: true });
+  const captures = entries.filter(
+    (entry) => entry.isFile() && entry.name.endsWith(".bytes")
+  );
+  if (!captures.length) return (await (0, import_promises8.stat)(directory)).mtimeMs;
+  const times = await Promise.all(
+    captures.map(
+      async (entry) => (await (0, import_promises8.stat)((0, import_node_path5.join)(directory, entry.name))).mtimeMs
+    )
+  );
+  return Math.max(...times);
+}
+async function hasOutputExpired(directory, owner, now, retentionMs) {
+  return now - await outputCaptureCompletedAt(directory, owner) >= retentionMs;
+}
+
+// plugins/exec/source/output-utf8-boundary.ts
+function incompleteUtf8TailBytes(tail) {
+  if (tail.length === 0) return 0;
+  let lead = tail.length - 1;
+  while (lead >= 0 && (tail[lead] & 192) === 128) lead -= 1;
+  if (lead < 0) return 0;
+  const byte = tail[lead];
+  let expected = 1;
+  if (byte >= 194 && byte <= 223) expected = 2;
+  if (byte >= 224 && byte <= 239) expected = 3;
+  if (byte >= 240 && byte <= 244) expected = 4;
+  const available = tail.length - lead;
+  return available < expected ? available : 0;
+}
+
+// plugins/exec/source/output-writer.ts
+var import_node_crypto5 = require("node:crypto");
+var import_promises9 = require("node:fs/promises");
+var import_node_stream = require("node:stream");
+var import_promises10 = require("node:stream/promises");
+var OutputFileSink = class extends import_node_stream.Writable {
+  constructor(file) {
+    super({ highWaterMark: EXEC_OUTPUT_IO_CHUNK_BYTES });
+    this.file = file;
+  }
+  file;
+  committedBytes = 0;
+  utf8ByteLength = 0;
+  tail = Buffer.alloc(0);
+  _write(chunk, _encoding, callback) {
+    this.writeChunk(chunk).then(
+      () => callback(),
+      (error) => callback(outputFailure("write_failed", error))
+    );
+  }
+  async writeChunk(chunk) {
+    let offset = 0;
+    while (offset < chunk.length) {
+      const length = Math.min(
+        EXEC_OUTPUT_IO_CHUNK_BYTES,
+        chunk.length - offset
+      );
+      const { bytesWritten } = await this.file.write(
+        chunk,
+        offset,
+        length,
+        this.committedBytes
+      );
+      if (bytesWritten === 0) throw outputFailure("write_zero_progress");
+      const written = chunk.subarray(offset, offset + bytesWritten);
+      this.tail = Buffer.concat([this.tail, written.subarray(-4)]).subarray(-4);
+      offset += bytesWritten;
+      this.committedBytes += bytesWritten;
+      this.utf8ByteLength = this.committedBytes - incompleteUtf8TailBytes(this.tail);
+    }
+  }
+  _final(callback) {
+    this.file.datasync().then(
+      () => callback(),
+      (error) => callback(outputFailure("write_failed", error))
+    );
+  }
+  _destroy(error, callback) {
+    this.file.close().then(
+      () => callback(error),
+      (cause) => callback(error ?? outputFailure("close_failed", cause))
+    );
+  }
+};
+async function createOutputWriter(params) {
+  const streamId = (0, import_node_crypto5.randomUUID)();
+  const path = outputStreamPath(params.directory, streamId);
+  const file = await (0, import_promises9.open)(path, "wx+", 384).catch((error) => {
+    throw outputFailure("write_failed", error);
+  });
+  const sink = new OutputFileSink(file);
+  const completion = (0, import_promises10.finished)(sink).finally(params.onClosed);
+  void completion.catch(() => void 0);
+  return Object.freeze({
+    sink,
+    get byteLength() {
+      return sink.committedBytes;
+    },
+    get utf8ByteLength() {
+      return sink.utf8ByteLength;
+    },
+    completion,
+    async snapshot(range = {
+      startByte: 0
+    }) {
+      if (sink.errored) throw sink.errored;
+      const startByte = range.startByte;
+      const endByte = range.endByte ?? sink.committedBytes;
+      assertOutputRange(startByte, endByte, sink.committedBytes);
+      const body = Object.freeze({
+        id: (0, import_node_crypto5.randomUUID)(),
+        stream: params.stream,
+        startByte,
+        endByte,
+        byteLength: endByte - startByte,
+        sha256: await hashOutputRange(path, startByte, endByte)
+      });
+      await writeOutputMetadata(outputSnapshotPath(params.directory, body.id), {
+        kind: "exec_output_snapshot_v1",
+        ownerId: params.ownerId,
+        streamId,
+        body
+      });
+      return body;
+    },
+    async dispose() {
+      if (!sink.destroyed) sink.destroy();
+      await completion.catch(() => void 0);
+    }
+  });
+}
+
+// plugins/exec/source/output-store.ts
+var activeWriters = /* @__PURE__ */ new Map();
+var activeReaders = /* @__PURE__ */ new Map();
+var ownerOperations = /* @__PURE__ */ new Map();
+async function withOutputOwnerLock(directory, operation) {
+  const previous = ownerOperations.get(directory) ?? Promise.resolve();
+  let release = () => {
+  };
+  const current = new Promise((resolve3) => {
+    release = resolve3;
+  });
+  ownerOperations.set(directory, current);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (ownerOperations.get(directory) === current)
+      ownerOperations.delete(directory);
+  }
+}
+function createExecOutputStore(params) {
+  const root = outputStorageRoot(params.stateDir);
+  const retentionMs = params.retentionMs ?? DEFAULT_EXEC_OUTPUT_RETENTION_MS;
+  if (!Number.isSafeInteger(retentionMs) || retentionMs < 0)
+    throw outputFailure("retention_invalid");
+  const now = params.now ?? Date.now;
+  async function retain(directory, ownerId) {
+    await prepareOutputOwnerDirectory(directory);
+    const previous = await readOutputOwner(directory);
+    if (previous && previous.ownerId !== ownerId)
+      throw outputFailure("owner_binding_invalid");
+    if (previous?.completedAt === null) return;
+    await writeOutputMetadata((0, import_node_path6.join)(directory, "owner.json"), {
+      kind: "exec_output_owner_v1",
+      ownerId,
+      completedAt: null
+    });
+  }
+  const store = Object.freeze({
+    async createWriter(input) {
+      if (input.stream !== "stdout" && input.stream !== "stderr")
+        throw outputFailure("stream_invalid");
+      const directory = outputOwnerDirectory(root, input.ownerId);
+      return withOutputOwnerLock(directory, async () => {
+        await retain(directory, input.ownerId);
+        const writer = await createOutputWriter({
+          directory,
+          ownerId: input.ownerId,
+          stream: input.stream,
+          async onClosed() {
+            await withOutputOwnerLock(directory, async () => {
+              const count = (activeWriters.get(directory) ?? 1) - 1;
+              if (count > 0) activeWriters.set(directory, count);
+              if (count > 0) return;
+              activeWriters.delete(directory);
+              await writeOutputMetadata((0, import_node_path6.join)(directory, "owner.json"), {
+                kind: "exec_output_owner_v1",
+                ownerId: input.ownerId,
+                completedAt: now()
+              });
+            });
+          }
+        });
+        activeWriters.set(directory, (activeWriters.get(directory) ?? 0) + 1);
+        store.startMaintenance();
+        return writer;
+      });
+    },
+    async *readRange(input) {
+      const directory = outputOwnerDirectory(root, input.ownerId);
+      assertOutputRange(
+        input.offset,
+        input.offset + input.length,
+        input.body.byteLength
+      );
+      await withOutputOwnerLock(directory, async () => {
+        const owner = await readOutputOwner(directory);
+        if (!owner) throw outputFailure("expired_or_unavailable");
+        if (owner.ownerId !== input.ownerId)
+          throw outputFailure("owner_binding_invalid");
+        if (!activeWriters.has(directory) && await hasOutputExpired(directory, owner, now(), retentionMs))
+          throw outputFailure("expired");
+        activeReaders.set(directory, (activeReaders.get(directory) ?? 0) + 1);
+      });
+      try {
+        const snapshot = await readOutputSnapshot(
+          directory,
+          input.ownerId,
+          input.body
+        );
+        const path = outputStreamPath(directory, snapshot.streamId);
+        await assertOutputBodyHash(path, input.body, input.signal);
+        yield* readOutputFileRange(path, {
+          offset: input.body.startByte + input.offset,
+          length: input.length,
+          maxChunkBytes: input.maxChunkBytes,
+          ...input.signal ? { signal: input.signal } : {}
+        });
+      } finally {
+        const count = (activeReaders.get(directory) ?? 1) - 1;
+        if (count > 0) activeReaders.set(directory, count);
+        if (count === 0) activeReaders.delete(directory);
+      }
+    },
+    startMaintenance() {
+      scheduleExecOutputCleanup(
+        root,
+        retentionMs,
+        () => store.cleanupExpired()
+      );
+    },
+    async cleanupExpired() {
+      const directories = await (0, import_promises11.readdir)(root, { withFileTypes: true }).catch(
+        (error) => {
+          if (error.code === "ENOENT") return [];
+          throw outputFailure("cleanup_failed", error);
+        }
+      );
+      let removed = 0;
+      for (const entry of directories) {
+        if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name))
+          continue;
+        const directory = (0, import_node_path6.join)(root, entry.name);
+        await withOutputOwnerLock(directory, async () => {
+          if (activeWriters.has(directory)) return;
+          if (activeReaders.has(directory)) return;
+          const owner = await readOutputOwner(directory);
+          if (owner && outputOwnerDirectory(root, owner.ownerId) !== directory)
+            throw outputFailure("owner_binding_invalid");
+          if (!await hasOutputExpired(directory, owner, now(), retentionMs))
+            return;
+          await (0, import_promises11.rm)(directory, { recursive: true });
+          removed += 1;
+        });
+      }
+      return removed;
+    }
+  });
+  return store;
+}
+
+// plugins/exec/source/output-snapshot.ts
+var import_node_string_decoder = require("node:string_decoder");
+
+// plugins/exec/source/process-output-buffer.ts
+var ExecOutputBuffer = class {
+  text = "";
+  sawOutput = false;
+  append(chunk) {
+    if (!chunk) return;
+    this.sawOutput = true;
+    this.text += sanitizeJsonText(chunk);
+  }
+  peek() {
+    const text = this.text;
+    return Object.freeze({
+      text,
+      sawOutput: this.sawOutput,
+      metadata: Object.freeze({
+        truncated: false,
+        originalChars: text.length,
+        returnedChars: text.length,
+        omittedChars: 0
+      })
+    });
+  }
+  accept(snapshot) {
+    if (!this.text.startsWith(snapshot.text)) {
+      throw new Error("exec_output_snapshot_mismatch");
+    }
+    this.text = this.text.slice(snapshot.text.length);
+  }
+  consume() {
+    const result = this.peek();
+    this.accept(result);
+    return result;
+  }
+};
+
+// plugins/exec/source/output-snapshot.ts
+function execOutputOwner(scope, processId) {
+  return JSON.stringify([scope, processId]);
+}
+async function materializeExecOutput(store, scope, snapshot) {
+  if (snapshot.outputFailure) return snapshot;
+  const ownerId = execOutputOwner(scope, snapshot.processId);
+  async function read(stream) {
+    if (!stream.body) return stream;
+    const decoder = new import_node_string_decoder.StringDecoder("utf8");
+    const buffer = new ExecOutputBuffer();
+    for await (const chunk of store.readRange({
+      ownerId,
+      body: stream.body,
+      offset: 0,
+      length: stream.body.byteLength,
+      maxChunkBytes: EXEC_OUTPUT_IO_CHUNK_BYTES
+    }))
+      buffer.append(decoder.write(Buffer.from(chunk)));
+    buffer.append(decoder.end());
+    return { ...buffer.peek(), sawOutput: stream.sawOutput, body: stream.body };
+  }
+  try {
+    const stdout = await read(snapshot.stdout);
+    const stderr = await read(snapshot.stderr);
+    return { ...snapshot, stdout, stderr };
+  } catch (error) {
+    return {
+      ...snapshot,
+      outputFailure: {
+        code: error instanceof ExecPluginError ? error.code : "exec_output_read_failed",
+        stdoutBytes: snapshot.stdout.body?.byteLength ?? 0,
+        stderrBytes: snapshot.stderr.body?.byteLength ?? 0
+      }
+    };
+  }
+}
+
 // plugins/exec/source/process-manager.ts
 var MAX_ACTIVE_PROCESSES_PER_SCOPE = 4;
 function createExecProcessManager(store = createExecOutputStore({
   stateDir: (0, import_node_path7.join)((0, import_node_os.tmpdir)(), "abot-exec")
-})) {
+}), sandbox) {
   const processes = /* @__PURE__ */ new Map();
   const opening = /* @__PURE__ */ new Map();
   const unknownProcess = () => new ExecPluginError(
@@ -1982,7 +2102,7 @@ function createExecProcessManager(store = createExecOutputStore({
   const requestTermination = (managed, reason) => {
     if (managed.settled || managed.terminationReason) return;
     managed.terminationReason = reason;
-    killExecProcessTree(managed.child);
+    managed.child.cancel();
     if (reason === "output_storage_failed") {
       managed.child.stdout.destroy();
       managed.child.stderr.destroy();
@@ -2036,6 +2156,9 @@ function createExecProcessManager(store = createExecOutputStore({
         status,
         nextCursor: managed.cursor,
         ...managed.exitCode === void 0 ? {} : { exitCode: managed.exitCode },
+        ...managed.changeSetId ? { changeSetId: managed.changeSetId } : {},
+        ...managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {},
+        ...managed.workspace ? { workspace: managed.workspace } : {},
         ...output,
         ...managed.terminationReason ? { terminationReason: managed.terminationReason } : {},
         elapsedMs: Date.now() - managed.startedAt
@@ -2053,8 +2176,8 @@ function createExecProcessManager(store = createExecOutputStore({
     let timeout;
     await Promise.race([
       managed.settlePromise,
-      new Promise((resolve2) => {
-        timeout = setTimeout(resolve2, waitMs);
+      new Promise((resolve3) => {
+        timeout = setTimeout(resolve3, waitMs);
         timeout.unref?.();
       })
     ]);
@@ -2070,8 +2193,8 @@ function createExecProcessManager(store = createExecOutputStore({
   const withProcessTransition = async (managed, operation) => {
     const previous = managed.transitionTail;
     let releaseTransition = () => void 0;
-    managed.transitionTail = new Promise((resolve2) => {
-      releaseTransition = resolve2;
+    managed.transitionTail = new Promise((resolve3) => {
+      releaseTransition = resolve3;
     });
     await previous;
     try {
@@ -2083,7 +2206,7 @@ function createExecProcessManager(store = createExecOutputStore({
   };
   return Object.freeze({
     async start(params) {
-      await assertSupportedShell();
+      if (!sandbox) await assertSupportedShell();
       if (activeProcessCount(params.scope) >= MAX_ACTIVE_PROCESSES_PER_SCOPE) {
         throw new ExecPluginError(
           "exec_process_limit_reached",
@@ -2093,6 +2216,7 @@ function createExecProcessManager(store = createExecOutputStore({
       opening.set(params.scope, (opening.get(params.scope) ?? 0) + 1);
       const processId = `exec_${(0, import_node_crypto6.randomUUID)()}`;
       let output;
+      let child;
       try {
         await store.cleanupExpired();
         output = await createExecProcessOutput(
@@ -2103,25 +2227,26 @@ function createExecProcessManager(store = createExecOutputStore({
           await output.dispose();
           params.abortSignal.throwIfAborted();
         }
+        try {
+          child = await startCommandProcess({
+            command: params.shellCommand,
+            cwd: params.cwd,
+            timeoutMs: params.hardTimeoutMs,
+            ...params.abortSignal ? { signal: params.abortSignal } : {}
+          }, sandbox, params.pathResolver);
+        } catch (error) {
+          await output.dispose();
+          throw error;
+        }
       } finally {
         const count = opening.get(params.scope) - 1;
         if (count) opening.set(params.scope, count);
         else opening.delete(params.scope);
       }
       let resolveSettled = () => void 0;
-      const settlePromise = new Promise((resolve2) => {
-        resolveSettled = resolve2;
+      const settlePromise = new Promise((resolve3) => {
+        resolveSettled = resolve3;
       });
-      let child;
-      try {
-        child = spawnExecShell(params.shellCommand, params.cwd);
-      } catch {
-        await output.dispose();
-        throw new ExecPluginError(
-          "exec_spawn_failed",
-          "The runtime could not start the configured non-interactive shell."
-        );
-      }
       const managed = {
         processId,
         scope: params.scope,
@@ -2146,12 +2271,20 @@ function createExecProcessManager(store = createExecOutputStore({
         () => scheduleIdleTimeout(managed, params.idleTimeoutMs),
         () => requestTermination(managed, "output_storage_failed")
       );
-      child.on("error", () => {
-        void settle(managed, -1, "spawn_failed");
-      });
-      child.on("close", (code) => {
-        void settle(managed, typeof code === "number" ? code : -1, "completed");
-      });
+      const streamsDrained = Promise.allSettled([
+        (0, import_promises12.finished)(child.stdout, { cleanup: true, writable: false }),
+        (0, import_promises12.finished)(child.stderr, { cleanup: true, writable: false })
+      ]);
+      void child.completion.then(
+        async (result) => {
+          await streamsDrained;
+          if (sandbox) managed.appliedFiles = confirmedSandboxProjectWrites(result);
+          managed.changeSetId = result.changeSetId;
+          managed.workspace = result.workspace;
+          return settle(managed, result.exitCode ?? -1, result.timedOut ? "hard_timeout" : "completed");
+        },
+        () => settle(managed, -1, sandbox ? "sandbox_failed" : "spawn_failed")
+      );
       managed.hardTimeout = setTimeout(
         () => requestTermination(managed, "hard_timeout"),
         params.hardTimeoutMs
@@ -2221,6 +2354,9 @@ function createExecProcessManager(store = createExecOutputStore({
           processId,
           status: "settled",
           ...managed.exitCode === void 0 ? {} : { exitCode: managed.exitCode },
+          ...managed.changeSetId ? { changeSetId: managed.changeSetId } : {},
+          ...managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {},
+          ...managed.workspace ? { workspace: managed.workspace } : {},
           ...managed.output.checkpoint(),
           ...managed.terminationReason ? { terminationReason: managed.terminationReason } : {},
           elapsedMs: Date.now() - managed.startedAt
@@ -2323,8 +2459,14 @@ function isInvalidExecParameter(name, value) {
   if (name === "command") return !isExecutableCommand(value);
   return value.includes("\0");
 }
-function createExecAdapter() {
+function createExecAdapter(sandboxed = false) {
   return {
+    ...sandboxed ? {
+      executionBinding: () => ({
+        identity: "exec:command-sandbox:v1",
+        metadata: { commandSandbox: true, displayTarget: "Sandbox" }
+      })
+    } : {},
     validateCall(input) {
       const invalid2 = ["command", "cwd"].filter(
         (name) => isInvalidExecParameter(name, input.params[name])
@@ -2350,12 +2492,14 @@ function createExecHandlers(pluginContext, settings, preparation) {
     retentionMs: settings.outputRetentionMs
   });
   outputStore.startMaintenance();
-  const processManager = createExecProcessManager(outputStore);
+  const sandbox = pluginContext.commandSandbox;
+  const processManager = createExecProcessManager(outputStore, sandbox);
   const pendingExecutions = /* @__PURE__ */ new Map();
   const requestResources = new ExecRequestResources(
     processManager,
     pendingExecutions,
-    preparation
+    preparation,
+    Boolean(sandbox)
   );
   const finalizeAndRelease = async (params) => {
     pendingExecutions.set(params.snapshot.processId, params.execution);
@@ -2408,12 +2552,13 @@ function createExecHandlers(pluginContext, settings, preparation) {
   const exec = async (params, context) => {
     try {
       const command = readExecCommand(params.command);
+      const pathResolver = (sandbox ? preparation?.sandboxPathResolver : void 0) ?? preparation?.runtimePathResolver ?? context?.runtimePathResolver;
       const cwd = await resolveExecWorkingDirectory(
         pluginContext,
-        context,
+        sandbox && pathResolver ? { ...context, runtimePathResolver: pathResolver } : context,
         params.cwd
       );
-      const filesystemStateBefore = await captureExecFilesystemSnapshot(
+      const filesystemStateBefore = sandbox ? null : await captureExecFilesystemSnapshot(
         cwd.absolutePath,
         cwd.logicalPath
       ).catch(() => null);
@@ -2422,6 +2567,7 @@ function createExecHandlers(pluginContext, settings, preparation) {
         marker: "\n[command preview truncated]"
       }).text;
       const execution = Object.freeze({
+        ...sandbox ? { sandboxed: true } : {},
         commandPreview,
         cwd,
         filesystemStateBefore,
@@ -2436,6 +2582,7 @@ function createExecHandlers(pluginContext, settings, preparation) {
         yieldAfterMs: Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
         idleTimeoutMs: execution.idleTimeoutMs,
         hardTimeoutMs: execution.hardTimeoutMs,
+        ...sandbox && pathResolver ? { pathResolver } : {},
         ...context?.abortSignal ? { abortSignal: context.abortSignal } : {},
         onDisposed: (processId) => {
           pendingExecutions.delete(processId);
@@ -2514,21 +2661,23 @@ function createExecHandlers(pluginContext, settings, preparation) {
 }
 
 // plugins/exec/source/index.ts
+var isolatedCommand = "Run requested terminal work in Linux Bash offline. Use cwd '.' for the filtered project copy or private session workspace. Write output files relative to cwd. The receipt identifies project writes, pending changes or downloadable session files.";
 var index_default = defineRuntimePlugin((context) => ({
   handlers: createExecHandlers(context, readExecSettings(context.config)),
   prepareRequest: async (modules, preparation) => {
-    if (!preparation?.requestState) return modules;
-    const handlers = createExecHandlers(
-      context,
-      readExecSettings(context.config),
-      preparation
-    );
-    return modules.map((module2) => ({
-      ...module2,
-      implementation: handlers[module2.definition.name]
-    }));
+    const handlers = preparation?.requestState ? createExecHandlers(context, readExecSettings(context.config), preparation) : void 0;
+    if (!handlers && !context.commandSandbox) return modules;
+    return modules.map((module2) => {
+      const active = handlers ? { ...module2, implementation: handlers[module2.definition.name] } : module2;
+      if (!context.commandSandbox || module2.definition.name !== "exec") return active;
+      return {
+        ...active,
+        normalInvocation: {
+          ...active.normalInvocation,
+          operations: active.normalInvocation.operations.map((operation) => ({ ...operation, summary: isolatedCommand }))
+        }
+      };
+    });
   },
-  adapters: {
-    exec: createExecAdapter()
-  }
+  adapters: { exec: createExecAdapter(Boolean(context.commandSandbox)) }
 }));

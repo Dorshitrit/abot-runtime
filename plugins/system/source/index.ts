@@ -7,9 +7,13 @@ import { systemResultProtection } from "./security/system-results.js";
 
 export default defineRuntimePlugin((context) => {
   const output = createLocalSystemCommandOutput(context);
+  const system = createSystemHandlers(undefined, undefined, output, systemResultProtection);
   return {
-    handlers: { ...createSystemHandlers(undefined, undefined, output, systemResultProtection), ...unboundComputerHandlers() },
+    handlers: { ...system, ...unboundComputerHandlers() },
     prepareRequest: (modules, preparation) => prepareSystemRequestModules(context.rootDir, modules, {
+      sandbox: context.commandSandbox ? {
+        run: system.system_command, paths: preparation?.sandboxPathResolver ?? preparation?.runtimePathResolver ?? context.runtimePathResolver,
+      } : undefined,
       outputRetentionMs: systemCommandOutputRetentionMs(context),
       observeTargets: async () => systemResultProtection.protectTargets(await observeSystemTargets()),
       createNativeHandlers: (resolve) => createSystemHandlers(undefined, resolve, output, systemResultProtection),

@@ -39,7 +39,7 @@ test.each([false, true])("EA file author preserves passive history through inter
 
 test("file RAW admission compacts history with the existing controller without losing exact target or task", async () => {
   const f = await historyFixture();
-  f.counts.push(30_000, 1_000);
+  f.counts.push(32_000, 1_000);
   f.invoke.mockImplementation(async (input) => ({ text: filePayloadOutput(input.messages, "accepted body"), meta: {} }));
   const input = filePayloadInput();
   const expectedSource = filePayloadSource(buildFilePayloadInput(f.request, input).messages);

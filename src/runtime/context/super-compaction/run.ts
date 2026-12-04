@@ -17,6 +17,7 @@ import {
 import { foldSuperCompactionSource } from "./source-fold.js";
 import { prepareSuperSourceInventory } from "./source-inventory.js";
 import { projectCompactionSourceInput } from "../compaction-source-input.js";
+import { repairSuperConsumerEnvelope } from "./consumer-envelope-repair.js";
 
 /** SUPER authors bounded ranges; the shared controller alone projects and commits. */
 export async function generateSuperCompactionCandidate(
@@ -25,7 +26,7 @@ export async function generateSuperCompactionCandidate(
   const steering = resolveRequestSteeringInbox(params.request.requestSteering);
   assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
   const sources = prepareSuperSourceInventory(params);
-  const { budget, sourceCharacterLimits } = await prepareSuperCheckpointBudget(
+  const { budget, sourceCharacterLimits, floor } = await prepareSuperCheckpointBudget(
     params,
     sources,
   );
@@ -33,6 +34,7 @@ export async function generateSuperCompactionCandidate(
   let handoff = params.previous
     ? projectSuperContinuation(params.previous.continuation).text
     : undefined;
+  let lastHandoffInput: string | undefined;
   for (const [index, source] of sources.entries()) {
     params.request.abortSignal.throwIfAborted();
     params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index, totalUnits: sources.length });
@@ -44,6 +46,7 @@ export async function generateSuperCompactionCandidate(
       continue;
     }
     const inputSource = projectCompactionSourceInput(source);
+    lastHandoffInput = handoff;
     const retainedText =
       `Retained source (verbatim):\n${source.content}\nEnd of retained source.`;
     if (hasBoundedSourceText(retainedText, maxCharacters)) {
@@ -97,9 +100,10 @@ export async function generateSuperCompactionCandidate(
     continuation,
   });
   assertValidSemanticCompactionCheckpoint(candidate);
-  const fitted = await fitSuperRetainedDigests(
-    params, candidate, sources, sourceCharacterLimits, budget,
-  );
+  const repaired = await repairSuperConsumerEnvelope({
+    params, candidate, sources, sourceCharacterLimits, budget, floor, lastHandoffInput,
+  });
+  const fitted = repaired ?? await fitSuperRetainedDigests(params, candidate, sources, sourceCharacterLimits, budget);
   assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
   return fitted;
 }

@@ -23,6 +23,8 @@ export type ToolRequestPreparationContext = Readonly<{
   executionPolicy?: string;
   /** Same immutable request roots used by execution, including approval resume. */
   runtimePathResolver?: RuntimeToolPathResolver;
+  /** Host-scoped command directory authority. Only sandboxed command adapters consume it. */
+  sandboxPathResolver?: RuntimeToolPathResolver;
   requestState?: ToolRequestState;
   onRequestDispose?: ToolRequestDisposer;
 }>;

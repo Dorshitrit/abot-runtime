@@ -114,6 +114,9 @@ export type RuntimeConfig = {
   agentBridgeUrl: string;
   agentBridgeToken?: string;
   modelGatewayUrl: string;
+  toolSandboxEnabled?: boolean;
+  /** Resolved host configuration inputs to omit from isolated project copies. */
+  sandboxProtectedConfigPaths?: readonly string[];
   paths: RuntimePaths;
   webUi?: { pageSize: number };
   logging?: RuntimeLoggingConfig;

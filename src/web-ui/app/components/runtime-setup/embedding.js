@@ -1,6 +1,7 @@
 import {
   embeddingProviderAcceptsCredential,
   embeddingProviderHasAddress,
+  isEmbeddingProviderType,
   isNewEmbeddingProviderChoice,
   isValidEmbeddingConnectionId,
   suggestEmbeddingConnectionId,
@@ -123,7 +124,8 @@ export function createEmbeddingSetupStep({
       matching.find((provider) => provider.id === connectionProvider) ||
       matching[0];
     if (preferred) return preferred.id;
-    const needsSeparateEmbeddingChoice = connectionProvider === "openai-chatgpt";
+    // A chat provider that cannot embed gets no default: the operator chooses explicitly.
+    const needsSeparateEmbeddingChoice = !isEmbeddingProviderType(connectionProvider);
     if (needsSeparateEmbeddingChoice) return saved?.id || "";
     return saved?.id || state.providers[0]?.id || "new:openai";
   }

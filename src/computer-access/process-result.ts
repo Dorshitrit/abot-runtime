@@ -1,5 +1,6 @@
 import {
   enforcePluginResultByteBudget,
+  projectSandboxWriteReceipt,
   type ToolImplementationOutput,
 } from "../plugin-sdk/index.js";
 import type {
@@ -44,6 +45,7 @@ export function buildSystemProcessResult(
     0,
     result.stderr.length - STREAM_EXCERPT_CHARS,
   );
+  const writes = projectSandboxWriteReceipt(result);
   const data = {
     evidenceScope,
     evidence: LEGACY_EVIDENCE_LABELS[evidenceScope],
@@ -51,6 +53,8 @@ export function buildSystemProcessResult(
     target: target.id,
     transport: target.transport,
     processStatus: result.status,
+    ...(result.workspace ? {workspace: result.workspace} : {}),
+    ...writes.data,
     spawnedProcess: result.spawnedProcess ?? null,
     ...(application ? { catalogApplication: application } : {}),
     outputTruncated: result.outputTruncated,
@@ -65,6 +69,8 @@ export function buildSystemProcessResult(
   };
   const output = [
     `Adapter evidence: ${evidenceScope}. Independent outcome check: not performed. Completion/dispatch alone does not verify the requested application, window or system effect; evaluate command evidence separately.`,
+    ...(writes.summary ? [writes.summary] : []),
+    ...(result.workspace ? [`Isolated copy: ${result.workspace.includedFiles} files. Excluded entries: ${result.workspace.excludedInputs} at input and ${result.workspace.excludedOutputs} at export.`] : []),
     `Target: ${target.id} (${target.transport})`,
     `Process status: ${result.status}; exit code: ${result.exitCode ?? "unavailable"}`,
     result.spawnedProcess

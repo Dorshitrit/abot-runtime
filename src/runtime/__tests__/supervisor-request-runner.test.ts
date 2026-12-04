@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { MODEL_STEPS } from "../../shared/model-steps.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 import { createDefaultToolRegistry } from "../default-adapters.js";

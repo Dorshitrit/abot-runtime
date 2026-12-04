@@ -8,6 +8,14 @@ import {
   type SemanticCompactionSource,
 } from "./semantic-compaction/contracts.js";
 
+/** Applies the source owner's narrower view first, then the shared single-copy projection. */
+export function projectOwnedCompactionSourceInput(
+  source: SemanticCompactionSource,
+  projectOwnerInput: ((source: SemanticCompactionSource) => SemanticCompactionSource) | undefined,
+): SemanticCompactionSource {
+  return projectCompactionSourceInput(projectOwnerInput?.(source) ?? source);
+}
+
 /** A transient compactor input; the caller retains the original stored identity. */
 export function projectCompactionSourceInput(
   source: SemanticCompactionSource,

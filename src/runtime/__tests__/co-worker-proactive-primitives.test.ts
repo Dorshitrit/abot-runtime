@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { canDeliverProactiveProposal, isProactiveReviewEligible, validateProactiveDecision,
-  type ProactiveDecision, type ProactiveProposal, type ProactiveReviewInput } from "../passive-learning/proactive/contracts.js";
+  type ProactiveDecision, type ProactiveReviewInput } from "../passive-learning/proactive/contracts.js";
 import { countProactiveDeliveries, createProactiveStateStore } from "../passive-learning/proactive/store.js";
 import { buildProactiveReviewMessages, createRuntimeProactiveModel } from "../passive-learning/proactive/model.js";
 import type { LearningKnowledgeContext } from "../long-term-memory/maturation/contracts.js";

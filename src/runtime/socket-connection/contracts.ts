@@ -26,6 +26,9 @@ export interface SocketConnectionManagement {
   pause(input: SocketConnectionChange): Promise<SocketConnectionStatus>;
   resume(input: SocketConnectionChange): Promise<SocketConnectionStatus>;
   forget(input: SocketConnectionChange): Promise<SocketConnectionStatus>;
+  phoneAuthorityStatus(): Promise<RemoteAuthorityStatus>;
+  createPhoneInvitation(input: SocketConnectionChange): Promise<UnifiedPhoneInvitation>;
+  revokePhoneAuthority(input: SocketConnectionChange): Promise<RemoteAuthorityStatus>;
 }
 
 export function socketConnectionClient(call: (method: string, args: readonly unknown[]) => Promise<unknown>): SocketConnectionManagement {
@@ -37,5 +40,10 @@ export function socketConnectionClient(call: (method: string, args: readonly unk
     pause: input => op("pause", [input]),
     resume: input => op("resume", [input]),
     forget: input => op("forget", [input]),
+    phoneAuthorityStatus: () => call("socketConnection.phoneAuthorityStatus", []) as Promise<RemoteAuthorityStatus>,
+    createPhoneInvitation: input => call("socketConnection.createPhoneInvitation", [input]) as Promise<UnifiedPhoneInvitation>,
+    revokePhoneAuthority: input => call("socketConnection.revokePhoneAuthority", [input]) as Promise<RemoteAuthorityStatus>,
   };
 }
+import type { RemoteAuthorityStatus } from "../../bridge/remote-authority/index.js";
+import type { UnifiedPhoneInvitation } from "./phone-pairing.js";

@@ -27,7 +27,7 @@ installed or permitted.
   Existing files are rejected. EA selects the path and accepted content objective;
   its dedicated author returns the exact new text once.
 - `edit_text`: select a path and a required `range_ref` returned by `read_text`
-  or a successful `edit_text`.
+  or a successful `edit_text` or `insert_text_after`.
   The adapter supplies exactly that observed range; the author returns its complete
   replacement as plain text. Content outside the selected range stays unchanged.
   There is no JSON patch mode or implicit last-read selection.
@@ -37,6 +37,12 @@ installed or permitted.
   duplicating the replacement body in request state. Large replacements retain the
   existing payload limit. If the committed revision cannot be confirmed after the
   write, success explicitly reports that no fresh reference is available.
+
+- `insert_text_after` adds the authored text immediately after the selected range.
+  Choose an observed range ending at EOF to append. The author receives the end of the
+  anchor (up to 256 UTF-16 code units) and supplies only the addition, including any
+  desired separator or final newline. The plugin preserves every original byte.
+  The returned `range_ref` covers the inserted text. An empty insertion preserves the file.
 
 Unrelated reads cannot change the selected range binding. Missing, stale, wrong-path
 or unavailable references fail before content authoring or mutation. An empty file

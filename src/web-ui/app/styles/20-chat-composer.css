@@ -265,110 +265,6 @@
   scrollbar-gutter: stable;
 }
 
-.conversation-activity-progress {
-  display: grid;
-  gap: 7px;
-  padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-}
-
-.conversation-activity-progress-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.conversation-activity-progress-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-md);
-  font-weight: 400;
-}
-
-.conversation-activity-progress-count {
-  flex: none;
-  color: var(--muted-2);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-}
-
-.conversation-activity-progress-track {
-  height: 2px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--line);
-}
-
-.conversation-activity-progress-track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 180ms ease;
-}
-
-.conversation-activity-progress-items {
-  display: grid;
-  gap: 5px;
-  margin: 1px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.conversation-activity-progress-item {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.35;
-}
-
-.conversation-activity-progress-dot {
-  width: 6px;
-  height: 6px;
-  border: 1px solid var(--muted-2);
-  border-radius: 50%;
-}
-
-.conversation-activity-progress-item.active .conversation-activity-progress-dot,
-.conversation-activity-progress-item.in_progress
-  .conversation-activity-progress-dot {
-  border-color: var(--accent);
-  background: var(--accent);
-  box-shadow: none;
-}
-
-.conversation-activity-progress-item.done .conversation-activity-progress-dot,
-.conversation-activity-progress-item.completed
-  .conversation-activity-progress-dot {
-  border-color: var(--green);
-  background: var(--green);
-}
-
-.conversation-activity-progress-item.failed
-  .conversation-activity-progress-dot {
-  border-color: var(--danger);
-  background: var(--danger);
-}
-
-.conversation-activity-progress-item.failed
-  .conversation-activity-progress-label {
-  color: var(--danger);
-}
-
-.conversation-activity-progress-item.muted {
-  opacity: 0.58;
-}
-
 .conversation-activity-timeline {
   display: grid;
   gap: 1px;
@@ -452,8 +348,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .conversation-activity-chevron,
-  .conversation-activity-progress-track span {
+  .conversation-activity-chevron {
     transition: none;
   }
 }

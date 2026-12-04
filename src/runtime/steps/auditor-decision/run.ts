@@ -10,7 +10,6 @@ import type { RequestRoleExecutionHandoff } from "../../request/result.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import {
   parseExecutionAgentAuditObjective,
-  type AuditorAssignment,
 } from "./contracts.js";
 import { buildAuditorDecisionInput } from "./input.js";
 import { parseAuditorDecisionOutput } from "./parser.js";

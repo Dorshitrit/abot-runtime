@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { createAgentChatUpdates } from "../../web-ui/local-runtime/agent-chat-updates.js";
+import { createAgentChatUpdates } from "../agents/chat-updates.js";
 import { resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { agentFullStackFixture } from "./support/agents-full-stack-fixture.js";
 import { disposeCompositionFixtures } from "./support/runtime-composition-fixture.js";

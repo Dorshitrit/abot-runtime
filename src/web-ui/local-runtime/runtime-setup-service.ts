@@ -37,6 +37,7 @@ import {
   type RuntimeSetupActivation,
 } from "./runtime-setup-input.js";
 import { writeRuntimeSetupScaffold } from "./runtime-setup-scaffold.js";
+import { apiKeySetupProviders } from "./runtime-setup-status-providers.js";
 import { inspectRuntimeSetupDraftForSave } from "./runtime-setup-draft-recovery.js";
 import { canCompleteMissingRuntimeSetupCredential } from "./runtime-setup-credential-completion.js";
 
@@ -123,15 +124,7 @@ export class RuntimeSetupService {
           requiresApiKey: false,
           credentialConfigured: false,
         },
-        {
-          id: "openai",
-          label: "OpenAI",
-          requiresApiKey: true,
-          credentialConfigured: await hasRuntimeSetupCredential(
-            this.options.rootDir,
-            existingModel?.provider === "openai" ? existingModel.apiKeyEnv : undefined,
-          ),
-        },
+        ...(await apiKeySetupProviders(this.options.rootDir, existingModel)),
       ],
     };
   }
@@ -219,7 +212,7 @@ export class RuntimeSetupService {
         const hasCredential =
           input.apiKey ||
           (await hasRuntimeSetupCredential(this.options.rootDir, apiKeyEnv));
-        if ((input.provider === "openai" || apiKeyEnv !== undefined) && !hasCredential) {
+        if (apiKeyEnv !== undefined && !hasCredential) {
           throw new RuntimeSetupError(
             "setup_credential_required",
             "Enter the API key for this connection to finish setup.",

@@ -245,7 +245,6 @@ test("after a role return a repeated successful ID is repaired without a second 
     selectSkills(input) {
       selections++;
       if (selections === 1) return { action: "read_skills", skillIds: [skill.skillId] };
-      const messages = modelMessages(input);
       expect(jsonMessages(input)).toContainEqual(expect.objectContaining({
         kind: "runtime_core_skill_read_v1", document: skill,
       }));

@@ -40,14 +40,14 @@ describe("finite compaction admission stages", () => {
         "context.compaction.started",
         expect.objectContaining({
           compactionScope: "session_history",
-          beforeInputTokens: 23814,
+          beforeInputTokens: 29814,
         }),
       ],
       [
         "context.compaction.completed",
         expect.objectContaining({
           compactionScope: "session_history",
-          beforeInputTokens: 23814,
+          beforeInputTokens: 29814,
           afterInputTokens: 21000,
           sourceRevision: "history-revision",
           coveredSourceCount: 9,
@@ -57,7 +57,7 @@ describe("finite compaction admission stages", () => {
   });
 
   test("stops after sufficient history without preparing or counting active input", async () => {
-    const harness = createAdmissionFixture({ counts: [23814, 21000] });
+    const harness = createAdmissionFixture({ counts: [29814, 21000] });
     const history = createAdmissionStage("session_history", "history");
     const active = createAdmissionStage("active_request", "active");
     await harness.run(createAdmissionController([history, active]));
@@ -67,11 +67,11 @@ describe("finite compaction admission stages", () => {
     expect(harness.countInputTokens).toHaveBeenCalledTimes(2);
   });
 
-  test.each([23814, 25000])(
+  test.each([29814, 31000])(
     "discards nonreducing history (%s) and tries active on original messages",
     async (historyCount) => {
       const harness = createAdmissionFixture({
-        counts: [23814, historyCount, 21000],
+        counts: [29814, historyCount, 21000],
       });
       const history = createAdmissionStage("session_history", "history");
       const active = createAdmissionStage("active_request", "active");
@@ -90,11 +90,11 @@ describe("finite compaction admission stages", () => {
     },
   );
 
-  test.each([22400, 22500])(
-    "exhausts both scopes above or at threshold (%s) without any commits",
+  test.each([26705, 27000])(
+    "exhausts both scopes above the available input (%s) without any commits",
     async (lastCount) => {
       const harness = createAdmissionFixture({
-        counts: [23814, 22673, lastCount],
+        counts: [29814, 27673, lastCount],
       });
       const stages = [
         createAdmissionStage("session_history", "history"),
@@ -147,13 +147,13 @@ describe("finite compaction admission stages", () => {
       const harness = createAdmissionFixture({ counts: [count, 21000] });
       const active = createAdmissionStage("active_request", "active");
       await harness.run(createAdmissionController([active]));
-      expect(active.prepare).toHaveBeenCalledTimes(count < 22400 ? 0 : 1);
+      expect(active.prepare).toHaveBeenCalledTimes(count <= 26704 ? 0 : 1);
       expect(harness.invoke).toHaveBeenCalledOnce();
     },
   );
 
-  test.each([22400, 22401])(
-    "uses ceil for a nonintegral trigger, input %s",
+  test.each([26705, 26706])(
+    "applies the increased hard limit for a 32,001-token window, input %s",
     async (count) => {
       const harness = createAdmissionFixture({
         contextWindowTokens: 32001,
@@ -161,7 +161,7 @@ describe("finite compaction admission stages", () => {
       });
       const active = createAdmissionStage("active_request", "active");
       await harness.run(createAdmissionController([active]));
-      expect(active.prepare).toHaveBeenCalledTimes(count === 22400 ? 0 : 1);
+      expect(active.prepare).toHaveBeenCalledTimes(count === 26705 ? 0 : 1);
     },
   );
 

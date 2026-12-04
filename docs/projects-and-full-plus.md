@@ -70,7 +70,7 @@ operation policy as SYSTEM. This covers execute, wait and cancel, without a
 tool-name branch in core orchestration. An approval applies to that exact action;
 it does not authorize later commands, polling or cancellation actions.
 
-After the required approval, EXEC passes the command to the native shell. It
+With command isolation off, EXEC passes the approved command to the native shell. It
 does not scan its text for paths, shell grammar, program operands or sensitive
 effects, and it does not block command names. The explicit working directory
 must exist and be accessible to the OS user; relative and workspace aliases keep
@@ -78,6 +78,8 @@ their existing bases, and absolute host directories are accepted. Project and
 file-tool boundaries do not sandbox shell code. Existing file-tool path contracts
 remain unchanged. Execution retains non-interactive I/O, process ownership,
 cancellation, timeout, output and resource limits.
+
+With command isolation enabled, EXEC runs Linux Bash. After command approval, ABot saves eligible creations and updates from the filtered copy to the selected project. A positive `appliedFiles` count confirms project writes. A returned `changeSetId` identifies remaining proposed changes. When there is no selected project, the session works in a temporary workspace and its snapshot ID identifies downloadable files.
 
 ## Operating-system targets
 

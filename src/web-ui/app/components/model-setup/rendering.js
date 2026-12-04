@@ -7,6 +7,7 @@ import {
   renderProviderChoices,
 } from "../runtime-setup/connection-form.js";
 import { renderWizardShell } from "../runtime-setup/wizard-shell.js";
+import { NEW_MODEL_PROVIDER_CHOICES } from "./provider-choices.js";
 import {
   modelProviderType,
   selectedModelProvider,
@@ -34,20 +35,7 @@ export function renderModelProviderChoices(state) {
     label: provider.label || provider.id,
     description: `${provider.id} · ${provider.type} · existing connection`,
   }));
-  providers.push(
-    { id: "new:openai-chatgpt", label: "ChatGPT", description: "Continue with ChatGPT · use your ChatGPT plan" },
-    { id: "new:llamacpp", label: "New llama.cpp connection", description: "A separately running server with token reasoning controls" },
-    {
-      id: "new:openai",
-      label: "New OpenAI connection",
-      description: "A separate connection using your API key",
-    },
-    {
-      id: "new:ollama",
-      label: "New Ollama connection",
-      description: "A model on your computer or server",
-    },
-  );
+  providers.push(...NEW_MODEL_PROVIDER_CHOICES);
   return renderProviderChoices({ providers, provider: state.choice });
 }
 

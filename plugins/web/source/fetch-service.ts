@@ -2,7 +2,6 @@ import { mapWithConcurrency } from "./concurrency.js";
 import { extractFetchedPage, type FetchedPage } from "./content.js";
 import { WebPluginError } from "./errors.js";
 import { WEB_LIMITS } from "./limits.js";
-import { buildFetchPresentation } from "./fetch-presentation.js";
 import type { PublicHttpClient } from "./public-http.js";
 
 const PAGE_HEADERS = Object.freeze({
@@ -45,8 +44,4 @@ export function createWebFetchService(
         fetchPage(url, abortSignal),
       ),
   });
-}
-
-export function formatFetchedPages(pages: readonly FetchedPage[]): string {
-  return buildFetchPresentation(pages).output;
 }

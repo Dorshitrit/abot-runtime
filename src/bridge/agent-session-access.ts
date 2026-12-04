@@ -25,13 +25,17 @@ function assertOrdinary(index: Associations, sessionId: unknown, requestId: unkn
 const replayMutations = new Set(["session.snapshot.request", "session.delete.request",
   "session.messages.clear.request", "session.message.delete.request"]);
 const controls = new Set(["request.approvals.request", "request.approval.decide.request",
-  "steer_request", "tool_approval_response", "run_request", "attachment.upload.request", "attachment.fetch.request"]);
+  "steer_request", "tool_approval_response", "run_request", "subscribe_request", "attachment.upload.request", "attachment.fetch.request"]);
+
+export function assertBridgeAgentSessionScope(options: Pick<AgentBridgeOptions, "runtimeConfig" | "sessionStore" | "agents">): void {
+  if (options.runtimeConfig) return;
+  if (!options.sessionStore) return;
+  if (options.agents) throw new Error("agents_session_scope_required");
+}
 
 export function bindBridgeAgentSessionAccess(options: Pick<AgentBridgeOptions, "runtimeConfig" | "sessionStore" | "agents">) {
-  if (!options.runtimeConfig && options.sessionStore) {
-    if (options.agents) throw new Error("agents_session_scope_required");
-    return undefined;
-  }
+  assertBridgeAgentSessionScope(options);
+  if (!options.runtimeConfig && options.sessionStore) return undefined;
   return createBridgeAgentSessionAccess(options.runtimeConfig?.paths.runtimeDir, options.sessionStore);
 }
 
@@ -72,6 +76,7 @@ export function createBridgeAgentSessionAccess(runtimeDir = dirname(defaultSessi
   };
 
   return {
+    getRequestReplayById: scopedReplay.getRequestReplayById,
     async handle(socket: WebSocket, message: Record<string, unknown>): Promise<boolean> {
       const type = message.type;
       if (type === "session.list.request") {
@@ -108,7 +113,7 @@ export function createBridgeAgentSessionAccess(runtimeDir = dirname(defaultSessi
           }});
         }
         // The bridge's admission failure publisher formats both ordinary and command failures.
-        if (type === "run_request") throw error;
+        if (type === "run_request" || type === "subscribe_request") throw error;
         if (type === "steer_request") {
           socket.send(JSON.stringify({type:"steer_ack",requestId:message.requestId,steerId:message.steerId,accepted:false,reason:error.message}));
         } else if (type === "attachment.upload.request" || type === "attachment.fetch.request") {

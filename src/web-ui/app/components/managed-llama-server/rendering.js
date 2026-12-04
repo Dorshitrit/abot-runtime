@@ -25,6 +25,11 @@ function modelRow(model, index, cpuOnly) {
     ${index === "embedding" ? input("embedding:port", "Embedding port", model.port, "number", 'min="1024" max="65535"') + input("embedding:batchTokens", "Embedding batch tokens", model.batchTokens, "number", 'min="1"') : ""}
     </div>${model.templatePath ? `<p class="runtime-setup-feedback">Custom template: ${html(model.templatePath)}</p>` : ""}</article>`;
 }
+function hasEmptyOllamaDiscovery(state) {
+  if (!state.discoveryComplete) return false;
+  if (state.skipped.length) return false;
+  return state.candidates.length === 0;
+}
 export function renderServerDialog(state) {
   const server = state.server, settings = state.draft;
   const busy = state.busy || server?.busy;
@@ -49,6 +54,7 @@ export function renderServerDialog(state) {
     <details class="llama-server-add" data-llama-section="models"><summary>Add local models</summary>
       ${action("discover", "Find models installed by Ollama", locked)}
       <p class="runtime-setup-feedback">Only reads local model metadata. Choose which models to add below.</p>
+      ${hasEmptyOllamaDiscovery(state) ? '<p class="runtime-setup-feedback llama-server-discovery-empty" role="status">No Ollama models were found where ABot is running. If ABot runs in Docker, models on your host computer must be made available inside the container. You can also add a GGUF using a path accessible to ABot below.</p>' : ""}
       <div class="llama-server-candidates">${state.candidates.map((candidate, index) => `<div><span>${html(candidate.model.alias)} · ${html(candidate.kind)}</span>${action("add-candidate:" + index, candidate.kind === "embedding" ? "Use for embeddings" : "Add", locked)}</div>`).join("")}</div>
       ${state.skipped.length ? `<details data-llama-section="skipped"><summary>${state.skipped.length} models need attention</summary>${state.skipped.map(entry => `<p class="runtime-setup-feedback">${html(entry.alias)}: ${html(entry.reason)}</p>`).join("")}</details>` : ""}
       ${input("candidate:modelPath", "Absolute GGUF path", state.candidate.modelPath)}

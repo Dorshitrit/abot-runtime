@@ -124,7 +124,7 @@ export function buildSupervisorDelegationInput(
     delegationOnly: true,
     includeAcknowledgement: false, includeTitle: false, includeResponseRecommendation: false,
     allowMemoryRecall, allowSkillAuthoring: false, allowedRoleIds,
-    workerCapabilityAffordances: [], availableWorkerCapabilityCatalog,
+    availableWorkerCapabilityCatalog,
     ...(artifactPathsProjection ? { artifactPathsProjection } : {}),
   };
 }

@@ -12,15 +12,10 @@ export async function removePluginSelectionFixtures(): Promise<void> {
 
 export async function createPluginSelectionFixture(
   plugins: RuntimePluginConfig = { allow: ["*"] },
+  parentDir = join(process.cwd(), ".codex", "artifacts", "plugin-selection-tests"),
 ): Promise<RuntimeConfig> {
-  const artifacts = join(
-    process.cwd(),
-    ".codex",
-    "artifacts",
-    "plugin-selection-tests",
-  );
-  await mkdir(artifacts, { recursive: true });
-  const rootDir = await mkdtemp(join(artifacts, "case-"));
+  await mkdir(parentDir, { recursive: true });
+  const rootDir = await mkdtemp(join(parentDir, "case-"));
   roots.push(rootDir);
   const pluginRoot = join(rootDir, "plugins", "fixture-active");
   await mkdir(join(pluginRoot, "src"), { recursive: true });

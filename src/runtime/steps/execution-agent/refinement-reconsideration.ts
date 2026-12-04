@@ -1,4 +1,5 @@
-import type { StructuredModelInvalidOutputError } from "../../model/invoke-structured-step.js";
+import { StructuredModelInvalidOutputError } from "../../model/invoke-structured-step.js";
+import { ModelStepTimeoutError } from "../model-step-timeout.js";
 import {
   normalizeRoleCapabilitySelectionReconsiderationCause,
   ROLE_CAPABILITY_RECONSIDERATION_ISSUE_CODE_MAX_LENGTH,
@@ -7,6 +8,17 @@ import {
   ROLE_CAPABILITY_RECONSIDERATION_STAGE_MAX_LENGTH,
   type RoleCapabilitySelectionReconsiderationCause,
 } from "../../orchestration/role-calls/index.js";
+
+export function resolveRefinementFailureCause(
+  error: unknown,
+): RoleCapabilitySelectionReconsiderationCause | undefined {
+  if (error instanceof ModelStepTimeoutError && error.modelStep === "capability.controls" &&
+      error.code === "execution_capability_refinement_timeout") {
+    return Object.freeze({ kind: "refinement_timeout" });
+  }
+  if (!(error instanceof StructuredModelInvalidOutputError)) return undefined;
+  return createRefinementInvalidOutputCause(error);
+}
 
 export function createRefinementInvalidOutputCause(
   error: StructuredModelInvalidOutputError,

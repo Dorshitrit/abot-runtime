@@ -13,6 +13,8 @@
     "plugins/exec/source/**/*.ts",
     "plugins/filesystem/source/**/*.ts",
     "plugins/filesystem-ea/source/**/*.ts",
+    "plugins/gmail/source/**/*.ts",
+    "plugins/google-calendar/source/**/*.ts",
     "plugins/json-inspector/source/**/*.ts",
     "plugins/local-search/source/**/*.ts",
     "plugins/memory/source/**/*.ts",

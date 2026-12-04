@@ -1,3 +1,4 @@
+import anthropic from "./anthropic/parameter-capabilities.json" with { type: "json" };
 import llamaCpp from "./llamacpp/parameter-capabilities.json" with { type: "json" };
 import ollama from "./ollama/parameter-capabilities.json" with { type: "json" };
 import openAI from "./openai/parameter-capabilities.json" with { type: "json" };
@@ -19,7 +20,7 @@ export type ProviderParameterCapabilities = Readonly<{
   parameters: Partial<Record<ModelParameterKey, ProviderParameterCapability>>;
 }>;
 
-const BUILT_IN_CAPABILITIES = Object.freeze([llamaCpp, ollama, openAI, chatGPT]) as readonly ProviderParameterCapabilities[];
+const BUILT_IN_CAPABILITIES = Object.freeze([llamaCpp, ollama, openAI, chatGPT, anthropic]) as readonly ProviderParameterCapabilities[];
 
 export function getProviderParameterCapabilities(provider: string): ProviderParameterCapabilities {
   return BUILT_IN_CAPABILITIES.find((entry) => entry.provider === provider) ?? { provider, parameters: {} };

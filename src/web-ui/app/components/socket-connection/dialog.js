@@ -1,4 +1,5 @@
-import { dialogIntro, managementNote, readSocketBundle, safeConnectionError } from "./presentation.js";
+import { connectionManagementAction, connectionManagementLabel, dialogIntro, managementNote, readSocketBundle, safeConnectionError } from "./presentation.js";
+import { createPhoneAuthorityPanel } from "./phone-authority.js";
 
 const markup = `<form novalidate>
   <header><h2 id="socket-connection-title">ABot Socket</h2><button type="button" data-sc="close" aria-label="Close Socket connection settings">×</button></header>
@@ -18,6 +19,7 @@ const markup = `<form novalidate>
   <dl data-sc="identity" hidden><div><dt>Local environment</dt><dd data-sc="local"></dd></div>
     <div><dt>Socket runtime ID</dt><dd data-sc="remote"></dd></div><div><dt>Server</dt><dd data-sc="origin"></dd></div></dl>
   <p data-sc="notice" role="status" aria-live="polite"></p>
+  <div data-sc="phone"></div>
   <footer>
     <button type="button" data-sc="reload" hidden>Reload</button>
     <button type="button" data-sc="manage" hidden></button>
@@ -28,7 +30,7 @@ const markup = `<form novalidate>
   </footer></form>`;
 
 export function createSocketConnectionDialog({ documentRoot, client, getEnvironmentId, supported, onChange }) {
-  let dialog, fields, session;
+  let dialog, fields, session, phone;
 
   function ensure() {
     if (dialog) return;
@@ -38,6 +40,7 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     dialog.innerHTML = markup;
     documentRoot.body.appendChild(dialog);
     fields = Object.fromEntries(Array.from(dialog.querySelectorAll("[data-sc]"), node => [node.dataset.sc, node]));
+    phone = createPhoneAuthorityPanel({ documentRoot, client, parent: fields.phone, isCurrent: current });
     dialog.addEventListener("cancel", event => { event.preventDefault(); dismiss(); });
     dialog.addEventListener("close", () => { if (!dialog.open) close(); });
     dialog.addEventListener("click", event => {
@@ -52,7 +55,7 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
       else if (action === "input-mode") switchInputMode(session);
       else if (action === "replace") { clearEntries(); show(session, "import"); fields.file.focus(); }
       else if (action === "forget") { show(session, "forget"); fields.cancel.focus(); }
-      else if (action === "manage") void mutate(session, session.status.state === "paused" ? "resume" : "pause");
+      else if (action === "manage") void mutate(session, connectionManagementAction(session.status));
     });
     dialog.addEventListener("submit", event => {
       event.preventDefault();
@@ -102,12 +105,14 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     fields.reload.hidden = step !== "error";
     fields.replace.hidden = !(step === "manage" && paired);
     fields.manage.hidden = fields.forget.hidden = fields.replace.hidden;
-    fields.manage.textContent = s.status?.state === "paused" ? "Resume" : "Pause";
+    fields.manage.textContent = connectionManagementLabel(s.status);
     fields.primary.hidden = !["import", "confirm", "forget"].includes(step);
     fields.primary.textContent = { import: "Review connection", confirm: "Connect", forget: "Forget locally" }[step] ?? "";
     for (const k of ["file", "paste", "server-url", "runtime-id", "runtime-token", "input-mode", "primary", "replace", "forget", "manage", "reload"]) fields[k].disabled = s.busy;
     for (const key of ["cancel", "close", "skip"]) fields[key].disabled = Boolean(s.mutating);
     dialog.setAttribute("aria-busy", String(s.busy));
+    if (step === "manage") phone.show(s);
+    else phone.clear();
   }
 
   function dismiss() { if (!session?.mutating) close(); }
@@ -185,6 +190,12 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
       if (!current(s)) return;
       if (connection?.localEnvironmentId !== s.environment || !Number.isSafeInteger(connection.revision)) throw new Error("invalid_status");
       onChange(connection);
+      if (connection.error) {
+        s.status = connection;
+        s.busy = s.mutating = false;
+        show(s, "manage");
+        return;
+      }
       close();
     } catch (error) { if (current(s)) fail(s, error); }
   }
@@ -193,6 +204,7 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     const s = session;
     if (!s) return;
     session = null;
+    phone?.clear();
     s.preview = s.bundle = null;
     clearEntries();
     if (dialog.open) dialog.close();

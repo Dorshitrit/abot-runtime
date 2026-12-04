@@ -24,11 +24,15 @@ const messages: ChatMessage[] = [
   { role: "user", content: "Continue." },
 ];
 
-function runStep(invoke: ModelGatewayClient["invoke"]) {
+function runStep(
+  invoke: ModelGatewayClient["invoke"],
+  resolveRepairFormat?: Parameters<typeof invokeStructuredModelStep>[0]["resolveRepairFormat"],
+) {
   const request = createInvalidOutputRequest(invoke);
   return invokeStructuredModelStep({
     request, modelStep: "supervisor.decision", messages, format,
     timeoutReason: "test_timeout", invalidOutputReason: "test_invalid",
+    ...(resolveRepairFormat ? { resolveRepairFormat } : {}),
     parse: (text) => text === accepted
       ? { ok: true, decision: "accepted" }
       : { ok: false, stage: "domain_parser", issues: [
@@ -106,5 +110,19 @@ describe("attempt-local structured format repair", () => {
     expect(resolveStructuredOutputRepair('"not-a-date"', {
       type: "json_schema", name: "domain_constraint", schema: { type: "string", format: "date-time" },
     })).toBeUndefined();
+  });
+
+  test("offers step-owned repair subsets beside the unchanged format, only on the attempt after a schema violation", async () => {
+    const subsets = [{ ...format.schema, properties: { decision: { type: "string", enum: ["accepted"] } } }];
+    const narrowed: ModelGatewayJsonSchemaFormat = { ...format, enforceableSubsets: subsets };
+    const resolveRepairFormat = vi.fn(() => ({ kind: "narrowed", subsets }));
+    const invoke = vi.fn<ModelGatewayClient["invoke"]>()
+      .mockResolvedValueOnce({ text: "invalid", meta: {} })
+      .mockResolvedValueOnce({ text: JSON.stringify({ decision: "unavailable" }), meta: {} })
+      .mockResolvedValueOnce({ text: accepted, meta: {} });
+    await expect(runStep(invoke, resolveRepairFormat)).resolves.toBe("accepted");
+    // A schema-valid domain rejection keeps the full format: the model may need another choice.
+    expect(invoke.mock.calls.map(([input]) => input.format)).toEqual([format, narrowed, format]);
+    expect(resolveRepairFormat).toHaveBeenCalledExactlyOnceWith("invalid", format);
   });
 });

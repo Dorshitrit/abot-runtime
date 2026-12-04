@@ -26,8 +26,9 @@ test("restored old digests are reduced when their checkpoint fits but the comple
   const f = fixture();
   const admitted = await f.run();
   expect(f.fullCounts[0]!).toBeGreaterThanOrEqual(11_200);
-  // The fresh source wrappers make the first retained candidate larger than its input.
-  expect(f.fullCounts[1]!).toBeGreaterThan(f.fullCounts[0]!);
+  // The owner counts a minimal projection before the source-bearing candidate.
+  expect(f.fullCounts[1]!).toBeLessThan(f.fullCounts[0]!);
+  expect(f.fullCounts.some(count => count > f.fullCounts[0]!)).toBe(true);
   expect(tokens(admitted.messages)).toBeLessThan(f.fullCounts[0]!);
   expect(admitted.assessment.fits).toBe(true);
   expect(f.checkpointCounts.length).toBeGreaterThan(1);
@@ -44,14 +45,12 @@ test("restored old digests are reduced when their checkpoint fits but the comple
   expect(f.store.materializeSource(f.oldSource.sourceRef, f.oldSource.sourceFingerprint)).toEqual(f.oldSource);
 });
 
-test("exhausting old-source reduction without full-envelope capacity leaves the saved checkpoint unchanged", async () => {
+test("an irreducible full-envelope floor preserves the saved checkpoint without authoring", async () => {
   const f = fixture({ prefixRepeats: 3_100 });
-  await expect(f.run()).rejects.toThrow("context_compaction_projection_not_reduced");
+  await expect(f.run()).rejects.toThrow("context_compaction_envelope_exceeds_available_input");
   expect(f.checkpointCounts.every((count) => count < 4_800)).toBe(true);
   expect(f.fullCounts.at(-1)!).toBeGreaterThan(13_352);
-  expect(f.calls.filter(({ sourceRef }) => sourceRef === "old-source").map(({ step }) => step))
-    .toEqual(["super.compact.coverage", "super.compact.content"]);
-  expectFreshSourcesProcessedOnce(f.calls);
+  expect(f.calls).toHaveLength(0);
   expect(f.store.get(f.previous.scopeId)).toBe(f.previous);
   expect(f.measuredCheckpoints.every((checkpoint) => checkpoint === f.previous)).toBe(true);
 });
@@ -61,7 +60,7 @@ test("a full-input counter failure propagates before old-source reduction or che
   const f = fixture({ countFailure });
   await expect(f.run()).rejects.toBe(countFailure);
   expect(f.calls.every(({ sourceRef }) => sourceRef !== "old-source")).toBe(true);
-  expectFreshSourcesProcessedOnce(f.calls);
+  expect(f.calls).toHaveLength(0);
   expect(f.store.get(f.previous.scopeId)).toBe(f.previous);
 });
 
@@ -145,7 +144,7 @@ function fixture(options: { prefixRepeats?: number; countFailure?: Error } = {})
     projectContinuation: projectSuperContinuation,
   }, generateSuperCompactionCandidate);
   const messages = controller.project([
-    { role: "system", content: "Fixed task policy ".repeat(options.prefixRepeats ?? 2_450) },
+    { role: "system", content: "Fixed task policy ".repeat(options.prefixRepeats ?? 2_750) },
     { role: "user", content: request.prompt },
     { role: "assistant", content: "", toolCalls: [{ callId: "fresh-read", name: "read", arguments: "{}" }] },
     { role: "tool", toolCallId: "fresh-read", toolName: "read", content: "A new observed fact." },

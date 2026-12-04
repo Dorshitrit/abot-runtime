@@ -1,3 +1,4 @@
+import { PAYLOAD_EVIDENCE_REQUIRED } from "../../capabilities/payload-evidence-required.js";
 import { assessResultEnvelopeBytes, CAPABILITY_RESULT_ENVELOPE_MAX_BYTES } from "../../../capabilities/result-budget.js";
 import {
   hasValidToolContextText,
@@ -9,6 +10,9 @@ import {
   ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX,
   ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH,
 } from "../role-calls/contracts.js";
+
+import { normalizeOperationInputResultReferences, type OperationInputResultReference } from "./operation-input-result-reference.js";
+export { OPERATION_INPUT_REFERENCE_LIMIT_MAX, OPERATION_INPUT_REFERENCE_VALUE_MAX_LENGTH, type OperationInputResultReference } from "./operation-input-result-reference.js";
 
 export const CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 
@@ -55,6 +59,7 @@ export type RegisteredToolCapabilityResult = Readonly<{
   /** Exact JSON-safe ToolExecutionResult returned by the registered plugin. */
   result: CanonicalToolExecutionResult;
   references?: readonly CapabilityResultReference[];
+  operationInputReferences?: readonly OperationInputResultReference[];
 }>;
 
 export type RuntimeCapabilityRejectionResult = Readonly<{
@@ -63,6 +68,7 @@ export type RuntimeCapabilityRejectionResult = Readonly<{
   status: "rejected";
   stage: "before_external_execution";
   code: string;
+  evidenceSteeringVersion?: number;
   message: string;
   references?: readonly CapabilityResultReference[];
 }>;
@@ -191,7 +197,7 @@ function normalizeRegisteredToolResult(
     !hasExactKeys(
       input,
       ["kind", "authority", "status", "result"],
-      ["references"],
+      ["references", "operationInputReferences"],
     ) ||
     input.authority !== "registered_plugin" ||
     input.status !== "executed"
@@ -200,13 +206,16 @@ function normalizeRegisteredToolResult(
   }
   const result = captureToolExecutionResult(input.result);
   const references = normalizeReferences(input.references);
-  if (!result || references === null) return undefined;
+  const operationInputReferences = input.operationInputReferences === undefined ? undefined :
+    normalizeOperationInputResultReferences(captureJsonValue(input.operationInputReferences));
+  if (!result || references === null || operationInputReferences === null || (operationInputReferences && !result.ok)) return undefined;
   return Object.freeze({
     kind: "registered_tool_execution_result_v1" as const,
     authority: "registered_plugin" as const,
     status: "executed" as const,
     result,
     ...(references ? { references } : {}),
+    ...(operationInputReferences ? { operationInputReferences } : {}),
   });
 }
 
@@ -217,7 +226,7 @@ function normalizeRuntimeRejection(
     !hasExactKeys(
       input,
       ["kind", "authority", "status", "stage", "code", "message"],
-      ["references"],
+      ["references", "evidenceSteeringVersion"],
     ) ||
     input.authority !== "runtime" ||
     input.status !== "rejected" ||
@@ -229,6 +238,8 @@ function normalizeRuntimeRejection(
   ) {
     return undefined;
   }
+  const version = input.evidenceSteeringVersion;
+  if (version !== undefined && (input.code !== PAYLOAD_EVIDENCE_REQUIRED || typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)) return undefined;
   const references = normalizeReferences(input.references);
   if (references === null) return undefined;
   return Object.freeze({
@@ -237,6 +248,7 @@ function normalizeRuntimeRejection(
     status: "rejected" as const,
     stage: "before_external_execution" as const,
     code: input.code,
+    ...(version !== undefined ? { evidenceSteeringVersion: version } : {}),
     message: input.message,
     ...(references ? { references } : {}),
   });

@@ -20,7 +20,10 @@ const request: ModelGatewayRequest = {
 };
 const counted = { kind: "counted" as const, inputTokens: 42, providerEnvelopeFingerprint: "fixture" };
 
-beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => undefined); });
+beforeEach(() => {
+  vi.mocked(traceDebug).mockReset();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 function fixture(
@@ -28,6 +31,7 @@ function fixture(
   fetchImpl = vi.fn<typeof fetch>(async () => new Response("ok")),
   measurements?: InputTokenMeasurementStore,
 ) {
+  const invoke = vi.fn();
   const handler = createInputTokenCountHandler({
     fetchImpl,
     modelPolicy: {
@@ -37,7 +41,7 @@ function fixture(
     },
     providerAdapters: createModelProviderAdapterRegistry([{
       type: "count-fixture", supportsImageInput: false, countInputTokens,
-      invoke: vi.fn(),
+      invoke,
     }]),
   }, measurements);
   const response: GatewayResponse & { body: string } = {
@@ -45,7 +49,7 @@ function fixture(
     write(chunk) { this.body += chunk; },
     end(chunk = "") { this.body += chunk; },
   };
-  return { handler, response, fetchImpl };
+  return { handler, response, fetchImpl, invoke };
 }
 
 function failure() {
@@ -169,4 +173,143 @@ test("throwing diagnostic sinks cannot replace the terminal response", async () 
   await f.handler(request, f.response);
   expect(f.response.statusCode).toBe(500);
   expect(f.response.body).toBe("server error");
+});
+
+const countUrl = "https://provider.test/v1/input_tokens";
+type CountAdapter = NonNullable<ModelProviderAdapter["countInputTokens"]>;
+
+function resetBeforeResponse() {
+  return new TypeError(SECRET, {
+    cause: Object.assign(new Error(SECRET), { code: "ECONNRESET" }),
+  });
+}
+
+const countWithProvider: CountAdapter = async ({ abortSignal, fetchInputTokenCount, fetchImpl }) => {
+  const upstream = await (fetchInputTokenCount ?? fetchImpl)(countUrl, {
+    method: "POST", body: SECRET, headers: { Authorization: SECRET }, signal: abortSignal,
+  });
+  if (!upstream.ok) return { kind: "error", statusCode: upstream.status, message: "count rejected" };
+  const result = await upstream.json() as { input_tokens: number };
+  return { ...counted, inputTokens: result.input_tokens };
+};
+
+function retryOutcomes() {
+  const calls = vi.mocked(traceDebug).mock.calls.filter(
+    ([scope, event]) => scope === "model-gateway.server" && event === "input_tokens.transport_retry",
+  );
+  expect(JSON.stringify(calls)).not.toContain(SECRET);
+  return calls.map(([, , detail]) => detail?.outcome);
+}
+
+test("repeats only the count transport with the same body and signal and records one measurement", async () => {
+  const provider = vi.fn(countWithProvider);
+  const measurements = { record: vi.fn(), resolve: vi.fn() };
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockRejectedValueOnce(resetBeforeResponse())
+    .mockResolvedValueOnce(Response.json({ input_tokens: 61 }));
+  const f = fixture(provider, fetch, measurements);
+  const caller = new AbortController();
+
+  await f.handler(request, f.response, { abortSignal: caller.signal });
+
+  expect(f.response.statusCode).toBe(200);
+  expect(JSON.parse(f.response.body).inputTokens).toBe(61);
+  expect(provider).toHaveBeenCalledOnce();
+  expect(f.invoke).not.toHaveBeenCalled();
+  expect(measurements.record).toHaveBeenCalledOnce();
+  expect(measurements.record.mock.calls[0]?.[1]).toMatchObject({ inputTokens: 61 });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  const [first, retry] = fetch.mock.calls;
+  expect(first?.[0]).toBe(countUrl);
+  expect(first?.[1]).toMatchObject({ method: "POST", body: SECRET, headers: { Authorization: SECRET } });
+  expect(first?.[1]?.signal).toBe(caller.signal);
+  expect(retry).toEqual(first);
+  expect(retry?.[1]?.signal).toBe(first?.[1]?.signal);
+  expect(retryOutcomes()).toEqual(["started", "response_received"]);
+});
+
+test("the second reset preserves the terminal error and exhausts the single transport retry", async () => {
+  const last = resetBeforeResponse();
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValueOnce(resetBeforeResponse()).mockRejectedValue(last);
+  const measurements = { record: vi.fn(), resolve: vi.fn() };
+  const f = fixture(countWithProvider, fetch, measurements);
+  await f.handler(request, f.response);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(measurements.record).not.toHaveBeenCalled();
+  expect(f.response.statusCode).toBe(500);
+  expect(console.error).toHaveBeenCalledWith(last);
+  expect(failure()).toMatchObject({ upstream: { responseReceived: false } });
+  expect(retryOutcomes()).toEqual(["started", "failed"]);
+});
+
+test.each(["cancel", "deadline"] as const)("an in-flight %s suppresses retry after a reset", async (stop) => {
+  const caller = new AbortController();
+  const signal = stop === "deadline" ? AbortSignal.timeout(10) : caller.signal;
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+    if (stop === "cancel") caller.abort();
+    if (!signal.aborted) {
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    }
+    throw resetBeforeResponse();
+  });
+  const f = fixture(countWithProvider, fetch);
+  await f.handler(request, f.response, { abortSignal: signal });
+  expect(signal.aborted).toBe(true);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(f.response.body).toBe("");
+  expect(retryOutcomes()).toEqual([]);
+});
+
+test.each([400, 500])("an HTTP %i is a provider response and is never a reset retry", async (status) => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(SECRET, { status }));
+  const f = fixture(countWithProvider, fetch);
+  await f.handler(request, f.response);
+  expect(f.response.statusCode).toBe(status);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(retryOutcomes()).toEqual([]);
+});
+
+test("a reset reading a count body after headers does not resend the measurement", async () => {
+  const body = new ReadableStream<Uint8Array>({ start(controller) { controller.error(resetBeforeResponse()); } });
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(body));
+  const f = fixture(countWithProvider, fetch);
+  await f.handler(request, f.response);
+  expect(f.response.statusCode).toBe(500);
+  expect(failure()).toMatchObject({ upstream: { responseReceived: true, statusCode: 200 } });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(retryOutcomes()).toEqual([]);
+});
+
+test.each([
+  ["socket error text", new TypeError("ECONNRESET")],
+  ["timeout transport code", Object.assign(new Error(), { code: "ETIMEDOUT" })],
+  ["abort error with reset cause", Object.assign(new Error(SECRET, { cause: resetBeforeResponse() }), { name: "AbortError" })],
+])("preserves %s without a count retry", async (_, error) => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(error);
+  const f = fixture(countWithProvider, fetch);
+  await f.handler(request, f.response);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(retryOutcomes()).toEqual([]);
+});
+
+test("a provider preflight reset never uses the native count retry", async () => {
+  const f = fixture(async (params) => {
+    await params.fetchImpl("https://provider.test/apply-template", { method: "POST", body: SECRET });
+    return countWithProvider(params);
+  }, vi.fn<typeof globalThis.fetch>().mockRejectedValue(resetBeforeResponse()));
+  await f.handler(request, f.response);
+  expect(f.fetchImpl).toHaveBeenCalledOnce();
+  expect(retryOutcomes()).toEqual([]);
+});
+
+test("a single-use count body stays on the existing error path when fetch rejects", async () => {
+  const body = new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } });
+  const f = fixture(async ({ fetchInputTokenCount, fetchImpl }) => {
+    await (fetchInputTokenCount ?? fetchImpl)(countUrl, { method: "POST", body });
+    return counted;
+  }, vi.fn<typeof globalThis.fetch>().mockRejectedValue(resetBeforeResponse()));
+  await f.handler(request, f.response);
+  expect(f.response.statusCode).toBe(500);
+  expect(f.fetchImpl).toHaveBeenCalledOnce();
+  expect(retryOutcomes()).toEqual([]);
 });

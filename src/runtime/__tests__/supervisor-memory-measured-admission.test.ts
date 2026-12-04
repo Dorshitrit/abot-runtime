@@ -34,7 +34,7 @@ function createMeasuredFixture(mode: "fit" | "high" | "unavailable") {
   const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
     if (mode === "unavailable") return undefined;
     const invocation = resolveModelInvocation(input);
-    return { inputTokens: mode === "high" && memoryFusionFormat(input) === MEMORY_FORMAT ? 25_000 : 1_000,
+    return { inputTokens: mode === "high" && memoryFusionFormat(input) === MEMORY_FORMAT ? 31_000 : 1_000,
       profileId: invocation.profile.id, provider: invocation.profile.provider, model: invocation.model,
       contextWindowTokens: invocation.profile.contextWindowTokens, source: "provider_input_token_count" };
   });
@@ -71,11 +71,13 @@ function expectWholeMemory(input: MemoryFusionInput) {
   ] }]);
 }
 
-test("an overestimated complete memory union uses the fitting provider count and keeps two post-child calls", async () => {
-  const f = createMeasuredFixture("fit");
+test.each(["fit", "unavailable"] as const)("the complete memory union stays in the admitted envelope with %s provider counting", async mode => {
+  const f = createMeasuredFixture(mode);
   const result = await runRequestRunner(f.request);
   expect(result.output).toBe(RAW_ANSWER);
-  expectWholeMemory(f.measuredUnion());
+  const union = f.measuredUnion();
+  expectWholeMemory(union);
+  expect(f.estimate(union).fits).toBe(true);
   const calls = f.postChildCalls();
   expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([MEMORY_FORMAT, "supervisor.response"]);
   expect(isAfterChildRouting(calls[0]!)).toBe(true);
@@ -89,26 +91,24 @@ test("an overestimated complete memory union uses the fitting provider count and
   expect(f.store.read).not.toHaveBeenCalled();
 });
 
-test.each(["high", "unavailable"] as const)(
-  "%s provider count conservatively drops only memory and retains combined Skill/routing", async mode => {
-    const f = createMeasuredFixture(mode);
-    const result = await runRequestRunner(f.request);
-    expect(result.output).toBe(RAW_ANSWER);
-    expectWholeMemory(f.measuredUnion());
-    const calls = f.postChildCalls();
-    expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
-      "supervisor_resume_skill_routing", "supervisor_memory_candidates", "supervisor.response",
-    ]);
-    expect(JSON.stringify(calls[0]!.format)).toContain('"read_skills"');
-    expect(memoryFusionCapsules(calls[0]!, MEMORY_REFERENCE)).toEqual([]);
-    expectWholeMemory(calls[1]!);
-    expect(requiresContextCompaction(true, f.estimate(calls[1]!))).toBe(false);
-    expect(result.memoryCandidates).toMatchObject([{ assessment: { target: {
-      id: f.knowledge.entries[0]!.id, version: "7", content: LARGE_MEMORY_CONTENT,
-    } } }]);
-    expect(calls[2]).not.toHaveProperty("format");
-    expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === "supervisor_skill_selection")).toBe(false);
-    expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === MEMORY_FORMAT)).toBe(false);
-    expect(f.store.read).not.toHaveBeenCalled();
-  },
-);
+test("a high provider count drops only memory and retains combined Skill/routing", async () => {
+  const f = createMeasuredFixture("high");
+  const result = await runRequestRunner(f.request);
+  expect(result.output).toBe(RAW_ANSWER);
+  expectWholeMemory(f.measuredUnion());
+  const calls = f.postChildCalls();
+  expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
+    "supervisor_resume_skill_routing", "supervisor_memory_candidates", "supervisor.response",
+  ]);
+  expect(JSON.stringify(calls[0]!.format)).toContain('"read_skills"');
+  expect(memoryFusionCapsules(calls[0]!, MEMORY_REFERENCE)).toEqual([]);
+  expectWholeMemory(calls[1]!);
+  expect(requiresContextCompaction(true, f.estimate(calls[1]!))).toBe(false);
+  expect(result.memoryCandidates).toMatchObject([{ assessment: { target: {
+    id: f.knowledge.entries[0]!.id, version: "7", content: LARGE_MEMORY_CONTENT,
+  } } }]);
+  expect(calls[2]).not.toHaveProperty("format");
+  expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === "supervisor_skill_selection")).toBe(false);
+  expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === MEMORY_FORMAT)).toBe(false);
+  expect(f.store.read).not.toHaveBeenCalled();
+});

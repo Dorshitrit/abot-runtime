@@ -12,6 +12,9 @@ export function buildExecutionDecisionContractMessage(params: Readonly<{
   instructions: ExecutionAgentInstructionOptions;
   contract: ExecutionAgentDecisionContractOptions;
   remainingExecutions: number;
+  unfitCapabilityIds?: readonly string[];
+  /** Present only while capabilities are offered, so other decisions keep their exact contract. */
+  resultBudgetCharacters?: number;
 }>): ChatMessage {
   const { stableContract: _stable, ...instructions } = params.instructions;
   const contract = params.contract;
@@ -32,6 +35,7 @@ export function buildExecutionDecisionContractMessage(params: Readonly<{
         remainingCapabilityExecutions: Math.max(0, params.remainingExecutions),
         maxBatchCapabilityExecutions: contract.maxBatchCapabilityExecutions ?? 0,
         directResponseMaxLength: contract.directResponseMaxLength ?? null,
+        ...projectResultBudgetLimit(contract, params.resultBudgetCharacters),
       },
       offered: {
         capabilityIds: (contract.capabilities ?? []).map(({ capabilityId }) => capabilityId),
@@ -41,9 +45,41 @@ export function buildExecutionDecisionContractMessage(params: Readonly<{
         eligibleControlsEvidenceExecutionIds: contract.eligibleControlsEvidenceExecutionIds ?? [],
         workPlan: contract.workPlan ?? null,
         directResponseMemoryAuthoring: contract.directResponseMemoryAuthoring !== undefined,
+        ...projectLoadableCapabilityIds(contract),
       },
+      ...projectCapabilityDetailBudgetNotice(params.unfitCapabilityIds ?? []),
       omissionSemantics: "Only explicitly offered actions, IDs and fields are eligible. Omission grants no availability; the runtime validates this exact decision before execution.",
     }),
+  };
+}
+
+function projectResultBudgetLimit(
+  contract: ExecutionAgentDecisionContractOptions,
+  resultBudgetCharacters: number | undefined,
+) {
+  if (resultBudgetCharacters === undefined) return {};
+  if ((contract.capabilities ?? []).length === 0) return {};
+  return { resultBudgetChars: resultBudgetCharacters };
+}
+
+/** Present only while loading is offered, so other decisions keep their exact contract. */
+function projectLoadableCapabilityIds(contract: ExecutionAgentDecisionContractOptions) {
+  const loadableCapabilityIds = contract.loadableCapabilityIds ?? [];
+  if (loadableCapabilityIds.length === 0) return {};
+  return { loadableCapabilityIds };
+}
+
+/** Present only when a capability's detail cannot fit, so other requests keep their exact contract. */
+function projectCapabilityDetailBudgetNotice(unfitCapabilityIds: readonly string[]) {
+  if (unfitCapabilityIds.length === 0) return {};
+  return {
+    capabilityDetailBudget: {
+      authority: "runtime_state",
+      unloadableCapabilityIds: unfitCapabilityIds,
+      reason: "detail_exceeds_context_window_budget_even_alone",
+      effect: "cannot_be_loaded_or_invoked_in_this_request",
+      presenceEffect: "passive_scope_limit_not_failure_user_intent_or_next_action",
+    },
   };
 }
 

@@ -7,6 +7,7 @@ import type {
   ExecutionWorkPlanOptions,
   ExecutionWorkPlanSource,
 } from "./work-plan-contract.js";
+import { canCarryWorkPlanReport } from "./capability-load-contract.js";
 
 const WORK_PLAN_REPORT_DEFINITION = "executionWorkPlanReport";
 
@@ -18,7 +19,7 @@ export function createExecutionWorkPlanDecisionSchema(
   const reports = createReportSchemas(options);
   if (reports.length === 0)
     return createStructuredDecisionEnvelopeSchema(variants);
-  const reportVariants = variants.flatMap((variant) => [
+  const reportVariants = variants.flatMap((variant) => !canCarryWorkPlanReport(variantAction(variant)) ? [variant] : [
     variant,
     {
       ...variant,
@@ -33,6 +34,11 @@ export function createExecutionWorkPlanDecisionSchema(
     ...createStructuredDecisionEnvelopeSchema(reportVariants),
     $defs: { [WORK_PLAN_REPORT_DEFINITION]: { anyOf: reports } },
   };
+}
+
+function variantAction(variant: Readonly<Record<string, unknown>>): unknown {
+  const properties = variant.properties as Readonly<Record<string, { enum?: readonly unknown[] }>> | undefined;
+  return properties?.action?.enum?.[0];
 }
 
 function createReportSchemas(

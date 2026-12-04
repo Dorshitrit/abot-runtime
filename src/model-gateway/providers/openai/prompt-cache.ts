@@ -1,4 +1,4 @@
-import { MODEL_STEPS } from "../../../shared/model-steps.js";
+import { isPromptCacheOptionEnabled, resolvePromptCacheBoundary } from "../../policy/prompt-cache-policy.js";
 import type { ModelGatewayRequest, ModelProfile } from "../../types.js";
 
 function readRecord(value: unknown): Record<string, unknown> | undefined {
@@ -7,23 +7,14 @@ function readRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** An explicit operator declaration of support; model names are not capabilities. */
-export function isOpenAIPromptCacheEnabled(options: Readonly<Record<string, unknown>>): boolean {
-  const configured = readRecord(options.prompt_cache_options);
-  return configured?.mode === "implicit" && Object.keys(configured).length === 1;
-}
+export const isOpenAIPromptCacheEnabled = isPromptCacheOptionEnabled;
 
 export function resolveOpenAIPromptCacheBoundary(
   request: ModelGatewayRequest,
   profile: Pick<ModelProfile, "provider" | "options">,
 ): number | undefined {
   if (profile.provider !== "openai") return undefined;
-  if (request.modelStep !== MODEL_STEPS.EXECUTION_DECISION) return undefined;
-  if (!isOpenAIPromptCacheEnabled(profile.options)) return undefined;
-  const index = request.promptCacheBoundaryBeforeMessageIndex;
-  if (typeof index !== "number" || !Number.isSafeInteger(index)) return undefined;
-  if (!Array.isArray(request.messages) || index <= 0 || index >= request.messages.length) return undefined;
-  return index;
+  return resolvePromptCacheBoundary(request, profile);
 }
 
 function promptCacheContentField(item: Record<string, unknown>): "output" | "content" | undefined {

@@ -106,6 +106,8 @@ export type ModelProviderInputTokenCountParams = Readonly<{
   requestBody: ModelGatewayRequest;
   invocation: ResolvedModelInvocation;
   fetchImpl: typeof fetch;
+  /** Reserved for the native, non-generating count call. Preparatory requests use fetchImpl. */
+  fetchInputTokenCount?: typeof fetch;
   abortSignal?: AbortSignal;
 }>;
 

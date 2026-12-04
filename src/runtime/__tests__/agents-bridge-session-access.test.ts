@@ -132,7 +132,7 @@ test("a corrupted ownership index fails closed with a public error while profile
   expect(await f.handle(f.socket,{type:"runtime.models.request"})).toBe(false);
 });
 
-test.each([false, true])("standalone default store is protected with a separate runtime config: %s", async (useConfig) => {
+test.each([false, true])("standalone default store preserves ownership and requires phone authority: configured=%s", async (useConfig) => {
   const f = await agentsWebBoundaryFixture();
   cleanup.push(f.dispose);
   const configured = useConfig ? await agentApplicationFixture() : undefined;
@@ -150,18 +150,47 @@ test.each([false, true])("standalone default store is protected with a separate 
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("missing test socket address");
     const { startAgentBridge } = await import("../../bridge/start-agent-bridge.js");
+    const { createBridgeAgentSessionAccess: createScopedAccess } = await import("../../bridge/agent-session-access.js");
+    const { handleRuntimeReplayBridgeMessage } = await import("../../bridge/runtime-replay.js");
+    const url = `ws://127.0.0.1:${address.port}`;
+    const phone = configured ? await (await import("./support/signed-bridge-phone.js"))
+      .createSignedBridgePhone(configured.dependencies.config, url) : undefined;
     const connected = once(server, "connection");
-    const bridge = startAgentBridge({ url: `ws://127.0.0.1:${address.port}`, token: "test-token", runtimeConfig: configured?.dependencies.config });
+    const bridge = startAgentBridge({ url, token: "test-token", runtimeConfig: configured?.dependencies.config });
     stop = bridge.stop;
     const [socket] = await connected as [WebSocket];
     const [register] = await once(socket, "message");
     expect(JSON.parse(register.toString()).type).toBe("register");
     socket.send(JSON.stringify({ type: "registered", ok: true }));
-    async function request(message: object) {
-      const response = once(socket, "message", { signal: AbortSignal.timeout(3000) });
-      socket.send(JSON.stringify({ correlationId: "standalone", ...message }));
-      const [frame] = await response;
-      return JSON.parse(frame.toString());
+    const frames: Record<string, unknown>[] = [];
+    if (phone) {
+      socket.on("message", raw => {
+        const frame = phone.receive(JSON.parse(raw.toString()));
+        if (frame) frames.push(frame);
+      });
+      phone.connect(socket);
+      await phone.ready();
+    } else {
+      for (const message of [{ type: "session.list.request" }, { type: "session.snapshot.request", sessionId: "chat-new" }]) {
+        const response = once(socket, "message", { signal: AbortSignal.timeout(3000) });
+        socket.send(JSON.stringify({ correlationId: "unsigned", ...message }));
+        const [frame] = await response;
+        expect(JSON.parse(frame.toString())).toEqual({ type: "authority.required", code: "remote_authority_required" });
+      }
+    }
+    const local = socketFixture();
+    const scoped = createScopedAccess();
+    async function request(message: Record<string, unknown>) {
+      if (!phone) {
+        // Without a phone identity remote replay is closed; test the default store's owner directly.
+        const command = { correlationId: "standalone", ...message };
+        if (!await scoped.handle(local.socket, command)) await handleRuntimeReplayBridgeMessage(local.socket, command);
+        return local.frame();
+      }
+      const after = frames.length;
+      phone.send({ correlationId: "standalone", ...message });
+      await vi.waitFor(() => expect(frames.length).toBeGreaterThan(after));
+      return frames[after];
     }
     expect(await request({ type: "session.list.request", limit: 2 })).toMatchObject({
       ok: true, sessions: [{ id: "chat-new" }, { id: "chat-middle" }], nextCursor: useConfig ? null : "2",

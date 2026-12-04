@@ -4,7 +4,6 @@ import {
   resolveAutomationBinding,
   type AutomationBindingContext,
 } from "../automations/binding-resolution.js";
-import { decideAutomationFailureDisposition } from "../automations/failure-policy.js";
 
 function context(): AutomationBindingContext {
   return {
@@ -81,14 +80,5 @@ describe("automation binding resolution", () => {
     results.delete("parsed");
     expect(resolveAutomationBinding(binding, { ...bindings, nodeResults: results }))
       .toEqual({ ok: false, code: "automation_dependency_missing" });
-  });
-});
-
-describe("automation failure policy", () => {
-  it("can skip a definite failure but always stops on an uncertain effect", () => {
-    expect(decideAutomationFailureDisposition("skip", "definite_failure"))
-      .toEqual({ kind: "skip", reason: "definite_failure" });
-    expect(decideAutomationFailureDisposition("skip", "effect_uncertain"))
-      .toEqual({ kind: "stop", reason: "effect_uncertain" });
   });
 });

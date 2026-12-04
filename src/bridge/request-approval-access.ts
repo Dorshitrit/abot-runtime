@@ -172,6 +172,13 @@ export function createBridgeApprovalAccess(options: ApprovalAccessOptions) {
   }
 
   return Object.freeze({
+    /** The subscriber has already resolved this exact scope from canonical replay. */
+    bindSubscription(socket: WebSocket, sessionId: string, requestId: string) {
+      return delivery.bind(socket, sessionId, requestId);
+    },
+    releaseSubscription(sessionId: string, requestId: string) {
+      delivery.release(requestId, sessionId);
+    },
     async handleMessage(
       socket: WebSocket,
       message: Record<string, unknown>,

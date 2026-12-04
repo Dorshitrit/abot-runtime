@@ -3,6 +3,7 @@ import type { RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import type { RoleSkillRead } from "../orchestration/role-calls/skill-read.js";
 import type { KnowledgeSkillDocument } from "../knowledge-skills/store.js";
 import type { RequestContextPinnedPart } from "./request-context-contracts.js";
+import { buildCoreSkillReadAction } from "./core-skill-read-continuation.js";
 
 export const CORE_SKILL_READ_MESSAGE_KIND = "runtime_core_skill_read_v1";
 
@@ -56,10 +57,7 @@ export function projectSupervisorSkillReadContext(head?: RoleCallLedgerHead): Re
       category: "role_continuation",
       retention: "exact",
       messages: Object.freeze([
-        Object.freeze({ role: "assistant" as const, content: JSON.stringify({
-          decision: { action: read.operation,
-            ...(read.operation === "read_skills" ? { skillIds: read.selectors } : {}) },
-        }) }),
+        buildCoreSkillReadAction(read, messages),
         ...messages,
       ]),
     }));

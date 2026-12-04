@@ -1,4 +1,5 @@
 import type { CompactionProgressObserver } from "../../model/context-compaction-progress.js";
+import { SuperCompactionInputBudgetExceededError } from "./windows.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { BoundRequestModelInvocationContext } from "../../request/contracts.js";
 import type { SemanticCompactionSourceSlice } from "../semantic-compaction/chunking.js";
@@ -80,7 +81,7 @@ export async function mergeSuperCompactionWindows(params: MergeParams): Promise<
   }
   const final = nodes[0]!;
   return Object.freeze({
-    digest: mergedSourceDigest(final.range, final.text),
+    digest: formatSuperSourceDigest(final.range, final.text),
     baseMessages: final.baseMessages,
     derived: final.derived,
   });
@@ -187,7 +188,7 @@ async function prepareMergeChildren(
     const child = children[index];
     if (!child.retainedMerge) continue;
     if (!await doesMergeInputFit(params, child.baseMessages))
-      throw new Error("super_compaction_input_exceeds_budget");
+      throw new SuperCompactionInputBudgetExceededError();
     const text = await invokeSuperCompactionStageText({
       request: params.request,
       stage: "merge",
@@ -202,7 +203,7 @@ async function prepareMergeChildren(
   // Once all deferred children are reduced, the normal parent merge can still
   // shrink their joined text. Only an oversized frozen base makes that futile.
   if (!await doesMergePipelineInputFit(params, ...children, true))
-    throw new Error("super_compaction_input_exceeds_budget");
+    throw new SuperCompactionInputBudgetExceededError();
   return children;
 }
 
@@ -232,7 +233,7 @@ function doesMergeInputFit(params: MergeParams, baseMessages: readonly ChatMessa
   });
 }
 
-function mergedSourceDigest(range: MergeNode["range"], text: string): string {
+export function formatSuperSourceDigest(range: SemanticCompactionSourceSlice["range"], text: string): string {
   return `Supplied source bytes: [${range.startByte},${range.endByteExclusive})/${range.totalBytes}.\n${text}`;
 }
 
@@ -243,7 +244,7 @@ async function canRetainJoinedDrafts(
   text: string,
   baseMessages: readonly ChatMessage[],
 ): Promise<boolean> {
-  const digest = mergedSourceDigest(range, text);
+  const digest = formatSuperSourceDigest(range, text);
   if (digest.length > params.maxCharacters && !canDeferIntermediateMerge(params, range, text))
     return false;
   const input = { request: params.request, baseMessages, maxCharacters: params.maxCharacters };
@@ -262,7 +263,7 @@ function canDeferIntermediateMerge(
 ): boolean {
   if (!params.allowIntermediateJoins) return false;
   if (coversCompleteSource(range)) return false;
-  return mergedSourceDigest(range, text).length > params.maxCharacters;
+  return formatSuperSourceDigest(range, text).length > params.maxCharacters;
 }
 
 function coversCompleteSource(range: MergeNode["range"]): boolean {

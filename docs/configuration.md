@@ -41,6 +41,7 @@ Common environment variables:
 
 ```bash
 OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
 BRAVE_SEARCH_API_KEY=
 AGENT_BRIDGE_TOKEN=
 LLM_RUNTIME_CONFIG_FILE=local/runtime.config.json
@@ -83,15 +84,96 @@ Provider configs should reference env var names:
 }
 ```
 
-Ollama, OpenAI and llama.cpp adapters are included. See [llama.cpp setup and reasoning budgets](llamacpp.md). A host may register another adapter
+Ollama, OpenAI, Anthropic and llama.cpp adapters are included. See [llama.cpp setup and reasoning budgets](llamacpp.md). A host may register another adapter
 through `@abot-ai/runtime/model-gateway`; its config uses that adapter's `type` and
 may place adapter-owned JSON-safe values under `settings`. Merely naming an
 unknown type never selects a fallback provider.
+
+### Anthropic API
+
+The `anthropic` adapter calls the Anthropic Messages API. Add it in GUI setup
+(first-run onboarding or **Models → Add model**), with the setup commands, or
+by editing the config file:
+
+```bash
+npx abot init --provider anthropic --model claude-haiku-5-5 --prompt-cache true
+npx abot add-model --profile claude --provider anthropic --model claude-opus-5-5
+```
+
+Setup stores the key under `ANTHROPIC_API_KEY` in `.env` (a connection added
+later in GUI setup gets its own key name) and writes a 200,000-token context
+window by default. The models accept more, but every step is billed for its
+whole input until compaction, so raise it deliberately. GUI setup can list the
+supported models your API key can use before you choose one.
+
+```json
+{
+  "models": {
+    "providers": {
+      "anthropic": {
+        "type": "anthropic",
+        "apiKeyEnv": "ANTHROPIC_API_KEY"
+      }
+    },
+    "profiles": {
+      "claude": {
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "contextWindowTokens": 1000000,
+        "supportsThinking": true,
+        "capabilities": {
+          "inputModalities": ["text", "image"],
+          "outputModalities": ["text"]
+        }
+      }
+    }
+  }
+}
+```
+
+Current limits of this adapter:
+
+- Supported models: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`
+  and `claude-fable-5-2`. Any other model id fails before a request is sent.
+- `temperature` and `top_p` are not sent; these models reject them. Reasoning
+  depth follows the profile's reasoning effort (`low`, `medium`, `high`,
+  `xhigh`); other values leave the provider default in place.
+- Structured output is carried as the input of one declared tool, and ABot
+  validates the result itself. The provider cannot force that call, so a
+  response that names another tool, answers in text or makes several calls is
+  not an error of the adapter: what the model wrote goes through the same
+  validation and correction as any other output. When a schema asks for
+  enforcement and fits the provider's documented limits, the provider enforces
+  it too (`strict`); the copy it receives has no `maxItems`, which the provider
+  rejects. Other schemas travel unchanged and unenforced. If the provider refuses an enforced request,
+  the adapter resends it once without enforcement and stops asking for that
+  tool until the gateway restarts. The grammar-enforced JSON format
+  (`output_config.format`) is used for one case: correcting an Execution Agent
+  decision that broke its schema. That correction offers only what the rejected
+  decision chose, and the provider enforces it as the response, so the model
+  cannot answer in text or with other fields. When that offer is over the
+  provider's limits, as a batch of many capabilities can be, a smaller one is
+  enforced instead: the batch alone, then its first capability. Bounds the
+  provider does not support (numeric ranges, text lengths, more than one
+  required item) are left out of its copy and checked by ABot. A schema the
+  provider refuses falls back to the tool as above.
+- Prompt caching is opt-in, with the same setting as OpenAI API profiles
+  (`--prompt-cache true`, or **Optimize prompt caching** in GUI setup). It
+  applies to Execution Agent decisions: the tool definition, the system prompt
+  and the stable conversation prefix are cached. Without it each request is
+  billed for its full input.
+- A response whose connection drops mid-stream is retried once by the runtime.
+  Apart from the enforced-schema resend above, any other failed or overloaded
+  request is reported as an error; the adapter does not switch models.
+- Anthropic has no embeddings endpoint, so long-term memory needs a separate
+  embedding provider.
 
 GUI setup, `abot init`, and `abot add-model` leave unspecified sampling controls
 to the provider. Existing profiles retain their saved settings, including values
 written by older setup versions. Model recommendations are opt-in through
 **Inherit** or **Apply recommended** in the Models editor.
+
+Anthropic API profiles use the same setting; see [Anthropic API](#anthropic-api).
 
 For OpenAI API models that support explicit cache boundaries (GPT-5.6+ or a
 compatible model), **Optimize prompt caching** is available in initial setup,
@@ -747,6 +829,21 @@ packaged schema version 2 request-runner example lists only the four canonical
 non-identity overrides; all other steps resolve to their matching calibration
 slot automatically. Most users therefore only need to edit the profile file
 for the model they are tuning.
+
+Whole-source SUPER compaction is the one exception for reasoning.
+`super.compact.whole_source` runs with `reasoningEffort: "none"` by default,
+even when thinking is enabled for the whole model or selected by the agent
+mode. The default is non-binding: a reasoning effort or budget set in that
+step's own slot replaces it.
+
+```json
+"calibration": {
+  "super.compact.whole_source": { "generation": { "reasoningEffort": "low" } }
+}
+```
+
+The default is not applied to a model whose parameter profile cannot disable
+thinking, or to a profile that omits the reasoning effort control.
 
 ## Schema
 

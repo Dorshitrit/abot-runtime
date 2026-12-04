@@ -1,0 +1,235 @@
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, expect, test, vi } from "vitest";
+import type { PluginCommandSandbox, SandboxCommandResult } from "../../plugin-sdk/index.js";
+import { createExecHandlers } from "../../../plugins/exec/source/handlers.js";
+import createExecPlugin from "../../../plugins/exec/source/index.js";
+import { assertSupportedShell } from "../../../plugins/exec/source/shell-platform.js";
+import { spawnExecShell } from "../../../plugins/exec/source/shell-process.js";
+import { captureExecFilesystemSnapshot } from "../../../plugins/exec/source/filesystem-observer.js";
+import { createExecOutputFixture, disposeExecOutputFixtures } from "./support/exec-output-fixture.js";
+
+vi.mock("../../../plugins/exec/source/shell-platform.js", () => ({ assertSupportedShell: vi.fn() }));
+vi.mock("../../../plugins/exec/source/shell-process.js", () => ({ spawnExecShell: vi.fn(), killExecProcessTree: vi.fn() }));
+vi.mock("../../../plugins/exec/source/filesystem-observer.js", () => ({ captureExecFilesystemSnapshot: vi.fn(), diffExecFilesystemSnapshots: vi.fn() }));
+
+afterEach(async () => {
+  await disposeExecOutputFixtures();
+  expect(spawnExecShell).not.toHaveBeenCalled();
+  expect(assertSupportedShell).not.toHaveBeenCalled();
+  expect(captureExecFilesystemSnapshot).not.toHaveBeenCalled();
+});
+
+function sandboxProcess() {
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  let resolve!: (result: SandboxCommandResult) => void;
+  let reject!: (error: Error) => void;
+  const completion = new Promise<SandboxCommandResult>((done, fail) => { resolve = done; reject = fail; });
+  function finish(result: SandboxCommandResult) {
+    stdout.end();
+    stderr.end();
+    resolve(result);
+  }
+  return { stdout, stderr, completion, finish, reject, cancel: vi.fn(() => finish({ exitCode: null })) };
+}
+
+test("isolated EXEC delegates the lexical cwd and returns staged edits for review", async () => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  const paths = fixture.context.runtimePathResolver;
+  const handlers = createExecHandlers({ ...fixture.context, commandSandbox: { start } }, fixture.settings, { runtimePathResolver: paths });
+  // Only the trusted service inspects this path, which does not exist on the host.
+  const cwd = join(fixture.config.paths.agentWorkDir, "staged-project");
+  const result = handlers.exec({ cwd, command: "example" });
+  child.finish({ exitCode: 0, changeSetId: "pending-review" });
+  expect(await result).toMatchObject({
+    ok: true, actions: [], progress: false,
+    data: { sandboxed: true, changeSetId: "pending-review" },
+  });
+  expect((await result).data).not.toHaveProperty("mutationEvidence");
+  expect((await result).data).not.toHaveProperty("filesystemObservation");
+  expect((await result).output).toContain("pending-review");
+  expect(start).toHaveBeenCalledExactlyOnceWith({ command: "example", cwd, timeoutMs: fixture.settings.hardTimeoutMs }, paths);
+});
+
+test("a silent confirmed project write is a settled mutation without inventing file paths", async () => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  const handlers = createExecHandlers({ ...fixture.context, commandSandbox: { start } }, fixture.settings);
+  const result = handlers.exec({ cwd: ".", command: "example" });
+  child.finish({ exitCode: 0, appliedFiles: 2 });
+  const receipt = await result;
+  expect(receipt).toMatchObject({ ok: true, progress: true, producedNewInformation: true, actions: [],
+    data: { sandboxed: true, appliedFiles: 2, mutationEvidence: true, mutationGrounding: "ABot wrote 2 files to the selected project." } });
+  expect(receipt.data).not.toHaveProperty("changeSetId");
+  expect(receipt.output).toContain("ABot wrote 2 files to the selected project.");
+  expect(receipt.output).not.toContain("await user review");
+});
+
+test("output delivery failure preserves confirmed writes and pending review without rerunning", async () => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  fixture.context.commandSandbox = { start };
+  const request = fixture.createRequest();
+  const run = request.handlers.exec({ cwd: ".", command: "example" }, request.executionContext);
+  child.stdout.write("x".repeat(300_000));
+  child.finish({ exitCode: 0, appliedFiles: 1, changeSetId: "remaining" });
+  const result = await run;
+  expect(result).toMatchObject({ ok: false, errorCode: "exec_output_delivery_pending", data: {
+    appliedFiles: 1, changeSetId: "remaining", mutationEvidence: true, outputDelivery: "pending" } });
+  expect(result.output).toContain("ABot wrote 1 file to the selected project.");
+  expect(start).toHaveBeenCalledOnce();
+});
+
+test.each([0, 1])("temporary files survive wait/restore as exports on a completed exit %i", async exitCode => {
+  const fixture = await createExecOutputFixture({ yieldAfterMs: 12 });
+  const child = sandboxProcess();
+  fixture.context.commandSandbox = { start: vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child) };
+  const request = fixture.createRequest();
+  const result = await request.handlers.exec({ cwd: ".", command: "example" }, request.executionContext);
+  const temporary = { temporary: true as const, includedFiles: 1, excludedInputs: 0, excludedOutputs: 0 };
+  child.finish({ exitCode, workspace: temporary, changeSetId: "download-snapshot", appliedFiles: 99 });
+  await request.resources.waitForQuiescence();
+  const saved = JSON.parse(JSON.stringify(request.resources.snapshot()));
+  expect(JSON.stringify(saved)).not.toContain("appliedFiles");
+  const restored = fixture.createRequest(saved);
+  const receipt = await restored.handlers.exec_wait({ process_id: result.data!.processId, cursor: result.data!.nextCursor }, restored.executionContext);
+  expect(receipt).toMatchObject({ ok: exitCode === 0, exitCode, progress: false, actions: [],
+    data: { changeSetId: "download-snapshot", workspace: temporary } });
+  if (exitCode !== 0) expect(receipt.errorCode).toBe("non_zero_exit");
+  expect(receipt.output).not.toContain("await user review");
+  expect(receipt.data).not.toHaveProperty("appliedFiles");
+  expect(receipt.data).not.toHaveProperty("mutationEvidence");
+});
+
+test("a timeout in a temporary workspace has no completion or download claim", async () => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const handlers = createExecHandlers({ ...fixture.context, commandSandbox: { start: async () => child } }, fixture.settings);
+  const result = handlers.exec({ cwd: ".", command: "example" });
+  child.finish({ exitCode: null, timedOut: true });
+  const receipt = await result;
+  expect(receipt).toMatchObject({ ok: false, errorCode: "exec_hard_timeout" });
+  expect(receipt.output).not.toContain("Files were saved");
+  expect(receipt.data).not.toHaveProperty("changeSetId");
+  expect(receipt.data).not.toHaveProperty("mutationEvidence");
+});
+
+test("sandbox startup and completion failures omit backend diagnostics and do not retry", async () => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>()
+    .mockRejectedValueOnce(new Error("private backend diagnostic"))
+    .mockResolvedValueOnce(child);
+  const handlers = createExecHandlers({ ...fixture.context, commandSandbox: { start } }, fixture.settings);
+  const params = { cwd: ".", command: "example" };
+  const launch = await handlers.exec(params);
+  expect(launch.errorCode).toBe("exec_sandbox_start_failed");
+  const finishing = handlers.exec(params);
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  child.stdout.end();
+  child.stderr.end();
+  child.reject(new Error("private backend diagnostic"));
+  const result = await finishing;
+  expect(result.errorCode).toBe("exec_sandbox_failed");
+  expect(JSON.stringify([launch, result])).not.toContain("private backend diagnostic");
+  expect(start).toHaveBeenCalledTimes(2);
+});
+
+test.each([{ exitCode: 1, appliedFiles: undefined }, { exitCode: 0, appliedFiles: 3 }])(
+  "exec_wait restores exact output, review ID and optional writes ($exitCode)", async ({ exitCode, appliedFiles }) => {
+  const fixture = await createExecOutputFixture({ yieldAfterMs: 15 });
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  fixture.context.commandSandbox = { start };
+  const request = fixture.createRequest();
+  child.stdout.write("first\n");
+  const result = await request.handlers.exec({ cwd: ".", command: "example" }, request.executionContext);
+  expect(result).toMatchObject({ errorCode: "exec_process_running", stdout: "first\n" });
+  child.stdout.write("last\n");
+  child.stderr.write("warning\n");
+  child.finish({ exitCode, appliedFiles, changeSetId: "pending-review" });
+  await request.resources.waitForQuiescence();
+  const saved = JSON.parse(JSON.stringify(request.resources.snapshot()));
+  const restored = fixture.createRequest(saved);
+  const waited = await restored.handlers.exec_wait({
+    process_id: result.data!.processId, cursor: result.data!.nextCursor,
+  }, restored.executionContext);
+  expect(waited).toMatchObject({
+    ...(exitCode ? { ok: false, errorCode: "non_zero_exit" } : { ok: true }), stdout: "last\n", stderr: "warning\n",
+    data: { sandboxed: true, changeSetId: "pending-review", ...(appliedFiles ? { appliedFiles, mutationEvidence: true } : {}) },
+  });
+  expect(waited.data?.eventMeta).toMatchObject({sandboxFiles: {source: "local", changeSetId: "pending-review"}});
+  if (appliedFiles) expect(waited.data?.mutationGrounding).toContain("ABot wrote 3 files");
+  else expect(waited.data).not.toHaveProperty("appliedFiles");
+  delete fixture.context.commandSandbox;
+  expect(() => fixture.createRequest(saved)).toThrow("exec_terminal_isolation_changed");
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
+test.each(["cancel", "idle_timeout", "hard_timeout"] as const)("preserves %s and stops the sandbox child", async (ending) => {
+  const fixture = await createExecOutputFixture({
+    timeoutMs: ending === "hard_timeout" ? 45 : 5000,
+    idleTimeoutMs: ending === "idle_timeout" ? 45 : 5000,
+    yieldAfterMs: ending === "cancel" ? 10 : 5000,
+  });
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  fixture.context.commandSandbox = { start };
+  const request = fixture.createRequest();
+  let result = await request.handlers.exec({ cwd: ".", command: "example" }, request.executionContext);
+  if (ending === "cancel") {
+    expect(result.errorCode).toBe("exec_process_running");
+    result = await request.handlers.exec_cancel({ process_id: result.data!.processId }, request.executionContext);
+    expect(result).toMatchObject({ ok: true, exitCode: 130 });
+  } else {
+    expect(result).toMatchObject({ ok: false, errorCode: `exec_${ending}`, exitCode: 124 });
+  }
+  expect(child.cancel).toHaveBeenCalledTimes(1);
+});
+
+test("the trusted sandbox selection binds approvals while preserving prior native identities", async () => {
+  const fixture = await createExecOutputFixture();
+  const call = { tool: "exec", params: { command: "example", cwd: "." } };
+  expect(createExecPlugin(fixture.context).adapters?.exec?.executionBinding).toBeUndefined();
+  const isolated = createExecPlugin({ ...fixture.context, commandSandbox: { start: vi.fn() } });
+  const binding = isolated.adapters!.exec!.executionBinding!;
+  expect(await binding(call, { toolPermissionMode: "full_access" })).toMatchObject({
+    identity: "exec:command-sandbox:v1", metadata: { commandSandbox: true },
+  });
+});
+
+test.each([
+  [{ exitCode: 124, timedOut: true }, "exec_hard_timeout"],
+  [{ exitCode: 124 }, "non_zero_exit"],
+] as const)("distinguishes service timeouts from an ordinary exit 124", async (outcome, errorCode) => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  fixture.context.commandSandbox = { start };
+  const request = fixture.createRequest();
+  const result = request.handlers.exec({ cwd: ".", command: "example" }, request.executionContext);
+  child.finish(outcome);
+  expect(await result).toMatchObject({ ok: false, exitCode: 124, errorCode });
+});
+
+test("forwards the request abort signal and stops an active command", async () => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  fixture.context.commandSandbox = { start };
+  const request = fixture.createRequest();
+  const controller = new AbortController();
+  const result = request.handlers.exec({ cwd: ".", command: "example" }, {
+    ...request.executionContext, abortSignal: controller.signal,
+  });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+  controller.abort();
+  expect(start.mock.calls[0]?.[0].signal).toBe(controller.signal);
+  expect(await result).toMatchObject({ ok: false, errorCode: "exec_aborted", exitCode: 130 });
+  expect(child.cancel).toHaveBeenCalledTimes(1);
+});

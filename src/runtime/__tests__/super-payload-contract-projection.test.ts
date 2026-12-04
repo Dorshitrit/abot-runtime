@@ -3,11 +3,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ChatMessage } from "../../model-gateway/types.js";
+import * as reportProjection from "../context/super-worker-report-checkpoint-digests.js";
 import type { WorkerCapabilityPayloadModelRequest } from "../orchestration/worker-capabilities/payload-contracts.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import * as projection from "../request/super-payload-contract-projection.js";
 import { fullTargetContextFixture, FULL_TARGET_SOURCE } from "./support/full-target-context-fixture.js";
+import { createDependencyObservationConsumer } from "./support/dependency-observation-consumer.js";
+import { dependencyObservationFixture } from "./support/super-dependency-observation-fixture.js";
 
 const superAuthority = resolveRequestExecutionPolicy("supervisor-worker-v1").authority;
 const eaAuthority = resolveRequestExecutionPolicy("execution-agent-v1").authority;
@@ -22,6 +25,22 @@ afterEach(async () => {
   resetDebugLoggerConfig();
   vi.restoreAllMocks();
   await rm(root, { recursive: true, force: true });
+});
+
+test("delegated SUPER controls and RAW authoring carry the provider projection through their own controllers", async () => {
+  // Tag the display boundary to distinguish provider rendering from the canonical compaction input.
+  const marker = "Fixture provider projection.";
+  vi.spyOn(reportProjection, "createWorkerReportDigestProjection").mockReturnValue(
+    messages => [...messages, { role: "system", content: marker }],
+  );
+  const consumer = await createDependencyObservationConsumer(root, await dependencyObservationFixture());
+  await consumer.run();
+  const inputs = consumer.invoke.mock.calls.map(([input]) => input);
+  expect(inputs.map(input => input.modelStep)).toEqual(["worker.decision", "capability.controls", "tool_payload.raw", "tool_payload.raw"]);
+  for (const input of inputs) {
+    const messages = input.messages as readonly ChatMessage[];
+    expect(messages.filter(message => message.content === marker), input.modelStep).toHaveLength(1);
+  }
 });
 
 test("SUPER promotes the exact captured contract once and only removes its projected duplicate", async () => {

@@ -7,10 +7,12 @@ import type { StepTimeoutRequests } from "./runtime-web-client/step-timeout.js";
 import type { ModelParameterRequests } from "./runtime-web-client/model-parameters.js";
 import type { NotificationRequests } from "./runtime-web-client/notifications.js";
 import type { SparkChatRequests } from "./runtime-web-client/spark-chat.js";
+import type { SandboxHostPreparation, SandboxHostStatus, SandboxObservation } from "../../../runtime/command-sandbox/host/readiness.js";
 import type { SparkHomeRequests } from "./runtime-web-client/spark-home.js";
 import type { ProjectChangesClient } from "./runtime-web-client/project-changes.js";
 import type { ProjectRequests } from "./runtime-web-client/projects.js";
 import type { ToolApprovalRequests } from "./runtime-web-client/tool-approvals.js";
+import type { ConversationSandboxFileClient } from "./runtime-web-client/sandbox-files.js";
 import type { ConversationFileClient } from "./runtime-web-client/conversation-files.js";
 import type { AutomationRequests } from "./runtime-web-client/automations.js";
 import type { ModelRemovalInput } from "../../local-runtime/model-removal.js";
@@ -110,6 +112,12 @@ export declare function createRuntimeWebClient(options: {
   decideToolApproval: ToolApprovalRequests["decideToolApproval"];
   supportsSystemHostConnection(): boolean;
   getSocketConnection(environmentId: string): Promise<{ connection: SocketConnectionStatus }>;
+  getSocketPhoneAuthority(environmentId: string): Promise<{ authority: import("../../../bridge/remote-authority/index.js").RemoteAuthorityStatus }>;
+  changeSocketPhoneAuthority(action: "invite" | "revoke", expectedRevision: number, environmentId: string): Promise<{
+    authority?: import("../../../bridge/remote-authority/index.js").RemoteAuthorityStatus;
+    invitation?: import("../../../runtime/socket-connection/phone-pairing.js").UnifiedPhoneInvitation;
+    payload?: string; qrDataUrl?: string;
+  }>;
   previewSocketConnection(bundle: unknown, environmentId: string): Promise<{ preview: SocketConnectionPreview }>;
   changeSocketConnection(action: "connect" | "pause" | "resume" | "forget", input: SocketConnectionImport | SocketConnectionChange, environmentId: string): Promise<{ connection: SocketConnectionStatus }>;
   getSystemHostConnection(): Promise<Record<string, unknown>>;
@@ -217,6 +225,9 @@ export declare function createRuntimeWebClient(options: {
     action: "pause" | "resume" | "cancel" | "run-now",
     environmentId?: string,
   ): Promise<Record<string, unknown>>;
+  listSandboxFiles: ConversationSandboxFileClient["listSandboxFiles"];
+  readSandboxFile: ConversationSandboxFileClient["readSandboxFile"];
+  downloadSandboxFile: ConversationSandboxFileClient["downloadSandboxFile"];
   supportsConversationFiles(): boolean;
   loadConversationFile: ConversationFileClient["loadConversationFile"];
   openConversationFile: NonNullable<
@@ -324,6 +335,17 @@ export declare function createRuntimeWebClient(options: {
     input: { providerId: string; expectedRevision: string },
     environmentId?: string,
   ): Promise<{ ok: true; providerId: string; restartRequired: true }>;
+  getToolSandboxHome(environmentId?: string): Promise<{
+    ok: true; enabled: boolean | null;
+    preparation: import("../../../runtime/command-sandbox/host/readiness.js").SandboxHostPreparation;
+  }>;
+  getToolSandboxPreparation(): Promise<{ ok: true; preparation: SandboxHostPreparation; observation?: SandboxObservation }>;
+  getToolSandboxHost(): Promise<{ status: SandboxHostStatus; observation?: SandboxObservation }>;
+  prepareToolSandboxHost(): Promise<{ status: SandboxHostStatus; observation?: SandboxObservation }>;
+  updateToolSandboxHost(): Promise<{ status: SandboxHostStatus; observation?: SandboxObservation }>;
+  supportsToolSandboxAutoUpdate(): boolean;
+  getToolSandboxAutoUpdate(): Promise<{ok: true; available: boolean; enabled: boolean}>;
+  setToolSandboxAutoUpdate(enabled: boolean): Promise<{ok: true; available: boolean; enabled: boolean}>;
   loadConfigDashboard(
     environmentId?: string,
     options?: { settled?: boolean },

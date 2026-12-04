@@ -33,11 +33,11 @@ export function reduceAgentPeerClarification(state:AgentState,command:Command,at
     let next=replaceWorkspaceMission(state,{...child,revision:child.revision+1,updatedAt:at,limits:{...child.limits,maxModelCalls:child.limits.maxModelCalls-1,maxTotalTokens:child.limits.maxTotalTokens-command.reservedTokens}});
     next=replaceExchange(next,{...exchange,clarifications:[...records,record],limits:{...exchange.limits,maxModelCalls:exchange.limits.maxModelCalls-1,maxTotalTokens:exchange.limits.maxTotalTokens-command.reservedTokens},updatedAt:at});
     next=reduceAgentInvocation(next,{kind:"reserve_invocation",agentId:command.agentId,missionId:parent.id,invocationId:command.invocationId,agentRevision:command.agentRevision,missionRevision:command.missionRevision,configuration:command.configuration,stage:"authoring",reservedTokens:command.reservedTokens},at).state;
-    return workspaceTransition(next,command.agentId,parent.id,"A finite child allowance is exclusively lent to the coordinator reply.");
+    return workspaceTransition(next,parent.id,"A finite child allowance is exclusively lent to the coordinator reply.");
   }
   const record=exchange.clarifications?.find((entry)=>entry.id===command.clarificationId);
   if(!record)throw new AgentStateError("agents_peer_clarification_missing");
-  if(record.status!=="reserved")return workspaceTransition(state,command.agentId,command.missionId,"Peer clarification was already settled.",true);
+  if(record.status!=="reserved")return workspaceTransition(state,command.missionId,"Peer clarification was already settled.",true);
   const parent=state.missions.find((entry)=>entry.id===command.missionId)!,child=state.missions.find((entry)=>entry.id===record.childMissionId)!;
   const invocation=state.invocations.find((entry)=>entry.id===record.invocationId);
   const tokens=invocation?.status==="settled"?invocation.usage!.totalTokens:null;
@@ -57,5 +57,5 @@ export function reduceAgentPeerClarification(state:AgentState,command:Command,at
     next={...next,messages:[...next.messages,{id:`peer-reply:${record.id}`,agentId:child.agentId,missionId:child.id,role:"abot",purpose:"clarification",source:{agentId:parent.agentId,missionId:parent.id,correlationId:exchange.id},text:command.text!,createdAt:at}]};
   }
   next=replaceWorkspaceMission(next,updatedChild);
-  return workspaceTransition(next,command.agentId,parent.id,"Coordinator reply cost is retained once; unused loaned tokens return to the child.");
+  return workspaceTransition(next,parent.id,"Coordinator reply cost is retained once; unused loaned tokens return to the child.");
 }

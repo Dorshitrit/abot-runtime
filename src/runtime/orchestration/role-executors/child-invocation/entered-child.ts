@@ -57,7 +57,7 @@ export function restoreEnteredChild(
 }
 
 /** Both root and delegate callers re-enter the original child transaction. */
-export function createEnteredChildInvocation<TContext, TValue>(params: {
+export function createEnteredChildInvocation<TContext>(params: {
   requestId: string;
   context: TContext;
   ledger: RoleCallLedger;

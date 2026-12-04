@@ -80,6 +80,7 @@ export function createRoleCallTransactions(
             childCallId: input.childCallId,
             outcome: input.outcome,
             summary: input.summary,
+            ...(input.workerReportBinding ? { workerReportBinding: input.workerReportBinding } : {}),
             ...(input.steeringVersion !== undefined ? { steeringVersion: input.steeringVersion } : {}),
             ...(input.receipt ? { receipt: input.receipt } : {}),
           },

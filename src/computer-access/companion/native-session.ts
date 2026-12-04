@@ -1,6 +1,9 @@
+import { CompanionSandboxReviewSession } from "./sandbox-review-session.js";
+import { COMPANION_SANDBOX_REVIEW_CAPABILITY } from "./sandbox-review-protocol.js";
+import { createCompanionCommandSandbox } from "./command-sandbox.js";
 import WebSocket from "ws";
 import { CompanionCommandOutput } from "./command-output.js";
-import { SYSTEM_OUTPUT_CAPABILITY } from "./command-output-protocol.js";
+import { SYSTEM_OUTPUT_CAPABILITY, SYSTEM_SANDBOX_CAPABILITY } from "./command-output-protocol.js";
 import { HOST_SECRET_PROTECTION_CAPABILITY } from "./secret-protection-protocol.js";
 import { systemResultProtection } from "../security/system-results.js";
 import { redactSecretText } from "../security/secret-text.js";
@@ -110,9 +113,13 @@ export async function connectNativeHost(
     await ownedNotifications?.close();
     options.signal.throwIfAborted();
   }
+  let hostId = options.hostId;
   const commandOutput = options.commandOutputStateDir && !options.handlers
-    ? new CompanionCommandOutput(options.commandOutputStateDir) : undefined;
+    ? new CompanionCommandOutput(options.commandOutputStateDir, createCompanionCommandSandbox(options.commandOutputStateDir, () => hostId)) : undefined;
+  const sandboxReviews = options.commandOutputStateDir && !options.handlers
+    ? new CompanionSandboxReviewSession(options.commandOutputStateDir, () => hostId) : undefined;
   const handlers = options.handlers ?? {
+    ...(sandboxReviews ? {sandbox_review: sandboxReviews.handle} : {}),
     ...commandOutput?.handlers(),
     ...createSystemHandlers(undefined, undefined, undefined, systemResultProtection),
     ...computers.handlers(),
@@ -138,7 +145,7 @@ export async function connectNativeHost(
       }
       send(message);
     }, options.observationCollector);
-    let hostId = options.hostId;
+
     let ready = false;
     let advertisedNotificationReady = false;
     let stopped = false;
@@ -170,6 +177,7 @@ export async function connectNativeHost(
       observations.close();
       void computers.close();
       commandOutput?.close();
+      sandboxReviews?.close();
       if (!options.notifications) void notifications.close();
       for (const controller of active.values()) controller.abort();
       socket.terminate();
@@ -217,7 +225,7 @@ export async function connectNativeHost(
       if (pendingInbound !== 0) return false;
       if (active.size !== 0) return false;
       if (computers.hasActiveSessions()) return false;
-      if (commandOutput?.hasTransfers()) return false;
+      if (commandOutput?.hasTransfers() || sandboxReviews?.hasTransfer()) return false;
       if (advertisedNotificationReady) return false;
       return notifications.ready;
     }
@@ -235,13 +243,14 @@ export async function connectNativeHost(
         throw new Error("Unbound native operation.");
       if (seen.has(message.id))
         throw new Error("Repeated native operation identity.");
-      const readsCommandOutput = message.operation === "system_command_output" || message.operation === "system_command_output_close";
-      if (!readsCommandOutput && seen.size >= (options.operationLimit ?? 4_096)) {
+      const readsTransfer = message.operation === "system_command_output" || message.operation === "system_command_output_close" ||
+        (message.operation === "sandbox_review" && (message.params.action === "chunk" || message.params.action === "close"));
+      if (!readsTransfer && seen.size >= (options.operationLimit ?? 4_096)) {
         retireConnection(message.id);
         return;
       }
       // Reading stored bytes is idempotent and must not retire a large transfer.
-      if (!readsCommandOutput) seen.add(message.id);
+      if (!readsTransfer) seen.add(message.id);
       if (active.size >= 4) {
         sendResult(
           message.id,
@@ -257,6 +266,14 @@ export async function connectNativeHost(
         return;
       }
       const handler = handlers[message.operation];
+      if (!handler && message.operation === "system_command_sandbox_capture") {
+        sendResult(message.id, operationFailure("The Companion command sandbox is unavailable.", "system_companion_sandbox_unavailable"));
+        return;
+      }
+      if (!handler && message.operation === "sandbox_review") {
+        sendResult(message.id, operationFailure("Companion sandbox reviews are unavailable.", "companion_review_unavailable"));
+        return;
+      }
       if (!handler) throw new Error("Native operation handler is unavailable.");
       const controller = new AbortController();
       active.set(message.id, controller);
@@ -330,7 +347,8 @@ export async function connectNativeHost(
           ...(options.handlers ? [] : [HOST_SECRET_PROTECTION_CAPABILITY]),
           OBSERVATION_CAPABILITY,
           COMPUTER_CAPABILITY,
-          ...(commandOutput ? [SYSTEM_OUTPUT_CAPABILITY] : []),
+          ...(commandOutput ? [SYSTEM_OUTPUT_CAPABILITY, SYSTEM_SANDBOX_CAPABILITY] : []),
+          ...(sandboxReviews ? [COMPANION_SANDBOX_REVIEW_CAPABILITY] : []),
           ...(options.identity.os === "macos" ? [MACOS_PERMISSION_CAPABILITY] : []),
           ...(advertisedNotificationReady
             ? [DESKTOP_NOTIFICATION_CAPABILITY]

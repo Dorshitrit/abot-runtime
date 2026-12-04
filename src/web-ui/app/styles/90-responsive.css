@@ -400,7 +400,6 @@
   }
 
   .config-section-header,
-  .config-subheader,
   .memory-setup-heading,
   .memory-management-heading,
   .memory-management-toolbar,
@@ -409,8 +408,7 @@
     flex-direction: column;
   }
 
-  .config-file-actions,
-  .config-section-actions {
+  .config-file-actions {
     justify-content: flex-start;
   }
 
@@ -493,9 +491,6 @@
 }
 
 @media (max-width: 460px) {
-  .runtime-summary {
-    padding: 10px;
-  }
 
   .chat-empty-state,
   .mode-empty-state {

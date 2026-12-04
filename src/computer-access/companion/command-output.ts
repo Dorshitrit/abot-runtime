@@ -1,3 +1,7 @@
+import type { PluginCommandSandbox, SandboxCommandRequest } from "../../plugin-contract/command-sandbox.js";
+import type { SystemProcessCapture } from "../process-capture.js";
+import type { SystemProcessResult } from "../contracts.js";
+import { runSandboxSystemCommand } from "../sandbox-command.js";
 import { join } from "node:path";
 import { failureResult, readBoundedInteger, successResult, type ToolImplementation,
   type ToolExecutionContext } from "../../plugin-sdk/index.js";
@@ -17,7 +21,7 @@ type Capture = Awaited<ReturnType<typeof createSystemOutputCapture>>;
 export class CompanionCommandOutput {
   private readonly captures = new Map<string, Capture>();
   private closed = false;
-  constructor(private readonly stateDir: string) {
+  constructor(private readonly stateDir: string, private readonly sandbox?: PluginCommandSandbox) {
     scheduleSystemOutputCleanup(join(stateDir, "command-output"), DEFAULT_SYSTEM_OUTPUT_RETENTION_MS);
   }
   hasTransfers(): boolean { return this.captures.size > 0; }
@@ -28,6 +32,12 @@ export class CompanionCommandOutput {
   }
   handlers(): Record<string, ToolImplementation> {
     return {
+      system_command_sandbox_capture: async (params, context) => {
+        if (!this.sandbox || params.cwd !== ".") return failureResult({
+          errorCode: "system_sandbox_workspace_unavailable", message: "This Companion requires an available sandbox and its empty workspace at cwd '.'.",
+        });
+        return this.command(params, context, this.sandbox);
+      },
       system_command_capture: (params, context) => this.command(params, context),
       system_command_output: async (params) => {
         try { return await this.read(params); }
@@ -41,24 +51,26 @@ export class CompanionCommandOutput {
       },
     };
   }
-  private async command(params: Record<string, unknown>, context?: ToolExecutionContext) {
+  private async command(params: Record<string, unknown>, context?: ToolExecutionContext, sandbox?: PluginCommandSandbox) {
     if (this.closed) return failureResult({ errorCode: "system_output_closed", message: "The connection closed before dispatch." });
     const retentionMs = readBoundedInteger(params.outputRetentionMs, {
       name: "outputRetentionMs", defaultValue: DEFAULT_SYSTEM_OUTPUT_RETENTION_MS,
       minimum: 1, maximum: Number.MAX_SAFE_INTEGER,
     });
     let captured: Capture | undefined;
+    const capture = async (run: (sink: SystemProcessCapture) => Promise<SystemProcessResult>) => {
+      captured = await createSystemOutputCapture(join(this.stateDir, "command-output"), retentionMs, redactSecretText);
+      captured.retain();
+      try {
+        const result = await run(captured.capture);
+        await captured.finish(result, false);
+        return { ...captured.processResult!, outputTruncated: Boolean(captured.failure) };
+      } catch (error) { await captured.finish(undefined, false); captured.release(); throw error; }
+    };
     const handlers = createSystemHandlers(undefined, undefined, () => ({
-      run: async (input) => {
-        if (input.abortSignal?.aborted) return runSystemProcess(input);
-        captured = await createSystemOutputCapture(join(this.stateDir, "command-output"), retentionMs, redactSecretText);
-        captured.retain();
-        try {
-          const result = await runSystemProcess(input, captured.capture);
-          await captured.finish(result, false);
-          return { ...captured.processResult!, outputTruncated: Boolean(captured.failure) };
-        } catch (error) { await captured.finish(undefined, false); captured.release(); throw error; }
-      },
+      run: (input) => input.abortSignal?.aborted ? runSystemProcess(input) : capture((sink) => runSystemProcess(input, sink)),
+      ...(sandbox ? { runSandbox: (request: SandboxCommandRequest) =>
+        capture((sink) => runSandboxSystemCommand(sandbox, request, sink)) } : {}),
       present: async (target, result) => {
         const receipt = buildSystemProcessResult(target, result, "command_process_completion");
         if (!captured?.receipt) return receipt;

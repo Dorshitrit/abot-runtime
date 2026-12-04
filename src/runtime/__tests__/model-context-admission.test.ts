@@ -52,7 +52,7 @@ describe("final model context admission", () => {
     ]);
   });
 
-  test("compacts at 70 percent before provider dispatch and commits only the reduced projection", async () => {
+  test("compacts above the hard budget before provider dispatch and commits only the reduced projection", async () => {
     const harness = createHarness({
       providerMeta: {
         usage: { inputTokens: 7, outputTokens: 2, totalTokens: 9 },
@@ -72,7 +72,7 @@ describe("final model context admission", () => {
     await expect(
       harness.invoker.invoke({
         modelStep: MODEL_STEP,
-        messages: [asciiMessage(69)],
+        messages: [asciiMessage(80)],
         timeoutReason: "test_timeout",
         contextCompaction: controller,
         accept: (text) => text,
@@ -91,8 +91,8 @@ describe("final model context admission", () => {
     expect(harness.events).toContainEqual([
       "context.compaction.completed",
       expect.objectContaining({
-        beforeInputTokens: 70,
-        beforeUsedContextPercent: 70,
+        beforeInputTokens: 81,
+        beforeUsedContextPercent: 81,
         afterInputTokens: 6,
         afterUsedContextPercent: 6,
         compactionScope: "session_history",
@@ -109,13 +109,13 @@ describe("final model context admission", () => {
     ]);
   });
 
-  test("fails closed at the trigger when no compaction controller is available", async () => {
+  test("fails closed above the hard budget when no compaction controller is available", async () => {
     const harness = createHarness();
 
     await expect(
       harness.invoker.invoke({
         modelStep: MODEL_STEP,
-        messages: [asciiMessage(69)],
+        messages: [asciiMessage(80)],
         timeoutReason: "test_timeout",
         accept: (text) => text,
       }),
@@ -130,11 +130,11 @@ describe("final model context admission", () => {
     ]);
   });
 
-  test("uses an authoritative provider count for the compaction trigger", async () => {
+  test("uses an authoritative provider count for the hard input budget", async () => {
     const countInputTokens = vi.fn<
       NonNullable<ModelGatewayClient["countInputTokens"]>
     >(async () => ({
-      inputTokens: 70,
+      inputTokens: 81,
       profileId: "test",
       provider: "ollama",
       model: "test-model",
@@ -157,8 +157,8 @@ describe("final model context admission", () => {
     expect(harness.events).toContainEqual([
       "context.compaction.started",
       expect.objectContaining({
-        beforeInputTokens: 70,
-        beforeUsedContextPercent: 70,
+        beforeInputTokens: 81,
+        beforeUsedContextPercent: 81,
       }),
     ]);
   });
@@ -173,7 +173,7 @@ describe("final model context admission", () => {
       strict: true,
       schema: {
         type: "object",
-        description: "s".repeat(80),
+        description: "s".repeat(65),
       },
     } as const;
 
@@ -194,14 +194,14 @@ describe("final model context admission", () => {
     const harness = createHarness();
     const commit = vi.fn();
     const controller = createController({
-      compactedMessages: [asciiMessage(69)],
+      compactedMessages: [asciiMessage(80)],
       commit,
     });
 
     await expect(
       harness.invoker.invoke({
         modelStep: MODEL_STEP,
-        messages: [asciiMessage(69)],
+        messages: [asciiMessage(80)],
         timeoutReason: "test_timeout",
         contextCompaction: controller,
         accept: (text) => text,
@@ -260,7 +260,7 @@ describe("final model context admission", () => {
                 ],
                 reason: "bad_output",
               },
-        buildRepairHint: () => "r".repeat(55),
+        buildRepairHint: () => "r".repeat(65),
       }),
     ).resolves.toBe("good");
 
@@ -269,7 +269,7 @@ describe("final model context admission", () => {
     expect(commit).toHaveBeenCalledTimes(1);
     expect(harness.invoke.mock.calls[1]?.[0].messages).toEqual([
       asciiMessage(5),
-      { role: "system", content: "r".repeat(55) },
+      { role: "system", content: "r".repeat(65) },
     ]);
   });
 

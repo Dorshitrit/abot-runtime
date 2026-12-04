@@ -3,6 +3,7 @@ import { hasExecutionHistoryAuthority } from "../context/execution-history-polic
 import { captureRequestReasoningPreference } from "./reasoning-preference.js";
 import { projectRequestModelSelection } from "./model-selection-presentation.js";
 import { bindRequestWorkingDirectory } from "../capabilities/request-working-directory.js";
+import { prepareSandboxCommandPaths } from "./sandbox-command-paths.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
 import { isSparkSession } from "../../sessions/spark-session.js";
 import type { AgentMode } from "../../shared/types.js";
@@ -290,17 +291,21 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
         }),
       }
     : preparedSeed;
+  const runtimePathResolver = options.toolRegistry?.prepareRequest ? createRuntimeToolPathResolver(
+    bindRequestWorkingDirectory(options.toolRegistry.prepareSharedState?.() ?? {}, requestWorkingDirectory).runtimePaths,
+  ) : undefined;
+  const commandPaths = runtimePathResolver ? await prepareSandboxCommandPaths({
+    config: options.runtimeConfig, sessionId, requestId, opened: opened?.session, store: sessionStore,
+    workingDirectory: requestWorkingDirectory,
+    onDispose: resources.onRequestDispose, resume: resume?.snapshot,
+  }) : undefined;
   const toolRegistry = options.toolRegistry?.prepareRequest
     ? await options.toolRegistry.prepareRequest({
         requestId,
         rootContractId: executionPolicy.rootContract.contractId,
         executionPolicy: executionPolicy.authority.id,
-        runtimePathResolver: createRuntimeToolPathResolver(
-          bindRequestWorkingDirectory(
-            options.toolRegistry.prepareSharedState?.() ?? {},
-            requestWorkingDirectory,
-          ).runtimePaths,
-        ),
+        runtimePathResolver,
+        ...(commandPaths ? {sandboxPathResolver: commandPaths.resolver} : {}),
         requestState: resources.state,
         onRequestDispose: resources.onRequestDispose,
       })
@@ -338,6 +343,7 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     events,
     callbacks,
     durable,
+    ...(commandPaths?.project ? {sandboxProject: commandPaths.project} : {}),
     requestWorkingDirectory,
     toolAttachments,
   };

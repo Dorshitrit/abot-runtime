@@ -1,6 +1,7 @@
 import { isGenericDelegatedProgressEvent } from "./delegated-progress-presentation.js";
 import { isBlockedCompletion } from "./completion-presentation.js";
 import { failureResponseText, presentFailureText } from "./failure-presentation.js";
+import { isDiscardedCompaction } from "./context-compaction-state.js";
 import { basketActivitySummary, basketStatusLabel } from "./tool-basket-activity-fields.js";
 import { textOf } from "./text-format.js";
 import { isStopResult } from "./request-stop-state.js";
@@ -156,6 +157,7 @@ function isMissingSkillLookup(message) {
 }
 
 export function formatEventLabel(message) {
+  if (isDiscardedCompaction(message)) return "Continuing with original context";
   if (isFilePayloadToolRequest(message)) return FILE_PAYLOAD_TOOL_REQUEST_LABEL;
   const basketStatus = basketStatusLabel(message);
   if (basketStatus !== undefined) return basketStatus;
@@ -264,6 +266,7 @@ export function formatEventDetail(message) {
 }
 
 export function eventTone(message) {
+  if (isDiscardedCompaction(message)) return "neutral";
   if (isFilePayloadToolRequest(message)) return "neutral";
   if (isRoleReturnEvent(message)) return "neutral";
   const name = textOf(message.name || message.type);

@@ -1,0 +1,65 @@
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import { runManagedGuest } from "../command-sandbox/bridge/client.js";
+import { stageSandboxWorkspace } from "../command-sandbox/workspace/stage.js";
+
+const roots: string[] = [];
+afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {recursive: true, force: true}))); });
+
+async function startFixture(frames: readonly unknown[], hold = false) {
+  const root = await mkdtemp(join(tmpdir(), "abot-transport-"));
+  roots.push(root);
+  const project = join(root, "source");
+  const scratch = join(root, "stage");
+  await Promise.all([mkdir(project), mkdir(scratch)]);
+  await writeFile(join(project, "demo.txt"), "before");
+  const staged = await stageSandboxWorkspace({sourceRoot: project, scratchParent: scratch, relativeCwd: ".", stateDir: join(root, "state")});
+  // Simulates the trusted bridge protocol. The fixture never interprets the command.
+  const fixtureFile = join(root, "frames.json");
+  await writeFile(fixtureFile, JSON.stringify(frames));
+  const peer = [
+    'const data = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));',
+    'const lines = require("node:readline").createInterface({input: process.stdin});',
+    'lines.on("line", line => {',
+    ' if (JSON.parse(line).type !== "run") return;',
+    ' if (process.argv[2] === "hold") { for (const frame of data) process.stdout.write(JSON.stringify(frame) + "\\n"); return; }',
+    ' process.stdout.write(data.map(frame => JSON.stringify(frame) + "\\n").join(""), () => process.exit(0));',
+    '});',
+  ].join("\n");
+  return runManagedGuest({file: process.execPath, args: ["-e", peer, fixtureFile, hold ? "hold" : "end"], env: {}},
+    staged, undefined, {command: "fixture only", relativeCwd: ".", timeoutMs: 10_000, signal: AbortSignal.timeout(10_000)});
+}
+
+const done = {type: "done", exitCode: 0, timedOut: false, omitted: 0};
+const data = Buffer.from("after").toString("base64");
+
+test("delivers the separate command pipes and returns the reviewed text after clean bridge exit", async () => {
+  const process = await startFixture([{type: "stdout", data}, {type: "change", path: "demo.txt", executable: false, data}, done]);
+  const chunks: Buffer[] = [];
+  process.stdout.on("data", chunk => chunks.push(chunk));
+  process.stderr.resume();
+  await expect(process.completion).resolves.toEqual({exitCode: 0, omitted: 0, changes: [{path: "demo.txt", executable: false, after: "after"}]});
+  expect(Buffer.concat(chunks).toString()).toBe("after");
+});
+
+test.each([
+  {name: "incomplete", frames: []},
+  {name: "repeated", frames: [done, done]},
+  {name: "protected", frames: [{type: "change", path: ".env", executable: false, data}, done]},
+])(
+  "refuses $name output", async ({frames}) => {
+    const child = await startFixture(frames);
+    await expect(child.completion).rejects.toThrow();
+  },
+);
+
+test("revokes a guest lease while the output consumer is backpressured", async () => {
+  const chunk = {type: "stdout", data: Buffer.alloc(24 * 1024, 65).toString("base64")};
+  const child = await startFixture(Array(3).fill(chunk), true);
+  const failure = expect(child.completion).rejects.toThrow();
+  await new Promise(resolve => child.stdout.once("readable", resolve));
+  child.cancel();
+  await failure;
+});

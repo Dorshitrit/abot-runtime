@@ -250,7 +250,7 @@ function capturePayloadContext(
     !validPayloadStageContract(input, contextScope) ||
     !validPayloadEvidenceContext(input, contextScope) ||
     !validStageOwnedPayloadInputs(input) ||
-    !isWorkerPayloadDependencyContextValid(input.dependencyResults, input.call) ||
+    !isWorkerPayloadDependencyContextValid(input.dependencyResults, input.call, input.settledCapabilityResults) ||
     !validSettledCapabilityResults(
       input.settledCapabilityResults,
       input.call,

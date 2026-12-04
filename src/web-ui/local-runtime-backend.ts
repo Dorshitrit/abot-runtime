@@ -195,6 +195,7 @@ export class LocalRuntimeWebBackend {
   }
 
   async stop(): Promise<void> {
+    this.api.closeAccountHome();
     // Fence new managed actions synchronously, before any existing cleanup awaits.
     const managedCleanup = (async () => { await this.api.closeManagedLlama(); })();
     const results = await Promise.allSettled([

@@ -1,3 +1,4 @@
+import type { WorkerReportBinding } from "../role-calls/worker-report-binding.js";
 import type {
   RoleCallChildReturnCommit,
   RoleCallFrame,
@@ -23,6 +24,7 @@ export type RoleExecutionResult<TValue = unknown> = Readonly<{
   /** Runtime-only control receipt; present exactly when the Worker yielded. */
   steeringVersion?: number;
   receipt?: RoleCallResultReceipt;
+  workerReportBinding?: WorkerReportBinding;
   value?: TValue;
 }>;
 

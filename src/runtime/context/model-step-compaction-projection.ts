@@ -5,6 +5,7 @@ import { readOperationSupervisionEvidenceBinding } from "./operation-supervision
 import { BASKET_REFERENCE_MESSAGE_KIND, basketReferenceSourceRef } from "../information-basket/reference-context.js";
 import { toBasketReferenceStorageMessage } from "../information-basket/reference-storage.js";
 import { CORE_SKILL_READ_MESSAGE_KIND, coreSkillReadSourceRef } from "./core-skill-read-context.js";
+import { projectCoreSkillReadAction } from "./core-skill-read-continuation.js";
 import { OPERATION_SUPERVISION_EVIDENCE_MESSAGE_KIND } from "./operation-supervision-evidence.js";
 import { projectRequestToolResultsCheckpointMessage } from "./request-tool-results-checkpoint.js";
 import { CompactionSourceInvariantError } from "./compaction-source-invariant.js";
@@ -62,7 +63,9 @@ export function projectCheckpointMessages(
       insertionIndex = Math.min(insertionIndex, index);
     }
   });
+  const replacedMessages = new Set([...removable].map((index) => messages[index]!));
   const checkpointMessage = buildCheckpointMessage(checkpoint, options);
+  if (!checkpointEmbedded) options.recordStandaloneCheckpoint?.(checkpointMessage);
   if (checkpoint.sourceDigests.length > 0 && !checkpointEmbedded)
     recordVerifiedProjection?.(checkpointMessage);
   const projected: ChatMessage[] = [];
@@ -89,7 +92,8 @@ export function projectCheckpointMessages(
       const carrier = requestToolResults ?? payloadContext;
       if (checkpoint.sourceDigests.length > 0 && carrier)
         recordVerifiedProjection?.(carrier);
-      projected.push(requestToolResults ?? payloadContext ?? message);
+      const retained = carrier ?? projectCoreSkillReadAction(message, replacedMessages);
+      if (retained) projected.push(retained);
     }
   });
   if (!checkpointEmbedded && !inserted) projected.push(checkpointMessage);

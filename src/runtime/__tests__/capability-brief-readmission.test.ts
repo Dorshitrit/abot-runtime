@@ -10,6 +10,7 @@ import {
   createCapabilityBriefReadmissionController,
   type CapabilityBriefReadmissionOptions,
 } from "../context/capability-brief-readmission.js";
+import { createAdmissionFixture } from "./support/compaction-admission-fixture.js";
 import type { ModelStepCompactionScope } from "../model/model-step-port.js";
 
 function createFixture() {
@@ -136,7 +137,9 @@ test("resolves fresh options after projection and preserves every nonbrief at it
     });
     return projected;
   });
-  const result = fixture.wrapped.project(fixture.messages);
+  const canonical = fixture.wrapped.project(fixture.messages);
+  expect(canonical).toBe(projected);
+  const result = fixture.wrapped.projectForCompaction!(canonical);
   expect(fixture.project).toHaveBeenCalledExactlyOnceWith(fixture.messages);
   expect(result).not.toBe(projected);
   expect(result.findIndex(isCapabilityBriefMessage)).toBe(2);
@@ -178,7 +181,11 @@ test.each(["additional messages", "schema"] as const)(
       messages: fixture.messages,
       options: fixture.options,
     });
-    const result = fixture.wrapped.project(fixture.messages);
+    const canonical = fixture.wrapped.project(fixture.messages);
+    expect(canonical).toEqual(fixture.messages);
+    const groups = fixture.wrapped.projectForCompaction!(canonical);
+    expect(groups.find(isCapabilityBriefMessage)?.content).toContain("Detail: groups.");
+    const result = fixture.wrapped.projectForCompaction!(groups);
     expect(result.some(isCapabilityBriefMessage)).toBe(false);
     expect(projectChatGatewayMessages({ messages: result }).invocationContextMessageIndices).toBeUndefined();
     expect(result).toEqual(
@@ -186,7 +193,7 @@ test.each(["additional messages", "schema"] as const)(
     );
     for (const message of result) expect(fixture.messages).toContain(message);
     expect(result).not.toContain(extra);
-    expect(fixture.onReadmitted).toHaveBeenCalledExactlyOnceWith(
+    expect(fixture.onReadmitted).toHaveBeenLastCalledWith(
       expect.objectContaining({ level: "none", reason: "insufficient_budget" }),
     );
     expect({ messages: fixture.messages, options: fixture.options }).toEqual(
@@ -214,4 +221,21 @@ test("delegates prepare receipt and live scope without reading options or commit
   expect(fixture.wrapped.getStages()[0]!.compactionScope).toBe(
     "active_request",
   );
+});
+
+test("the complete provider input is counted at descriptions, groups and no brief before semantic compaction", async () => {
+  const f = createFixture();
+  const h = createAdmissionFixture({ counts: [30_000, 29_000, 26_704] });
+  await expect(h.invoker.invoke({
+    modelStep: "supervisor.decision", messages: f.messages, contextCompaction: f.wrapped,
+    timeoutReason: "brief_test_timeout", accept: text => text,
+  })).resolves.toBe("ok");
+  const counted = h.countInputTokens.mock.calls.map(([input]) => input.messages as readonly ChatMessage[]);
+  expect(counted.map(messages => messages.find(isCapabilityBriefMessage)?.content.match(/Detail: (\w+)/u)?.[1]))
+    .toEqual(["descriptions", "groups", undefined]);
+  const mandatory = f.messages.filter(message => !isCapabilityBriefMessage(message));
+  for (const messages of counted) expect(messages.filter(message => !isCapabilityBriefMessage(message))).toEqual(mandatory);
+  expect(h.invoke.mock.calls[0]![0].messages).toEqual(mandatory);
+  expect(f.prepare).not.toHaveBeenCalled();
+  expect(f.receipt.commit).not.toHaveBeenCalled();
 });

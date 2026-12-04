@@ -1,4 +1,4 @@
-import { isWebSetupProvider, type WebSetupProvider } from "./setup-provider-choice.js";
+import { isWebSetupProvider, webSetupProviderChoiceMessage, type WebSetupProvider } from "./setup-provider-choice.js";
 import { readSetupChatGptAccountRef } from "./chatgpt-setup-binding.js";
 import { parseRuntimeModelProfileId } from "../../../scripts/runtime-model-addition.js";
 import {
@@ -117,7 +117,7 @@ function readNewProvider(value: unknown): NewModelProvider {
   if (!isWebSetupProvider(type))
     throw new ModelSetupError(
       "invalid_model_provider",
-      "Choose OpenAI, Continue with ChatGPT, Ollama or llama.cpp.",
+      webSetupProviderChoiceMessage(),
     );
   let accountRef: string | undefined;
   try {

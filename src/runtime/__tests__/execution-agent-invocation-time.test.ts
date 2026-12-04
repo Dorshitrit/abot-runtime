@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ChatMessage, ModelGatewayPolicyConfig } from "../../model-gateway/types.js";
+import type { ChatMessage, ModelGatewayJsonSchemaFormat, ModelGatewayPolicyConfig } from "../../model-gateway/types.js";
 import { resolveModelInvocation } from "../../model-gateway/invocation-policy.js";
 import { isInvocationContextMessage } from "../../model-gateway/protocol/invocation-context.js";
 import { buildOpenAIInputTokenCountPayload, buildOpenAIResponsesPayload } from "../../model-gateway/providers/openai/payload.js";
 import { createProviderEnvelopeFingerprint } from "../../model-gateway/providers/envelope-budget.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
+import { resolveExecutionDecisionRepairFormat } from "../steps/execution-agent/decision-repair-format.js";
 import { runExecutionAgentDecision } from "../steps/execution-agent/run.js";
 import { activeEvidenceCall, createControlsEvidenceFixture } from "./support/execution-controls-evidence-fixture.js";
 import { executionPrefixCachePolicy } from "./support/execution-prefix-cache-fixture.js";
@@ -120,11 +121,12 @@ test("actual EA calls refresh only the last clock while count, send and request 
 
 test("actual EA structured repair has a fresh final clock without retaining the prior clock", async () => {
   const f = await fixture();
+  const rejected = JSON.stringify({ decision: { action: "unsupported-action" } });
   let now = Date.parse("2026-11-22T08:00:01Z");
   vi.spyOn(Date, "now").mockImplementation(() => now);
   f.invoke.mockImplementationOnce(async () => {
     now = Date.parse("2026-11-22T08:01:02Z");
-    return { text: JSON.stringify({ decision: { action: "unsupported-action" } }), meta: {} };
+    return { text: rejected, meta: {} };
   });
   const originalHead = JSON.stringify(f.ledger.current());
   await expect(runExecutionAgentDecision(f.request, options(f))).resolves.toMatchObject({ decision: { action: "respond" } });
@@ -140,6 +142,10 @@ test("actual EA structured repair has a fresh final clock without retaining the 
   const payloads = sent.map((input) => buildOpenAIResponsesPayload(input));
   const firstInput = payloads[0]!.input as unknown[];
   expect((payloads[1]!.input as unknown[]).slice(0, firstInput.length - 1)).toEqual(firstInput.slice(0, -1));
+  // The repair after a schema-violating output carries the same format plus the offers derived from that output.
+  const sentFormat = sent[0]!.format as ModelGatewayJsonSchemaFormat;
+  expect(sent[1]!.format).toEqual({ ...sentFormat, enforceableSubsets: resolveExecutionDecisionRepairFormat(rejected, sentFormat)!.subsets });
+  // A provider that enforces the full schema is sent that schema again, not an offer.
   expect(payloads[1]!.tools).toEqual(payloads[0]!.tools);
   expect(payloads[1]!.prompt_cache_key).toBe(payloads[0]!.prompt_cache_key);
   expect(sent[1]!.promptCacheBoundaryBeforeMessageIndex).toBe(sent[0]!.promptCacheBoundaryBeforeMessageIndex);

@@ -28,7 +28,6 @@ export function traceWorkerDecisionInputProjection(
   const { assignmentScope, assignmentProvenance, dependencyResults, resume } =
     session.canonicalState;
   const {
-    capabilities,
     selectedCapabilityExecution,
     selectedCapabilityBatchExecution,
     executionPending: capabilityExecutionPending,

@@ -26,7 +26,7 @@ function nonBrief(messages: readonly ChatMessage[]) {
   return messages.filter((message) => !isCapabilityBriefMessage(message));
 }
 
-test("fresh Planner repair shrinks only the shared optional brief before admission", async () => {
+test("fitting Planner repairs retain the complete shared capability brief", async () => {
   const ample = createPlannerBriefFixture();
   const fixture = createPlannerBriefFixture({
     contextWindowTokens: Math.ceil(
@@ -67,9 +67,7 @@ test("fresh Planner repair shrinks only the shared optional brief before admissi
     expect(nonBrief(messages).filter((message) => message !== repair)).toEqual(original);
     expect(nonBrief(messages)).toHaveLength(original.length + 1);
     expect(input.format).toEqual(inputs[0]!.format);
-    expect(
-      messages.find(isCapabilityBriefMessage)?.content ?? "",
-    ).not.toContain(fixture.entries[0]!.summary);
+    expect(messages.find(isCapabilityBriefMessage)).toEqual(modelMessages(inputs[0]!).find(isCapabilityBriefMessage));
   }
   expect(readOpeningRepairInstruction(nonBrief(modelMessages(inputs[1]!)))).not.toEqual(
     readOpeningRepairInstruction(nonBrief(modelMessages(inputs[2]!))),

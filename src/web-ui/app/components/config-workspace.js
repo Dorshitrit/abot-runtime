@@ -26,6 +26,7 @@ export {
 export function createConfigWorkspace({
   dom,
   loadDashboard,
+  toolSandboxClient,
   previewParameters,
   loadModelPlugins,
   saveFile,
@@ -98,6 +99,7 @@ export function createConfigWorkspace({
   });
 
   const workspaceView = createConfigWorkspaceView({
+    toolSandboxClient,
     modelPluginViewState,
     onNavigationChange: () => {
       navigationRevision += 1;
@@ -119,6 +121,7 @@ export function createConfigWorkspace({
     rawDraftFor: workspaceModel.rawDraftFor,
     renderCategoryPanel: dashboardRendering.renderCategoryPanel,
     renderConfigMap: dashboardRendering.renderConfigMap,
+    renderFileActions: fieldRendering.renderFileActions,
     renderModelList: modelRendering.renderModelList,
     renderSelectedModelEditor: modelRendering.renderSelectedModelEditor,
     renderStepsEditor: stepRendering.renderStepsEditor,
@@ -234,6 +237,7 @@ export function createConfigWorkspace({
       const category = configurationCategoryForWorkspace(workspace);
       calibrationDisclosure.setActive(Boolean(category));
       if (category) workspaceView.activateCategory(category);
+      else workspaceView.leaveWorkspace();
     },
     activateCategory: workspaceView.activateCategory,
     beginExternalRuntimeMutation:
@@ -247,6 +251,7 @@ export function createConfigWorkspace({
     selectModel: workspaceView.selectModel,
     setStatus: workspaceView.setWorkspaceStatus,
     focusSelectedModel: workspaceView.focusSelectedModel,
+    focusSandboxSettings: workspaceView.focusSandboxSettings,
     prepareDiscardChanges: workspaceMutations.prepareDiscardChanges,
     refreshAfterExternalRuntimeMutation:
       workspacePersistence.refreshAfterExternalRuntimeMutation,

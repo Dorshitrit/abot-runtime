@@ -21,9 +21,10 @@ export function createPayloadAdapter(paths: FilesystemPathService, references: R
       const version = versionKey(snapshot.version);
       const range = rangeRef === undefined ? undefined
         : references.resolve(rangeRef, target.absolutePath, version);
-      const source = selectPayloadSource(operation, range, snapshot.content);
+      const source = selectPayloadSource(operation, range, snapshot.content, input.params.edit_mode);
       const binding = references.bind({ path: target.absolutePath, version, mode: source.mode,
         ...(range ? { start: range.start, end: range.end } : {}),
+        ...(source.mode === "append_after" ? { rangeRef } : {}),
       });
       return Object.freeze({
         authoringContract: EA_FILE_PAYLOAD_CONTRACT,
@@ -69,10 +70,17 @@ function assertOperationTargetExists(operation: "create" | "edit", content: stri
 }
 
 /** Only an explicitly selected range adds source text to authoring context. */
-function selectPayloadSource(operation: "create" | "edit", range: ObservedRange | CommittedRange | undefined, content: string | null):
-  Readonly<{ mode: "create" | "range"; sourceText?: string }> {
+function selectPayloadSource(operation: "create" | "edit", range: ObservedRange | CommittedRange | undefined,
+  content: string | null, editMode: unknown): Readonly<{ mode: "create" | "range" | "append_after"; sourceText?: string; anchorSuffix?: string }> {
   if (operation === "create") return { mode: "create" };
   if (!range) return fail("ea_range_required", "edit_text requires a selected source range.");
+  if (editMode === "append_after") {
+    if (content === null || range.end > content.length || !isCompleteTextBoundary(content, range.end))
+      return fail("ea_range_invalid", "The insertion anchor is unavailable in the current file.");
+    let start = Math.max(range.start, range.end - 256);
+    if (!isCompleteTextBoundary(content, start)) start++;
+    return { mode: "append_after", anchorSuffix: content.slice(start, range.end) };
+  }
   if ("text" in range) return { mode: "range", sourceText: range.text };
   if (content === null || range.end > content.length)
     return fail("ea_range_invalid", "The committed range is not available in the current file.");
@@ -98,7 +106,7 @@ export function boundPayload(input: ToolCallAdapterInput, paths: FilesystemPathS
   catch { fail("ea_payload_binding_invalid", "Expected a host-bound payload."); }
   if (!isPreparedFileEnvelope(value)) fail("ea_payload_binding_invalid", "Expected a host-bound payload.");
   const binding = references.payload(value.binding);
-  if (!matchesPreparedFileBinding(binding, target.absolutePath, input.tool, value.body))
+  if (!matchesPreparedFileBinding(binding, target.absolutePath, input, value.body))
     fail("ea_payload_binding_invalid", "The payload does not match its captured source and operation.");
   return { target, binding, body: value.body, identity: bindingIdentity(binding) };
 }
@@ -116,11 +124,13 @@ function isPreparedFileEnvelope(value: unknown): value is { binding: string; bod
   return "body" in value && typeof value.body === "string";
 }
 
-function matchesPreparedFileBinding(binding: PayloadBinding, path: string, tool: string, body: string): boolean {
+function matchesPreparedFileBinding(binding: PayloadBinding, path: string, input: ToolCallAdapterInput, body: string): boolean {
   if (binding.path !== path) return false;
   if (binding.bodyDigest !== digest(body)) return false;
-  if (tool === "create_text") return binding.mode === "create";
-  return binding.mode === "range";
+  if (input.tool === "create_text") return binding.mode === "create";
+  if (input.params.edit_mode === "append_after")
+    return binding.mode === "append_after" && input.params.range_ref === binding.rangeRef;
+  return input.params.edit_mode === undefined && binding.mode === "range";
 }
 
 function bindingIdentity(binding: PayloadBinding): string {

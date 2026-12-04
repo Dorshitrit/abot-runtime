@@ -33,7 +33,7 @@ function abortableMemory() {
   let receivedSignal: AbortSignal | undefined;
   const search = vi.fn<LongTermMemoryService["search"]>(async ({ context }) => {
     receivedSignal = context.abortSignal;
-    await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((_resolve, reject) => {
       if (context.abortSignal.aborted) reject(new Error("memory_aborted"));
       context.abortSignal.addEventListener(
         "abort",

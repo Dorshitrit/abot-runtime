@@ -19,6 +19,7 @@ export type RoleCapabilityRefinementValidationIssue = Readonly<{
 }>;
 
 export type RoleCapabilitySelectionReconsiderationCause =
+  | Readonly<{ kind: "refinement_timeout" }>
   | Readonly<{
       kind: "refinement_declined";
       entries: readonly RoleCapabilityRefinementDecline[];
@@ -35,6 +36,9 @@ export function normalizeRoleCapabilitySelectionReconsiderationCause(
   input: unknown,
 ): RoleCapabilitySelectionReconsiderationCause | undefined {
   if (!isRecord(input) || typeof input.kind !== "string") return undefined;
+  if (input.kind === "refinement_timeout") {
+    return exactKeys(input, ["kind"]) ? Object.freeze({ kind: input.kind }) : undefined;
+  }
   if (input.kind === "refinement_declined") {
     return normalizeRefinementDeclined(input);
   }
@@ -51,7 +55,7 @@ export function isReconsiderationCauseBoundToInvocationCount(
   const cause = normalizeRoleCapabilitySelectionReconsiderationCause(input);
   if (!cause || !Number.isSafeInteger(invocationCount)) return false;
   if (invocationCount < 1) return false;
-  if (cause.kind === "refinement_invalid_output") return true;
+  if (cause.kind !== "refinement_declined") return true;
   const indexes = cause.entries.map(({ invocationIndex }) => invocationIndex);
   const uniqueIndexes = new Set(indexes);
   return (

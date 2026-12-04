@@ -100,24 +100,20 @@ export class ContextCompactionDiagnostics {
   }
 
   fail(error: unknown, reason: string, extra: Record<string, unknown>): void {
-    this.trace("failed", {
-      reason,
-      issueCode: compactionIssueCode(error),
-      ...extra,
-    });
+    const issueCode = compactionIssueCode(error);
+    this.trace("failed", { reason, issueCode, ...extra });
+    this.closeWithoutCheckpoint("failed", { reason, compactionScope: this.firstScope, issueCode });
+  }
+
+  private closeWithoutCheckpoint(phase: "failed" | "completed", details: Record<string, unknown>): void {
     if (this.state !== "open") return;
     this.state = "closed";
     try {
-      this.onEvent?.("context.compaction.failed", {
-        ...this.base(),
-        stage: "context_compaction",
-        phase: "failed",
-        reason,
-        compactionScope: this.firstScope,
-        issueCode: compactionIssueCode(error),
+      this.onEvent?.(`context.compaction.${phase}`, {
+        ...this.base(), stage: "context_compaction", phase, ...details,
       });
     } catch (deliveryError: unknown) {
-      // Failure delivery must not replace cancellation or the original failure.
+      // Diagnostic delivery must not interrupt admission or replace its original failure.
       this.trace("failure_delivery_failed", {
         issueCode: compactionIssueCode(deliveryError),
       });

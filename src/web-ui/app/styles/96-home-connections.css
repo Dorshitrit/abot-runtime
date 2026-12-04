@@ -1,7 +1,7 @@
-/* Home service summaries are stable dialog triggers at every viewport size. */
+/* Home service cards share a responsive row. */
 .home-connections {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 164px), 1fr));
   gap: 12px;
 }
 .home-connections:has(> :not([hidden])) { order: -1; }
@@ -23,7 +23,7 @@
   color: var(--text);
   text-align: start;
 }
-.home-connection-card:hover:not(:disabled) { background: var(--panel-soft); border-color: var(--line-strong); }
+button.home-connection-card:hover:not(:disabled) { background: var(--panel-soft); border-color: var(--line-strong); }
 .home-connection-heading, .home-connection-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .home-connection-heading { color: var(--muted); }
 .home-connection-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: var(--control-fill); }
@@ -42,7 +42,6 @@
 .home-computer-access:not(.home-widget-expanded) { display: none; }
 .home-computer-access + .home-workspace .home-workspace-body { padding-top: 18px; }
 .home-widget-dialog .home-computer-access { display: block; width: 100%; margin: 0; }
-.home-widget-dialog .home-computer-access .system-host-card { padding: 0; }
 .home-widget-dialog .home-computer-access .system-host-card-heading { margin-bottom: 8px; }
 @media (max-width: 900px) {
   .home-connection-card { padding: 12px; }

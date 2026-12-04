@@ -42,12 +42,11 @@
 .automation-output-source { margin-top: 18px; color: var(--muted); font-size: var(--font-size-sm); }
 .automation-output-source > summary, .automation-report-execution > summary, .automation-step-disclosure > summary, .automation-run-workflow > summary { cursor: pointer; width: fit-content; padding: 6px 0; }
 .automation-output-source h6 { margin: 12px 0 6px; color: var(--muted); font-size: var(--font-size-xs); }
-.automation-output-source pre, .automation-saved-output .automation-output-json-preview { max-height: 360px; padding: 14px; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: var(--font-size-sm)/1.6 var(--font-mono); white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; }
+.automation-output-source pre { max-height: 360px; padding: 14px; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: var(--font-size-sm)/1.6 var(--font-mono); white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; }
 .automation-report-outputs { padding: 16px 0; margin-top: 0; }
 .automation-report-execution { padding-top: 12px; border-top: 1px solid var(--line); }
 .automation-report-execution > summary { font-size: var(--font-size-sm); }
 .automation-report-execution .automation-run-diagnostics { margin-top: 8px; }
-.automation-run-layout { grid-template-columns: minmax(0, 1fr); }
 .automation-run-explorer { display: grid; grid-template-columns: 250px minmax(0, 1fr); align-items: start; gap: 24px; min-width: 0; }
 .automation-run-steps { min-width: 0; }
 .automation-run-steps h4 { margin: 0 0 8px; font-size: var(--font-size-lg); }

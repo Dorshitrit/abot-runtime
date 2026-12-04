@@ -9,16 +9,18 @@ import { currentOrbitNotice } from "../../web-ui/app/components/agents/orbit-not
 import { selectAgentActivity, renderAgentActivity } from "../../web-ui/app/components/agents/activity-feed.js";
 const app = new URL("../../web-ui/app/", import.meta.url);
 const read = (file: string) => readFileSync(new URL(file, app), "utf8");
-describe("Agents palette and doorway regression", () => {
-  test("the bare horizontal crew is above Home and never uses the grid icon slot", () => {
-    const markup = read("index.html"), begin = markup.indexOf('id="agentsWorkspaceButton"'), end = markup.indexOf("</button>", begin), button = markup.slice(begin, end);
-    expect(begin).toBeGreaterThan(0); expect(begin).toBeLessThan(markup.indexOf('id="homeWorkspaceButton"'));
-    expect(button).not.toContain("rail-icon");
-    expect(button).toContain('class="agents-entry-faces"');
-    expect(button.match(/<i>/g)).toHaveLength(3);
+describe("Agents palette and navigation", () => {
+  test("Agents uses the shared navigation row above Home and targets the Agents workspace", () => {
+    const markup = read("index.html");
+    const begin = markup.indexOf('id="agentsWorkspaceButton"');
+    const button = markup.slice(begin, markup.indexOf("</button>", begin));
+    expect(begin).toBeGreaterThan(0);
+    expect(begin).toBeLessThan(markup.indexOf('id="homeWorkspaceButton"'));
+    expect(button).toContain('class="rail-button"');
+    expect(button).toContain('aria-controls="agentsWorkspacePanel"');
+    expect(button).toContain('class="rail-icon rail-icon-agents"');
+    expect(button).toContain('class="rail-button-label">Agents</span>');
     expect(read("agents-feature.js")).not.toContain("homeWorkspacePanel");
-    const css = read("styles/57-agents-space.css");
-    expect(css).toMatch(/#agentsWorkspaceButton \.agents-entry-faces \{[^}]*flex-direction: row;[^}]*flex-wrap: nowrap;/);
   });
   test("the work halo reflects confirmed, active work for an Agent and its coordinator", () => {
     const agent = { id: "scout", status: "active", workStatus: "working", hasWork: true, mission: { status: "active" }, definition: { name: "Scout" } };
@@ -62,8 +64,8 @@ describe("Agents palette and doorway regression", () => {
     for (const file of ["57-agents-space.css", "58-agents-conversation.css", "59-agents-onboarding.css"]) {
       const css = read(`styles/${file}`);
       expect(() => transform({ filename: file, code: Buffer.from(css) })).not.toThrow();
-      // Fixed colors are only the three semantic avatars and their pupils.
-      const paletteColors = css.split("\n").filter((line) => !line.includes(".agents-eyes") && !line.includes(".agents-entry-faces i")).join("\n");
+      // The agents' pupils use a fixed color against the avatar fills.
+      const paletteColors = css.split("\n").filter((line) => !line.includes(".agents-eyes")).join("\n");
       expect(paletteColors).not.toMatch(/#[\da-f]{3,8}\b/i);
       expect(css).toContain("var(--text)"); expect(css).toContain("var(--muted)");
     }

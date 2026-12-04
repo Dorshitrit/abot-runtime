@@ -7,6 +7,7 @@ import { createSemanticCompactionSha256Fingerprint as hash, type SemanticCompact
 import type { SemanticCompactionGenerationParams } from "../context/semantic-compaction/generation-contracts.js";
 import { captureRequestContextCompaction, restoreRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
 import { prepareSuperCheckpointBudget } from "../context/super-compaction/checkpoint-budget.js";
+import { fitSuperCheckpointExcerpts } from "../context/super-compaction/checkpoint-excerpts.js";
 import { projectSuperCompactionConfiguration } from "../context/super-compaction/configuration.js";
 import { createSuperContinuation } from "../context/super-compaction/continuation.js";
 import { projectSuperContinuation } from "../context/super-compaction/continuation-projection.js";
@@ -119,7 +120,8 @@ test("an irreducible final checkpoint fails once without changing the saved chec
   await expect(generateSuperCompactionCandidate({ ...f.params, previous, sources: [fresh], sourceRevision: 2 }))
     .rejects.toThrow("context_compaction_checkpoint_tokens_exceeded");
   const counts = finalMeasurements(f);
-  expect(counts).toHaveLength(2);
+  expect(counts.length).toBeGreaterThanOrEqual(3);
+  expect(counts.length).toBeLessThanOrEqual(9); // Original, re-folded source, minimum, and at most six larger excerpt probes.
   expect(counts.every(({ tokens }) => tokens > 4_800)).toBe(true);
   expect(counts[1]!.continuation).toBe(counts[0]!.continuation);
   expect(counts[1]!.digests[1]).toEqual(counts[0]!.digests[1]);
@@ -127,6 +129,24 @@ test("an irreducible final checkpoint fails once without changing the saved chec
     ...freshCalls(fresh), [old.sourceRef, "super.compact.coverage"], [old.sourceRef, "super.compact.content"],
   ]);
   expect(f.request.contextCompactionStore!.get(f.params.scopeId)).toBe(previous);
+});
+
+test.each(["raw", "derived"] as const)("a second %s excerpt keeps one provenance label and one omission", async kind => {
+  const f = fixture();
+  const text = "A measured observation with the applicable source and limits. ".repeat(10).trim();
+  const source = { sourceRef: "old-source", content: text, sourceFingerprint: hash(text) };
+  const previous = seedPrevious(f, [source], [700]);
+  const digest = kind === "raw" ? "Retained source (verbatim):\n" + text + "\nEnd of retained source." : text;
+  const row = { sourceRef: source.sourceRef, sourceFingerprint: source.sourceFingerprint, digest };
+  const first = await fitSuperCheckpointExcerpts({ ...previous, sourceDigests: [row] }, [source],
+    async c => c.sourceDigests[0]!.digest.length <= 300);
+  expect(first).toBeDefined();
+  const second = await fitSuperCheckpointExcerpts(first!, [source], async c => c.sourceDigests[0]!.digest.length <= 160);
+  const repeated = second!.sourceDigests[0]!.digest;
+  expect(repeated.match(/(?:Digest|Source) excerpt:/gu)).toEqual([kind === "raw" ? "Source excerpt:" : "Digest excerpt:"]);
+  expect(repeated.match(/\[…\]/gu)).toHaveLength(1);
+  expect(repeated).toContain("A measured observation");
+  expect(second!.continuation).toBe(previous.continuation);
 });
 
 test("restored multi-cycle checkpoints keep old summaries and original source identities while they fit", async () => {
@@ -161,13 +181,15 @@ function fixture(options: { unequalConsumers?: boolean; freshHandoff?: string } 
   const abort = new AbortController();
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     const envelope = userEnvelope(input.messages as readonly ChatMessage[]);
-    const base = envelope.baseCapsule;
+    const base = envelope.baseCapsule ?? envelope;
     const slice = base.sourceSlice ?? base.source;
     const call = { step: input.modelStep!, sourceRef: slice.sourceRef, content: slice.content,
       previousContinuation: base.previousContinuation?.content };
     calls.push(call);
     hooks.onCall?.(call);
-    const text = call.step === "super.compact.coverage" ? `Coverage:${call.sourceRef}:supplied range.`
+    const text = call.step === "super.compact.whole_source"
+      ? JSON.stringify({ digest: `FACT:${call.sourceRef}:${"bounded evidence ".repeat(65).trim()}`, continuation: options.freshHandoff ?? handoff(slice) })
+      : call.step === "super.compact.coverage" ? `Coverage:${call.sourceRef}:supplied range.`
       : call.step === "super.compact.content" ? `FACT:${call.sourceRef}:${"bounded evidence ".repeat(45)}`
       : call.step === "super.compact.continuation" ? options.freshHandoff ?? handoff(slice)
       : `MERGED:${call.sourceRef}:bounded evidence.`;
@@ -230,7 +252,7 @@ function seedPrevious(f: ReturnType<typeof fixture>, sources: readonly SemanticC
 }
 
 function handoff(source: Pick<SemanticCompactionSource, "sourceRef">) { return `NEW_HANDOFF:${source.sourceRef}:latest result preserved; next work remains open.`; }
-function freshCalls(source: SemanticCompactionSource) { return ["super.compact.coverage", "super.compact.content", "super.compact.continuation"].map((step) => [source.sourceRef, step]); }
+function freshCalls(source: SemanticCompactionSource) { return [[source.sourceRef, "super.compact.whole_source"]]; }
 function finalMeasurements(f: ReturnType<typeof fixture>) { return f.measurements.filter(({ digests }) => digests.some(({ digest }) => digest.length > 0)); }
 function userEnvelope(messages: readonly ChatMessage[]) { return JSON.parse(messages.find(({ role }) => role === "user")!.content); }
 function serializedTokens(messages: readonly ChatMessage[], bytesPerToken = 4) { return Math.ceil(Buffer.byteLength(JSON.stringify(messages), "utf8") / bytesPerToken); }

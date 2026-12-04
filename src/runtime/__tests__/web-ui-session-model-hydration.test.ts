@@ -4,6 +4,8 @@ import {
   type ConversationSessionState,
 } from "../../web-ui/app/controllers/conversation-session-controller.js";
 import { createRealtimeEventController } from "../../web-ui/app/controllers/realtime-event-controller.js";
+// @ts-expect-error Browser receipt projection has no declaration.
+import { conversationFileEvidence } from "../../web-ui/app/lib/conversation-files-evidence.js";
 import { createSessionRunSelection } from "../../web-ui/app/controllers/session-run-selection.js";
 
 type RecordValue = Record<string, unknown>;
@@ -172,4 +174,24 @@ describe("request model selection across session hydration and realtime", () => 
     expect(h.observed.run()).toBeNull();
     expect(h.onResetRunSelection).toHaveBeenCalledTimes(2);
   });
+});
+
+test("file evidence on a restored conversation page survives ordinary timeline eviction and respects session scope", async () => {
+  const requestId = "sandbox-request";
+  const scope = {environmentId:"dev",sessionId:"smoke"};
+  const h = createHydrationHarness(snapshot("smoke", selection(requestId, 2_000), [
+    { requestId, sessionId:"smoke", status:"completed", events: [
+      {requestId, sessionId:"smoke", type:"event", name:"tool.completed", tool:"exec", ok:true,
+        executionId:"shell", seqNo:1, eventSequence:1, meta:{commandSandbox:true}},
+    ]},
+  ]));
+  await h.conversation.openSession("smoke");
+  h.realtime.recordEvent({requestId,sessionId:"smoke",type:"event",name:"tool.completed",tool:"system_command",
+    executionId:"paired",seqNo:2,eventSequence:2,ok:true,meta:{sandboxRequired:true}});
+  for (let i = 0; i < 1_201; i++) h.realtime.recordControlEvent({key:"progress-" + i});
+  expect(h.state.events).toHaveLength(1_200);
+  expect(h.state.events.some(event => event.requestId === requestId)).toBe(false);
+  expect(conversationFileEvidence(scope, requestId, h.state.events).sandbox).toEqual(["paired","shell"]);
+  expect(conversationFileEvidence({...scope,sessionId:"elsewhere"}, requestId, h.state.events).sandbox).toEqual([]);
+  expect(conversationFileEvidence(scope, "other-request", h.state.events).sandbox).toEqual([]);
 });

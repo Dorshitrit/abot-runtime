@@ -376,3 +376,45 @@ describe("add-runtime-model", () => {
     });
   });
 });
+
+describe("add-runtime-model with the Anthropic provider", () => {
+  it("adds the provider, a usable profile and the credential hint", async () => {
+    const targetRoot = await createTargetRoot();
+    expect(runInit(targetRoot).status).toBe(0);
+
+    const added = runAdd(targetRoot, [
+      "--profile", "claude", "--provider", "anthropic", "--model", "claude-haiku-5-5", "--prompt-cache", "true",
+    ]);
+
+    expect(added.status, added.stderr).toBe(0);
+    expect(added.stdout).toContain("provider: anthropic (added)");
+    expect(added.stdout).toContain("credential: set ANTHROPIC_API_KEY in .env");
+    const runtime = await readJson(join(targetRoot, "local", "runtime.config.json"));
+    expect(asRecord(asRecord(runtime.models).providers).anthropic).toEqual({ type: "anthropic", apiKeyEnv: "ANTHROPIC_API_KEY" });
+    expect(await readJson(join(targetRoot, "local", "models", "claude.config.json"))).toMatchObject({
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      contextWindowTokens: 200_000,
+      supportsThinking: true,
+      execution: { policy: "execution-agent-v1" },
+      options: { prompt_cache_options: { mode: "implicit" } },
+    });
+  });
+
+  it("rejects an unsupported model and a provider address without changing files", async () => {
+    const targetRoot = await createTargetRoot();
+    expect(runInit(targetRoot).status).toBe(0);
+    const runtimePath = join(targetRoot, "local", "runtime.config.json");
+    const before = await readFile(runtimePath, "utf-8");
+
+    const unsupported = runAdd(targetRoot, ["--profile", "claude", "--provider", "anthropic", "--model", "claude-sonnet-5"]);
+    expect(unsupported.status).toBe(1);
+    expect(unsupported.stderr).toContain('Model "claude-sonnet-5" is not supported with the Anthropic provider');
+
+    const withAddress = runAdd(targetRoot, [
+      "--profile", "claude", "--provider", "anthropic", "--model", "claude-haiku-5-5", "--base-url", "http://127.0.0.1:9",
+    ]);
+    expect(withAddress.status).toBe(1);
+    expect(await readFile(runtimePath, "utf-8")).toBe(before);
+  });
+});

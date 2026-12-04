@@ -27,6 +27,7 @@ function fixture(
     contentOutput?: string;
     mergeOutput?: string;
     continuationOutput?: string;
+    wholeSourceOutput?: string;
   } = {},
 ) {
   const calls: Array<{
@@ -39,25 +40,31 @@ function fixture(
       sourceAuthority?: string;
     };
   }> = [];
+  const measuredWholeSources: Array<{ format: unknown; inputTokens: number }> = [];
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     const envelope = (input.messages as readonly ChatMessage[]).find(
       (message) => message.role === "user",
     )!;
-    const capsule = JSON.stringify(JSON.parse(envelope.content).baseCapsule);
+    const payload = JSON.parse(envelope.content);
+    const capsule = JSON.stringify(payload.baseCapsule ?? payload);
     const step = input.modelStep!;
     calls.push({ step, capsule, data: JSON.parse(capsule) });
-    const text =
-      step === "super.compact.coverage"
-        ? (options.coverageOutput ?? "Read lines14-21/84; next22; incomplete.")
-        : step === "super.compact.content"
-          ? (options.contentOutput ??
-            "ttl=0 gives Infinity; selected tests1 failed2 passed; full suite not run.")
-          : step === "super.compact.merge"
-            ? (options.mergeOutput ??
-              "Read lines14-21/84; next22; incomplete. ttl=0 gives Infinity; selected tests1 failed2 passed; full suite not run.")
-            : (options.continuationOutput ?? "The observed zero-TTL case fails; no mutation or full-suite pass is evidenced.");
+    const coverage = options.coverageOutput ?? "Read lines14-21/84; next22; incomplete.";
+    const content = options.contentOutput ??
+      "ttl=0 gives Infinity; selected tests1 failed2 passed; full suite not run.";
+    const merged = options.mergeOutput ?? `${coverage} ${content}`;
+    const continuation = options.continuationOutput ??
+      "The observed zero-TTL case fails; no mutation or full-suite pass is evidenced.";
+    const outputs: Record<string, string> = {
+      "super.compact.whole_source": options.wholeSourceOutput ?? JSON.stringify({ digest: merged, continuation }),
+      "super.compact.coverage": coverage,
+      "super.compact.content": content,
+      "super.compact.merge": merged,
+      "super.compact.continuation": continuation,
+    };
+    if (!(step in outputs)) throw new Error(`Unexpected compaction step: ${step}`);
     return {
-      text,
+      text: outputs[step]!,
       meta: options.incomplete ? { providerCompletionReason: "length" } : {},
     };
   });
@@ -67,7 +74,13 @@ function fixture(
     invoke,
     ...(options.measuredWindows ? { countInputTokens: async (input) => {
       const invocation = resolveModelInvocation(input);
-      return { inputTokens: Math.ceil(Buffer.byteLength(JSON.stringify(input.messages)) / 2),
+      const inputTokens = input.modelStep === "super.compact.whole_source"
+        ? invocation.profile.contextWindowTokens
+        : Math.ceil(Buffer.byteLength(JSON.stringify(input.messages)) / 2);
+      if (input.modelStep === "super.compact.whole_source") {
+        measuredWholeSources.push({ format: input.format, inputTokens });
+      }
+      return { inputTokens,
         profileId: invocation.profile.id, provider: invocation.profile.provider,
         model: invocation.model, contextWindowTokens: invocation.profile.contextWindowTokens,
         source: "provider_input_token_count" as const };
@@ -109,13 +122,17 @@ function fixture(
     consumer: "worker.result",
     sources: [source],
   };
-  return { request, source, params, calls, invoke };
+  return { request, source, params, calls, invoke, measuredWholeSources };
 }
 
 describe("independent SUPER compaction flow", () => {
   test("extracts contiguous independent windows and shares each unit context between its stages", async () => {
     const f = fixture({ measuredWindows: true });
     const candidate = await generateSuperCompactionCandidate(f.params);
+    expect(f.measuredWholeSources).toEqual([{
+      inputTokens: 16_000, format: expect.objectContaining({ type: "json_schema" }),
+    }]);
+    expect(f.calls.some(({ step }) => step === "super.compact.whole_source")).toBe(false);
     expect(f.calls.length).toBeGreaterThan(3);
     const slices: SemanticCompactionSourceSlice[] = [];
     const extractionCalls = f.calls.filter(
@@ -237,10 +254,25 @@ describe("independent SUPER compaction flow", () => {
     await expect(generateSuperCompactionCandidate(f.params)).rejects.toThrow(
       "output_incomplete",
     );
-    expect(f.invoke).toHaveBeenCalledTimes(1);
+    expect(f.calls.map(({ step }) => step)).toEqual(["super.compact.whole_source"]);
     expect(
       f.request.contextCompactionStore!.get(f.params.scopeId),
     ).toBeUndefined();
+  });
+
+  test.each([
+    ["not JSON", "context_compaction_output_not_json"],
+    [JSON.stringify({ digest: "One source.", continuation: " " }), "context_compaction_output_shape_invalid"],
+    [JSON.stringify({ digest: " ", continuation: "Work remains." }), "context_compaction_output_shape_invalid"],
+    [JSON.stringify({ digest: "One source.", continuation: "Work remains.", sourceRef: "other" }), "context_compaction_output_shape_invalid"],
+  ])("rejects an unusable whole-source response without staging or committing a fallback: %s", async (wholeSourceOutput, code) => {
+    const f = fixture({ wholeSourceOutput });
+    await expect(generateSuperCompactionCandidate(f.params)).rejects.toMatchObject({
+      modelStep: "super.compact.whole_source", validationStage: "super_compaction_whole_source",
+      repairAttempts: 0, issues: [expect.objectContaining({ code })],
+    });
+    expect(f.calls.map(({ step }) => step)).toEqual(["super.compact.whole_source"]);
+    expect(f.request.contextCompactionStore!.get(f.params.scopeId)).toBeUndefined();
   });
 
   test("history uses independent coverage/content stages and stays prior conversation", async () => {

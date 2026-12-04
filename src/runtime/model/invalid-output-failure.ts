@@ -22,6 +22,7 @@ const STRUCTURED_OUTPUT_FAILURE_STEPS: ReadonlyMap<
   ["invalid_reviewer_decision", ["reviewer.decision"]],
   ["invalid_execution_agent_authored_response", ["execution.response"]],
   ["invalid_context_compaction_output", ["context.compact"]],
+  ["invalid_super_compaction_whole_source_output", ["super.compact.whole_source"]],
   ["invalid_session_memory_compaction_output", ["context.compact"]],
 ]);
 
@@ -113,7 +114,7 @@ function resolveStructuredOutputFailure(
 function hasModelOwnedCompactionIssues(
   error: StructuredModelInvalidOutputError,
 ): boolean {
-  if (error.message === "invalid_context_compaction_output") {
+  if (error.message === "invalid_context_compaction_output" || error.message === "invalid_super_compaction_whole_source_output") {
     // Source identity and allowance invariants are checked before inference.
     // Only model-output issues may cross the role boundary as failed work.
     return hasOnlyKnownOutputIssues(

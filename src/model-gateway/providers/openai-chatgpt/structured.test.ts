@@ -84,11 +84,12 @@ test("compaction preserves source identities and canonical system history while 
 });
 
 test.each([
-  { events: [] },
-  { events: [{ type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } }] },
-])("an unfinished response cannot commit a compaction checkpoint", async ({ events }) => {
+  { events: [], expectedError: "not completed" },
+  { events: [{ type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } }],
+    expectedError: "openai response incomplete: max_output_tokens" },
+])("an unfinished response cannot commit a compaction checkpoint", async ({ events, expectedError }) => {
   const fixture = compaction(events);
-  await expect(fixture.generateAndCommit()).rejects.toThrow();
+  await expect(fixture.generateAndCommit()).rejects.toThrow(expectedError);
   expect(fixture.store.get(fixture.params.scopeId)).toBeUndefined();
   expect(fixture.fetchImpl).toHaveBeenCalledOnce();
 });

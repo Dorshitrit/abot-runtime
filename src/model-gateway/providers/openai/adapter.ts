@@ -1,4 +1,5 @@
 import type { ModelProviderAdapter } from "../contracts.js";
+import { PROVIDER_CONTEXT_OVERFLOW_REPORT_ONLY } from "../../protocol/provider-context-overflow.js";
 import { observeParameterOmissions } from "../parameter-issues.js";
 import { getProviderParameterCapabilities } from "../parameter-capabilities.js";
 import { emitOpenAISchemaDiagnostics } from "./diagnostics.js";
@@ -42,6 +43,8 @@ export function createOpenAIProviderAdapter(): ModelProviderAdapter {
         url: `${settings.baseUrl}/responses`,
         accessToken: settings.apiKey,
         payload,
+        contextOverflow: params.requestBody.modelStep === "execution.file_payload.raw"
+          ? PROVIDER_CONTEXT_OVERFLOW_REPORT_ONLY : undefined,
       });
     },
   });

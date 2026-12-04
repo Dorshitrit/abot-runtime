@@ -18,6 +18,7 @@ import { normalizeRealtimeMessage } from "./lib/realtime-message.js";
 import { createSparkChatResults } from "./components/spark-chat/results.js";
 import { sparkConversationMessages, sparkMessageStatus } from "./lib/spark-chat-presentation.js";
 import { createSparkChatEmptyState } from "./components/spark-chat/empty-state.js";
+import { sparkChatUrl } from "./lib/spark-chat-address.js";
 import { createSparkHandoffActions } from "./components/spark-chat/handoff-actions.js";
 import { createSparkMascotActivity } from "./components/spark-chat/mascot-activity.js";
 
@@ -80,6 +81,7 @@ export function createSparkChatConversation({
   view = createConversationViewFeature({
     dom, filePreviewClient: client, getFileEnvironmentId: getEnvironmentId,
     getFileSessionId: () => state.currentSessionId,
+    fileRecoveryUrl: sparkChatUrl,
     preserveMessageHistory: true,
     createActivityView: createSparkChatResults,
     statusPlacement: "outside",

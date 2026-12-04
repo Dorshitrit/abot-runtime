@@ -122,6 +122,7 @@ const shell = createWorkspaceShell({
   dom,
   onNavigationChange: () => { configWorkspace?.syncSummary(); workspaceRoutes?.sync(); },
   isWorkspaceAvailable: (destination) => {
+    if (destination === "spaces") return true;
     if (destination === "agents") return runtimeClient.supportsAgents();
     if (skills?.isWorkspaceAvailable(destination) === false) return false;
     if (informationBasket?.isWorkspaceAvailable(destination) === false) return false;
@@ -221,6 +222,7 @@ dashboardFeature = createDashboardFeature({
   client: runtimeClient,
   shell,
   schedules: schedulesFeature,
+  focusSandboxSettings: (isCurrent) => configWorkspace.focusSandboxSettings(isCurrent),
   selectedEnvironmentId,
   loadSessions,
   openSession: (sessionId, options) => conversationSession.openSession(sessionId, options),
@@ -316,6 +318,7 @@ conversationView = createConversationView({
   onOpenSchedule: (jobId) => schedulesFeature.openJob(jobId),
   canOpenSchedule: runtimeClient.supportsSchedules,
 });
+conversationView.setWorkspace(shell.activeWorkspace());
 conversationSession = createConversationSessionController({
   onSessionCreated: (sessionId) =>
     runtimeSelection.initializeSessionMode(sessionId),

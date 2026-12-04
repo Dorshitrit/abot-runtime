@@ -25,6 +25,8 @@ import {
 } from "../../bridge/start-agent-bridge.js";
 import type { RuntimeConfig } from "../ports.js";
 import { REQUEST_INVOKED_STEP_IDS } from "../config/runner/contracts.js";
+import { createEnvironmentPathsFixture } from "./support/environment-paths-fixture.js";
+import { createSignedBridgePhone } from "./support/signed-bridge-phone.js";
 
 function createRuntimeConfig(requestRunnerConfigPath: string): RuntimeConfig {
   return {
@@ -237,7 +239,7 @@ describe("startAgentBridge lifecycle", () => {
     expect(registerMessage).toEqual({
       type: "register",
       agentId: "dev",
-      features: ["request_steering_v1"],
+      features: ["remote_authority_v1", "socket_pairing_v1", "request_steering_v1"],
       modelCatalog: {
         schemaVersion: 1,
         defaultProfileId: "gpt-5.6-terra",
@@ -277,7 +279,10 @@ describe("startAgentBridge lifecycle", () => {
 
   test("routes steering only while the correlated request is active", async () => {
     const port = await getFreePort();
-    let bridgeSocket: import("ws").WebSocket | undefined;
+    const environment = await createEnvironmentPathsFixture();
+    tempDirs.push(environment.rootDir);
+    const config = environment.load();
+    const phone = await createSignedBridgePhone(config, `ws://127.0.0.1:${port}`);
     let steeringInbox:
       | import("../request/request-steering.js").RequestSteeringInbox
       | undefined;
@@ -295,22 +300,15 @@ describe("startAgentBridge lifecycle", () => {
 
     wss = new WebSocketServer({ port, host: "127.0.0.1" });
     wss.on("connection", (socket) => {
-      bridgeSocket = socket;
       socket.on("message", (data) => {
-        const message = JSON.parse(data.toString()) as Record<string, unknown>;
+        const message = phone.receive(JSON.parse(data.toString()) as Record<string, unknown>);
+        if (!message) return;
         if (message.type === "register") {
-          expect(message.features).toEqual(["request_steering_v1"]);
+          expect(message.features).toEqual(["remote_authority_v1", "socket_pairing_v1", "request_steering_v1"]);
           socket.send(
             JSON.stringify({ type: "registered", agentId: "dev", ok: true }),
           );
-          socket.send(
-            JSON.stringify({
-              type: "run_request",
-              requestId: "request-steering",
-              sessionId: "session-steering",
-              input: "Start the work",
-            }),
-          );
+          phone.connect(socket);
           return;
         }
         if (message.type === "steer_ack") {
@@ -322,23 +320,19 @@ describe("startAgentBridge lifecycle", () => {
     const handle = startAgentBridge({
       url: `ws://127.0.0.1:${port}`,
       token: "bridge-token",
+      runtimeConfig: config,
       heartbeatIntervalMs: 10_000,
       heartbeatTimeoutMs: 30_000,
     });
     handles.push(handle);
+    await phone.ready();
+    phone.send({ type: "run_request", requestId: "request-steering", sessionId: "session-steering", input: "Start the work" });
 
     await vi.waitFor(() => {
       expect(mocks.handleRunRequest).toHaveBeenCalledTimes(1);
       expect(steeringInbox).toBeDefined();
     });
-    bridgeSocket?.send(
-      JSON.stringify({
-        type: "steer_request",
-        requestId: "request-steering",
-        steerId: "steer-1",
-        text: "Use the shorter format instead",
-      }),
-    );
+    phone.send({ type: "steer_request", requestId: "request-steering", steerId: "steer-1", text: "Use the shorter format instead" });
 
     await vi.waitFor(() => {
       expect(acknowledgements).toContainEqual({
@@ -365,14 +359,7 @@ describe("startAgentBridge lifecycle", () => {
         expect.objectContaining({ requestId: "request-steering" }),
       );
     });
-    bridgeSocket?.send(
-      JSON.stringify({
-        type: "steer_request",
-        requestId: "request-steering",
-        steerId: "steer-2",
-        text: "This arrived too late",
-      }),
-    );
+    phone.send({ type: "steer_request", requestId: "request-steering", steerId: "steer-2", text: "This arrived too late" });
     await vi.waitFor(() => {
       expect(acknowledgements).toContainEqual({
         type: "steer_ack",
@@ -386,6 +373,10 @@ describe("startAgentBridge lifecycle", () => {
 
   test("dispatches run requests through one bound environment handler", async () => {
     const port = await getFreePort();
+    const environment = await createEnvironmentPathsFixture();
+    tempDirs.push(environment.rootDir);
+    const config = environment.load();
+    const phone = await createSignedBridgePhone(config, `ws://127.0.0.1:${port}`);
     const requestHandler = {
       handle: vi.fn(async () => {}),
     };
@@ -393,32 +384,28 @@ describe("startAgentBridge lifecycle", () => {
     wss = new WebSocketServer({ port, host: "127.0.0.1" });
     wss.on("connection", (socket) => {
       socket.on("message", (data) => {
-        const message = JSON.parse(data.toString()) as Record<string, unknown>;
-        if (message.type !== "register") {
+        const message = phone.receive(JSON.parse(data.toString()) as Record<string, unknown>);
+        if (message?.type !== "register") {
           return;
         }
         socket.send(
           JSON.stringify({ type: "registered", agentId: "dev", ok: true }),
         );
-        socket.send(
-          JSON.stringify({
-            type: "run_request",
-            requestId: "request-bound-handler",
-            sessionId: "session-bound-handler",
-            input: "Use the bound handler",
-          }),
-        );
+        phone.connect(socket);
       });
     });
 
     const handle = startAgentBridge({
       url: `ws://127.0.0.1:${port}`,
       token: "bridge-token",
+      runtimeConfig: config,
       heartbeatIntervalMs: 10_000,
       heartbeatTimeoutMs: 30_000,
       requestHandler,
     });
     handles.push(handle);
+    await phone.ready();
+    phone.send({ type: "run_request", requestId: "request-bound-handler", sessionId: "session-bound-handler", input: "Use the bound handler" });
 
     await vi.waitFor(() => {
       expect(requestHandler.handle).toHaveBeenCalledTimes(1);

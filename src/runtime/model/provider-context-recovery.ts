@@ -1,9 +1,12 @@
+import { resolveOutputHeadroomInputTarget } from "../../model-gateway/policy/output-headroom.js";
+import type { ModelOutputIncompleteError } from "./provider-completion.js";
+import { isDeepStrictEqual } from "node:util";
 import type { ChatMessage } from "../../model-gateway/types.js";
-import { isProviderContextOverflowError } from "../../model-gateway/protocol/provider-context-overflow.js";
+import { PROVIDER_CONTEXT_OVERFLOW, providerContextOverflowMarker } from "../../model-gateway/protocol/provider-context-overflow.js";
 import { traceDebug } from "../observability/debug-logger.js";
 import type { RequestModelInvocationView } from "../request/contracts.js";
 import { resolveRequestBudgetInputTokens, type RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
-import { admitCompactedContext } from "./context-compaction-admission.js";
+import { admitCompactedContext, isCompactedEnvelopeAdmissible } from "./context-compaction-admission.js";
 import type { ModelStepContextCompactionController } from "./context-compaction-contracts.js";
 import type { ContextCompactionIdentity } from "./context-compaction-diagnostics.js";
 import { createModelContextAssessment } from "./model-context-assessment.js";
@@ -18,13 +21,16 @@ export class ProviderContextRecovery {
   async invoke<T>(input: Readonly<{
     messages: ChatMessage[];
     invoke(messages: ChatMessage[]): Promise<T>;
-    recover?: (signal: AbortSignal) => Promise<ChatMessage[]>;
+    recover?: (signal: AbortSignal, cutoff?: ModelOutputIncompleteError) => Promise<ChatMessage[]>;
+    inspectCutoff?(result: T): ModelOutputIncompleteError | undefined;
+    onOutputRetry?(response: T): void;
     signal: AbortSignal;
     identity: Readonly<{ requestId: string; modelStep: string; invocationId: string }>;
   }>): Promise<T> {
     input.signal.throwIfAborted();
+    let response: T;
     try {
-      return await input.invoke(input.messages);
+      response = await input.invoke(input.messages);
     } catch (error) {
       input.signal.throwIfAborted();
       if (!this.canRecover(error, input.recover)) throw error;
@@ -36,12 +42,30 @@ export class ProviderContextRecovery {
       // Deliberately outside another recovery catch: a second overflow is terminal.
       return input.invoke(messages);
     }
+
+    input.signal.throwIfAborted();
+    if (this.attempted || !input.recover) return response;
+    const cutoff = input.inspectCutoff?.(response);
+    if (!cutoff) return response;
+    this.attempted = true;
+    let messages: ChatMessage[];
+    try {
+      messages = await awaitModelStepWork(() => input.recover!(input.signal, cutoff), input.signal);
+    } catch (error) {
+      input.signal.throwIfAborted();
+      if (error === cutoff) return response;
+      throw error;
+    }
+    input.signal.throwIfAborted();
+    input.onOutputRetry?.(response);
+    traceDebug("runtime.model", "output_incomplete.retry", input.identity);
+    return input.invoke(messages);
   }
 
   private canRecover(error: unknown, recover: unknown): boolean {
     if (this.attempted) return false;
     if (typeof recover !== "function") return false;
-    return isProviderContextOverflowError(error);
+    return providerContextOverflowMarker(error) === PROVIDER_CONTEXT_OVERFLOW;
   }
 }
 
@@ -52,20 +76,27 @@ export function createProviderContextRecoveryPreparation(input: Readonly<{
   admission: ResolvedModelContextAdmission;
   messages: readonly ChatMessage[];
   assessment: RequestMessagesBudgetAssessment;
+  sentMessages: readonly ChatMessage[];
   invocationTailMessages?: readonly ChatMessage[];
   controller: ModelStepContextCompactionController;
   assertCurrent(): void;
   identity: ContextCompactionIdentity;
   onEvent?: (name: string, extra?: Record<string, unknown>) => void;
-}>): (signal: AbortSignal) => Promise<ChatMessage[]> {
-  return async (signal) => {
+}>): (signal: AbortSignal, cutoff?: ModelOutputIncompleteError) => Promise<ChatMessage[]> {
+  return async (signal, cutoff) => {
     const assertCurrent = () => {
       signal.throwIfAborted();
       input.assertCurrent();
     };
     assertCurrent();
     const rejectedInputTokens = resolveRequestBudgetInputTokens(input.assessment.budget);
-    const targetInputTokens = Math.max(0, Math.min(
+    const headroomTarget = cutoff && resolveOutputHeadroomInputTarget({
+      invocation: input.admission.invocation, policy: input.request.modelPolicy,
+      measuredInputTokens: input.assessment.budget.measuredInputTokens,
+      providerInputTokens: cutoff.providerInputTokens, providerOutputTokens: cutoff.providerOutputTokens,
+    });
+    if (cutoff && headroomTarget === undefined) throw cutoff;
+    const targetInputTokens = headroomTarget ?? Math.max(0, Math.min(
       Math.floor(rejectedInputTokens * 0.75),
       input.assessment.budget.availableInputTokens,
       input.assessment.budget.compactionTriggerInputTokens - 1,
@@ -76,26 +107,45 @@ export function createProviderContextRecoveryPreparation(input: Readonly<{
       onEvent: input.onEvent,
       request: input.request, params: input.params, admission: input.admission,
       invocationTailMessages: input.invocationTailMessages,
-      assertCurrent, abortSignal: signal,
+      assertCurrent, abortSignal: signal, targetInputTokens,
     });
+    if (measurement.hasOptionalProviderProjection(input.messages)) {
+      const assessment = await measurement.assess(input.messages, signal);
+      assertCurrent();
+      if (cutoff && assessment.budget.measuredInputTokens === undefined) throw cutoff;
+      if (isCompactedEnvelopeAdmissible(assessment, input.assessment, targetInputTokens)) {
+        const projected = measurement.projectEnvelope(input.messages, assessment);
+        if (!isDeepStrictEqual(projected, input.sentMessages)) return projected;
+      }
+    }
     const admitted = await admitCompactedContext({
       messages: input.messages, assessment: input.assessment, controller: input.controller,
-      assess: async (messages) => {
+      assess: async (messages, stepSignal) => {
         assertCurrent();
+        stepSignal?.throwIfAborted();
         if (JSON.stringify(messages) === originalMessages) return input.assessment;
-        const candidate = await measurement.assess(messages);
+        const candidate = await measurement.assess(messages, stepSignal);
         if ((candidate.budget.measuredInputTokens !== undefined) !== originalMeasured)
-          throw new Error("context_compaction_recovery_measurement_changed");
+          throw cutoff ?? new Error("context_compaction_recovery_measurement_changed");
         return candidate;
       },
       assertCurrent, assertNotAborted: assertCurrent, abortSignal: signal,
       identity: input.identity, onEvent: input.onEvent,
       providerOverflowRepair: {
-        reason: "provider_context_overflow", originalInputTokens: rejectedInputTokens,
+        reason: cutoff ? "provider_output_incomplete" : "provider_context_overflow", originalInputTokens: rejectedInputTokens,
         candidateInputTokens: rejectedInputTokens, targetInputTokens,
       },
+    }).catch((error: unknown) => {
+      assertCurrent();
+      if (cutoff && isUnreducedRecoveryInput(error)) throw cutoff;
+      throw error;
     });
     assertCurrent();
-    return measurement.projectEnvelope(admitted.messages);
+    return measurement.projectEnvelope(admitted.messages, admitted.assessment);
   };
+}
+
+function isUnreducedRecoveryInput(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.message === "context_compaction_sources_empty" || error.message === "context_compaction_projection_not_reduced";
 }

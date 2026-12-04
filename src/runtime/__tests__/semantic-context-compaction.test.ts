@@ -283,26 +283,14 @@ describe("semantic request-context compaction", () => {
     let authorResult = false;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
       modelInputs.push(input);
-      if (input.modelStep?.startsWith("super.compact.")) {
-        const capsule = JSON.parse(
-          readModelMessages(input.messages)[1]!.content,
-        ).baseCapsule;
-        const sourceRef = (capsule.sourceSlice ?? capsule.source).sourceRef;
-        const fact = `Task-relevant ${sourceRef} facts.`;
-        return {
-          text:
-            input.modelStep === "super.compact.continuation"
-              ? [
-                  ...new Set([
-                    ...(capsule.previousContinuation?.content.match(
-                      /Task-relevant execution-\d+ facts\./g,
-                    ) ?? []),
-                    fact,
-                  ]),
-                ].join("\n")
-              : fact,
-          meta: {},
-        };
+      if (input.modelStep === "super.compact.whole_source") {
+        const capsule = JSON.parse(readModelMessages(input.messages)[1]!.content);
+        const digest = `Task-relevant ${capsule.sourceSlice.sourceRef} facts.`;
+        const previousFacts = capsule.previousContinuation?.content.match(
+          /Task-relevant execution-\d+ facts\./g,
+        ) ?? [];
+        const continuation = [...new Set([...previousFacts, digest])].join("\n");
+        return { text: JSON.stringify({ digest, continuation }), meta: {} };
       }
       return {
         text:
@@ -393,26 +381,15 @@ describe("semantic request-context compaction", () => {
     await runWorkerDecision(request, { call, requestToolResults });
 
     const firstCompactionInputs = modelInputs.filter(
-      ({ modelStep }) => modelStep === "super.compact.coverage",
+      ({ modelStep }) => modelStep === "super.compact.whole_source",
     );
-    expect(firstCompactionInputs.length).toBeGreaterThanOrEqual(3);
-    const suppliedSources = firstCompactionInputs.flatMap(({ messages }) => {
-      const payload = JSON.parse(
-        readModelMessages(messages)[1]!.content,
-      ).baseCapsule;
-      return [payload.sourceSlice];
-    });
-    expect([
-      ...new Set(suppliedSources.map(({ sourceRef }) => sourceRef)),
-    ]).toEqual(["execution-1", "execution-2", "execution-3"]);
-    for (const result of requestToolResults.results) {
-      expect(
-        suppliedSources
-          .filter(({ sourceRef }) => sourceRef === result.executionId)
-          .map(({ content }) => content)
-          .join(""),
-      ).toBe(JSON.stringify(result));
-    }
+    expect(firstCompactionInputs).toHaveLength(3);
+    const suppliedSources = firstCompactionInputs.map(({ messages }) =>
+      JSON.parse(readModelMessages(messages)[1]!.content).sourceSlice,
+    );
+    expect(suppliedSources.map(({ sourceRef }) => sourceRef)).toEqual(["execution-1", "execution-2", "execution-3"]);
+    expect(suppliedSources.map(({ content }) => content))
+      .toEqual(requestToolResults.results.map((result) => JSON.stringify(result)));
     const firstWorkerInputs = modelInputs.filter(
       ({ modelStep }) => modelStep === WORKER_DECISION_MODEL_STEP,
     );
@@ -504,12 +481,12 @@ describe("semantic request-context compaction", () => {
     });
 
     const compactionInputs = modelInputs.filter(
-      ({ modelStep }) => modelStep === "super.compact.coverage",
+      ({ modelStep }) => modelStep === "super.compact.whole_source",
     );
     const freshCompactionInputs = compactionInputs.slice(
       firstCompactionInputs.length,
     );
-    expect(freshCompactionInputs.length).toBeGreaterThan(0);
+    expect(freshCompactionInputs).toHaveLength(1);
     for (const input of freshCompactionInputs) {
       expect(JSON.stringify(input.messages)).toContain("execution-4");
       expect(JSON.stringify(input.messages)).toContain(
@@ -674,25 +651,12 @@ describe("semantic request-context compaction", () => {
     expect(remediationMessages).not.toContain("RAW_EVIDENCE_6");
     expect(remediationMessages).not.toContain("RAW_EVIDENCE_7");
     const remediationSources = modelInputs
-      .filter(({ modelStep }) => modelStep === "super.compact.coverage")
+      .filter(({ modelStep }) => modelStep === "super.compact.whole_source")
       .slice(compactionInputs.length)
-      .flatMap(({ messages }) => {
-        const payload = JSON.parse(
-          readModelMessages(messages)[1]!.content,
-        ).baseCapsule;
-        return [payload.sourceSlice];
-      });
-    expect([
-      ...new Set(remediationSources.map(({ sourceRef }) => sourceRef)),
-    ]).toEqual(["execution-6", "execution-7"]);
-    for (const result of remediationExactResults) {
-      expect(
-        remediationSources
-          .filter(({ sourceRef }) => sourceRef === result.executionId)
-          .map(({ content }) => content)
-          .join(""),
-      ).toBe(JSON.stringify(result));
-    }
+      .map(({ messages }) => JSON.parse(readModelMessages(messages)[1]!.content).sourceSlice);
+    expect(remediationSources.map(({ sourceRef }) => sourceRef)).toEqual(["execution-6", "execution-7"]);
+    expect(remediationSources.map(({ content }) => content))
+      .toEqual(remediationExactResults.map((result) => JSON.stringify(result)));
     expect(onEvent).not.toHaveBeenCalledWith(
       "context.compaction.failed",
       expect.anything(),

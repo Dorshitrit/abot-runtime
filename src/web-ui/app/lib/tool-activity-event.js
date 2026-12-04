@@ -203,6 +203,8 @@ export function projectToolActivityEvent(message) {
   const activity = basket ?? skill ?? automationActivityFields(meta, tool) ?? scheduleActivityFields(meta, tool);
   return {
     ...(fileReference ? { fileReference } : {}),
+    ...(terminal && (meta.commandSandbox === true || meta.sandboxRequired === true || meta.sandboxFiles)
+      ? { sandboxCommand: true } : {}),
     ...(skill?.skillRead ? { skillRead: true } : {}),
     ...(activity?.activityTitle ? { activityTitle: activity.activityTitle } : {}),
     name,

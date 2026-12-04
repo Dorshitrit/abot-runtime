@@ -68,7 +68,7 @@ You need:
 
 - Node.js `^20.19.0` or `>=22.12.0`; Node.js 21 is not supported
 - npm
-- An OpenAI, Ollama or llama.cpp model connection
+- An OpenAI, Anthropic, Ollama or llama.cpp model connection
 
 Create a directory for your ABot installation:
 
@@ -135,8 +135,11 @@ with your own plugins through the public Plugin SDK.
 
 Sensitive actions follow the selected approval mode. Tool availability also
 depends on platform support, installed dependencies, and OS permissions.
-Approved commands run with the Runtime user's OS authority; project folders
-are not a shell sandbox.
+With command isolation off, approved commands run with the Runtime user's OS
+permissions. Enable command isolation in onboarding or Settings to run EXEC and
+SYSTEM terminal commands in an isolated workspace. With a local project selected,
+ABot reports confirmed Full+ writes and changes awaiting review. Without a
+selected project, work stays in the session and its files are available to download.
 
 For Web access:
 

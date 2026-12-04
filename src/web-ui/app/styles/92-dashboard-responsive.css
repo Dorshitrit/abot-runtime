@@ -60,15 +60,13 @@
     min-height: 128px;
   }
 
-  .home-panel-header,
-  .home-panel-footer {
+  .home-panel-header {
     gap: 8px;
   }
 }
 
 @media (max-width: 400px) {
-  .home-panel-header,
-  .home-panel-footer {
+  .home-panel-header {
     flex-wrap: wrap;
   }
 

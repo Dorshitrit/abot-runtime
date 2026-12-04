@@ -56,6 +56,7 @@ export async function createCoreSkillContextFixture() {
     runnerConfig: {
       ...baseRequest.runnerConfig,
       steps: { ...baseRequest.runnerConfig.steps,
+        "supervisor.decision": { timeoutMs: 20_000 },
         "worker.result": { timeoutMs: 20_000 }, "tool_payload.raw": { timeoutMs: 20_000 } },
     },
     modelGatewayClient: {

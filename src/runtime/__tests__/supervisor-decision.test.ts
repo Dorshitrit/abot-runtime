@@ -1111,66 +1111,6 @@ describe("Supervisor decision feasibility contract", () => {
     });
   });
 
-  test("projects bounded Worker affordances without capability identity, controls, or execution authority", () => {
-    const sourceAffordance = Object.freeze({
-      purpose: "Observe one configured external state source.",
-      effect: "observation" as const,
-      capabilityId: "HIDDEN_CAPABILITY_ID",
-      controls: Object.freeze({ hidden: "HIDDEN_CONTROL" }),
-    });
-    const input = buildSupervisorDecisionInput(createRequest(), {
-      allowedRoleIds: ["worker"],
-      workerCapabilityAffordances: [sourceAffordance],
-    });
-    const instructions = input.context.messages[0]!.content;
-
-    expect(input.workerCapabilityAffordances).toEqual([
-      {
-        purpose: "Observe one configured external state source.",
-        effect: "observation",
-      },
-    ]);
-    expect(Object.isFrozen(input.workerCapabilityAffordances)).toBe(true);
-    expect(instructions).toContain(
-      'Request-scoped Worker capability affordances: [{"purpose":"Observe one configured external state source.","effect":"observation"}]',
-    );
-    expect(instructions).not.toContain("HIDDEN_CAPABILITY_ID");
-    expect(instructions).not.toContain("HIDDEN_CONTROL");
-    expect(instructions).not.toContain('"capabilityId"');
-    expect(instructions).not.toContain('"controls"');
-
-    const withoutWorker = buildSupervisorDecisionInput(createRequest(), {
-      allowedRoleIds: ["planner"],
-      workerCapabilityAffordances: [sourceAffordance],
-    });
-    expect(withoutWorker.workerCapabilityAffordances).toEqual([]);
-    expect(withoutWorker.context.messages[0]!.content).not.toContain(
-      sourceAffordance.purpose,
-    );
-
-    const withCatalog = buildSupervisorDecisionInput(createRequest(), {
-      allowedRoleIds: ["worker"],
-      workerCapabilityAffordances: [sourceAffordance],
-      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-    });
-    expect(withCatalog.availableWorkerCapabilityCatalog).toEqual(
-      AVAILABLE_WORKER_CAPABILITY_CATALOG,
-    );
-    expect(withCatalog.workerCapabilityAffordances).toEqual([]);
-    expect(withCatalog.context.messages[0]!.content).not.toContain(
-      JSON.stringify(AVAILABLE_WORKER_CAPABILITY_CATALOG),
-    );
-    expect(withCatalog.context.messages[0]!.content).not.toContain(
-      sourceAffordance.purpose,
-    );
-    expect(withCatalog.context.messages[0]!.content).not.toContain(
-      "HIDDEN_CAPABILITY_ID",
-    );
-    expect(withCatalog.context.messages[0]!.content).not.toContain(
-      "HIDDEN_CONTROL",
-    );
-  });
-
   test("projects only bounded conversation and current attachments", () => {
     const attachment: ModelGatewayAttachment = {
       id: "image-1",
@@ -1617,7 +1557,6 @@ describe("Supervisor decision feasibility contract", () => {
     const secretObjective = "OBJECTIVE_SECRET_SHOULD_NOT_BE_LOGGED";
     const secretWorkingDirectory =
       "projects/WORKING_DIRECTORY_SECRET_SHOULD_NOT_BE_LOGGED";
-    const secretAffordance = "AFFORDANCE_SECRET_SHOULD_NOT_BE_LOGGED";
     const secretAcknowledgement =
       "ACKNOWLEDGEMENT_SECRET_SHOULD_NOT_BE_LOGGED".repeat(8);
     let logs: Record<string, unknown>[] = [];
@@ -1627,24 +1566,6 @@ describe("Supervisor decision feasibility contract", () => {
           requestId: "diagnostic-request",
           prompt: secretPrompt,
         }),
-      );
-      buildSupervisorDecisionInput(
-        createRequest({
-          requestId: "affordance-diagnostic-request",
-          prompt: secretPrompt,
-        }),
-        {
-          workerCapabilityAffordances: [
-            {
-              purpose: secretAffordance,
-              effect: "observation",
-            },
-            {
-              purpose: "Apply one bounded configured change.",
-              effect: "mutation",
-            },
-          ],
-        },
       );
       parseSupervisorDecisionOutput(decisionText({ action: "respond" }), {
         diagnostic: {
@@ -1727,30 +1648,6 @@ describe("Supervisor decision feasibility contract", () => {
           projectContextIncluded: false,
           plannedWorkContextIncluded: false,
           capabilityContextIncluded: false,
-          workerCapabilityAffordanceContextIncluded: false,
-          availableWorkerCapabilityAffordanceCount: 0,
-          availableWorkerCapabilityAffordanceEffectCounts: {
-            observation: 0,
-            mutation: 0,
-            mixed: 0,
-          },
-          workerCapabilityAffordancePurposeCharacterCount: 0,
-        }),
-        expect.objectContaining({
-          scope: "runtime.supervisor",
-          event: "context.projected",
-          requestId: "affordance-diagnostic-request",
-          capabilityContextIncluded: false,
-          workerCapabilityAffordanceContextIncluded: true,
-          availableWorkerCapabilityAffordanceCount: 2,
-          availableWorkerCapabilityAffordanceEffectCounts: {
-            observation: 1,
-            mutation: 1,
-            mixed: 0,
-          },
-          workerCapabilityAffordancePurposeCharacterCount:
-            secretAffordance.length +
-            "Apply one bounded configured change.".length,
         }),
         expect.objectContaining({
           scope: "runtime.supervisor",
@@ -1819,7 +1716,6 @@ describe("Supervisor decision feasibility contract", () => {
     expect(serializedLogs).not.toContain(secretPrompt);
     expect(serializedLogs).not.toContain(secretObjective);
     expect(serializedLogs).not.toContain(secretWorkingDirectory);
-    expect(serializedLogs).not.toContain(secretAffordance);
     expect(serializedLogs).not.toContain(secretAcknowledgement);
   });
 

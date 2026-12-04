@@ -20,6 +20,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
         <section class="home-connection-slot" data-home-computer hidden aria-label="Computer access"></section>
         <section class="home-connection-slot" data-home-socket hidden aria-label="Socket connection"></section>
         <section class="home-connection-slot" data-home-llama hidden aria-label="Local llama.cpp server"></section>
+        <section class="home-connection-slot" data-home-sandbox hidden aria-label="Sandbox"></section>
       </section>
       <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
       <section class="home-automation-status" aria-label="Automations in progress" aria-live="polite" data-dashboard-automations hidden></section>
@@ -28,6 +29,10 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
         <section class="home-panel home-activity-panel" aria-label="Recent activity" data-dashboard-activity></section>
         <section class="home-panel home-recent-panel" aria-label="Recent conversations" data-dashboard-conversations></section>
       </div>
+      <section class="home-account-cards" aria-label="Calendar and inbox" hidden>
+        <div data-home-calendar></div>
+        <div data-home-gmail></div>
+      </section>
       <div class="home-setup-host" data-dashboard-setup hidden></div>
       <section class="home-panel home-approvals-panel" aria-label="Pending approvals" data-dashboard-approvals hidden></section>
     </div>
@@ -38,6 +43,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     </section>
   </div>`;
   const overview = root.querySelector(".home-overview");
+  const accounts = root.querySelector(".home-account-cards");
   const connections = root.querySelector(".home-connections");
   const activity = root.querySelector("[data-dashboard-activity]");
   const conversations = root.querySelector("[data-dashboard-conversations]");
@@ -125,6 +131,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     );
     automationPanel.hidden = setupRequired || !automationMarkup;
     overview.hidden = setupRequired;
+    accounts.hidden = snapshot.composerAvailable !== true;
     approvals.hidden = setupRequired;
     composerHost.hidden = snapshot.composerAvailable === false;
     setupHost.hidden = snapshot.composerAvailable !== false;
@@ -178,5 +185,12 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     compactWidgets.refresh();
   }
 
-  return { render, composerHost, setupHost, compactWidgets, socketHost: root.querySelector("[data-home-socket]"), llamaHost: root.querySelector("[data-home-llama]") };
+  return {
+    render, composerHost, setupHost, compactWidgets,
+    calendarHost: accounts.querySelector("[data-home-calendar]"),
+    gmailHost: accounts.querySelector("[data-home-gmail]"),
+    socketHost: root.querySelector("[data-home-socket]"),
+    llamaHost: root.querySelector("[data-home-llama]"),
+    sandboxHost: root.querySelector("[data-home-sandbox]"),
+  };
 }

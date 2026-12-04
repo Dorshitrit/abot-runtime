@@ -17,6 +17,7 @@ import {
   validateMessageInteractionRequest,
 } from "./invocation-validation.js";
 import { createAbortBoundProviderFetch } from "./provider-fetch.js";
+import { createInputTokenCountRetry } from "./input-token-count-retry.js";
 import { resolveProviderAdapters } from "./provider-registry.js";
 
 export function createInputTokenCountHandler(
@@ -72,19 +73,23 @@ export function createInputTokenCountHandler(
       }
 
       diagnostics.setPhase("provider_count");
+      const observedFetch = diagnostics.observeFetch(fetchImpl);
+      const boundFetch = (transport: typeof fetch) => createAbortBoundProviderFetch({
+        endpoint: "input_tokens",
+        requestBody: effectiveRequestBody,
+        invocation,
+        abortSignal,
+        fetchImpl: transport,
+      });
+      const countFetch = createInputTokenCountRetry(observedFetch, outcome => diagnostics.transportRetry(outcome));
       const result = await providerAdapter.countInputTokens({
         onIssue: issues.observe,
         endpoint: "chat",
         abortSignal,
         requestBody: effectiveRequestBody,
         invocation,
-        fetchImpl: createAbortBoundProviderFetch({
-          endpoint: "input_tokens",
-          requestBody: effectiveRequestBody,
-          invocation,
-          fetchImpl: diagnostics.observeFetch(fetchImpl),
-          abortSignal,
-        }),
+        fetchImpl: boundFetch(observedFetch),
+        fetchInputTokenCount: boundFetch(countFetch),
       });
       if (abortSignal.aborted) {
         return;

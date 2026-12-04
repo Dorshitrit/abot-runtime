@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   mkdtempSync,
-  mkdirSync,
   readFileSync,
   rmSync,
   writeFileSync,

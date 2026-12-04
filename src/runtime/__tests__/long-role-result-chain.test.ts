@@ -173,10 +173,12 @@ function createLongResultScript(plannerFailed: boolean): ModelEntry[] {
           kind: "runtime_worker_execution_report_v1", callId: "call-4", parentCallId: "call-2",
           assessment: { authority: "accepted_model_judgment", established: SECOND_RESULT },
         });
-        expect(report.evidence.dependencyResults).toEqual([expect.objectContaining({
-          resultRef: "result-1", producerCallId: "call-3", outcome: "completed", summary: WORKER_RESULT,
-          receipt: expect.objectContaining({ kind: "work_result_v1", producerCallId: "call-3", callerCallId: "call-2" }),
-        })]);
+        const original = readInvalidOutputCapsules(input, "runtime_child_result").find(child => child.resultRef === "result-1");
+        expect(original).toMatchObject({
+          childCallId: "call-3", outcome: "completed", summary: WORKER_RESULT,
+          workReceipt: { kind: "work_result_v1", producerCallId: "call-3", callerCallId: "call-2" },
+        });
+        expect(JSON.stringify(input.messages).split(WORKER_RESULT)).toHaveLength(2);
         return plannerFailed
           ? decision({ action: "return_failure", reason: PLANNER_RESULT })
           : decision({ action: "return_result", result: PLANNER_RESULT });

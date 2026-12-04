@@ -2,14 +2,15 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import type { ModelStep } from "../../shared/model-steps.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
-import { buildCoreSkillReadContextMessages, CORE_SKILL_READ_MESSAGE_KIND } from "../context/core-skill-read-context.js";
+import { buildCoreSkillReadContextMessages, CORE_SKILL_READ_MESSAGE_KIND, projectSupervisorSkillReadContext } from "../context/core-skill-read-context.js";
 import { createModelStepCompactionController } from "../context/model-step-compaction.js";
+import { projectCheckpointMessages } from "../context/model-step-compaction-projection.js";
 import { superCompactionFailureOwner } from "../context/super-compaction-failure-owner.js";
 import { bindSuperWorkerCompactionSources, readSuperWorkerCompactionSidecar } from "../context/super-worker-compaction-sidecar.js";
 import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/contracts.js";
 import { captureRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
 import { assertSuperCompactionCheckpointIntegrity, assertSuperCompactionSourceIntegrity } from "../context/semantic-compaction/super-source-integrity.js";
-import { captureRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
+import { captureRoleCallLedgerCheckpoint, restoreRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS } from "../orchestration/worker-capabilities/index.js";
 import { restoreApprovalCompaction } from "../request/approval-wait/super-compaction-restore.js";
 import { buildSupervisorResponseInput, buildSupervisorMemoryAuthoringInput } from "../steps/supervisor-response/input.js";
@@ -270,24 +271,37 @@ test("reuses a checkpoint captured with passive Skill references before the requ
   }]);
   const projected = controller(fixture).project(current);
   expect(capsules(projected)).toEqual([]);
-  expect(skillActions(projected)).toEqual(skillActions(current));
+  expect(skillActions(projected)).toEqual([]);
   expect(JSON.stringify(projected)).toContain(COMPACTION_FACT);
   expect(JSON.stringify(projected)).not.toContain(CORE_SKILL_PADDING);
   expect(projected.at(-1)!.content).toContain('"kind":"runtime_semantic_compaction_checkpoint_v2"');
 
+  const rebuiltInput = fixture.input().context.messages;
   const worker = await fixture.open("worker");
   await commitSkillFixture(fixture.ledger, {
     authority: "active_role", type: "begin_capability_execution", callId: worker.callId,
     invocationAttempt: worker.activationCount, capabilityId: "fixture.save", declaredEffect: "mutation",
     intent: "Save the requested result.", controlsJson: "{}",
   });
+  const parkedLedger = JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(fixture.ledger)));
   const restored = restoreApprovalCompaction({
     snapshot: JSON.parse(JSON.stringify(snapshot)),
-    ledgerCheckpoint: JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(fixture.ledger))),
+    ledgerCheckpoint: parkedLedger,
     requestId: fixture.request.requestId, prompt: fixture.request.prompt,
     executionPolicy: fixture.request.executionPolicy,
   });
   expect(restored.snapshot!()).toEqual(snapshot);
+  const restoredLedger = restoreRoleCallLedgerCheckpoint(parkedLedger, {
+    requestId: fixture.request.requestId, policy: fixture.ledger.current().policy,
+  });
+  const passive = projectSupervisorSkillReadContext(restoredLedger.current());
+  expect(passive.continuationParts).toEqual([]);
+  expect(passive.referenceMessages).toEqual(exact);
+  const checkpoint = restored.get(snapshot.checkpoints[0]!.scopeId)!;
+  const restoredInput = projectCheckpointMessages(rebuiltInput, checkpoint.scopeId, checkpoint, new Map());
+  expect(skillActions(restoredInput)).toEqual([]);
+  expect(capsules(restoredInput)).toEqual([]);
+  expect(JSON.stringify(restoredInput)).toContain(COMPACTION_FACT);
   expect(() => assertSuperCompactionCheckpointIntegrity({
     requestId: fixture.request.requestId, prompt: fixture.request.prompt,
     head: fixture.ledger.current(), store: restored, checkpoint: snapshot.checkpoints[0]!,
@@ -313,7 +327,41 @@ test("retains both immutable read sources when one checkpoint covers passive and
   const checkpoint = outcome.preparation.messages.find((message) => message.content.includes('"kind":"runtime_semantic_compaction_checkpoint_v2"'))!;
   expect(JSON.parse(checkpoint.content).coveredSources.map((source: { sourceRef: string }) => source.sourceRef))
     .toEqual(snapshot.sources.map(({ sourceRef }) => sourceRef));
-  expect(skillActions(outcome.preparation.messages)).toEqual(skillActions(messages));
+  expect(skillActions(outcome.preparation.messages)).toEqual([]);
+});
+
+test("removes only the bound Skill action after the last result in a batch is compacted", async () => {
+  const fixture = await createCoreSkillContextFixture();
+  await fixture.read([CORE_SKILL_DOCUMENT, { ...CORE_SKILL_DOCUMENT, skillId: "second", name: "Second" }]);
+  const messages = fixture.input().context.messages;
+  const [first, second] = capsules(messages);
+  const [action] = skillActions(messages);
+  const unrelatedAssistant = { ...action! };
+  const unrelatedUser = { role: "user" as const, content: action!.content };
+  const context = controller(fixture);
+  const compactFirst = await context.getStages()[0]!.prepare([first!]);
+  if (compactFirst.kind !== "prepared") throw new Error("expected_compaction");
+  compactFirst.preparation.commit();
+
+  const partial = context.project([unrelatedAssistant, unrelatedUser, ...messages]);
+  expect(skillActions(partial)).toEqual([unrelatedAssistant, action]);
+  expect(capsules(partial)).toEqual([second]);
+  const compactRest = await context.getStages()[0]!.prepare(partial);
+  if (compactRest.kind !== "prepared") throw new Error("expected_compaction");
+  compactRest.preparation.commit();
+  expect(skillActions(compactRest.preparation.messages)).toEqual([unrelatedAssistant]);
+  expect(compactRest.preparation.messages).toContain(unrelatedUser);
+  expect(capsules(compactRest.preparation.messages)).toEqual([]);
+  const next = fixture.input();
+  await fixture.request.modelSteps.invoke({ modelStep: "supervisor.decision", messages: [...next.context.messages],
+    format: next.format, contextCompaction: context, timeoutReason: "fixture_timeout", accept: (text) => text });
+  const dispatched = fixture.modelInputs.at(-1)!;
+  expect(dispatched.step).toBe("supervisor.decision");
+  expect(skillActions(dispatched.messages)).toEqual([]);
+  expect(JSON.stringify(dispatched.messages)).toContain(COMPACTION_FACT);
+
+  const missing = context.project(messages.filter((message) => message !== second));
+  expect(skillActions(missing)).toEqual([action]);
 });
 
 test("preserves Skill digests and settled evidence when request tool results carry the checkpoint", async () => {
@@ -352,7 +400,7 @@ test("preserves Skill digests and settled evidence when request tool results car
   expect(capsules(outcome.preparation.messages)).toEqual([]);
   expect(JSON.stringify(after.semanticCheckpoint)).toContain(COMPACTION_FACT);
   expect(JSON.stringify(outcome.preparation.messages)).not.toContain(CORE_SKILL_PADDING);
-  expect(skillActions(outcome.preparation.messages)).toEqual(skillActions(messages));
+  expect(skillActions(outcome.preparation.messages)).toEqual([]);
   expect(() => assertSuperCompactionCheckpointIntegrity({
     requestId: fixture.request.requestId, prompt: fixture.request.prompt,
     head: fixture.ledger.current(), store: fixture.store,

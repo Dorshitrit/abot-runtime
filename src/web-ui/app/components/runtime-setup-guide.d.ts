@@ -1,3 +1,4 @@
+import type { createRuntimeWebClient } from "../services/runtime-web-client.js";
 import type { ChatgptAccountRequests } from "../services/runtime-web-client/chatgpt-accounts.js";
 import type { ManagedLlamaClient, ManagedLlamaServerClient } from "../services/runtime-web-client/managed-llama.js";
 import type { ModelReasoningBudget } from "../../../shared/model-reasoning.js";
@@ -15,7 +16,7 @@ export type RuntimeSetupCommands = Readonly<{
   "web-ui": string;
 }>;
 export type RuntimeSetupProvider = Readonly<{
-  id: "openai" | "openai-chatgpt" | "ollama" | "llamacpp";
+  id: "openai" | "openai-chatgpt" | "ollama" | "llamacpp" | "anthropic";
   label: string;
   requiresApiKey: boolean;
   credentialConfigured: boolean;
@@ -29,7 +30,7 @@ export type RuntimeSetupSnapshot = Readonly<{
   defaultContextWindowTokens: number;
   editableConnection?: { revision: string };
   existingModel?: {
-    provider: "openai" | "openai-chatgpt" | "ollama" | "llamacpp";
+    provider: "openai" | "openai-chatgpt" | "ollama" | "llamacpp" | "anthropic";
     accountRef?: string;
     model: string;
     contextWindowTokens?: number;
@@ -43,7 +44,7 @@ export type RuntimeSetupSnapshot = Readonly<{
 export type RuntimeSetupInput = {
   managedLlama?: true;
   managedLlamaRevision?: string;
-  provider: "openai" | "openai-chatgpt" | "ollama" | "llamacpp";
+  provider: "openai" | "openai-chatgpt" | "ollama" | "llamacpp" | "anthropic";
   model: string;
   contextWindowTokens?: number;
   supportsThinking?: boolean;
@@ -82,6 +83,8 @@ export interface RuntimeSetupGuideDependencies {
   readonly saveEmbedding: (
     input: SetupEmbeddingInput,
   ) => Promise<Record<string, unknown>>;
+  readonly toolSandboxClient?: Pick<ReturnType<typeof createRuntimeWebClient>, "loadConfigDashboard" | "saveConfigFile"> &
+    Partial<Pick<ReturnType<typeof createRuntimeWebClient>, "getToolSandboxPreparation" | "getToolSandboxHost" | "prepareToolSandboxHost" | "updateToolSandboxHost">>;
   readonly loadPlugins: () => Promise<Record<string, unknown>>;
   readonly setPlugin: (input: {
     pluginId: string;

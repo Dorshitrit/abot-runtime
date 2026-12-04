@@ -1,5 +1,5 @@
 import type { ModelStep } from "../../shared/model-steps.js";
-import type { ModelStepOutputDiagnostics } from "./invoke-step.js";
+import type { ModelStepOutputDiagnostics } from "./model-step-port.js";
 
 /** A provider returned only a prefix because its physical output capacity ended. */
 export class ModelOutputIncompleteError extends Error {
@@ -42,5 +42,51 @@ export function resolveOutputIncompleteError(
 ): ModelOutputIncompleteError | undefined {
   return isOutputLimitCompletion(diagnostics)
     ? new ModelOutputIncompleteError(diagnostics, modelStep)
+    : undefined;
+}
+
+export function projectOutputDiagnostics(
+  text: string,
+  meta: Record<string, unknown>,
+  steeringVersion: number,
+): ModelStepOutputDiagnostics {
+  const usage =
+    meta.usage && typeof meta.usage === "object" && !Array.isArray(meta.usage)
+      ? (meta.usage as Record<string, unknown>)
+      : {};
+  const transportOutputLength = readNonNegativeInteger(meta.outputLength);
+  const terminalEventCount = readNonNegativeInteger(meta.terminalEventCount);
+  const providerInputTokens = readNonNegativeInteger(usage.inputTokens);
+  const providerOutputTokens = readNonNegativeInteger(usage.outputTokens);
+  const providerTotalTokens = readNonNegativeInteger(usage.totalTokens);
+  const hasCompletionReason = Object.prototype.hasOwnProperty.call(
+    meta,
+    "providerCompletionReason",
+  );
+  const completionReason = meta.providerCompletionReason;
+
+  return Object.freeze({
+    outputLength: text.length,
+    steeringVersion,
+    ...(transportOutputLength !== undefined ? { transportOutputLength } : {}),
+    ...(terminalEventCount !== undefined ? { terminalEventCount } : {}),
+    ...(hasCompletionReason &&
+    (completionReason === null || typeof completionReason === "string")
+      ? {
+          providerCompletionReason:
+            typeof completionReason === "string"
+              ? completionReason.slice(0, 160)
+              : null,
+        }
+      : {}),
+    ...(providerInputTokens !== undefined ? { providerInputTokens } : {}),
+    ...(providerOutputTokens !== undefined ? { providerOutputTokens } : {}),
+    ...(providerTotalTokens !== undefined ? { providerTotalTokens } : {}),
+  });
+}
+
+function readNonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
     : undefined;
 }

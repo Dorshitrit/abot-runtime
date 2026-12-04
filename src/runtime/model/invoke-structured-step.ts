@@ -28,9 +28,23 @@ export type StructuredModelParseResult<T> =
   | Readonly<{ ok: true; decision: T }>
   | Readonly<{
       ok: false;
+      /** A failed correction for this validation ends this invocation. */
+      finalRepairOnly?: true;
       stage: string;
       issues: readonly StructuredModelValidationIssue[];
     }>;
+
+/**
+ * What the owning step offers for one repair attempt after an output that
+ * violated its schema: subsets of that schema, most complete first. The format
+ * itself is not replaced, so a provider that already enforces it sends the
+ * same request as before; a provider that cannot enforce it sends the first
+ * subset it can. `kind` names the derivation for traces.
+ */
+export type StructuredModelRepairFormat = Readonly<{
+  kind: string;
+  subsets: readonly Record<string, unknown>[];
+}>;
 
 /** Distinguishes repairable model output from provider/runtime failures. */
 export class StructuredModelInvalidOutputError extends Error {
@@ -75,22 +89,41 @@ export async function invokeStructuredModelStep<T>(params: {
   configuredInstructionPolicy?: ConfiguredStepInstructionPolicy;
   optionalContextProjection?: ModelStepOptionalContextProjection;
   contextCompaction?: ModelStepContextCompactionController;
+  /** Called only after an output that violated the schema; the next attempt alone uses the result. */
+  resolveRepairFormat?: (
+    rejectedOutput: string,
+    format: ModelGatewayJsonSchemaFormat,
+  ) => StructuredModelRepairFormat | undefined;
   parse: (
     text: string,
     abortSignal: AbortSignal,
   ) => StructuredModelParseResult<T> | Promise<StructuredModelParseResult<T>>;
 }): Promise<T> {
   const modelStepInvoker = resolveRequestModelStepInvoker(params.request);
+  let controlsTimeoutRetryAvailable = params.modelStep === "capability.controls";
+  const takeTimeoutRetry = () => {
+    const available = controlsTimeoutRetryAvailable;
+    controlsTimeoutRetryAvailable = false;
+    return available;
+  };
+  let outputHeadroomRetryAvailable = params.modelStep === "execution.decision";
+  const takeOutputHeadroomRetry = () => {
+    if (!outputHeadroomRetryAvailable) return false;
+    outputHeadroomRetryAvailable = false;
+    return true;
+  };
   let messages = params.messages;
   let previousRejectedOutput: string | undefined;
   let structuredOutputRepair: ModelStructuredOutputRepair | undefined;
+  let attemptFormat = params.format;
+  let repairLimit = STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS;
 
   for (
     let repairAttempt = 0;
-    repairAttempt <= STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS;
+    repairAttempt <= repairLimit;
     repairAttempt += 1
   ) {
-    const finalAttempt = repairAttempt === STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS;
+    const finalAttempt = repairAttempt === repairLimit;
     const attempt = await modelStepInvoker.invoke<StructuredModelAttempt<T>>({
       modelStep: params.modelStep,
       messages,
@@ -101,7 +134,9 @@ export async function invokeStructuredModelStep<T>(params: {
       timeoutReason: params.timeoutReason,
       boundSteeringVersion: params.boundSteeringVersion,
       ...(params.callerSteering ? { callerSteering: params.callerSteering } : {}),
-      format: params.format,
+      format: attemptFormat,
+      ...(outputHeadroomRetryAvailable ? { takeOutputHeadroomRetry } : {}),
+      ...(controlsTimeoutRetryAvailable ? { takeTimeoutRetry } : {}),
       ...(structuredOutputRepair ? { structuredOutputRepair } : {}),
       contextRetention: params.contextRetention,
       configuredInstructionPolicy: params.configuredInstructionPolicy,
@@ -133,6 +168,7 @@ export async function invokeStructuredModelStep<T>(params: {
           return Object.freeze({ ok: true as const, value: parsed.decision });
         }
         const repeatedInvalidOutput = previousRejectedOutput === text;
+        if (parsed.finalRepairOnly) repairLimit = Math.min(repairLimit, repairAttempt + 1);
         const diagnostic = {
           requestId: params.request.requestId,
           modelStep: params.modelStep,
@@ -141,7 +177,7 @@ export async function invokeStructuredModelStep<T>(params: {
           issueCount: parsed.issues.length,
           outputKind: classifyStructuredOutput(text),
           repairAttempt,
-          maxRepairAttempts: STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS,
+          maxRepairAttempts: repairLimit,
           repeatedInvalidOutput,
           ...outputDiagnostics,
         };
@@ -175,7 +211,7 @@ export async function invokeStructuredModelStep<T>(params: {
           requestId: params.request.requestId,
           modelStep: params.modelStep,
           repairAttempts: repairAttempt,
-          maxRepairAttempts: STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS,
+          maxRepairAttempts: repairLimit,
           sameRoleCall: true,
         });
       }
@@ -186,6 +222,10 @@ export async function invokeStructuredModelStep<T>(params: {
       attempt.rejectedOutput,
       params.format,
     );
+    const repairFormat = structuredOutputRepair === "json_schema_violation"
+      ? params.resolveRepairFormat?.(attempt.rejectedOutput, params.format)
+      : undefined;
+    attemptFormat = repairFormat ? { ...params.format, enforceableSubsets: repairFormat.subsets } : params.format;
     const repairHint = buildStructuredModelRepairHint({
       repairAttempt: repairAttempt + 1,
       stage: attempt.error.validationStage,
@@ -196,12 +236,13 @@ export async function invokeStructuredModelStep<T>(params: {
       requestId: params.request.requestId,
       modelStep: params.modelStep,
       repairAttempt: repairAttempt + 1,
-      maxRepairAttempts: STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS,
+      maxRepairAttempts: repairLimit,
       validationStage: attempt.error.validationStage,
       issues: projectIssues(attempt.error.issues),
       issueCount: attempt.error.issues.length,
       repairHintLength: repairHint.length,
       ...(structuredOutputRepair ? { structuredOutputRepair } : {}),
+      ...(repairFormat ? { repairFormat: repairFormat.kind } : {}),
       repeatedInvalidOutput: attempt.error.repeatedInvalidOutput,
       sameRoleCall: true,
     });

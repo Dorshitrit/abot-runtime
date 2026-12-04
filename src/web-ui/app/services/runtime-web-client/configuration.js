@@ -1,14 +1,41 @@
 import { createPluginConfigurationRequests } from "./plugin-configuration.js";
 import { createManagedLlamaRequests } from "./managed-llama.js";
 /** Configuration transport; credentials are sent once and never retained here. */
-export function createConfigurationRequests({ requestApi, environmentQuery }) {
+export function createConfigurationRequests({ requestApi, environmentQuery, getConfig }) {
   const scoped = (path, environmentId) =>
     path + "?environment=" + environmentQuery(environmentId);
+  function sandboxSettingsRequest(action, options) {
+    const shell = globalThis.document?.querySelector('meta[name="abot-review-shell"]')?.content;
+    if (!shell) throw Object.assign(new Error("Refresh ABot on this computer to access sandbox settings."), {code: "local_request_required"});
+    return requestApi("/runtime/tool-sandbox/" + action, {...options, mode: "same-origin", redirect: "error",
+      headers: {"x-abot-review-shell": shell}});
+  }
   return {
     ...createPluginConfigurationRequests({ requestApi, environmentQuery }),
     ...createManagedLlamaRequests({ requestApi, environmentQuery }),
+    getToolSandboxHome(environmentId) { return requestApi(scoped("/runtime/tool-sandbox/home", environmentId)); },
+    getToolSandboxPreparation() { return requestApi("/runtime/tool-sandbox/preparation"); },
+    getToolSandboxHost() { return requestApi("/runtime/tool-sandbox/status"); },
+    prepareToolSandboxHost() {
+      return requestApi("/runtime/tool-sandbox/setup", { method: "POST", body: JSON.stringify({ confirmed: true }) });
+    },
+    updateToolSandboxHost() {
+      return sandboxSettingsRequest("update", {method: "POST", body: JSON.stringify({confirmed: true})});
+    },
+    supportsToolSandboxAutoUpdate: () => getConfig?.()?.backend === "runtime",
+    getToolSandboxAutoUpdate: () => sandboxSettingsRequest("auto-update", {method: "GET", cache: "no-store"}),
+    setToolSandboxAutoUpdate: (enabled) => sandboxSettingsRequest("auto-update", {method: "PUT", body: JSON.stringify({confirmed: true, enabled})}),
     getSocketConnection(environmentId) {
       return requestApi(scoped("/socket-connection", environmentId));
+    },
+    getSocketPhoneAuthority(environmentId) {
+      return requestApi(scoped("/socket-connection/phone", environmentId));
+    },
+    changeSocketPhoneAuthority(action, expectedRevision, environmentId) {
+      if (!["invite", "revoke"].includes(action)) throw new Error("Unknown phone access action");
+      return requestApi(scoped("/socket-connection/phone/" + action, environmentId), {
+        method: "POST", body: JSON.stringify({ expectedRevision }),
+      });
     },
     previewSocketConnection(bundle, environmentId) {
       return requestApi(scoped("/socket-connection/preview", environmentId), {

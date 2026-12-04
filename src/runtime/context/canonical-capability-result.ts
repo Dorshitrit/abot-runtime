@@ -9,7 +9,6 @@ import {
   type RoleCapabilityDeclaredEffect,
   type RoleCapabilityExecutionOutcome,
   type RoleCapabilityObservedEffect,
-  type RoleCapabilityResultReference,
 } from "../orchestration/role-calls/index.js";
 import { normalizeCapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
 import { projectAcceptedCapabilityAction } from "./accepted-capability-action.js";

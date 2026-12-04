@@ -7,6 +7,7 @@ const WORKSPACE_PATHS = Object.freeze({
   schedules: "/schedules",
   automations: "/automations",
   agents: "/agents",
+  spaces: "/spaces",
   learning: "/learning",
   memory: "/memory",
   skills: "/skills",
@@ -34,7 +35,7 @@ export function readWorkspaceRoute(location) {
   const automationRun = workspace === "chat" ? routeParameter(parameters, "automationRun") : "";
   return {
     workspace,
-    environment: routeParameter(parameters, "environment"),
+    environment: workspace === "spaces" ? "" : routeParameter(parameters, "environment"),
     session: automationRun ? "" : routeParameter(parameters, "session"),
     automationRun,
     ...(workspace === "agents" ? { agent: routeParameter(parameters, "agent") } : {}),
@@ -53,7 +54,7 @@ export function workspaceRouteUrl(route) {
     : route.workspace;
   const path = WORKSPACE_PATHS[workspace] || WORKSPACE_PATHS.home;
   const parameters = new URLSearchParams();
-  if (route.environment) parameters.set("environment", route.environment);
+  if (workspace !== "spaces" && route.environment) parameters.set("environment", route.environment);
   if (workspace === "chat" && route.automationRun)
     parameters.set("automationRun", route.automationRun);
   else if (workspace === "chat" && route.session)

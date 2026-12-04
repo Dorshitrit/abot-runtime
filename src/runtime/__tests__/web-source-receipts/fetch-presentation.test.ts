@@ -1,11 +1,10 @@
 import { describe, expect, test } from "vitest";
 
 import { buildFetchPresentation } from "../../../../plugins/web/source/fetch-presentation.js";
-import { formatFetchedPages } from "../../../../plugins/web/source/fetch-service.js";
 import { page } from "./receipt-fixture.js";
 
 describe("fetch source receipts", () => {
-  test("keeps the public formatter unchanged and records a redirect", () => {
+  test("formats fetched content and records a redirect", () => {
     const source = page("https://source.example/requested", {
       finalUrl: "https://source.example/final",
     });
@@ -23,7 +22,6 @@ describe("fetch source receipts", () => {
         "END UNTRUSTED WEB CONTENT",
       ].join("\n"),
     );
-    expect(formatFetchedPages([source])).toBe(result.output);
     expect(result.sources).toEqual([
       {
         url: source.finalUrl,

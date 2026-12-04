@@ -17,6 +17,7 @@ export function createSessionMemoryAwareCompactionController(
   }
   const inputProjection = sessionMemory.project();
   return coordinateExecutionHistoryProjection(sessionMemory, Object.freeze({
+    ...activeRequestController,
     project(messages: readonly ChatMessage[]) {
       const currentProjection = sessionMemory.project();
       const projected = replaceSessionMemoryProjection({

@@ -8,6 +8,37 @@ import { createProjectionRepairStage } from "./support/compaction-projection-rep
 
 afterEach(() => vi.restoreAllMocks());
 
+test("EA measures the fixed envelope for the first summary and its repair, preserving room for the next result", async () => {
+  const h = createAdmissionFixture({
+    modelStep: "execution.decision",
+    counts: [29_441, 23_000, 27_559, 23_000, 24_650, 25_467],
+  });
+  const active = createProjectionRepairStage("active_request");
+  const prepare = active.prepare.getMockImplementation()!;
+  active.prepare.mockImplementation(async (messages, context) => {
+    const fixed = await context?.measureCheckpointBudget?.(messages.slice(0, 1));
+    expect(fixed).toEqual({ fixedInputTokens: 23_000, availableInputTokens: 26_704, targetInputTokens: 24_656 });
+    return prepare(messages, context);
+  });
+  const controller = createAdmissionController([{ ...active, nextStepReserveTokens: 2_048 }]);
+  await h.run(controller);
+  const repaired = await active.prepare.mock.results[1]!.value;
+  if (repaired.kind !== "prepared") throw new Error("Expected a prepared checkpoint");
+  const next = [...repaired.preparation.messages,
+    { role: "assistant" as const, content: "", toolCalls: [{ callId: "next", name: "read", arguments: "{}" }] },
+    { role: "tool" as const, content: "newly settled observation", toolCallId: "next", toolName: "read" },
+  ];
+  await h.invoker.invoke({
+    modelStep: "execution.decision", messages: next, timeoutReason: "admission_test_timeout",
+    contextCompaction: controller, accept: (text) => text,
+  });
+  expect(active.prepare).toHaveBeenCalledTimes(2);
+  expect(active.repairCommit).toHaveBeenCalledOnce();
+  expect(h.invoke).toHaveBeenCalledTimes(2);
+  expect(h.invoke.mock.calls[1]![0].messages).toEqual(next);
+  expect(h.events.filter(([name]) => name === "context.compaction.started")).toHaveLength(1);
+});
+
 test("EA repairs a reduced envelope above the hard budget before committing or dispatching", async () => {
   const h = createAdmissionFixture({
     modelStep: "execution.decision",

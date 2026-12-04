@@ -63,16 +63,30 @@ export type ModelGatewayAttachment = RuntimeAttachmentReference & {
 
 export type ModelGatewayJsonSchemaFormat = {
   type: "json_schema";
-  /** Caller-owned compaction repair may omit calibration prose without changing tuning. */
+  /** Caller-owned compaction schemas may omit calibration prose while retaining model tuning. */
   calibrationInstructions?: "omit";
   name: string;
   schema: Record<string, unknown>;
   description?: string;
   strict?: boolean;
   /**
+   * Subsets of `schema` offered for this attempt, most complete first. `schema`
+   * itself is unchanged, so a provider whose usual carrier enforces it ignores
+   * them. A provider that enforces a response only within documented limits
+   * sends the first subset that fits them as the enforced response, and keeps
+   * its usual carrier and `schema` when none fits. The owning parser still
+   * validates the original schema.
+   */
+  enforceableSubsets?: readonly Record<string, unknown>[];
+  /**
    * Exact constraints that the owning parser/runtime enforces after generation.
    * A provider projector may remove only a listed keyword at the listed JSON
-   * Pointer and must diagnose every removal.
+   * Pointer and must diagnose every removal. The Anthropic projector is the
+   * approved exception: a tool schema it asks the provider to enforce loses
+   * the array upper bound that grammar rejects (`maxItems`), and a subset it
+   * sends as the enforced response loses every bound the provider documents
+   * as unsupported (numeric ranges, string lengths, `minItems` above 1), with
+   * a diagnostic for each removal.
    */
   postValidatedSchemaConstraints?: readonly Readonly<{
     keyword: "maxLength";
@@ -80,7 +94,7 @@ export type ModelGatewayJsonSchemaFormat = {
   }>[];
 };
 
-/** Text and context.compact JSON-schema requests may omit calibration prose while retaining tuning. */
+/** Text requests and caller-owned compaction schemas may isolate their instructions. */
 export type ModelGatewayFormat =
   | "json"
   | ModelGatewayJsonSchemaFormat
@@ -274,6 +288,8 @@ export type ModelGatewayInputTokenCountParams = {
   abortSignal: AbortSignal;
   debugRequestId?: string;
   format?: "json" | Record<string, unknown>;
+  /** Must equal the invocation's marker: a count binds only to an identical request. */
+  structuredOutputRepair?: ModelStructuredOutputRepair;
 };
 
 export type ModelGatewayInputTokenCountResult = Readonly<{
@@ -317,7 +333,13 @@ export type ResolvedModelInvocation = {
 export type ModelGatewayEvent =
   | { type: "thinking"; text: string }
   | { type: "content"; text: string }
-  | { type: "error"; error: string; contextOverflow?: ProviderContextOverflow; providerDisconnection?: ProviderStreamDisconnection }
+  | {
+      type: "error";
+      error: string;
+      contextOverflow?: ProviderContextOverflow;
+      providerDisconnection?: ProviderStreamDisconnection;
+      providerCompletionReason?: "max_output_tokens" | "model_context_window_exceeded";
+    }
   | {
       type: "done";
       done: true;

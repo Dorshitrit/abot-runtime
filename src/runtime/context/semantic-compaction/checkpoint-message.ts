@@ -7,6 +7,7 @@ import {
 import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./evidence-scope.js";
 
 export type CheckpointProjectionOptions = Readonly<{
+  recordStandaloneCheckpoint?(message: ChatMessage): void;
   includeContinuation?: boolean;
   replacesScopeId?: string;
   projectContinuation?: CheckpointContinuationProjector;

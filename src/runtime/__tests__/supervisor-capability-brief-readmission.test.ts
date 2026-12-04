@@ -47,25 +47,28 @@ test("repair growth yields only the optional brief and preserves exact history, 
     content:
       "Repair this invalid output: " +
       "r".repeat(
-        mandatory.compactionTriggerInputTokens -
+        mandatory.availableInputTokens -
           mandatory.estimatedInputTokens -
           300,
       ),
   };
   const messages = [...fixture.messages, repair];
   const before = structuredClone({ messages, input: fixture.input });
-  const result = fixture.wrapped.project(messages);
+  const canonical = fixture.wrapped.project(messages);
+  expect(canonical).toEqual(messages);
+  const result = fixture.wrapped.projectForCompaction!(canonical);
   expect(fixture.assess(messages).estimatedInputTokens).toBeGreaterThanOrEqual(
-    mandatory.compactionTriggerInputTokens,
+    mandatory.availableInputTokens,
   );
   expect(result).not.toEqual(messages);
   expect(withoutBrief(result)).toEqual(withoutBrief(messages));
   for (const message of withoutBrief(messages))
     expect(result).toContain(message);
   expect(result.at(-1)).toBe(repair);
-  expect(fixture.assess(result).estimatedInputTokens).toBeLessThan(
-    mandatory.compactionTriggerInputTokens,
-  );
+  expect(fixture.assess(result).estimatedInputTokens).toBeGreaterThan(mandatory.availableInputTokens);
+  const withoutOptional = fixture.wrapped.projectForCompaction!(result);
+  expect(withoutOptional).toEqual(withoutBrief(messages));
+  expect(fixture.assess(withoutOptional).estimatedInputTokens).toBeLessThanOrEqual(mandatory.availableInputTokens);
   expect({ messages, input: fixture.input }).toEqual(before);
 });
 
@@ -77,20 +80,22 @@ test("assesses the latest base projection and preserves the replacement brief po
     {
       role: "assistant" as const,
       content: "p".repeat(
-        mandatory.compactionTriggerInputTokens -
+        mandatory.availableInputTokens -
           mandatory.estimatedInputTokens -
           500,
       ),
     },
   ];
   fixture.project.mockReturnValue(projected);
-  const result = fixture.wrapped.project(fixture.messages);
+  const canonical = fixture.wrapped.project(fixture.messages);
+  expect(canonical).toBe(projected);
+  const result = fixture.wrapped.projectForCompaction!(canonical);
   expect(fixture.project).toHaveBeenCalledExactlyOnceWith(fixture.messages);
   expect(withoutBrief(result)).toEqual(withoutBrief(projected));
   expect(result.findIndex(isCapabilityBriefMessage)).toBe(3);
   expect(result[3]!.content).not.toBe(fixture.brief.content);
   expect(fixture.assess(result).estimatedInputTokens).toBeLessThan(
-    mandatory.compactionTriggerInputTokens,
+    mandatory.availableInputTokens,
   );
 });
 
@@ -130,7 +135,7 @@ test("configured methodology already in the messages is counted once", () => {
 });
 
 test.each(["calibration", "steering"] as const)(
-  "counts current %s without appending it or altering existing messages",
+  "keeps the brief with pending %s until its complete envelope is measured",
   (kind) => {
     const ample = createReadmissionFixture();
     const total = ample.assess(ample.messages).estimatedInputTokens;
@@ -152,7 +157,10 @@ test.each(["calibration", "steering"] as const)(
     }
     const before = structuredClone(fixture.messages);
     const result = fixture.wrapped.project(fixture.messages);
-    expect(result).not.toEqual(fixture.messages);
+    expect(result).toEqual(fixture.messages);
+    const reduced = fixture.wrapped.projectForCompaction!(result);
+    expect(reduced.find(isCapabilityBriefMessage)?.content).toContain("Detail: groups.");
+    expect(withoutBrief(reduced)).toEqual(withoutBrief(fixture.messages));
     expect(withoutBrief(result)).toEqual(withoutBrief(fixture.messages));
     expect(fixture.messages).toEqual(before);
     expect(fixture.prepare).not.toHaveBeenCalled();

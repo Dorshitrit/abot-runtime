@@ -1,4 +1,5 @@
 import { readOpenAIHttpContextOverflow } from "./context-overflow.js";
+import type { ProviderContextOverflow } from "../../protocol/provider-context-overflow.js";
 import { fetchProviderWithTrace } from "../../model-io-trace.js";
 import { toolMediaSafeError, toolMediaSafeEvent, toolMediaSafeMessage } from "../../observability/tool-media-privacy.js";
 import type { ModelProviderInvocationParams, ModelProviderInvocationResult } from "../contracts.js";
@@ -29,14 +30,17 @@ export async function invokeOpenAIResponses(
     payload: Record<string, unknown>;
     requireCompletedResponse?: boolean;
     assembleCompletedFunctionItems?: boolean;
-    contextOverflowRecovery?: true;
+    contextOverflow?: ProviderContextOverflow;
   }>,
 ): Promise<ModelProviderInvocationResult> {
   const { payload } = options;
   const functionOutputName = resolveOpenAIFunctionOutputName(payload);
   const completionOptions = {
     functionOutputName,
-    ...(options.contextOverflowRecovery ? { contextOverflowRecovery: true as const } : {}),
+    reportOutputLimit: params.requestBody.modelStep === "execution.file_payload.raw"
+      || (params.invocation.profile.provider === "openai"
+        && params.requestBody.modelStep === "context.compact" && functionOutputName !== undefined),
+    contextOverflow: options.contextOverflow,
     ...(options.requireCompletedResponse ? { requireCompletedResponse: true } : {}),
     ...(options.assembleCompletedFunctionItems ? { assembleCompletedFunctionItems: true } : {}),
   };
@@ -85,7 +89,7 @@ export async function invokeOpenAIResponses(
     issue?.finish(params.abortSignal?.aborted ? "interrupted" : "failed");
     const message = await response.text();
     await responseTrace;
-    const contextOverflow = readOpenAIHttpContextOverflow(response.status, message, options.contextOverflowRecovery);
+    const contextOverflow = readOpenAIHttpContextOverflow(response.status, message, options.contextOverflow);
     return {
       kind: "error",
       statusCode: response.status || 502,

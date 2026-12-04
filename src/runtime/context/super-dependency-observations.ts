@@ -110,19 +110,25 @@ export function projectUnsharedSuperDependencyResults(
       const key = JSON.stringify([dependency.resultRef, dependency.producerCallId]);
       const represented = shared.get(key) ?? new Set<string>();
       for (const observation of dependency.observations ?? []) represented.add(JSON.stringify(observation));
+      for (const row of dependency.inheritedReportEvidence ?? []) represented.add(JSON.stringify(row));
       shared.set(key, represented);
     }
   }
   let changed = false;
   const projected = dependencies.flatMap((dependency) => {
     if (sharedBodies.has(JSON.stringify(dependency))) { changed = true; return []; }
-    if (!dependency.observations) return [dependency];
+    if (!dependency.observations && !dependency.inheritedReportEvidence) return [dependency];
     const represented = shared.get(JSON.stringify([dependency.resultRef, dependency.producerCallId]));
-    const remaining = dependency.observations.filter((observation) => !represented?.has(JSON.stringify(observation)));
-    if (remaining.length === dependency.observations.length) return [dependency];
+    const unshared = (entry: unknown) => !represented?.has(JSON.stringify(entry));
+    const observations = dependency.observations?.filter(unshared);
+    const inherited = dependency.inheritedReportEvidence?.filter(unshared);
+    if (observations?.length === dependency.observations?.length &&
+        inherited?.length === dependency.inheritedReportEvidence?.length) return [dependency];
     changed = true;
-    const { observations: _observations, ...metadata } = dependency;
-    return [Object.freeze({ ...metadata, ...(remaining.length ? { observations: Object.freeze(remaining) } : {}) })];
+    const { observations: _observations, inheritedReportEvidence: _inherited, ...metadata } = dependency;
+    return [Object.freeze({ ...metadata,
+      ...(observations?.length ? { observations: Object.freeze(observations) } : {}),
+      ...(inherited?.length ? { inheritedReportEvidence: Object.freeze(inherited) } : {}) })];
   });
   return changed ? Object.freeze(projected) : dependencies;
 }

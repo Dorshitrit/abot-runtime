@@ -37,7 +37,7 @@ export function createConversationView({
   onOpenSchedule = () => {},
   canOpenSchedule = () => true,
   filePreview = { reset() {}, syncScope() {}, setWorkspace() {} },
-  projectChanges,
+  projectChanges, files,
   sparkActions = { createNode: () => null },
   scrollBehavior = null,
   preserveMessageHistory = false,
@@ -249,6 +249,8 @@ export function createConversationView({
     }
     const initiativeAction = sparkActions.createNode(message);
     if (initiativeAction) bubble.appendChild(initiativeAction);
+    const changedFiles = files?.nodeFor(message);
+    if (changedFiles) bubble.appendChild(changedFiles);
     row.appendChild(bubble);
     if (status && statusPlacement === "outside") {
       const hasOtherVisibleContent = Boolean(message.text || attachments || activity || progress || linkPreviews || initiativeAction);
@@ -285,6 +287,7 @@ export function createConversationView({
     const shouldFollow = shouldFollowMessageUpdates();
     const messages = preserveMessageHistory ? getMessages() : projectApprovalContinuations(getMessages());
     renderedMessageLayout = messageLayoutKey(messages);
+    files?.sync(messages, getActivityForMessage);
     outsideReasoningBubbles.clear();
     projectChanges?.sync({ messages, getActivityForMessage, isLatestWindow: !historyPager?.hasNewer() });
     conversationReasoning.beginRender(messages);
@@ -418,6 +421,7 @@ export function createConversationView({
     renderedMessageLayout = "";
     outsideReasoningBubbles.clear();
     filePreview.reset();
+    files?.reset();
     if (!preserveProjectChanges) projectChanges?.reset();
     viewState.followMessages = true;
     viewState.scrollSettleVersion += 1;
@@ -453,7 +457,11 @@ export function createConversationView({
   return {
     preserveScroll,
     setHistoryPager: (pager) => { historyPager = pager; },
-    setWorkspace: (workspace) => { filePreview.setWorkspace(workspace); projectChanges?.setWorkspace(workspace); },
+    setWorkspace(workspace) {
+      filePreview.setWorkspace(workspace);
+      projectChanges?.setWorkspace(workspace);
+      files?.setWorkspace(workspace);
+    },
     closeFilePreview: () => { filePreview.reset(); projectChanges?.reset(); },
     bind,
     cancelScheduledMessageRender,

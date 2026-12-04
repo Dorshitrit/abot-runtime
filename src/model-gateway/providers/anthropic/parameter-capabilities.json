@@ -1,0 +1,13 @@
+{
+  "provider": "anthropic",
+  "modelOutputTokenLimits": {
+    "claude-opus-5-5": 128000,
+    "claude-sonnet-5-5": 128000,
+    "claude-haiku-5-5": 128000,
+    "claude-fable-5-2": 128000
+  },
+  "parameters": {
+    "max_output_tokens": { "path": ["max_tokens"], "min": 1, "computedDefault": "Calculated from the model output ceiling and remaining context after input and safety reserve." },
+    "reasoning_effort": { "path": ["output_config", "effort"], "values": ["low", "medium", "high", "xhigh"] }
+  }
+}

@@ -34,3 +34,10 @@
 .socket-connection-dialog .socket-connection-input-mode:hover { text-decoration: underline; text-underline-offset: 3px; }
 .socket-connection-dialog[data-step="manage"] footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; align-items: stretch; gap: 8px; }
 .socket-connection-dialog[data-step="manage"] footer button { width: 100%; min-width: 0; padding: 6px 8px; font-size: var(--font-size-xs); }
+.socket-phone-authority { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.socket-phone-authority h3 { margin: 0; font-size: 14px; }
+.socket-phone-authority [data-phone="identity"] { overflow-wrap: anywhere; font-size: 11px; }
+.socket-phone-authority img { display: block; width: min(100%, 280px); margin: 12px auto; background: white; }
+.socket-phone-authority textarea { width: 100%; min-height: 80px; box-sizing: border-box; font-size: 11px; }
+.socket-phone-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.socket-phone-authority [data-phone="revoke"], .socket-phone-authority [data-phone="confirm"] { color: var(--danger); }

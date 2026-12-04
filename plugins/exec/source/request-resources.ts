@@ -1,6 +1,7 @@
-import type {
-  ToolRequestPreparationContext,
-  ToolExecutionContext,
+import {
+  isConfirmedSandboxWriteCount,
+  type ToolRequestPreparationContext,
+  type ToolExecutionContext,
 } from "../../../src/plugin-sdk/index.js";
 import type { ExecProcessManager } from "./process-manager.js";
 import type {
@@ -35,6 +36,7 @@ export class ExecRequestResources {
     private readonly manager: ExecProcessManager,
     private readonly pending: Map<string, PendingExecExecution>,
     preparation?: ToolRequestPreparationContext,
+    private readonly sandboxed = false,
   ) {
     const state = preparation?.requestState;
     if (!state) return;
@@ -120,6 +122,8 @@ export class ExecRequestResources {
     for (const entry of value.executions) {
       if (!isSavedExecution(entry) || this.restored.has(entry.processId))
         throw invalid();
+      if ((entry.execution.sandboxed === true) !== this.sandboxed)
+        throw new Error("exec_terminal_isolation_changed");
       const before = entry.execution.filesystemStateBefore;
       this.restored.set(entry.processId, structuredClone(entry));
       this.deliveries.set(entry.processId, new ExecTerminalDelivery());
@@ -173,7 +177,22 @@ function isSavedExecution(value: unknown): value is SavedExecution {
     )
   )
     return false;
+  if (value.snapshot.appliedFiles !== undefined &&
+      (!value.execution.sandboxed || !isConfirmedSandboxWriteCount(value.snapshot.appliedFiles))) return false;
+  const receipt = value.snapshot.workspace;
+  if (receipt !== undefined && (!value.execution.sandboxed || !isRecord(receipt) ||
+      ![receipt.includedFiles, receipt.excludedInputs, receipt.excludedOutputs].every(
+        count => typeof count === "number" && Number.isSafeInteger(count) && count >= 0 && count <= 24000,
+      ))) return false;
+  if (receipt?.fileReceiptId !== undefined && (typeof receipt.fileReceiptId !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.fileReceiptId))) return false;
+  if (receipt?.temporary !== undefined &&
+      (receipt.temporary !== true || value.snapshot.appliedFiles !== undefined)) return false;
   const before = value.execution.filesystemStateBefore;
+  if (value.execution.sandboxed !== undefined && value.execution.sandboxed !== true)
+    return false;
+  if (value.execution.sandboxed && before !== null) return false;
+  if (value.snapshot.changeSetId !== undefined &&
+      (!value.execution.sandboxed || typeof value.snapshot.changeSetId !== "string")) return false;
   return (
     before === null ||
     (isRecord(before) &&

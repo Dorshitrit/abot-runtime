@@ -2,7 +2,7 @@ import { requiresConfigurationRecovery } from "./runtime-setup/configuration-rec
 
 const navigation = Object.freeze({
   agents: "agentsWorkspaceButton", home: "homeWorkspaceButton", chat: "chatWorkspaceButton", learning: "learningWorkspaceButton",
-  resources: "resourcesWorkspaceButton",
+  resources: "resourcesWorkspaceButton", spaces: "spacesWorkspaceButton",
   skills: "skillsWorkspaceButton", memory: "memoryWorkspaceButton", schedules: "schedulesWorkspaceButton", automations: "automationsWorkspaceButton", models: "modelsWorkspaceButton",
   plugins: "pluginsWorkspaceButton", notifications: "notificationsWorkspaceButton", config: "configWorkspaceButton",
 });
@@ -23,7 +23,7 @@ export function createOnboardingWorkspaceAccess({ dom, backendAllows }) {
 
   function isAvailable(workspace) {
     if (workspace === "home") return true;
-    if (initialSetup) return false;
+    if (initialSetup && workspace !== "spaces") return false;
     return backendAllows(workspace);
   }
 
@@ -31,7 +31,7 @@ export function createOnboardingWorkspaceAccess({ dom, backendAllows }) {
     for (const [workspace, key] of Object.entries(navigation)) {
       const button = dom[key];
       if (!button) continue;
-      const blocked = initialSetup && workspace !== "home";
+      const blocked = initialSetup && workspace !== "home" && workspace !== "spaces";
       button.disabled = !isAvailable(workspace);
       button.setAttribute("aria-disabled", String(button.disabled));
       button.dataset.onboardingBlocked = String(blocked);

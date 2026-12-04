@@ -59,7 +59,7 @@ export type WorkerDecisionInputRequest = Pick<
   >;
 
 export type WorkerDecisionCapabilityBinding = Pick<
-  WorkerCapabilityBinding<unknown>,
+  WorkerCapabilityBinding,
   "requestId" | "ledger" | "callId" | "invocationAttempt" | "capabilities"
 >;
 

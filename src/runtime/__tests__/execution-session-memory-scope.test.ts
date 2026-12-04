@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import type { ChatMessage } from "../../model-gateway/types.js";
 import type { SessionMessage, SessionRecord } from "../../sessions/types.js";
 import { EXECUTION_TOOL_OBSERVATION_KIND } from "../../sessions/memory/execution-observation.js";
 import type { SessionMemoryRepository } from "../../sessions/memory/contracts.js";
 import { createInMemorySessionStore } from "../adapters/in-memory-session-store.js";
 import { createRequestSessionMemory } from "../context/session-memory/controller.js";
+import { createSessionMemoryAwareCompactionController } from "../context/session-memory/model-step-controller.js";
 import type { SessionMemoryCompactor } from "../context/session-memory/contracts.js";
 import { captureRequestSessionMemory, restoreRequestSessionMemory } from "../context/session-memory/snapshot.js";
 import { replaceSessionMemoryProjection } from "../context/session-memory/message-replacement.js";
@@ -28,6 +30,26 @@ function fixture() {
 }
 
 describe("EA session history scope", () => {
+  it.each([undefined, "execution_agent"] as const)("composes the active owner's optional and provider views under %s history", scope => {
+    const { options } = fixture();
+    const memory = createRequestSessionMemory(scope ? { ...options, scope } : options);
+    const optional: ChatMessage = { role: "system", content: "Optional reference" };
+    const required: ChatMessage = { role: "user", content: "Current request" };
+    const projectForCompaction = vi.fn((messages: readonly ChatMessage[]) => messages.filter(message => message !== optional));
+    const projectProviderMessages = vi.fn((messages: readonly ChatMessage[]) => messages);
+    const controller = createSessionMemoryAwareCompactionController(
+      { ...request, sessionId: options.sessionId, sessionMemory: memory },
+      { project: messages => [...messages], getStages: () => [], projectForCompaction, projectProviderMessages },
+    );
+    const input = controller.project([optional, required]);
+    expect(input).toEqual([optional, required]);
+    const reduced = controller.projectForCompaction!(input);
+    expect(projectForCompaction).toHaveBeenCalledWith(input);
+    expect(reduced).toEqual([required]);
+    expect(controller.projectProviderMessages!(reduced)).toBe(reduced);
+    expect(projectProviderMessages).toHaveBeenCalledWith(reduced);
+  });
+
   it("includes collected data once without altering SUPER history or raw stored messages", () => {
     const { session, options } = fixture();
     const original = structuredClone(session);

@@ -28,7 +28,6 @@ import {
   upsertSessionArtifactPaths,
 } from "./artifact-paths.js";
 import {
-  clientVisibleMessages,
   compactRequestEvents,
   getSessionRequest,
   isSameMessageId,
@@ -54,7 +53,6 @@ import {
   saveSessionFile,
 } from "./session-store.js";
 import type {
-  SessionContextEntry,
   SessionContextEntryKind,
   SessionArtifactPathInput,
   SessionMessageGrounding,

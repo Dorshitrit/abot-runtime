@@ -40,6 +40,7 @@ export function normalizeWorkspaceDestination(value) {
   if (destination === "notifications") return "notifications";
   if (destination === "schedules") return "schedules";
   if (destination === "agents") return "agents";
+  if (destination === "spaces") return "spaces";
   if (destination === "automations") return "automations";
   if (destination === "learning") return "learning";
   if (destination === "memory") return "memory";

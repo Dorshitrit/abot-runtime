@@ -10,6 +10,15 @@ import {
   renderConnectionFields,
 } from "./connection-form.js";
 import { renderWizardShell } from "./wizard-shell.js";
+import { modelProviderTraits } from "../../lib/model-provider-traits.js";
+
+function connectionStepDescription(provider) {
+  const traits = modelProviderTraits(provider);
+  if (!traits.label) return "Connect ABot to your model provider.";
+  return traits.defaultAddress
+    ? `Connect ABot to your ${traits.label} server.`
+    : `Connect ABot to your ${traits.label} account.`;
+}
 
 const STEP_LABELS = ["Provider", "Connection", "Embedding", "Plugins", "Ready"];
 
@@ -104,9 +113,7 @@ export function renderRuntimeSetup(state, availability, optional = {}) {
   ];
   const descriptions = [
     "Choose where your model runs.",
-    state.provider === "ollama"
-      ? "Connect ABot to your Ollama server."
-      : "Connect ABot to your OpenAI account.",
+    connectionStepDescription(state.provider),
     "Optional. Enable long-term memory with an embedding model, or set it up later.",
     "Choose what your agent can use. You can change these choices later in Settings.",
     "",

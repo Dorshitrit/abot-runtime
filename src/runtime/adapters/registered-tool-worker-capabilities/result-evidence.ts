@@ -1,6 +1,5 @@
 import type { ToolActionSummary } from "../../../capabilities/tool-types.js";
 import {
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
   ROLE_CALL_RESULT_MAX_LENGTH,
   type RoleCapabilityResultReference,
 } from "../../orchestration/role-calls/index.js";
@@ -20,7 +19,7 @@ import { executionProtocolError } from "./errors.js";
 import { isPlainRecord, nonEmpty } from "./values.js";
 
 const MUTATION_GROUNDING_MAX_LENGTH = 32_768;
-const OBSERVATION_OUTPUT_PREVIEW_MAX_LENGTH = 512;
+export { projectObservationOutput } from "../../orchestration/capability-adapters/observation-output.js";
 
 export function summarizeCompletedMutation(
   completionActions: readonly ToolActionSummary[],
@@ -103,6 +102,7 @@ export function captureRegisteredToolResult(
       input.result,
       input.completionActions,
       selectedReferences,
+      input.operationInputReferences,
     ),
   );
 }
@@ -147,33 +147,4 @@ export function boundedSummary(input: string, directRoot = false): string {
       : "The capability result is available in the canonical execution result.";
   }
   return normalized;
-}
-
-export function projectObservationOutput(
-  input: string,
-  directRoot = false,
-): Readonly<{
-  summary: string;
-  referenceData?: string;
-}> {
-  const normalized = input.trim();
-  if (normalized.length <= ROLE_CALL_RESULT_MAX_LENGTH) {
-    return Object.freeze({ summary: normalized });
-  }
-  if (directRoot) {
-    return Object.freeze({
-      summary:
-        "The capability result is available in the canonical direct execution result.",
-    });
-  }
-  const preview = normalized
-    .slice(0, OBSERVATION_OUTPUT_PREVIEW_MAX_LENGTH)
-    .replace(/[\uD800-\uDBFF]$/u, "");
-  const omittedCharacters = normalized.length - preview.length;
-  const hasBoundedReferenceData =
-    normalized.length <= ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH;
-  return Object.freeze({
-    summary: `The observation returned ${normalized.length} characters of result data. Output preview (${preview.length} characters; ${omittedCharacters} omitted from this preview):\n${preview}`,
-    ...(hasBoundedReferenceData ? { referenceData: normalized } : {}),
-  });
 }

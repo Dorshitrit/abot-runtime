@@ -3,8 +3,20 @@ import type { LocalRuntimeApplication } from "../../runtime/local-application.js
 import { assertConfigMutationRequest, ConfigMutationRequestError } from "./config-mutation-request.js";
 import { readBody, readJsonBody, requestEnvironmentId, sendJson } from "./http.js";
 import { isLocalSocketConnectionRequest } from "./socket-connection-authority.js";
+import { handleSocketPhoneAuthorityRoute } from "./socket-phone-authority-routes.js";
 
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  socket_pairing_unsupported: "Update ABot Socket before pairing this phone. Remote access remains blocked.",
+  socket_pairing_unavailable: "Connect this Runtime to ABot Socket, then try pairing again.",
+  socket_pairing_outcome_unknown: "The pairing invitation could not be confirmed. Refresh and create a new code.",
+  socket_pairing_invalid_response: "ABot Socket returned incompatible pairing details. Check its connection and version.",
+  socket_pairing_secure_connection_required: "Phone pairing requires an HTTPS connection to ABot Socket.",
+  socket_pairing_expired: "The pairing invitation expired. Refresh and create a new code.",
+  socket_pairing_busy: "A pairing invitation is already being created. Wait for it to finish.",
+  socket_pairing_rate_limited: "Wait one minute before creating another pairing code.",
+  remote_authority_revision_conflict: "Phone access changed. Refresh before trying again.",
+  remote_authority_already_paired: "Revoke the current phone before pairing a replacement.",
+  remote_authority_store_unavailable: "Phone authority could not be read safely. Remote access stays blocked.",
   socket_connection_bundle_invalid: "Choose the private connection file created by ABot Socket setup.",
   socket_connection_binding_confirmation_required: "Confirm which local environment this computer will share.",
   socket_connection_binding_in_use: "This Socket identity is already linked to another local environment. Forget that connection before moving it.",
@@ -15,6 +27,9 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   socket_connection_revision_conflict: "The connection changed in another window. Refresh its status before trying again.",
   socket_connection_conflict: "The connection changed in another window. Refresh its status before trying again.",
   socket_connection_store_unavailable: "The saved connection could not be accessed. Check local file access and try again.",
+  socket_connection_downgrade_rejected: "This computer already uses a private transport identity. Its previous token cannot replace it.",
+  socket_connection_update_required: "Update ABot Socket before using this enrollment invitation.",
+  socket_connection_enrollment_unknown: "Enrollment could not be confirmed. Resume the saved connection to retry safely.",
   local_runtime_connection_lost: "The Runtime connection was lost. Refresh its status before trying again.",
   local_runtime_owner_busy: "The Runtime is changing configuration. Wait for it to finish, then try again.",
 };
@@ -36,6 +51,16 @@ export class SocketConnectionRoutes {
     if (!isLocalSocketConnectionRequest(request, this.allowPublishedLoopback)) {
       sendJson(response, 403, { ok: false, error: "socket_connection_local_only", message: "Manage this connection from the Runtime computer." });
       return true;
+    }
+    if (route === "socket-connection/phone" || route.startsWith("socket-connection/phone/")) {
+      try { return await handleSocketPhoneAuthorityRoute(route, request, response, this.client, this.defaultEnvironment); }
+      catch (error) {
+        const code = error instanceof Error ? error.message : "remote_authority_unavailable";
+        sendJson(response, error instanceof ConfigMutationRequestError ? error.statusCode : 409,
+          { ok: false, error: Object.hasOwn(FAILURE_MESSAGES, code) ? code : "remote_authority_unavailable",
+            message: FAILURE_MESSAGES[code] ?? "Phone access could not be changed. Remote access remains protected." });
+        return true;
+      }
     }
     const action = route.slice("socket-connection/".length);
     const method = request.method ?? "GET";

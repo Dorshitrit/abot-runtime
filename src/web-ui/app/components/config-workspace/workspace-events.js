@@ -261,7 +261,9 @@ export function createConfigWorkspaceEvents({
       return;
     }
     if (action === "save-file") {
-      void saveConfigFile(kind, id).catch(() => {});
+      void saveConfigFile(kind, id).catch((error) => {
+        setWorkspaceStatus(error instanceof Error ? error.message : "Could not save configuration.", "error-text");
+      });
       return;
     }
     if (action === "reset-file") {

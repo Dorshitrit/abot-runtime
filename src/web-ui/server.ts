@@ -6,7 +6,11 @@ import type {
 import { RuntimeSetupGateway } from "./runtime-setup-gateway.js";
 import type { RuntimeSetupActivation } from "./local-runtime/runtime-setup-input.js";
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { isLocalNativeFileRequest } from "./local-runtime/conversation-file-native-request.js";
+import { conversationRevealLabel } from "./local-runtime/conversation-file-reveal.js";
+import { issueReviewShell } from "./local-runtime/sandbox-review-grants.js";
+import { servePluginHomeAsset } from "./plugin-home-assets.js";
 import {
   createServer,
   type IncomingMessage,
@@ -36,11 +40,13 @@ import {
 import { createWebUiShutdown } from "./server-shutdown.js";
 import { ExternalBridgeWebBackend } from "./external-bridge-backend.js";
 import { WebClientStateRoutes } from "./client-state/routes.js";
+import { SpacesRoutes } from "./spaces/routes.js";
 import { LocalRuntimeWebBackend, type LocalRuntimeBackendOptions } from "./local-runtime-backend.js";
 import { resolveWebUiAddress } from "./web-ui-address.js";
 import { createLinkPreviewRouteHandler } from "./link-preview/routes.js";
 import { WebSystemHostService } from "./system-host-service.js";
 import { allowsPublishedLoopbackAuthority } from "./forwarded-loopback-policy.js";
+import { cancelScheduledSandboxAutoUpdate, scheduleSandboxAutoUpdate } from "../runtime/command-sandbox/host/automatic-maintenance-scheduler.js";
 import {
   acceptWebUiHttpAuthority,
   acceptWebUiUpgradeAuthority,
@@ -72,6 +78,7 @@ type WebUiServerOptions = {
   rootDir?: string;
   configPath?: string;
   setupCommandMode?: WebUiSetupCommandMode;
+  sandboxMaintenanceOnStart?: boolean;
   runtimeBridge?: LocalRuntimeBackendOptions["runtimeBridge"];
   providerAdapters?: ModelProviderAdapterRegistry;
   onRuntimeSetup?: (configPath: string) => Promise<RuntimeSetupActivation>;
@@ -94,6 +101,7 @@ type ResolvedWebUiServerOptions = Required<
     | "configPath"
     | "providerAdapters"
     | "runtimeBridge"
+    | "sandboxMaintenanceOnStart"
     | "onRuntimeSetup"
     | "createRuntimeSetupRestorePoint"
     | "checkRuntimeSetupActivation"
@@ -187,19 +195,12 @@ function sendJson(
   res.end(JSON.stringify(payload));
 }
 
-function readBody(req: IncomingMessage): Promise<Buffer> {
-  return new Promise((resolveBody, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
-    req.on("end", () => resolveBody(Buffer.concat(chunks)));
-    req.on("error", reject);
-  });
-}
-
 async function serveStaticFile(
   requestedPath: string,
   res: ServerResponse,
   appDir: string,
+  shell: () => string | undefined,
+  localDesktop: boolean,
 ): Promise<boolean> {
   const relative = normalize(decodeURIComponent(requestedPath)).replace(
     /^[/\\]+/,
@@ -214,6 +215,18 @@ async function serveStaticFile(
   try {
     const fileStat = await stat(filePath);
     if (!fileStat.isFile()) throw new Error("not a file");
+    if (requestedPath === "/index.html") {
+      const token = shell();
+      if (token) {
+        const html = await readFile(filePath, "utf8");
+        res.writeHead(200, {"content-type": "text/html; charset=utf-8", "cache-control": "private, no-store",
+          "content-security-policy": "frame-ancestors 'none'"});
+        const label = localDesktop && conversationRevealLabel();
+        const reveal = label ? '<meta name="abot-file-reveal" content="' + label + '">' : "";
+        res.end(html.replace("<head>", '<head><meta name="abot-review-shell" content="' + token + '">' + reveal));
+        return true;
+      }
+    }
     res.writeHead(200, {
       "content-type": contentTypeFor(filePath),
       "cache-control": "no-store",
@@ -229,15 +242,19 @@ async function serveStatic(
   req: IncomingMessage,
   res: ServerResponse,
   appDir: string,
+  publishedReviewShell?: boolean,
 ): Promise<void> {
+  const shell = () => publishedReviewShell === undefined ? undefined : issueReviewShell(req, publishedReviewShell);
   const incomingUrl = new URL(req.url || "/", "http://localhost");
   const requestedPath =
     incomingUrl.pathname === "/" ? "/index.html" : incomingUrl.pathname;
-  if (await serveStaticFile(requestedPath, res, appDir)) {
+  if (await servePluginHomeAsset(req, res, requestedPath)) return;
+  const localDesktop = isLocalNativeFileRequest(req);
+  if (await serveStaticFile(requestedPath, res, appDir, shell, localDesktop)) {
     return;
   }
   if (!incomingUrl.pathname.includes(".")) {
-    if (await serveStaticFile("/index.html", res, appDir)) {
+    if (await serveStaticFile("/index.html", res, appDir, shell, localDesktop)) {
       return;
     }
   }
@@ -345,6 +362,8 @@ export function startWebUiServer(
     });
   }
 
+  const listenAbort = new AbortController();
+  const spaces = new SpacesRoutes(rootDir, allowPublishedLoopback, listenAbort.signal);
   const handleLinkPreview = createLinkPreviewRouteHandler();
   const clientState = new WebClientStateRoutes(rootDir, () => {
     for (const client of wss.clients) {
@@ -371,6 +390,7 @@ export function startWebUiServer(
         return;
       if (await handleLinkPreview(req, res)) return;
       const pathname = new URL(req.url || "/", "http://localhost").pathname;
+      if (await spaces.handle(req, res, pathname)) return;
       if (await chatGptWeb?.handle(req, res, pathname)) return;
       if (await clientState.handle(req, res, pathname)) return;
       if (await systemHost?.handleHttp(req, res, pathname)) return;
@@ -437,7 +457,7 @@ export function startWebUiServer(
         }
         return;
       }
-      await serveStatic(req, res, options.appDir);
+      await serveStatic(req, res, options.appDir, localRuntimeBackend ? allowPublishedLoopback : undefined);
     })().catch((error) => {
       sendJson(res, 500, {
         ok: false,
@@ -468,7 +488,10 @@ export function startWebUiServer(
     });
   });
 
-  const listenAbort = new AbortController();
+  if (localRuntimeBackend && overrides.sandboxMaintenanceOnStart) {
+    server.once("listening", scheduleSandboxAutoUpdate);
+    listenAbort.signal.addEventListener("abort", cancelScheduledSandboxAutoUpdate, {once: true});
+  }
   server.listen(
     {
       port: options.port,
@@ -518,5 +541,5 @@ export async function startWebUiServerWithRecovery(
 
 const invokedPath = process.argv[1] ? pathToFileURL(process.argv[1]).href : "";
 if (import.meta.url === invokedPath) {
-  await startWebUiServerWithRecovery();
+  await startWebUiServerWithRecovery({sandboxMaintenanceOnStart: true});
 }

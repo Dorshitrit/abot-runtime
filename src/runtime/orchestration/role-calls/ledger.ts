@@ -1,3 +1,4 @@
+import { preserveWorkerReportIssuance } from "./worker-report-binding.js";
 import type { RoleCallLedgerCheckpoint } from "./checkpoint-contract.js";
 import { restoreCheckpointState } from "./checkpoint-state.js";
 import { consumeUnexpectedThenable } from "../synchronous-boundary.js";
@@ -394,7 +395,7 @@ function rejectedResult(
 
 function captureCommand(input: unknown): unknown {
   try {
-    return structuredClone(input);
+    return preserveWorkerReportIssuance(input, structuredClone(input));
   } catch {
     return undefined;
   }

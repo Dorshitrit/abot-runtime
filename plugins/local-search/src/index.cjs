@@ -1383,6 +1383,7 @@ async function runRipgrepBounded(args, cwd, maxResults, parser, signal, stdinFd,
   return new Promise((resolve, reject) => {
     const items = [];
     let completed = false;
+    let terminationRequested = false;
     let stoppedAfterExtraResult = false;
     let timedOut = false;
     let aborted = false;
@@ -1410,6 +1411,24 @@ async function runRipgrepBounded(args, cwd, maxResults, parser, signal, stdinFd,
         )
       );
     };
+    const onProcessError = (error) => {
+      if (completed) return;
+      if (terminationRequested) {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.unref();
+      }
+      settleFailure(parserError ?? failureForExit?.(void 0) ?? error);
+    };
+    const stopSearch = () => {
+      if (completed || terminationRequested) return;
+      terminationRequested = true;
+      try {
+        terminate();
+      } catch (error) {
+        onProcessError(error);
+      }
+    };
     const accept = (value, mayStopProcess) => {
       if (items.length < maxResults) {
         items.push(value);
@@ -1418,17 +1437,17 @@ async function runRipgrepBounded(args, cwd, maxResults, parser, signal, stdinFd,
       stoppedAfterExtraResult = true;
       if (mayStopProcess) {
         child.stdout.pause();
-        terminate();
+        stopSearch();
       }
       return false;
     };
     const abortListener = () => {
       aborted = true;
-      terminate();
+      stopSearch();
     };
     const timeout = setTimeout(() => {
       timedOut = true;
-      terminate();
+      stopSearch();
     }, SEARCH_TIMEOUT_MS);
     timeout.unref?.();
     child.stdout.on("data", (chunk) => {
@@ -1438,11 +1457,11 @@ async function runRipgrepBounded(args, cwd, maxResults, parser, signal, stdinFd,
       } catch (error) {
         parserError = error;
         child.stdout.pause();
-        terminate();
+        stopSearch();
       }
     });
     child.stderr.on("data", () => void 0);
-    child.on("error", (error) => settleFailure(failureForExit?.(void 0) ?? error));
+    child.on("error", onProcessError);
     child.on("close", (code) => {
       if (completed) return;
       if (parserError) {

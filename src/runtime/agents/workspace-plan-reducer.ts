@@ -53,5 +53,5 @@ export function reduceWorkspacePlan(state:AgentState,command:Extract<AgentWorksp
   const trace:AgentResponsibilityTrace={id:command.traceId,agentId:command.agentId,missionId:command.missionId,
     agentRevision:invocation.agentRevision,missionRevision:invocation.missionRevision,invocationId:invocation.id,
     plan,accepted:rejected===null,code:rejected??"accepted",createdAt:at};
-  return workspaceTransition({...state,responsibility:[...state.responsibility,trace]},command.agentId,command.missionId,rejected?`Decision rejected: ${rejected}.`:plan.reason);
+  return workspaceTransition({...state,responsibility:[...state.responsibility,trace]},command.missionId,rejected?`Decision rejected: ${rejected}.`:plan.reason);
 }

@@ -1,3 +1,4 @@
+import type { SandboxCommandRequest } from "../plugin-contract/command-sandbox.js";
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import {
@@ -19,6 +20,7 @@ export async function executeSystemCommand(input: {
   params: Record<string, unknown>;
   run: SystemProcessRunner;
   runCommand?: SystemProcessRunner;
+  runSandbox?(request: SandboxCommandRequest): Promise<SystemProcessResult>;
   abortSignal?: AbortSignal;
 }): Promise<SystemProcessResult> {
   const { target, params, run } = input;
@@ -46,6 +48,13 @@ export async function executeSystemCommand(input: {
       "system_command_invalid",
       "elevated must be a boolean.",
     );
+  if (input.runSandbox) {
+    if (params.elevated === true)
+      throw new SystemOperationError("system_sandbox_elevation_denied", "The command sandbox does not grant elevated privileges.");
+    if (input.abortSignal?.aborted)
+      throw new SystemOperationError("system_aborted", "The sandbox command was canceled before launch.");
+    return input.runSandbox({ command, cwd, timeoutMs, signal: input.abortSignal });
+  }
   const absoluteCwd =
     target.id === "windows"
       ? hasExplicitWindowsDirectory(cwd)

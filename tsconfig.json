@@ -5,6 +5,8 @@
     "moduleResolution": "NodeNext",
     "resolveJsonModule": true,
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "outDir": "dist",
@@ -15,7 +17,9 @@
     "agent-bridge.ts",
     "scripts/**/*.ts",
     "src/**/*.ts",
-    "tests/private/**/*.ts"
+    "tests/private/**/*.ts",
+    "plugins/gmail/tests/**/*.ts",
+    "plugins/google-calendar/tests/**/*.ts"
   ],
   "exclude": ["tests/agent-bridge.test.ts", "node_modules", "dist"]
 }

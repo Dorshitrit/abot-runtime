@@ -1,14 +1,32 @@
+import { MODEL_STEPS, type ModelStep } from "../../../shared/model-steps.js";
 import type { ModelStepContextCompactionController } from "../../model/model-step-port.js";
-import type { ExecutionPolicyAuthoritySnapshot } from "../../orchestration/role-calls/contracts.js";
+import type { ExecutionPolicyAuthoritySnapshot, RoleCallLedgerHead } from "../../orchestration/role-calls/contracts.js";
 import { createModelStepCompactionController } from "../model-step-compaction.js";
 import type { SemanticCompactionRequest } from "../semantic-compaction/generation-contracts.js";
 import { hasSuperContextContract } from "../super-context-policy.js";
+import { createWorkerReportDigestProjection } from "../super-worker-report-checkpoint-digests.js";
 import { projectSuperContinuation } from "./continuation-projection.js";
 import { generateSuperCompactionCandidate } from "./run.js";
+import { createPlannerDependencySelection } from "../semantic-compaction/super-dependency-result-source.js";
 
 type CompactionOptions = Parameters<
   typeof createModelStepCompactionController
->[1];
+>[1] & Readonly<{ plannerReportHead?: RoleCallLedgerHead }>;
+
+const workerReportConsumers = new Set<ModelStep>([
+  MODEL_STEPS.WORKER_DECISION, MODEL_STEPS.WORKER_EVIDENCE, MODEL_STEPS.WORKER_RESULT,
+  MODEL_STEPS.CAPABILITY_CONTROLS, MODEL_STEPS.TOOL_PAYLOAD_RAW,
+]);
+
+function reportProjectionHead(options: CompactionOptions): RoleCallLedgerHead | undefined {
+  if (options.call.roleId === "planner" && options.consumer === MODEL_STEPS.PLANNER_DECISION)
+    return options.plannerReportHead;
+  const sidecar = options.superWorkerCompaction;
+  if (options.call.roleId !== "worker" || !sidecar || sidecar.parentCallId === null ||
+      sidecar.callId !== options.call.callId || !options.consumer || !workerReportConsumers.has(options.consumer))
+    return undefined;
+  return sidecar.head;
+}
 
 /** Generation follows frozen request authority; canonical projection and commit remain shared. */
 export function createPolicyModelStepCompactionController(
@@ -19,9 +37,24 @@ export function createPolicyModelStepCompactionController(
   if (!authority) return createModelStepCompactionController(request, options);
   if (!hasSuperContextContract(authority, "supervisor"))
     return createModelStepCompactionController(request, options);
-  return createModelStepCompactionController(
+  const head = reportProjectionHead(options);
+  const matchingHead = head && head.state.requestId === request.requestId && head.revision === options.sourceRevision &&
+    hasSuperContextContract(head.policy.authority, "supervisor") ? head : undefined;
+  const activePlanner = options.call.roleId === "planner" && matchingHead?.state.activeCallId === options.call.callId &&
+    hasSuperContextContract(matchingHead.policy.authority, "delegated.planner")
+    ? matchingHead.state.calls.find(frame => frame === options.call && frame.status === "active" && frame.dependencyResultRefs.length) : undefined;
+  const plannerDependencies = activePlanner && matchingHead ? createPlannerDependencySelection(matchingHead, activePlanner) : undefined;
+  const controller = createModelStepCompactionController(
     request,
-    { ...options, projectContinuation: projectSuperContinuation },
+    {
+      ...options, projectContinuation: projectSuperContinuation,
+      superPlannerDependencies: plannerDependencies,
+    },
     generateSuperCompactionCandidate,
   );
+  if (!matchingHead) return controller;
+  return Object.freeze({
+    ...controller,
+    projectProviderMessages: createWorkerReportDigestProjection(matchingHead, options.call.callId),
+  });
 }

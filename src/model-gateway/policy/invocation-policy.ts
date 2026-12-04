@@ -1,6 +1,7 @@
 import { applyProviderTokenEstimationDefaults } from "./provider-token-estimation.js";
 import { resolveInvocationParameters } from "./invocation-parameters.js";
 import { mergeModelGenerationConfig } from "./model-generation-merge.js";
+import { applyModelStepReasoningDefault } from "./model-step-reasoning-default.js";
 export { normalizeReasoning, resolveThink } from "./reasoning-policy.js";
 import {
   type InvocationProfileCandidate,
@@ -12,6 +13,7 @@ import {
 import type {
   ModelGatewayRequest,
   ModelGatewayPolicyConfig,
+  ModelGenerationConfig,
   ModelInvocationProfileConfig,
   ModelProfile,
   ResolvedModelInvocation,
@@ -121,6 +123,14 @@ function applyModelStepCalibration(params: {
   };
 }
 
+/** Only an invocation profile mapped to the step itself is step-specific; role, default and client selections are general. */
+function resolveStepMappedGeneration(
+  candidate: InvocationProfileCandidate,
+): ModelGenerationConfig | undefined {
+  if (candidate.source !== "modelStep") return undefined;
+  return candidate.invocationProfile?.generation;
+}
+
 function validateExplicitModelPreference(
   requestBody: ModelGatewayRequest,
 ): void {
@@ -200,10 +210,14 @@ export function resolveModelInvocation(
     modelPolicy: requestBody?.modelPolicy,
     fallbackFormat: selectedCandidate.invocationProfile?.format,
   });
-  const profile =
+  const calibratedProfile =
     overrideModel.length > 0
       ? { ...calibration.profile, model: overrideModel }
       : calibration.profile;
+  const profile = applyModelStepReasoningDefault(calibratedProfile, requestBody, [
+    resolveStepMappedGeneration(selectedCandidate),
+    calibration.invocationProfile?.generation,
+  ]);
   const selectedInvocationProfile =
     calibration.invocationProfile ?? selectedCandidate.invocationProfile;
 
@@ -225,7 +239,8 @@ function omitsCalibrationInstructions(request: Pick<ModelGatewayRequest, "format
   const format = request.format;
   if (!format || typeof format !== "object" || Array.isArray(format)) return false;
   const requested = format as Record<string, unknown>;
-  const callerOwnsCompactionSchema = requested.type === "json_schema" && request.modelStep === "context.compact";
+  const callerOwnsCompactionSchema = requested.type === "json_schema" &&
+    (request.modelStep === "context.compact" || request.modelStep === "super.compact.whole_source");
   if (requested.type !== "text" && !callerOwnsCompactionSchema) return false;
   return requested.calibrationInstructions === "omit";
 }

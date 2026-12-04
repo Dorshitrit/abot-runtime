@@ -121,6 +121,7 @@ export function projectManifestRuntimeContract(
           ([operationId, operation]) => ({
             operationId,
             summary: operation.summary,
+            ...(operation.resultReferences ? { resultReferences: operation.resultReferences } : {}),
             ...(operation.outputChannels ? { outputChannels: operation.outputChannels } : {}),
             input: operation.input,
             ...(operation.selectionControlIds

@@ -11,4 +11,4 @@ export type RequestSessionStore = Pick<
   | "upsertArtifactPaths"
   | "updateSessionTitle"
   | "requestLifecycle"
->;
+> & Partial<Pick<SessionStore, "getSessionById">>;

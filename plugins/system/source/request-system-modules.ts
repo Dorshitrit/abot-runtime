@@ -11,7 +11,7 @@ import type {
   SystemTarget,
   SystemTargetId,
 } from "../../../src/plugin-sdk/computer-access.js";
-import { isHostOperation } from "../../../src/plugin-sdk/computer-access.js";
+import { SystemOperationError, isHostOperation } from "../../../src/plugin-sdk/computer-access.js";
 import { isComputerTool } from "./computer/handlers.js";
 import { prepareComputerModules } from "./computer/request-modules.js";
 import { createSystemHandlers } from "../../../src/plugin-sdk/computer-access.js";
@@ -34,9 +34,15 @@ import {
   type SystemTargetSnapshot,
 } from "./request-target-snapshot.js";
 
+type SystemCommandSandboxBinding = Readonly<{
+  paths?: RuntimeToolPathResolver;
+  run?: ToolImplementation;
+}>;
+
 export type SystemRequestDependencies = Readonly<{
   observeTargets?: () => Promise<SystemTargetObservation>;
   connection?: SystemHostConnection;
+  sandbox?: SystemCommandSandboxBinding;
   outputRetentionMs?: number;
   createNativeHandlers?: (
     resolveTarget: (id: SystemTargetId) => Promise<SystemTarget>,
@@ -81,6 +87,8 @@ export async function prepareSystemRequestModules(
     connection,
     nativeHandlers,
     outputRetentionMs: dependencies.outputRetentionMs,
+    sandboxRequired: dependencies.sandbox !== undefined,
+    nativeSandboxCommand: dependencies.sandbox?.paths ? dependencies.sandbox.run : undefined,
   });
   return Object.freeze([
     ...modules
@@ -91,6 +99,7 @@ export async function prepareSystemRequestModules(
           snapshot,
           handlers,
           preparation?.runtimePathResolver,
+          dependencies.sandbox,
         ),
       ),
     ...computerModules,
@@ -119,12 +128,15 @@ function projectSystemRequestModule(
   snapshot: SystemTargetSnapshot,
   handlers: Readonly<Record<string, ToolImplementation>>,
   resolver?: RuntimeToolPathResolver,
+  sandbox?: SystemCommandSandboxBinding,
 ): ToolModuleDeclaration {
+  const sandboxed = module.definition.name === "system_command" && sandbox !== undefined;
   const targets = Object.freeze(snapshot.map(routeTargetId));
   const availability = systemRequestTargetGuidance(
     module.definition.name,
     snapshot,
     resolver !== undefined,
+    sandboxed,
   );
   return Object.freeze({
     ...module,
@@ -144,16 +156,19 @@ function projectSystemRequestModule(
         },
       })),
     },
-    implementation: handlers[module.definition.name]!,
+    implementation: sandboxed
+      ? (params, context) => handlers.system_command!(params, { ...context, runtimePathResolver: sandbox.paths })
+      : handlers[module.definition.name]!,
     adapter: {
-      ...createSystemCommandPathAdapter(module.adapter, snapshot, resolver),
-      executionBinding: systemExecutionBinding(snapshot),
+      ...(sandboxed ? module.adapter : createSystemCommandPathAdapter(module.adapter, snapshot, resolver)),
+      executionBinding: systemExecutionBinding(snapshot, sandboxed ? sandbox : undefined),
     },
   });
 }
 
 function systemExecutionBinding(
   snapshot: SystemTargetSnapshot,
+  sandbox?: SystemCommandSandboxBinding,
 ): NonNullable<ToolCallAdapter["executionBinding"]> {
   return (call) => {
     if (call.tool === "system_targets")
@@ -162,6 +177,17 @@ function systemExecutionBinding(
         metadata: { displayTarget: snapshot.map(routeTargetId).join(", ") },
       };
     const route = requireSystemRequestRoute(snapshot, call.params.target);
+    if (sandbox && call.tool === "system_command") {
+      const directory = route.kind === "native"
+        ? sandbox.paths?.resolve(call.params.cwd, { requirePath: true, allowedLocations: ["agent_work", "workspace"] })
+        : null;
+      if (route.kind === "native" && !directory)
+        throw new SystemOperationError("system_sandbox_workspace_unavailable", "No trusted workspace is available for this request.");
+      return {
+        identity: JSON.stringify([systemRouteBindingIdentity(route), "sandbox-v1", directory?.rootPath, directory?.absolutePath]),
+        metadata: { ...systemRouteMetadata(route), sandboxRequired: true },
+      };
+    }
     return {
       identity: systemRouteBindingIdentity(route),
       metadata: systemRouteMetadata(route),

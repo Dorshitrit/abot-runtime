@@ -1,6 +1,6 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import type { InformationBasketService } from "../information-basket/contracts.js";
 import type { BasketSnapshot, StoredBasketSource } from "../information-basket/index-records.js";
 import { basketProfileSignature } from "../information-basket/profile-binding.js";

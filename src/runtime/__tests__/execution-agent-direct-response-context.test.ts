@@ -151,7 +151,7 @@ test("a direct answer can use verified compacted history without a response call
     .mockImplementation(async (input) => ({
       inputTokens: input.modelStep === "context.compact"
         || JSON.stringify(input.messages).includes("runtime_session_memory_checkpoint_v1")
-        ? 1000 : 29_000,
+        ? 1000 : 32_000,
       profileId: "compaction-test", provider: "openai", model: "compaction-test-model",
       contextWindowTokens: 32000, source: "provider_input_token_count",
     }));
@@ -262,7 +262,8 @@ test.each([
 });
 
 test.each([28_800, 40_000])("a measured %i-token input still uses the existing context guard with direct response offered", async inputTokens => {
-  const invoke = vi.fn<ModelGatewayClient["invoke"]>();
+  const answer = "An answer from the fully measured context.";
+  const invoke = vi.fn<ModelGatewayClient["invoke"]>(async () => ({ text: respond(answer), meta: {} }));
   const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
     expect(offersDirectResponse(input.format)).toBe(true);
     return { inputTokens, profileId: "invalid-output-test", provider: "ollama",
@@ -276,7 +277,13 @@ test.each([28_800, 40_000])("a measured %i-token input still uses the existing c
       },
     } },
   });
-  await expect(runRequestRunner(request)).rejects.toThrow("context_compaction_sources_empty");
+  const result = runRequestRunner(request);
+  if (inputTokens === 28_800) {
+    await expect(result).resolves.toMatchObject({ output: answer });
+    expect(invoke).toHaveBeenCalledOnce();
+  } else {
+    await expect(result).rejects.toThrow("context_compaction_sources_empty");
+    expect(invoke).not.toHaveBeenCalled();
+  }
   expect(countInputTokens).toHaveBeenCalled();
-  expect(invoke).not.toHaveBeenCalled();
 });

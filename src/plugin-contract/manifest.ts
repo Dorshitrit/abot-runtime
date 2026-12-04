@@ -10,6 +10,7 @@ import type {
   ToolNormalInvocationInput,
   ToolNormalInvocationPayload,
   ToolNormalInvocationOutputChannels,
+  ToolOperationResultReference,
   ToolPayloadChannelSpec,
   ToolRoutingCapability,
   ToolRuntimePathBinding,
@@ -19,6 +20,7 @@ import {
   type PluginPlatformDeclaration,
 } from "./platform-compatibility.js";
 import type { RequestExecutionPolicyId } from "../shared/request-execution-policy.js";
+export type { ToolOperationResultReference } from "../capabilities/normal-invocation/result-references.js";
 export const AGENT_PLUGIN_MANIFEST_SCHEMA =
   "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 export const ABOT_RUNTIME_EXTENSION = "ai.abot.runtime";
@@ -27,6 +29,7 @@ export const ABOT_RUNTIME_EXTENSION_VERSION = 1 as const;
 export type AgentPluginOperationManifest = Readonly<{
   summary: string;
   outputChannels?: ToolNormalInvocationOutputChannels;
+  resultReferences?: readonly ToolOperationResultReference[];
   input: ToolNormalInvocationInput;
   selectionControlIds?: readonly string[];
   effect: ToolNormalInvocationEffect;

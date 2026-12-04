@@ -46,14 +46,17 @@ async function invoke(endpoint: "chat" | "raw", events: unknown[], modelStep = "
   });
   if (result.kind === "raw") {
     if (typeof result.body.text !== "string") throw new Error("Missing raw payload text");
-    return { text: result.body.text };
+    return { text: result.body.text, reason: result.body.providerCompletionReason };
   }
   if (result.kind !== "chat") throw new Error(result.message);
   const forwarded: ModelGatewayEvent[] = [];
   await result.stream({ emit: (event) => forwarded.push(event) });
   const error = forwarded.find((event) => event.type === "error");
   if (error?.type === "error") throw new Error(String(error.error));
-  return { text: forwarded.flatMap((event) => event.type === "content" ? [event.text] : []).join("") };
+  return {
+    text: forwarded.flatMap((event) => event.type === "content" ? [event.text] : []).join(""),
+    reason: forwarded.find((event) => event.type === "done")?.doneReason,
+  };
 }
 
 afterEach(() => { tracing.enabled = false; vi.unstubAllEnvs(); vi.clearAllMocks(); });
@@ -91,6 +94,12 @@ describe.each(["chat", "raw"] as const)("OpenAI plain payloads over %s", (endpoi
   test("does not hand commentary-only output to the payload consumer", async () => {
     await expect(invoke(endpoint, [item(0, "commentary"), delta(0, products), completed]))
       .rejects.toThrow("missing final_answer");
+  });
+
+  test.each([["commentary", ""], ["final_answer", draft]])("reports an EA file cutoff during %s", async (phase, emittedText) => {
+    const incomplete = { type: "response.incomplete", response: { incomplete_details: { reason: "max_output_tokens" } } };
+    const result = await invoke(endpoint, [item(0, phase), delta(0, draft), incomplete], "execution.file_payload.raw");
+    expect(result).toEqual({ text: emittedText, reason: "max_output_tokens" });
   });
 
   test("preserves invalid final content for the existing file validator", async () => {

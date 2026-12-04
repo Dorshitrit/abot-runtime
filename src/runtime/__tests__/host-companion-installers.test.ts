@@ -4,7 +4,6 @@ import { describe, expect, test } from "vitest";
 import {
   InstallerInputError,
   renderCompanionInstaller,
-  renderWslInteropInstaller,
 } from "../../web-ui/system-host-setup/installers.js";
 import type { CompanionInstallerInput } from "../../web-ui/system-host-setup/installer-contract.js";
 import { COMPANION_NODE_DISTRIBUTIONS } from "../../web-ui/system-host-setup/node-distribution.js";
@@ -16,16 +15,6 @@ const input = {
   bundleSha256: "b".repeat(64),
   expiresAt: "2099-01-01T00:00:00.000Z",
 };
-function windowsBody(contentBase64: string) {
-  const text = Buffer.from(contentBase64, "base64").toString("utf8");
-  const marker = "#==ABOT-POWERSHELL==";
-  const boundary = text.lastIndexOf(marker);
-  return {
-    header: text.slice(0, boundary),
-    body: text.slice(boundary + marker.length),
-  };
-}
-
 describe("downloaded host companion setup", () => {
   test("Windows cannot generate a standalone installer", async () => {
     const retired = { ...input, platform: "windows" } as unknown as CompanionInstallerInput;
@@ -120,39 +109,4 @@ describe("downloaded host companion setup", () => {
     expect(new Set(hashes).size).toBe(4);
     for (const hash of hashes) expect(hash).toMatch(/^[a-f0-9]{64}$/u);
   });
-});
-
-describe("downloaded WSL repair selection", () => {
-  test.each([undefined, "Ubuntu-24.04", "Owner Ubuntu"])(
-    "binds optional distribution %s as data",
-    async (distribution) => {
-      const result = await renderWslInteropInstaller({ distribution });
-      const { body } = windowsBody(result.contentBase64);
-      const encoded = /FromBase64String\('([A-Za-z0-9+/=]+)'\)/u.exec(
-        body,
-      )![1]!;
-      expect(
-        JSON.parse(Buffer.from(encoded, "base64").toString("utf8")),
-      ).toEqual(distribution ? { distribution } : {});
-      expect(body).not.toContain("--shutdown");
-      expect(body).toContain("--terminate $Selected");
-      expect(body).toContain("-ccontains $Selected");
-    },
-  );
-
-  test.each([
-    "docker-desktop",
-    "docker-desktop-data",
-    "-Ubuntu",
-    "Ubuntu\ncommand",
-    "Ubuntu'; Remove-Item x",
-    "x".repeat(129),
-  ])(
-    "rejects distribution injection/internal target %s",
-    async (distribution) => {
-      await expect(
-        renderWslInteropInstaller({ distribution }),
-      ).rejects.toBeInstanceOf(InstallerInputError);
-    },
-  );
 });

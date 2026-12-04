@@ -13,7 +13,6 @@ import type {
 } from "./request-context-contracts.js";
 import { traceDebug } from "../observability/debug-logger.js";
 import { projectPinnedContext } from "./pinned-context-compaction.js";
-import { assessRequestMessagesBudget } from "./request-context-budget.js";
 import { estimateMessagesTokens } from "./token-estimator.js";
 
 type ConversationTurn = {
@@ -35,6 +34,7 @@ export function projectRequestContext(params: {
   format?: ModelGatewayJsonSchemaFormat;
   historyMessages: readonly RequestHistoryMessage[];
   prompt: string;
+  onCurrentMessageProjected?(message: ChatMessage): void;
   currentMessagePlacement?: "before_continuation" | "after_continuation";
   attachments?: ModelGatewayAttachment[];
   priorConversationMessages?: readonly ChatMessage[];
@@ -203,6 +203,7 @@ export function projectRequestContext(params: {
       ? [...continuationMessages, currentMessage]
       : [currentMessage, ...continuationMessages];
 
+  params.onCurrentMessageProjected?.(currentMessage);
   return {
     messages: [
       ...fixedMessages,

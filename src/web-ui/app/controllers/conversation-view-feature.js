@@ -1,3 +1,4 @@
+import { createConversationFilesFeature } from "./conversation-files-feature.js";
 import { createProjectChangesFeature } from "./project-changes-feature.js";
 import { createConversationView } from "../components/conversation-view.js";
 import { createConversationFilePreviewFeature } from "./conversation-file-preview-feature.js";
@@ -6,6 +7,7 @@ export function createConversationViewFeature({
   filePreviewClient,
   getFileEnvironmentId,
   getFileSessionId,
+  fileRecoveryUrl,
   sparkActions = { createNode: () => null },
   ...viewOptions
 }) {
@@ -34,5 +36,6 @@ export function createConversationViewFeature({
     onBeforeOpen: filePreview.reset,
     canAutoOpen: () => !filePreview.isOpen(),
   });
-  return createConversationView({ ...viewOptions, filePreview, projectChanges, sparkActions });
+  const files = createConversationFilesFeature({ client: filePreviewClient, getScope, filePreview, documentRoot, recoveryUrl:fileRecoveryUrl });
+  return createConversationView({ ...viewOptions, filePreview, projectChanges, files, sparkActions });
 }

@@ -2,7 +2,6 @@ import {
   isRegisteredModelStepInLane,
   MODEL_INVOCATION_STEP_REGISTRY,
   type ModelInvocationStepKey,
-  type ModelStep,
 } from "./model-step-registry.js";
 
 export const MODEL_STEPS = Object.freeze(

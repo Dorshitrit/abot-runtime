@@ -100,14 +100,15 @@ test("the real admission/compaction path replaces the latest group in place and 
   expect(finalCount.input.promptCacheBoundaryBeforeMessageIndex).toBe(consumer.promptCacheBoundaryBeforeMessageIndex);
   expect(f.invoke.mock.calls.filter(([input]) => input.modelStep !== "execution.decision")
     .every(([input]) => input.promptCacheBoundaryBeforeMessageIndex === undefined)).toBe(true);
-  for (const { input, messages: counted } of countedInputs) {
-    expect(input.promptCacheBoundaryBeforeMessageIndex).toBeLessThan(
-      Math.max(counted.map(({ role }) => role).lastIndexOf("tool"),
-        kindIndex(counted, "runtime_semantic_compaction_checkpoint_v2")),
-    );
-    expect(kindIndex(counted, "runtime_execution_state_v1")).toBeLessThan(
-      Math.max(counted.map(({ role }) => role).lastIndexOf("tool"),
-        kindIndex(counted, "runtime_semantic_compaction_checkpoint_v2")),
-    );
+  const latestEvidenceIndex = (counted: ChatMessage[]) => Math.max(
+    counted.map(({ role }) => role).lastIndexOf("tool"),
+    kindIndex(counted, "runtime_semantic_compaction_checkpoint_v2"),
+  );
+  // The checkpoint budget measurement counts the envelope without its evidence; placement applies to inputs that carry it.
+  const evidenceInputs = countedInputs.filter(({ messages: counted }) => latestEvidenceIndex(counted) >= 0);
+  expect(evidenceInputs).toHaveLength(countedInputs.length - 1);
+  for (const { input, messages: counted } of evidenceInputs) {
+    expect(input.promptCacheBoundaryBeforeMessageIndex).toBeLessThan(latestEvidenceIndex(counted));
+    expect(kindIndex(counted, "runtime_execution_state_v1")).toBeLessThan(latestEvidenceIndex(counted));
   }
 });

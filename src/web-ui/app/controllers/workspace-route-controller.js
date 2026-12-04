@@ -137,7 +137,9 @@ export function createWorkspaceRouteController({
   ) {
     if (route.workspace === "chat" && route.automationRun) return true;
     if (!routeCarriesConversation(route)) {
-      if (initial) await restoreLastSession();
+      // Restore the chat sidebar independently when the initial destination is a local Space.
+      if (initial && route.workspace === "spaces") void restoreLastSession().catch(() => {});
+      else if (initial) await restoreLastSession();
       return true;
     }
     if (route.session === getSessionId()) return true;
@@ -274,7 +276,7 @@ export function createWorkspaceRouteController({
       historyIndex = requestedHistory.targetIndex;
     try {
       const route = { ...initialRoute };
-      if (!route.environment) route.environment = getEnvironmentId();
+      if (!route.environment && route.workspace !== "spaces") route.environment = getEnvironmentId();
       // An unknown environment must never resolve a same-named session elsewhere.
       if (!routeEnvironmentIsAvailable(route)) {
         route.environment = getEnvironmentId();

@@ -41,8 +41,8 @@ test("preserves an aggregate continuation above the former character quota", () 
 
 test.each([
   { currentState: "x".repeat(2001) },
-  { findings: Array.from({ length: 25 }, () => "finding") },
-])("retains individual continuation structural bounds: %j", (overrides) => {
+  { findings: ["x".repeat(2001)] },
+])("retains the length bound of each continuation text: %j", (overrides) => {
   const { source } = semanticContractFixture();
   expect(
     parseSemanticCompactionOutput(
@@ -89,6 +89,51 @@ test("repairs an oversized measured checkpoint without altering source bytes or 
   expect(fixture.store.get(candidate.scopeId)).toBeUndefined();
   fixture.store.commit(candidate);
   expect(fixture.store.get(candidate.scopeId)).toEqual(candidate);
+});
+
+const LONG_LIST = Array.from({ length: 25 }, (_, index) => `finding ${index + 1}`);
+
+test("a list longer than the offered count is accepted at once and survives the store", async () => {
+  const fixture = semanticContractFixture({
+    output: () =>
+      JSON.stringify({
+        continuation: compactContinuation({ findings: LONG_LIST }),
+        sourceDigests: semanticCompactionDigestSlots([COMPACTION_FACT]),
+      }),
+  });
+  const candidate = await generateSemanticCompactionCandidateBatched(
+    fixture.params,
+  );
+  expect(fixture.invoke).toHaveBeenCalledTimes(1);
+  expect(candidate.continuation.findings).toEqual(LONG_LIST);
+  fixture.store.commit(candidate);
+  expect(fixture.store.get(candidate.scopeId)).toEqual(candidate);
+});
+
+test("a long list is still refused when the checkpoint exceeds its token budget", async () => {
+  const fixture = semanticContractFixture({
+    output: () =>
+      JSON.stringify({
+        continuation: compactContinuation({ findings: LONG_LIST }),
+        sourceDigests: semanticCompactionDigestSlots([COMPACTION_FACT]),
+      }),
+  });
+  const originalCounter = fixture.countInputTokens.getMockImplementation()!;
+  fixture.countInputTokens.mockImplementation(async (input) => {
+    const measured = (await originalCounter(input))!;
+    const carriesLongList = JSON.stringify(input.messages).includes(LONG_LIST[24]!);
+    return { ...measured, inputTokens: carriesLongList ? 4_801 : 1_000 };
+  });
+  await expect(
+    generateSemanticCompactionCandidateBatched(fixture.params),
+  ).rejects.toMatchObject({
+    issues: [
+      expect.objectContaining({
+        code: "context_compaction_checkpoint_tokens_exceeded",
+      }),
+    ],
+  });
+  expect(fixture.store.get(fixture.params.scopeId)).toBeUndefined();
 });
 
 test("exhaustion leaves an earlier checkpoint unchanged", async () => {

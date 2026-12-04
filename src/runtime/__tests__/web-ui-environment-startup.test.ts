@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLocalRuntimeApplication } from "../local-application.js";
+import { loadRuntimeConfig } from "../config.js";
 import { RuntimeEnvironmentRegistry } from "../../web-ui/local-runtime/environment-registry.js";
 
 vi.mock("../local-application.js", () => ({
@@ -50,6 +51,29 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("independent Web environment startup", () => {
+  it("reads the sandbox setting only from an existing owner or attached client", async () => {
+    const registry = new RuntimeEnvironmentRegistry({ defaultEnvironmentId: "dev" });
+    const owners = new Map([["dev", "owner"], ["work", "client"]]);
+    const start = vi.fn();
+    vi.mocked(createLocalRuntimeApplication).mockImplementation(config => ({
+      services: {config: {toolSandboxEnabled: config!.runtimeId === "dev"}},
+      getOwnership: () => owners.get(config!.runtimeId),
+      start, stop: vi.fn(),
+    }) as unknown as ReturnType<typeof createLocalRuntimeApplication>);
+    for (const id of ["dev", "work", "pending"]) registry.get(id);
+    vi.mocked(loadRuntimeConfig).mockClear();
+    vi.mocked(createLocalRuntimeApplication).mockClear();
+    expect(registry.existingToolSandboxEnabled("dev")).toBe(true);
+    expect(registry.existingToolSandboxEnabled("work")).toBe(false);
+    expect(registry.existingToolSandboxEnabled("pending")).toBeNull();
+    expect(registry.existingToolSandboxEnabled("unknown")).toBeNull();
+    expect(loadRuntimeConfig).not.toHaveBeenCalled();
+    expect(createLocalRuntimeApplication).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    await registry.stop();
+    expect(registry.existingToolSandboxEnabled("dev")).toBeNull();
+  });
+
   it("starts healthy environments while another owner is still pending and awaits every result before shutdown", async () => {
     const { registry, slow, stopSlow, environments } = createRegistryFixture();
     const startup = registry.start(["slow", "healthy"]);

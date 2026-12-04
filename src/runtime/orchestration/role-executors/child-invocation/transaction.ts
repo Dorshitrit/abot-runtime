@@ -301,6 +301,7 @@ export class ChildInvocationTransaction<TContext, TValue> {
       childCallId: openedChild.call.callId,
       outcome: execution.outcome,
       summary: execution.summary,
+      ...(execution.workerReportBinding ? { workerReportBinding: execution.workerReportBinding } : {}),
       ...(execution.steeringVersion !== undefined
         ? { steeringVersion: execution.steeringVersion }
         : {}),

@@ -821,7 +821,8 @@ describe("Execution Agent request runner", () => {
     });
     expect(invoke).toHaveBeenCalledTimes(4);
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).not.toContain(CAPABILITY_CONTROLS_MODEL_STEP);
-    expect(getExecutionGuidance).toHaveBeenCalledTimes(2);
+    // One read while the scope budget measures the opened scope, then one per owning decision.
+    expect(getExecutionGuidance).toHaveBeenCalledTimes(3);
     expect(getExecutionGuidance).toHaveBeenCalledWith(
       observeDescriptor.capabilityId,
     );

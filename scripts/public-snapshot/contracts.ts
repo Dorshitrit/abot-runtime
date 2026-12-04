@@ -5,6 +5,7 @@ export const PUBLIC_ROOT_OVERLAYS = Object.freeze({
   ".env.example": [
     "# Optional credentials for providers and integrations you explicitly configure.",
     "OPENAI_API_KEY=",
+    "ANTHROPIC_API_KEY=",
     "BRAVE_SEARCH_API_KEY=",
     "",
     "# Optional process-level runtime overrides.",
@@ -42,8 +43,6 @@ export const PUBLIC_ROOT_OVERLAYS = Object.freeze({
   ].join("\n"),
 } as const);
 
-export type PublicRootOverlayPath = keyof typeof PUBLIC_ROOT_OVERLAYS;
-
 export const PUBLIC_PLUGIN_IDS = Object.freeze([
   "capability-brief",
   "code-outline",
@@ -51,6 +50,8 @@ export const PUBLIC_PLUGIN_IDS = Object.freeze([
   "exec",
   "filesystem",
   "filesystem-ea",
+  "gmail",
+  "google-calendar",
   "json-inspector",
   "local-search",
   "memory",
@@ -76,6 +77,9 @@ export const PUBLIC_PLUGIN_CAPABILITY_IDS = Object.freeze([
   "read_text",
   "create_text",
   "edit_text",
+  "gmail_search",
+  "gmail_read_thread",
+  "calendar_list_events", "calendar_get_event", "calendar_search_events", "calendar_suggest_time", "calendar_list_calendars",
   "inspect_json",
   "local_search",
   "memory_get",
@@ -108,6 +112,7 @@ export const PUBLIC_PACKAGE_SCRIPT_NAMES = Object.freeze([
   "build",
   "typecheck:all",
   "typecheck:plugins",
+  "check:source-usage",
   "build:plugins",
   "check:plugin-build",
   "clean-dist",
@@ -127,7 +132,7 @@ export const PUBLIC_PACKAGE_SCRIPT_NAMES = Object.freeze([
 export const PUBLIC_PACKAGE_SCRIPT_OVERRIDES = Object.freeze({
   "check:publication": "tsx scripts/check-publication-readiness.ts",
   validate:
-    "npm run check:plugin-build && npm run typecheck:all && npm test -- --run && npm run build && npm run check:plugins && npm run smoke:runtime-package && npm run check:runtime-package && npm run smoke:packed-runtime-package && npm run check:publication && npm run check:public-snapshot",
+    "npm run check:plugin-build && npm run typecheck:all && npm run check:source-usage && npm test -- --run && npm run build && npm run check:plugins && npm run smoke:runtime-package && npm run check:runtime-package && npm run smoke:packed-runtime-package && npm run check:publication && npm run check:public-snapshot",
 } as const);
 
 export const PUBLIC_SCRIPT_FILES = Object.freeze([
@@ -135,6 +140,9 @@ export const PUBLIC_SCRIPT_FILES = Object.freeze([
   "scripts/check-publication-readiness.ts",
   "scripts/check-plugins.ts",
   "scripts/check-runtime-package-contents.ts",
+  "scripts/check-source-usage.ts",
+  "scripts/source-usage/entrypoints.ts",
+  "scripts/source-usage/module-graph.ts",
   "scripts/build-public-plugins.ts",
   "scripts/build-host-companion.ts",
   "scripts/build-windows-companion-store.ts",
@@ -165,6 +173,7 @@ export const PUBLIC_SCRIPT_FILES = Object.freeze([
   "scripts/packed-web-search-probe.ts",
   "scripts/packed-local-runtime-probe.ts",
   "scripts/packed-socket-bridge-probe.ts",
+  "scripts/packed-loopback-tls.ts",
   "scripts/smoke-runtime-package-import.ts",
   "scripts/write-model-step-registry.ts",
   "scripts/write-runtime-config-schema.ts",

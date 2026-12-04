@@ -80,7 +80,9 @@ describe("learning memory embedding index migration", () => {
     expect(await f.repository.read()).toEqual(f.initial);
   });
 
-  it("reindexes learning candidates when ordinary retrieval refreshes stored memory", async () => {
+  it("reindexes learning candidates when ordinary retrieval refreshes stored memory", async ({ onTestFinished }) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(NOW);
+    onTestFinished(() => clock.mockRestore());
     const f = fixture(snapshot({ memory: true }));
     await searchRankedLongTermMemories({ repository: f.repository, embeddings: f.embeddings, query: "knowledge", context: { abortSignal: f.abort.signal } });
     expect((await f.repository.read()).learningCandidates![0]!.embedding).toEqual(vector("candidate", true));

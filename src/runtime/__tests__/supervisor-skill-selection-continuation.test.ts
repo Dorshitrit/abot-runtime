@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { projectRoleChildReturnContext } from "../orchestration/role-calls/child-return.js";
+import { issueWorkerReportBinding, workerReportSummaryFingerprint } from "../orchestration/role-calls/worker-report-binding.js";
 import type { RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import type { SupervisorResumeContext } from "../steps/supervisor-decision/contracts.js";
 import {
@@ -41,6 +42,32 @@ test("initial selection adds no return message even when a ledger contains older
   expect(buildSupervisorSkillSelectionContinuationMessages(f.request.requestId, {
     head: f.ledger.current(),
   })).toEqual([]);
+});
+
+test("the latest-child-only input carries exactly the full evidence that child received", async () => {
+  const f = await createCoreSkillContextFixture();
+  await f.open("worker");
+  await finish(f, "Unselected sibling detail.");
+  await f.open("worker");
+  const observed = "The original Worker wrote this finding.";
+  await finish(f, observed);
+  const source = f.ledger.current().state.results.at(-1)!;
+  await commitSkillFixture(f.ledger, { authority: "active_role", type: "open_child",
+    callerCallId: "call-1", roleId: "worker", objective: "Assess the finding.", dependencyResultRefs: [source.resultRef] });
+  const child = activeCoreSkillCall(f.ledger);
+  const identity = { resultRef: source.resultRef, producerCallId: source.producerCallId };
+  const summary = JSON.stringify({ kind: "runtime_worker_execution_report_v1", callId: child.callId,
+    parentCallId: child.parentCallId, invocationAttempt: child.activationCount, evidence: { dependencyResults: [{
+      ...identity, summaryReference: { kind: "worker_result_summary", ...identity, summaryFingerprint: workerReportSummaryFingerprint(observed) },
+    }] } });
+  const commit = await commitSkillFixture(f.ledger, { authority: "runtime", type: "return_child",
+    callerCallId: child.parentCallId, childCallId: child.callId, outcome: "completed", summary,
+    workerReportBinding: issueWorkerReportBinding(summary, f.request.requestId) });
+  const resume = projectRoleChildReturnContext(f.ledger, commit);
+  const capsule = project(f.request.requestId, { head: f.ledger.current(), resume });
+  expect(capsule.summary.split(observed)).toHaveLength(2);
+  expect(capsule.summary).not.toContain("Unselected sibling detail.");
+  expect(capsule.summaryTruncated).toBe(false);
 });
 
 test.each(["completed", "failed"] as const)("projects the canonical %s child result as passive state", async (outcome) => {

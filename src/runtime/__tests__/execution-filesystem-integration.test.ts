@@ -133,9 +133,10 @@ test.each<{ name: string; options: FixtureOptions }>([
 ])("composed EA reads directly and creates/edits through one dedicated author: $name", async ({ options }) => {
   const f = await fixture("execution-agent-v1", true, undefined, options);
   expect(f.provider.getDescriptors().map(({ capabilityId }) => capabilityId).sort())
-    .toEqual(["create_text", "edit_text", "read_text"]);
-  expect(f.provider.getAvailableTools!()!.map(({ toolName }) => toolName).sort())
-    .toEqual(["create_text", "edit_text", "read_text"]);
+    .toEqual(["create_text", "edit_text", "insert_text_after", "read_text"]);
+  const tools = f.provider.getAvailableTools!()!;
+  expect([...new Set(tools.map(({ toolName }) => toolName))].sort()).toEqual(["create_text", "edit_text", "read_text"]);
+  expect(tools).toContainEqual(expect.objectContaining({ operationId: "insert_text_after", toolName: "edit_text" }));
   expect(await f.execute("create_text", { path: "target.txt" }, "alpha\nkeep\n")).toMatchObject({ outcome: "succeeded" });
   const observed = await f.execute("read_text", { path: "target.txt", start_line: 2, end_line: 2 });
   expect(observed).toMatchObject({ outcome: "succeeded" });
@@ -268,12 +269,12 @@ test.each<{ name: string; options: FixtureOptions; expected: string[] }>([
   { name: "model operation deny", options: { modelPlugins: { deny: ["filesystem-ea.edit_text"] } },
     expected: ["create_text", "read_text"] },
   { name: "global operation deny", options: { globalDeny: ["filesystem-ea.create_text"] },
-    expected: ["edit_text", "read_text"] },
+    expected: ["edit_text", "insert_text_after", "read_text"] },
 ])("composed EA still honors its own $name without legacy fallback", async ({ options, expected }) => {
   const f = await fixture("execution-agent-v1", true, undefined, options);
   expect(f.provider.getDescriptors().map(({ capabilityId }) => capabilityId).sort()).toEqual(expected);
   expect(f.provider.getAdapters().map(({ descriptor }) => descriptor.capabilityId).sort()).toEqual(expected);
-  expect(f.provider.getAvailableTools!()!.map(({ toolName }) => toolName).sort()).toEqual(expected);
+  expect(f.provider.getAvailableTools!()!.map(({ operationId }) => operationId).sort()).toEqual(expected);
   expect(f.invoke).not.toHaveBeenCalled();
 });
 

@@ -1,5 +1,6 @@
 import {
   deliverPluginTextResult,
+  projectSandboxWriteReceipt,
   type ToolImplementationOutput,
   type ToolResultBudget,
 } from "../../../src/plugin-sdk/index.js";
@@ -8,6 +9,7 @@ import {
   diffExecFilesystemSnapshots,
 } from "./filesystem-observer.js";
 import { summarizeExecFilesystemObservation } from "./filesystem-summary.js";
+import { terminalExecError } from "./errors.js";
 import type {
   ExecActionSummary,
   ExecFilesystemDelta,
@@ -177,12 +179,12 @@ export async function finalizeExecResult(params: {
   const cancellationIsSuccess =
     params.cancellationIsSuccess === true &&
     snapshot.terminationReason === "cancelled";
-  const filesystemDelta = await captureFilesystemDelta(execution);
-  const filesystemSummary = summarizeExecFilesystemObservation(
-    filesystemDelta,
-    execution.cwd.logicalPath,
-  );
-  const observedStateChange = filesystemDelta?.observedStateChange === true;
+  const filesystemDelta = execution.sandboxed ? null : await captureFilesystemDelta(execution);
+  const writes = execution.sandboxed ? projectSandboxWriteReceipt(snapshot) : undefined;
+  const filesystemSummary = execution.sandboxed
+    ? writes?.summary || "Execution environment: sandbox."
+    : summarizeExecFilesystemObservation(filesystemDelta, execution.cwd.logicalPath);
+  const observedStateChange = filesystemDelta?.observedStateChange === true || writes?.data.mutationEvidence === true;
   const filesystemEvidence =
     observedStateChange && filesystemDelta
       ? projectExecFilesystemEvidence(
@@ -193,14 +195,16 @@ export async function finalizeExecResult(params: {
   const commandHasData = snapshot.stdout.sawOutput || snapshot.stderr.sawOutput;
   const ok = exitCode === 0 || cancellationIsSuccess;
   const inconclusiveSuccess =
-    exitCode === 0 && !commandHasData && !observedStateChange;
+    exitCode === 0 && !commandHasData && !observedStateChange && !writes?.data.changeSetId;
   const producedNewInformation =
-    observedStateChange || cancellationIsSuccess || (ok && commandHasData);
+    observedStateChange || Boolean(writes?.data.changeSetId) || cancellationIsSuccess || (ok && commandHasData);
   const actions = filesystemDelta?.actions ?? [];
   const resultSummary = cancellationIsSuccess
     ? "Result summary: the running command was cancelled."
     : inconclusiveSuccess
-      ? "Result summary: the command completed without observable output or filesystem change. Inspect a concrete target or use a dedicated creation capability."
+      ? execution.sandboxed
+        ? "Result summary: the sandbox command completed without output or a file receipt."
+        : "Result summary: the command completed without observable output or filesystem change. Inspect a concrete target or use a dedicated creation capability."
       : "";
   const rendered = renderedOutput(
     [
@@ -210,6 +214,9 @@ export async function finalizeExecResult(params: {
       `Process status: ${snapshot.terminationReason ?? "completed"}`,
       `Exit code: ${exitCode}`,
       filesystemSummary,
+      ...(execution.sandboxed && snapshot.workspace ? [
+        `The isolated copy contained ${snapshot.workspace.includedFiles} files. Excluded entries: ${snapshot.workspace.excludedInputs} at input and ${snapshot.workspace.excludedOutputs} at export.`,
+      ] : []),
       ...(filesystemEvidence ? filesystemEvidence.outputLines : []),
       "STDOUT:",
       streamReceipt(snapshot.stdout, "stdout"),
@@ -228,9 +235,9 @@ export async function finalizeExecResult(params: {
     processId: snapshot.processId,
     processStatus,
     outputBounds: outputBoundsData(snapshot, rendered.metadata),
-    ...(filesystemDelta
-      ? { filesystemObservation: filesystemDelta.observation }
-      : { filesystemObservation: { available: false } }),
+    ...(execution.sandboxed
+      ? { sandboxed: true, ...(snapshot.workspace ? {workspace: snapshot.workspace} : {}), ...writes?.data }
+      : { filesystemObservation: filesystemDelta?.observation ?? { available: false } }),
     observationMeta: {
       kind: "volatile_external" as const,
       carryPolicy: "never" as const,
@@ -249,32 +256,14 @@ export async function finalizeExecResult(params: {
   if (ok && (!inconclusiveSuccess || cancellationIsSuccess)) {
     return deliverPluginTextResult({ ok: true, ...common }, EXEC_CONTEXT_TEXT_FIELDS, params.resultBudget);
   }
-  const errorCode = inconclusiveSuccess
-    ? "no_observable_result"
-    : snapshot.terminationReason === "aborted"
-      ? "exec_aborted"
-      : snapshot.terminationReason === "spawn_failed"
-        ? "exec_spawn_failed"
-        : snapshot.terminationReason === "idle_timeout"
-          ? "exec_idle_timeout"
-          : snapshot.terminationReason === "hard_timeout"
-            ? "exec_hard_timeout"
-            : "non_zero_exit";
-  const error = inconclusiveSuccess
-    ? resultSummary
-    : errorCode === "exec_aborted"
-      ? "The exec request was aborted."
-      : errorCode === "exec_spawn_failed"
-        ? "The runtime could not start the configured non-interactive shell."
-        : errorCode === "exec_idle_timeout"
-          ? `The command produced no output for ${execution.idleTimeoutMs}ms.`
-          : errorCode === "exec_hard_timeout"
-            ? `The command exceeded the ${execution.hardTimeoutMs}ms hard timeout.`
-            : `The command exited with code ${exitCode}.`;
+  const failure = inconclusiveSuccess
+    ? { errorCode: "no_observable_result", message: resultSummary }
+    : terminalExecError(snapshot.terminationReason, exitCode, execution);
+  const failureSummary = `${failure.message} ${filesystemSummary}`;
   return deliverPluginTextResult({
     ok: false,
     ...common,
-    error: `${error} ${filesystemSummary} Process exit status does not establish that earlier effects were undone.`,
-    errorCode,
+    error: execution.sandboxed ? failureSummary : `${failureSummary} Process exit status does not establish that earlier effects were undone.`,
+    errorCode: failure.errorCode,
   }, EXEC_CONTEXT_TEXT_FIELDS, params.resultBudget);
 }

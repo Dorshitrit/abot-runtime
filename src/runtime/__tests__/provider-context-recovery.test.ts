@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { ModelGatewayInvocationError } from "../../model-gateway/client/invocation-error.js";
-import { ProviderContextOverflowError } from "../../model-gateway/protocol/provider-context-overflow.js";
+import { providerContextOverflowMarker, PROVIDER_CONTEXT_OVERFLOW_REPORT_ONLY, ProviderContextOverflowError } from "../../model-gateway/protocol/provider-context-overflow.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { withModelAbortSignal } from "../model/scoped-model-abort.js";
 import { BOUND_REQUEST_MODEL_INVOCATION } from "../request/contracts.js";
@@ -22,8 +22,8 @@ const compacted: ChatMessage[] = [
 function overflow() {
   return new ModelGatewayInvocationError("http", "provider error", { cause: new ProviderContextOverflowError() });
 }
-function fixture(counts = [10_000, 6_000]) {
-  const f = createAdmissionFixture({ modelStep: "execution.decision", counts, contextWindowTokens: 32_768 });
+function fixture(counts = [10_000, 6_000], modelStep: "execution.decision" | "worker.decision" | "execution.file_payload.raw" = "execution.decision") {
+  const f = createAdmissionFixture({ modelStep, counts, contextWindowTokens: 32_768 });
   const stage = createAdmissionStage("active_request", "summary");
   stage.prepare.mockResolvedValue({ kind: "prepared", preparation: {
     messages: compacted, scopeId: stage.scopeId, sourceRevision: 1,
@@ -32,7 +32,7 @@ function fixture(counts = [10_000, 6_000]) {
   const controller = createAdmissionController([stage]);
   const accept = vi.fn((text: string) => text);
   const input = {
-    modelStep: "execution.decision" as const, messages: original, timeoutReason: "recovery_timeout",
+    modelStep, messages: original, timeoutReason: "recovery_timeout",
     contextCompaction: controller, accept,
   };
   return { ...f, stage, controller, accept, input, start: () => f.invoker.invoke(input) };
@@ -58,6 +58,73 @@ test("provider overflow compacts before accepting one decision and preserves the
     reason: "provider_context_overflow", contextWindowTokens: 32_768, availableInputTokens: 27_472,
   })]);
   expect(f.events).toContainEqual(["context.compaction.completed", expect.objectContaining({ afterInputTokens: 6_000 })]);
+});
+
+test("the final checkpoint owner sees the provider recovery target even without a writing reserve", async () => {
+  const f = fixture([10_000, 7_501, 7_500, 7_500]);
+  f.invoke.mockRejectedValueOnce(overflow());
+  const prepare = f.stage.prepare.getMockImplementation()!;
+  f.stage.prepare.mockImplementation(async (messages, context) => {
+    const assess = context!.assessConsumerInput!;
+    const signal = context!.abortSignal!;
+    const over = await assess([...compacted, { role: "user", content: "one more token" }], signal);
+    const fitting = await assess(compacted, signal);
+    expect(over).toMatchObject({ fits: false, budget: { measuredInputTokens: 7_501, availableInputTokens: 7_500 } });
+    expect(fitting).toMatchObject({ fits: true, budget: { measuredInputTokens: 7_500, availableInputTokens: 7_500 } });
+    return prepare(messages, context);
+  });
+  await expect(f.start()).resolves.toBe("ok");
+  expect(f.stage.commit).toHaveBeenCalledOnce();
+  expect(f.invoke.mock.calls[1]![0].messages).toEqual(compacted);
+});
+
+test("optional recovery keeps reducing a physically fitting input until it meets the smaller provider target", async () => {
+  const f = fixture([10_000, 7_501, 7_500]);
+  const groups: ChatMessage = { role: "system", content: "Optional group names" };
+  const descriptions: ChatMessage = { role: "system", content: "Optional descriptions" };
+  const projectForCompaction = vi.fn((messages: readonly ChatMessage[]) =>
+    messages.includes(descriptions) ? messages.map(message => message === descriptions ? groups : message)
+      : messages.includes(groups) ? messages.filter(message => message !== groups) : messages,
+  );
+  f.invoke.mockRejectedValueOnce(overflow());
+  await expect(f.invoker.invoke({
+    ...f.input, messages: [...original, descriptions], contextCompaction: { ...f.controller, projectForCompaction },
+  })).resolves.toBe("ok");
+  expect(projectForCompaction).toHaveBeenCalledTimes(2);
+  expect(f.countInputTokens.mock.calls.map(([input]) => input.messages)).toEqual([
+    [...original, descriptions], [...original, groups], original,
+  ]);
+  expect(f.invoke.mock.calls.map(([input]) => input.messages)).toEqual([[...original, descriptions], original]);
+  expect(f.stage.prepare).not.toHaveBeenCalled();
+  expect(f.stage.commit).not.toHaveBeenCalled();
+});
+
+test("file author reports an OpenAI API input rejection without compaction or another provider attempt", async () => {
+  const f = fixture([10_000, 6_000], "execution.file_payload.raw");
+  f.invoke.mockRejectedValueOnce(new ModelGatewayInvocationError("http", "provider error", {
+    cause: new ProviderContextOverflowError(PROVIDER_CONTEXT_OVERFLOW_REPORT_ONLY),
+  }));
+  const failure = await f.start().catch((error: unknown) => error);
+  expect(providerContextOverflowMarker(failure)).toBe(PROVIDER_CONTEXT_OVERFLOW_REPORT_ONLY);
+  expect(f.invoke).toHaveBeenCalledOnce();
+  expect(f.stage.prepare).not.toHaveBeenCalled();
+  expect(f.accept).not.toHaveBeenCalled();
+});
+
+test("the provider counts and receives each displayed view while overflow recovery compacts the canonical evidence", async () => {
+  const f = fixture([10_000, 6_000], "worker.decision");
+  f.invoke.mockRejectedValueOnce(overflow());
+  const projectProviderMessages = (messages: readonly ChatMessage[]) => messages.map((message) => {
+    if (message !== messages.at(-1) || message.toolCalls) return message;
+    return { ...message, content: "Displayed: " + message.content };
+  });
+  await expect(f.invoker.invoke({
+    ...f.input, contextCompaction: { ...f.controller, projectProviderMessages },
+  })).resolves.toBe("ok");
+  const displayed = [projectProviderMessages(original), projectProviderMessages(compacted)];
+  expect(f.countInputTokens.mock.calls.map(([input]) => input.messages)).toEqual(displayed);
+  expect(f.invoke.mock.calls.map(([input]) => input.messages)).toEqual(displayed);
+  expect(f.stage.prepare.mock.calls.map(([messages]) => messages)).toEqual([original]);
 });
 
 test("a second provider overflow cannot start another compaction or accept a decision", async () => {

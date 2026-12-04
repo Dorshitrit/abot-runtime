@@ -1,9 +1,15 @@
+/** Provider types that can serve embeddings through a new connection. */
+const labels = Object.freeze({ openai: "OpenAI", ollama: "Ollama", llamacpp: "llama.cpp" });
+
+export function isEmbeddingProviderType(type) {
+  return Object.hasOwn(labels, type);
+}
+
 export function embeddingProviderOptions(providers) {
   const choices = providers.map((provider) => ({
     id: provider.id,
     label: `${provider.id} · ${provider.type}`,
   }));
-  const labels = { openai: "OpenAI", ollama: "Ollama", llamacpp: "llama.cpp" };
   for (const type of Object.keys(labels)) {
     if (
       type !== "llamacpp" &&

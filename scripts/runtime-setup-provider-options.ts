@@ -1,15 +1,16 @@
+import { getModelProviderSetupDescriptor } from "../src/model-gateway/providers/setup-descriptors.js";
+
 export function supportsProviderAddress(provider: string): boolean {
-  return provider === "ollama" || provider === "llamacpp";
+  return defaultProviderAddress(provider) !== undefined;
 }
 
 export function defaultProviderAddress(provider: string): string | undefined {
-  if (provider === "ollama") return "http://127.0.0.1:11434";
-  if (provider === "llamacpp") return "http://127.0.0.1:8080";
-  return undefined;
+  return getModelProviderSetupDescriptor(provider)?.defaultAddress;
 }
 
 export function supportsProviderCredential(provider: string): boolean {
-  return provider === "openai" || provider === "llamacpp";
+  const descriptor = getModelProviderSetupDescriptor(provider);
+  return descriptor?.credentialEnvironment !== undefined || descriptor?.acceptsCustomCredentialEnvironment === true;
 }
 
 export function parseProviderCredentialEnvironment(value: unknown): string | undefined {

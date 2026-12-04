@@ -41,7 +41,10 @@ export class ManagedLlamaHostService extends ManagedLlamaService {
 }
 export class ManagedLlamaHostRoutes extends ManagedLlamaRoutes {
   private readonly serverRoutes: ManagedLlamaServerRoutes;
-  constructor(service: ManagedLlamaHostService) { super(service); this.serverRoutes = new ManagedLlamaServerRoutes(service.server); }
+  constructor(service: ManagedLlamaHostService, allowPublishedLoopback = false) {
+    super(service, allowPublishedLoopback);
+    this.serverRoutes = new ManagedLlamaServerRoutes(service.server, allowPublishedLoopback);
+  }
   override async handle(params: Parameters<ManagedLlamaRoutes["handle"]>[0]): Promise<boolean> {
     if (await this.serverRoutes.handle(params)) return true;
     return super.handle(params);

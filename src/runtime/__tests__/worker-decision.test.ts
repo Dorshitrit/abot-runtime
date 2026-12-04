@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../ports.js";
-import type { RequestRunnerConfig } from "../config/runner/contracts.js";
 import { createWorkerDecisionRunnerConfig, createWorkerDecisionModelPolicy, createWorkerEvidenceModel } from "./support/worker-decision-model-fixture.js";
 import type { RequestToolResultsView } from "../context/request-tool-results.js";
 import {

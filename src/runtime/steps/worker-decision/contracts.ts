@@ -1,3 +1,4 @@
+import type { WorkerReportBinding } from "../../orchestration/role-calls/worker-report-binding.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import type { RequestToolResultsView } from "../../context/request-tool-results.js";
@@ -38,6 +39,7 @@ export type WorkerReturnResultSelection = Readonly<{
 export type WorkerReturnResultDecision = Readonly<{
   action: "return_result";
   result: string;
+  workerReportBinding?: WorkerReportBinding;
 }>;
 
 export type WorkerReturnFailureDecision = Readonly<{

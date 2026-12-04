@@ -10,7 +10,6 @@ import {
   type RuntimeDelegateRoleId,
 } from "../../orchestration/roles.js";
 import type {
-  RoleCapabilityDeclaredEffect,
   RoleChildReturnContext,
   RoleCallWorkerCapabilityScope,
 } from "../../orchestration/role-calls/index.js";
@@ -37,11 +36,6 @@ export const SUPERVISOR_DECISION_PHASES = Object.freeze([
 ] as const);
 
 export type SupervisorDelegateRoleId = RuntimeDelegateRoleId;
-
-export type SupervisorWorkerCapabilityAffordance = Readonly<{
-  purpose: string;
-  effect: RoleCapabilityDeclaredEffect;
-}>;
 
 export type SupervisorRespondDecision = Readonly<{
   action: "respond";

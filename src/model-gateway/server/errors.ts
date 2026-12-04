@@ -1,4 +1,4 @@
-import { isProviderContextOverflowError, PROVIDER_CONTEXT_OVERFLOW, PROVIDER_CONTEXT_OVERFLOW_HEADER } from "../protocol/provider-context-overflow.js";
+import { providerContextOverflowMarker, PROVIDER_CONTEXT_OVERFLOW_HEADER } from "../protocol/provider-context-overflow.js";
 import { isProviderStreamDisconnectionError, PROVIDER_STREAM_DISCONNECTION, PROVIDER_STREAM_DISCONNECTION_HEADER } from "../protocol/provider-stream-disconnection.js";
 import { ModelInvocationResolutionError } from "../policy/invocation-policy.js";
 import { EmbeddingProviderRequestError } from "../embeddings/execution.js";
@@ -122,9 +122,8 @@ export function respondToGatewayHandlerError(params: {
   if (handleKnownGatewayError(params)) {
     return;
   }
-  if (isProviderContextOverflowError(params.error)) {
-    params.response.setHeader(PROVIDER_CONTEXT_OVERFLOW_HEADER, PROVIDER_CONTEXT_OVERFLOW);
-  }
+  const overflow = providerContextOverflowMarker(params.error);
+  if (overflow) params.response.setHeader(PROVIDER_CONTEXT_OVERFLOW_HEADER, overflow);
   if (isProviderStreamDisconnectionError(params.error)) {
     params.response.setHeader(PROVIDER_STREAM_DISCONNECTION_HEADER, PROVIDER_STREAM_DISCONNECTION);
   }

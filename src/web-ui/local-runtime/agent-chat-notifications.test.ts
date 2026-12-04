@@ -34,6 +34,7 @@ async function setup(choice: NonNullable<Parameters<typeof agentApplicationFixtu
     await f.app.whenIdle("agent-a");
     return f.app.detail("agent-a");
   }
+  await tick(); // The registry completes its initial projection before accepting user messages.
   return { ...f, service, presence, delivery, tick, send, makeService };
 }
 

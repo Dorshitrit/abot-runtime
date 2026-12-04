@@ -20,7 +20,7 @@
       "capabilities": {
         "exec": {
           "catalogGroups": ["read", "write", "exec"],
-          "description": "Execute one trusted non-interactive shell command: /bin/bash on Linux/macOS, Windows PowerShell on native Windows. Use an explicit existing directory: `.` and relative paths start at the agent-work root, `workspace/...` selects the workspace, and absolute host paths are accepted. Commands run with the runtime OS user permissions without parsing their contents for path or sensitivity restrictions. Ask/Full require approval of the exact action; FULL+ executes without that prompt. A command still running after the foreground window yields a process ID and cursor that exec_wait can resume without restarting it.",
+          "description": "Execute one non-interactive shell command with an explicit existing directory. With the tool sandbox enabled, Bash runs offline in the selected project copy or the private session workspace. With the sandbox disabled, Linux/macOS use Bash and native Windows uses PowerShell with the runtime user's permissions; relative paths start in agent-work, workspace/... selects the configured workspace, and absolute host paths are accepted. Ask/Full require exact-action approval and Full+ runs automatically. Long-running commands return a process ID and cursor for exec_wait.",
           "routingCapability": "filesystem_inspection",
           "developmentRoles": ["inspect", "establish", "mutate", "verify", "auxiliary"],
           "eventPresentation": {

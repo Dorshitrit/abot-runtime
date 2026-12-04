@@ -6,6 +6,7 @@ import { renderSetupReasoningFields, validateSetupReasoningFields } from "./reas
 import { escapeAttribute, escapeHtml, textOf } from "../../lib/text-format.js";
 import { validateContextWindowTokens } from "./context-window.js";
 import { canEditSetupConnection } from "./connection-state.js";
+import { discoversProviderModels, modelProviderLabel, usesProviderApiKey } from "../../lib/model-provider-traits.js";
 import {
   validateRuntimeSetupBaseUrl,
   validateRuntimeSetupModelId,
@@ -17,7 +18,7 @@ export function renderProviderChoices(state) {
       (provider) => `<label class="runtime-provider-option">
     <input type="radio" name="runtimeSetupProvider" value="${escapeAttribute(provider.id)}" data-runtime-setup-field="provider" ${state.provider === provider.id ? "checked" : ""} />
     ${["openai-chatgpt", "new:openai-chatgpt"].includes(provider.id) ? `<span class="chatgpt-provider-logo">${renderChatgptLogo()}</span>` : ""}
-    <span><strong>${escapeHtml(provider.label)}</strong><small>${escapeHtml(provider.description || (provider.id !== "openai" ? "A model on your computer or server" : "A hosted model using your API key"))}</small></span>
+    <span><strong>${escapeHtml(provider.label)}</strong><small>${escapeHtml(provider.description || (usesProviderApiKey(provider.id) ? "A hosted model using your API key" : "A model on your computer or server"))}</small></span>
   </label>`,
     )
     .join("");
@@ -60,9 +61,7 @@ export function renderConnectionFields(state) {
       value: state.modelId,
       placeholder: "Exact model name",
       readonly: !canEditSetupConnection(state),
-      help: providerType === "ollama"
-        ? "Use Discover models to check installed names. Saving settings does not verify that this model is installed."
-        : "Enter the model name provided by your service.",
+      help: modelIdHelp(providerType),
     }) +
     renderConnectionField({
       idPrefix,
@@ -113,8 +112,9 @@ export function renderConnectionFields(state) {
       }) + renderConnectionInspection(state) + reasoning
     );
   }
+  const discovery = discoversProviderModels(providerType) ? renderConnectionInspection(state) : "";
   if (credentialConfigured && state.allowCredentialReplacement === false)
-    return model + reasoning;
+    return model + discovery + reasoning;
   return (
     model +
     renderConnectionField({
@@ -125,10 +125,18 @@ export function renderConnectionFields(state) {
       required: !credentialConfigured,
       placeholder: credentialConfigured
         ? "Leave blank to keep your saved key"
-        : "Enter your OpenAI API key",
+        : `Enter your ${modelProviderLabel(providerType)} API key`,
       help: "Saved privately on the ABot server. Never stored in this browser.",
-    }) + reasoning
+    }) + discovery + reasoning
   );
+}
+
+function modelIdHelp(providerType) {
+  if (providerType === "ollama")
+    return "Use Discover models to check installed names. Saving settings does not verify that this model is installed.";
+  if (discoversProviderModels(providerType))
+    return "Enter a model ID, or use Discover models to list the models your API key can use.";
+  return "Enter the model name provided by your service.";
 }
 
 export function clearConnectionSecret(container) {

@@ -1,3 +1,4 @@
+import { discoversProviderModels, usesProviderApiKey } from "../../lib/model-provider-traits.js";
 import { escapeHtml } from "../../lib/text-format.js";
 
 
@@ -13,7 +14,7 @@ function inspectionProvider(state) {
 }
 
 function inspectionLabel(state) {
-  return inspectionProvider(state) === "ollama" ? "Discover models" : "Check connection";
+  return discoversProviderModels(inspectionProvider(state)) ? "Discover models" : "Check connection";
 }
 
 function showInstalledModelChoices(container, models) {
@@ -52,11 +53,9 @@ export function createConnectionInspection({ state, container, inspectConnection
   function refreshModelWarning() {
     if (!installedModels) return;
     const model = String(state.model ?? state.modelId ?? "").trim();
-    const listed = installedModels.some((name) => modelWithDefaultTag(name) === modelWithDefaultTag(model));
-    const catalog = "Server ready. Available models: " + (installedModels.join(", ") || "none reported") + ".";
-    state.connectionInspectionMessage = model && !listed
-      ? "Model '" + model + "' was not found in the discovered Ollama models. Check its name or install it with ollama pull " + model + ". You can still save settings."
-      : catalog + " Thinking support and context capacity still require model configuration.";
+    state.connectionInspectionMessage = usesProviderApiKey(inspectionProvider(state))
+      ? hostedCatalogMessage(installedModels, model)
+      : localCatalogMessage(installedModels, model);
     updateInspectionFeedback();
   }
   function clearInstalledModels() {
@@ -90,14 +89,16 @@ export function createConnectionInspection({ state, container, inspectConnection
       if (current !== generation || target !== identity()) return;
       const models = payload?.connection?.models || [];
       state.connectionInspectionMessage = `Server ready. Available models: ${models.join(", ") || "none reported"}. Thinking support and context capacity still require model configuration.`;
-      if (inspectionProvider(state) === "ollama") {
+      if (discoversProviderModels(inspectionProvider(state))) {
         installedModels = models;
         showInstalledModelChoices(container, models);
         refreshModelWarning();
       }
     } catch {
       if (current !== generation || target !== identity()) return;
-      state.connectionInspectionMessage = "Connection check failed. Check the server address, authentication and loaded model.";
+      state.connectionInspectionMessage = usesProviderApiKey(inspectionProvider(state))
+        ? "Could not list models. Check the API key, then try again. You can still save settings."
+        : "Connection check failed. Check the server address, authentication and loaded model.";
     } finally {
       delete input.apiKey;
       if (current === generation) {
@@ -109,6 +110,20 @@ export function createConnectionInspection({ state, container, inspectConnection
   return { check, reset, refreshModelWarning };
 }
 
+
+function localCatalogMessage(models, model) {
+  const listed = models.some((name) => modelWithDefaultTag(name) === modelWithDefaultTag(model));
+  if (model && !listed)
+    return "Model '" + model + "' was not found in the discovered Ollama models. Check its name or install it with ollama pull " + model + ". You can still save settings.";
+  return "Server ready. Available models: " + (models.join(", ") || "none reported") + ". Thinking support and context capacity still require model configuration.";
+}
+
+function hostedCatalogMessage(models, model) {
+  const catalog = "Available models: " + (models.join(", ") || "none reported") + ".";
+  if (model && !models.includes(model))
+    return "Model '" + model + "' is not among the models this API key can use. " + catalog;
+  return "API key accepted. " + catalog;
+}
 
 function modelWithDefaultTag(model) {
   const name = model.slice(model.lastIndexOf("/") + 1);

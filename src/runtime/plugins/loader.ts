@@ -13,6 +13,7 @@ import type {
   RuntimePluginLoadContext,
 } from "../../plugin-contract/entrypoint.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
+import { createCommandSandbox } from "../command-sandbox/service.js";
 import type {
   CompiledPluginCapability,
   CompiledRuntimePlugin,
@@ -72,7 +73,7 @@ function compiledCapabilityFromDeclaration(
 
 type ManifestRuntimeHostContext = Pick<
   RuntimePluginLoadContext,
-  "rootDir" | "runtimeId" | "agentBridgeUrl" | "runtimePaths"
+  "rootDir" | "runtimeId" | "agentBridgeUrl" | "runtimePaths" | "commandSandbox"
 > & { pluginConfiguration: PluginConfigurationStore };
 
 function loadManifestRuntimePlugin(
@@ -112,6 +113,7 @@ function loadManifestRuntimePlugin(
     agentBridgeUrl: host.agentBridgeUrl,
     runtimePaths: host.runtimePaths,
     runtimePathResolver: createRuntimeToolPathResolver(host.runtimePaths),
+    ...(host.commandSandbox ? { commandSandbox: host.commandSandbox } : {}),
     pluginRoot: discovered.pluginRoot,
     ...configuration,
   };
@@ -170,7 +172,7 @@ export function loadConfiguredRuntimePlugins(
   if (isPluginCatalogDisabled(selection)) {
     return [];
   }
-  const cacheKey = pluginSelectionCacheKey(selection);
+  const cacheKey = JSON.stringify([config.toolSandboxEnabled === true, pluginSelectionCacheKey(selection)]);
   const configCache = compiledCatalogCache.get(config);
   const cached = configCache?.get(cacheKey);
   if (cached) {
@@ -214,6 +216,17 @@ export function loadConfiguredRuntimePlugins(
     runtimeId: config.runtimeId,
     agentBridgeUrl: config.agentBridgeUrl,
     runtimePaths: config.paths,
+    ...(config.toolSandboxEnabled === true ? {
+      commandSandbox: createCommandSandbox({
+        agentWorkDir: config.paths.agentWorkDir,
+        workspaceDir: config.paths.workspaceDir,
+        stateDir: join(config.paths.runtimeDir, "command-sandbox"),
+        runtimeStateRoot: config.paths.runtimeDir,
+        protectedPaths: [config.paths.sessionsDir, config.paths.attachmentsDir, config.paths.compiledDir,
+          config.paths.sharedDir, config.paths.traceFile, config.requestRunner.configPath,
+          ...(config.sandboxProtectedConfigPaths ?? [])],
+      }),
+    } : {}),
   };
   const manifestPlugins = selectedPlugins.map(
     ({ plugin, selectedCapabilityIds }) =>

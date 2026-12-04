@@ -17,7 +17,7 @@ export function parseSocketConnectionBundle(bundle: unknown): RuntimeBridgeConne
       url: legacy ? row.endpoint : row.agentBridgeUrl,
       token: legacy ? row.token : row.runtimeToken,
     }, row.runtimeId);
-    if (!/^[A-Za-z0-9_-]{43,128}$/.test(connection.token)) return invalid();
+    if (typeof connection.token !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(connection.token)) return invalid();
     const url = new URL(connection.url);
     if (url.search || (url.protocol === "ws:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return invalid();
     return connection;

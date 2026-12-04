@@ -15,10 +15,11 @@ export function prepareCommittedRangeReceipt(
   result: ToolImplementationOutput,
   reservation: CommittedRangeReservation,
   budget?: ToolResultBudget,
+  rangeDescription: "inserted" | "replacement" = "replacement",
 ) {
   const available = enforcePluginResultByteBudget({
     ...result,
-    output: `${result.output}\nrange_ref: ${reservation.id}\nRange: exact replacement text in the current file.`,
+    output: `${result.output}\nrange_ref: ${reservation.id}\nRange: exact ${rangeDescription} text in the current file.`,
     data: { ...result.data, range_ref: reservation.id },
   }, budget);
   if (!available.ok) return { failure: available };

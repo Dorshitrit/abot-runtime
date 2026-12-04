@@ -1,5 +1,7 @@
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import type { RequestContextProjection } from "../../context/request-context-contracts.js";
+import type { ModelStepContextCompactionController } from "../../model/model-step-port.js";
+import { createBatchControlsReferenceProjection } from "./input/batch-controls-reference-projection.js";
 import type { RoleCallDependencyResult } from "../../orchestration/role-calls/index.js";
 import type { WorkerCapabilityDescriptor } from "../../orchestration/worker-capabilities/index.js";
 import {
@@ -39,6 +41,7 @@ export function buildWorkerDecisionInput(
   options: WorkerDecisionInputOptions,
 ): {
   context: RequestContextProjection;
+  projectForCompaction?: ModelStepContextCompactionController["projectForCompaction"];
   sharedContextMessages: readonly ChatMessage[];
   format: ModelGatewayJsonSchemaFormat;
   modelStep:
@@ -79,6 +82,9 @@ function projectBuiltWorkerDecisionInput(
   } = session.contract;
   return {
     context: assembly.projection.context,
+    ...(pendingCapabilityBatchSelection && pendingCapabilityBatchSelection.length > 1 ? {
+      projectForCompaction: createBatchControlsReferenceProjection(assembly.projection.context.messages, assembly.prompt.prompt),
+    } : {}),
     sharedContextMessages: assembly.projection.sharedContextMessages,
     format,
     modelStep: diagnostic.modelStep,

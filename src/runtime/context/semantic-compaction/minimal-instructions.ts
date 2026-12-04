@@ -19,6 +19,8 @@ export function buildProjectionRepairInstructions(
 }
 
 function describeProjectionRejection(reason: ContextCompactionProjectionRepair["reason"]): string {
+  if (reason === "provider_output_incomplete")
+    return "left too little output capacity for the consumer to finish its decision";
   if (reason === "provider_context_overflow")
     return "was rejected by the provider for context capacity despite passing the local budget assessment";
   if (reason === "envelope_exceeds_available_input")

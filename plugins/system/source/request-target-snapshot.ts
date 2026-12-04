@@ -145,12 +145,13 @@ export function systemRouteMetadata(
   };
 }
 
-export function observeCapturedSystemTargets(snapshot: SystemTargetSnapshot) {
+export function observeCapturedSystemTargets(snapshot: SystemTargetSnapshot, sandboxRequired = false) {
   return {
     targets: snapshot.map((route) => ({
       id: routeTargetId(route),
       available: true,
       ...modelSafeRouteObservation(route),
+      ...(sandboxRequired ? { sandboxRequired: true, commandExecutionStatus: "not_probed" } : {}),
       guiSessionStatus: "not_checked" as const,
     })),
     availabilityScope: "request_execution_routes",

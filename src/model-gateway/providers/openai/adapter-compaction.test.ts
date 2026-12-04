@@ -7,6 +7,7 @@ import {
 import { createSemanticCompactionFormat } from "../../../runtime/context/semantic-compaction/format.js";
 import { SEMANTIC_COMPACTION_TEXT_MAX_LENGTH } from "../../../runtime/context/semantic-compaction/contracts.js";
 import { generateSemanticCompactionCandidate } from "../../../runtime/context/semantic-compaction/run.js";
+import { ModelOutputIncompleteError } from "../../../runtime/model/provider-completion.js";
 import type { ModelGatewayJsonSchemaFormat, ModelGatewayRequest } from "../../types.js";
 import { resolveModelInvocation } from "../../policy/invocation-policy.js";
 import { isTextChatMessage } from "../../protocol/message-contract.js";
@@ -48,7 +49,7 @@ function completedResponse(output: readonly unknown[] = [commentary, functionCal
 function compactionThroughAdapter(events: readonly unknown[], suffix = "") {
   const fixture = semanticContractFixture({ policy: "execution-agent-v1" });
   const requests: ModelGatewayRequest[] = [];
-  const acceptedTexts: string[] = [];
+  const rawBodies: Record<string, unknown>[] = [];
   const fetchImpl = vi.fn<typeof fetch>(async () => new Response(sse(events, suffix), {
     headers: { "Content-Type": "text/event-stream" },
   }));
@@ -59,16 +60,17 @@ function compactionThroughAdapter(events: readonly unknown[], suffix = "") {
       endpoint: "raw", requestBody, invocation: resolveModelInvocation(requestBody), fetchImpl,
     });
     if (result.kind !== "raw") throw new Error("Expected raw compaction output");
-    const text = String(result.body.text);
-    acceptedTexts.push(text);
-    return { text, meta: {} };
+    rawBodies.push(result.body);
+    const { text, providerCompletionReason, usage } = result.body;
+    if (typeof text !== "string") throw new Error("Expected raw compaction text");
+    return { text, meta: { providerCompletionReason, usage } };
   });
   const generateAndCommit = async () => {
     const candidate = await generateSemanticCompactionCandidate(fixture.params);
     fixture.store.commit(candidate);
     return candidate;
   };
-  return { ...fixture, requests, acceptedTexts, fetchImpl, generateAndCommit };
+  return { ...fixture, requests, rawBodies, fetchImpl, generateAndCommit };
 }
 
 beforeEach(() => vi.stubEnv("NATIVE_TEST_KEY", "fixture-only"));
@@ -99,7 +101,7 @@ test("compaction keeps its input and real schema, then validates only terminal f
   expect(payload.parallel_tool_calls).toBe(false);
   expect(payload).not.toHaveProperty("text");
   expect(JSON.stringify(payload)).not.toContain("postValidatedSchemaConstraints");
-  expect(fixture.acceptedTexts).toEqual([checkpointArguments]);
+  expect(fixture.rawBodies).toMatchObject([{ text: checkpointArguments }]);
   expect(candidate.continuation).toEqual(continuation);
   expect(candidate.sourceDigests).toEqual([{
     sourceRef: fixture.source.sourceRef,
@@ -109,12 +111,36 @@ test("compaction keeps its input and real schema, then validates only terminal f
   expect(fixture.store.get(fixture.params.scopeId)).toEqual(candidate);
 });
 
+test("an explicit compaction output limit preserves usage without exposing or committing a checkpoint", async () => {
+  const fixture = compactionThroughAdapter([...provisionalEvents, {
+    type: "response.incomplete",
+    response: {
+      status: "incomplete",
+      output: [commentary, functionCall],
+      incomplete_details: { reason: "max_output_tokens" },
+      usage: { input_tokens: 40, output_tokens: 16, total_tokens: 56 },
+    },
+  }]);
+  const result = fixture.generateAndCommit();
+  await expect(result).rejects.toBeInstanceOf(ModelOutputIncompleteError);
+  await expect(result).rejects.toMatchObject({
+    modelStep: "context.compact", providerCompletionReason: "max_output_tokens",
+    providerInputTokens: 40, providerOutputTokens: 16, providerTotalTokens: 56,
+  });
+  expect(fixture.rawBodies).toEqual([{
+    text: "", thinking: "", providerCompletionReason: "max_output_tokens",
+    usage: { inputTokens: 40, outputTokens: 16, totalTokens: 56 },
+  }]);
+  expect(fixture.invoke).toHaveBeenCalledOnce();
+  expect(fixture.store.get(fixture.params.scopeId)).toBeUndefined();
+});
+
 test.each([
   ["EOF", undefined, "", "not completed"],
   ["DONE without completed", undefined, "data: [DONE]\n\n", "not completed"],
-  ["incomplete", { type: "response.incomplete", response: {
-    status: "incomplete", output: [functionCall], incomplete_details: { reason: "max_output_tokens" },
-  } }, "", "incomplete"],
+  ["content filter", { type: "response.incomplete", response: {
+    status: "incomplete", output: [functionCall], incomplete_details: { reason: "content_filter" },
+  } }, "", "openai response incomplete: content_filter"],
   ["provider error", { type: "error", error: { message: "fixture provider failure" } }, "", "fixture provider failure"],
   ["commentary alone", completedResponse([commentary]), "", "exactly one call"],
   ["wrong function", completedResponse([{ ...functionCall, name: "another_function" }]), "", "name mismatch"],
@@ -124,7 +150,7 @@ test.each([
   ], suffix);
   await expect(fixture.generateAndCommit()).rejects.toThrow(message);
   expect(fixture.invoke).toHaveBeenCalledOnce();
-  expect(fixture.acceptedTexts).toEqual([]);
+  expect(fixture.rawBodies).toEqual([]);
   expect(fixture.store.get(fixture.params.scopeId)).toBeUndefined();
 });
 
@@ -142,7 +168,7 @@ test("a completed function still passes through runtime continuation post-valida
     validationStage: "semantic_compaction",
     issues: [expect.objectContaining({ code: "context_compaction_continuation_invalid" })],
   });
-  expect(fixture.acceptedTexts.length).toBeGreaterThan(0);
-  expect(fixture.acceptedTexts.every((text) => text === invalidArguments)).toBe(true);
+  expect(fixture.rawBodies.length).toBeGreaterThan(0);
+  expect(fixture.rawBodies.every(({ text }) => text === invalidArguments)).toBe(true);
   expect(fixture.store.get(fixture.params.scopeId)).toBeUndefined();
 });

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { defaultProviderAddress, parseProviderCredentialEnvironment } from "./runtime-setup-provider-options.js";
 import { applySetupPromptCache } from "./runtime-setup-prompt-cache.js";
+import { getModelProviderSetupDescriptor, modelProviderCredentialEnvironment } from "../src/model-gateway/providers/setup-descriptors.js";
 import { applySetupReasoningSummary } from "../src/model-gateway/providers/openai/setup-reasoning-summary.js";
 import { buildSetupModelReasoning, type SetupModelOptions } from "./runtime-setup-model-options.js";
 
@@ -93,12 +94,8 @@ export function buildProviderConfig(
 ): JsonObject {
   if (provider === "openai-chatgpt")
     return { type: provider, settings: { accountRef: requireChatGptAccountRef(accountRef) } };
-  if (provider === "openai") {
-    return {
-      type: "openai",
-      apiKeyEnv: "OPENAI_API_KEY",
-    };
-  }
+  const credentialEnvironment = modelProviderCredentialEnvironment(provider);
+  if (credentialEnvironment) return { type: provider, apiKeyEnv: credentialEnvironment };
   if (provider === "ollama") {
     return {
       type: "ollama",
@@ -139,10 +136,14 @@ export function buildModelConfig(
     ? calibration["toolPayload.raw"]
     : {};
   const shouldApplyOllamaSetupCalibration = provider === "ollama";
-  const isOpenAIResponsesSetup = provider === "openai" || provider === "openai-chatgpt";
-  const shouldApplyOpenAiStepTimeouts = isOpenAIResponsesSetup;
+  const defaults = getModelProviderSetupDescriptor(provider)?.profileDefaults ?? {};
+  const resolvedContextWindowTokens = contextWindowTokens ?? defaults.contextWindowTokens;
   const modelConfig = {
     ...template,
+    ...(defaults.supportsThinking === undefined ? {} : { supportsThinking: defaults.supportsThinking }),
+    ...(defaults.inputModalities
+      ? { capabilities: { inputModalities: [...defaults.inputModalities], outputModalities: ["text"] } }
+      : {}),
     ...buildSetupModelReasoning(
       provider,
       isRecord(template.generation) ? template.generation : {},
@@ -166,13 +167,13 @@ export function buildModelConfig(
     label: label ?? model,
     provider,
     model,
-    ...(contextWindowTokens !== undefined
-      ? { contextWindowTokens: parseContextWindowTokens(contextWindowTokens) }
+    ...(resolvedContextWindowTokens !== undefined
+      ? { contextWindowTokens: parseContextWindowTokens(resolvedContextWindowTokens) }
       : {}),
-    ...(isOpenAIResponsesSetup
+    ...(defaults.executionPolicy
       ? {
           execution: {
-            policy: "execution-agent-v1",
+            policy: defaults.executionPolicy,
           },
         }
       : {}),
@@ -196,13 +197,13 @@ export function buildModelConfig(
   if (applyCreationTemperature) applyLocalTemperatureDefault(modelConfig, provider);
   applySetupPromptCache(modelConfig, provider, modelOptions.promptCache);
   applySetupReasoningSummary(modelConfig, provider, modelOptions.reasoningSummary);
-  if (!shouldApplyOpenAiStepTimeouts) return modelConfig;
+  if (defaults.longStepTimeoutMs === undefined) return modelConfig;
   return {
     ...modelConfig,
     calibration: {
       ...calibration,
-      "context.compact": { timeoutMs: 300_000, ...compaction },
-      "toolPayload.raw": { timeoutMs: 300_000, ...rawPayload },
+      "context.compact": { timeoutMs: defaults.longStepTimeoutMs, ...compaction },
+      "toolPayload.raw": { timeoutMs: defaults.longStepTimeoutMs, ...rawPayload },
     },
   };
 }

@@ -85,6 +85,7 @@ export async function runPlannerDecision(
           controller: createPolicyModelStepCompactionController(request, {
             consumer: PLANNER_DECISION_MODEL_STEP,
             call: options.call,
+            plannerReportHead: options.dependencyHead,
             superFailureOwner: superCompactionFailureOwner(
               request.executionPolicy.authority,
               {

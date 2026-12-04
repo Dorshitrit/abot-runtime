@@ -15,7 +15,8 @@
     "jszip": "^3.10.1",
     "pdf-parse": "2.4.5",
     "postcss": "^8.5.26",
-    "ws": "^8.21.0"
+    "qrcode-generator": "2.0.4",
+    "ws": "^8.23.0"
   },
   "description": "Open runtime for local AI agents.",
   "devDependencies": {
@@ -25,7 +26,7 @@
     "prettier": "^3.8.1",
     "tsx": "^4.23.13",
     "typescript": "^6.0.2",
-    "vitest": "^4.1.11",
+    "vitest": "^4.1.12",
     "yaml": "^2.9.1"
   },
   "engines": {
@@ -131,6 +132,8 @@
     "plugins/exec/",
     "plugins/filesystem/",
     "plugins/filesystem-ea/",
+    "plugins/gmail/",
+    "plugins/google-calendar/",
     "plugins/json-inspector/",
     "plugins/local-search/",
     "plugins/memory/",
@@ -173,6 +176,7 @@
     "check:public-snapshot": "tsx scripts/public-snapshot/check-public-snapshot.ts",
     "check:publication": "tsx scripts/check-publication-readiness.ts",
     "check:runtime-package": "tsx scripts/check-runtime-package-contents.ts",
+    "check:source-usage": "tsx scripts/check-source-usage.ts",
     "clean-dist": "tsx scripts/clean-dist.ts",
     "clean:dev-state": "tsx scripts/clean-dev-state.ts",
     "copy-build-assets": "tsx scripts/copy-build-assets.ts",
@@ -186,11 +190,11 @@
     "test": "vitest",
     "typecheck:all": "tsc -p tsconfig.json --noEmit",
     "typecheck:plugins": "tsc -p tsconfig.plugins.json",
-    "validate": "npm run check:plugin-build && npm run typecheck:all && npm test -- --run && npm run build && npm run check:plugins && npm run smoke:runtime-package && npm run check:runtime-package && npm run smoke:packed-runtime-package && npm run check:publication && npm run check:public-snapshot",
+    "validate": "npm run check:plugin-build && npm run typecheck:all && npm run check:source-usage && npm test -- --run && npm run build && npm run check:plugins && npm run smoke:runtime-package && npm run check:runtime-package && npm run smoke:packed-runtime-package && npm run check:publication && npm run check:public-snapshot",
     "web-ui": "tsx scripts/build-host-companion.ts && tsx src/web-ui/server.ts",
     "web-ui:install-user-services": "tsx scripts/install-runtime-web-ui-user-services.ts"
   },
   "type": "module",
   "types": "./dist/src/runtime/index.d.ts",
-  "version": "2.5.0"
+  "version": "2.6.0"
 }

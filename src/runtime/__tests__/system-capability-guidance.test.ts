@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { discoverAgentPluginManifests } from "../plugins/manifest-discovery.js";
 import { projectManifestRuntimeContract } from "../plugins/manifest-projection.js";
+import { createSkillsContextProvider } from "../context/skills-context.js";
+import { buildBatchCapabilityExecutionGuidance } from "../steps/capability-execution-guidance.js";
 
 const system = discoverAgentPluginManifests(process.cwd()).find(
   (plugin) => plugin.manifest.name === "system",
@@ -42,5 +44,33 @@ describe("SYSTEM action guidance selection", () => {
     expect(projected.capabilities).toEqual([]);
     expect(projected.capabilitySkills).toEqual({});
     expect(projected.skills).toEqual({});
+  });
+
+  test("desktop control has its own catalog group, apart from commands and applications", () => {
+    const projected = projectManifestRuntimeContract(system, guidance.map(([id]) => id));
+    const groupsOf = Object.fromEntries(projected.capabilities.map(({ definition }) =>
+      [definition.name, definition.catalogGroups]));
+
+    expect(groupsOf).toEqual({
+      system_targets: ["system"], system_command: ["system"],
+      system_applications: ["system"], system_launch: ["system"],
+      computer_desktops: ["desktop"], computer_observe: ["desktop"], computer_act: ["desktop"],
+    });
+  });
+
+  test("one prompt shows each packaged guide once across all SYSTEM capabilities", async () => {
+    const projected = projectManifestRuntimeContract(system, guidance.map(([id]) => id));
+    const provider = createSkillsContextProvider({
+      skills: projected.skills, actionSkills: projected.capabilitySkills,
+    });
+    const invocations = await Promise.all(guidance.map(async ([id], index) =>
+      ({ slot: `slot_${index + 1}`, capabilityId: id, guidance: await provider.getActionContext(id) })));
+
+    const text = buildBatchCapabilityExecutionGuidance(invocations, ({ capabilityId, guidance: body }) =>
+      [`### ${capabilityId}`, body]).join("\n");
+
+    for (const skill of Object.values(projected.skills)) {
+      expect(text.split(skill.trim()).length - 1).toBe(1);
+    }
   });
 });

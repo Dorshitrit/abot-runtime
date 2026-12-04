@@ -182,10 +182,11 @@ test("S8: multiple Workers preserve separate evidence through independent SUPER 
       ),
     ).toBe(true);
   }
-  const compactCalls = fixture.calls.filter(
-    ({ step }) => step === "super.compact.continuation",
-  );
-  expect(compactCalls).toHaveLength(5);
+  const compactCalls = fixture.calls.filter(({ step }) => step === "super.compact.continuation");
+  expect(compactCalls).toHaveLength(4);
+  const wholeSources = fixture.calls.filter(({ step }) => step === "super.compact.whole_source");
+  expect(wholeSources.map(({ messages }) => JSON.parse(messages[1]!.content).sourceSlice.sourceRef))
+    .toEqual([dependencyResultSourceRef("result-1")]);
   expect(
     fixture.events.filter(
       ({ name }) => name === "context.compaction.completed",

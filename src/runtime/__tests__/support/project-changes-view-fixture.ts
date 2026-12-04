@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 // @ts-expect-error Browser composition has no declaration.
 import { createConversationViewFeature } from "../../../web-ui/app/controllers/conversation-view-feature.js";
+import { createConversationFileRequests } from "../../../web-ui/app/services/runtime-web-client/conversation-files.js";
 import type { ProjectChanges, ProjectOperationChanges } from "../../../web-ui/app/services/runtime-web-client/project-changes.js";
 import { createFilePreviewDom } from "./conversation-file-preview-dom.js";
 import { ContextElement } from "./composer-context-window-dom.js";
@@ -27,8 +28,12 @@ export function projectChangesFixture({ summary = changes, width = 1400, excerpt
     tool: "write_file", executorRole: "supervisor", ok: true,
     meta: { path: "notes.txt", outputPreview: excerpt, fileOutput: { version: 1, location: "agent_work", rootId: "sha256:" + "a".repeat(64), relativePath: "notes.txt", logicalPath: "notes.txt", operation: "created" } },
   }, { type: "completed", requestId: "last", eventSequence: 2 }];
+  const { supportsConversationFiles, conversationFileUrl } = createConversationFileRequests({
+    requestApi: vi.fn(), resolveApiPath: path => "/web-api" + path,
+    origin: dom.viewport.location.href, getConfig: () => ({backend: "runtime"}),
+  });
   const client = {
-    supportsProjectChanges: () => true, supportsConversationFiles: () => true,
+    supportsProjectChanges: () => true, supportsConversationFiles, conversationFileUrl,
     loadProjectChanges: vi.fn(async () => ({ ok: true, changes: summary })),
     loadProjectChangeDiff: vi.fn(async () => ({ ok: true, file: operation.preview! })),
     loadProjectOperationChanges: vi.fn(async () => ({ ok: true, change: operation })),

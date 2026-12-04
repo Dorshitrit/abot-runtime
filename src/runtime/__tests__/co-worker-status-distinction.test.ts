@@ -4,7 +4,7 @@ import { learningFailureReason } from "../passive-learning/status-projection.js"
 import { DEFAULT_LEARNING_PREFERENCES } from "../passive-learning/store.js";
 import type { LearningBackgroundDependencies } from "../passive-learning/background-dependencies.js";
 // @ts-expect-error Browser-only presentation has no declaration surface.
-import { learningCoveragePresentation, learningFailurePresentation, learningIntroText, learningStateLabel } from "../../web-ui/app/components/passive-learning/presentation.js";
+import { learningCoveragePresentation, learningFailurePresentation, learningStateLabel } from "../../web-ui/app/components/passive-learning/presentation.js";
 // @ts-expect-error Browser-only presentation has no declaration surface.
 import { coWorkerActivityStates, coWorkerActivityTones, coWorkerAgentState } from "../../web-ui/app/components/passive-learning/agent-state.js";
 
@@ -25,7 +25,6 @@ describe("Co-worker collection and processing status", () => {
     expect(status.collectionReason).toBeUndefined();
     expect(learningStateLabel(status)).toBe("Collecting");
     expect(learningCoveragePresentation(status).label).toBe("App content available");
-    expect(learningIntroText(status)).toBe("Learning from visible computer activity.");
     expect(coWorkerActivityStates(status)).toMatchObject({ collection: ["Collecting", "No hours restriction"], processing: ["Needs attention", "No hours restriction"] });
     expect(coWorkerActivityTones(status)).toEqual({ collection: "active", processing: "attention", proactive: "off" });
     expect(coWorkerAgentState({ status })).toMatchObject({ mode: "attention", title: "Let’s check the learning model." });

@@ -1,4 +1,3 @@
-import type { ChatMessage } from "../../model-gateway/types.js";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { projectOllamaFormat, toOpenAIResponsesTextFormat } from "../../model-gateway/structured-output.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";

@@ -95,7 +95,11 @@ export async function createSystemOutputCapture(root: string, retentionMs: numbe
       } catch { securityFailure ??= "output_protection_failed"; executable = "[REDACTED]"; }
       spawnedProcess = { ...spawnedProcess, executable };
     }
-    processResult = { exitCode: result.exitCode, status: result.status, outputTruncated: result.outputTruncated,
+    processResult = {
+      ...(result.workspace ? { workspace: result.workspace } : {}),
+      ...(result.appliedFiles ? { appliedFiles: result.appliedFiles } : {}),
+      ...(result.changeSetId ? { changeSetId: result.changeSetId } : {}),
+      exitCode: result.exitCode, status: result.status, outputTruncated: result.outputTruncated,
       stdout: "", stderr: "", ...(spawnedProcess ? { spawnedProcess } : {}) };
   }
 
@@ -121,6 +125,9 @@ export async function createSystemOutputCapture(root: string, retentionMs: numbe
       try {
         const temporary = join(directory, "receipt.tmp");
         await writeFile(temporary, JSON.stringify({ kind: "system_command_output_v1", ...receipt,
+          ...(processResult?.workspace ? {workspace: processResult.workspace} : {}),
+          ...(processResult?.appliedFiles ? { appliedFiles: processResult.appliedFiles } : {}),
+          ...(processResult?.changeSetId ? { changeSetId: processResult.changeSetId } : {}),
           processStatus: processResult?.status, exitCode: processResult?.exitCode, spawnedProcess: processResult?.spawnedProcess,
           ...(securityFailure ? { securityFailure } : {}), ...(storageFailure ? { storageFailure } : {}) }),
         { flag: "wx", mode: 0o600, flush: true });

@@ -1,3 +1,4 @@
+import { isIssuedWorkerReportBinding } from "./worker-report-binding.js";
 import { isOptionalRoleCapabilityIntent } from "./capability-intent.js";
 import { isWorkerSteeringVersion } from "./worker-steering.js";
 import { isRuntimeDelegateRoleId, RUNTIME_ROOT_ROLE_ID } from "../roles.js";
@@ -159,7 +160,7 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
           "outcome",
           "summary",
         ],
-        ["receipt", "steeringVersion"],
+        ["receipt", "steeringVersion", "workerReportBinding"],
       ) &&
         input.authority === "runtime" &&
         typeof input.callerCallId === "string" &&
@@ -167,6 +168,7 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
         (input.outcome === "completed" || input.outcome === "failed" || input.outcome === "yielded") &&
         (input.steeringVersion === undefined || isWorkerSteeringVersion(input.steeringVersion)) &&
         typeof input.summary === "string" &&
+        (input.workerReportBinding === undefined || isIssuedWorkerReportBinding(input.workerReportBinding)) &&
         receipt !== null
         ? {
             ok: true,
@@ -177,6 +179,7 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
               childCallId: input.childCallId,
               outcome: input.outcome,
               summary: input.summary,
+              ...(input.workerReportBinding ? { workerReportBinding: input.workerReportBinding } : {}),
               ...(input.steeringVersion !== undefined ? { steeringVersion: input.steeringVersion as number } : {}),
               ...(receipt ? { receipt } : {}),
             },

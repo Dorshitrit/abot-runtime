@@ -1,9 +1,14 @@
+import { modelProviderTraits, supportsProviderPromptCache } from "../../lib/model-provider-traits.js";
 import { escapeAttribute } from "../../lib/text-format.js";
 
-function isOpenAIModel(file, dashboard) {
-  if (file.kind !== "model") return false;
+function modelProviderType(file, dashboard) {
+  if (file.kind !== "model") return "";
   const provider = file.config?.provider;
-  return dashboard?.files?.runtime?.config?.models?.providers?.[provider]?.type === "openai";
+  return dashboard?.files?.runtime?.config?.models?.providers?.[provider]?.type || "";
+}
+
+function supportsModelPromptCache(file, dashboard) {
+  return supportsProviderPromptCache(modelProviderType(file, dashboard));
 }
 
 export function isImplicitPromptCacheOption(value) {
@@ -17,9 +22,9 @@ export function parsePromptCacheInput(checked) {
 }
 
 export function renderModelPromptCache(file, dashboard) {
-  if (!isOpenAIModel(file, dashboard)) return "";
+  if (!supportsModelPromptCache(file, dashboard)) return "";
   const checked = isImplicitPromptCacheOption(file.config?.options?.prompt_cache_options) ? "checked" : "";
-  return '<label class="config-toggle"><input type="checkbox" data-config-action="field" data-kind="model" data-id="' + escapeAttribute(file.id) + '" data-path="' + escapeAttribute(JSON.stringify(["options", "prompt_cache_options"])) + '" data-value-type="prompt-cache" ' + checked + ' /><span>Optimize prompt caching</span><small>Applies only to Execution Agent decisions. Requires GPT-5.6+ or compatible OpenAI API support for explicit cache boundaries. Unchecked keeps provider defaults.</small></label>';
+  return '<label class="config-toggle"><input type="checkbox" data-config-action="field" data-kind="model" data-id="' + escapeAttribute(file.id) + '" data-path="' + escapeAttribute(JSON.stringify(["options", "prompt_cache_options"])) + '" data-value-type="prompt-cache" ' + checked + ' /><span>Optimize prompt caching</span><small>' + modelProviderTraits(modelProviderType(file, dashboard)).promptCacheHelp + '</small></label>';
 }
 
 export function cleanupModelPromptCache(file, dashboard, path) {
@@ -29,6 +34,6 @@ export function cleanupModelPromptCache(file, dashboard, path) {
   if (!providerChanged && !cacheChanged) return;
   const options = file.config?.options;
   if (!options || typeof options !== "object" || Array.isArray(options)) return;
-  if (!isOpenAIModel(file, dashboard)) delete options.prompt_cache_options;
+  if (!supportsModelPromptCache(file, dashboard)) delete options.prompt_cache_options;
   if (Object.keys(options).length === 0) delete file.config.options;
 }

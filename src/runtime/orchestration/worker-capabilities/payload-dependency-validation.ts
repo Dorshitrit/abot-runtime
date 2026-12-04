@@ -1,6 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { isDependencyObservationList } from "../../context/super-dependency-observations.js";
+import { readSuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
 import {
   isRoleCallResultText,
+  projectRoleCallDependencyResults,
   ROLE_CALL_OBJECTIVE_MAX_LENGTH,
   type RoleCallFrame,
 } from "../role-calls/index.js";
@@ -12,6 +15,7 @@ type PayloadAuthorInput = Parameters<WorkerCapabilityPayloadAuthor["author"]>[0]
 export function isWorkerPayloadDependencyContextValid(
   results: PayloadAuthorInput["dependencyResults"],
   call: RoleCallFrame,
+  settledCapabilityResults?: PayloadAuthorInput["settledCapabilityResults"],
 ): boolean {
   const projected = results ?? [];
   if (
@@ -20,6 +24,13 @@ export function isWorkerPayloadDependencyContextValid(
   ) {
     return false;
   }
+  if (projected.some((row) => row?.inheritedReportEvidence !== undefined)) {
+    const binding = settledCapabilityResults && readSuperWorkerCompactionSidecar(settledCapabilityResults);
+    if (!binding || binding.callId !== call.callId || !binding.head.state.calls.includes(call)) return false;
+    const canonical = projectRoleCallDependencyResults(binding.head, call);
+    if (!projected.every((row, index) => isObjectRecord(row) &&
+        isDeepStrictEqual(row.inheritedReportEvidence, canonical[index]?.inheritedReportEvidence))) return false;
+  }
   return projected.every((candidate, index) => {
     if (!isObjectRecord(candidate)) return false;
     const keys = Object.keys(candidate);
@@ -27,7 +38,7 @@ export function isWorkerPayloadDependencyContextValid(
     const producerObjective = candidate.producerObjective;
     return (
       keys.length >= 5 &&
-      keys.length <= 8 &&
+      keys.length <= 9 &&
       keys.every(
         (key) =>
           key === "resultRef" ||
@@ -36,6 +47,7 @@ export function isWorkerPayloadDependencyContextValid(
           key === "roleId" ||
           key === "outcome" ||
           key === "summary" ||
+          key === "inheritedReportEvidence" ||
           key === "semanticCheckpoints" || key === "observations",
       ) &&
       candidate.resultRef === call.dependencyResultRefs[index] &&

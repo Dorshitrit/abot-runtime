@@ -1,3 +1,5 @@
+import type { ModelReasoningLevel } from "./types.js";
+
 export type ModelInvocationStepOwner = "runtime-core" | "tool-extension";
 
 export type ModelInvocationRole =
@@ -23,6 +25,8 @@ export type RegisteredModelInvocationStepDefinition = {
   readonly role: ModelInvocationRole;
   readonly lane: ModelInvocationLane;
   readonly defaultFormat: ModelInvocationFormat;
+  /** Non-binding: an overlay configured for this exact step replaces it. */
+  readonly defaultReasoningEffort?: ModelReasoningLevel;
   readonly outputContract: string;
   readonly attachmentPolicy?: ModelInvocationAttachmentPolicy;
 };

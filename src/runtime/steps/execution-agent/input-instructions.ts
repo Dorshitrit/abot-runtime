@@ -20,6 +20,7 @@ export function buildExecutionInputInstructions(params: Readonly<{
   directMemoryAuthoring: boolean;
   remainingExecutions: number;
   stablePrefix: boolean;
+  resultBudgetCharacters?: number;
 }>): Readonly<{ instructions: string; referenceMessages: readonly ChatMessage[] }> {
   const { request } = params;
   const instructionOptions = { ...params.options, stableContract: params.stablePrefix };
@@ -41,6 +42,7 @@ export function buildExecutionInputInstructions(params: Readonly<{
       ...informationBasketModelInstructions(params.remainingExecutions > 0 && request.informationBasket !== undefined),
     ].join("\n"),
     hasCapabilities: params.capabilities.length > 0,
+    resultBudgetReference: resolveResultBudgetReference(params.stablePrefix, params.resultBudgetCharacters),
   });
   if (!params.stablePrefix) return { instructions, referenceMessages: scheduled.referenceMessages };
   return {
@@ -50,4 +52,14 @@ export function buildExecutionInputInstructions(params: Readonly<{
       ...(instructions.trim() ? [{ role: "system" as const, content: instructions }] : []),
     ],
   };
+}
+
+/** The stable contract message carries limits; without it the instruction states the value. */
+function resolveResultBudgetReference(
+  stablePrefix: boolean,
+  resultBudgetCharacters: number | undefined,
+): string | undefined {
+  if (resultBudgetCharacters === undefined) return undefined;
+  if (stablePrefix) return "limits.resultBudgetChars";
+  return `${resultBudgetCharacters.toLocaleString("en-US")} characters`;
 }

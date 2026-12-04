@@ -4,6 +4,7 @@ import type {
   ExecutionAgentDecisionParseResult,
 } from "./contracts.js";
 import { parseExecutionWorkPlanReport } from "./work-plan-contract.js";
+import { canCarryWorkPlanReport } from "./capability-load-contract.js";
 
 export function parseDecisionWithWorkPlan(
   text: string,
@@ -22,6 +23,18 @@ export function parseDecisionWithWorkPlan(
   const record = readStructuredDecisionEnvelope(value);
   if (!record || !Object.hasOwn(record, "workPlan"))
     return parseAction(text, options);
+  if (!canCarryWorkPlanReport(record.action))
+    return {
+      ok: false,
+      stage: "domain_parser",
+      issues: [
+        {
+          code: "execution_agent_work_plan_not_carried",
+          path: "decision.workPlan",
+          message: "workPlan cannot be attached to load_capabilities.",
+        },
+      ],
+    };
   const workPlan = parseExecutionWorkPlanReport(
     record.workPlan,
     options.workPlan,

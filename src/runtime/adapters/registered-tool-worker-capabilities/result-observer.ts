@@ -5,6 +5,7 @@ import type {
 } from "../../../capabilities/tool-types.js";
 import type { WorkerCapabilityAdapterResult } from "../../orchestration/worker-capabilities/index.js";
 import type { RegisteredToolNormalInvocationResult } from "../registered-tool-normal-invocations.js";
+import { confirmsMutation, successfulObservationOutput, confirmsMixedObservation } from "./operation-input-references.js";
 import { executionProtocolError } from "./errors.js";
 import { createRegisteredToolWorkerFailureOutcomeFingerprint } from "./failure-outcome-fingerprint.js";
 import {
@@ -118,7 +119,7 @@ function observeExternalResultLegacy(
     );
   }
   if (execution.ok) {
-    const output = nonEmpty(execution.output);
+    const output = successfulObservationOutput(execution);
     if (!output) {
       return Object.freeze({
         result: Object.freeze({
@@ -163,7 +164,7 @@ function observeMixedResult(
   directRoot: boolean,
 ): ProjectedExternalResult {
   const output = nonEmpty(execution.output);
-  if (execution.ok && execution.data?.mutationEvidence === true) {
+  if (confirmsMutation(execution)) {
     const references = projectToolTargetReferences(completionActions);
     const referenceData = projectMutationGrounding(
       execution.data?.mutationGrounding,
@@ -179,12 +180,7 @@ function observeMixedResult(
       }),
     });
   }
-  if (
-    execution.ok &&
-    (output ||
-      execution.data?.currentStateEvidence === true ||
-      execution.data?.stateAlreadySatisfied === true)
-  ) {
+  if (confirmsMixedObservation(execution)) {
     const observation = output
       ? projectObservationOutput(output, directRoot)
       : {
@@ -233,7 +229,7 @@ function observeMutationResult(
   directRoot: boolean,
 ): ProjectedExternalResult {
   const output = nonEmpty(execution.output);
-  if (execution.ok && execution.data?.mutationEvidence === true) {
+  if (confirmsMutation(execution)) {
     const references = projectToolTargetReferences(completionActions);
     const referenceData = projectMutationGrounding(
       execution.data?.mutationGrounding,

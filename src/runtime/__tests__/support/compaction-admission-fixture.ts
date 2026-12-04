@@ -82,7 +82,7 @@ export function createAdmissionFixture(
     text: "ok",
     meta: {},
   }));
-  const counts = [...(options.counts ?? [23_814, 22_673, 21_000])];
+  const counts = [...(options.counts ?? [29_814, 27_673, 21_000])];
   const countInputTokens = vi.fn<
     NonNullable<ModelGatewayClient["countInputTokens"]>
   >(async () => ({

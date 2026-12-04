@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { assertBoundDependencyObservations } from "../../../context/super-dependency-observations.js";
 import {
   projectRoleCallDependencyResults,
@@ -43,5 +44,6 @@ function matchesCanonicalDependencyResult(
   if (result.producerObjective !== expected.producerObjective) return false;
   if (result.roleId !== expected.roleId) return false;
   if (result.outcome !== expected.outcome) return false;
+  if (!isDeepStrictEqual(result.inheritedReportEvidence, expected.inheritedReportEvidence)) return false;
   return result.summary === expected.summary;
 }

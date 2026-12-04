@@ -82,7 +82,6 @@ test("delegation preserves exact captured Skill capsules alongside Worker group 
   const before = JSON.stringify(head.state);
   const input = buildSupervisorDelegationInput(f.request, {
     toolResults: EMPTY_RESULTS, skillReadHead: head,
-    workerCapabilityAffordances: [{ purpose: "CAPABILITY_DESCRIPTION_SENTINEL", effect: "mutation" }],
     availableWorkerCapabilityCatalog: [{ groupId: "write", memberCount: 1, effects: ["mutation"] }],
   });
   const serialized = JSON.stringify(input.context.messages);
@@ -100,9 +99,7 @@ test("delegation preserves exact captured Skill capsules alongside Worker group 
     document: CORE_SKILL_DOCUMENT,
   });
   expect(input.context.budget.parts.referenceInputTokens).toBeGreaterThan(0);
-  expect(serialized).not.toContain("CAPABILITY_DESCRIPTION_SENTINEL");
   expect(serialized).not.toContain("runtime_execution_capability_catalog_v1");
-  expect(input.workerCapabilityAffordances).toEqual([]);
   expect(input.availableWorkerCapabilityCatalog).toEqual([{ groupId: "write", memberCount: 1, effects: ["mutation"] }]);
   expect(JSON.stringify(input.format)).toContain("workerCapabilityScope");
   expect(f.ledger.current()).toBe(head);

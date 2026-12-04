@@ -7,6 +7,7 @@ import {
   createRegisteredToolResultBudget,
   assertRegisteredToolResultMetadataFits,
 } from "./result-budget.js";
+import { projectOperationInputReferences } from "../../registered-tool-worker-capabilities/operation-input-references.js";
 import { randomUUID } from "node:crypto";
 import {
   buildToolCompletedEventActions,
@@ -154,6 +155,7 @@ async function executePreparedNormalInvocation(params: {
   const resultBudget = createRegisteredToolResultBudget({
     call: params.call,
     definition: params.target.registration.definition,
+    operation: params.target.operation,
     selectedReferences: params.selectedReferences,
   });
   assertRegisteredToolResultMetadataFits(resultBudget);
@@ -309,6 +311,7 @@ async function executePreparedNormalInvocation(params: {
     result,
     completionActions,
   });
+  const { operationInputReferences } = projectOperationInputReferences(result, params.target.operation);
   await params.executor.effectPersistence?.afterEffect({
     executionId: effectExecutionId,
     outcome: settled,
@@ -322,5 +325,5 @@ async function executePreparedNormalInvocation(params: {
     ...(completedEventMeta ? { meta: completedEventMeta } : {}),
     ...(completedCopy ?? {}),
   });
-  return settled;
+  return operationInputReferences ? Object.freeze({ ...settled, operationInputReferences }) : settled;
 }

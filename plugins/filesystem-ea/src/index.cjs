@@ -689,7 +689,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/streams-script.ts
+// src/shared/windows-file-io/streams-script.ts
 var WINDOWS_FILESYSTEM_STREAMS = String.raw`
 public static partial class AbotFilesystem {
   static void RequireUnnamedDataStreamOnly(SafeFileHandle file) {
@@ -714,7 +714,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/storage-script.ts
+// src/shared/windows-file-io/storage-script.ts
 var WINDOWS_FILESYSTEM_STORAGE = String.raw`
 public static partial class AbotFilesystem {
   static void RequireReplaceableStorage(SafeFileHandle file) {
@@ -726,7 +726,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/publication-script.ts
+// src/shared/windows-file-io/publication-script.ts
 var WINDOWS_FILESYSTEM_PUBLICATION = String.raw`
 public static partial class AbotFilesystem {
   static void CheckLinkPublication(int status) {
@@ -756,7 +756,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/write-script.ts
+// src/shared/windows-file-io/write-script.ts
 var WINDOWS_FILESYSTEM_WRITE = String.raw`
 public static partial class AbotFilesystem {
   static string Digest(byte[] bytes) {
@@ -1161,7 +1161,7 @@ function createRangeReferences(context) {
       ranges.set(range.id, Object.freeze(range));
     }
     for (const binding of restored.bindings) {
-      if (!isRecord(binding) || !validBase(binding) || !["create", "exact", "range"].includes(String(binding.mode)) || binding.mode === "range" && !validOffsets(binding) || binding.bodyDigest !== void 0 && !/^[a-f0-9]{64}$/.test(String(binding.bodyDigest))) invalidState();
+      if (!isRecord(binding) || !validBase(binding) || !["create", "exact", "range", "append_after"].includes(String(binding.mode)) || (binding.mode === "range" || binding.mode === "append_after") && !validOffsets(binding) || binding.mode === "append_after" && (typeof binding.rangeRef !== "string" || !binding.rangeRef.startsWith("range:")) || binding.bodyDigest !== void 0 && !/^[a-f0-9]{64}$/.test(String(binding.bodyDigest))) invalidState();
       if (bindings.has(binding.id)) invalidState();
       bindings.set(binding.id, Object.freeze(binding));
     }
@@ -2203,12 +2203,13 @@ function createPayloadAdapter(paths, references, operation) {
       assertOperationTargetExists(operation, snapshot.content);
       const version = versionKey(snapshot.version);
       const range = rangeRef === void 0 ? void 0 : references.resolve(rangeRef, target.absolutePath, version);
-      const source = selectPayloadSource(operation, range, snapshot.content);
+      const source = selectPayloadSource(operation, range, snapshot.content, input.params.edit_mode);
       const binding = references.bind({
         path: target.absolutePath,
         version,
         mode: source.mode,
-        ...range ? { start: range.start, end: range.end } : {}
+        ...range ? { start: range.start, end: range.end } : {},
+        ...source.mode === "append_after" ? { rangeRef } : {}
       });
       return Object.freeze({
         authoringContract: EA_FILE_PAYLOAD_CONTRACT,
@@ -2255,9 +2256,16 @@ function assertOperationTargetExists(operation, content) {
     fail("ea_file_exists", "create_text only creates a new file; use edit_text for an existing file.");
   fail("file_not_found", "edit_text requires an existing file.");
 }
-function selectPayloadSource(operation, range, content) {
+function selectPayloadSource(operation, range, content, editMode) {
   if (operation === "create") return { mode: "create" };
   if (!range) return fail("ea_range_required", "edit_text requires a selected source range.");
+  if (editMode === "append_after") {
+    if (content === null || range.end > content.length || !isCompleteTextBoundary(content, range.end))
+      return fail("ea_range_invalid", "The insertion anchor is unavailable in the current file.");
+    let start = Math.max(range.start, range.end - 256);
+    if (!isCompleteTextBoundary(content, start)) start++;
+    return { mode: "append_after", anchorSuffix: content.slice(start, range.end) };
+  }
   if ("text" in range) return { mode: "range", sourceText: range.text };
   if (content === null || range.end > content.length)
     return fail("ea_range_invalid", "The committed range is not available in the current file.");
@@ -2284,7 +2292,7 @@ function boundPayload(input, paths, references) {
   }
   if (!isPreparedFileEnvelope(value)) fail("ea_payload_binding_invalid", "Expected a host-bound payload.");
   const binding = references.payload(value.binding);
-  if (!matchesPreparedFileBinding(binding, target.absolutePath, input.tool, value.body))
+  if (!matchesPreparedFileBinding(binding, target.absolutePath, input, value.body))
     fail("ea_payload_binding_invalid", "The payload does not match its captured source and operation.");
   return { target, binding, body: value.body, identity: bindingIdentity(binding) };
 }
@@ -2298,11 +2306,13 @@ function isPreparedFileEnvelope(value) {
   if (!("binding" in value) || typeof value.binding !== "string") return false;
   return "body" in value && typeof value.body === "string";
 }
-function matchesPreparedFileBinding(binding, path, tool, body) {
+function matchesPreparedFileBinding(binding, path, input, body) {
   if (binding.path !== path) return false;
   if (binding.bodyDigest !== digest2(body)) return false;
-  if (tool === "create_text") return binding.mode === "create";
-  return binding.mode === "range";
+  if (input.tool === "create_text") return binding.mode === "create";
+  if (input.params.edit_mode === "append_after")
+    return binding.mode === "append_after" && input.params.range_ref === binding.rangeRef;
+  return input.params.edit_mode === void 0 && binding.mode === "range";
 }
 function bindingIdentity(binding) {
   return `ea-file:${digest2(JSON.stringify(binding))}`;
@@ -2471,7 +2481,7 @@ function notifyCommittedFileOutput(root, onCommitted) {
   }
 }
 
-// plugins/filesystem/source/directory-write-task.ts
+// src/shared/directory-authority/commit-file.ts
 async function commitDirectoryWrite(input) {
   const fs = require("node:fs/promises");
   const { constants: constants3 } = require("node:fs");
@@ -2520,6 +2530,7 @@ async function commitDirectoryWrite(input) {
       await handle.close();
     }
   }
+  if (input.reviewMetadata && (segments.length || expected.kind !== "file")) failWrite("sandbox_review_metadata");
   for (const segment of segments) await enterChildDirectory(segment);
   function hasExpectedMetadata(info) {
     if (expected.kind !== "file" || !info.isFile()) return false;
@@ -2530,7 +2541,71 @@ async function commitDirectoryWrite(input) {
     if (String(info.mtimeNs) !== expected.modifiedNs) return false;
     return String(info.ctimeNs) === expected.changedNs;
   }
-  async function assertExpectedTarget() {
+  async function protectedMetadata(name, handle, includeValue) {
+    const { execFileSync } = require("node:child_process");
+    function observe(executable, args) {
+      return execFileSync(executable, args, {
+        encoding: "utf8",
+        env: { LC_ALL: "C" },
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 8192,
+        timeout: 2500,
+        killSignal: "SIGKILL"
+      });
+    }
+    try {
+      const path = "./" + name;
+      const stat3 = await handle.stat({ bigint: true });
+      const bound2 = async () => {
+        const named = await fs.lstat(path, { bigint: true });
+        return named.isFile() && named.nlink === 1n && stat3.dev === named.dev && stat3.ino === named.ino && stat3.birthtimeNs === named.birthtimeNs && stat3.ctimeNs === named.ctimeNs;
+      };
+      if (!await bound2() || Number(stat3.uid) !== process.getuid?.() || (stat3.mode & 0o7000n) !== 0n)
+        failWrite("sandbox_review_metadata");
+      const parent2 = await fs.stat(".", { bigint: true });
+      const darwin = process.platform === "darwin";
+      const group = darwin || (parent2.mode & 0o2000n) !== 0n ? Number(parent2.gid) : process.getegid?.();
+      if (Number(stat3.gid) !== group) failWrite("sandbox_review_metadata");
+      let attribute = "";
+      if (darwin) {
+        const listing = observe("/bin/ls", ["-ldneO", path]).trimEnd().split("\n");
+        const [permissions, , , , flags] = listing[0].trimStart().split(/\s+/u);
+        if (listing.length !== 1 || !/^-[rwx-]{9}@?$/u.test(permissions) || flags !== "-") failWrite("sandbox_review_metadata");
+        const names = observe("/usr/bin/xattr", ["-s", path]);
+        if (names) {
+          if (names !== "com.apple.provenance\n") failWrite("sandbox_review_metadata");
+          attribute = "com.apple.provenance";
+          if (includeValue) {
+            const hex = observe("/usr/bin/xattr", ["-psx", "com.apple.provenance", path]).replace(/\s+/gu, "");
+            if (!/^(?:[a-f0-9]{2})+$/iu.test(hex)) failWrite("sandbox_review_metadata");
+            attribute += ":" + createHash4("sha256").update(Buffer.from(hex, "hex")).digest("hex");
+          }
+        }
+      } else if (process.platform === "linux") {
+        try {
+          if (observe("/usr/bin/getfattr", ["-h", "-m", "-", "--", path]).trim()) failWrite("sandbox_review_metadata");
+        } catch (error) {
+          if (!hasNodeCode(error, "ENOENT")) throw error;
+          observe("/usr/bin/python3", [
+            "-I",
+            "-S",
+            "-c",
+            "import os,sys; sys.exit(bool(os.listxattr(sys.argv[1],follow_symlinks=False)))",
+            path
+          ]);
+        }
+        const permissions = observe("/bin/ls", ["-ldn", path]).trimStart().split(/\s+/u)[0];
+        const flags = observe("/usr/bin/lsattr", ["-d", path]).trimStart().split(/\s+/u)[0];
+        if (!/^-[rwx-]{9}$/u.test(permissions) || !/^[-e]+$/u.test(flags)) failWrite("sandbox_review_metadata");
+        attribute = flags;
+      } else failWrite("sandbox_review_metadata");
+      if (!await bound2()) failWrite("sandbox_review_metadata");
+      return [String(stat3.uid), String(stat3.gid), String(stat3.mode), attribute].join("/");
+    } catch {
+      failWrite("sandbox_review_metadata");
+    }
+  }
+  async function assertExpectedTarget(temporary, temporaryName2) {
     let target;
     try {
       target = await fs.open(
@@ -2545,6 +2620,10 @@ async function commitDirectoryWrite(input) {
       const before = await target.stat({ bigint: true });
       if (!hasExpectedMetadata(before)) failWrite("filesystem_target_changed");
       if (expected.kind !== "file") failWrite("filesystem_target_changed");
+      if (input.reviewMetadata === "inspect") {
+        await protectedMetadata(targetName, target, false);
+        return;
+      }
       const bytes = Buffer.alloc(expected.size);
       let offset = 0;
       while (offset < bytes.length) {
@@ -2561,10 +2640,28 @@ async function commitDirectoryWrite(input) {
       if (!hasExpectedMetadata(after)) failWrite("filesystem_target_changed");
       const digest3 = createHash4("sha256").update(bytes).digest("hex");
       if (digest3 !== expected.digest) failWrite("filesystem_target_changed");
+      if (input.reviewMetadata === "preserve") {
+        if (!temporary || !temporaryName2) failWrite("sandbox_review_metadata");
+        const original = await protectedMetadata(targetName, target, true);
+        if (await protectedMetadata(temporaryName2, temporary, true) !== original) failWrite("sandbox_review_metadata");
+        if (!hasExpectedMetadata(await fs.lstat(targetName, { bigint: true }))) failWrite("filesystem_target_changed");
+      }
     } finally {
       await target.close();
     }
   }
+  function verifyReviewLocation() {
+    const location = input.reviewLocation;
+    if (!location) return;
+    const sync = require("node:fs");
+    const path = require("node:path");
+    const relative3 = path.relative(location.sourceRoot, location.directory);
+    if (!path.isAbsolute(location.sourceRoot) || !path.isAbsolute(location.directory) || path.isAbsolute(relative3) || relative3 === ".." || relative3.startsWith(".." + path.sep)) failWrite("filesystem_path_changed");
+    const root = sync.lstatSync(location.sourceRoot, { bigint: true });
+    if (!root.isDirectory() || String(root.dev) !== location.rootIdentity.device || String(root.ino) !== location.rootIdentity.inode || String(root.birthtimeNs) !== location.rootIdentity.birthtimeNs || sync.realpathSync.native(location.sourceRoot) !== location.sourceRoot || sync.realpathSync.native(location.directory) !== location.directory || sync.realpathSync.native(".") !== location.directory) failWrite("filesystem_path_changed");
+  }
+  verifyReviewLocation();
+  if (input.reviewMetadata === "inspect") return assertExpectedTarget();
   const parent = await fs.open(
     ".",
     constants3.O_RDONLY | constants3.O_DIRECTORY | constants3.O_NOFOLLOW
@@ -2572,29 +2669,34 @@ async function commitDirectoryWrite(input) {
   const temporaryName = `.abot-${targetName}-${randomUUID3()}.tmp`;
   let temporaryCreated = false;
   try {
-    const temporary = await fs.open(temporaryName, "wx");
+    const temporary = await fs.open(temporaryName, "wx", input.privateTemporary ? 384 : void 0);
     temporaryCreated = true;
     try {
       await temporary.writeFile(input.content, "utf8");
       if (expected.kind === "file") await temporary.chmod(expected.mode);
       await temporary.sync();
+      await assertExpectedTarget(temporary, temporaryName);
+      verifyReviewLocation();
+      if (expected.kind === "file") {
+        if (input.reviewLocation) {
+          const sync = require("node:fs");
+          if (!hasExpectedMetadata(sync.lstatSync(targetName, { bigint: true }))) failWrite("filesystem_target_changed");
+          sync.renameSync(temporaryName, targetName);
+        } else await fs.rename(temporaryName, targetName);
+        temporaryCreated = false;
+      } else {
+        try {
+          if (input.reviewLocation) require("node:fs").linkSync(temporaryName, targetName);
+          else await fs.link(temporaryName, targetName);
+        } catch (error) {
+          if (hasNodeCode(error, "EEXIST")) failWrite("filesystem_target_changed");
+          throw error;
+        }
+        const removed = await fs.rm(temporaryName, { force: true }).then(() => true).catch(() => false);
+        temporaryCreated = !removed;
+      }
     } finally {
       await temporary.close();
-    }
-    await assertExpectedTarget();
-    if (expected.kind === "file") {
-      await fs.rename(temporaryName, targetName);
-      temporaryCreated = false;
-    } else {
-      try {
-        await fs.link(temporaryName, targetName);
-      } catch (error) {
-        if (hasNodeCode(error, "EEXIST"))
-          failWrite("filesystem_target_changed");
-        throw error;
-      }
-      const removed = await fs.rm(temporaryName, { force: true }).then(() => true).catch(() => false);
-      temporaryCreated = !removed;
     }
     await parent.sync().catch(() => void 0);
   } finally {
@@ -2880,12 +2982,12 @@ function bound(value) {
 
 // plugins/filesystem-ea/source/committed-range-reference.ts
 var UNAVAILABLE_REASON = "The edit completed, but its current file revision could not be confirmed. Read the desired range again.";
-function prepareCommittedRangeReceipt(result, reservation, budget) {
+function prepareCommittedRangeReceipt(result, reservation, budget, rangeDescription = "replacement") {
   const available = enforcePluginResultByteBudget({
     ...result,
     output: `${result.output}
 range_ref: ${reservation.id}
-Range: exact replacement text in the current file.`,
+Range: exact ${rangeDescription} text in the current file.`,
     data: { ...result.data, range_ref: reservation.id }
   }, budget);
   if (!available.ok) return { failure: available };
@@ -2923,8 +3025,8 @@ function createMutationHandler(paths, references, mutations, tool) {
       const snapshot = await readSnapshot(bound2.target);
       if (!sameSourceVersion(bound2.binding.version, versionKey(snapshot.version))) fail("filesystem_target_changed", "The target changed after preparation; no changes were applied.");
       const source = snapshot.content ?? "";
-      const edits = resolvePreparedFileEdits(bound2.binding, bound2.body);
-      const changedEdits = edits.filter((edit) => source.slice(edit.start, edit.end) !== edit.newText);
+      const edit = resolvePreparedFileEdit(bound2.binding, bound2.body);
+      const changedEdits = source.slice(edit.start, edit.end) === edit.newText ? [] : [edit];
       const { content, ranges } = applyEdits(source, changedEdits);
       if (content.includes("\0") || Buffer.from(content, "utf8").toString("utf8") !== content)
         fail("ea_content_invalid", "Expected exact, well-formed UTF-8 text without binary NUL bytes.");
@@ -2936,7 +3038,7 @@ function createMutationHandler(paths, references, mutations, tool) {
         ...snapshot.content === null ? {} : { previousContent: source },
         prepared: { content, validation: "not_applicable", structuralIntegrity: "unknown" }
       });
-      const preview = changedEdits.map((edit) => edit.newText).join("\n").slice(0, 1200);
+      const preview = changedEdits.map((edit2) => edit2.newText).join("\n").slice(0, 1200);
       const result = successResult({
         output: `Path: ${bound2.target.logicalPath}
 ${changed ? "Applied" : "Unchanged"}: ${tool === "create_text" ? "create" : "edit"}
@@ -2962,19 +3064,19 @@ Bytes: ${byteCount}`,
             changedRanges: ranges,
             byteCount,
             outputPreview: preview,
-            outputPreviewTruncated: changedEdits.map((edit) => edit.newText).join("\n").length > 1200
+            outputPreviewTruncated: changedEdits.map((edit2) => edit2.newText).join("\n").length > 1200
           }
         }
       }, context?.resultBudget);
       if (!result.ok) return result;
-      const reservation = bound2.binding.mode === "range" ? references.reserveCommitted({
+      const reservation = bound2.binding.mode !== "create" ? references.reserveCommitted({
         path: bound2.target.absolutePath,
         targetPath: bound2.target.logicalPath,
-        start: bound2.binding.start,
-        end: bound2.binding.start + bound2.body.length
+        start: edit.start,
+        end: edit.start + edit.newText.length
       }, bound2.binding.id) : void 0;
       try {
-        const receipt = reservation ? prepareCommittedRangeReceipt(result, reservation, context?.resultBudget) : void 0;
+        const receipt = reservation ? prepareCommittedRangeReceipt(result, reservation, context?.resultBudget, bound2.binding.mode === "append_after" ? "inserted" : "replacement") : void 0;
         if (receipt?.failure) return receipt.failure;
         if (changed) {
           context?.abortSignal?.throwIfAborted();
@@ -3005,9 +3107,10 @@ Bytes: ${byteCount}`,
     });
   };
 }
-function resolvePreparedFileEdits(binding, body) {
-  if (binding.mode === "create") return [{ start: 0, end: 0, newText: body }];
-  if (binding.mode === "range") return [{ start: binding.start, end: binding.end, newText: body }];
+function resolvePreparedFileEdit(binding, body) {
+  if (binding.mode === "create") return { start: 0, end: 0, newText: body };
+  if (binding.mode === "append_after") return { start: binding.end, end: binding.end, newText: body };
+  if (binding.mode === "range") return { start: binding.start, end: binding.end, newText: body };
   return fail("ea_payload_binding_invalid", "This saved file edit requires a new range selection.");
 }
 function mutationActionType(changed, tool) {

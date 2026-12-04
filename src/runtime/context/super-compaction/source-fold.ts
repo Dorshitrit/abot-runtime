@@ -3,9 +3,11 @@ import type { BoundRequestModelInvocationContext } from "../../request/contracts
 import type { SemanticCompactionSource } from "../semantic-compaction/contracts.js";
 import { projectSemanticCompactionUtf8Boundaries } from "../semantic-compaction/chunking.js";
 import { invokeSuperCompactionStageText } from "./model-call.js";
+import { compactSuperWholeSourceIfItFits } from "./whole-source.js";
 import { selectSuperCompactionWindow } from "./windows.js";
 import {
   mergeSuperCompactionWindows,
+  formatSuperSourceDigest,
   type SuperCompactionWindowDraft,
 } from "./window-merge.js";
 
@@ -17,19 +19,24 @@ export async function foldSuperCompactionSource(params: {
   authority?: "prior_conversation" | "settled_evidence";
   source: SemanticCompactionSource;
   maxCharacters: number;
+  allowTightDigestTarget?: true;
   allowIntermediateJoins?: true;
   boundSteeringVersion?: number;
   previousContinuation?: string;
   continuationMaxCharacters?: number;
 }): Promise<Readonly<{ digest: string; continuation?: string }>> {
   const limits = {
-    ...resolveSuperFoldLimits(params.maxCharacters),
+    ...resolveSuperFoldLimits(params.maxCharacters, params.source, params.allowTightDigestTarget),
     continuation: params.continuationMaxCharacters,
   };
   const boundaries = projectSemanticCompactionUtf8Boundaries(
     params.source.content,
   );
   if (boundaries.length < 2) throw new Error("super_compaction_source_empty");
+  const whole = await compactSuperWholeSourceIfItFits({
+    ...params, boundaries, digestCharacters: limits.coverage + limits.content,
+  });
+  if (whole) return whole;
   const drafts: SuperCompactionWindowDraft[] = [];
   let startBoundaryIndex = 0;
   while (startBoundaryIndex < boundaries.length - 1) {
@@ -86,12 +93,18 @@ export async function foldSuperCompactionSource(params: {
   return Object.freeze({ digest: merged.digest, continuation });
 }
 
-function resolveSuperFoldLimits(maxCharacters: number) {
-  if (!Number.isSafeInteger(maxCharacters) || maxCharacters < 256)
+function resolveSuperFoldLimits(maxCharacters: number, source: SemanticCompactionSource, allowTightDigestTarget?: true) {
+  if (!Number.isSafeInteger(maxCharacters) || maxCharacters < (allowTightDigestTarget ? 2 : 256))
     throw new Error("super_compaction_digest_budget_too_small");
-  const writable = maxCharacters - 160;
-  const coverage = Math.min(400, Math.floor(writable / 4));
+  const writable = maxCharacters >= 256 ? maxCharacters - 160 : Math.max(2, maxCharacters - superFoldedDigestHeader(source).length);
+  const coverage = Math.min(400, Math.max(1, Math.floor(writable / 4)));
   return Object.freeze({ coverage, content: writable - coverage });
+}
+
+/** This provenance prefix survives even the shortest possible folded output. */
+export function superFoldedDigestHeader(source: SemanticCompactionSource): string {
+  const totalBytes = Buffer.byteLength(source.content);
+  return formatSuperSourceDigest({ startByte: 0, endByteExclusive: totalBytes, totalBytes }, "");
 }
 
 function hasContinuationAssignment(limit: number | undefined): limit is number {

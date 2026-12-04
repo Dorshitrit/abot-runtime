@@ -5,9 +5,9 @@ import { PROVIDER_CONTEXT_OVERFLOW } from "../../protocol/provider-context-overf
 const overflow = { code: "context_length_exceeded", type: "invalid_request_error", message: "Reduce input." };
 
 const readOptedInHttpOverflow = (status: number, body: string) =>
-  readOpenAIHttpContextOverflow(status, body, true);
+  readOpenAIHttpContextOverflow(status, body, PROVIDER_CONTEXT_OVERFLOW);
 const readOptedInStreamOverflow = (event: unknown) =>
-  readOpenAIStreamContextOverflow(event, true);
+  readOpenAIStreamContextOverflow(event, PROVIDER_CONTEXT_OVERFLOW);
 
 test("classification is disabled unless the provider adapter opts in", () => {
   expect(readOpenAIHttpContextOverflow(400, JSON.stringify({ error: overflow }))).toBeUndefined();

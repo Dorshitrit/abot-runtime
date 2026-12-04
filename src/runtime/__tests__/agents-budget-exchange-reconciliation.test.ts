@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { join } from "node:path";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { AgentApplicationService, AgentWorkResult } from "../agents/application-contracts.js";

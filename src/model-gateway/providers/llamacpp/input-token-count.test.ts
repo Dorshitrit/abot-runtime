@@ -4,6 +4,7 @@ import { resolveModelInvocation } from "../../policy/invocation-policy.js";
 import type { ModelGatewayRequest } from "../../types.js";
 import { createProviderEnvelopeFingerprint } from "../envelope-budget.js";
 import { countLlamaCppInputTokens } from "./input-token-count.js";
+import { createLlamaCppProviderAdapter } from "./adapter.js";
 import { buildLlamaCppChatPayload } from "./payload.js";
 import { renderLlamaCppTemplate } from "./__tests__/render-template-fixture.js";
 
@@ -48,6 +49,22 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => { vi.unstubAllEnvs(); resetDebugLoggerConfig(); });
 
 describe("llama.cpp native input token counting", () => {
+  test("sends the template probe and native token count via their respective transports", async () => {
+    const requestBody = request();
+    const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+      const probe = JSON.parse(String(init?.body));
+      return Response.json({ prompt: renderLlamaCppTemplate(probe.messages) });
+    });
+    const fetchInputTokenCount = vi.fn<typeof fetch>(async () => Response.json({ input_tokens: 37 }));
+    const adapter = createLlamaCppProviderAdapter();
+    const counted = await adapter.countInputTokens!({
+      endpoint: "chat", requestBody, invocation: resolveModelInvocation(requestBody), fetchImpl, fetchInputTokenCount,
+    });
+    expect(counted).toMatchObject({ kind: "counted", inputTokens: 37 });
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(["http://llamacpp.test/apply-template"]);
+    expect(fetchInputTokenCount.mock.calls.map(([url]) => url)).toEqual(["http://llamacpp.test/v1/chat/completions/input_tokens"]);
+  });
+
   test.each(["http://llamacpp.test", "http://llamacpp.test/v1/"])("counts the complete generation envelope at %s", async (baseUrl) => {
     const requestBody = request(baseUrl);
     requestBody.modelPolicy!.providers!.local!.apiKeyEnv = "LLAMACPP_COUNT_TEST_KEY";

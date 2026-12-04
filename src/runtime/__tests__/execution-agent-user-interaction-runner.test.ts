@@ -17,7 +17,7 @@ const encode = (decision: Record<string, unknown>) => ({ text: JSON.stringify({ 
 
 function createFixture(emitMessages: boolean, invalidFirst = false) {
   const order: string[] = [];
-  const event = vi.fn((name: string, payload?: Record<string, unknown>) => {
+  const event = vi.fn((name: string, _payload?: Record<string, unknown>) => {
     if (name === USER_INTERACTION_EVENT_NAME) order.push("message");
   });
   const events: EventSink = {

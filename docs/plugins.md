@@ -41,6 +41,10 @@ environment is working, or another process owns it, changes remain saved and
 the UI explains why they cannot yet be applied. Saving a switch alone does not
 change tools available to an already running agent.
 
+The bundled [Gmail plugin](../plugins/gmail/README.md) connects your own Google account from the Gmail tile on Home or the plugin's local command. The tile previews recent inbox messages with read-only access.
+
+The [Google Calendar plugin](../plugins/google-calendar/README.md) connects separately with read-only access. Its Home tile shows the next three available events on your primary calendar.
+
 ## Configure Plugin Values
 
 Choose **Configure** on an installed plugin, or use the same form during its
@@ -380,15 +384,15 @@ examples. Examples illustrate valid values and never supply missing arguments,
 change the user's objective, or grant permission. The reference is bounded by
 the existing argument limits and context admission; it is never silently cut.
 
-An operation may declare `outputChannels` alongside `summary`, for example
-`{"text":"content","data":"metadata"}`. Both fields are required when declared:
-`content` can carry substantive output (possibly bounded or summarized),
-`metadata` contains only identifiers/status/counts/receipts, and `conditional`
-depends on the operation inputs. Omission means unknown, not metadata. This
-passive declaration describes the saved Studio channels, not every field in a
-chat tool result; it changes no execution or binding behavior. Only selected
-Studio `prepare_draft` operations expose it to models; ordinary tool summaries
-and discovery stay concise. Whole Data bindings do not need field pointers.
+An operation may declare `outputChannels` alongside `summary`, for example `{"text":"content","data":"metadata"}`. Both fields are required when declared:
+`content` can carry substantive output (possibly bounded or summarized), `metadata` contains only identifiers/status/counts/receipts, and `conditional` depends on the operation inputs. Omission means unknown, not metadata.
+This passive declaration describes the saved Studio channels, not every field in a chat tool result; it changes no execution or binding behavior.
+Only selected Studio `prepare_draft` operations expose it to models; ordinary tool summaries and discovery stay concise. Whole Data bindings do not need field pointers.
+
+A producer operation can declare `resultReferences`, for example `[{"dataField":"ticket","consumerOperationId":"apply_edit","inputParam":"ticket"}]`.
+On success, return the exact identifier in `result.data.ticket`. After compaction the Runtime presents issued values with their producing actions in the same request. If this view exceeds the input budget, it shortens verified summaries first, then keeps the newest complete rows that fit.
+The consumer must declare the named string input in the same plugin and check that the identifier is still valid for the requested operation. For file edits, check the target and its revision.
+Each producer can declare up to eight consumer inputs. Each identifier is a nonblank string of up to 256 UTF-16 code units. Omit the field when the producer cannot issue a valid reference.
 
 A plugin declares sensitive operations with `approval: "always"` in its
 manifest, as the bundled EXEC and SYSTEM plugins do. Apply that policy to every
@@ -768,16 +772,31 @@ accounting and remains subject to the complete model-input budget. An explicit
 truncated success reports machine-readable truncation metadata; an operation
 that cannot produce a truthful result fails explicitly.
 
-The bundled `exec` plugin provides trusted, non-interactive `/bin/bash` execution
-on Linux and macOS. Execute, wait and cancel each declare `approval="always"`:
-Ask/Full require exact-action approval, and FULL+ skips that extra prompt.
-Commands run as the Runtime OS user without lexical path or command-name checks.
-The explicit cwd must be an accessible existing directory; relative paths and
-`workspace/...` use their configured context bases, while absolute host paths
-are allowed. Trusted shell execution is outside the scoped filesystem contract
-above; project folders do not sandbox code. Dedicated file-tool restrictions
-remain unchanged. Native shell syntax and installed utilities determine command
-behavior; process ownership, cancellation, timeout and output limits still apply.
+### Command sandbox
+
+The user can enable `toolSandboxEnabled` during onboarding or in Settings. Ask, Full and Full+ decide who approves a tool call. The configured plugin host supplies the same isolated execution service after either manual or automatic approval.
+
+After the first installation, Plugins offers a per-computer automatic update switch. Turning it on and starting the Runtime both trigger a check for a compatible sandbox helper. When the helper changes, ABot updates the existing installation once active commands finish. A persistent record keeps commands blocked across restarts until both the helper and its isolation pass verification. The Home sandbox card opens these settings.
+
+The bundled EXEC and SYSTEM command handlers use this service. EXEC uses native Bash or Windows PowerShell when isolation is off. With isolation on, the shell is Linux Bash on each platform. Application launch, keyboard and mouse operations act on their usual desktop. An installed plugin executes trusted JavaScript in the Runtime process. Plugin authors opt individual operations into the command sandbox through `RuntimePluginLoadContext.commandSandbox`.
+
+```ts
+// Inside a plugin command handler, using the host and the active request context.
+const sandbox = pluginContext.commandSandbox;
+if (sandbox) {
+  const child = await sandbox.start({
+    command, cwd, timeoutMs, signal: executionContext.abortSignal,
+  }, executionContext.runtimePathResolver);
+  // Consume stdout and stderr concurrently, enforce the tool's output budget,
+  // and await child.completion. Use child.cancel() to stop a running command.
+}
+```
+
+When the service is present, its failure must end the operation. Use the request's path resolver to bind the current project. The tool's approval binding should identify the selected execution route so approval and restore cannot switch routes. The host stages permitted project files, including eligible uncommitted changes. It excludes private and ignored inputs, links, dependency trees, binary files and recognized credentials. Its receipt records how many files were staged and how many entries were omitted. An arbitrary secret embedded in ordinary source may be indistinguishable from program data.
+
+Commands and descendants run without network access. For an npm project with a supported root version-3 lockfile, the host obtains verified tarballs from the configured registry before launch. A separate isolated install uses `npm ci --offline --ignore-scripts`. Projects that need install scripts, private registries, external network services or omitted inputs may require a different development environment. The exit status describes the command in the isolated copy. After command approval, ABot saves eligible creations and updates to the selected local project. A positive `appliedFiles` counts confirmed writes to that project. A `changeSetId` identifies any remaining changes for review. Both fields can appear in one receipt.
+
+Each reply with file changes shows the available files in the conversation. Without a selected project, a local session works in its own temporary workspace. The user can download its files from the reply. Pending project edits can be inspected and applied there. A paired Companion keeps its proposals on that computer and supplies a downloadable Git patch while connected.
 
 Dev View locators are literal substrings that must identify a unique occurrence
 in the bounded file scan. An ambiguous locator remains an explicit failure,

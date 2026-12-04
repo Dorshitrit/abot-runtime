@@ -1,4 +1,4 @@
-import type { CapabilityResultReference } from "../../../orchestration/capability-adapters/result.js";
+import type { CapabilityResultReference, OperationInputResultReference } from "../../../orchestration/capability-adapters/result.js";
 import type { BoundApprovalDecision } from "../../../orchestration/worker-capabilities/approval-contracts.js";
 import type { ToolEventExecutorIdentity } from "./event-metadata.js";
 import type { RequestToolResources } from "../../../capabilities/request-tool-resources.js";
@@ -54,6 +54,7 @@ export type RegisteredToolNormalInvocationExecution = Readonly<{
   effect: ToolNormalInvocationEffect;
   result: ToolExecutionResult;
   completionActions: readonly ToolActionSummary[];
+  operationInputReferences?: readonly OperationInputResultReference[];
 }>;
 
 export type RegisteredToolNormalInvocationResult =

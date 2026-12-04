@@ -6,7 +6,6 @@ import {
   WORKER_CAPABILITY_CONTROL_ENUM_VALUE_MAX_LENGTH,
   WORKER_CAPABILITY_CONTROL_ID_MAX_LENGTH,
   WORKER_CAPABILITY_CONTROL_STRING_MAX_LENGTH,
-  type WorkerCapabilityArrayControl,
   type WorkerCapabilityControl,
   type WorkerCapabilityControls,
   type WorkerCapabilityControlsSchema,

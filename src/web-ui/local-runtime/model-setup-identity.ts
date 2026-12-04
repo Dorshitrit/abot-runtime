@@ -8,6 +8,7 @@ import {
 import { ModelSetupError, type ModelSetupInput } from "./model-setup-input.js";
 import type { planModelProvider } from "./model-setup-provider.js";
 import { requireSetupReasoningSummaryProvider } from "../../model-gateway/providers/openai/setup-reasoning-summary.js";
+import { requireSupportedSetupModel } from "../../model-gateway/providers/setup-descriptors.js";
 
 type ModelProviderPlan = ReturnType<typeof planModelProvider>;
 
@@ -17,6 +18,9 @@ export async function prepareModelSetupProfile(
 ) {
   try { requireSetupReasoningSummaryProvider(String(provider.config.type), input.reasoningSummary); } catch (error) {
     throw new ModelSetupError("invalid_model_reasoning_summary", (error as Error).message);
+  }
+  try { requireSupportedSetupModel(String(provider.config.type), input.model); } catch (error) {
+    throw new ModelSetupError("invalid_model_id", (error as Error).message);
   }
   const template = await readJsonObject(
     join(

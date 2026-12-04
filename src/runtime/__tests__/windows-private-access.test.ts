@@ -64,6 +64,14 @@ test.skipIf(process.platform !== "win32")("private ACL setup ignores inherited i
   expect(process.env.PSModulePath).toBe(parentPath);
 }, 30_000);
 
+test.skipIf(process.platform !== "win32")("the sandbox owner's System32-only PATH supports private directory creation and verification", async () => {
+  const f = await fixture();
+  const env = Object.fromEntries(Object.entries(f.env).filter(([key]) => key.toLowerCase() !== "path"));
+  env.PATH = join(process.env.SystemRoot!, "System32");
+  await runPrivateAccess(f.target, env);
+  await runPrivateAccess(f.target, env, false);
+}, 30_000);
+
 test.skipIf(process.platform !== "win32")("private ACL validation still rejects access granted to other Windows users", async () => {
   const f = await fixture();
   await runPrivateAccess(f.target, f.env);

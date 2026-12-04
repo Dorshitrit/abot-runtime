@@ -1,4 +1,5 @@
 import { MODEL_STEPS, type ModelStep } from "../../../shared/model-steps.js";
+import type { RejectedInputBudget } from "../../context/request-context-budget.js";
 import type { SuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
 import type {
   RoleCallDependencyResult,
@@ -156,11 +157,17 @@ export type WorkerCapabilityPayloadAuthoringResult =
     }>
   | Readonly<{
       status: "failed";
+      code: "payload_context_budget_exceeded";
+      inputBudget?: RejectedInputBudget;
+    }>
+  | Readonly<{
+      status: "failed";
       code:
         | "payload_context_invalid"
-        | "payload_context_budget_exceeded"
+        | "payload_compaction_budget_exceeded"
         | "payload_model_unavailable"
         | "payload_model_invocation_failed"
+        | "payload_output_limit_exceeded"
         | "payload_model_output_invalid"
         | "payload_body_too_small"
         | "payload_body_too_large";

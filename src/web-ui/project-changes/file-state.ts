@@ -48,7 +48,3 @@ export async function readProjectContent(directory: string, path: string, algori
 export function projectFileId(rootIdentity: string, path: string): string {
   return createHash("sha256").update(JSON.stringify([rootIdentity, path])).digest("hex");
 }
-export function textLineCount(text: string): number {
-  if (!text) return 0;
-  return text.split("\n").length - Number(text.endsWith("\n"));
-}

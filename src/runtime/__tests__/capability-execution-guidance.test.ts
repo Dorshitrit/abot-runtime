@@ -4,6 +4,11 @@ import {
   buildBatchCapabilityExecutionGuidance,
   type CapabilityExecutionGuidanceEntry,
 } from "../steps/capability-execution-guidance.js";
+import {
+  createSkillsContextProvider,
+  joinActionContextSections,
+  splitActionContextSections,
+} from "../context/skills-context.js";
 import { buildExecutionControlsRefinementInstructions } from "../steps/execution-agent/refinement-prompt.js";
 import { projectWorkerCapabilityExecutionGuidance } from "../steps/worker-decision/input/execution-guidance.js";
 
@@ -132,6 +137,50 @@ describe("batch capability execution guidance", () => {
     const render = vi.fn(renderSingle);
     expect(buildBatchCapabilityExecutionGuidance([], render)).toEqual([]);
     expect(render).not.toHaveBeenCalled();
+  });
+
+  test("shows a composed skill shared by several invocations once with its exact recipients", async () => {
+    const provider = createSkillsContextProvider({
+      skills: { common: "fixture common skill", own_b: "fixture skill b", own_c: "fixture skill c" },
+      actionSkills: { tool_a: ["common"], tool_b: ["common", "own_b"], tool_c: ["common", "own_c"], tool_d: ["own_c"] },
+    });
+    const invocations = await Promise.all(
+      ["tool_a", "tool_b", "tool_c", "tool_d"].map(async (tool, index) =>
+        entry(`slot_${index + 1}`, tool, await provider.getActionContext(tool))),
+    );
+    const render = vi.fn(renderSingle);
+
+    const lines = buildBatchCapabilityExecutionGuidance(invocations, render);
+    const text = lines.join("\n");
+    const common = applicability(lines, "slot_1", "tool_a");
+    const ownC = applicability(lines, "slot_4", "tool_d");
+
+    for (const body of ["fixture common skill", "fixture skill b", "fixture skill c"]) {
+      expect(countBody(text, body)).toBe(1);
+    }
+    expect(common).toContain("slot_2 (tool_b)");
+    expect(common).toContain("slot_3 (tool_c)");
+    expect(common).not.toContain("tool_d");
+    expect(ownC).toContain("slot_3 (tool_c)");
+    expect(ownC).not.toContain("tool_b");
+    expect(render).toHaveBeenCalledExactlyOnceWith({
+      ...invocations[1], guidance: splitActionContextSections(invocations[1]!.guidance)[1],
+    });
+    expect(text.indexOf("fixture common skill")).toBeLessThan(text.indexOf("fixture skill b"));
+  });
+
+  test("round-trips composed action context sections and keeps other text whole", async () => {
+    const provider = createSkillsContextProvider({
+      skills: { first: "fixture first", second: "fixture second\n\nsecond paragraph" },
+      actionSkills: { tool: ["first", "second"] },
+    });
+    const composed = await provider.getActionContext("tool");
+    const sections = splitActionContextSections(composed);
+
+    expect(sections).toHaveLength(2);
+    expect(joinActionContextSections(sections)).toBe(composed);
+    expect(splitActionContextSections(sharedBody)).toEqual([sharedBody]);
+    expect(splitActionContextSections("")).toEqual([]);
   });
 });
 

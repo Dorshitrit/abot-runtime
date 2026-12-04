@@ -41,6 +41,20 @@ export function estimateAsciiCharacterTokens(
   );
 }
 
+/** Plain ASCII characters that the estimator counts as the given tokens. */
+export function estimateAsciiCharactersForTokens(
+  tokens: number,
+  config: ModelTokenEstimationConfig = {},
+): number {
+  return Math.floor(
+    nonNegativeFiniteOrZero(tokens) *
+      positiveOrDefault(
+        config.asciiCharactersPerToken,
+        DEFAULT_ASCII_CHARACTERS_PER_TOKEN,
+      ),
+  );
+}
+
 export function estimateNonAsciiByteTokens(
   byteCount: number,
   config: ModelTokenEstimationConfig = {},

@@ -5,7 +5,6 @@ import type {
   ModelGatewayProfileCapabilities,
   ModelGatewayPolicyConfig,
   ModelGatewayProfileConfig,
-  ModelGenerationConfig,
   ModelProfile,
 } from "../types.js";
 

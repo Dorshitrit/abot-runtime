@@ -1,0 +1,56 @@
+.home-account-header {
+  display: flex; align-items: center; gap: 9px;
+  padding: 12px 16px; border-block-end: 1px solid var(--line);
+}
+.home-account-header h2 {
+  min-width: 0; flex: 1; margin: 0; color: var(--text-strong);
+  font: 600 var(--font-size-lg)/1.25 var(--font-ui); letter-spacing: -.02em;
+}
+.home-account-service-icon {
+  flex: none; width: 32px; height: 32px; border-radius: 9px;
+  background: var(--home-account-icon) center / 19px auto no-repeat, var(--control-fill);
+}
+.home-account-header .home-account-icon-action {
+  display: inline-grid; place-items: center; flex: none;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); box-shadow: none;
+  text-decoration: none; cursor: pointer; list-style: none;
+}
+.home-account-header .home-account-icon-action:hover,
+.home-account-options[open] > summary { color: var(--text-strong); background: var(--control-fill); }
+.home-account-header :is(button, a, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.home-account-header .home-account-provider { margin-inline-end: -6px; }
+.home-account-options { position: relative; }
+.home-account-cards .home-panel:has(.home-account-options[open]) { position: relative; z-index: 1; overflow: visible; }
+.home-account-options summary { font: 650 19px/1 var(--font-ui); }
+.home-account-options summary::-webkit-details-marker { display: none; }
+.home-account-menu {
+  position: absolute; z-index: 4; inset-inline-end: 0; inset-block-start: calc(100% + 4px);
+  width: max-content; max-width: 210px; padding: 5px; border: 1px solid var(--line-strong);
+  border-radius: 9px; background: var(--panel); color: var(--text); box-shadow: 0 5px 18px #0002;
+}
+.home-account-menu button {
+  padding: 7px 10px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text); box-shadow: none; font: 500 var(--font-size-sm)/1.4 var(--font-ui);
+}
+.home-account-menu button:hover { background: var(--control-fill); }
+.home-account-menu :is(.home-account-menu-action,.home-account-danger) { color: var(--danger); }
+.home-account-confirm { padding: 3px; }
+.home-account-confirm strong { display: block; margin: 3px 5px 7px; font-size: var(--font-size-md); }
+.home-account-empty { display: grid; align-content: start; justify-items: start; gap: 7px; padding-block: 12px; }
+.home-account-empty h3 { margin: 0; font-size: var(--font-size-xl); font-weight: 600; letter-spacing: -.025em; }
+.home-account-empty .home-account-detail { margin: 0; max-width: 38ch; }
+.home-account-empty .home-account-connect { margin-block-start: 7px; }
+.home-account-cards :is(.gmail-tile-content, .calendar-tile-body):has(> :is(.home-account-empty, .gmail-list-action, .calendar-open-day)) {
+  flex: 1; display: flex; flex-direction: column; padding-block-end: 16px;
+}
+.home-account-cards .home-account-empty {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start; padding-block-end: 0;
+}
+.home-account-cards .home-account-empty .home-account-connect { margin-block-start: auto; }
+.home-account-cards button:is(.gmail-list-action, .calendar-open-day) {
+  margin-block-start: auto; padding-block: 10px 0; font: 600 var(--font-size-sm)/1.4 var(--font-ui);
+}
+@media (pointer: coarse) {
+  .home-account-header .home-account-icon-action, .home-account-menu button { min-width: 44px; min-height: 44px; }
+}

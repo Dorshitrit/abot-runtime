@@ -103,6 +103,13 @@ export function createWorkspaceShell({
     }
     dom.app.classList.toggle("schedules-workspace", schedulesWorkspace);
     dom.app.classList.toggle("automations-workspace", automationsWorkspace);
+    if (dom.spacesWorkspacePanel) {
+      const active = shellState.workspace === "spaces";
+      dom.spacesWorkspacePanel.hidden = !active;
+      dom.spacesWorkspacePanel.inert = !active;
+      dom.spacesWorkspacePanel.setAttribute("aria-hidden", String(!active));
+      setCurrentPage(dom.spacesWorkspaceButton, active);
+    }
     if (dom.agentsWorkspacePanel) {
       const agentsActive = shellState.workspace === "agents";
       dom.agentsWorkspacePanel.hidden = !agentsActive;

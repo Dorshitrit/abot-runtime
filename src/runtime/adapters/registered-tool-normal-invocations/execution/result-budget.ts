@@ -8,14 +8,17 @@ import { projectToolExecutionResult } from "../../../../capabilities/tool-result
 import type {
   ToolCall,
   ToolDefinition,
+  ToolNormalInvocationOperation,
 } from "../../../../capabilities/tool-types.js";
 import type { CapabilityResultReference } from "../../../orchestration/capability-adapters/result.js";
+import { projectOperationInputReferences } from "../../registered-tool-worker-capabilities/operation-input-references.js";
 import { projectRegisteredToolResultEnvelope } from "../../registered-tool-worker-capabilities/result-envelope.js";
 
 /** Invocation-owned delivery contract; it grants no model context or execution authority. */
 export function createRegisteredToolResultBudget(input: {
   call: ToolCall;
   definition: ToolDefinition;
+  operation?: Pick<ToolNormalInvocationOperation, "effect" | "resultReferences">;
   selectedReferences?: readonly CapabilityResultReference[];
 }): ToolResultBudget {
   const selectedReferences = Object.freeze([
@@ -35,6 +38,7 @@ export function createRegisteredToolResultBudget(input: {
           result,
           actions,
           selectedReferences,
+          projectOperationInputReferences(result, input.operation).operationInputReferences,
         ),
         measureToolContextTextBytes(result),
       );

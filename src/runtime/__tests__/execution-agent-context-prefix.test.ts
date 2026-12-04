@@ -23,6 +23,11 @@ function withProvider(request: RequestExecutionScope, type: string): RequestExec
     ...request.modelPolicy, providers: { openai: { type } },
   } };
 }
+/** The result budget follows each provider's token estimate, like the budget fields compared separately. */
+function withoutResultBudgetFigure<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value).replace(/[\d,]+ characters(?= is the most text one result)/g, "N characters")) as T;
+}
+
 function capsuleIndex(messages: readonly ChatMessage[], kind: string): number {
   return messages.findIndex(({ content }) => {
     try { return JSON.parse(content).kind === kind; } catch { return false; }
@@ -104,7 +109,7 @@ describe("OpenAI API EA decision stable context prefix", () => {
     if (provider === "openai-chatgpt") {
       const { budget, ...context } = input.context;
       const { budget: baselineBudget, ...baselineContext } = baseline.context;
-      expect(context).toEqual(baselineContext);
+      expect(withoutResultBudgetFigure(context)).toEqual(withoutResultBudgetFigure(baselineContext));
       for (const key of ["contextWindowTokens", "availableInputTokens", "compactionTriggerInputTokens",
         "outputReserveTokens", "safetyReserveTokens", "attachmentReserveTokens"] as const)
         expect(budget[key]).toBe(baselineBudget[key]);
@@ -112,7 +117,7 @@ describe("OpenAI API EA decision stable context prefix", () => {
     } else {
       expect(input.context).toEqual(baseline.context);
     }
-    expect(input.messages).toEqual(baseline.messages);
+    expect(withoutResultBudgetFigure(input.messages)).toEqual(withoutResultBudgetFigure(baseline.messages));
     const stateIndex = capsuleIndex(input.messages, "runtime_execution_state_v1");
     expect(stateIndex).toBeLessThan(input.messages.findIndex(({ content }) => content === fixture.request.prompt));
   });

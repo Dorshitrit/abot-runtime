@@ -4,7 +4,6 @@ import {
   SUPERVISOR_DELEGATE_ROLE_IDS,
   SUPERVISOR_TITLE_MAX_LENGTH,
   type SupervisorDelegateRoleId,
-  type SupervisorWorkerCapabilityAffordance,
 } from "./contracts.js";
 import type { WorkerCapabilityCatalogGroup } from "../../orchestration/worker-capabilities/index.js";
 import type { LongTermMemoryService } from "../../long-term-memory/contracts.js";
@@ -24,7 +23,6 @@ export function buildSupervisorDecisionInstructions(
     hasCompletedChildResult?: boolean;
     hasWorkerSteeringHandoff?: boolean;
     hasRequestToolResults?: boolean;
-    workerCapabilityAffordances?: readonly SupervisorWorkerCapabilityAffordance[];
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
   }> = {},
 ): string {
@@ -39,10 +37,6 @@ export function buildSupervisorDecisionInstructions(
     ? (params.availableWorkerCapabilityCatalog ?? [])
     : [];
   const hasWorkerCatalog = availableWorkerCapabilityCatalog.length > 0;
-  const canUseWorkerAffordances = hasWorkerRole && !hasWorkerCatalog;
-  const workerCapabilityAffordances = canUseWorkerAffordances
-    ? (params.workerCapabilityAffordances ?? [])
-    : [];
   const hasMemoryReference = params.allowMemoryRecall === true
     || params.hasMemoryRecallContext === true
     || params.hasInitialMemoryContext === true;
@@ -112,12 +106,6 @@ export function buildSupervisorDecisionInstructions(
       ? [
           "Worker scope",
           "Set workerCapabilityScope.catalogGroupIds to the smallest sufficient set of exact offered group IDs. The brief maps groups to plugins/tools: tool names are not group IDs; omitted descriptions do not imply unavailability. Worker chooses capabilities and controls. Omit this scope for other roles.",
-        ]
-      : []),
-    ...(workerCapabilityAffordances.length > 0
-      ? [
-          `Request-scoped Worker capability affordances: ${JSON.stringify(workerCapabilityAffordances)}.`,
-          "Affordances describe availability, not completed work. State the required outcome; Worker chooses capabilities and controls.",
         ]
       : []),
     ...(availableRoles.length > 0

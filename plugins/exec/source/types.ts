@@ -1,3 +1,4 @@
+import type { SandboxWorkspaceReceipt } from "../../../src/plugin-sdk/index.js";
 import type { ExecOutputBody } from "./output-contracts.js";
 
 export type ExecActionSummary = Readonly<{
@@ -13,6 +14,7 @@ export type ExecTerminationReason =
   | "hard_timeout"
   | "idle_timeout"
   | "output_storage_failed"
+  | "sandbox_failed"
   | "spawn_failed";
 
 export type ExecStreamMetadata = Readonly<{
@@ -37,6 +39,9 @@ export type ExecProcessSnapshot = Readonly<{
   /** Plugin-private terminal presentation reservation; never persisted. */
   deliveryId?: string;
   exitCode?: number;
+  changeSetId?: string;
+  appliedFiles?: number;
+  workspace?: SandboxWorkspaceReceipt;
   stdout: ExecStreamSnapshot;
   stderr: ExecStreamSnapshot;
   terminationReason?: ExecTerminationReason;
@@ -82,6 +87,7 @@ export type ExecWorkingDirectory = Readonly<{
 }>;
 
 export type PendingExecExecution = Readonly<{
+  sandboxed?: true;
   commandPreview: string;
   cwd: ExecWorkingDirectory;
   filesystemStateBefore: ExecFilesystemSnapshot | null;

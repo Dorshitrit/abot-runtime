@@ -36,6 +36,7 @@ export async function countOpenAIInputTokens(
   }
 
   const originalPayload = buildOpenAIInputTokenCountPayload(params.requestBody);
+  const fetchCount = params.fetchInputTokenCount ?? params.fetchImpl;
   observeParameterOmissions({ ...params, operation: "input_tokens" });
   const { result: { response }, payload, issue } = await fetchWithOpenAIReasoningFallback({
     payload: originalPayload,
@@ -45,7 +46,7 @@ export async function countOpenAIInputTokens(
     onIssue: params.onIssue,
     operation: "input_tokens",
     send: async (attemptPayload) => ({
-      response: await params.fetchImpl(`${settings.baseUrl}/responses/input_tokens`, {
+      response: await fetchCount(`${settings.baseUrl}/responses/input_tokens`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

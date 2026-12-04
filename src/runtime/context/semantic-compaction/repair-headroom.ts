@@ -41,8 +41,10 @@ export type SemanticCompactionRepairHeadroom = Readonly<{
 export function buildSemanticCompactionTokenBudgetIssue(
   inputTokens: number,
   allowance: number,
+  envelope?: Readonly<{ inputTokens: number; availableInputTokens: number; estimated: boolean }>,
 ): string {
-  return `The projected checkpoint uses ${inputTokens} input tokens; its budget is ${allowance}. Shorten sourceDigests and continuation together to fit this shared token budget, including source-reference metadata. Keep required source keys and task-relevant facts.`;
+  const fullInput = envelope ? ` The complete consumer input uses ${envelope.inputTokens} tokens of ${envelope.availableInputTokens} available.${envelope.estimated ? " Some token counts are estimates." : ""}` : "";
+  return `The projected checkpoint uses ${inputTokens} input tokens; its budget is ${allowance}.${fullInput} Shorten sourceDigests and continuation together to fit this shared token budget, including source-reference metadata. Keep required source keys and task-relevant facts.`;
 }
 
 /**
@@ -54,8 +56,9 @@ export function assessSemanticCompactionRepairHeadroom(params: {
   assessment: RequestMessagesBudgetAssessment;
   tokenEstimation?: ModelTokenEstimationConfig;
   validation: SemanticCompactionRepairValidation;
+  consumerCapacityCheck?: boolean;
 }): SemanticCompactionRepairHeadroom {
-  const repairMessage = createRepairReserveMessage(params.validation);
+  const repairMessage = createRepairReserveMessage(params.validation, params.consumerCapacityCheck);
   const repairReserveTokens = estimateMessageTokens(
     repairMessage,
     params.tokenEstimation,
@@ -72,6 +75,7 @@ export function assessSemanticCompactionRepairHeadroom(params: {
 
 function createRepairReserveMessage(
   validation: SemanticCompactionRepairValidation,
+  consumerCapacityCheck?: boolean,
 ): ChatMessage {
   return Object.freeze({
     role: "system" as const,
@@ -87,6 +91,7 @@ function createRepairReserveMessage(
             buildSemanticCompactionTokenBudgetIssue(
               Number.MAX_SAFE_INTEGER,
               Number.MAX_SAFE_INTEGER,
+              consumerCapacityCheck ? { inputTokens: Number.MAX_SAFE_INTEGER, availableInputTokens: Number.MAX_SAFE_INTEGER, estimated: true } : undefined,
             ),
           ].join(" "),
         }),

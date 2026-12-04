@@ -13,6 +13,36 @@ export type RequestMessagesBudgetAssessment = Readonly<{
   budget: RequestContextBudgetEstimate;
 }>;
 
+export type RejectedInputBudget = Readonly<{
+  inputTokens: number;
+  availableInputTokens: number;
+  measurement: "measured" | "estimated";
+}>;
+
+/** Keep the admission reason and the budget of the exact consumer that failed. */
+export class ModelInputBudgetExceededError extends Error {
+  readonly inputBudget?: RejectedInputBudget;
+
+  constructor(message: string, readonly modelStep: string, budget?: RequestContextBudgetEstimate) {
+    super(message);
+    if (!budget) return;
+    this.inputBudget = Object.freeze({
+      inputTokens: resolveRequestBudgetInputTokens(budget),
+      availableInputTokens: Math.max(0, budget.availableInputTokens),
+      measurement: budget.measuredInputTokens === undefined ? "estimated" : "measured",
+    });
+  }
+}
+
+export function createContextAdmissionError(
+  message: string, modelStep: string, assessment: RequestMessagesBudgetAssessment,
+  providerRejectedInput = false,
+): Error {
+  if (!assessment.fits) return new ModelInputBudgetExceededError(message, modelStep, assessment.budget);
+  // A locally fitting assessment does not establish the provider's input allowance.
+  return providerRejectedInput ? new ModelInputBudgetExceededError(message, modelStep) : new Error(message);
+}
+
 export const CONTEXT_COMPACTION_TRIGGER_RATIO = 0.7;
 
 export function resolveContextCompactionTriggerRatio(

@@ -6,6 +6,7 @@ import { validateEnvironmentConfig } from "./validation/environment-config-valid
 import { validateModelConfig } from "./validation/model-registry-validation.js";
 import { validatePathConfigRecord } from "./validation/path-config-validation.js";
 import {
+  validateOptionalBoolean,
   validateOptionalObject,
   validateOptionalString,
 } from "./validation/runtime-config-field-validation.js";
@@ -37,6 +38,7 @@ export function validateRuntimeConfigFile(
     "agentBridgeUrl",
     "agentBridgeToken",
     "modelGatewayUrl",
+    "toolSandboxEnabled",
     "environment",
     "webUi",
     "paths",
@@ -58,6 +60,7 @@ export function validateRuntimeConfigFile(
   for (const field of STRING_CONFIG_FIELDS) {
     validateOptionalString(issues, record, field.path);
   }
+  validateOptionalBoolean(issues, record, "toolSandboxEnabled");
 
   const environment = validateOptionalObject(
     issues,

@@ -5,7 +5,7 @@ import { createEmptyAgentState, type AgentState } from "../../runtime/agents/age
 import type { AgentInvocationRecord } from "../../runtime/agents/invocation-records.js";
 import type { AgentResponsibilityTrace, AgentWorkAttempt } from "../../runtime/agents/workspace-records.js";
 import { agentDefinition, agentMissionLimits } from "../../runtime/__tests__/support/agents-foundation-fixture.js";
-import { createAgentChatUpdates } from "./agent-chat-updates.js";
+import { createAgentChatUpdates } from "../../runtime/agents/chat-updates.js";
 import { progressContext } from "../../runtime/agents/progress-report.js";
 import { boundAgentDelegation, directAgentRequestOrigin } from "../../runtime/agents/delegated-work-origin.js";
 

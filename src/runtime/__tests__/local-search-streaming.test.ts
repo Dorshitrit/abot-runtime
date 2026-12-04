@@ -1,3 +1,4 @@
+import { ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import {
   mkdir,
   mkdtemp,
@@ -8,11 +9,13 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import createLocalSearchSource from "../../../plugins/local-search/source/index.js";
 import { resolveSearchRoot } from "../../../plugins/local-search/source/paths.js";
+import * as ripgrepProcess from "../../../plugins/local-search/source/ripgrep-process.js";
 import { runRipgrepContentSearch } from "../../../plugins/local-search/source/ripgrep.js";
 import { PLUGIN_RESULT_SERIALIZED_MAX_BYTES } from "../../plugin-sdk/results.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
@@ -330,6 +333,95 @@ describe("local-search streaming ripgrep boundary", () => {
         data: { itemCount: 1, hasData: true },
       });
       expect(result.output).toContain("needle.txt");
+    },
+  );
+});
+
+describe("local-search termination failures", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  function mockInvocation(failure: "throw" | "error" = "throw") {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const stdio: ChildProcessByStdio<null, PassThrough, PassThrough>["stdio"] =
+      [null, stdout, stderr, undefined, undefined];
+    const child = Object.assign(new ChildProcess(), {
+      stdin: null, stdout, stderr, stdio,
+    });
+    const unref = vi.spyOn(child, "unref");
+    const denied = Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    const terminate = vi.fn(() => {
+      if (failure === "error") child.emit("error", denied);
+      else throw denied;
+    });
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => { started = resolve; });
+    vi.spyOn(ripgrepProcess, "spawnRipgrepProcess").mockImplementationOnce(() => {
+      started();
+      return { child, terminate };
+    });
+    return { child, terminate, ready, unref };
+  }
+
+  test.each(["throw", "error"] as const)(
+    "a synchronous %s while stopping a truncated search fails only the tool invocation",
+    async (failure) => {
+      const root = await createRoot("local-search-stop");
+      await mkdir(join(root, "workspace"));
+      await writeFile(join(root, "needle.txt"), "visible to the next search");
+      const handler = handlerFor(root);
+      const { child, terminate, ready, unref } = mockInvocation(failure);
+      const search = handler({ query: "needle", mode: "names", max_results: 1 }, undefined);
+      await ready;
+
+      // The second complete path proves truncation and requests termination.
+      expect(() => child.stdout.emit("data", Buffer.from("needle.txt\0another-needle.txt\0")))
+        .not.toThrow();
+      await expect(search).resolves.toMatchObject({ ok: false, errorCode: "local_search_failed" });
+      expect(child.stdout.destroyed).toBe(true);
+      expect(child.stderr.destroyed).toBe(true);
+      child.stdout.emit("data", Buffer.from("late-needle.txt\0"));
+      child.emit("error", new Error("late child error"));
+      child.emit("close", 0);
+      expect(terminate).toHaveBeenCalledTimes(1);
+      expect(unref).toHaveBeenCalledTimes(1);
+
+      const next = await handler({ query: "needle", mode: "names", max_results: 1 }, undefined);
+      expect(next).toMatchObject({
+        ok: true, data: { itemCount: 1, truncation: { sourceTruncated: false } },
+      });
+      expect(next.output).toContain("needle.txt");
+    },
+  );
+
+  test("a parse failure survives a second failure terminating the child", async () => {
+    const { child, terminate } = mockInvocation();
+    const search = runRipgrepContentSearch([], ".", 1);
+    const rejected = expect(search).rejects.toMatchObject({ code: "local_search_result_invalid" });
+    expect(() => child.stdout.emit("data", Buffer.from("malformed JSON\n"))).not.toThrow();
+    await rejected;
+    child.emit("close", 0);
+    expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(["abort", "timeout"] as const)(
+    "a denied termination on %s rejects the pending search without a child exit",
+    async (reason) => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const { child, terminate } = mockInvocation();
+      const search = runRipgrepContentSearch([], ".", 1, controller.signal);
+      const rejected = expect(search).rejects.toMatchObject({ code: "local_search_failed" });
+      if (reason === "abort") controller.abort();
+      else vi.runOnlyPendingTimers();
+      await rejected;
+      controller.abort();
+      vi.runOnlyPendingTimers();
+      child.emit("close", 0);
+      expect(terminate).toHaveBeenCalledTimes(1);
     },
   );
 });

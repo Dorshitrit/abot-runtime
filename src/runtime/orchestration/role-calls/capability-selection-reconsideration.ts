@@ -134,22 +134,6 @@ export function createRoleCapabilitySelectionFingerprint(
   return `sha256:${createHash("sha256").update(canonical).digest("hex")}`;
 }
 
-export function isImmediateRoleCapabilitySelectionReconsideration(input: {
-  call: RoleCallFrame;
-  steeringVersion: number;
-}): input is {
-  call: RoleCallFrame & {
-    lastCapabilitySelectionReconsideration: RoleCapabilitySelectionReconsideration;
-  };
-  steeringVersion: number;
-} {
-  if (!isRoleCapabilityReconsiderationBoundToScope(input)) return false;
-  return (
-    input.call.activationCount ===
-    input.call.lastCapabilitySelectionReconsideration.invocationAttempt + 1
-  );
-}
-
 export function isRoleCapabilityReconsiderationBoundToScope(input: {
   call: RoleCallFrame;
   steeringVersion: number;

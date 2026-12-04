@@ -105,7 +105,7 @@ test("measured union pressure keeps the old selection and routing path before di
   const f = createResumeFixture();
   const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
     const invocation = resolveModelInvocation(input);
-    return { inputTokens: offersResumeSkillRead(input) ? 25_000 : 1_000,
+    return { inputTokens: offersResumeSkillRead(input) ? 31_000 : 1_000,
       profileId: invocation.profile.id, provider: invocation.profile.provider, model: invocation.model,
       contextWindowTokens: invocation.profile.contextWindowTokens, source: "provider_input_token_count" };
   });

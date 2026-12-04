@@ -7,6 +7,15 @@ import { inspectRuntimeConfigFileWithMeta } from "../../runtime/config/loader.js
 import { isRecord } from "../../runtime/config/utils.js";
 import { RuntimeSetupError } from "./runtime-setup-input.js";
 import { readRuntimeSetupCredential } from "./runtime-setup-credentials.js";
+import { inspectAnthropicModelCatalog } from "../../model-gateway/providers/anthropic/model-catalog.js";
+import { getModelProviderSetupDescriptor } from "../../model-gateway/providers/setup-descriptors.js";
+
+type HostedModelCatalog = (options: { apiKey: string; baseUrl?: string; signal: AbortSignal }) => Promise<string[]>;
+
+/** Providers that list their models with the entered key; each joins by registering its lister. */
+const HOSTED_MODEL_CATALOGS: ReadonlyMap<string, HostedModelCatalog> = new Map([
+  ["anthropic", inspectAnthropicModelCatalog],
+]);
 
 function inputText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -29,6 +38,28 @@ async function inspectOllamaSetupConnection(baseUrl: string, signal: AbortSignal
   }
 }
 
+/** Uses the typed key, or the key already saved for this connection; the key is never stored here. */
+async function inspectHostedModelCatalog(
+  rootDir: string,
+  providerType: string,
+  saved: Record<string, unknown> | undefined,
+  suppliedKey: string,
+  signal: AbortSignal,
+) {
+  const listModels = HOSTED_MODEL_CATALOGS.get(providerType)!;
+  const savedEnvironment = typeof saved?.apiKeyEnv === "string" ? saved.apiKeyEnv : undefined;
+  const environment = savedEnvironment ?? getModelProviderSetupDescriptor(providerType)?.credentialEnvironment;
+  const apiKey = suppliedKey || (environment ? readRuntimeSetupCredential(rootDir, environment) ?? "" : "");
+  if (!apiKey)
+    throw new RuntimeSetupError("connection_credential_required", "Enter the API key to list this provider's models.");
+  try {
+    const baseUrl = typeof saved?.baseUrl === "string" ? saved.baseUrl : undefined;
+    return { models: await listModels({ apiKey, ...(baseUrl ? { baseUrl } : {}), signal }) };
+  } catch {
+    throw new RuntimeSetupError("model_connection_unavailable", "Could not list this provider's models. Check the API key and try again. You can still save settings.", 502);
+  }
+}
+
 /** Explicit inspection reads metadata only and never saves settings or invokes a model. */
 export async function inspectModelSetupConnection(
   options: { rootDir: string; configPath?: string },
@@ -42,6 +73,11 @@ export async function inspectModelSetupConnection(
   const configured = providers[providerId || inputText(body.provider)];
   const saved = isRecord(configured) ? configured : undefined;
   const providerType = providerId ? saved?.type : body.provider;
+  if (typeof providerType === "string" && HOSTED_MODEL_CATALOGS.has(providerType)) {
+    const hostedKey = inputText(body.apiKey);
+    requiresSafeInspectionCredential(hostedKey);
+    return inspectHostedModelCatalog(options.rootDir, providerType, saved, hostedKey, signal);
+  }
   if (!supportsLocalConnectionInspection(providerType))
     throw new RuntimeSetupError("unsupported_connection_inspection", "Connection inspection is available for Ollama and llama.cpp.");
   let baseUrl: string;

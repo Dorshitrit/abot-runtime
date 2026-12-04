@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { ChatMessage } from "../../model-gateway/types.js";
+import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../model-gateway/types.js";
 import { validateModelGatewayMessages } from "../../model-gateway/message-contract.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
+import { resolveExecutionDecisionRepairFormat } from "../steps/execution-agent/decision-repair-format.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
 import { runExecutionAgentDecision } from "../steps/execution-agent/run.js";
 import { buildExecutionContinuationMessages } from "../steps/execution-agent/state-context.js";
@@ -103,7 +104,8 @@ test("actual EA structured repair retains the exact native tail, supervision and
   await addBatch(f);
   await addBatch(f);
   f.steering.append({ steerId: "report-only", text: "Report only the observed failures." });
-  f.invoke.mockResolvedValueOnce({ text: JSON.stringify({ decision: { action: "invalid_action" } }), meta: {} });
+  const rejected = JSON.stringify({ decision: { action: "invalid_action" } });
+  f.invoke.mockResolvedValueOnce({ text: rejected, meta: {} });
   f.invoke.mockResolvedValueOnce({ text: JSON.stringify({ decision: { action: "respond" } }), meta: {} });
   const head = f.ledger.current();
   await runExecutionAgentDecision(f.request, options(f));
@@ -122,7 +124,9 @@ test("actual EA structured repair retains the exact native tail, supervision and
   }
   expect(initialMessages.at(-2)?.content).toContain("Report only the observed failures.");
   expect(native(repairedMessages)).toEqual(native(initialMessages));
-  expect(repaired.format).toEqual(initial.format);
+  // A schema-violating output is repaired with the same format plus the offers derived from that output.
+  const initialFormat = initial.format as ModelGatewayJsonSchemaFormat;
+  expect(repaired.format).toEqual({ ...initialFormat, enforceableSubsets: resolveExecutionDecisionRepairFormat(rejected, initialFormat)!.subsets });
   expect(repaired.promptCacheScope).toBe(initial.promptCacheScope);
   expect(repaired.promptCacheBoundaryBeforeMessageIndex).toBe(initial.promptCacheBoundaryBeforeMessageIndex);
   const counted = f.countInputTokens.mock.calls.filter(([input]) => input.modelStep === "execution.decision").at(-1)![0];

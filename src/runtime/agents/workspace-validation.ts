@@ -2,7 +2,7 @@ import { readAgentDecisionConfiguration } from "./decision-validation.js";
 import { readAgentPeerClarification } from "./peer-clarification-validation.js";
 import { createHash } from "node:crypto";
 import type { AgentState } from "./agent-records.js";
-import type { AgentWorkRequest, AgentWorkResult } from "./application-contracts.js";
+import type { AgentWorkResult } from "./application-contracts.js";
 import type { AgentActionPlan, AgentConversationMessage, AgentMailboxRecord, AgentPeerUsage, AgentResponsibilityTrace, AgentWorkAttempt } from "./workspace-records.js";
 import type { AgentWorkspaceCommand } from "./workspace-commands.js";
 import { isAgentWorkspaceKind } from "./workspace-commands.js";

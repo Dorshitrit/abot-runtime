@@ -167,6 +167,7 @@ export function createConfigurationFeature({
     },
   });
   configWorkspace = createConfigWorkspace({
+    toolSandboxClient: runtimeClient,
     getOperationsSummary,
     onNavigationChange,
     onChatgptAccounts: (accountRef) => {

@@ -26,6 +26,7 @@ import { executeRoleWithModelOutputFailure } from "../orchestration/role-executo
 
 const PRIVATE_OUTPUT = "Untrusted rejected model text must stay private.";
 const SUPER_COMPACTION_STEPS = [
+  "super.compact.whole_source",
   "super.compact.coverage",
   "super.compact.content",
   "super.compact.merge",

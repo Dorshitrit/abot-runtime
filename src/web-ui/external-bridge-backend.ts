@@ -208,6 +208,11 @@ export class ExternalBridgeWebBackend {
     res: ServerResponse,
     pathname: string,
   ): Promise<boolean> {
+    if (pathname.startsWith("/web-api/runtime/gmail/") || pathname.startsWith("/web-api/runtime/google-calendar/") ||
+        ["/web-api/runtime/tool-sandbox/home", "/web-api/runtime/tool-sandbox/update", "/web-api/runtime/tool-sandbox/auto-update"].includes(pathname)) {
+      sendJson(res, 403, { ok: false, error: "local_request_required" });
+      return true;
+    }
     if (pathname === "/web-health" || pathname === "/web-api/health") {
       await this.proxyAbsoluteHttpRequest(req, res, this.options.healthUrl, {
         errorCode: "external_bridge_health_unreachable",

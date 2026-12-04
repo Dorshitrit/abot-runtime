@@ -1,3 +1,4 @@
+import { isIssuedWorkerReportBinding } from "../../role-calls/worker-report-binding.js";
 import {
   isRoleCallWorkingDirectoryRoleId,
   isRoleCallResultText,
@@ -35,9 +36,10 @@ export function normalizeRoleExecutorActivationResult<TValue>(
       !hasExactKeys(
         input,
         ["kind", "outcome", "summary"],
-        ["receipt", "value"],
+        ["receipt", "value", "workerReportBinding"],
       ) ||
       (input.outcome !== "completed" && input.outcome !== "failed") ||
+      (input.workerReportBinding !== undefined && !isIssuedWorkerReportBinding(input.workerReportBinding)) ||
       receipt === null
     ) {
       return { ok: false, issueCode: "terminal_shape_invalid" };
@@ -52,6 +54,7 @@ export function normalizeRoleExecutorActivationResult<TValue>(
         outcome: input.outcome,
         summary: input.summary.trim(),
         ...(receipt ? { receipt } : {}),
+        ...(input.workerReportBinding ? { workerReportBinding: input.workerReportBinding } : {}),
         ...(input.value !== undefined ? { value: input.value } : {}),
       }) as RoleExecutionResult<TValue>,
     };

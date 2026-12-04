@@ -68,24 +68,6 @@ export function learningFailurePresentation(status) {
   return { message, connectComputer };
 }
 
-export function learningIntroText(status) {
-  status = learningCollectionStatus(status);
-  if (status?.preferences?.enabled && status.reason === "continuous_activity")
-    return "Continuous screen changes are muted. Collection resumes after switching windows, editing, or 30 quiet seconds.";
-  if (!status) return "Checking collection status…";
-  if (!status.preferences?.enabled)
-    return "No activity is being collected. Your saved insights are kept.";
-  if (failureStates.has(status.state))
-    return "Collection needs attention. Your saved insights are still available.";
-  if (status.state === "paused")
-    return "Collection is paused. Your saved insights are still available.";
-  if (status.reason === "accessibility_read_unavailable")
-    return "The current app is not providing readable content.";
-  if (status.state === "partial" || status.state === "collecting")
-    return "Learning from visible computer activity.";
-  return "Connecting to your computer.";
-}
-
 export function learningProcessingLabel(status) {
   if (!status) return "";
   if (status.preferences?.processingPaused)
@@ -105,12 +87,6 @@ export function learningRetentionText(status) {
   if (typeof hours === "number" && Number.isFinite(hours) && hours > 0)
     return `Pending activity expires ${hours} hours after collection, including while processing is paused. Saved insights are kept.`;
   return "Pending activity is kept within the configured retention period, including while processing is paused. Saved insights are kept.";
-}
-
-export function hasVisibleLearningWork(status) {
-  if (!status) return false;
-  if (status.preferences?.enabled) return true;
-  return hasUnprocessedLearningActivity(status);
 }
 
 export function hasUnprocessedLearningActivity(status) {
@@ -175,9 +151,4 @@ export function learningModelLabel(profile) {
   const name = profile.label || profile.id;
   const provider = profile.providerId || profile.provider || "Provider unavailable";
   return `${name} · ${provider}`;
-}
-
-export function learningPreview(value, limit = 110) {
-  const text = String(value || "").replaceAll(/\s+/gu, " ").trim();
-  return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
 }

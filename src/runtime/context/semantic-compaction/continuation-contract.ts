@@ -1,5 +1,10 @@
 /** Structural storage contract. Actual projected token budgets are enforced at admission. */
 export const SEMANTIC_COMPACTION_TEXT_MAX_LENGTH = 2_000;
+/**
+ * The list size offered to the model. A provider that cannot enforce an
+ * array bound may return a longer list, and a model-authored list is accepted
+ * at any length: the checkpoint token budget bounds the whole checkpoint.
+ */
 export const SEMANTIC_COMPACTION_LIST_MAX_COUNT = 24;
 
 export type SemanticCompactionContinuation = Readonly<{
@@ -24,16 +29,7 @@ export function isValidSemanticCompactionContinuation(
   if (!hasSupportedContinuationFormat(continuation)) return false;
   if (!hasValidContinuationState(continuation)) return false;
   if (!isBoundedContinuationText(continuation.nextStep)) return false;
-  return [
-    continuation.completed,
-    continuation.findings,
-    continuation.evidenceRefs,
-    continuation.artifacts,
-    continuation.decisions,
-    continuation.failedApproaches,
-    continuation.openWork,
-    continuation.blockers,
-  ].every(isBoundedContinuationList);
+  return hasValidContinuationLists(continuation);
 }
 
 function hasContinuationRecord(value: SemanticCompactionContinuation): boolean {
@@ -56,10 +52,33 @@ function hasValidContinuationState(
   return isBoundedContinuationText(value.currentState);
 }
 
-function isBoundedContinuationList(value: readonly string[]): boolean {
+function hasValidContinuationLists(
+  value: SemanticCompactionContinuation,
+): boolean {
+  const lists = [
+    value.completed,
+    value.findings,
+    value.evidenceRefs,
+    value.artifacts,
+    value.decisions,
+    value.failedApproaches,
+    value.openWork,
+    value.blockers,
+  ];
+  // RAW lists are runtime-authored and keep their count bound.
+  if (value.format === "raw_handoff_v1")
+    return lists.every(isCountBoundedContinuationList);
+  return lists.every(isContinuationTextList);
+}
+
+function isContinuationTextList(value: readonly string[]): boolean {
   if (!Array.isArray(value)) return false;
-  if (value.length > SEMANTIC_COMPACTION_LIST_MAX_COUNT) return false;
   return value.every(isBoundedContinuationText);
+}
+
+function isCountBoundedContinuationList(value: readonly string[]): boolean {
+  if (!isContinuationTextList(value)) return false;
+  return value.length <= SEMANTIC_COMPACTION_LIST_MAX_COUNT;
 }
 
 function isBoundedContinuationText(value: string): boolean {

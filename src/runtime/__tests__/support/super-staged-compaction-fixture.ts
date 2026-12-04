@@ -64,7 +64,7 @@ export function stagedSuperFixture(
       outcome: "succeeded" as const,
       observedEffect: "observation" as const,
       summary: STAGED_FACT,
-      referenceData: `${STAGED_RAW_MARKER}:${"source detail ".repeat(700)}${STAGED_FACT}`,
+      referenceData: `${STAGED_RAW_MARKER}:${"source detail ".repeat(1_500)}${STAGED_FACT}`,
       references: [{ kind: "tool_target" as const, target: "report.txt" }],
       exactResult: {
         kind: "generic_capability_result_v1" as const,
@@ -155,6 +155,8 @@ export function stagedSuperFixture(
         },
       });
     }
+    if (step === "super.compact.whole_source")
+      return { text: JSON.stringify({ digest: STAGED_FACT, continuation: STAGED_FACT }), meta: {} };
     if (step.startsWith("super.compact."))
       return { text: STAGED_FACT, meta: {} };
     if (step === "reviewer.decision") {
@@ -208,7 +210,7 @@ export function stagedSuperFixture(
           JSON.stringify(capsule.results).includes(STAGED_RAW_MARKER),
       )
     ) {
-      inputTokens = 24000;
+      inputTokens = 30_000; // Full envelope exceeds the 29,440 available input tokens.
     }
     return {
       inputTokens,

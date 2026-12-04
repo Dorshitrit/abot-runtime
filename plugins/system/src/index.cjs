@@ -234,6 +234,44 @@ function failureFromError(error, options) {
   });
 }
 
+// src/plugin-sdk/sandbox-write-receipt.ts
+function isConfirmedSandboxWriteCount(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function confirmedSandboxProjectWrites(receipt) {
+  if (receipt.workspace?.temporary) return void 0;
+  return isConfirmedSandboxWriteCount(receipt.appliedFiles) ? receipt.appliedFiles : void 0;
+}
+function projectSandboxWriteReceipt(result) {
+  const lines = [];
+  const count = confirmedSandboxProjectWrites(result);
+  if (count) {
+    lines.push("ABot wrote " + count + (count === 1 ? " file" : " files") + " to the selected project.");
+  }
+  if (result.workspace?.temporary) {
+    lines.push(result.changeSetId ? "Files were saved in the temporary workspace. Download them from this reply. Snapshot ID: " + result.changeSetId + "." : "The command ran in a temporary workspace.");
+  } else if (result.changeSetId) {
+    lines.push("Review the changed files in this reply. Change set: " + result.changeSetId + ".");
+  }
+  const summary = lines.join(" ");
+  const fileReceiptId = result.workspace?.fileReceiptId;
+  const changeSetId = result.changeSetId;
+  const sandboxFiles = fileReceiptId || changeSetId ? {
+    source: "local",
+    temporary: result.workspace?.temporary === true,
+    ...fileReceiptId ? { fileReceiptId } : {},
+    ...changeSetId ? { changeSetId } : {}
+  } : void 0;
+  return {
+    summary,
+    data: {
+      ...sandboxFiles ? { eventMeta: { sandboxFiles } } : {},
+      ...count ? { appliedFiles: count, mutationEvidence: true, mutationGrounding: summary } : {},
+      ...result.changeSetId ? { changeSetId: result.changeSetId } : {}
+    }
+  };
+}
+
 // src/plugin-sdk/context-text-result.ts
 function deliverPluginTextResult(result, fields, budget) {
   const assessed = enforcePluginResultByteBudget(result, budget);
@@ -5338,8 +5376,76 @@ function hasUnsupportedTargetArguments(target, args) {
   return args.length > 0;
 }
 
+// src/computer-access/sandbox-command.ts
+var import_promises6 = require("node:stream/promises");
+function nativeSandboxTarget(id) {
+  const os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform;
+  if (id !== os)
+    throw new SystemOperationError("system_sandbox_target_unavailable", "This sandbox can execute only on its own host.");
+  return { id, transport: "native", shell: "bash" };
+}
+async function runSandboxSystemCommand(sandbox, request, capture, paths) {
+  const timeout = AbortSignal.timeout(request.timeoutMs);
+  const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
+  const interrupted = () => ({
+    exitCode: null,
+    stdout: "",
+    stderr: "",
+    status: timeout.aborted ? "timeout" : "aborted",
+    outputTruncated: false
+  });
+  if (signal.aborted) throw new SystemOperationError("system_aborted", "The sandbox command was canceled before launch.");
+  const child = await sandbox.start({ ...request, signal }, paths).catch((error) => {
+    if (signal.aborted) throw new SystemOperationError(timeout.aborted ? "system_timeout" : "system_aborted", "Sandbox command startup was interrupted.");
+    if (error instanceof Error && error.message === "sandbox_setup_busy")
+      throw new SystemOperationError(error.message, "Sandbox maintenance is in progress. Retry after it finishes.");
+    if (error instanceof Error && error.message === "sandbox_update_verification_pending")
+      throw new SystemOperationError(error.message, "The sandbox update still needs verification. Open Plugins on the target computer to finish it.");
+    if (error instanceof Error && error.message === "sandbox_helper_update_required")
+      throw new SystemOperationError(error.message, "Open Plugins on the target computer and choose Update sandbox before running a terminal command.");
+    if (error instanceof Error && error.message === "sandbox_guest_unavailable")
+      throw new SystemOperationError(error.message, "Open Plugins on the target computer and check its terminal sandbox status.");
+    if (error instanceof Error && /^sandbox_[a-z_]+$/u.test(error.message))
+      throw new SystemOperationError(error.message, "The required command sandbox could not start. The command was not dispatched to a host shell.");
+    throw error;
+  });
+  const cancel = () => child.cancel();
+  signal.addEventListener("abort", cancel, { once: true });
+  const streams = Promise.allSettled([
+    (0, import_promises6.finished)(child.stdout, { writable: false }),
+    (0, import_promises6.finished)(child.stderr, { writable: false })
+  ]);
+  try {
+    capture.attach(child.stdout, child.stderr, cancel);
+    if (signal.aborted) cancel();
+    const result = await child.completion;
+    const closed = await streams;
+    const status = result.timedOut || timeout.aborted ? "timeout" : signal.aborted ? "aborted" : closed.some((stream) => stream.status === "rejected") ? "output_failed" : "completed";
+    const appliedFiles = confirmedSandboxProjectWrites(result);
+    return {
+      exitCode: result.exitCode,
+      stdout: "",
+      stderr: "",
+      outputTruncated: false,
+      status,
+      ...result.workspace ? { workspace: result.workspace } : {},
+      ...appliedFiles ? { appliedFiles } : {},
+      ...result.changeSetId ? { changeSetId: result.changeSetId } : {}
+    };
+  } catch {
+    cancel();
+    child.stdout.destroy();
+    child.stderr.destroy();
+    await streams;
+    return signal.aborted ? interrupted() : { exitCode: null, stdout: "", stderr: "", status: "output_failed", outputTruncated: true };
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    capture.end();
+  }
+}
+
 // src/computer-access/commands.ts
-var import_promises6 = require("node:fs/promises");
+var import_promises7 = require("node:fs/promises");
 var import_node_path9 = require("node:path");
 
 // src/computer-access/elevation.ts
@@ -5426,6 +5532,13 @@ async function executeSystemCommand(input) {
       "system_command_invalid",
       "elevated must be a boolean."
     );
+  if (input.runSandbox) {
+    if (params.elevated === true)
+      throw new SystemOperationError("system_sandbox_elevation_denied", "The command sandbox does not grant elevated privileges.");
+    if (input.abortSignal?.aborted)
+      throw new SystemOperationError("system_aborted", "The sandbox command was canceled before launch.");
+    return input.runSandbox({ command, cwd, timeoutMs, signal: input.abortSignal });
+  }
   const absoluteCwd = target.id === "windows" ? hasExplicitWindowsDirectory(cwd) : (0, import_node_path9.isAbsolute)(cwd);
   if (!absoluteCwd)
     throw new SystemOperationError(
@@ -5462,7 +5575,7 @@ function hasInvalidElevationFlag(value) {
 }
 async function requireNativeWorkingDirectory(target, cwd) {
   if (target.id === "windows") return;
-  const directory = await (0, import_promises6.stat)(cwd).catch(() => void 0);
+  const directory = await (0, import_promises7.stat)(cwd).catch(() => void 0);
   if (directory?.isDirectory()) return;
   throw new SystemOperationError(
     "system_cwd_unavailable",
@@ -5491,6 +5604,7 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
     0,
     result.stderr.length - STREAM_EXCERPT_CHARS
   );
+  const writes = projectSandboxWriteReceipt(result);
   const data = {
     evidenceScope,
     evidence: LEGACY_EVIDENCE_LABELS[evidenceScope],
@@ -5498,6 +5612,8 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
     target: target.id,
     transport: target.transport,
     processStatus: result.status,
+    ...result.workspace ? { workspace: result.workspace } : {},
+    ...writes.data,
     spawnedProcess: result.spawnedProcess ?? null,
     ...application ? { catalogApplication: application } : {},
     outputTruncated: result.outputTruncated,
@@ -5512,6 +5628,8 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
   };
   const output = [
     `Adapter evidence: ${evidenceScope}. Independent outcome check: not performed. Completion/dispatch alone does not verify the requested application, window or system effect; evaluate command evidence separately.`,
+    ...writes.summary ? [writes.summary] : [],
+    ...result.workspace ? [`Isolated copy: ${result.workspace.includedFiles} files. Excluded entries: ${result.workspace.excludedInputs} at input and ${result.workspace.excludedOutputs} at export.`] : [],
     `Target: ${target.id} (${target.transport})`,
     `Process status: ${result.status}; exit code: ${result.exitCode ?? "unavailable"}`,
     result.spawnedProcess ? `Spawned helper: ${identityExcerpt(result.spawnedProcess.executable)}; PID ${result.spawnedProcess.pid} in runtime OS namespace. Identity comes from spawn arguments, not application image inspection.` : "Spawned helper identity: not recorded.",
@@ -5573,6 +5691,9 @@ function protectSystemResult(operation) {
 function failedSystemProtectionReceipt(target, result, evidenceScope) {
   const safeProcess = {
     status: result.status,
+    ...result.workspace ? { workspace: result.workspace } : {},
+    ...result.appliedFiles ? { appliedFiles: result.appliedFiles } : {},
+    ...result.changeSetId ? { changeSetId: result.changeSetId } : {},
     exitCode: result.exitCode,
     outputTruncated: result.outputTruncated,
     stdout: "[UNAVAILABLE: result protection failed]",
@@ -5641,13 +5762,14 @@ function createSystemHandlers(run = runSystemProcess, resolveTarget = (id) => re
     });
   };
   const command = async (params, context) => {
-    const target = await resolveTarget(readSystemTargetId(params.target));
+    const id = readSystemTargetId(params.target);
     const output = commandOutput?.(context);
+    const target = output?.runSandbox ? nativeSandboxTarget(id) : await resolveTarget(id);
     const observed = await executeSystemCommand({
       target,
       params,
       run,
-      ...output ? { runCommand: output.run } : {},
+      ...output ? { runCommand: output.run, runSandbox: output.runSandbox } : {},
       ...context?.abortSignal ? { abortSignal: context.abortSignal } : {}
     });
     let result = observed;
@@ -5723,12 +5845,12 @@ function createSystemHandlers(run = runSystemProcess, resolveTarget = (id) => re
 var import_node_crypto6 = require("node:crypto");
 var import_node_events = require("node:events");
 var import_node_fs6 = require("node:fs");
-var import_promises9 = require("node:fs/promises");
+var import_promises10 = require("node:fs/promises");
 var import_node_path11 = require("node:path");
-var import_promises10 = require("node:stream/promises");
+var import_promises11 = require("node:stream/promises");
 
 // src/computer-access/command-output-protection.ts
-var import_promises7 = require("node:fs/promises");
+var import_promises8 = require("node:fs/promises");
 var CapturedOutputProtectionError = class extends Error {
   constructor(reason) {
     super(reason);
@@ -5742,8 +5864,8 @@ async function protectCapturedOutput(paths, redact) {
     stdout = await protectStream(paths.stdout, redact);
     stderr = await protectStream(paths.stderr, redact);
     const writes = await Promise.allSettled([
-      (0, import_promises7.writeFile)(paths.stdout, stdout, { flag: "w", mode: 384, flush: true }),
-      (0, import_promises7.writeFile)(paths.stderr, stderr, { flag: "w", mode: 384, flush: true })
+      (0, import_promises8.writeFile)(paths.stdout, stdout, { flag: "w", mode: 384, flush: true }),
+      (0, import_promises8.writeFile)(paths.stderr, stderr, { flag: "w", mode: 384, flush: true })
     ]);
     if (hasRejectedOutputWrite(writes)) throw new CapturedOutputProtectionError("output_storage_failed");
     return { stdout, stderr };
@@ -5756,7 +5878,7 @@ async function protectCapturedOutput(paths, redact) {
 async function protectStream(path, redact) {
   let bytes;
   try {
-    bytes = await (0, import_promises7.readFile)(path);
+    bytes = await (0, import_promises8.readFile)(path);
   } catch {
     throw new CapturedOutputProtectionError("output_storage_failed");
   }
@@ -5772,7 +5894,7 @@ async function protectStream(path, redact) {
   }
 }
 async function discardCapturedOutput(paths) {
-  const removed = await Promise.allSettled(Object.values(paths).map((path) => (0, import_promises7.rm)(path, { force: true })));
+  const removed = await Promise.allSettled(Object.values(paths).map((path) => (0, import_promises8.rm)(path, { force: true })));
   return removed.every((entry) => entry.status === "fulfilled");
 }
 function isProtectedOutputText(value) {
@@ -5783,14 +5905,14 @@ function hasRejectedOutputWrite(writes) {
 }
 
 // src/computer-access/command-output-retention.ts
-var import_promises8 = require("node:fs/promises");
+var import_promises9 = require("node:fs/promises");
 var import_node_path10 = require("node:path");
 var DEFAULT_SYSTEM_OUTPUT_RETENTION_MS = 7 * 24 * 60 * 6e4;
 var activeSystemCaptures = /* @__PURE__ */ new Set();
 var jobs = /* @__PURE__ */ new Map();
 var CAPTURE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 async function cleanupSystemOutput(root, retentionMs) {
-  const entries = await (0, import_promises8.readdir)(root, { withFileTypes: true }).catch((error) => {
+  const entries = await (0, import_promises9.readdir)(root, { withFileTypes: true }).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
@@ -5799,13 +5921,13 @@ async function cleanupSystemOutput(root, retentionMs) {
     if (!entry.isDirectory() || !CAPTURE_ID.test(entry.name)) continue;
     const directory = (0, import_node_path10.join)(root, entry.name);
     if (activeSystemCaptures.has(directory)) continue;
-    const files = await (0, import_promises8.readdir)(directory);
-    const times = await Promise.all(files.map(async (file) => (await (0, import_promises8.stat)((0, import_node_path10.join)(directory, file))).mtimeMs));
-    const completedAt = Math.max((await (0, import_promises8.stat)(directory)).mtimeMs, ...times);
+    const files = await (0, import_promises9.readdir)(directory);
+    const times = await Promise.all(files.map(async (file) => (await (0, import_promises9.stat)((0, import_node_path10.join)(directory, file))).mtimeMs));
+    const completedAt = Math.max((await (0, import_promises9.stat)(directory)).mtimeMs, ...times);
     const captureRetentionMs = await readCaptureRetention(directory, entry.name, retentionMs);
     if (Date.now() - completedAt < captureRetentionMs) continue;
     if (activeSystemCaptures.has(directory)) continue;
-    await (0, import_promises8.rm)(directory, { recursive: true });
+    await (0, import_promises9.rm)(directory, { recursive: true });
     removed += 1;
   }
   return removed;
@@ -5813,7 +5935,7 @@ async function cleanupSystemOutput(root, retentionMs) {
 async function readCaptureRetention(directory, id, fallbackMs) {
   let receipt;
   try {
-    receipt = JSON.parse(await (0, import_promises8.readFile)((0, import_node_path10.join)(directory, "receipt.json"), "utf8"));
+    receipt = JSON.parse(await (0, import_promises9.readFile)((0, import_node_path10.join)(directory, "receipt.json"), "utf8"));
   } catch (error) {
     if (error.code === "ENOENT") return fallbackMs;
     if (error instanceof SyntaxError) return fallbackMs;
@@ -5840,7 +5962,7 @@ function scheduleSystemOutputCleanup(root, retentionMs) {
     let empty = false;
     try {
       await cleanupSystemOutput(root, job.retentionMs);
-      empty = (await (0, import_promises8.readdir)(root).catch((error) => {
+      empty = (await (0, import_promises9.readdir)(root).catch((error) => {
         if (error.code === "ENOENT") return [];
         throw error;
       })).length === 0;
@@ -5869,7 +5991,7 @@ async function createSystemOutputCapture(root, retentionMs, redact) {
   const directory = (0, import_node_path11.join)(root, id);
   activeSystemCaptures.add(directory);
   try {
-    await (0, import_promises9.mkdir)(directory, { recursive: true, mode: 448 });
+    await (0, import_promises10.mkdir)(directory, { recursive: true, mode: 448 });
   } catch {
     activeSystemCaptures.delete(directory);
     throw new SystemOperationError("system_output_storage_failed", "Output storage could not be prepared. The command was not dispatched.");
@@ -5885,7 +6007,7 @@ async function createSystemOutputCapture(root, retentionMs, redact) {
   const paths = { stdout: (0, import_node_path11.join)(directory, "stdout.bytes"), stderr: (0, import_node_path11.join)(directory, "stderr.bytes") };
   const streams = STREAMS.map((name) => {
     const sink = (0, import_node_fs6.createWriteStream)(paths[name], { flags: "wx", mode: 384, highWaterMark: OUTPUT_IO_CHUNK_BYTES, flush: true });
-    const completion = (0, import_promises10.finished)(sink).catch(() => {
+    const completion = (0, import_promises11.finished)(sink).catch(() => {
       storageFailure ??= "write_failed";
       stop?.();
     });
@@ -5953,6 +6075,9 @@ async function createSystemOutputCapture(root, retentionMs, redact) {
       spawnedProcess = { ...spawnedProcess, executable };
     }
     processResult = {
+      ...result.workspace ? { workspace: result.workspace } : {},
+      ...result.appliedFiles ? { appliedFiles: result.appliedFiles } : {},
+      ...result.changeSetId ? { changeSetId: result.changeSetId } : {},
       exitCode: result.exitCode,
       status: result.status,
       outputTruncated: result.outputTruncated,
@@ -5990,11 +6115,14 @@ async function createSystemOutputCapture(root, retentionMs, redact) {
       };
       try {
         const temporary = (0, import_node_path11.join)(directory, "receipt.tmp");
-        await (0, import_promises9.writeFile)(
+        await (0, import_promises10.writeFile)(
           temporary,
           JSON.stringify({
             kind: "system_command_output_v1",
             ...receipt,
+            ...processResult?.workspace ? { workspace: processResult.workspace } : {},
+            ...processResult?.appliedFiles ? { appliedFiles: processResult.appliedFiles } : {},
+            ...processResult?.changeSetId ? { changeSetId: processResult.changeSetId } : {},
             processStatus: processResult?.status,
             exitCode: processResult?.exitCode,
             spawnedProcess: processResult?.spawnedProcess,
@@ -6003,7 +6131,7 @@ async function createSystemOutputCapture(root, retentionMs, redact) {
           }),
           { flag: "wx", mode: 384, flush: true }
         );
-        await (0, import_promises9.rename)(temporary, (0, import_node_path11.join)(directory, "receipt.json"));
+        await (0, import_promises10.rename)(temporary, (0, import_node_path11.join)(directory, "receipt.json"));
       } catch {
         storageFailure ??= "receipt_write_failed";
         receipt = { ...receipt, complete: false };
@@ -6043,7 +6171,7 @@ async function createSystemOutputCapture(root, retentionMs, redact) {
     async read(stream, offset, length) {
       if (!admitted) throw new Error("system_output_unavailable");
       if (!isAdmittedOutputRead(stream, offset, length, receipt)) throw new Error("system_output_reference_invalid");
-      const file = await (0, import_promises9.open)(paths[stream], "r");
+      const file = await (0, import_promises10.open)(paths[stream], "r");
       try {
         const size = stream === "stdout" ? receipt.stdoutBytes : receipt.stderrBytes;
         const bytes = Buffer.alloc(Math.min(length, size - offset));
@@ -6077,6 +6205,7 @@ function isAdmittedOutputRead(stream, offset, length, receipt) {
 }
 
 // src/computer-access/companion/command-output-protocol.ts
+var SYSTEM_SANDBOX_CAPABILITY = "system_command_sandbox_v1";
 var SYSTEM_OUTPUT_CAPABILITY = "system_command_output_v1";
 var SYSTEM_OUTPUT_CHUNK_BYTES = 64 * 1024;
 function isStreamByteCount(value) {
@@ -6323,12 +6452,13 @@ function systemRouteMetadata(route) {
     computerName: redactSecretText(route.identity.name)
   };
 }
-function observeCapturedSystemTargets(snapshot) {
+function observeCapturedSystemTargets(snapshot, sandboxRequired = false) {
   return {
     targets: snapshot.map((route) => ({
       id: routeTargetId(route),
       available: true,
       ...modelSafeRouteObservation(route),
+      ...sandboxRequired ? { sandboxRequired: true, commandExecutionStatus: "not_probed" } : {},
       guiSessionStatus: "not_checked"
     })),
     availabilityScope: "request_execution_routes"
@@ -6376,7 +6506,15 @@ function describeCommandTarget(target) {
   const cwd = target.cwd === "runtime_relative_or_absolute" ? "cwd absolute or agent-work-relative; workspace/ uses workspace root" : "cwd absolute in target OS";
   return `${target.target} (${target.shell}; ${transport}; ${cwd})`;
 }
-function systemRequestTargetGuidance(toolName, snapshot, hasRuntimePathResolver) {
+function systemRequestTargetGuidance(toolName, snapshot, hasRuntimePathResolver, sandboxed = false) {
+  if (usesCommandTargetContract(toolName) && sandboxed) {
+    const routes = snapshot.map((route) => {
+      if (route.kind === "native")
+        return route.target.transport === "native" ? `${route.target.id}: cwd '.' for the project or private session workspace` : `${route.target.id}: interop unavailable`;
+      return route.capabilities?.includes(SYSTEM_SANDBOX_CAPABILITY) ? `${route.target}: Companion empty workspace, cwd '.'` : `${route.target}: Companion sandbox unavailable`;
+    });
+    return ` Sandbox: Bash (Linux Bash on Windows); no elevation. Write output files relative to cwd. ${routes.join("; ")}.`;
+  }
   if (usesCommandTargetContract(toolName))
     return systemCommandGuidance(snapshot, hasRuntimePathResolver);
   return ` Available targets for this request: ${snapshot.map(routeTargetId).join(", ")}.`;
@@ -7317,10 +7455,21 @@ async function executeCompanionCommand(input) {
     params: { ...params, target: route.target },
     ...signal ? { abortSignal: signal } : {}
   });
-  const receipt = await call("system_command_capture", {
+  const captured = await call(input.sandboxRequired ? "system_command_sandbox_capture" : "system_command_capture", {
     ...input.params,
     ...input.outputRetentionMs !== void 0 ? { outputRetentionMs: input.outputRetentionMs } : {}
   }, context?.abortSignal);
+  const receipt = input.sandboxRequired && captured.data?.changeSetId ? { ...captured, data: {
+    ...captured.data,
+    changeSetLocation: "companion",
+    eventMeta: { sandboxFiles: {
+      source: "companion",
+      temporary: false,
+      hostId: route.hostId,
+      connectionId: route.connectionId,
+      changeSetId: captured.data.changeSetId
+    } }
+  } } : captured;
   if (!receipt.data?.outputTransfer && !receipt.ok) return receipt;
   let transfer;
   try {
@@ -7394,7 +7543,7 @@ function boundOperation(input, operation) {
         message: "Connection selection is managed internally and is not an operation input."
       });
     if (operation === "system_targets") {
-      const observation = observeCapturedSystemTargets(input.snapshot);
+      const observation = observeCapturedSystemTargets(input.snapshot, input.sandboxRequired);
       return successResult({
         output: JSON.stringify(observation),
         data: {
@@ -7405,13 +7554,25 @@ function boundOperation(input, operation) {
     }
     try {
       const route = requireSystemRequestRoute(input.snapshot, params.target);
-      if (route.kind === "native")
+      if (route.kind === "native") {
+        if (operation === "system_command" && input.sandboxRequired) {
+          if (route.target.transport !== "native" || !input.nativeSandboxCommand)
+            return failureResult({ errorCode: "system_sandbox_target_unavailable", message: "This target has no available sandboxed command handler." });
+          return await input.nativeSandboxCommand(params, context);
+        }
         return await input.nativeHandlers[operation](params, context);
+      }
       if (!supportsProtectedCompanionResults(route.capabilities))
         return failureResult({
           errorCode: "system_companion_protection_upgrade_required",
           message: "Update Companion to enable protected system results. The operation was not dispatched."
         });
+      if (operation === "system_command" && input.sandboxRequired) {
+        if (!route.capabilities?.includes(SYSTEM_SANDBOX_CAPABILITY))
+          return failureResult({ errorCode: "system_companion_sandbox_unavailable", message: "This Companion does not support sandboxed commands." });
+        if (params.cwd !== "." || params.elevated === true)
+          return failureResult({ errorCode: "system_sandbox_authority_denied", message: "Sandboxed Companion commands require cwd '.' in the empty workspace and cannot be elevated." });
+      }
       if (operation === "system_command" && !supportsCompanionCommandOutput(route))
         return failureResult({
           errorCode: "system_companion_protection_upgrade_required",
@@ -7476,7 +7637,9 @@ async function prepareSystemRequestModules(rootDir, modules, dependencies = {}, 
     snapshot,
     connection,
     nativeHandlers,
-    outputRetentionMs: dependencies.outputRetentionMs
+    outputRetentionMs: dependencies.outputRetentionMs,
+    sandboxRequired: dependencies.sandbox !== void 0,
+    nativeSandboxCommand: dependencies.sandbox?.paths ? dependencies.sandbox.run : void 0
   });
   return Object.freeze([
     ...modules.filter((module2) => !isComputerTool(module2.definition.name)).map(
@@ -7484,7 +7647,8 @@ async function prepareSystemRequestModules(rootDir, modules, dependencies = {}, 
         module2,
         snapshot,
         handlers,
-        preparation?.runtimePathResolver
+        preparation?.runtimePathResolver,
+        dependencies.sandbox
       )
     ),
     ...computerModules
@@ -7503,12 +7667,14 @@ function uniqueSystemCommandRoutes(candidates) {
     return true;
   });
 }
-function projectSystemRequestModule(module2, snapshot, handlers, resolver) {
+function projectSystemRequestModule(module2, snapshot, handlers, resolver, sandbox) {
+  const sandboxed = module2.definition.name === "system_command" && sandbox !== void 0;
   const targets = Object.freeze(snapshot.map(routeTargetId));
   const availability = systemRequestTargetGuidance(
     module2.definition.name,
     snapshot,
-    resolver !== void 0
+    resolver !== void 0,
+    sandboxed
   );
   return Object.freeze({
     ...module2,
@@ -7526,14 +7692,14 @@ function projectSystemRequestModule(module2, snapshot, handlers, resolver) {
         }
       }))
     },
-    implementation: handlers[module2.definition.name],
+    implementation: sandboxed ? (params, context) => handlers.system_command(params, { ...context, runtimePathResolver: sandbox.paths }) : handlers[module2.definition.name],
     adapter: {
-      ...createSystemCommandPathAdapter(module2.adapter, snapshot, resolver),
-      executionBinding: systemExecutionBinding(snapshot)
+      ...sandboxed ? module2.adapter : createSystemCommandPathAdapter(module2.adapter, snapshot, resolver),
+      executionBinding: systemExecutionBinding(snapshot, sandboxed ? sandbox : void 0)
     }
   });
 }
-function systemExecutionBinding(snapshot) {
+function systemExecutionBinding(snapshot, sandbox) {
   return (call) => {
     if (call.tool === "system_targets")
       return {
@@ -7541,6 +7707,15 @@ function systemExecutionBinding(snapshot) {
         metadata: { displayTarget: snapshot.map(routeTargetId).join(", ") }
       };
     const route = requireSystemRequestRoute(snapshot, call.params.target);
+    if (sandbox && call.tool === "system_command") {
+      const directory = route.kind === "native" ? sandbox.paths?.resolve(call.params.cwd, { requirePath: true, allowedLocations: ["agent_work", "workspace"] }) : null;
+      if (route.kind === "native" && !directory)
+        throw new SystemOperationError("system_sandbox_workspace_unavailable", "No trusted workspace is available for this request.");
+      return {
+        identity: JSON.stringify([systemRouteBindingIdentity(route), "sandbox-v1", directory?.rootPath, directory?.absolutePath]),
+        metadata: { ...systemRouteMetadata(route), sandboxRequired: true }
+      };
+    }
     return {
       identity: systemRouteBindingIdentity(route),
       metadata: systemRouteMetadata(route)
@@ -7553,7 +7728,7 @@ var import_node_path14 = require("node:path");
 
 // plugins/system/source/security/windows-output-directory.ts
 var import_node_child_process5 = require("node:child_process");
-var import_promises11 = require("node:fs/promises");
+var import_promises12 = require("node:fs/promises");
 var import_node_path13 = require("node:path");
 var import_node_util2 = require("node:util");
 var execute = (0, import_node_util2.promisify)(import_node_child_process5.execFile);
@@ -7587,7 +7762,7 @@ if ($rule.InheritanceFlags -ne $inherit) { exit 5 }
 if ($rule.PropagationFlags -ne [System.Security.AccessControl.PropagationFlags]::None) { exit 5 }
 `;
 async function verifyPrivateOutputDirectory(directory, create = false) {
-  const info = await (0, import_promises11.lstat)(directory);
+  const info = await (0, import_promises12.lstat)(directory);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("output_directory_unavailable");
   const powershell = (0, import_node_path13.join)(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   await execute(powershell, [
@@ -7608,7 +7783,7 @@ function isAbsentPath(error) {
 }
 async function hasOutputDirectoryPath(directory) {
   try {
-    await (0, import_promises11.lstat)(directory);
+    await (0, import_promises12.lstat)(directory);
     return true;
   } catch (error) {
     if (isAbsentPath(error)) return false;
@@ -7618,17 +7793,17 @@ async function hasOutputDirectoryPath(directory) {
 async function installPrivateOutputDirectory(directory) {
   if (await hasOutputDirectoryPath(directory)) return;
   const parent = (0, import_node_path13.dirname)(directory);
-  await (0, import_promises11.mkdir)(parent, { recursive: true });
-  const candidate = await (0, import_promises11.mkdtemp)((0, import_node_path13.join)(parent, `.${(0, import_node_path13.basename)(directory)}.private-`));
+  await (0, import_promises12.mkdir)(parent, { recursive: true });
+  const candidate = await (0, import_promises12.mkdtemp)((0, import_node_path13.join)(parent, `.${(0, import_node_path13.basename)(directory)}.private-`));
   try {
     await verifyPrivateOutputDirectory(candidate, true);
     try {
-      await (0, import_promises11.rename)(candidate, directory);
+      await (0, import_promises12.rename)(candidate, directory);
     } catch (error) {
       if (!await hasOutputDirectoryPath(directory)) throw error;
     }
   } finally {
-    await (0, import_promises11.rmdir)(candidate).catch((error) => {
+    await (0, import_promises12.rmdir)(candidate).catch((error) => {
       if (!isAbsentPath(error)) throw error;
     });
   }
@@ -7665,27 +7840,29 @@ function createLocalSystemCommandOutput(plugin) {
   const initialization = scheduleLocalSystemOutputCleanup(root, retentionMs);
   return (context) => {
     let captured;
+    async function capture(run) {
+      await initialization;
+      await ensureWindowsOutputDirectory(root);
+      captured = await createSystemOutputCapture(root, retentionMs, redactSecretText);
+      let result;
+      try {
+        result = await run(captured.capture);
+      } catch (error) {
+        await captured.finish();
+        throw error;
+      }
+      const streams = await captured.finish(result);
+      return {
+        ...captured.processResult,
+        stdout: streams.stdout,
+        stderr: streams.stderr,
+        outputTruncated: Boolean(captured.failure)
+      };
+    }
+    const sandbox = plugin.commandSandbox;
     return {
-      async run(input) {
-        if (input.abortSignal?.aborted) return runSystemProcess(input);
-        await initialization;
-        await ensureWindowsOutputDirectory(root);
-        captured = await createSystemOutputCapture(root, retentionMs, redactSecretText);
-        let result;
-        try {
-          result = await runSystemProcess(input, captured.capture);
-        } catch (error) {
-          await captured.finish();
-          throw error;
-        }
-        const streams = await captured.finish(result);
-        return {
-          ...captured.processResult,
-          stdout: streams.stdout,
-          stderr: streams.stderr,
-          outputTruncated: Boolean(captured.failure)
-        };
-      },
+      run: (input) => input.abortSignal?.aborted ? runSystemProcess(input) : capture((sink) => runSystemProcess(input, sink)),
+      ...sandbox ? { runSandbox: (request) => capture((sink) => runSandboxSystemCommand(sandbox, request, sink, context?.runtimePathResolver ?? plugin.runtimePathResolver)) } : {},
       async present(target, result) {
         if (captured?.failure) return outputFailure(target, result, context, captured.receipt, captured.failure, captured.failureKind);
         const receipt = buildSystemProcessResult(target, result, "command_process_completion");
@@ -7702,14 +7879,19 @@ function createLocalSystemCommandOutput(plugin) {
 }
 function outputFailure(target, result, context, capture, captureFailure, failureKind) {
   const failureCode = failureKind === "security" ? "system_output_protection_failed" : "system_output_storage_failed";
+  const writes = projectSandboxWriteReceipt(result);
+  const message = "The command was dispatched. Its output could not be delivered completely; do not repeat the command just to retrieve output. Inspect the process receipt and retained capture.";
   return failureResult({
     errorCode: captureFailure ? failureCode : "system_output_delivery_pending",
-    message: "The command was dispatched. Its output could not be delivered completely; do not repeat the command just to retrieve output. Inspect the process receipt and retained capture.",
+    message,
+    ...writes.summary ? { output: message + "\n" + writes.summary } : {},
     ...result.exitCode !== null ? { exitCode: result.exitCode } : {},
     data: {
       target: target.id,
       transport: target.transport,
       processStatus: result.status,
+      ...result.workspace ? { workspace: result.workspace } : {},
+      ...writes.data,
       spawnedProcess: result.spawnedProcess ?? null,
       exitCode: result.exitCode,
       outputCapture: capture ?? null,
@@ -7802,9 +7984,14 @@ var systemResultProtection = Object.freeze({
 // plugins/system/source/index.ts
 var index_default = defineRuntimePlugin((context) => {
   const output = createLocalSystemCommandOutput(context);
+  const system = createSystemHandlers(void 0, void 0, output, systemResultProtection);
   return {
-    handlers: { ...createSystemHandlers(void 0, void 0, output, systemResultProtection), ...unboundComputerHandlers() },
+    handlers: { ...system, ...unboundComputerHandlers() },
     prepareRequest: (modules, preparation) => prepareSystemRequestModules(context.rootDir, modules, {
+      sandbox: context.commandSandbox ? {
+        run: system.system_command,
+        paths: preparation?.sandboxPathResolver ?? preparation?.runtimePathResolver ?? context.runtimePathResolver
+      } : void 0,
       outputRetentionMs: systemCommandOutputRetentionMs(context),
       observeTargets: async () => systemResultProtection.protectTargets(await observeSystemTargets()),
       createNativeHandlers: (resolve) => createSystemHandlers(void 0, resolve, output, systemResultProtection)

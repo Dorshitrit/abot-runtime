@@ -49,7 +49,6 @@
   gap: 12px;
 }
 
-.task-progress-card,
 .runtime-card,
 .logs-view,
 .config-view {
@@ -59,203 +58,6 @@
   border-radius: 8px;
   background: var(--panel);
   box-shadow: none;
-}
-
-.task-progress-panel[hidden] {
-  display: none;
-}
-
-.task-progress-card {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  box-shadow: none;
-}
-
-.task-progress-topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  text-transform: none;
-}
-
-.task-progress-topline strong {
-  font-weight: 400;
-  color: var(--accent-strong);
-  font-size: var(--font-size-sm);
-}
-
-.task-progress-summary {
-  color: var(--text-strong);
-  font-size: var(--font-size-lg);
-  font-weight: 400;
-  line-height: 1.35;
-}
-
-.task-progress-meter {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--control-bg);
-}
-
-.task-progress-meter span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-}
-
-.task-progress-count {
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-}
-
-.task-progress-items {
-  display: grid;
-  gap: 7px;
-}
-
-.task-progress-item {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-  color: var(--muted);
-  font-size: var(--font-size-md);
-  line-height: 1.3;
-}
-
-.task-progress-title {
-  overflow-wrap: anywhere;
-}
-
-.task-status-dot {
-  width: 8px;
-  height: 8px;
-  margin-top: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.task-progress-item.active .task-status-dot {
-  background: var(--accent);
-  box-shadow: none;
-}
-
-.task-progress-item.done {
-  color: var(--text);
-}
-
-.task-progress-item.done .task-status-dot {
-  background: var(--green);
-}
-
-.task-progress-item.failed .task-status-dot {
-  background: var(--danger);
-}
-
-.task-progress-item.muted {
-  opacity: 0.58;
-}
-
-.event-timeline {
-  display: grid;
-  gap: 0;
-  padding: 2px 0 4px;
-}
-
-.event-row {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 8px;
-  min-height: 34px;
-}
-
-.event-track {
-  display: grid;
-  grid-template-rows: 1fr 8px 1fr;
-  justify-items: center;
-}
-
-.event-line {
-  width: 1px;
-  background: rgba(255, 255, 255, 0.13);
-}
-
-.event-row.first .event-line-before,
-.event-row.last .event-line-after {
-  opacity: 0;
-}
-
-.event-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--muted-2);
-  box-shadow: 0 0 0 3px rgba(142, 142, 147, 0.12);
-}
-
-.event-row.done .event-dot {
-  background: var(--green);
-  box-shadow: 0 0 0 3px rgba(50, 215, 75, 0.12);
-}
-
-.event-row.failed .event-dot {
-  background: var(--danger);
-  box-shadow: 0 0 0 3px rgba(255, 69, 58, 0.12);
-}
-
-.event-row.thinking .event-dot {
-  background: var(--amber);
-  box-shadow: 0 0 0 3px rgba(255, 214, 10, 0.12);
-}
-
-.event-content {
-  min-width: 0;
-  padding: 2px 0 9px;
-}
-
-.event-name {
-  overflow: hidden;
-  color: var(--text-strong);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-md);
-  font-weight: 400;
-}
-
-.event-title-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-}
-
-.event-count {
-  min-width: 30px;
-  padding: 2px 7px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--control-bg);
-  color: var(--muted);
-  text-align: center;
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  line-height: 1.35;
-}
-
-.event-meta {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.35;
 }
 
 .logs-view,
@@ -397,7 +199,6 @@
   color: var(--muted);
 }
 
-.task-progress-card,
 .runtime-card,
 .logs-view,
 .config-view {
@@ -405,25 +206,6 @@
   border-radius: 10px;
   background: var(--panel);
   box-shadow: none;
-}
-
-.event-row {
-  padding-block: 5px;
-}
-
-.event-dot {
-  border-color: var(--panel);
-  background: var(--accent);
-}
-
-.event-name {
-  color: var(--text);
-  font-size: var(--font-size-md);
-}
-
-.event-meta {
-  color: var(--muted-2);
-  line-height: 1.45;
 }
 
 .panel-backdrop {
@@ -502,10 +284,6 @@
 }
 
 /* Full workspace foundations ----------------------------------------------- */
-
-.panel-resizer {
-  display: none !important;
-}
 
 .workspace-page-panel {
   position: relative;

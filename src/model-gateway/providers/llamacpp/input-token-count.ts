@@ -39,7 +39,8 @@ export async function countLlamaCppInputTokens(
   if (prepared.kind === "error") return prepared;
   const { payload } = prepared;
   observeParameterOmissions({ ...params, operation: "input_tokens" });
-  const response = await params.fetchImpl(`${settings.apiUrl}/chat/completions/input_tokens`, {
+  const fetchCount = params.fetchInputTokenCount ?? params.fetchImpl;
+  const response = await fetchCount(`${settings.apiUrl}/chat/completions/input_tokens`, {
     method: "POST",
     headers: settings.headers,
     body: JSON.stringify(payload),

@@ -4,7 +4,6 @@ import {
   canonicalStateHeadBrand,
   type CanonicalStateHead,
   type CanonicalStateHeadCandidate,
-  type CanonicalStateHeadCommitContext,
   type CanonicalStateHeadAfterCommit,
   type CanonicalStateHeadCommitFailureCode,
   type CanonicalStateHeadCommitResult,

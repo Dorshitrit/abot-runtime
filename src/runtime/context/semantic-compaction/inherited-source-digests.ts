@@ -41,7 +41,7 @@ export function assertInheritedCompactionSourceDigests(
 
 /** Inherited evidence carries no old objective-dependent continuation. */
 export function resolvePriorCompactionSourceDigests(
-  params: SemanticCompactionGenerationParams,
+  params: Pick<SemanticCompactionGenerationParams, "previous" | "inheritedSourceDigests">,
 ): readonly SemanticCompactionDigest[] {
   return params.previous?.sourceDigests ?? params.inheritedSourceDigests ?? [];
 }
@@ -51,16 +51,18 @@ export function projectCompactionBatchParams(
   params: SemanticCompactionGenerationParams,
   previous: SemanticCompactionCheckpoint | undefined,
   sources: readonly SemanticCompactionSource[],
+  coversRemainingSources: boolean,
 ): SemanticCompactionGenerationParams {
   return Object.freeze({
     ...params,
     previous,
     inheritedSourceDigests: previous ? undefined : params.inheritedSourceDigests,
     sources,
+    checkCheckpointCapacity: coversRemainingSources ? params.checkCheckpointCapacity : undefined,
   });
 }
 
-function hasExclusiveExecutionCompactionConsumers(
+export function hasExclusiveExecutionCompactionConsumers(
   consumers: readonly ModelStep[],
 ): boolean {
   if (consumers.length === 0) return false;

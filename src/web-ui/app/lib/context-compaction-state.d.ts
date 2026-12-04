@@ -4,7 +4,7 @@ export type ContextCompactionCycle = Readonly<{
   invocationId: string;
   modelStep: string;
   profileId: string;
-  status: "pending" | "completed" | "failed" | "interrupted" | "conflicted";
+  status: "pending" | "completed" | "discarded" | "failed" | "interrupted" | "conflicted";
   started: Record<string, unknown> | null;
   progress?: Record<string, unknown>;
   terminals: ReadonlyArray<{
@@ -23,6 +23,7 @@ export type ContextCompactionArrow = Readonly<{
   afterPercent: number;
   event: Record<string, unknown>;
 }>;
+export declare function isDiscardedCompaction(event: Record<string, unknown>): boolean;
 export declare function reduceContextCompaction(
   cycles: Map<string, ContextCompactionCycle>,
   event: Record<string, unknown>,

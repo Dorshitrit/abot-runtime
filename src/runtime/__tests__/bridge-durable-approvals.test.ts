@@ -159,6 +159,42 @@ test("recovery and decisions stay bound to the exact request, session and saved-
   expect(f.execute).toHaveBeenCalledOnce();
 }, 20_000);
 
+test("a signed subscription restores saved-approval events before a local decision resumes the request", async () => {
+  const f = await fixture();
+  const effect = createSchedulerTestGate();
+  f.execute.mockImplementationOnce(async () => {
+    await effect.waiting;
+    return successResult({ output: "The locally approved fixture effect completed." });
+  });
+  try {
+    const [pending] = await parkApprovals(f);
+    const modelCallsBeforeReconnect = f.model.invoke.mock.calls.length;
+    await f.replaceRemoteSocket();
+    const after = f.frames.length;
+    f.send({ type: "subscribe_request", requestId: scope.requestId });
+    const ack = await f.waitForFrame((frame) => frame.type === "relay.ack", after);
+    expect(ack.body).toEqual({ ...scope, status: "subscribed", terminal: false });
+    expect(f.model.invoke).toHaveBeenCalledTimes(modelCallsBeforeReconnect);
+    expect(f.execute).not.toHaveBeenCalled();
+
+    // The computer decides locally; no phone approval recovery/decision can bind delivery.
+    expect(await f.localRequests.approvalControls!.decide(approvalDecision(pending!)))
+      .toEqual({ accepted: true });
+    await vi.waitFor(() => expect(f.execute).toHaveBeenCalledOnce());
+    f.send({ type: "steer_request", requestId: scope.requestId, steerId: "after-local-approval", text: "Keep the result brief." });
+    expect(await f.waitForFrame((frame) => frame.type === "steer_ack", after))
+      .toMatchObject({ requestId: scope.requestId, accepted: true });
+    effect.open();
+    await f.waitForFrame((frame) => frame.type === "completed" && frame.requestId === scope.requestId, after);
+    await f.owner.whenIdle?.();
+    expect(f.execute).toHaveBeenCalledOnce();
+    const resumed = f.frames.slice(after).filter((frame) => frame.requestId === scope.requestId);
+    expect(resumed.filter((frame) => frame.name === "tool.approval.granted")).toHaveLength(1);
+    expect(resumed.filter((frame) => frame.name === "tool.completed")).toHaveLength(1);
+    expect(resumed.filter((frame) => frame.type === "completed")).toHaveLength(1);
+  } finally { effect.open(); }
+}, 15_000);
+
 test("a partially approved group survives restart and dispatches only after its last exact decision", async () => {
   const f = await fixture({ grouped: true });
   const [first, second] = await parkApprovals(f, 2);

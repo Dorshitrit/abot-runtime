@@ -6,10 +6,12 @@ import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-pa
 
 const roots: string[] = [];
 
-export async function createPortablePluginFixture(name: string) {
-  const artifacts = join(process.cwd(), ".codex", "artifacts", "windows-portable-plugins-tests");
-  await mkdir(artifacts, { recursive: true });
-  const rootDir = await mkdtemp(join(artifacts, "fixture-"));
+export async function createPortablePluginFixture(
+  name: string,
+  parentDir = join(process.cwd(), ".codex", "artifacts", "windows-portable-plugins-tests"),
+) {
+  await mkdir(parentDir, { recursive: true });
+  const rootDir = await mkdtemp(join(parentDir, "fixture-"));
   roots.push(rootDir);
   const runtimeDir = join(rootDir, ".runtime");
   const runtimePaths = {

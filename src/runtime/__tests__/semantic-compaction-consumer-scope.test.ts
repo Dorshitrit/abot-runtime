@@ -52,7 +52,8 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
             content.includes("runtime_semantic_compaction_input_v2"),
           );
         if (!step.startsWith("super.compact.")) return false;
-        const { baseCapsule } = JSON.parse(messages.find(({ role }) => role === "user")!.content);
+        const envelope = JSON.parse(messages.find(({ role }) => role === "user")!.content);
+        const baseCapsule = step === "super.compact.whole_source" ? envelope : envelope.baseCapsule;
         return baseCapsule.authority === "settled_evidence" ||
           baseCapsule.sourceAuthority === "settled_evidence";
       });

@@ -51,7 +51,7 @@ function projectHistoricalResult(
 ) {
   const canonical = projectSingleCopyCapabilityResult(projectCanonicalRequestToolResult(head, execution));
   const { acceptedAction: _action, ...historical } = canonical;
-  const result = omitRequestScopedMedia(historical);
+  const result = omitRequestScopedResultHandles(historical);
   const digest = digests.get(`tool-result:${execution.executionId}`);
   if (!digest) return projectOriginalHistoricalResult(result);
   const source = buildExecutionCapabilityResultSource(head, execution);
@@ -70,21 +70,22 @@ function isBoundExecutionHistorySource(
   return head.state.rootCallId === call.callId;
 }
 
-/** Image handles expire when the producing request closes; retain its textual evidence. */
-function omitRequestScopedMedia(result: ReturnType<typeof projectSingleCopyCapabilityResult>) {
+/** Media and issued operation inputs are scoped to their producing request. Keep the original evidence. */
+function omitRequestScopedResultHandles(result: ReturnType<typeof projectSingleCopyCapabilityResult>) {
   const adapter = result.adapterResult;
-  if (adapter?.kind !== "registered_tool_execution_result_v1" || !adapter.result.media) return result;
+  if (adapter?.kind !== "registered_tool_execution_result_v1" || (!adapter.result.media && !adapter.operationInputReferences)) return result;
+  const { operationInputReferences: _issued, ...persistentAdapter } = adapter;
   const { media: _media, ...textualResult } = adapter.result;
-  return { ...result, adapterResult: { ...adapter, result: textualResult } };
+  return { ...result, adapterResult: { ...persistentAdapter, result: textualResult } };
 }
 
-function projectOriginalHistoricalResult(result: ReturnType<typeof omitRequestScopedMedia>) {
+function projectOriginalHistoricalResult(result: ReturnType<typeof omitRequestScopedResultHandles>) {
   if (!hasDuplicateHistoricalSummary(result)) return { ...result, representation: "original" as const };
   const { summary: _summary, ...singleCopy } = result;
   return { ...singleCopy, representation: "original" as const };
 }
 
-function hasDuplicateHistoricalSummary(result: ReturnType<typeof omitRequestScopedMedia>): boolean {
+function hasDuplicateHistoricalSummary(result: ReturnType<typeof omitRequestScopedResultHandles>): boolean {
   const adapter = result.adapterResult;
   if (adapter?.kind !== "registered_tool_execution_result_v1") return false;
   return result.summary === adapter.result.output;

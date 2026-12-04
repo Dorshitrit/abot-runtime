@@ -78,7 +78,7 @@ export class CapabilityInvocationPreparer<TContext> {
   }
 
   prepareSingle(
-    input: Parameters<WorkerCapabilityBinding<TContext>["execute"]>[0],
+    input: Parameters<WorkerCapabilityBinding["execute"]>[0],
   ): PreparedCapabilityInvocation<TContext> {
     const adapter = this.#resolveAvailableAdapter(
       input.capabilityId,
@@ -113,7 +113,7 @@ export class CapabilityInvocationPreparer<TContext> {
 
   prepareBatch(
     candidates: Parameters<
-      WorkerCapabilityBinding<TContext>["executeBatch"]
+      WorkerCapabilityBinding["executeBatch"]
     >[0]["invocations"],
   ): readonly PreparedCapabilityInvocation<TContext>[] {
     if (!hasValidCapabilityBatchCardinality(candidates)) {
@@ -128,7 +128,7 @@ export class CapabilityInvocationPreparer<TContext> {
 
   #prepareBatchCandidate(
     candidate: Parameters<
-      WorkerCapabilityBinding<TContext>["executeBatch"]
+      WorkerCapabilityBinding["executeBatch"]
     >[0]["invocations"][number],
   ): PreparedCapabilityInvocation<TContext> {
     const adapter = this.#resolveAvailableAdapter(

@@ -72,6 +72,45 @@ beforeEach(() => vi.stubEnv("REASONING_FALLBACK_TEST_KEY", "fixture-only"));
 afterEach(() => vi.unstubAllEnvs());
 
 describe("OpenAI reasoning fallback adapter integration", () => {
+  test("shares one transport retry across the original and provider-default counts at the gateway", async () => {
+    const reset = new TypeError("fetch failed", { cause: Object.assign(new Error("socket reset"), { code: "ECONNRESET" }) });
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(reset)
+      .mockResolvedValueOnce(unsupportedEffort())
+      .mockRejectedValueOnce(reset);
+    const response = gatewayResponse();
+    await createInputTokenCountHandler({ modelPolicy: policy, fetchImpl })(request(), response);
+
+    expect(response.statusCode).toBe(500);
+    expect(response.body).toBe("server error");
+    const countUrl = `${endpointRoot}/responses/input_tokens`;
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([countUrl, countUrl, countUrl]);
+    const [original, replay, adapted] = fetchImpl.mock.calls;
+    expect(replay![1]?.body).toBe(original![1]?.body);
+    expectProviderDefaultRetry(body(replay![1]), body(adapted![1]));
+  });
+
+  test("uses the count transport for both reasoning variants and the ordinary transport for generation", async () => {
+    const adapter = createOpenAIProviderAdapter();
+    const requestBody = request();
+    const fetchInputTokenCount = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(unsupportedEffort())
+      .mockResolvedValueOnce(Response.json({ input_tokens: 11 }));
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(completedResponse());
+    const params = { endpoint: "raw" as const, requestBody, invocation: resolveModelInvocation(requestBody),
+      fetchImpl, fetchInputTokenCount };
+
+    await expect(adapter.countInputTokens!(params)).resolves.toMatchObject({ kind: "counted", inputTokens: 11 });
+    expect(fetchInputTokenCount.mock.calls.map(([url]) => url)).toEqual([
+      `${endpointRoot}/responses/input_tokens`, `${endpointRoot}/responses/input_tokens`,
+    ]);
+    expectProviderDefaultRetry(body(fetchInputTokenCount.mock.calls[0]?.[1]), body(fetchInputTokenCount.mock.calls[1]?.[1]));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await expect(adapter.invoke(params)).resolves.toMatchObject({ kind: "raw", body: { text: "Answer." } });
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${endpointRoot}/responses`]);
+    expect(fetchInputTokenCount).toHaveBeenCalledTimes(2);
+  });
+
   test("count and chat share the measured provider-default envelope without extra generation", async () => {
     const requestBody = request();
     const fetchImpl = vi.fn<typeof fetch>()

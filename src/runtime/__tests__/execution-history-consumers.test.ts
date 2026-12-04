@@ -75,7 +75,7 @@ test.each([false, true])("EA raw/compacted history (%s) reaches decision, respon
 
 test("Controls admission compacts prior tool facts through the existing history controller", async () => {
   const fixture = await historyFixture();
-  fixture.counts.push(30_000, 1_000);
+  fixture.counts.push(32_000, 1_000);
   fixture.invoke.mockImplementation(async (input) => {
     expectHistoricalReferences(input.messages as readonly ChatMessage[], true);
     return controlsReply({ query: DETAIL });
@@ -87,7 +87,7 @@ test("Controls admission compacts prior tool facts through the existing history 
 
 test("RAW admission compacts historical tool facts without an active execution result", async () => {
   const fixture = await historyFixture();
-  fixture.counts.push(30_000, 1_000);
+  fixture.counts.push(32_000, 1_000);
   fixture.invoke.mockImplementation(async (input) => {
     expectHistoricalReferences(input.messages as readonly ChatMessage[], true);
     return { text: DETAIL, meta: {} };
@@ -127,7 +127,7 @@ test.each([
   });
   if (legacy) expect(fixture.memory.snapshot!()).not.toHaveProperty("scope");
   fixture.countInputTokens.mockImplementation(async (input) => ({
-    inputTokens: JSON.stringify(input.messages).includes(olderQuestion) ? 30_000 : 1_000,
+    inputTokens: JSON.stringify(input.messages).includes(olderQuestion) ? 32_000 : 1_000,
     profileId: "test", provider: "openai", model: "test", contextWindowTokens: 32_000,
     source: "provider_input_token_count",
   }));

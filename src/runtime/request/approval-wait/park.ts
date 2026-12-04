@@ -40,6 +40,7 @@ export async function parkRequestApproval(params: {
     originalPrompt: params.originalPrompt,
     seed: snapshotRequestSeed(prepared.seed),
     requestWorkingDirectory: prepared.requestWorkingDirectory,
+    ...(prepared.sandboxProject ? {sandboxProject: prepared.sandboxProject} : {}),
     toolAttachments: prepared.toolAttachments,
     runner: continuation,
     resources: params.resources.snapshot(),

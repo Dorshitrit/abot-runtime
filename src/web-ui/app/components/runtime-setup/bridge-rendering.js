@@ -5,6 +5,7 @@ import {
 } from "./connection-form.js";
 import { buildBridgeSetupCommands } from "./commands.js";
 import { renderWizardShell } from "./wizard-shell.js";
+import { modelProviderTraits } from "../../lib/model-provider-traits.js";
 
 const PROVIDERS = [
   {
@@ -13,6 +14,7 @@ const PROVIDERS = [
     description: "A model on your computer or server",
   },
   { id: "openai", label: "OpenAI", description: "A hosted model" },
+  { id: "anthropic", label: "Anthropic", description: "A hosted model" },
 ];
 
 function commandBlock(id, label, command) {
@@ -56,9 +58,10 @@ function commandsMarkup(state, commandMode) {
       commands["ollama-pull"],
     );
   content += commandBlock("setup", "Runtime host · initialize", commands.setup);
-  if (state.provider === "openai")
+  const credentialEnvironment = modelProviderTraits(state.provider).credentialEnvironment;
+  if (credentialEnvironment)
     content +=
-      '<p class="runtime-setup-feedback">After initialization, set <code>OPENAI_API_KEY</code> in the runtime’s <code>.env</code> with your local editor or secret manager. Keep the key out of this page and terminal commands.</p>';
+      '<p class="runtime-setup-feedback">After initialization, set <code>' + escapeHtml(credentialEnvironment) + '</code> in the runtime’s <code>.env</code> with your local editor or secret manager. Keep the key out of this page and terminal commands.</p>';
   content +=
     '<p class="runtime-setup-feedback">The initializer preserves existing files. Restart the runtime services and Bridge after changing configuration so they load the new settings.</p>';
   if (commands["model-gateway"])

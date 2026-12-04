@@ -1,5 +1,6 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { projectStoredCompletedRoleChild } from "../../orchestration/role-calls/child-return.js";
+import { projectInheritedWorkerReportEvidence } from "../../orchestration/role-calls/worker-report-evidence.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
 import type { SupervisorDecisionCallIdentity, SupervisorResumeContext } from "./contracts.js";
 import { projectSupervisorCallIdentity } from "./ledger-projection.js";
@@ -68,7 +69,13 @@ function requireSkillSelectionReturnedChild(
   );
   if (child.resultRef !== resume.returnedResultRef)
     throw new Error("supervisor_skill_selection_return_result_mismatch");
-  return child;
+  // This step receives only the latest child. Planner and Supervisor decision
+  // continuations already carry all completed siblings as separate messages.
+  const root = head.state.results.find((result) => result.resultRef === child.resultRef);
+  if (!root?.workerReportBinding) return child;
+  const inherited = projectInheritedWorkerReportEvidence(head.state, [root]).get(root.resultRef);
+  if (!inherited) return child;
+  return { ...child, summary: child.summary + "\n" + JSON.stringify({ inheritedReportEvidence: inherited }) };
 }
 
 function isSkillSelectionReturnBoundToCaller(

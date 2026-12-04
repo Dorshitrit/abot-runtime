@@ -9,7 +9,6 @@ import type {
 import {
   hasActiveAutomationRun,
   makeAutomationSchedulerRun,
-  requireAutomationSchedulerJob,
 } from "./automation-run-records.js";
 import { requireCommittedAutomationExecution } from "./automation-job-management.js";
 import { hasReachedAutomationDailyRunLimit } from "./automation-run-budget.js";

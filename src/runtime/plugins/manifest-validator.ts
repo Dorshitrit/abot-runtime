@@ -1,3 +1,4 @@
+import { parseOptionalToolResultReferences, validatePluginResultReferenceConsumers } from "../../capabilities/normal-invocation/result-references.js";
 import { parseOptionalToolOutputChannels } from "../../capabilities/normal-invocation/output-channels.js";
 import { isToolControlsRefinement } from "../../capabilities/controls-refinement.js";
 import { parseRequiredToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
@@ -393,6 +394,7 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
     [
       "summary",
       "outputChannels",
+      "resultReferences",
       "input",
       "selectionControlIds",
       "effect",
@@ -437,6 +439,7 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
   return {
     manifest: {
       summary: operation.summary.trim(),
+      ...parseOptionalToolResultReferences(operation.resultReferences, `${path}.resultReferences`),
       ...parseOptionalToolOutputChannels(
         operation.outputChannels,
         `${path}.outputChannels`,
@@ -662,6 +665,8 @@ function parseRuntimeExtension(value: unknown): AbotRuntimePluginExtension {
   const catalogGroups = parseToolCatalogGroups(extension.catalogGroups, `${path}.catalogGroups`);
   const executionPolicies = parseRequestExecutionPolicies(extension.executionPolicies, `${path}.executionPolicies`);
   const requiresRequestBinding = parseRequestBindingRequirement(extension.requiresRequestBinding, `${path}.requiresRequestBinding`);
+  const capabilities = parseCapabilities(extension.capabilities, `${path}.capabilities`);
+  validatePluginResultReferenceConsumers(capabilities);
   return {
     version: ABOT_RUNTIME_EXTENSION_VERSION,
     entrypoint: extension.entrypoint,
@@ -670,10 +675,7 @@ function parseRuntimeExtension(value: unknown): AbotRuntimePluginExtension {
     ...(catalogGroups ? { catalogGroups } : {}),
     ...(settings ? { settings } : {}),
     ...(secrets ? { secrets } : {}),
-    capabilities: parseCapabilities(
-      extension.capabilities,
-      `${path}.capabilities`,
-    ),
+    capabilities,
   };
 }
 

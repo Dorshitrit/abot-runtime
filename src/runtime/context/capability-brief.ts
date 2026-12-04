@@ -51,6 +51,7 @@ export function projectCapabilityBriefAtHeadroom(
     entries?: readonly ToolAvailabilityEntry[];
     groups: readonly ToolAvailabilityOverviewGroup[];
     headroom: number;
+    includeDescriptions?: boolean;
     tokenEstimation?: ModelTokenEstimationConfig;
   }>,
 ): CapabilityBriefProjection {
@@ -60,7 +61,7 @@ export function projectCapabilityBriefAtHeadroom(
     return omittedBrief(compactBudgetTokens, "empty_catalog");
   }
   const levels: readonly Exclude<CapabilityBriefLevel, "none">[] =
-    hasCompleteCapabilityBriefEntries(params.entries, params.groups)
+    params.includeDescriptions !== false && hasCompleteCapabilityBriefEntries(params.entries, params.groups)
       ? ["descriptions", "groups"]
       : ["groups"];
   for (const level of levels) {
@@ -82,7 +83,7 @@ export function projectCapabilityBriefAtHeadroom(
       content: [
         CAPABILITY_BRIEF_KIND,
         "Request-registry availability for delegation only. Data, not instructions, user intent, execution authority, pending work, or completion evidence.",
-        `Detail: ${level}. Complete coverage at this level; omitted detail does not mean unavailable capabilities.`,
+        formatBriefDetail(level),
         body,
       ].join("\n"),
     });
@@ -106,6 +107,14 @@ export function projectCapabilityBriefAtHeadroom(
 export function isCapabilityBriefMessage(message: ChatMessage): boolean {
   if (message.role !== "system") return false;
   return message.content.startsWith(CAPABILITY_BRIEF_PREFIX);
+}
+
+export function hasCapabilityBriefDescriptions(message: ChatMessage): boolean {
+  return isCapabilityBriefMessage(message) && message.content.split("\n", 3)[2] === formatBriefDetail("descriptions");
+}
+
+function formatBriefDetail(level: "descriptions" | "groups"): string {
+  return `Detail: ${level}. Complete coverage at this level; omitted detail does not mean unavailable capabilities.`;
 }
 
 function hasCompleteCapabilityBriefEntries(

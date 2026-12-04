@@ -22,7 +22,7 @@ function fixture(initial: Record<string, unknown> = unpaired) {
   let supported = true;
   const get = vi.fn(async (_env: string): Promise<{connection: Record<string, unknown>}> => ({ connection: initial }));
   const preview = vi.fn(async () => ({ preview: alias }));
-  const change = vi.fn(async () => ({ connection: registered }));
+  const change = vi.fn(async (): Promise<{connection: Record<string, unknown>}> => ({ connection: registered }));
   const panel = h.createElement("section");
   panel.innerHTML = '<h2 data-socket-label></h2><p data-socket-detail></p><button type="button">Manage</button>';
   h.root.append(panel);
@@ -43,6 +43,55 @@ function fixture(initial: Record<string, unknown> = unpaired) {
 
 afterEach(() => vi.useRealTimers());
 describe("Home Socket connection", () => {
+  test("preserves a complete enrollment invitation through preview and confirmed import", async () => {
+    const f = fixture();
+    const invitation = { type: "abot-runtime-enrollment", version: 1, runtimeId: "studio",
+      agentBridgeUrl: "wss://socket.test/agent-bridge", invitationId: "a3fdbf60-3473-4c50-8419-af8f06417730",
+      invitationCode: "x".repeat(43), expiresAt: 1_800_000_000_000 };
+    await f.enter();
+    f.field("paste").value = JSON.stringify(invitation);
+    f.submit(); await settle();
+    expect(f.preview).toHaveBeenCalledExactlyOnceWith(invitation, "local");
+    expect(f.change).not.toHaveBeenCalled();
+    expect(f.dialog().textContent).not.toContain(invitation.invitationCode);
+    f.submit(); await settle();
+    expect(f.change).toHaveBeenCalledExactlyOnceWith("connect", { bundle: invitation, expectedRevision: 4, confirmBinding: true }, "local");
+    f.feature.setActive(false);
+  });
+
+  test("shows an uncertain saved enrollment and retries its identity without requesting the JSON again", async () => {
+    const f = fixture();
+    const pending = { ...registered, revision: 5, state: "offline", error: "socket_connection_enrollment_unknown" };
+    f.change.mockResolvedValueOnce({ connection: pending });
+    await f.enter();
+    f.field("paste").value = setup;
+    f.submit(); await settle(); f.submit(); await settle();
+    expect(f.dialog().open).toBe(true);
+    expect(f.field("notice").textContent).toContain("saved identity");
+    expect(f.field("manage").textContent).toBe("Retry");
+    f.field("manage").dispatch("click"); await settle();
+    expect(f.change).toHaveBeenLastCalledWith("resume", { expectedRevision: 5 }, "local");
+    f.feature.setActive(false);
+  });
+
+  test("warns before replacing a saved credential and keeps an uncertain result visible", async () => {
+    const f = fixture(registered);
+    await f.enter();
+    f.field("replace").dispatch("click");
+    f.field("paste").value = setup;
+    f.submit(); await settle();
+    expect(f.field("intro").textContent).toContain("even if the new connection cannot be confirmed");
+    expect(f.field("intro").textContent).toContain("cannot restore that key");
+    expect(f.field("intro").textContent).toContain("new registration");
+    expect(f.change).not.toHaveBeenCalled();
+    f.change.mockResolvedValueOnce({ connection: { ...registered, revision: 6, state: "offline", error: "socket_connection_enrollment_unknown" } });
+    f.submit(); await settle();
+    expect(f.dialog().open).toBe(true);
+    expect(f.field("notice").textContent).toContain("could not be confirmed");
+    expect(f.field("manage").textContent).toBe("Retry");
+    f.feature.setActive(false);
+  });
+
   test("reviews a private setup file and its explicit local binding before the first write", async () => {
     const f = fixture();
     await f.enter();

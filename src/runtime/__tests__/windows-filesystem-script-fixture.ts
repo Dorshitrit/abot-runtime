@@ -60,8 +60,8 @@ export async function runFilesystemScript(
   return JSON.parse(stdout);
 }
 
-export async function createFilesystemScriptFixture() {
-  const context = await createPortablePluginFixture("filesystem");
+export async function createFilesystemScriptFixture(parentDir?: string) {
+  const context = await createPortablePluginFixture("filesystem", parentDir);
   const root = context.runtimePaths.agentWorkDir;
   await mkdir(root, { recursive: true });
   return { context, root };

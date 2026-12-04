@@ -7,7 +7,6 @@ import {
 import { listModelProfiles } from "../policy/model-registry.js";
 import type {
   ModelGatewayEmbeddingRequest,
-  ModelGatewayRequest,
 } from "../types.js";
 import { createEmbeddingHandler } from "../embeddings/server-handler.js";
 import {

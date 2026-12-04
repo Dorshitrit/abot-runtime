@@ -2,6 +2,7 @@ import { normalizePayloadAuthoringResult } from "./payload-authoring-result.js";
 import { payloadAuthoringFailureMessage } from "./payload-authoring-failure.js";
 import { prepareOperationPayload } from "./payload-lifecycle.js";
 import { RUNTIME_ROOT_ROLE_ID } from "../../orchestration/roles.js";
+import { PayloadEvidenceRequiredError } from "../../capabilities/payload-evidence-required.js";
 import { FilePayloadToolHandoff } from "../../capabilities/file-payload-tool-handoff.js";
 import { bindFilePayloadToolHandoff } from "./file-payload-tool-handoff.js";
 import {
@@ -53,7 +54,18 @@ async function prepareExecutionFilePayload(params: Preparation): Promise<Prepara
     }), contract.minBytes ?? 0, contract.maxBytes);
     const superseded = executionFreshnessRejection(params.executionFreshness);
     if (superseded) return reject(superseded.sourceIssueCode, superseded.result.summary);
-    if (authored.status === "failed") return reject(authored.code, payloadAuthoringFailureMessage(authored, "The file content could not be prepared."));
+    if (authored.status === "failed") {
+      if (authored.code === "payload_context_budget_exceeded") {
+        const budget = authored.inputBudget;
+        const usage = budget ? ` (${budget.inputTokens} ${budget.measurement} input tokens, ${budget.availableInputTokens} available)` : "";
+        return reject(authored.code, `The file author input exceeded its input budget${usage}. No file was written.`);
+      }
+      if (authored.code === "payload_output_limit_exceeded")
+        return reject(authored.code, "The file author reached its output limit before completing the content. No file was written.");
+      if (authored.code === "payload_compaction_budget_exceeded")
+        return reject(authored.code, "File context compaction exceeded its input budget. No file was written.");
+      return reject(authored.code, payloadAuthoringFailureMessage(authored, "The file content could not be prepared."));
+    }
     const body = source.bind(authored.body);
     const completed = params.executor.emitPayloadLifecycle({ ...lifecycle, phase: "completed" });
     if (completed.status === "rejected") return payloadRejection(completed.code, completed.message);
@@ -62,6 +74,10 @@ async function prepareExecutionFilePayload(params: Preparation): Promise<Prepara
     if (error instanceof Error && error.name === "AbortError") throw error;
     const superseded = executionFreshnessRejection(params.executionFreshness);
     if (superseded) return reject(superseded.sourceIssueCode, superseded.result.summary);
+    if (error instanceof PayloadEvidenceRequiredError && params.executionFreshness?.token.kind === "request_steering_v1") {
+      return rejectPayloadLifecycle({ executor: params.executor, lifecycle, code: error.code, message: error.message,
+        fallback: payloadRejection(error.code, error.message, params.executionFreshness.token.version) });
+    }
     if (error instanceof FilePayloadToolHandoff) {
       return bindFilePayloadToolHandoff(params, error, reject(error.code, error.message));
     }

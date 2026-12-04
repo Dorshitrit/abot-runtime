@@ -1,3 +1,4 @@
+import { rememberConversationFileEvent } from "../lib/conversation-files-evidence.js";
 import { isBlockedCompletion } from "../lib/completion-presentation.js";
 import { createCommandEventController } from "./command-event-controller.js";
 import { recordedPresentationRole } from "../lib/role-presentation.js";
@@ -226,6 +227,7 @@ export function createRealtimeEventController({
     const key = eventKeyFor({ ...message, requestId }, name, tone);
     const webSources = projectWebSourceEvent(message);
     const toolActivity = projectToolActivityEvent(message);
+    rememberConversationFileEvent(state.events, {environmentId:selectedEnvironmentId(), sessionId:state.currentSessionId}, message, toolActivity);
     const contextOrder = contextEvidenceOrder(
       message,
       contextEvidenceScope(state, selectedEnvironmentId(), requestId),

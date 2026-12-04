@@ -13,7 +13,9 @@ import {
   ConversationFileError,
   conversationDownloadDisposition,
 } from "./conversation-file-format.js";
-import { assertNativeFileOpenRequest } from "./conversation-file-native-request.js";
+import { conversationRevealLabel, revealConversationFile } from "./conversation-file-reveal.js";
+import { hasActivatedFileShell, sendWriteResult } from "./sandbox-review-authority.js";
+import { assertNativeFileOpenRequest, isLocalNativeFileRequest } from "./conversation-file-native-request.js";
 import {
   canOpenNativeConversationFile,
   openNativeConversationFile,
@@ -94,7 +96,8 @@ export class ConversationFileRoutes {
     const isPreviewRead = route === "chat/files" && request.method === "GET";
     const isNativeOpen =
       route === "chat/files/open" && request.method === "POST";
-    if (!isPreviewRead && !isNativeOpen) return false;
+    const isReveal = route === "chat/files/reveal" && request.method === "POST";
+    if (!isPreviewRead && !isNativeOpen && !isReveal) return false;
     response.setHeader("cache-control", "private, no-store");
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("cross-origin-resource-policy", "same-origin");
@@ -110,8 +113,24 @@ export class ConversationFileRoutes {
         await assertEmptyNativeOpenBody(request);
       }
       const url = new URL(request.url || "/", "http://localhost");
+      if (isReveal) {
+        const keys = ["environment", "sessionId", "requestId", "executionId"];
+        if (!conversationRevealLabel(platform) || !isLocalNativeFileRequest(request) ||
+            url.searchParams.size !== keys.length || !keys.every(key => url.searchParams.has(key)) ||
+            !await hasActivatedFileShell(request))
+          throw new ConversationFileError("folder_reveal_denied", 403, "Show the file from the conversation on this computer.");
+      }
       const reference = readConversationFileReference(url);
       const authority = await this.access.authorize(reference);
+      if (isReveal) {
+        await withConversationFileTarget(authority.receipt, authority.paths, async file => {
+          await authority.assertCurrent();
+          file.assertCurrentForNativeOpen();
+          await (this.nativeOpen.reveal ?? revealConversationFile)(file.target.absolutePath);
+        }, {forReveal:true});
+        sendWriteResult(response, 200, "Folder requested.");
+        return true;
+      }
       if (isNativeOpen) {
         await withConversationFileTarget(
           authority.receipt,
@@ -160,6 +179,10 @@ export class ConversationFileRoutes {
               404,
               "This file is no longer available in this conversation.",
             );
+      if (isReveal) {
+        sendWriteResult(response, failure.statusCode, "The containing folder could not be opened.");
+        return true;
+      }
       sendJson(response, failure.statusCode, {
         ok: false,
         error: failure.code,

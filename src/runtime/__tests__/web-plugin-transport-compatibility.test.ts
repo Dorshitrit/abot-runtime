@@ -1,18 +1,11 @@
 import { describe, expect, test } from "vitest";
 
-import { createAggregateGate } from "../../../plugins/web/source/aggregate-gate.js";
-import {
-  remainingTime,
-  withinDeadline,
-} from "../../../plugins/web/source/deadline.js";
+import { withinDeadline } from "../../../plugins/web/source/deadline.js";
 import {
   WebPluginError,
   isWebPluginError,
 } from "../../../plugins/web/source/errors.js";
-import {
-  parsePublicHttpUrl,
-  resolvePublicTarget,
-} from "../../../plugins/web/source/network-policy.js";
+import { parsePublicHttpUrl } from "../../../plugins/web/source/network-policy.js";
 import {
   createPublicHttpClient,
   requestPinnedHop,
@@ -25,24 +18,33 @@ describe("Web plugin shared transport compatibility", () => {
     expect(() => parsePublicHttpUrl("http://127.0.0.1")).toThrow(
       WebPluginError,
     );
-    expect(() => remainingTime(Date.now() - 1)).toThrow(WebPluginError);
+    await expect(withinDeadline(Promise.resolve("unused"), Date.now() - 1)).rejects.toMatchObject({
+      name: "WebPluginError",
+      code: "web_request_timed_out",
+    });
     const controller = new AbortController();
     controller.abort();
     const operations = [
-      resolvePublicTarget(new URL("https://example.com"), async () => [
-        { address: "127.0.0.1", family: 4 },
-      ]),
+      createPublicHttpClient({
+        resolveHost: async () => [{ address: "127.0.0.1", family: 4 }],
+        requestHop: async () => {
+          throw new Error("Private DNS must be rejected before transport.");
+        },
+      }).get({ url: "https://example.com" }),
       createPublicHttpClient().get({ url: "file:///private" }),
       withinDeadline(
         Promise.resolve("unused"),
         Date.now() + 1_000,
         controller.signal,
       ),
-      createAggregateGate(1, 1).run(
-        async () => "unused",
-        Date.now() + 1_000,
-        controller.signal,
-      ),
+      createPublicHttpClient({
+        resolveHost: async () => {
+          throw new Error("An aborted request must not resolve the host.");
+        },
+        requestHop: async () => {
+          throw new Error("An aborted request must not reach the transport.");
+        },
+      }).get({ url: "https://example.com", abortSignal: controller.signal }),
       requestPinnedHop({
         url: new URL("https://example.com"),
         address: { address: EXAMPLE_PUBLIC_IPV4, family: 4 },

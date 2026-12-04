@@ -79,7 +79,7 @@ jobs:
           const commands = scripts.validate.split(' && ');
           const finalCheck = commands.pop();
           assert.deepEqual(commands, [
-            'npm run check:plugin-build', 'npm run typecheck:all', 'npm test -- --run',
+            'npm run check:plugin-build', 'npm run typecheck:all', 'npm run check:source-usage', 'npm test -- --run',
             'npm run build', 'npm run check:plugins', 'npm run smoke:runtime-package',
             'npm run check:runtime-package', 'npm run smoke:packed-runtime-package',
             'npm run check:publication',
@@ -99,6 +99,8 @@ jobs:
         run: npm run typecheck:all
       - name: Build
         run: npm run build
+      - name: Check source reachability
+        run: npm run check:source-usage
       - name: Check plugins
         run: npm run check:plugins
       - name: Smoke runtime package
@@ -372,6 +374,7 @@ jobs:
       - name: Validate native Windows public plugins
         run: >-
           npx vitest run
+          plugins/gmail/tests/
           src/runtime/__tests__/windows-public-plugin-cohort.test.ts
           src/runtime/__tests__/local-search-platform.test.ts
           src/runtime/__tests__/windows-local-search-authority.test.ts
@@ -502,3 +505,9 @@ jobs:
           src/runtime/__tests__/macos-permission-preflight-native.test.ts
           src/runtime/__tests__/host-notifications-macos-bundle-native.test.ts
           src/runtime/__tests__/host-observation-process-lifecycle.test.ts
+          src/web-ui/local-runtime/local-management-request-authority.test.ts
+          src/web-ui/managed-llama/server/__tests__/catalog-discovery.test.ts
+          src/web-ui/managed-llama/server/__tests__/storage-catalog.test.ts
+          src/web-ui/managed-llama/server/__tests__/transport.test.ts
+          src/runtime/__tests__/managed-llama-server-ui.test.ts
+          src/runtime/__tests__/managed-llama-wizard.test.ts

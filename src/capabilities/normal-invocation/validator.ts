@@ -1,6 +1,7 @@
 import { boundedInteger, boundedText, fail, hasExactKeys, identifier, isPlainObject } from "./contract-fields.js";
 import { parseToolNormalInvocationInputSchema } from "./input-schema.js";
 export { validateToolNormalInvocationInput } from "./input-value.js";
+import { parseOptionalToolResultReferences } from "./result-references.js";
 import { parseOptionalToolOutputChannels } from "./output-channels.js";
 import {
   TOOL_NORMAL_INVOCATION_STRING_MAX_LENGTH as MAX_STRING_LENGTH_BOUND,
@@ -174,13 +175,13 @@ function parseOperation(
     !hasExactKeys(
       raw,
       ["operationId", "summary", "input", "effect", "approval"],
-      ["selectionControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels"],
+      ["selectionControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels", "resultReferences"],
     )
   ) {
     fail(
       toolName,
       path,
-      "operation must contain operationId/summary/input/effect/approval and optional selectionControlIds/fixedParams/payload/attachmentInput/outputChannels",
+      "operation must contain operationId/summary/input/effect/approval and optional selectionControlIds/fixedParams/payload/attachmentInput/outputChannels/resultReferences",
     );
   }
   if (
@@ -230,6 +231,7 @@ function parseOperation(
   return Object.freeze({
     operationId: identifier(toolName, `${path}.operationId`, raw.operationId),
     summary: boundedText(toolName, `${path}.summary`, raw.summary, MAX_SUMMARY_LENGTH),
+    ...parseOptionalToolResultReferences(raw.resultReferences, `${toolName}.${path}.resultReferences`),
     ...parseOptionalToolOutputChannels(raw.outputChannels, `${toolName}.${path}.outputChannels`),
     input,
     ...(selectionControlIds ? { selectionControlIds } : {}),

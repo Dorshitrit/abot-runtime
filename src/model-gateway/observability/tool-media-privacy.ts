@@ -1,4 +1,4 @@
-import { isProviderContextOverflowError, ProviderContextOverflowError } from "../protocol/provider-context-overflow.js";
+import { providerContextOverflowCause, providerContextOverflowMarker } from "../protocol/provider-context-overflow.js";
 import { isProviderStreamDisconnectionError, ProviderStreamDisconnectionError } from "../protocol/provider-stream-disconnection.js";
 import type { ModelGatewayEvent } from "../types.js";
 import {
@@ -37,7 +37,7 @@ export function toolMediaSafeError(error: unknown, input: unknown): unknown {
     return new Error("tool_media_provider_error: content omitted", { cause: new ProviderStreamDisconnectionError() });
   }
   const safe = new Error("tool_media_provider_error: content omitted",
-    isProviderContextOverflowError(error) ? { cause: new ProviderContextOverflowError() } : undefined);
+    providerContextOverflowCause(providerContextOverflowMarker(error)));
   if (error instanceof Error && error.name === "AbortError") safe.name = "AbortError";
   return safe;
 }

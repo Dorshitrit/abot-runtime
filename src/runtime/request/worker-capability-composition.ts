@@ -20,8 +20,6 @@ import { createRegisteredToolWorkerCapabilityProvider } from "../adapters/regist
 import type {
   RuntimeConfig,
   SkillProvider,
-  ToolApprovalController,
-  ToolPermissionMode,
   ToolRegistry,
 } from "../ports.js";
 import type { ToolRequestAttachment } from "../../capabilities/tool-types.js";

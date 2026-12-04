@@ -61,6 +61,28 @@
 .home-widget-badge { flex: none; }
 .home-widget-badge .home-widget-symbol { font-size: var(--font-size-xs); }
 .home-widget-preview { display: flex; flex-direction: column; justify-content: center; gap: 10px; min-width: 0; min-height: 74px; }
+.home-account-state {
+  display: grid; align-content: center; justify-items: center; gap: 5px;
+  min-height: 106px; min-width: 0; padding: 8px 0 12px; text-align: center;
+}
+.home-account-state::before {
+  content: ""; width: 32px; height: 30px; margin-bottom: 4px;
+  background: var(--home-account-icon) center / contain no-repeat;
+}
+.home-account-title { color: var(--text); font-size: var(--font-size-md); font-weight: 500; line-height: 1.4; }
+.home-account-detail {
+  max-width: 48ch; color: var(--muted); font-size: var(--font-size-sm);
+  line-height: 1.45; overflow-wrap: anywhere;
+}
+.home-account-connect {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 6px 17px;
+  border: 0; border-radius: 7px; background: var(--accent); color: var(--bg);
+  font: 600 var(--font-size-md)/1.4 var(--font-ui); box-shadow: none;
+}
+button.home-account-connect:hover, .home-widget:hover .home-account-connect { background: var(--accent-strong); }
+.home-widget:has(.home-account-state) .home-widget-heading-icon,
+.home-widget:has(.home-account-connect) .home-widget-arrow { display: none; }
+@media (pointer: coarse) { .home-account-connect { min-height: 44px; } }
 .home-widget-row { display: flex; align-items: flex-start; gap: 10px; min-height: 31px; min-width: 0; }
 .home-widget-row > .home-widget-symbol { min-height: calc(var(--font-size-md) * 1.4); }
 .home-widget-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }

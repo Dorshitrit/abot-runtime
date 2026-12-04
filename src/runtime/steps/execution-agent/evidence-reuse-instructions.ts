@@ -7,10 +7,20 @@ export const EXECUTION_EVIDENCE_REUSE_INSTRUCTIONS = [
   "",
 ].join("\n");
 
+/** Names the budget by its limits field when the decision contract carries it, otherwise by its value. */
+export function buildExecutionResultBudgetInstruction(budgetReference: string): string {
+  return `Your context window is a scarce resource. ${budgetReference} is the most text one result can show you. Text beyond it is not shown to you. Request bounded parts that fit, and continue from where the previous part ended.`;
+}
+
 export function appendExecutionEvidenceReuseInstructions(params: Readonly<{
   instructions: string;
   hasCapabilities: boolean;
+  resultBudgetReference?: string;
 }>): string {
   if (!params.hasCapabilities) return params.instructions;
-  return [params.instructions, EXECUTION_EVIDENCE_REUSE_INSTRUCTIONS].join("\n\n");
+  return [
+    params.instructions,
+    EXECUTION_EVIDENCE_REUSE_INSTRUCTIONS,
+    ...(params.resultBudgetReference ? [buildExecutionResultBudgetInstruction(params.resultBudgetReference)] : []),
+  ].join("\n\n");
 }

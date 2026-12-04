@@ -1,3 +1,7 @@
+export function sparkChatUrl({environmentId}) {
+  return "/home?" + new URLSearchParams({environment:environmentId, spark:"1"});
+}
+
 export function canRestoreSparkAddress(address, environmentId) {
   if (address.searchParams.get("spark") !== "1") return false;
   const requestedEnvironment = address.searchParams.get("environment");

@@ -106,6 +106,7 @@ export async function createLocalRuntimeOwner(
   const socket = createSocketConnectionService(config, {
     start: (connection, preserveIdentity) => bridge.start(connection, owner, preserveIdentity),
     pause: bridge.pause, stop: bridge.stop, getStatus: bridge.getStatus, fence: bridge.fence,
+    createPhoneInvitation: bridge.createPhoneInvitation,
   });
   const owner: LocalRuntimeOwner = {
     call(method, args, peer) {

@@ -130,9 +130,9 @@ test("generation counts and sends the same single-copy body while checkpoints re
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     expect(counted.has(JSON.stringify([input.modelStep, input.messages]))).toBe(true);
     const user = (input.messages as readonly ChatMessage[]).find(({ role }) => role === "user")!;
-    const slice = JSON.parse(user.content).baseCapsule.sourceSlice;
+    const slice = JSON.parse(user.content).sourceSlice;
     sent.push({ step: input.modelStep!, sourceFingerprint: slice.sourceFingerprint, content: slice.content });
-    return { text: "Observed source preserved; verification remains pending.", meta: {} };
+    return { text: JSON.stringify({ digest: "Observed source preserved.", continuation: "Verification remains pending." }), meta: {} };
   });
   const originalRequest = createCompactionRequest({ requestId: "summary-input-copy", prompt: "Preserve the observed source.", invoke, store: restored });
   const request = deriveTestRequestExecutionScope(originalRequest, {
@@ -145,9 +145,7 @@ test("generation counts and sends the same single-copy body while checkpoints re
       objectiveFingerprint: hash(request.prompt), contextLane: "role_continuation", allowedConsumers: ["worker.result"] },
   };
   const candidate = await generateSuperCompactionCandidate(params);
-  expect(sent.map(({ step }) => step)).toEqual([
-    "super.compact.coverage", "super.compact.content", "super.compact.continuation",
-  ]);
+  expect(sent.map(({ step }) => step)).toEqual(["super.compact.whole_source"]);
   expect(sent.every(({ content, sourceFingerprint }) => content === projected.content && sourceFingerprint === projected.sourceFingerprint)).toBe(true);
   const view = JSON.parse(sent[0]!.content);
   expect(view).not.toHaveProperty("summary");

@@ -189,9 +189,9 @@ async function fixture(throughPlanner: boolean) {
     }
     const message = (input.messages as readonly ChatMessage[]).find(({ role }) => role === "user")!;
     const envelope = JSON.parse(message.content);
-    const source = envelope.baseCapsule.sourceSlice ?? envelope.baseCapsule.source;
-    sentSourceRefs.push(source.sourceRef);
-    return { text: compactSummary, meta: {} };
+    expect(input.modelStep).toBe("super.compact.whole_source");
+    sentSourceRefs.push(envelope.sourceSlice.sourceRef);
+    return { text: JSON.stringify({ digest: compactSummary, continuation: compactSummary }), meta: {} };
   });
   const original = createCompactionRequest({ requestId: head.state.requestId, prompt, store: base.store, invoke });
   const configuration = projectSuperCompactionConfiguration(original, original.executionPolicy.authority);

@@ -1,3 +1,4 @@
+import type { SandboxWorkspaceReceipt } from "../plugin-contract/command-sandbox.js";
 export type SystemTargetId = "linux" | "macos" | "windows";
 export type SystemTarget = Readonly<{
   id: SystemTargetId;
@@ -24,6 +25,9 @@ export type SystemProcessResult = Readonly<{
   stderr: string;
   status: "completed" | "timeout" | "aborted" | "spawn_failed" | "output_failed";
   outputTruncated: boolean;
+  changeSetId?: string;
+  appliedFiles?: number;
+  workspace?: SandboxWorkspaceReceipt;
   spawnedProcess?: SystemSpawnObservation;
 }>;
 export type SystemProcessRunner = (

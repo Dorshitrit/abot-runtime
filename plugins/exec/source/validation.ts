@@ -32,8 +32,14 @@ function isInvalidExecParameter(name: string, value: unknown): boolean {
   return value.includes("\0");
 }
 
-export function createExecAdapter(): ToolCallAdapter {
+export function createExecAdapter(sandboxed = false): ToolCallAdapter {
   return {
+    ...(sandboxed ? {
+      executionBinding: () => ({
+        identity: "exec:command-sandbox:v1",
+        metadata: { commandSandbox: true, displayTarget: "Sandbox" },
+      }),
+    } : {}),
     validateCall(input) {
       const invalid = ["command", "cwd"].filter((name) =>
         isInvalidExecParameter(name, input.params[name]),

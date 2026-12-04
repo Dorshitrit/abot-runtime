@@ -13,6 +13,8 @@ import { createRoleCapabilityBinding } from "../../orchestration/worker-capabili
 import type { ModelGatewayClient } from "../../ports.js";
 import { EXECUTION_AGENT_V1_EXECUTION_POLICY } from "../../request/role-executor-composition.js";
 import { createRequestSteeringInbox } from "../../request/request-steering.js";
+import { resolveCapabilityIdsOfGroups } from "../../steps/execution-agent/capability-scope-budget.js";
+import { recordCapabilityWorkingSet } from "../../steps/execution-agent/capability-working-set.js";
 import {
   createTestRequestExecutionScope,
   type TestRequestSeed,
@@ -174,6 +176,12 @@ export async function createControlsEvidenceFixture(
     invocationAttempt: call.activationCount,
     mode: "open",
     catalogGroupIds: ["evidence"],
+  });
+  // As when an Execution Agent decision opened the scope in this request: the whole group carries full detail.
+  recordCapabilityWorkingSet(request, {
+    callId: call.callId, evaluatedCatalogGroupIds: ["evidence"],
+    loadedCapabilityIds: resolveCapabilityIdsOfGroups(request, ["evidence"]),
+    unfitCapabilityIds: [], loadedByPreviousDecision: false,
   });
   async function addResult(
     body: string,

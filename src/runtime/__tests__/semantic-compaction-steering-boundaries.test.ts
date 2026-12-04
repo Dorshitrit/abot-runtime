@@ -241,7 +241,7 @@ function createNestedCompactionFixture(
       const envelope = readCompactionEnvelope(messages);
       inputTokens = generationInputTokens(envelope, sliced);
     } else if (messages.some(({ role }) => role === "tool")) {
-      inputTokens = modelStep === "execution.decision" ? 29_000 : 24_000;
+      inputTokens = 32_000;
     }
     return {
       inputTokens,

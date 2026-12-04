@@ -74,7 +74,10 @@ export function projectReviewerDelegatedContext(
       projectionComplete = false;
       continue;
     }
-    const summary = boundedSummary(dependency.summary).trimEnd();
+    const visibleReport = dependency.inheritedReportEvidence
+      ? JSON.stringify({ summary: dependency.summary, inheritedReportEvidence: dependency.inheritedReportEvidence })
+      : dependency.summary;
+    const summary = boundedSummary(visibleReport).trimEnd();
     facts.push({
       factRef: dependency.resultRef,
       kind: "role_result",
@@ -83,8 +86,8 @@ export function projectReviewerDelegatedContext(
       subjectRefs: Object.freeze([subjectRef]),
       evidenceRefs: Object.freeze([]),
       summary,
-      ...(isSummaryTruncated(dependency.summary)
-        ? { summaryContinuation: dependency.summary.trim().slice(summary.length) }
+      ...(isSummaryTruncated(visibleReport)
+        ? { summaryContinuation: visibleReport.trim().slice(summary.length) }
         : {}),
     });
   }

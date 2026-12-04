@@ -26,7 +26,7 @@ beforeAll(async () => {
   const request = await fixture.request();
   capabilities = resolveRegisteredToolCapabilityCatalog(request.port, true).descriptors;
   expect(capabilities.map(({ capabilityId }) => capabilityId).sort())
-    .toEqual(["create_text", "edit_text", "read_text"]);
+    .toEqual(["create_text", "edit_text", "insert_text_after", "read_text"]);
   contract = {
     capabilities, capabilityCatalogGroupIds: ["read", "write"],
     activeCapabilityCatalogGroupIds: ["read", "write"], maxBatchCapabilityExecutions: 4,

@@ -3,18 +3,12 @@ import type {
   ChatMessage,
   ModelGatewayJsonSchemaFormat,
 } from "../../../model-gateway/types.js";
-import {
-  resolveCapabilityBriefHeadroom,
-  resolveCapabilityBriefMessageHeadroom,
-} from "../../context/capability-brief-budget.js";
+import { resolveCapabilityBriefHeadroom } from "../../context/capability-brief-budget.js";
 import type { projectRequestContext } from "../../context/request-context.js";
 import { buildSessionArtifactPathsMessage } from "../../context/session-artifact-paths.js";
 import { estimateMessageTokens } from "../../context/token-estimator.js";
-import { resolveModelContextAdmission } from "../../model/model-context-budget.js";
 import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "../../model/model-step-port.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
-import { buildSupervisorCapabilityBriefOptions } from "./capability-brief.js";
-import { SUPERVISOR_DECISION_MODEL_STEP } from "./contracts.js";
 import { buildSupervisorArtifactPathInstructions } from "./prompt.js";
 
 export type SupervisorArtifactPathsProjection = Readonly<{
@@ -84,7 +78,7 @@ export function createSupervisorArtifactPathsOptionalProjection(options: Readonl
 
 /** Optional paths yield to the current attempt's mandatory context and catalog. */
 export function createSupervisorArtifactPathsReadmissionController(
-  request: RequestExecutionScope,
+  _request: RequestExecutionScope,
   options: Readonly<{
     controller: ModelStepContextCompactionController;
     projection?: SupervisorArtifactPathsProjection;
@@ -122,25 +116,8 @@ export function createSupervisorArtifactPathsReadmissionController(
             projection.instructions,
           )
         : projected;
-      const admission = resolveModelContextAdmission({
-        runnerConfig: request.runnerConfig,
-        agentMode: request.agentMode,
-        modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-        modelPreference: request.modelPreference,
-        modelPolicy: request.modelPolicy,
-        requestFormat: options.format,
-      });
-      const { capabilityBriefBudgetMessages = [] } =
-        buildSupervisorCapabilityBriefOptions(request, {});
-      const headroom = resolveCapabilityBriefMessageHeadroom({
-        messages: [...withInstructions, ...capabilityBriefBudgetMessages],
-        budget: admission.budget,
-        format: options.format,
-      });
-      const message = buildSupervisorArtifactReference(request.sessionArtifactPaths ?? [], (candidate) =>
-        estimateMessageTokens(candidate, admission.budget.tokenEstimation) <= headroom,
-      );
-      if (!message) return projected;
+      // Retain the optional reference selected by its owner until the complete envelope is measured.
+      const message = projection.message;
       // The current prompt follows the reference and survives compaction verbatim.
       const insertionIndex = followingMessage
         ? withInstructions.indexOf(followingMessage)

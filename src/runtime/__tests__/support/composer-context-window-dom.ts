@@ -68,6 +68,14 @@ export class ContextElement {
     for (const child of children) this.appendChild(child);
   }
 
+  remove() {
+    const parent = this.parentElement;
+    if (!parent) return;
+    const index = parent.children.indexOf(this);
+    if (index >= 0) parent.children.splice(index, 1);
+    this.parentElement = null;
+  }
+
   replaceChildren(...children: ContextElement[]) {
     for (const child of this.children) child.parentElement = null;
     this.children.length = 0;

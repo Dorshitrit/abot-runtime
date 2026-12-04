@@ -2,7 +2,7 @@ import type {
   ToolActionSummary,
   ToolExecutionResult,
 } from "../../../capabilities/tool-types.js";
-import type { CapabilityResultReference } from "../../orchestration/capability-adapters/result.js";
+import type { CapabilityResultReference, OperationInputResultReference } from "../../orchestration/capability-adapters/result.js";
 import { projectTargetReferences } from "./result-references.js";
 
 /** This exact envelope is both measured for the producer and captured for settlement. */
@@ -10,6 +10,7 @@ export function projectRegisteredToolResultEnvelope(
   result: ToolExecutionResult,
   completionActions: readonly ToolActionSummary[],
   selectedReferences: readonly CapabilityResultReference[] = [],
+  operationInputReferences?: readonly OperationInputResultReference[],
 ) {
   const references = projectTargetReferences([
     ...selectedReferences.map(({ target }) => target),
@@ -21,5 +22,6 @@ export function projectRegisteredToolResultEnvelope(
     status: "executed" as const,
     result,
     ...(references.length ? { references } : {}),
+    ...(operationInputReferences?.length ? { operationInputReferences } : {}),
   });
 }

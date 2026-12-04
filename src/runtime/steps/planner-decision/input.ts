@@ -13,6 +13,7 @@ import {
 import { resolveConfiguredStepInstructionMetadata } from "../../config/runner/step-instructions.js";
 import type { RequestContextProjection } from "../../context/request-context-contracts.js";
 import { projectRequestContext } from "../../context/request-context.js";
+import { bindPlannerDependencyAssignment } from "../../context/super-planner-dependency-binding.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
 import {
   buildRequestSourceMessage,
@@ -49,7 +50,6 @@ import {
   PLANNER_DECISION_MODEL_STEP,
   projectPlannerDecisionCallIdentity,
   type PlannerChildRoleId,
-  type PlannerDecision,
   type PlannerDecisionDiagnosticContext,
   type PlannerDecisionPlanContext,
   type PlannerDecisionSelectionKind,
@@ -281,6 +281,8 @@ export function buildPlannerDecisionInput(
   const context = projectRequestContext({
     ...contextInput,
     referenceMessages,
+    onCurrentMessageProjected: message =>
+      bindPlannerDependencyAssignment(message, options.dependencyHead, options.call),
   });
 
   tracePlannerContextProjected({

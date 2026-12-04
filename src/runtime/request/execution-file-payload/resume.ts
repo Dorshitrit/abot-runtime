@@ -23,8 +23,10 @@ export async function resumeFilePayloadAuthoring(request: RequestExecutionScope,
   });
   if (!pending) return undefined;
   if (!pending.observationToolsOnly) throw new Error("execution_file_handoff_incompatible");
+  // The payload author chose among the scope's authorized tools, whatever detail the decision input carried.
   const scope = resolveExecutionCapabilityScope(request, options);
-  if (!canResumeFilePayloadWriter(scope.capabilities, pending.pending.capabilityId)) return undefined;
+  const capabilities = scope.authorizedCapabilities;
+  if (!canResumeFilePayloadWriter(capabilities, pending.pending.capabilityId)) return undefined;
   if (pending.phase === "write") return {
     decision: { action: "invoke_capability", ...pending.pending },
     steeringVersion: options.steeringSnapshot.version,
@@ -32,13 +34,13 @@ export async function resumeFilePayloadAuthoring(request: RequestExecutionScope,
   let selected;
   try {
     selected = parseFilePayloadToolSelection(pending.toolDecision, {
-      capabilities: scope.capabilities, activeCapabilityCatalogGroupIds: scope.activeCapabilityCatalogGroupIds,
+      capabilities, activeCapabilityCatalogGroupIds: scope.activeCapabilityCatalogGroupIds,
       eligibleControlsEvidenceExecutionIds: projectEligibleControlsEvidenceExecutionIds(options.head, options.call),
       maxBatchCapabilityExecutions: Math.min(EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX, Math.max(0, scope.remainingExecutions)),
       allowRespond: false,
     });
   } catch { return undefined; }
-  const decision = await refineExecutionAgentDecision(request, options, scope.capabilities,
+  const decision = await refineExecutionAgentDecision(request, options, capabilities,
     projectEligibleSessionArtifactPaths(request.sessionArtifactPaths, options.head, options.call), selected);
   return { decision, steeringVersion: options.steeringSnapshot.version };
 }

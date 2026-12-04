@@ -18,7 +18,6 @@ import {
   type RoleCallLedgerCommand,
   type RoleCallLedgerHead,
   type RoleCallPolicy,
-  type RoleCallState,
 } from "../orchestration/role-calls/index.js";
 
 function policy(

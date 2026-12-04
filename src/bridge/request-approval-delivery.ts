@@ -40,8 +40,9 @@ export class BridgeApprovalDelivery {
     return this.bindings.get(requestId)?.socket === socket;
   }
 
-  release(requestId: string): void {
-    this.bindings.delete(requestId);
+  release(requestId: string, sessionId?: string): void {
+    if (sessionId === undefined || this.bindings.get(requestId)?.sessionId === sessionId)
+      this.bindings.delete(requestId);
   }
 
   disconnect(socket: WebSocket): void {

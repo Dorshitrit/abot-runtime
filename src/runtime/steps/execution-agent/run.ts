@@ -4,10 +4,7 @@ import { projectExecutionAgentMemory } from "../../long-term-memory/initial-cont
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
 import { resolveMemoryRecallSteeringVersion } from "../../long-term-memory/recall-binding.js";
-import {
-  invokeStructuredModelStep,
-  StructuredModelInvalidOutputError,
-} from "../../model/invoke-structured-step.js";
+import { invokeStructuredModelStep } from "../../model/invoke-structured-step.js";
 import type {
   RoleCallFrame,
   RoleCallLedgerHead,
@@ -19,6 +16,7 @@ import type {
   ExecutionAgentCapabilityInvocation,
   ExecutionAgentDecision,
   ExecutionAgentDecisionOutcome,
+  ExecutionAgentKernelDecision,
   ExecutionAgentResolvedDecision,
 } from "./contracts.js";
 import {
@@ -28,12 +26,17 @@ import {
 import { createExecutionAgentCompactionController } from "./compaction.js";
 import { createSessionMemoryAwareCompactionController } from "../../context/session-memory/index.js";
 import { buildExecutionAgentInput } from "./input.js";
+import { prepareCapabilityWorkingSet } from "./capability-scope-budget.js";
+import { applyCapabilityLoad } from "./capability-load.js";
+import { recordCapabilityWorkingSetDecision } from "./capability-working-set.js";
 import { resolveExecutionCapabilityScope } from "./capability-scope.js";
+import { resolveExecutionDecisionRepairFormat } from "./decision-repair-format.js";
 import { loadExecutionObservationGuidance } from "./observation-guidance.js";
 import { parseExecutionAgentDecisionOutput } from "./parser.js";
 import { parseStableExecutionAgentDecisionOutput } from "./stable-decision-wire.js";
 import { refineExecutionCapabilityInvocations } from "./refinement.js";
-import { createRefinementInvalidOutputCause } from "./refinement-reconsideration.js";
+import { pendingPayloadEvidence, payloadEvidenceReconsiderationMessages } from "./payload-evidence-reconsideration.js";
+import { resolveRefinementFailureCause } from "./refinement-reconsideration.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 
 type RunExecutionAgentDecisionOptions = Readonly<{
@@ -45,6 +48,7 @@ type RunExecutionAgentDecisionOptions = Readonly<{
   allowPlanner: boolean;
   allowAuditor: boolean;
   memoryRecallMessage?: ChatMessage;
+  evidenceReconsidered?: true;
 }>;
 
 export async function runExecutionAgentDecision(
@@ -71,17 +75,18 @@ export async function runExecutionAgentDecision(
   const memoryContext = projectExecutionAgentMemory(
     request, options.head.state.initialMemory, options.steeringSnapshot,
   );
+  await prepareCapabilityWorkingSet(request, { ...options, memoryContext });
   const capabilityScope = resolveExecutionCapabilityScope(request, options);
   const observationGuidance = await loadExecutionObservationGuidance(request, capabilityScope);
   const input = buildExecutionAgentInput(request, {
     ...options, memoryContext, capabilityScope, observationGuidance,
   });
-  const accepted = await invokeStructuredModelStep({
+  const decide = (messages: ChatMessage[]) => invokeStructuredModelStep({
     request,
     boundSteeringVersion: options.steeringSnapshot.version,
     modelStep: input.modelStep,
     format: input.format,
-    messages: input.messages,
+    messages,
     ...(input.stableDecisionWire ? {
       createInvocationTailMessages: () => [captureModelInvocationTimeMessage(request.temporalContext?.timeZone)],
     } : {}),
@@ -103,6 +108,7 @@ export async function runExecutionAgentDecision(
     ),
     timeoutReason: "execution_agent_decision_timeout",
     invalidOutputReason: "invalid_execution_agent_decision",
+    resolveRepairFormat: resolveExecutionDecisionRepairFormat,
     parse: (text) => {
       const parsed = input.stableDecisionWire
         ? parseStableExecutionAgentDecisionOutput(text, input.contract, input.format)
@@ -118,12 +124,34 @@ export async function runExecutionAgentDecision(
         : parsed;
     },
   });
+  let accepted = await decide(input.messages);
+  let reconsidered = options.evidenceReconsidered ?? false;
+  if (accepted.decision.action === "respond") {
+    const pending = pendingPayloadEvidence(options.head, options.call, accepted.steeringVersion);
+    if (pending?.mayReconsider && !reconsidered) {
+      reconsidered = true;
+      accepted = await decide([...input.messages, ...payloadEvidenceReconsiderationMessages(
+        pending, request.requestId, options.call.callId, accepted.steeringVersion,
+      )]);
+    }
+    if (pending && accepted.decision.action === "respond") {
+      return { decision: { action: "blocked", response: `The requested change was not made. Its author reported missing evidence: ${pending.origins[0]!.reportedNeed}` },
+        steeringVersion: accepted.steeringVersion };
+    }
+  }
+  const acceptedDecision = accepted.decision;
+  // A load changes only the detail of the next decision input, so the agent decides again.
+  if (acceptedDecision.action === "load_capabilities") {
+    await applyCapabilityLoad(request, { ...options, memoryContext }, acceptedDecision);
+    return runExecutionAgentDecision(request, reconsidered ? { ...options, evidenceReconsidered: true } : options);
+  }
+  recordCapabilityWorkingSetDecision(request, options.call.callId, capabilityIdsInvokedBy(acceptedDecision));
   const decision = await refineExecutionAgentDecision(
     request,
     options,
     input.capabilities,
     input.eligibleSessionArtifactPaths,
-    accepted.decision,
+    acceptedDecision,
   );
   return Object.freeze({
     decision,
@@ -142,7 +170,7 @@ export async function refineExecutionAgentDecision(
   eligibleSessionArtifactPaths: ReturnType<
     typeof buildExecutionAgentInput
   >["eligibleSessionArtifactPaths"],
-  decision: ExecutionAgentDecision,
+  decision: ExecutionAgentKernelDecision,
 ): Promise<ExecutionAgentResolvedDecision> {
   if (
     decision.action !== "invoke_capability" &&
@@ -165,13 +193,14 @@ export async function refineExecutionAgentDecision(
       steeringSnapshot: options.steeringSnapshot,
     });
   } catch (error: unknown) {
-    if (!(error instanceof StructuredModelInvalidOutputError)) throw error;
-    return reconsiderCapabilitySelection(
-      options,
-      decision,
-      invocations,
-      createRefinementInvalidOutputCause(error),
+    request.abortSignal.throwIfAborted();
+    const cause = resolveRefinementFailureCause(error);
+    if (!cause) throw error;
+    assertBoundModelStepSteeringCurrent(
+      resolveRequestSteeringInbox(request.requestSteering),
+      options.steeringSnapshot.version,
     );
+    return reconsiderCapabilitySelection(options, decision, invocations, cause);
   }
   if (decision.action === "invoke_capability") {
     const {
@@ -188,6 +217,12 @@ export async function refineExecutionAgentDecision(
     ...decision,
     invocations: refined.invocations,
   });
+}
+
+function capabilityIdsInvokedBy(decision: ExecutionAgentDecision): readonly string[] {
+  if (decision.action === "invoke_capability") return [decision.capabilityId];
+  if (decision.action === "invoke_capabilities") return decision.invocations.map(({ capabilityId }) => capabilityId);
+  return [];
 }
 
 function reconsiderCapabilitySelection(

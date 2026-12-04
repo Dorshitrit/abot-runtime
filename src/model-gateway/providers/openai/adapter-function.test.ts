@@ -6,7 +6,7 @@ import { createOpenAIProviderAdapter } from "./adapter.js";
 import { bindOpenAIResponseLifetime } from "./response-lifetime.js";
 import { collectOpenAIResponsesStream } from "./stream.js";
 import {
-  completedFunction, controlsFormat, frame, functionArguments, nativeRequest, preamble,
+  completedFunction, controlsFormat, frame, functionArguments, functionCall, nativeRequest, preamble, sse,
 } from "./__tests__/native-function-fixture.js";
 
 const tracing = vi.hoisted(() => ({ enabled: false }));
@@ -89,6 +89,17 @@ describe.each([false, true])("native OpenAI terminal lifecycle tracing=%s", (ena
     }
     expect(cancel).toHaveBeenCalledOnce();
   });
+});
+
+test("an output limit still rejects provisional capability controls", async () => {
+  vi.stubEnv("NATIVE_TEST_KEY", "fixture-only");
+  const terminal = { type: "response.incomplete", response: {
+    status: "incomplete", output: [functionCall], incomplete_details: { reason: "max_output_tokens" },
+  } };
+  await expect(createOpenAIProviderAdapter().invoke({
+    endpoint: "raw", requestBody: nativeRequest, invocation: resolveModelInvocation(nativeRequest),
+    fetchImpl: async () => new Response(sse([...preamble, terminal])),
+  })).rejects.toThrow("openai response incomplete: max_output_tokens");
 });
 
 test("cancellation before a completed response releases the native stream and retains its cause", async () => {

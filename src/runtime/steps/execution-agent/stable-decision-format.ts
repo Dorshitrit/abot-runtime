@@ -3,6 +3,7 @@ import { createStructuredDecisionEnvelopeSchema } from "../../model/structured-d
 import { canOfferCapabilityBatchSelection, type CapabilityDescriptor } from "../../orchestration/capability-adapters/index.js";
 import { createMemoryRecallDecisionSchema } from "../memory-recall-decision.js";
 import { addExecutionInteractionSchemas } from "./interaction-decision.js";
+import { LOAD_CAPABILITIES_ACTION, loadCapabilitiesVariantProperties } from "./capability-load-contract.js";
 import { prepareExecutionAgentDecisionContract } from "./format.js";
 import { directResponseVariants, EXECUTION_AGENT_DIRECT_RESPONSE_MAX_LENGTH } from "./direct-response-contract.js";
 import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema.js";
@@ -22,6 +23,7 @@ import {
 /** Structural offers follow the live contract; numeric limits and evidence remain runtime-validated. */
 export type StableExecutionAgentDecisionFormatOptions = Readonly<{
   capabilities: readonly CapabilityDescriptor[];
+  loadableCapabilityIds?: readonly string[];
   capabilityCatalogGroupIds: readonly string[];
   activeCapabilityCatalogGroupIds: readonly string[] | null;
   includeAcknowledgement: boolean;
@@ -43,6 +45,7 @@ export function projectStableExecutionDecisionFormat(
 ): ModelGatewayJsonSchemaFormat {
   return createStableExecutionAgentDecisionFormat({
     capabilities: scopedCapabilities,
+    loadableCapabilityIds: contract.loadableCapabilityIds ?? [],
     capabilityCatalogGroupIds: contract.capabilityCatalogGroupIds ?? [],
     activeCapabilityCatalogGroupIds: contract.activeCapabilityCatalogGroupIds ?? null,
     includeAcknowledgement: contract.includeAcknowledgement === true,
@@ -126,10 +129,17 @@ export function createStableExecutionAgentDecisionFormat(
     ...(variant.properties as ExecutionDecisionSchema),
     workPlan: nullableDecisionField({ $ref: "#/$defs/workPlan" }),
   })) : interactive;
+  // A load never reaches the kernel, so it carries neither an interaction nor a work-plan report.
+  const loadableCapabilityIds = [...(options.loadableCapabilityIds ?? [])].sort();
+  const offered = loadableCapabilityIds.length === 0 ? projected : [...projected, stableDecisionObject({
+    action: { type: "string", enum: [LOAD_CAPABILITIES_ACTION] },
+    ...loadCapabilitiesVariantProperties(loadableCapabilityIds) as ExecutionDecisionSchema,
+    ...presentation,
+  })];
   if (!options.allowWorkPlan) delete definitions.workPlan;
   if (!options.includeWorkingDirectory) delete definitions.workingDirectory;
   const schema = canonicalizeDecisionSchema({
-    ...createStructuredDecisionEnvelopeSchema(projected),
+    ...createStructuredDecisionEnvelopeSchema(offered),
     ...(Object.keys(definitions).length > 0 ? { $defs: definitions } : {}),
   }) as ExecutionDecisionSchema;
   return { type: "json_schema", name: "execution_agent_decision", strict: true,

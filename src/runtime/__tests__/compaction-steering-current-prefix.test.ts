@@ -157,12 +157,14 @@ function createSuperFixture(cancel = false) {
     allowedConsumers: ["supervisor.decision"],
   }, request.executionPolicy.authority);
   const count = h.countInputTokens.getMockImplementation()!;
-  h.countInputTokens.mockImplementation(async (input) => ({
-    ...(await count(input))!,
-    inputTokens: input.modelStep === "supervisor.decision" &&
-      (input.messages as readonly ChatMessage[]).some(({ role }) => role === "tool")
-      ? 24_000 : 1_000,
-  }));
+  h.countInputTokens.mockImplementation(async (input) => {
+    const measured = (await count(input))!;
+    // Keep this cancellation/steering fixture on the staged source path.
+    if (input.modelStep === "super.compact.whole_source") return { ...measured, inputTokens: 32_000 };
+    const pressured = input.modelStep === "supervisor.decision" &&
+      (input.messages as readonly ChatMessage[]).some(({ role }) => role === "tool");
+    return { ...measured, inputTokens: pressured ? 32_000 : 1_000 };
+  });
   h.invoke.mockImplementation(async (input) => {
     if (input.modelStep === "supervisor.decision") return { text: "accepted", meta: {} };
     h.steering.append(UPDATE_B);

@@ -29,7 +29,7 @@ test("actual Chat composition sends a captured draft without awaiting unrelated 
 
 test("actual Home activation and send preserve files after refusal, using the shared composition", async () => {
   const post = deferred<Response>();
-  const fetchImpl = vi.fn(async (url, input) => {
+  const fetchImpl = vi.fn(async (url, _input) => {
     if (url === "/web-ui-state") return new Response(JSON.stringify({ state: { version: 1, revision: 0, preferences: {}, queue: "" } }));
     return post.promise;
   });

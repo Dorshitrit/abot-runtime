@@ -1,23 +1,4 @@
-import { ProviderStreamDisconnectionError } from "../../protocol/provider-stream-disconnection.js";
-
-const DISCONNECTED_READ_CODES = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
-
-function hasDisconnectedReadCode(error: unknown): boolean {
-  const seen = new Set<Error>();
-  let current = error;
-  let disconnected = false;
-  for (let depth = 0; depth < 8; depth += 1) {
-    if (!(current instanceof Error)) return disconnected;
-    if (seen.has(current)) return false;
-    if (current.name === "AbortError" || current.name === "TimeoutError") return false;
-    if ("code" in current && typeof current.code === "string" && DISCONNECTED_READ_CODES.has(current.code)) {
-      disconnected = true;
-    }
-    seen.add(current);
-    current = current.cause;
-  }
-  return false;
-}
+import { hasDisconnectedStreamReadCode, ProviderStreamDisconnectionError } from "../../protocol/provider-stream-disconnection.js";
 
 /** One upstream send owns this evidence, shared only with its trace and consumers. */
 export class OpenAIResponseDisconnectionEvidence {
@@ -63,7 +44,7 @@ export class OpenAIResponseDisconnectionEvidence {
       return await reader.read();
     } catch (error) {
       if (!this.canClassifyDisconnection()) throw error;
-      if (!hasDisconnectedReadCode(error)) throw error;
+      if (!hasDisconnectedStreamReadCode(error)) throw error;
       const classified = new Error(error instanceof Error ? error.message : "provider stream disconnected", {
         cause: new ProviderStreamDisconnectionError(),
       });

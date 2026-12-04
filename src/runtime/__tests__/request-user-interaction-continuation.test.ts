@@ -12,7 +12,7 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 function presentationFixture(restored?: RequestPresentationSnapshot, order: string[] = []) {
-  const event = vi.fn((name: string, payload?: Record<string, unknown>) => {
+  const event = vi.fn((name: string, _payload?: Record<string, unknown>) => {
     if (name === USER_INTERACTION_EVENT_NAME) order.push("message");
   });
   const events: EventSink = {

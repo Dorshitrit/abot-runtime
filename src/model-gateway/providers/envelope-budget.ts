@@ -86,12 +86,14 @@ function projectTokenBearingProviderEnvelope(
 ): Record<string, unknown> {
   const selected: Record<string, unknown> = {};
   for (const key of [
+    "system",
     "messages",
     "input",
     "prompt",
     "instructions",
     "text",
     "format",
+    "output_config",
     "tools",
   ]) {
     if (Object.hasOwn(payload, key)) {

@@ -38,7 +38,7 @@ export function createRoleCapabilityBinding<TContext>(params: {
   dependencyResults?: readonly RoleCallDependencyResult[];
   executionFreshness?: WorkerCapabilityExecutionFreshness;
   approvalGate?: CapabilityApprovalGate;
-}): WorkerCapabilityBinding<TContext> {
+}): WorkerCapabilityBinding {
   const boundCall = copyBoundCapabilityCall(params.call);
   const emptyDiagnostic = createEmptyBindingDiagnostic(
     params.requestId,

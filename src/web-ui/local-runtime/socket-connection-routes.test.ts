@@ -7,7 +7,10 @@ function fixture(allowPublishedLoopback = false) {
   const status = { revision: 2, localEnvironmentId: "prod", remoteRuntimeId: "Laptop", serverOrigin: "wss://socket.example",
     source: "managed" as const, state: "paused" as const, lastRegisteredAt: null, nextRetryAt: null, error: null };
   const preview = { localEnvironmentId: "prod", remoteRuntimeId: "Laptop", serverOrigin: "wss://socket.example", bindingConfirmationRequired: true };
-  const client = { status: vi.fn(async () => status), preview: vi.fn(async (_bundle: unknown) => preview),
+  const authority = { state: "unpaired" as const, revision: 0, computerId: null, computerPublicKey: null,
+    phoneKeyId: null, deviceName: null, invitationExpiresAt: null };
+  const client = { phoneAuthorityStatus: vi.fn(async () => authority), createPhoneInvitation: vi.fn(), revokePhoneAuthority: vi.fn(async () => authority),
+    status: vi.fn(async () => status), preview: vi.fn(async (_bundle: unknown) => preview),
     import: vi.fn(async (_input: unknown) => status), pause: vi.fn(async (_input: unknown) => status),
     resume: vi.fn(async (_input: unknown) => status), forget: vi.fn(async (_input: unknown) => status) };
   const resolve = vi.fn(() => client);
@@ -33,6 +36,26 @@ function fixture(allowPublishedLoopback = false) {
 }
 
 describe("local Socket connection HTTP adapter", () => {
+  it("phone enrollment uses local origin authority and never delegates remote requests", async () => {
+    const f = fixture();
+    expect((await f.call("GET", "socket-connection/phone")).json.authority.state).toBe("unpaired");
+    expect((await f.call("GET", "socket-connection/phone", undefined, { remote: "198.51.100.3" })).code).toBe(403);
+    expect((await f.call("POST", "socket-connection/phone/invite", { expectedRevision: 0 },
+      { headers: { origin: "https://attacker.example" } })).code).toBe(403);
+    expect(f.client.createPhoneInvitation).not.toHaveBeenCalled();
+    const invitation = { type: "abot-pairing", version: 2, serverUrl: "https://relay.example",
+      pairingId: "p".repeat(32), code: "123456", expiresAt: Date.now() + 300_000,
+      runtimeAuthority: { v: 1, kind: "abot.runtime.authority", serverOrigin: "https://relay.example", runtimeId: "Laptop",
+        computerId: "c".repeat(64), computerPublicKey: "test-public", pairingId: "pair-test", pairingSecret: "s".repeat(43), expiresAt: Date.now() + 300_000 } };
+    f.client.createPhoneInvitation.mockResolvedValue(invitation);
+    const result = await f.call("POST", "socket-connection/phone/invite", { expectedRevision: 0 });
+    expect(result.code).toBe(200);
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect(JSON.parse(result.json.payload)).toEqual(invitation);
+    expect(result.json.qrDataUrl).toMatch(/^data:image\/svg\+xml;base64,/);
+    expect((await f.call("POST", "socket-connection/phone/revoke", { expectedRevision: 1 })).code).toBe(200);
+    expect(f.client.revokePhoneAuthority).toHaveBeenCalledWith({ expectedRevision: 1 });
+  });
   it("reads Runtime's public status for the selected environment without a mutation", async () => {
     const f = fixture();
     const result = await f.call("GET", "socket-connection", undefined, { query: "?environment=dev" });

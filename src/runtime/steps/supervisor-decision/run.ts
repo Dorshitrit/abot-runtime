@@ -16,7 +16,6 @@ import {
   type SupervisorDecisionOutcome,
   type SupervisorDelegateRoleId,
   type SupervisorResumeContext,
-  type SupervisorWorkerCapabilityAffordance,
 } from "./contracts.js";
 import { buildSupervisorDecisionInput } from "./input.js";
 import { buildSupervisorCapabilityBriefOptions } from "./capability-brief.js";
@@ -53,7 +52,6 @@ export async function runSupervisorDecision(
     includeTitle?: boolean;
     allowedRoleIds?: readonly SupervisorDelegateRoleId[];
     resume?: SupervisorResumeContext;
-    workerCapabilityAffordances?: readonly SupervisorWorkerCapabilityAffordance[];
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
     availableSkillWriteOperationIds?: readonly string[];
     memoryRecallMessage?: ChatMessage;
@@ -186,11 +184,6 @@ export async function runSupervisorDecision(
         ? {}
         : { allowedRoleIds: options.allowedRoleIds }),
       ...(options.resume === undefined ? {} : { resume: options.resume }),
-      ...(options.workerCapabilityAffordances === undefined
-        ? {}
-        : {
-            workerCapabilityAffordances: options.workerCapabilityAffordances,
-          }),
       ...(options.availableWorkerCapabilityCatalog === undefined
         ? {}
         : {

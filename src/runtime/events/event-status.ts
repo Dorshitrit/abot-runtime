@@ -329,6 +329,9 @@ export function enrichEventPayload(
     );
   }
 
+  if ((name === "context.compaction.completed" && payload.outcome === "discarded") ||
+      (name === "context.compaction.failed" && payload.reason === "projection_grew"))
+    return withStatus(payload, "Continuing with original context", "The original input fits the budget. The larger summary was discarded.");
   if (name === "context.compaction.completed") {
     return withStatus(
       payload,

@@ -1,4 +1,5 @@
-import { isWebSetupProvider, type WebSetupProvider } from "./setup-provider-choice.js";
+import { isWebSetupProvider, webSetupProviderChoiceMessage, type WebSetupProvider } from "./setup-provider-choice.js";
+import { modelProviderCredentialEnvironment, requireSupportedSetupModel } from "../../model-gateway/providers/setup-descriptors.js";
 import { readSetupChatGptAccountRef } from "./chatgpt-setup-binding.js";
 import {
   parseBaseUrl,
@@ -95,7 +96,7 @@ export function parseRuntimeSetupInput(
   if (!isWebSetupProvider(provider)) {
     throw new RuntimeSetupError(
       "invalid_setup_provider",
-      "Choose OpenAI, Continue with ChatGPT, Ollama or llama.cpp.",
+      webSetupProviderChoiceMessage(),
     );
   }
   try { requireSetupPromptCacheProvider(provider, modelOptions.promptCache); } catch (error) {
@@ -119,6 +120,9 @@ export function parseRuntimeSetupInput(
       "Enter a model ID without spaces or control characters.",
     );
   }
+  try { requireSupportedSetupModel(provider, model); } catch (error) {
+    throw new RuntimeSetupError("invalid_setup_model", (error as Error).message);
+  }
   const apiKey = readSetupString(body?.apiKey);
   if (!isSafeCredential(apiKey)) {
     throw new RuntimeSetupError(
@@ -133,7 +137,7 @@ export function parseRuntimeSetupInput(
     );
   }
   const requestedBaseUrl = readSetupString(body?.baseUrl);
-  if (provider === "openai" && requestedBaseUrl) {
+  if (modelProviderCredentialEnvironment(provider) && requestedBaseUrl) {
     throw new RuntimeSetupError(
       "unexpected_setup_base_url",
       "A custom address is available for Ollama or llama.cpp.",

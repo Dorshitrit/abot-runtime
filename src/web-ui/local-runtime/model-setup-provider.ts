@@ -18,12 +18,14 @@ import {
   type NewModelProvider,
 } from "./model-setup-input.js";
 import type { ModelSetupOptions } from "./model-setup-catalog.js";
+import { modelProviderCredentialEnvironment } from "../../model-gateway/providers/setup-descriptors.js";
 
 export function buildNewModelProvider(selection: NewModelProvider, apiKey?: string) {
   const apiKeyEnv = selection.apiKeyEnv ??
     (selection.type === "llamacpp" && (apiKey || selection.useApiKey) ? isolatedProviderCredentialName(selection.id) : undefined);
   const config = buildProviderConfig(selection.type, selection.baseUrl, apiKeyEnv, selection.accountRef);
-  const needsIsolatedCredentialBinding = selection.type === "openai";
+  // Each added API-key connection owns its key, so two connections never share one by accident.
+  const needsIsolatedCredentialBinding = modelProviderCredentialEnvironment(selection.type) !== undefined;
   if (needsIsolatedCredentialBinding)
     config.apiKeyEnv = isolatedProviderCredentialName(selection.id);
   return { id: selection.id, config };
@@ -88,7 +90,7 @@ export async function prepareModelCredential(
   const apiKeyEnv =
     typeof provider.apiKeyEnv === "string"
       ? provider.apiKeyEnv
-      : "OPENAI_API_KEY";
+      : modelProviderCredentialEnvironment(String(provider.type)) ?? "OPENAI_API_KEY";
   await assertRuntimeSetupCredentialFile(options.rootDir);
   const savedKey = readRuntimeSetupCredential(options.rootDir, apiKeyEnv);
   if (savedKey && apiKey && savedKey !== apiKey)

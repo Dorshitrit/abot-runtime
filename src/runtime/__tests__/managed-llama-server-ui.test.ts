@@ -151,12 +151,40 @@ test("background polling updates focused buttons while retaining an edited setti
   field.focus(); field.value = "123"; field.dispatch("input"); await vi.advanceTimersByTimeAsync(5000);
   expect(h.element.querySelector('[data-llama-field="sleepIdleSeconds"]')).toBe(field); expect(field.value).toBe("123");
 });
+test("empty discovery explains the runtime location without changing or saving a draft", async () => {
+  const h = await dialogFixture();
+  const empty = () => h.element.querySelector(".llama-server-discovery-empty");
+  expect(empty()).toBeNull();
+  const sleep = h.element.querySelector('[data-llama-field="sleepIdleSeconds"]')!; sleep.value = "150"; sleep.dispatch("input");
+  h.api.managedLlamaServerAction.mockResolvedValueOnce({ candidates: [], skipped: [] } as any);
+  click(h.element, "discover"); await settle();
+  expect(empty()!.getAttribute("role")).toBe("status");
+  expect(empty()!.textContent).toContain("where ABot is running");
+  expect(h.element.querySelector('[data-llama-field="sleepIdleSeconds"]')!.value).toBe("150");
+  expect(h.api.managedLlamaServerAction).toHaveBeenCalledExactlyOnceWith("discover", {}, "dev");
+  click(h.element, "refresh"); await settle(); expect(empty()).not.toBeNull();
+  h.dialog.close(); h.environment("prod"); await h.dialog.open(); expect(empty()).toBeNull();
+});
+test("a new discovery clears old empty feedback and distinguishes errors and skipped models", async () => {
+  const h = await dialogFixture();
+  const empty = () => h.element.querySelector(".llama-server-discovery-empty");
+  h.api.managedLlamaServerAction.mockResolvedValueOnce({ candidates: [], skipped: [] } as any);
+  click(h.element, "discover"); await settle(); expect(empty()).not.toBeNull();
+  h.api.managedLlamaServerAction.mockRejectedValueOnce(Object.assign(new Error("fixture"), { code: "managed_server_failed" }));
+  click(h.element, "discover"); expect(empty()).toBeNull(); await settle();
+  expect(h.element.innerHTML).toContain("managed_server_failed"); expect(empty()).toBeNull();
+  h.api.managedLlamaServerAction.mockResolvedValueOnce({ candidates: [], skipped: [{ alias: "broken", reason: "unsupported" }] } as any);
+  click(h.element, "discover"); await settle();
+  expect(empty()).toBeNull(); expect(h.element.querySelector('[data-llama-section="skipped"]')!.textContent).toContain("broken");
+  expect(h.element.innerHTML).not.toContain("managed_server_failed");
+});
 test("Ollama discovery list keeps scroll and expanded sections through unchanged and changed polls", async () => {
   vi.useFakeTimers(); const h = await dialogFixture();
   h.api.managedLlamaServerAction.mockResolvedValueOnce({ candidates: [{ kind: "chat", model: settings.models[0] }], skipped: [] } as any);
   const details = h.element.querySelector("details")!; details.open = true;
   click(h.element, "discover"); await settle();
   const list = h.element.querySelector(".llama-server-candidates")!;
+  expect(h.element.querySelector(".llama-server-discovery-empty")).toBeNull();
   h.element.scrollTop = 130;
   h.element.querySelector(".runtime-setup-content")!.scrollTop = 460;
   h.element.querySelector(".llama-server-panel")!.scrollTop = 310;

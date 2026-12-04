@@ -2,6 +2,7 @@ import { startRuntimeInformationBasket } from "./adapters/information-basket-run
 import { createInformationBasketService } from "./information-basket/service.js";
 import { canManageKnowledgeSkills } from "./knowledge-skills/personal-contracts.js";
 import { createRuntimeKnowledgeSkillStore } from "./knowledge-skills/personal-store.js";
+import { discardSandboxSessionFiles } from "./command-sandbox/workspace/session.js";
 import { createRuntimeProjectService } from "./projects/service.js";
 import { createRuntimeAgentServices } from "./agents/runtime-service.js";
 import { traceDebug } from "./observability/debug-logger.js";
@@ -76,8 +77,10 @@ export function createRuntimeEnvironment(
     overrides.attachments ?? createDefaultAttachmentStore(config);
   const sessionLifecycle = createSessionLifecycleStore(
     backingSessions,
-    (result) =>
-      deleteSessionAttachmentsIfSupported(attachments, result.sessionId),
+    async result => {
+      await deleteSessionAttachmentsIfSupported(attachments, result.sessionId);
+      await discardSandboxSessionFiles(config.paths.runtimeDir, result.sessionId);
+    },
     undefined,
     createSparkSessionClearBoundary(backingSessions, () => admission, attachments, config.paths.runtimeDir),
   );

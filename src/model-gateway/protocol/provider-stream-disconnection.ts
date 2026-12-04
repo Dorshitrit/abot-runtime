@@ -31,3 +31,23 @@ export function isProviderStreamDisconnectionError(error: unknown): boolean {
   }
   return false;
 }
+
+const DISCONNECTED_READ_CODES = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+
+/** A socket-level read failure, never an abort or timeout the caller itself requested. */
+export function hasDisconnectedStreamReadCode(error: unknown): boolean {
+  const seen = new Set<Error>();
+  let current = error;
+  let disconnected = false;
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (!(current instanceof Error)) return disconnected;
+    if (seen.has(current)) return false;
+    if (current.name === "AbortError" || current.name === "TimeoutError") return false;
+    if ("code" in current && typeof current.code === "string" && DISCONNECTED_READ_CODES.has(current.code)) {
+      disconnected = true;
+    }
+    seen.add(current);
+    current = current.cause;
+  }
+  return false;
+}

@@ -16,13 +16,10 @@ import type {
   WorkerCapabilityExecutionFreshness,
 } from "../contracts.js";
 import {
-  traceWorkerCapabilityExecutionCompleted,
-  traceWorkerCapabilityExecutionStarted,
   traceWorkerCapabilityStateRejected,
   type WorkerCapabilityDiagnosticContext,
 } from "../diagnostics.js";
 import { WorkerCapabilityOperationSupervisionLimitError } from "../errors.js";
-import { executePreparedAndNormalizeAdapter } from "./adapter-execution.js";
 import type { PreparedBoundInvocation } from "./invocation-preparation.js";
 
 export async function beginAndSettlePreparedSingle<TContext>(params: {

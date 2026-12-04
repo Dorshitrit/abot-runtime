@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, test } from "vitest";
@@ -19,7 +20,8 @@ describe.skipIf(process.platform !== "win32")(
   "Windows file storage attributes",
   () => {
     test("NTFS-compressed files remain readable, reject both edits, and do not block ordinary files", async () => {
-      const { context, root } = await createFilesystemScriptFixture();
+      // The checkout volume on a hosted Windows runner may not support NTFS compression.
+      const { context, root } = await createFilesystemScriptFixture(tmpdir());
       const path = join(root, "compressed.txt");
       const original = "original content\n".repeat(512);
       await writeFile(path, original);

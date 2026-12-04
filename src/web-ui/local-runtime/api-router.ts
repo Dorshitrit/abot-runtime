@@ -15,8 +15,13 @@ import { ProjectRoutes } from "./project-routes.js";
 import { cancelWebRequest } from "./request-cancellation-route.js";
 import { ConversationFileRoutes } from "./conversation-file-routes.js";
 import { ConversationFileAccess } from "./conversation-file-access.js";
+import { handleCompanionSandboxReviews } from "./companion-sandbox-reviews.js";
+import { handleSandboxReviews } from "./sandbox-review-routes.js";
+import { handleConversationSandboxFiles } from "./conversation-sandbox-file-routes.js";
 import { ProjectChangesRoutes } from "../project-changes/routes.js";
 import { ChatGptAuthRoutes } from "../chatgpt-auth/routes.js";
+import { GmailHomeRoutes } from "../gmail-home/routes.js";
+import { CalendarHomeRoutes } from "../plugin-home/calendar-routes.js";
 import { ConfigFileConflictError } from "../../runtime/adapters/config-file-transaction.js";
 import { ModelSetupRoutes } from "./model-setup-routes.js";
 import { ModelSetupService } from "./model-setup-service.js";
@@ -30,6 +35,7 @@ import {
   pendingRuntimeSetupCatalog,
 } from "./runtime-setup-completion.js";
 import { PluginManagementRoutes } from "./plugin-management-routes.js";
+import { handleToolSandboxHost } from "./tool-sandbox-host-routes.js";
 import { acceptConfigMutationRequest } from "./config-mutation-request.js";
 import { WebSessionRoutes } from "./session-routes.js";
 import type { WorkspaceChangeNotifier } from "./workspace-notifications.js";
@@ -38,10 +44,7 @@ import { ManagedWebToolApprovals, type WebToolApprovalAcceptedObserver } from ".
 import { WebSessionReadStates } from "../session-read-state/service.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import {
-  getRuntimeConfig,
-  getRuntimeConfigSchema,
-} from "../../runtime/admin/config-control.js";
+import { getRuntimeConfig, getRuntimeConfigSchema } from "../../runtime/admin/config-control.js";
 import {
   getRuntimeStatus,
   tailRuntimeLog,
@@ -99,6 +102,7 @@ export class LocalRuntimeApiRouter {
   private readonly conversationFiles: ConversationFileRoutes;
   private readonly projectChanges: ProjectChangesRoutes;
   private readonly chatGptAuth: ChatGptAuthRoutes;
+  private readonly accountHome: (GmailHomeRoutes | CalendarHomeRoutes)[];
   private readonly attachments = new LocalAttachmentRoutes();
   private readonly setup: RuntimeSetupRoutes;
   private readonly modelSetup: ModelSetupRoutes;
@@ -133,8 +137,11 @@ export class LocalRuntimeApiRouter {
     this.socketConnection = new SocketConnectionRoutes(id => this.environments.get(id).socketConnection,
       () => this.options.defaultEnvironmentId, options.allowPublishedLoopback);
     this.chatGptAuth = options.chatGptAuthRoutes ?? new ChatGptAuthRoutes();
+    const accountRoot = options.rootDir ?? process.cwd();
+    const accountConfig = () => options.configPath ?? process.env.LLM_RUNTIME_CONFIG_FILE;
+    this.accountHome = [new GmailHomeRoutes(accountRoot, accountConfig), new CalendarHomeRoutes(accountRoot, accountConfig)];
     this.managedLlamaService = new ManagedLlamaService(options.rootDir ?? process.cwd());
-    this.managedLlama = new ManagedLlamaRoutes(this.managedLlamaService);
+    this.managedLlama = new ManagedLlamaRoutes(this.managedLlamaService, options.allowPublishedLoopback);
     void this.managedLlamaService.server.initialize();
     this.stepTimeouts = new StepTimeoutRoutes(new StepTimeoutService({
       rootDir: options.rootDir ?? process.cwd(),
@@ -294,18 +301,29 @@ export class LocalRuntimeApiRouter {
     return this.managedLlamaService.close();
   }
 
+  closeAccountHome(): void { for (const account of this.accountHome) account.dispose(); }
+
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url || "/", "http://localhost");
     const pathname = url.pathname.slice("/web-api".length) || "/";
     const method = req.method || "GET";
     const segments = pathSegments(pathname);
     const route = segments.join("/");
+    if (await handleToolSandboxHost(route, req, res, url, this.options.defaultEnvironmentId, id => this.environments.existingToolSandboxEnabled(id), this.options.allowPublishedLoopback)) return;
     if (await this.managedLlama.handle({ method, route, request: req, response: res })) return;
     if (await this.socketConnection.handle(route, req, res)) return;
     if (await this.chatGptAuth.handle(route, req, res)) return;
+    for (const account of this.accountHome) if (await account.handle(route, req, res, url)) return;
     if (await this.stepTimeouts.handle({ method, route, request: req, response: res, url })) return;
     if (await this.conversationFiles.handle(route, req, res)) return;
+    if (route === "chat/sandbox-files") return handleConversationSandboxFiles(req, res, url, this.environments, this.options);
     if (await this.projectChanges.handle(route, req, res)) return;
+    if (route === "runtime/companion-sandbox-reviews") {
+      await handleCompanionSandboxReviews(req, res, url, this.options.rootDir ?? process.cwd(), this.options.allowPublishedLoopback);
+      return;
+    }
+    if (route === "runtime/sandbox-reviews" && await handleSandboxReviews(route, req, res, url,
+      requestEnvironmentId(url, null, this.options.defaultEnvironmentId), id => this.environments.get(id).services.config.paths.runtimeDir)) return;
     if (await handleModelParameterPreviewRoute({ method, route, request: req, response: res,
       rootDir: this.options.rootDir ?? process.cwd(),
       configPath: this.options.configPath ?? process.env.LLM_RUNTIME_CONFIG_FILE,

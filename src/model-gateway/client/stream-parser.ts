@@ -2,7 +2,7 @@ import { providerContextOverflowCause } from "../protocol/provider-context-overf
 import { providerStreamDisconnectionCause } from "../protocol/provider-stream-disconnection.js";
 import type { ModelTokenUsage } from "../types.js";
 import { normalizeModelTokenUsage } from "../protocol/usage.js";
-import { ModelGatewayInvocationError } from "./invocation-error.js";
+import { ModelGatewayInvocationError, ModelGatewayOutputLimitError } from "./invocation-error.js";
 
 export type StreamCallbacks = {
   /** Internal gateway diagnostics never contribute to assistant text or thinking. */
@@ -34,6 +34,7 @@ type ParsedStreamEvent = {
   error?: unknown;
   contextOverflow?: unknown;
   providerDisconnection?: unknown;
+  providerCompletionReason?: unknown;
   message?: unknown;
   usage?: unknown;
   doneReason?: unknown;
@@ -113,9 +114,13 @@ function throwStreamError(
     kind: "error",
     text: errorText,
   });
+  const description = `model_stream_error: ${errorText}`;
+  if (message.providerCompletionReason === "max_output_tokens" || message.providerCompletionReason === "model_context_window_exceeded") {
+    throw new ModelGatewayOutputLimitError(description);
+  }
   throw new ModelGatewayInvocationError(
     "stream",
-    `model_stream_error: ${errorText}`,
+    description,
     providerStreamDisconnectionCause(message.providerDisconnection) ?? providerContextOverflowCause(message.contextOverflow),
   );
 }

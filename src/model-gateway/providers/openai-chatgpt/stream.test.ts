@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ModelGatewayEvent } from "../../types.js";
+import { applyStreamLine } from "../../client/stream-parser.js";
+import { ModelGatewayOutputLimitError } from "../../client/invocation-error.js";
 import { resolveModelInvocation } from "../../policy/invocation-policy.js";
 import { createOpenAIProviderAdapter } from "../openai/adapter.js";
 import { frame } from "../openai/__tests__/native-function-fixture.js";
@@ -44,6 +46,20 @@ describe.each(["raw", "chat"] as const)("ChatGPT %s completion", (endpoint) => {
     } else throw new Error("expected inference result");
     expect(cancel).toHaveBeenCalledOnce();
   });
+});
+
+test("an EA file cutoff remains a typed stream failure without delivering file bytes", async () => {
+  const cutoff = { type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } };
+  const result = await invoke(async () => response([delta, cutoff]), { ...request, modelStep: "execution.file_payload.raw" }, "chat");
+  if (result.kind !== "chat") throw new Error("expected chat");
+  const events: ModelGatewayEvent[] = [];
+  await result.stream({ emit: (event) => events.push(event) });
+  expect(events).toEqual([{
+    type: "error", error: "openai response incomplete: max_output_tokens", providerCompletionReason: "max_output_tokens",
+  }]);
+  expect(() => applyStreamLine(JSON.stringify(events[0]), {}, "")).toThrow(ModelGatewayOutputLimitError);
+  const genericError = { type: "error", error: "openai response incomplete: max_output_tokens" };
+  expect(() => applyStreamLine(JSON.stringify(genericError), {}, "")).not.toThrow(ModelGatewayOutputLimitError);
 });
 
 test.each([

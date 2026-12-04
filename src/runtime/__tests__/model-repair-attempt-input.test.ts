@@ -55,6 +55,12 @@ test.each(["structured", "raw"] as const)(
     expect(first!.slice(0, -1)).toEqual(messages);
     expect(first!.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("latest direction") });
     expect(fixture.countInputTokens.mock.calls.map(([input]) => input.messages)).toEqual(attempts);
+    // A provider count binds only to an identical request, so each count carries its attempt's repair marker.
+    const invocationRepairMarkers = fixture.invoke.mock.calls.map(([input]) => input.structuredOutputRepair);
+    expect(fixture.countInputTokens.mock.calls.map(([input]) => input.structuredOutputRepair)).toEqual(invocationRepairMarkers);
+    expect(invocationRepairMarkers).toEqual(mode === "structured"
+      ? [undefined, "json_schema_violation", "json_schema_violation"]
+      : [undefined, undefined, undefined]);
     for (const [index, repair] of repairs.entries()) {
       expect(repair.slice(0, 2)).toEqual(first!.slice(0, 2));
       expect(repair.slice(3)).toEqual(first!.slice(2));

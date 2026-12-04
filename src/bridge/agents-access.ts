@@ -9,16 +9,6 @@ function publicAgentsError(error: unknown): string {
   if (/^(?:agents_|agent_|approval_)[a-z0-9_]{1,100}$/.test(message)) return message;
   return "agents_service_unavailable";
 }
-/** Invalidation carries no chat content and is scoped by the relay to this runtime generation. */
-export function connectBridgeAgentEvents(subscribe: ((listener: (revision: number) => void) => () => void) | undefined,
-  currentSocket: () => WebSocket | undefined): () => void {
-  return subscribe?.(revision => {
-    if (!Number.isSafeInteger(revision) || revision < 0) return;
-    const socket = currentSocket();
-    if (socket?.readyState !== 1) return;
-    socket.send(JSON.stringify({ type: "agents.changed", revision }));
-  }) ?? (() => {});
-}
 /** A reply acknowledges admission; completion is read from the persisted workspace. */
 export async function handleAgentsBridgeMessage(socket: WebSocket, message: Record<string, unknown>,
   access: BridgeAgentsAccess | undefined): Promise<boolean> {

@@ -19,11 +19,7 @@ import {
   type RequestToolResultsView,
 } from "../../context/request-tool-results.js";
 import { resolveModelContextBudget } from "../../model/model-context-budget.js";
-import {
-  WORKER_CAPABILITY_COUNT_MAX,
-  WORKER_CAPABILITY_SUMMARY_MAX_LENGTH,
-  type WorkerCapabilityCatalogGroup,
-} from "../../orchestration/worker-capabilities/index.js";
+import type { WorkerCapabilityCatalogGroup } from "../../orchestration/worker-capabilities/index.js";
 import type { RequestExecutionSeed } from "../../request/contracts.js";
 import {
   SUPERVISOR_DECISION_MODEL_STEP,
@@ -31,7 +27,6 @@ import {
   type SupervisorDecisionDiagnosticContext,
   type SupervisorDelegateRoleId,
   type SupervisorResumeContext,
-  type SupervisorWorkerCapabilityAffordance,
 } from "./contracts.js";
 import {
   traceSupervisorChildResultProjected,
@@ -90,7 +85,6 @@ export function buildSupervisorDecisionInput(
     allowedRoleIds?: readonly SupervisorDelegateRoleId[];
     diagnostic?: SupervisorDecisionDiagnosticContext;
     resume?: SupervisorResumeContext;
-    workerCapabilityAffordances?: readonly SupervisorWorkerCapabilityAffordance[];
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
     capabilityBriefEntries?: readonly ToolAvailabilityEntry[];
     capabilityBriefBudgetMessages?: readonly ChatMessage[];
@@ -106,7 +100,6 @@ export function buildSupervisorDecisionInput(
   allowMemoryRecall: boolean;
   allowSkillAuthoring: boolean;
   allowedRoleIds: readonly SupervisorDelegateRoleId[];
-  workerCapabilityAffordances: readonly SupervisorWorkerCapabilityAffordance[];
   availableWorkerCapabilityCatalog: readonly WorkerCapabilityCatalogGroup[];
   artifactPathsProjection?: SupervisorArtifactPathsProjection;
 } {
@@ -131,13 +124,6 @@ export function buildSupervisorDecisionInput(
     ? (options.availableWorkerCapabilityCatalog ??
       EMPTY_WORKER_CAPABILITY_CATALOG)
     : EMPTY_WORKER_CAPABILITY_CATALOG;
-  const workerCapabilityAffordances =
-    allowedRoleIds.includes("worker") &&
-    availableWorkerCapabilityCatalog.length === 0
-      ? normalizeWorkerCapabilityAffordances(
-          options.workerCapabilityAffordances,
-        )
-      : EMPTY_WORKER_CAPABILITY_AFFORDANCES;
   const format = createSupervisorDecisionFormat({
     allowMemoryRecall: options.allowMemoryRecall === true,
     allowSkillAuthoring: options.allowSkillAuthoring === true,
@@ -207,7 +193,6 @@ export function buildSupervisorDecisionInput(
       hasWorkerSteeringHandoff: continuation !== undefined &&
         hasSupervisorWorkerSteeringHandoff(continuation),
       hasRequestToolResults: options.toolResults.results.length > 0,
-      workerCapabilityAffordances,
       availableWorkerCapabilityCatalog,
     }),
     ...buildSupervisorMemoryAvailabilityInstructions(request.longTermMemory),
@@ -286,7 +271,6 @@ export function buildSupervisorDecisionInput(
         0,
       ) ?? 0,
     allowedRoleIds,
-    workerCapabilityAffordances,
     availableWorkerCapabilityCatalog,
     capabilityBrief,
     configuredInstructionBlockCount: configuredInstructionMetadata.blockCount,
@@ -314,48 +298,13 @@ export function buildSupervisorDecisionInput(
     allowMemoryRecall: options.allowMemoryRecall === true,
     allowSkillAuthoring: options.allowSkillAuthoring === true,
     allowedRoleIds,
-    workerCapabilityAffordances,
     availableWorkerCapabilityCatalog,
     ...(artifactPaths ? { artifactPathsProjection: artifactPaths } : {}),
   };
 }
 
-const EMPTY_WORKER_CAPABILITY_AFFORDANCES: readonly SupervisorWorkerCapabilityAffordance[] =
-  Object.freeze([]);
 const EMPTY_WORKER_CAPABILITY_CATALOG: readonly WorkerCapabilityCatalogGroup[] =
   Object.freeze([]);
-
-function normalizeWorkerCapabilityAffordances(
-  value: readonly SupervisorWorkerCapabilityAffordance[] | undefined,
-): readonly SupervisorWorkerCapabilityAffordance[] {
-  if (value === undefined) {
-    return EMPTY_WORKER_CAPABILITY_AFFORDANCES;
-  }
-  if (!Array.isArray(value) || value.length > WORKER_CAPABILITY_COUNT_MAX) {
-    throw new Error("supervisor_worker_capability_affordances_invalid");
-  }
-  return Object.freeze(
-    value.map((affordance) => {
-      const purpose =
-        typeof affordance?.purpose === "string"
-          ? affordance.purpose.trim()
-          : "";
-      if (
-        purpose.length === 0 ||
-        purpose.length > WORKER_CAPABILITY_SUMMARY_MAX_LENGTH ||
-        (affordance.effect !== "observation" &&
-          affordance.effect !== "mutation" &&
-          affordance.effect !== "mixed")
-      ) {
-        throw new Error("supervisor_worker_capability_affordances_invalid");
-      }
-      return Object.freeze({
-        purpose,
-        effect: affordance.effect,
-      });
-    }),
-  );
-}
 
 function requireSupervisorCallId(
   diagnostic: SupervisorDecisionDiagnosticContext,

@@ -12,10 +12,23 @@ import {
   resolveRequestWorkerCapabilities,
   type RequestExecutionScope,
 } from "../../request/execution-scope.js";
+import {
+  partitionCapabilityDetail,
+  readCapabilityWorkingSet,
+  type CapabilityWorkingSet,
+} from "./capability-working-set.js";
 
 /** One decision-local capability offer shared by guidance loading and input. */
 export type ExecutionCapabilityScope = Readonly<{
+  /** Capabilities offered with full detail; the only ones a decision can invoke. */
   capabilities: readonly CapabilityDescriptor[];
+  /** Every capability the canonical scope authorizes, whatever detail it carries. */
+  authorizedCapabilities: readonly CapabilityDescriptor[];
+  /** Authorized capabilities offered by ID and summary for load_capabilities. */
+  loadableCapabilities: readonly CapabilityDescriptor[];
+  /** Authorized capabilities whose detail cannot fit the scope budget even alone. */
+  unfitCapabilityIds: readonly string[];
+  workingSet: CapabilityWorkingSet | undefined;
   capabilityCatalogGroups: readonly CapabilityCatalogGroup[];
   activeCapabilityCatalogGroupIds: readonly string[] | null;
   knownGroupIds: readonly string[];
@@ -25,20 +38,26 @@ export type ExecutionCapabilityScope = Readonly<{
 
 export function resolveExecutionCapabilityScope(
   request: RequestExecutionScope,
-  options: Readonly<{ head: RoleCallLedgerHead; call: RoleCallFrame }>,
+  options: Readonly<{
+    head: RoleCallLedgerHead;
+    call: RoleCallFrame;
+    /** A candidate working set to project instead of the recorded one. */
+    capabilityWorkingSet?: CapabilityWorkingSet;
+  }>,
 ): ExecutionCapabilityScope {
   assertExecutionAgentCanonicalSource(request, options.head, options.call);
   const allCapabilities =
     resolveRequestWorkerCapabilities(request).provider.getDescriptors();
-  const capabilityCatalogGroups =
-    projectCapabilityCatalogGroups(allCapabilities);
+  const capabilityCatalogGroups = projectCapabilityCatalogGroups(allCapabilities);
+  const workingSet = options.capabilityWorkingSet
+    ?? readCapabilityWorkingSet(request, options.call.callId);
   const activeCapabilityCatalogGroupIds = options.call.workerCapabilityScope
     ? Object.freeze([...options.call.workerCapabilityScope.catalogGroupIds])
     : null;
   const remainingExecutions =
     options.head.policy.limits.maxCapabilityExecutions -
     options.head.state.capabilityExecutions.length;
-  const capabilities = canOfferScopedCapabilities(
+  const authorizedCapabilities = canOfferScopedCapabilities(
     activeCapabilityCatalogGroupIds,
     remainingExecutions,
   )
@@ -48,11 +67,16 @@ export function resolveExecutionCapabilityScope(
         descriptorOf: (entry) => entry,
       }).entries
     : Object.freeze([]);
+  const detail = partitionCapabilityDetail(authorizedCapabilities, workingSet);
   const knownGroupIds = Object.freeze(
     capabilityCatalogGroups.map(({ groupId }) => groupId),
   );
   return Object.freeze({
-    capabilities,
+    capabilities: detail.loaded,
+    authorizedCapabilities,
+    loadableCapabilities: detail.loadable,
+    unfitCapabilityIds: detail.unfitCapabilityIds,
+    workingSet,
     capabilityCatalogGroups,
     activeCapabilityCatalogGroupIds,
     knownGroupIds,
@@ -65,17 +89,22 @@ export function resolveExecutionCapabilityScope(
   });
 }
 
-/** Stable provider schema follows explicit scope transitions, never live execution limits. */
+/**
+ * Stable provider schema follows explicit scope and load transitions, never
+ * live execution limits.
+ */
 export function resolveExecutionSchemaCapabilities(
   request: RequestExecutionScope,
   call: RoleCallFrame,
+  workingSet: CapabilityWorkingSet | undefined,
 ): readonly CapabilityDescriptor[] {
   if (call.workerCapabilityScope === undefined) return Object.freeze([]);
-  return projectCapabilityScope({
+  const authorized = projectCapabilityScope({
     entries: resolveRequestWorkerCapabilities(request).provider.getDescriptors(),
     scope: call.workerCapabilityScope,
     descriptorOf: (entry) => entry,
   }).entries;
+  return partitionCapabilityDetail(authorized, workingSet).loaded;
 }
 
 export function assertExecutionAgentCanonicalSource(

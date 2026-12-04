@@ -27,9 +27,7 @@ test("an above-target raw source is still model-compressed even when its checkpo
   const hypothetical = checkpoint(params, raw, `Retained source (verbatim):\n${raw.content}\nEnd of retained source.`);
   expect(checkpointTokens(hypothetical)).toBeLessThan(budget.checkpointTokenAllowance);
   const candidate = await generateSuperCompactionCandidate(params);
-  expect(f.calls.map(({ step }) => step)).toEqual([
-    "super.compact.coverage", "super.compact.content", "super.compact.continuation",
-  ]);
+  expect(f.calls.map(({ step }) => step)).toEqual(["super.compact.whole_source"]);
   expect(candidate.sourceDigests[0]!.digest).not.toContain(raw.content);
   expect(f.request.contextCompactionStore!.materializeSource(raw.sourceRef, raw.sourceFingerprint)).toEqual(raw);
   expect(f.request.contextCompactionStore!.get(params.scopeId)).toBeUndefined();
@@ -157,12 +155,13 @@ function fixture(stageBytesPerToken = 4) {
   const checkpointMeasurements: number[] = [];
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     const envelope = JSON.parse((input.messages as readonly ChatMessage[]).find(({ role }) => role === "user")!.content);
-    const base = envelope.baseCapsule;
+    const base = envelope.baseCapsule ?? envelope;
     const slice = base.sourceSlice ?? base.source;
     const step = input.modelStep!;
     calls.push({ step, sourceRef: slice.sourceRef, sourceContent: slice.content, range: slice.range });
     const fact = `FACT:${slice.sourceRef}:${slice.range.startByte}.`;
-    const text = step === "super.compact.coverage" ? `Partial range ${slice.range.startByte}-${slice.range.endByteExclusive}. ${"coverage ".repeat(20)}`
+    const text = step === "super.compact.whole_source" ? JSON.stringify({ digest: fact, continuation: "Verification remains pending." })
+      : step === "super.compact.coverage" ? `Partial range ${slice.range.startByte}-${slice.range.endByteExclusive}. ${"coverage ".repeat(20)}`
       : step === "super.compact.content" ? `${fact} ${"observed detail ".repeat(70)}`
       : step === "super.compact.merge" ? (JSON.stringify(base.children).match(/FACT:[\w-]+:\d+\./g) ?? []).join(" ")
       : "Partial observations preserved; verification remains pending.";

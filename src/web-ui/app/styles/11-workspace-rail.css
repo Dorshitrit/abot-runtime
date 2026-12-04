@@ -142,6 +142,12 @@
   background: color-mix(in srgb, var(--accent) 8%, var(--panel));
 }
 
+.workspace-rail .rail-icon-agents {
+  border-radius: 11px;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 8%, var(--panel));
+}
+
 .workspace-rail .rail-icon-studio {
   border-radius: 11px;
   color: #a6b9ed;

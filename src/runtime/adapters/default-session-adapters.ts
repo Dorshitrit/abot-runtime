@@ -4,6 +4,7 @@ import {
   appendRequestEvent,
   buildContextBuckets,
   getAllSessions,
+  getSessionById,
   getOrCreateSession,
   startRequestStream,
   upsertArtifactPaths,
@@ -21,6 +22,7 @@ export const defaultRuntimeSessionStore: Pick<
   | "appendRequestEvent"
   | "compareAndSwapSessionMemoryCheckpoint"
   | "getAllSessions"
+  | "getSessionById"
   | "getOrCreateSession"
   | "startRequestStream"
   | "upsertArtifactPaths"
@@ -32,6 +34,7 @@ export const defaultRuntimeSessionStore: Pick<
   appendRequestEvent,
   compareAndSwapSessionMemoryCheckpoint,
   getAllSessions,
+  getSessionById,
   getOrCreateSession,
   startRequestStream,
   upsertArtifactPaths,

@@ -22,22 +22,32 @@ function planningText(recovery: "work_returned" | "no_result" | null) {
 }
 type ReadAttention = (cursors: readonly AgentAttentionCursor[], since: number) => Promise<AgentAttentionPage>;
 
+function captureStartupReplayIds(environment: string, page: AgentAttentionPage, openedAt: number): Set<string> {
+  return new Set(page.entries.filter(item => item.createdAt < openedAt)
+    .map(item => agentReplyId(environment, item.agentId, item.messageId)));
+}
+
 /** Advance only after all notices were persisted; stable IDs deduplicate a retry or restart. */
 export function createAgentReplyObserver(environment: string, inbox: AgentNotificationInbox, openedAt = Date.now()) {
   let cursors: readonly AgentAttentionCursor[] = [];
+  // Freeze the startup backlog once; wall-clock rollback cannot make later replies historical.
+  let startupReplayIds: Set<string> | undefined;
   return async (read: ReadAttention) => {
     const page = await read(cursors, Date.now() - NOTIFICATION_RETENTION_MS);
+    startupReplayIds ??= captureStartupReplayIds(environment, page, openedAt);
     for (const item of page.entries) {
       const { agentId, missionId, messageId } = item;
+      const id = agentReplyId(environment, agentId, messageId);
       await inbox.recordAgentReply({
-        id: agentReplyId(environment, agentId, messageId), kind: item.kind === "plan" || item.kind === "exhausted" ? "failure" : "reply",
+        id, kind: item.kind === "plan" || item.kind === "exhausted" ? "failure" : "reply",
         title: `${item.agentName} ${titles[item.kind]}`, body: item.kind === "plan" ? planningText(item.recovery) : item.text,
         agentSource: { agentId, missionId, messageId }, environmentId: environment,
         sourceUrl: `/agents?${new URLSearchParams({ environment, agent: agentId })}`, createdAt: item.createdAt,
         readAt: null, delivery: { status: "disabled" },
-      }, item.createdAt < openedAt);
+      }, startupReplayIds.has(id));
     }
     cursors = page.cursors;
+    startupReplayIds.clear();
     return page.revision;
   };
 }

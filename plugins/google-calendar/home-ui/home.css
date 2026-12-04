@@ -1,0 +1,40 @@
+@import url("../../gmail/home-ui/account-card.css");
+.google-calendar-home-tile[hidden], .google-calendar-setup [hidden] { display:none; }
+.google-calendar-home-tile {
+  --home-account-icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect x='1' y='1' width='38' height='38' rx='5' fill='%234285f4'/%3E%3Cpath fill='%23fff' d='M9 9h22v22H9z'/%3E%3Cpath fill='%2334a853' d='M9 31h22v8H9z'/%3E%3Cpath fill='%23fbbc04' d='M31 9h8v22h-8z'/%3E%3Cpath fill='%23ea4335' d='M31 31h8l-8 8z'/%3E%3Cpath fill='none' stroke='%231a73e8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' d='M13.5 16a3.4 3.4 0 0 1 6.3 1.5c0 1.6-1.4 2.7-3.3 2.7 2 0 3.6 1.1 3.6 3a3.6 3.6 0 0 1-6.8 1.5M23 16.5l3.1-2v12'/%3E%3C/svg%3E");
+}
+.google-calendar-home-tile { --calendar-accent: light-dark(#77552d,#e4c59b); --calendar-tint: color-mix(in srgb, var(--calendar-accent) 13%, var(--panel)); }
+.calendar-tile-body { display:grid; gap:10px; align-content:start; min-width:0; padding:16px; }
+.calendar-tile-body :is(h3,p) { margin:0; }
+.calendar-tile-body > button { justify-self:start; }
+.calendar-tile-body small, .calendar-notice { color:var(--muted); font-size:var(--font-size-xs); }
+.calendar-notice[role="alert"] { color:var(--danger); }
+.calendar-next-event { display:flex; gap:16px; align-items:center; }
+.calendar-date-stamp { display:grid; flex:none; min-width:64px; text-align:center; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.calendar-date-stamp > span { padding:2px 8px; background:var(--calendar-tint); color:var(--calendar-accent); font-size:var(--font-size-xs); font-weight:650; text-transform:uppercase; }
+.calendar-date-stamp > strong { font: normal 2rem/1.2 Georgia,serif; }
+.calendar-date-stamp > small { padding-bottom:4px; }
+.calendar-event-heading { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.calendar-event-heading > strong { font-size:1.1rem; line-height:1.25; }
+.calendar-kicker { font-size:var(--font-size-xs); color:var(--muted); text-transform:uppercase; letter-spacing:.07em; font-weight:600; }
+.calendar-event-list { padding:0; margin:0; list-style:none; }
+.calendar-event-list li { display:grid; grid-template-columns:minmax(65px,35%) minmax(0,1fr); gap:10px; align-items:baseline; padding:5px 0; }
+.calendar-event-list li span { font-variant-numeric:tabular-nums; }
+.calendar-event-list strong { font-weight:550; overflow-wrap:anywhere; }
+.calendar-tile-body > .calendar-open-day { width:100%; padding:11px 0 0; border:0; border-top:1px solid var(--line); border-radius:0; color:var(--calendar-accent); background:transparent; font:inherit; font-weight:600; text-align:start; }
+.calendar-open-day:hover { text-decoration:underline; text-underline-offset:3px; }
+.calendar-day-controls { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:12px; }
+.calendar-day-controls input { max-width:100%; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:5px 8px; font:inherit; }
+.calendar-day-events li { padding:11px 0; border-top:1px solid var(--line); }
+.google-calendar-setup .gmail-setup-body { display: grid; grid-template-columns: minmax(130px,28%) minmax(0,1fr); overflow: auto; min-height: 220px; }
+.google-calendar-setup .gmail-steps { margin: 0; padding: 20px 12px 15px 32px; border-inline-end: 1px solid var(--line); color: var(--muted); }
+.google-calendar-setup [aria-current="step"] { color: var(--text-strong); font-weight: 600; }
+.google-calendar-setup .gmail-setup-main { padding: 18px; }
+.google-calendar-setup section:not([hidden]) { display: grid; gap: 12px; justify-items: start; }
+.google-calendar-setup h3,.google-calendar-setup p { margin: 0; }
+.google-calendar-setup input,.google-calendar-setup label { max-width: 100%; }
+.google-calendar-setup [role="alert"] { color: var(--danger); }
+@media (max-width: 600px) {
+  .google-calendar-setup .gmail-setup-body { grid-template-columns: 1fr; }
+  .google-calendar-setup .gmail-steps { display: flex; flex-wrap: wrap; gap: 6px 28px; border-inline-end: 0; border-block-end: 1px solid var(--line); padding-block: 6px; }
+}

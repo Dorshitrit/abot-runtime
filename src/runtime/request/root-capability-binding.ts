@@ -2,7 +2,7 @@ import { createRootExecutionFreshness } from "./capability-execution-freshness.j
 import { createRoleCapabilityBinding, type WorkerCapabilityBinding } from "../orchestration/worker-capabilities/index.js";
 import { resolveRoleCallTransactions, type RoleCallLedger, type RoleCallLedgerHead, type RoleCallFrame } from "../orchestration/role-calls/index.js";
 import { RUNTIME_ROOT_ROLE_ID } from "../orchestration/roles.js";
-import type { RequestExecutionScope, RequestCapabilityExecutionView } from "./execution-scope.js";
+import type { RequestExecutionScope } from "./execution-scope.js";
 import type { RootActivation } from "./root-execution-contracts.js";
 import type { RootContractDecision } from "./root-contract.js";
 import { resolveRequestSteeringInbox } from "./request-steering.js";
@@ -16,7 +16,7 @@ export async function prepareRootCapabilityBinding(params: {
 }): Promise<{
   head: RoleCallLedgerHead;
   call: RoleCallFrame;
-  binding: WorkerCapabilityBinding<RequestCapabilityExecutionView>;
+  binding: WorkerCapabilityBinding;
 }> {
   const { request, ledger, activation, decision } = params;
   const transactions = resolveRoleCallTransactions(ledger);

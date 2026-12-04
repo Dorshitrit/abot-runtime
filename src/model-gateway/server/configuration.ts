@@ -105,9 +105,9 @@ function providerEnvironment(
   options: ModelGatewayHandlerOptions,
   policy: ModelGatewayPolicyConfig,
 ) {
-  const credentialNames = new Set(["OPENAI_API_KEY"]);
+  const credentialNames = new Set(["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]);
   for (const provider of Object.values(policy.providers ?? {})) {
-    if (provider.type !== "openai") continue;
+    if (provider.type !== "openai" && provider.type !== "anthropic") continue;
     const configuredName = provider.apiKeyEnv?.trim();
     if (configuredName && /^[A-Za-z_][A-Za-z0-9_]*$/.test(configuredName))
       credentialNames.add(configuredName);

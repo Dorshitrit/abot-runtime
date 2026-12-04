@@ -119,11 +119,13 @@ test("latest projected growth yields both owned additions without changing unrel
     independentReference,
     { role: "system" as const, content: "r".repeat(100_000) },
   ];
-  fixture.project.mockReturnValue(mandatory);
+  fixture.project.mockImplementation(messages => [...messages, independentReference, mandatory.at(-1)!]);
   const projected = fixture.wrapped.project(fixture.input.context.messages);
-  expect(projected).toBe(mandatory);
-  expect(projected).toContain(independentReference);
-  expect(projected.filter(isArtifactMessage)).toEqual([]);
+  expect(projected.filter(isArtifactMessage)).toEqual([fixture.input.artifactPathsProjection!.message]);
+  const reduced = fixture.wrapped.projectForCompaction!(projected);
+  expect(reduced).toEqual(mandatory);
+  expect(reduced).toContain(independentReference);
+  expect(reduced.filter(isArtifactMessage)).toEqual([]);
   expect(fixture.prepare).not.toHaveBeenCalled();
 });
 
@@ -162,7 +164,7 @@ test("pre-compaction removes only the last admitted owned capsule and its instru
   expect(fixture.wrapped.projectForCompaction!(result)).toBe(result);
 });
 
-test("pre-compaction removes the smaller capsule admitted after mandatory context grows", () => {
+test("hard-budget compaction removes the bound capsule after mandatory context grows", () => {
   const targets = Array.from(
     { length: 8 },
     (_, index) => `.exact-${index}/${"p".repeat(600)}.txt`,
@@ -180,13 +182,9 @@ test("pre-compaction removes the smaller capsule admitted after mandatory contex
   const projected = fixture.wrapped.project(fixture.input.context.messages);
   const capsule = projected.find(isArtifactMessage)!;
   expect(capsule).toBeDefined();
-  expect(capsule.content).not.toBe(
-    fixture.input.artifactPathsProjection!.message.content,
-  );
+  expect(capsule).toBe(fixture.input.artifactPathsProjection!.message);
   const projectedTargets = JSON.parse(capsule.content).targets as string[];
-  expect(projectedTargets.length).toBeGreaterThan(0);
-  expect(projectedTargets.length).toBeLessThan(targets.length);
-  expect(projectedTargets).toEqual(targets.slice(0, projectedTargets.length));
+  expect(projectedTargets).toEqual(targets);
   const result = fixture.wrapped.projectForCompaction!(projected);
   expect(result).toEqual([...baseline.input.context.messages, growth]);
   expect(result.filter(isArtifactMessage)).toEqual([]);

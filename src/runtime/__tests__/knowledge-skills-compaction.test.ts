@@ -24,10 +24,7 @@ import {
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
-const SUPER_COMPACTION_STEPS = [
-  "super.compact.coverage", "super.compact.content", "super.compact.merge", "super.compact.continuation",
-];
-const isCompactionStep = (step: string) => step === "context.compact" || SUPER_COMPACTION_STEPS.includes(step);
+const isCompactionStep = (step: string) => step === "context.compact" || step.startsWith("super.compact.");
 
 test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
   "%s carries its Skill-read path through presentation, semantic compaction and serialized source restore",
@@ -79,10 +76,9 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     fixture.forceCompaction();
     await fixture.runDecision();
     const compactedCalls = fixture.modelInputs.slice(startCompaction);
-    const expectedCompactionSteps = policy === "execution-agent-v1" ? ["context.compact"]
-      : SUPER_COMPACTION_STEPS.filter((step) => step !== "super.compact.merge");
-    expect(new Set(compactedCalls.filter(({ step }) => isCompactionStep(step)).map(({ step }) => step)))
-      .toEqual(new Set(expectedCompactionSteps));
+    const expectedCompactionStep = policy === "execution-agent-v1" ? "context.compact" : "super.compact.whole_source";
+    expect(compactedCalls.filter(({ step }) => isCompactionStep(step)).map(({ step }) => step))
+      .toEqual([expectedCompactionStep]);
     expect(fixture.measuredInputs.some(({ inputTokens }) => inputTokens === 63_500)).toBe(true);
     for (const { messages } of compactedCalls.filter(({ step }) => !isCompactionStep(step))) {
       expect(() => validateModelGatewayMessages(messages)).not.toThrow();

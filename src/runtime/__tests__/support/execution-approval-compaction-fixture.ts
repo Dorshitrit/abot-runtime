@@ -173,7 +173,7 @@ export async function createExecutionApprovalCompactionFixture(duplicateSummary 
       pressure &&
       input.modelStep === "execution.decision" &&
       JSON.stringify(input.messages).includes(APPROVAL_SOURCE_MARKER)
-        ? 30000
+        ? 32_000
         : 1000,
     profileId: "test",
     provider: "openai",

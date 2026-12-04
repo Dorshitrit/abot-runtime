@@ -27,7 +27,6 @@ import { createWorkerExecutionFreshness } from "../../request/capability-executi
 import { ownsSuperWorkerSteering } from "../../request/super-worker-steering.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
 import type { RoleExecutor } from "../../orchestration/role-executors/index.js";
-import { traceDebug } from "../../observability/debug-logger.js";
 import {
   projectWorkerDecisionCallIdentity,
   type WorkerControlDecision,
@@ -356,6 +355,7 @@ export const GENERIC_WORKER_EXECUTOR: RoleExecutor<
         kind: "terminal",
         outcome: "completed",
         summary: decision.result,
+        ...(decision.workerReportBinding ? { workerReportBinding: decision.workerReportBinding } : {}),
       });
     }
     if (decision.action === "return_failure") {

@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { buildFilePayloadInput } from "../request/execution-file-payload/context.js";
 import { createFilePayloadCompactionController } from "../request/execution-file-payload/compaction.js";
+import { routeFilePayloadAuthor } from "../request/execution-file-payload/author.js";
+import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { captureRequestContextCompaction, restoreRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { semanticCompactionReplacementSlots } from "./support/semantic-compaction-replacement-fixture.js";
@@ -69,6 +71,33 @@ test.each(["EXACT_TARGET\r\n", ""])("range evidence keeps selected source %j exa
   await expect(nextController.getStages()[0]!.prepare(projected)).resolves.toMatchObject({ kind: "unavailable" });
   expect(f.invoke).toHaveBeenCalledOnce();
   expect(captureRequestContextCompaction(restored)).toEqual(snapshot);
+});
+
+test("a fitting file-author input reaches RAW once with its exact observations", async () => {
+  const onEvent = vi.fn();
+  const f = await filePayloadFixture({ onEvent });
+  const observation = fileWindowResult("execution-1", "OBSERVED_FILE_BYTES");
+  const input = filePayloadInput([observation]);
+  const count = f.countInputTokens.getMockImplementation()!;
+  f.countInputTokens.mockImplementation(async request => {
+    const result = await count(request);
+    return request.modelStep === "execution.file_payload.raw" ? { ...result!, inputTokens: 25_949 } : result;
+  });
+  const body = "The exact authored file.\n";
+  f.invoke.mockResolvedValue({ text: body, meta: {} });
+  const author = routeFilePayloadAuthor(f.request, { author: vi.fn() },
+    resolveRequestExecutionPolicy("execution-agent-v1").authority);
+  const result = await author.author(input);
+  const terminal = onEvent.mock.calls.filter(([name]) =>
+    name === "context.compaction.failed" || name === "context.compaction.completed");
+  expect(terminal).toEqual([]);
+  expect(f.invoke.mock.calls.map(([request]) => request.modelStep)).toEqual(["execution.file_payload.raw"]);
+  expect(result).toEqual({ status: "authored", body });
+  const original = f.countInputTokens.mock.calls.find(([request]) => request.modelStep === "execution.file_payload.raw")![0];
+  const delivered = f.invoke.mock.calls.at(-1)![0].messages as readonly ChatMessage[];
+  expect(delivered).toEqual(original.messages);
+  expect(JSON.stringify(delivered)).toContain("OBSERVED_FILE_BYTES");
+  expect(captureRequestContextCompaction(f.request.contextCompactionStore!).checkpoints).toEqual([]);
 });
 
 test("one preparation checkpoint cannot redirect another file operation", async () => {

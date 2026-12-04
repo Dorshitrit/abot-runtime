@@ -3,6 +3,15 @@ import { describe, expect, test } from "vitest";
 import { enrichEventPayload } from "../events/event-status.js";
 
 describe("enrichEventPayload", () => {
+  test.each([
+    { name: "context.compaction.completed", phase: "completed", outcome: "discarded", reason: "projection_grew" },
+    { name: "context.compaction.failed", phase: "failed", reason: "projection_grew" },
+  ])("shows when a discarded summary allows the request to continue ($name)", (terminal) => {
+    expect(enrichEventPayload({
+      type: "event", ...terminal,
+    })).toMatchObject({ ...terminal, status: "Continuing with original context" });
+  });
+
   test("adds readable status for context compaction lifecycle events", () => {
     expect(
       enrichEventPayload({

@@ -54,20 +54,9 @@ export function createRuntimeSetupGuide({
   saveSetup,
   applySetup,
   onFirstModelReady,
-  loadEmbeddingStatus,
-  discoverEmbeddingModels,
-  saveEmbedding,
-  loadPlugins,
-  setPlugin,
-  loadHostConnection,
-  connectLocalHost,
-  createHostPairing,
-  requestHostStoreConnection,
-  requestHostPermissions,
-  downloadHostSetup,
-  revokeHostConnection,
   getEnvironmentId = () => "",
   openConfiguration = () => {},
+  ...optionalStepDependencies
 }) {
   const state = {
     ...setupReasoningState(),
@@ -105,9 +94,8 @@ export function createRuntimeSetupGuide({
   const connectionInspection = createConnectionInspection({ state, container, inspectConnection, onChange: paint, getEnvironmentId });
   const optionalSteps = createSetupOptionalSteps({
     container, getEnvironmentId, getPreferredProvider: () => state.provider,
-    loadEmbeddingStatus, discoverEmbeddingModels, saveEmbedding, loadPlugins,
+    ...optionalStepDependencies,
     loadManagedServer: managedLlamaClient?.getManagedLlamaServer ? () => managedLlamaClient.getManagedLlamaServer(getEnvironmentId()) : undefined,
-    setPlugin, loadHostConnection, connectLocalHost, createHostPairing, requestHostStoreConnection, requestHostPermissions, downloadHostSetup, revokeHostConnection,
     onChange: paint, goToStep,
   });
   const { embedding, plugins, readyStep } = optionalSteps;

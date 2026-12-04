@@ -78,7 +78,7 @@ function compactFixture(fixture: Fixture, repair = false) {
     inputTokens:
       input.modelStep === "capability.controls" &&
       JSON.stringify(input.messages).includes("SELECTED_RAW_DETAIL")
-        ? 24000
+        ? 32_000
         : 1000,
     profileId: "test",
     provider: "openai",
@@ -132,7 +132,7 @@ function compactFixture(fixture: Fixture, repair = false) {
   return { compactInputs, controlsInputs };
 }
 
-test("C6/C11/C12: only selected evidence compacts at 70 percent and structured repair reuses its checkpoint", async () => {
+test("C6/C11/C12: only selected evidence compacts beyond its hard input budget and structured repair reuses its checkpoint", async () => {
   const fixture = await createControlsEvidenceFixture();
   const id = await fixture.addResult(body, { target: "/prior/selected.txt" });
   await fixture.addResult("UNSELECTED_MUST_NOT_COMPACT");
@@ -269,13 +269,13 @@ test("C9/C18: a future matching checkpoint revision fails before count or model 
   expect(fixture.countInputTokens).not.toHaveBeenCalled();
 });
 
-test("C11: selected scope exhaustion fails admission without repeated compaction or provider dispatch", async () => {
+test("C11: a still-oversized Controls input fails after one measured correction without dispatch", async () => {
   const fixture = await createControlsEvidenceFixture();
   const id = await fixture.addResult(body);
   const observed = compactFixture(fixture);
   fixture.countInputTokens.mockImplementation(
     withCheckpointTokenMeasurement(async (input) => ({
-      inputTokens: input.modelStep === "capability.controls" ? 24000 : 1000,
+      inputTokens: input.modelStep === "capability.controls" ? 32_000 : 1000,
       profileId: "test",
       provider: "openai",
       model: "test",
@@ -284,9 +284,12 @@ test("C11: selected scope exhaustion fails admission without repeated compaction
     })),
   );
   await expect(refine(fixture, [id])).rejects.toThrow(
-    "context_compaction_projection_not_reduced",
+    "context_compaction_envelope_exceeds_available_input",
   );
-  expect(observed.compactInputs).toHaveLength(1);
+  expect(observed.compactInputs).toHaveLength(2);
+  for (const input of observed.compactInputs)
+    expect(input).toMatchObject({ newSources: [{ sourceRef: id }] });
+  expect(JSON.stringify(fixture.invoke.mock.calls[1]![0].messages)).toContain("complete consumer input uses 32000 tokens");
   expect(observed.controlsInputs).toHaveLength(0);
   expect(
     captureRequestContextCompaction(fixture.request.contextCompactionStore!)

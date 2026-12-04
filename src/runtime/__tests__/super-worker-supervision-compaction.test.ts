@@ -35,16 +35,8 @@ test.each([
     expect(
       f.calls.filter(({ step }) => step === "context.compact"),
     ).toHaveLength(0);
-    const compactionSteps = [
-      "super.compact.coverage",
-      "super.compact.content",
-      "super.compact.merge",
-      "super.compact.continuation",
-    ];
-    expect(new Set(f.calls
-      .map(({ step }) => step)
-      .filter((step) => compactionSteps.includes(step)),
-    )).toEqual(new Set(compactionSteps.filter((step) => step !== "super.compact.merge")));
+    expect(new Set(f.calls.map(({ step }) => step).filter((step) => step.startsWith("super.compact."))))
+      .toEqual(new Set(["super.compact.whole_source"]));
     const stages: string[] = [];
     for (const call of f.calls) {
       const capsule = call.messages.flatMap(({ content }) => {
@@ -149,7 +141,7 @@ test.each([
     const chain = f.calls
       .map(({ step }) => step)
       .filter(
-        (step) => ![...compactionSteps, "capability.controls"].includes(step),
+        (step) => !step.startsWith("super.compact.") && step !== "capability.controls",
       );
     expect(chain).toEqual([
       "supervisor.decision",

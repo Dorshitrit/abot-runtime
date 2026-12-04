@@ -190,6 +190,16 @@ export const GENERATED_MODEL_INVOCATION_STEP_REGISTRY = {
     defaultFormat: "raw",
     outputContract: "tool_payload_text",
   },
+  SUPER_COMPACTION_WHOLE_SOURCE: {
+    id: "super.compact.whole_source",
+    owner: "runtime-core",
+    role: "utility",
+    lane: "utility",
+    defaultFormat: "json",
+    defaultReasoningEffort: "none",
+    outputContract: "super_compaction_whole_source",
+    attachmentPolicy: "none",
+  },
   SUPER_COMPACTION_COVERAGE: {
     id: "super.compact.coverage",
     owner: "runtime-core",

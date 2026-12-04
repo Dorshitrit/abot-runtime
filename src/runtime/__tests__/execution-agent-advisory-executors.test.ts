@@ -17,7 +17,6 @@ import {
   createTestRequestExecutionScope,
   deriveTestRequestExecutionScope,
 } from "./support/request-execution-scope.js";
-import { createRequestSteeringInbox } from "../request/request-steering.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -165,22 +164,6 @@ async function createLedger(requestId: string): Promise<RoleCallLedger> {
   });
   await commit(ledger, { authority: "runtime", type: "create_root" });
   return ledger;
-}
-
-async function openChild(
-  ledger: RoleCallLedger,
-  roleId: "planner" | "reviewer",
-  objective: string,
-): Promise<RoleCallFrame> {
-  const root = requireActiveCall(ledger.current());
-  const head = await commit(ledger, {
-    authority: "active_role",
-    type: "open_child",
-    callerCallId: root.callId,
-    roleId,
-    objective,
-  });
-  return requireActiveCall(head);
 }
 
 async function settleRootCapability(

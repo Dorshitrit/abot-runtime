@@ -345,7 +345,7 @@ function createBinding(
   ledger: RoleCallLedger,
   call: RoleCallFrame,
 ): Pick<
-  WorkerCapabilityBinding<unknown>,
+  WorkerCapabilityBinding,
   "requestId" | "ledger" | "callId" | "invocationAttempt" | "capabilities"
 > {
   return Object.freeze({

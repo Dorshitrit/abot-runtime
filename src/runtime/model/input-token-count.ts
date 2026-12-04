@@ -3,6 +3,7 @@ import { modelIssueObserver } from "./model-issue-event.js";
 import type {
   ChatMessage,
   ModelGatewayFormat,
+  ModelStructuredOutputRepair,
   ResolvedModelInvocation,
 } from "../../model-gateway/types.js";
 import { projectPromptCacheBoundary } from "./prompt-cache-boundary.js";
@@ -17,6 +18,8 @@ export async function countModelInputTokens(params: {
   messages: readonly ChatMessage[];
   promptCacheBoundaryBeforeMessage?: ChatMessage;
   format?: ModelGatewayFormat;
+  /** The repair marker the invocation will carry, so its measurement stays bound to it. */
+  structuredOutputRepair?: ModelStructuredOutputRepair;
   abortSignal?: AbortSignal;
   onEvent?: (name: string, extra?: Record<string, unknown>) => void;
 }): Promise<number | undefined> {
@@ -45,6 +48,7 @@ export async function countModelInputTokens(params: {
     debugRequestId: params.request.requestId,
     ...(params.request.sessionId ? { promptCacheScope: params.request.sessionId } : {}),
     ...(params.format !== undefined ? { format: params.format } : {}),
+    ...(params.structuredOutputRepair ? { structuredOutputRepair: params.structuredOutputRepair } : {}),
   });
   abortSignal.throwIfAborted();
   if (!result) {

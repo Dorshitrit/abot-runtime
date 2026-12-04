@@ -34,7 +34,6 @@ import {
 } from "../orchestration/role-calls/index.js";
 import {
   isWorkerCapabilityOperationSupervisionLimitError,
-  type WorkerCapabilityExecutionFreshness,
 } from "../orchestration/worker-capabilities/index.js";
 import {
   runPolicyDegradedFinalization,
@@ -44,19 +43,16 @@ import {
   type CompiledRequestExecutionPolicy,
   type RequestExecutionScope,
 } from "./execution-scope.js";
-import type { RequestObservation, RequestRunnerResult } from "./result.js";
+import type { RequestRunnerResult } from "./result.js";
 import type {
   RootContractAdapter,
-  RootContractCallIdentity,
   RootContractDecision,
 } from "./root-contract.js";
 import {
-  projectRequestSteeringSnapshot,
   resolveRequestSteeringInbox,
 } from "./request-steering.js";
 import {
   type SupervisorRootDiagnosticContext,
-  type SupervisorRootFailureStage,
   traceSupervisorRootAcknowledgementPublished,
   traceSupervisorRootActivationFailed,
   traceSupervisorRootActivationStarted,

@@ -34,7 +34,7 @@ export type OpenedChild = Readonly<{
   call: DelegateRoleCallFrame;
 }>;
 
-export function isValidOpenedChildProjection<TContext, TValue>(
+export function isValidOpenedChildProjection<TContext>(
   ledger: RoleCallLedger,
   opened: ChildOpenedCommit,
   callerCall: RoleCallFrame,

@@ -6,7 +6,7 @@ import { OpenAICompletedFunctionItems } from "./completed-function-items.js";
 import { buildModelTokenUsage } from "../../protocol/usage.js";
 import { OpenAIReasoningSummary } from "./reasoning-summary.js";
 import type { OpenAIResponseDisconnectionEvidence } from "./response-disconnection.js";
-import type { ModelTokenUsage } from "../../types.js";
+import type { ModelGatewayEvent, ModelTokenUsage } from "../../types.js";
 import type { ModelProviderEventSink } from "../contracts.js";
 
 import {
@@ -20,8 +20,9 @@ export type OpenAIResponsesStreamOptions = Readonly<{
   reasoningSummary?: boolean;
   structuredOutput?: boolean;
   requireCompletedResponse?: boolean;
+  reportOutputLimit?: boolean;
   assembleCompletedFunctionItems?: boolean;
-  contextOverflowRecovery?: true;
+  contextOverflow?: ProviderContextOverflow;
   functionOutputName?: string;
   disconnectionEvidence?: OpenAIResponseDisconnectionEvidence;
   onMessageOutputDiagnostic?: (
@@ -38,7 +39,7 @@ export type NormalizedOpenAIStreamEvent =
       usage?: ModelTokenUsage;
       doneReason?: string;
     }
-  | { type: "error"; error: string; contextOverflow?: ProviderContextOverflow };
+  | Extract<ModelGatewayEvent, { type: "error" }>;
 
 function readRecord(value: unknown): Record<string, unknown> {
   const isRecord =
@@ -99,6 +100,15 @@ function isStreamError(event: NormalizedOpenAIStreamEvent): boolean {
   return event.type === "error";
 }
 
+function doneEvent(usage?: ModelTokenUsage, doneReason?: string): NormalizedOpenAIStreamEvent {
+  return {
+    type: "done",
+    done: true,
+    ...(usage ? { usage } : {}),
+    ...(doneReason ? { doneReason } : {}),
+  };
+}
+
 export class OpenAIResponsesStreamNormalizer {
   private readonly structuredOutput = new OpenAIStructuredMessageOutput();
   private readonly reasoningSummary?: OpenAIReasoningSummary;
@@ -130,7 +140,7 @@ export class OpenAIResponsesStreamNormalizer {
     this.completedFunctionItems?.observe(event);
     const isFailedResponse = event.type === "response.failed";
     if (isFailedResponse) {
-      return this.fail(readOpenAIError(event.response), readOpenAIStreamContextOverflow(event, this.options.contextOverflowRecovery));
+      return this.fail(readOpenAIError(event.response), readOpenAIStreamContextOverflow(event, this.options.contextOverflow));
     }
     if (isOpenAIRefusalEvent(event)) {
       return this.fail("openai response refused");
@@ -150,7 +160,7 @@ export class OpenAIResponsesStreamNormalizer {
       return [...thinking, ...this.consumeIncompleteResponse(data)];
     }
     if (event.type === "error") {
-      return this.fail(readOpenAIError(data), readOpenAIStreamContextOverflow(event, this.options.contextOverflowRecovery));
+      return this.fail(readOpenAIError(data), readOpenAIStreamContextOverflow(event, this.options.contextOverflow));
     }
     return thinking;
   }
@@ -178,6 +188,13 @@ export class OpenAIResponsesStreamNormalizer {
     data: unknown,
   ): NormalizedOpenAIStreamEvent[] {
     const reason = readOpenAIIncompleteReason(data);
+    if (this.options.reportOutputLimit && reason === "max_output_tokens") {
+      this.terminal = true;
+      if (this.options.requireCompletedResponse) {
+        return [{ type: "error", error: `openai response incomplete: ${reason}`, providerCompletionReason: reason }];
+      }
+      return [doneEvent(readOpenAIUsage(data), reason)];
+    }
     if (this.options.requireCompletedResponse) return this.fail(`openai response incomplete: ${reason}`);
     if (!this.options.functionOutputName && reason === "max_output_tokens") {
       return this.complete(readOpenAIUsage(data), reason, readRecord(data).response);
@@ -244,15 +261,7 @@ export class OpenAIResponsesStreamNormalizer {
       : this.finishStructuredOutput(response);
     this.terminal = true;
     if (pending.some(isStreamError)) return pending;
-    return [
-      ...pending,
-      {
-        type: "done",
-        done: true,
-        ...(usage ? { usage } : {}),
-        ...(doneReason ? { doneReason } : {}),
-      },
-    ];
+    return [...pending, doneEvent(usage, doneReason)];
   }
 
 }

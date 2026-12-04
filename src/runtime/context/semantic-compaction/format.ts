@@ -14,6 +14,7 @@ export function createSemanticCompactionFormat(
   expectedSources: readonly SemanticCompactionSourceIdentity[],
   checkpointTokenAllowance: number,
   calibrationInstructions?: "omit",
+  sourceKeyOffset = 0,
 ): ModelGatewayJsonSchemaFormat {
   if (expectedSources.length > SEMANTIC_COMPACTION_BATCH_SOURCE_MAX_COUNT) {
     throw new Error("context_compaction_source_count_exceeds_schema_limit");
@@ -37,7 +38,7 @@ export function createSemanticCompactionFormat(
       maxLength: SEMANTIC_COMPACTION_TEXT_MAX_LENGTH,
     }),
   });
-  const sourceKeys = bindSemanticCompactionSourceSlots(expectedSources).map(
+  const sourceKeys = bindSemanticCompactionSourceSlots(expectedSources, sourceKeyOffset).map(
     ({ sourceKey }) => sourceKey,
   );
   return Object.freeze({

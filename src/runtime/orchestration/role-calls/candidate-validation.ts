@@ -1,3 +1,4 @@
+import { isWorkerReportBindingValid } from "./worker-report-binding.js";
 import { isOptionalRoleCapabilityIntent } from "./capability-intent.js";
 import { isValidRoleResultSteeringVersion, isValidWorkerSteeringBinding } from "./worker-steering.js";
 import {
@@ -286,6 +287,7 @@ export function validateRoleCallState(
       producer.roleId !== result.roleId ||
       !isValidRoleResultSteeringVersion(result, producer, policy) ||
       !isRoleCallResultText(result.summary) ||
+      !isWorkerReportBindingValid(state, policy, producer, result) ||
       !isRoleCallResultReceiptValidForStoredResult({
         receipt: result.receipt,
         producer,

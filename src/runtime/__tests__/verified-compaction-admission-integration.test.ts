@@ -38,6 +38,13 @@ async function compactedRoot() {
   return f;
 }
 
+function overBudgetConsumer(f: Fixture) {
+  f.countInputTokens.mockImplementation(async (input) => measured(
+    input.modelStep === "context.compact" || (Array.isArray(input.messages) && input.messages.length === 1)
+      ? 1000 : HARD_EXCEEDED,
+  ));
+}
+
 function sessionMemory(compactableTurnCount: number): RequestSessionMemory {
   return {
     project: () => ({
@@ -70,14 +77,17 @@ test.each([false, true])("actual EA decision admits trusted reuse above soft tri
 
 test("actual EA decision refuses reused context beyond the hard budget", async () => {
   const f = await compactedRoot();
-  f.countInputTokens.mockResolvedValue(measured(HARD_EXCEEDED));
-  await expect(f.run()).rejects.toThrow("context_compaction_projection_not_reduced");
-  expect(f.invoke).not.toHaveBeenCalled();
+  const before = f.request.contextCompactionStore?.snapshot?.();
+  overBudgetConsumer(f);
+  await expect(f.run()).rejects.toThrow("context_compaction_envelope_exceeds_available_input");
+  expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).not.toContain("execution.decision");
+  expect(f.request.contextCompactionStore?.snapshot?.()).toEqual(before);
 });
 
 test("actual EA decision compacts fresh evidence despite a verified existing checkpoint", async () => {
   const f = await compactedRoot();
   await f.addResult("FRESH_EVIDENCE_NOT_COVERED");
+  overBudgetConsumer(f);
   const failure = new Error("fresh_evidence_needs_compaction");
   f.invoke.mockRejectedValue(failure);
   await expect(f.run()).rejects.toBe(failure);
@@ -87,6 +97,8 @@ test("actual EA decision compacts fresh evidence despite a verified existing che
 
 test.each(["clone", "changed_content"] as const)("actual checkpoint projection rejects %s proof before provider admission", async (tampering) => {
   const f = await compactedRoot();
+  const before = f.request.contextCompactionStore?.snapshot?.();
+  overBudgetConsumer(f);
   const options = f.options();
   const input = buildExecutionAgentInput(f.request, options);
   const controller = createExecutionAgentCompactionController(f.request, {
@@ -105,12 +117,14 @@ test.each(["clone", "changed_content"] as const)("actual checkpoint projection r
     timeoutReason: "proof_timeout",
     contextCompaction: { ...controller, project: () => changed },
     accept: (text) => text,
-  })).rejects.toThrow(/context_compaction_(sources_empty|projection_not_reduced)/);
-  expect(f.invoke).not.toHaveBeenCalled();
+  })).rejects.toThrow("context_compaction_envelope_exceeds_available_input");
+  expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).not.toContain("execution.decision");
+  expect(f.request.contextCompactionStore?.snapshot?.()).toEqual(before);
 });
 
 test("actual EA session-memory wrapper cannot skip compactable history", async () => {
   const f = await compactedRoot();
+  overBudgetConsumer(f);
   const history = sessionMemory(1);
   const request = deriveTestRequestExecutionScope(f.request, { sessionMemory: history });
   await expect(runExecutionAgentDecision(request, f.options())).rejects.toThrow(
@@ -147,6 +161,7 @@ test("actual Controls refinement admits selected EA digests above soft trigger",
 test("actual Controls refinement cannot use digest proof to skip selected fresh evidence", async () => {
   const f = await compactedRoot();
   const freshId = await f.addResult("FRESH_CONTROLS_EVIDENCE");
+  overBudgetConsumer(f);
   const failure = new Error("fresh_controls_need_compaction");
   f.invoke.mockRejectedValue(failure);
   await expect(refine(f, [f.executionId, freshId])).rejects.toBe(failure);
@@ -156,7 +171,7 @@ test("actual Controls refinement cannot use digest proof to skip selected fresh 
 
 test("actual Controls refinement rejects reused evidence beyond the hard budget", async () => {
   const f = await compactedRoot();
-  f.countInputTokens.mockResolvedValue(measured(HARD_EXCEEDED));
+  overBudgetConsumer(f);
   await expect(refine(f, [f.executionId])).rejects.toThrow("context_compaction_sources_empty");
   expect(f.invoke).not.toHaveBeenCalled();
 });
@@ -198,7 +213,7 @@ test.each([SOFT_EXCEEDED, HARD_EXCEEDED])("actual Worker decision checks reused 
     },
   });
   if (tokens === HARD_EXCEEDED) {
-    await expect(result).rejects.toThrow("context_compaction_projection_not_reduced");
+    await expect(result).rejects.toThrow("context_compaction_envelope_exceeds_available_input");
     expect(invoke).not.toHaveBeenCalled();
   } else {
     const decision = await result;

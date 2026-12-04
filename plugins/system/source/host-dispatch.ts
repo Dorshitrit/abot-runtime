@@ -14,6 +14,7 @@ import {
 import {
   HOST_OPERATIONS,
   HOST_SECRET_PROTECTION_CAPABILITY,
+  SYSTEM_SANDBOX_CAPABILITY,
   type HostOperation,
 } from "../../../src/plugin-sdk/computer-access.js";
 import { SystemOperationError } from "../../../src/plugin-sdk/computer-access.js";
@@ -37,6 +38,8 @@ export function createBoundSystemHandlers(
     nativeHandlers: Readonly<Record<string, ToolImplementation>>;
     connection: SystemHostConnection;
     outputRetentionMs?: number;
+    sandboxRequired?: boolean;
+    nativeSandboxCommand?: ToolImplementation;
   }>,
 ): Record<string, ToolImplementation> {
   return Object.fromEntries(
@@ -59,7 +62,7 @@ function boundOperation(
           "Connection selection is managed internally and is not an operation input.",
       });
     if (operation === "system_targets") {
-      const observation = observeCapturedSystemTargets(input.snapshot);
+      const observation = observeCapturedSystemTargets(input.snapshot, input.sandboxRequired);
       return successResult({
         output: JSON.stringify(observation),
         data: {
@@ -70,13 +73,25 @@ function boundOperation(
     }
     try {
       const route = requireSystemRequestRoute(input.snapshot, params.target);
-      if (route.kind === "native")
+      if (route.kind === "native") {
+        if (operation === "system_command" && input.sandboxRequired) {
+          if (route.target.transport !== "native" || !input.nativeSandboxCommand)
+            return failureResult({ errorCode: "system_sandbox_target_unavailable", message: "This target has no available sandboxed command handler." });
+          return await input.nativeSandboxCommand(params, context);
+        }
         return await input.nativeHandlers[operation]!(params, context);
+      }
       if (!supportsProtectedCompanionResults(route.capabilities))
         return failureResult({
           errorCode: "system_companion_protection_upgrade_required",
           message: "Update Companion to enable protected system results. The operation was not dispatched.",
         });
+      if (operation === "system_command" && input.sandboxRequired) {
+        if (!route.capabilities?.includes(SYSTEM_SANDBOX_CAPABILITY))
+          return failureResult({ errorCode: "system_companion_sandbox_unavailable", message: "This Companion does not support sandboxed commands." });
+        if (params.cwd !== "." || params.elevated === true)
+          return failureResult({ errorCode: "system_sandbox_authority_denied", message: "Sandboxed Companion commands require cwd '.' in the empty workspace and cannot be elevated." });
+      }
       if (operation === "system_command" && !supportsCompanionCommandOutput(route))
         return failureResult({
           errorCode: "system_companion_protection_upgrade_required",

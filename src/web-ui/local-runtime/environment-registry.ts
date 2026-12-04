@@ -74,6 +74,13 @@ export class RuntimeEnvironmentRegistry {
     return this.environments.get(environmentId)?.nativePermissions;
   }
 
+  existingToolSandboxEnabled(environmentId: string): boolean | null {
+    if (this.stopped || this.applying || this.setupActivationPending) return null;
+    const active = this.environments.get(environmentId);
+    if (active?.getOwnership() === undefined) return null;
+    return active.services.config.toolSandboxEnabled === true;
+  }
+
   requirePluginInactive(
     pluginId: string,
     capabilityIds: readonly string[],

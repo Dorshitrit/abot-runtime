@@ -13,6 +13,7 @@ class OperationElement extends ContextElement {
   inert = false;
   value = "";
   focus = vi.fn();
+  scrollIntoView = vi.fn();
   appendChild(child: ContextElement) {
     const previous = child.parentElement;
     if (previous) previous.children.splice(previous.children.indexOf(child), 1);
@@ -25,6 +26,7 @@ class OperationElement extends ContextElement {
     );
   }
   matches(selector: string) {
+    if (selector === "[data-tool-sandbox-settings]") return this.attributes.has("data-tool-sandbox-settings");
     if (selector === "[data-config-action]")
       return Boolean(this.dataset.configAction);
     if (selector === "[data-config-category-panel]")
@@ -63,6 +65,14 @@ class DashboardElement extends OperationElement {
         if (value) panel.setAttribute(name, value);
       }
       this.append(panel);
+      if (category === "plugins" && value.includes('id="configToolSandbox"')) {
+        const fields = new OperationElement("fieldset");
+        const input = new OperationElement("input");
+        fields.setAttribute("data-tool-sandbox-settings", "");
+        input.id = "configToolSandbox";
+        fields.append(input);
+        panel.append(fields);
+      }
     }
   }
 }
@@ -159,6 +169,25 @@ function controllerFixture(loadDashboard: () => Promise<unknown>) {
 }
 
 describe("Configuration Operations workspace", () => {
+  test.each([true, false])("opening sandbox settings while Plugins loads focuses only the current destination (%s)", async (current) => {
+    let finish!: (value: unknown) => void;
+    const result = new Promise(resolve => { finish = resolve; });
+    const f = controllerFixture(() => result);
+    const loading = f.workspace.load();
+    f.workspace.setWorkspace("plugins");
+    let stillCurrent = true;
+    f.workspace.focusSandboxSettings(() => stillCurrent);
+    expect(f.dashboard.querySelector("#configToolSandbox")).toBeNull();
+    stillCurrent = current;
+    finish({ dashboard: { files: { models: [], runtime: { kind: "runtime", id: "runtime", exists: true,
+      revision: "root-version", config: { toolSandboxEnabled: true } } } } });
+    await expect(loading).resolves.toBe(true);
+    const fields = f.dashboard.querySelector("[data-tool-sandbox-settings]") as OperationElement;
+    const input = fields.querySelector("#configToolSandbox") as OperationElement;
+    expect(input.focus).toHaveBeenCalledTimes(current ? 1 : 0);
+    expect(fields.scrollIntoView).toHaveBeenCalledTimes(current ? 1 : 0);
+  });
+
   test("shows the selected workspace region while preserving model drafts during view switches", () => {
     const f = fixture();
     const models = f.dashboard.querySelector("#configModelsPanel")!;

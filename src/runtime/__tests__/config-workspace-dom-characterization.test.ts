@@ -240,6 +240,35 @@ function createHarness(options: Record<string, any> = {}) {
 }
 
 describe("config workspace DOM characterization", () => {
+  test("edits the Plugins sandbox preference with the loaded revision and preserves other file drafts", async () => {
+    const payload = dashboardPayload();
+    Object.assign(payload.dashboard.files.runtime, { revision: "root-version" });
+    const saveFile = vi.fn(async () => ({ file: { revision: "updated" } }));
+    const h = createHarness({ loadDashboard: async () => payload, saveFile });
+    h.workspace.bind();
+    await h.workspace.load();
+    h.workspace.setWorkspace("plugins");
+    const rendered = h.configDashboard.innerHTML as string;
+    const plugins = rendered.slice(rendered.indexOf('id="configPluginsPanel"'), rendered.indexOf('id="configOperationsPanel"'));
+    expect(plugins).toContain("Sandbox terminal commands");
+    expect(plugins).not.toContain("Review changes");
+    expect(rendered.slice(rendered.indexOf('id="configOperationsPanel"'))).not.toContain("Sandbox terminal commands");
+    expect(rendered).toContain("Save and restart the Runtime");
+    h.configDashboard.dispatch("change", { target: Object.assign(actionTarget("field", {
+      kind: "model", id: "alpha", path: '["label"]', valueType: "string",
+    }), { value: "Unsaved name" }) });
+    h.configDashboard.dispatch("change", { target: Object.assign(actionTarget("field", {
+      kind: "runtime", id: "runtime", path: '["toolSandboxEnabled"]', valueType: "boolean",
+    }), { checked: true }) });
+    h.configDashboard.dispatch("click", { target: actionTarget("save-file", { kind: "runtime", id: "runtime" }) });
+    await vi.waitFor(() => expect(saveFile).toHaveBeenCalledWith({
+      id: "runtime", kind: "runtime", expectedRevision: "root-version",
+      config: { toolSandboxEnabled: true },
+    }));
+    expect(h.workspace.hasUnsavedChanges()).toBe(true);
+    expect(saveFile).toHaveBeenCalledTimes(1);
+  });
+
   test("renders labeled workspace regions and switches their visibility through the shared owner", async () => {
     const harness = createHarness();
     harness.workspace.bind();

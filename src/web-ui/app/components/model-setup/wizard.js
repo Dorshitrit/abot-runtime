@@ -5,6 +5,7 @@ import { setupPromptCacheState, updateSetupPromptCacheField } from "../runtime-s
 import { setupReasoningSummaryState, updateSetupReasoningSummaryField } from "../runtime-setup/reasoning-summary-fields.js";
 import { setupReasoningState, updateSetupReasoningField } from "../runtime-setup/reasoning-fields.js";
 import { defaultSetupProviderAddress } from "../runtime-setup/validation.js";
+import { suggestedContextWindowTokens } from "../runtime-setup/connection-state.js";
 import { textOf } from "../../lib/text-format.js";
 import {
   clearConnectionSecret,
@@ -30,6 +31,7 @@ import {
   renderModelReview,
 } from "./rendering.js";
 import {
+  modelProviderType,
   modelSetupInput,
   requiresModelSaveCredential,
   selectedModelProvider,
@@ -277,7 +279,8 @@ export function createModelSetupWizard({
       state.providers = Array.isArray(payload.providers)
         ? payload.providers
         : [];
-      state.contextWindowTokens = textOf(payload.defaultContextWindowTokens);
+      state.defaultContextWindowTokens = textOf(payload.defaultContextWindowTokens);
+      state.contextWindowTokens = state.defaultContextWindowTokens;
       state.profileIds = Array.isArray(payload.profileIds)
         ? payload.profileIds
         : [];
@@ -401,6 +404,7 @@ export function createModelSetupWizard({
     clearModelContextWindowFeedback(state, modelForm);
     state.saveOutcomeUncertain = false;
     const providerChanged = state.choice !== event.target.value;
+    const previousProviderType = modelProviderType(state);
     if (providerChanged) { resetManaged(); state.model = ""; }
     const resetSuggestedProfile = providerChanged && !state.profileEdited;
     if (resetSuggestedProfile) state.profileId = "";
@@ -408,6 +412,7 @@ export function createModelSetupWizard({
     connectionInspection.reset();
     if (providerChanged) {
       state.baseUrl = defaultSetupProviderAddress(state.choice.replace("new:", ""));
+      state.contextWindowTokens = suggestedContextWindowTokens(modelProviderType(state), previousProviderType, state.defaultContextWindowTokens, state.contextWindowTokens);
       Object.assign(state, setupReasoningState(), setupPromptCacheState());
     }
     state.newProviderId = selectedModelProvider(state)

@@ -72,7 +72,7 @@ export class BoundCapabilitySession<TContext> {
     });
   }
 
-  toBinding(): WorkerCapabilityBinding<TContext> {
+  toBinding(): WorkerCapabilityBinding {
     return Object.freeze({
       requestId: this.#requestId,
       ledger: this.#ledger,
@@ -85,7 +85,7 @@ export class BoundCapabilitySession<TContext> {
   }
 
   async #execute(
-    input: Parameters<WorkerCapabilityBinding<TContext>["execute"]>[0],
+    input: Parameters<WorkerCapabilityBinding["execute"]>[0],
   ) {
     const attemptedCapabilityId = isRoleCapabilityId(input.capabilityId)
       ? input.capabilityId
@@ -117,7 +117,7 @@ export class BoundCapabilitySession<TContext> {
   }
 
   async #executeBatch(
-    input: Parameters<WorkerCapabilityBinding<TContext>["executeBatch"]>[0],
+    input: Parameters<WorkerCapabilityBinding["executeBatch"]>[0],
   ) {
     const { currentHead, currentCall } = resolveLiveCapabilityCall({
       requestId: this.#requestId,

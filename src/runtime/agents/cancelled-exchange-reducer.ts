@@ -25,7 +25,7 @@ export function reconcileCancelledExchange(state: AgentState,
   command: Extract<AgentWorkspaceCommand, {kind:"reconcile_cancelled_exchange"}>, at: string): AgentStateTransition {
   const exchange = state.mailbox.find(entry => entry.id === command.exchangeId && entry.agentId === command.agentId);
   if (!exchange) throw new AgentStateError("agents_exchange_not_found");
-  const unchanged = () => workspaceTransition(state, command.agentId, exchange.missionId, "Cancellation accounting remains unchanged.", true);
+  const unchanged = () => workspaceTransition(state, exchange.missionId, "Cancellation accounting remains unchanged.", true);
   if (exchange.status === "answered") return unchanged();
   const parent = state.missions.find(mission => mission.id === exchange.missionId && mission.agentId === exchange.agentId);
   if (!parent) return unchanged();
@@ -41,5 +41,5 @@ export function reconcileCancelledExchange(state: AgentState,
     {...parent,updatedAt:at,usage:{...parent.usage,
       modelCalls:addWorkspaceUsage(parent.usage.modelCalls,usage.modelCalls), totalTokens:addWorkspaceUsage(parent.usage.totalTokens,usage.totalTokens),
       attempts:addWorkspaceUsage(parent.usage.attempts,usage.attempts), clarificationRounds:addWorkspaceUsage(parent.usage.clarificationRounds,usage.clarificationRounds)}});
-  return workspaceTransition(next, command.agentId, parent.id, "Confirmed stopped child usage retained once in its original parent budget.");
+  return workspaceTransition(next, parent.id, "Confirmed stopped child usage retained once in its original parent budget.");
 }

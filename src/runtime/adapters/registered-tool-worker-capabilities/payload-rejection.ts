@@ -46,6 +46,7 @@ export function rejectPayloadLifecycle(params: {
 export function payloadRejection(
   sourceIssueCode: string,
   summary: string,
+  evidenceSteeringVersion?: number,
 ): Readonly<{
   status: "rejected";
   result: WorkerCapabilityAdapterResult;
@@ -59,6 +60,7 @@ export function payloadRejection(
     stage: "before_external_execution",
     code: sourceIssueCode,
     message: summary,
+    ...(evidenceSteeringVersion !== undefined ? { evidenceSteeringVersion } : {}),
   });
   return Object.freeze({
     status: "rejected" as const,

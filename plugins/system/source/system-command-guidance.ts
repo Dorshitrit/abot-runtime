@@ -1,3 +1,4 @@
+import { SYSTEM_SANDBOX_CAPABILITY } from "../../../src/plugin-sdk/computer-access.js";
 import type { SystemTargetId } from "../../../src/plugin-sdk/computer-access.js";
 import {
   routeTargetId,
@@ -64,7 +65,17 @@ export function systemRequestTargetGuidance(
   toolName: string,
   snapshot: SystemTargetSnapshot,
   hasRuntimePathResolver: boolean,
+  sandboxed = false,
 ): string {
+  if (usesCommandTargetContract(toolName) && sandboxed) {
+    const routes = snapshot.map(route => {
+      if (route.kind === "native")
+        return route.target.transport === "native" ? `${route.target.id}: cwd '.' for the project or private session workspace` : `${route.target.id}: interop unavailable`;
+      return route.capabilities?.includes(SYSTEM_SANDBOX_CAPABILITY)
+        ? `${route.target}: Companion empty workspace, cwd '.'` : `${route.target}: Companion sandbox unavailable`;
+    });
+    return ` Sandbox: Bash (Linux Bash on Windows); no elevation. Write output files relative to cwd. ${routes.join("; ")}.`;
+  }
   if (usesCommandTargetContract(toolName))
     return systemCommandGuidance(snapshot, hasRuntimePathResolver);
   return ` Available targets for this request: ${snapshot.map(routeTargetId).join(", ")}.`;

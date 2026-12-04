@@ -4,6 +4,11 @@ import { createSuperContinuation } from "../context/super-compaction/continuatio
 import { parseSemanticCompactionOutput } from "../context/semantic-compaction/parser.js";
 import { createSemanticCompactionFormat } from "../context/semantic-compaction/format.js";
 import {
+  projectAnthropicFormat,
+  projectOllamaFormat,
+  projectOpenAIResponsesFormat,
+} from "../../model-gateway/structured-output/projection.js";
+import {
   createSemanticCompactionSha256Fingerprint as hash,
   type SemanticCompactionContinuation,
 } from "../context/semantic-compaction/contracts.js";
@@ -84,4 +89,28 @@ test("the persisted format distinguishes full RAW handoffs from bounded structur
   expect(
     isValidSemanticCompactionContinuation(structured("x".repeat(2_000))),
   ).toBe(true);
+});
+
+test("a model-authored list may exceed the offered count, while a RAW list keeps its bound", () => {
+  const findings = Array.from({ length: 25 }, () => "finding");
+  const structuredList = { ...structured("state"), findings };
+  expect(parse(structuredList).ok).toBe(true);
+  expect(isValidSemanticCompactionContinuation(structuredList)).toBe(true);
+  expect(
+    isValidSemanticCompactionContinuation({
+      ...createSuperContinuation("state"),
+      findings,
+    }),
+  ).toBe(false);
+});
+
+test("the offered list count reaches every provider that can enforce it", () => {
+  const format = createSemanticCompactionFormat(sources, 4_800);
+  const anthropic = projectAnthropicFormat(format);
+  if (anthropic.transport !== "tool") throw new Error("expected the tool carrier");
+  // The Anthropic grammar rejects the bound, so its model never sees the count.
+  expect(anthropic.enforcement.strict).toBe(true);
+  expect(JSON.stringify(anthropic.schema)).not.toContain("maxItems");
+  expect(JSON.stringify(projectOpenAIResponsesFormat(format).format)).toContain('"maxItems":24');
+  expect(JSON.stringify(projectOllamaFormat(format).format)).toContain('"maxItems":24');
 });

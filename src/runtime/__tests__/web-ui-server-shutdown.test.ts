@@ -1,10 +1,11 @@
 import { once } from "node:events";
-import type { Server } from "node:http";
+import { Server } from "node:http";
 import { tmpdir } from "node:os";
 import WebSocket from "ws";
 import { afterEach, expect, test, vi } from "vitest";
 import { RuntimeSetupGateway } from "../../web-ui/runtime-setup-gateway.js";
 import { startWebUiServer } from "../../web-ui/server.js";
+import * as sandboxMaintenance from "../command-sandbox/host/automatic-maintenance-scheduler.js";
 
 const mock = vi.hoisted(() => ({
   server: undefined as Server | undefined,
@@ -44,6 +45,23 @@ afterEach(() => {
   mock.start.mockReset().mockResolvedValue(undefined);
   mock.stop.mockReset().mockResolvedValue(undefined);
   mock.realtime.mockClear();
+});
+
+test.each([
+  {backend: "runtime", startup: true, count: 1},
+  {backend: "runtime", startup: false, count: 0},
+  {backend: "bridge", startup: true, count: 0},
+] as const)("sandbox startup maintenance follows the listening $backend service with explicit startup $startup", async ({backend, startup, count}) => {
+  vi.spyOn(Server.prototype, "listen").mockReturnThis();
+  const schedule = vi.spyOn(sandboxMaintenance, "scheduleSandboxAutoUpdate").mockImplementation(() => {});
+  const cancel = vi.spyOn(sandboxMaintenance, "cancelScheduledSandboxAutoUpdate").mockImplementation(() => {});
+  const handle = startWebUiServer({backend, host:"127.0.0.1", port:0, rootDir:tmpdir(), sandboxMaintenanceOnStart:startup});
+  try {
+    expect(schedule).not.toHaveBeenCalled();
+    mock.server!.emit("listening");
+    expect(schedule).toHaveBeenCalledTimes(count);
+  } finally { await handle.close(); }
+  expect(cancel).toHaveBeenCalledTimes(count);
 });
 
 test.each(["startup", "environment stop"])(

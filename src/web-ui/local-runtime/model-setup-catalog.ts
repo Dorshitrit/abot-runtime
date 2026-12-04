@@ -7,6 +7,7 @@ import { isRecord } from "../../runtime/config/utils.js";
 import { validateRuntimeConfigFile } from "../../runtime/config/validation.js";
 import { hasRuntimeSetupCredential } from "./runtime-setup-credentials.js";
 import { ModelSetupError } from "./model-setup-input.js";
+import { modelProviderCredentialEnvironment } from "../../model-gateway/providers/setup-descriptors.js";
 
 export type ModelSetupOptions = { rootDir: string; configPath?: string };
 
@@ -41,7 +42,7 @@ export async function getModelSetupCatalog(options: ModelSetupOptions) {
         const apiKeyEnv =
           typeof provider.apiKeyEnv === "string"
             ? provider.apiKeyEnv
-            : "OPENAI_API_KEY";
+            : modelProviderCredentialEnvironment(type) ?? "OPENAI_API_KEY";
         return {
           id,
           type,

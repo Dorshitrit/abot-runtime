@@ -3,6 +3,7 @@ import { createWorkspaceRouteController } from "./controllers/workspace-route-co
 import { createPreferenceViewSync } from "./controllers/preference-view-sync.js";
 import { textOf } from "./lib/text-format.js";
 import { createAgentsFeature } from "./agents-feature.js";
+import { createSpacesFeature } from "./spaces-feature.js";
 import { createAutomationsFeature } from "./automations-feature.js";
 import { createSparkChatFeature } from "./spark-chat-feature.js";
 import { createSparkHomeFeature } from "./spark-home-feature.js";
@@ -57,6 +58,7 @@ export async function bootstrapWebApp({
   });
   const agents = createAgentsFeature({ dom, client, shell, getEnvironmentId: () => dom.environmentSelect.value,
     onNavigationChange: () => { routes?.sync(); notifications?.presenceChanged?.(); } });
+  createSpacesFeature({ dom, shell });
   notifications?.setAgents?.(agents);
   routes = navigation
     ? createWorkspaceRouteController({

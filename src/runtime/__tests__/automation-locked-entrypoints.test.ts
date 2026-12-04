@@ -12,12 +12,13 @@ import { createSessionLifecycleStore } from "../session/session-lifecycle-store.
 import type { RuntimeEnvironmentServices } from "../composition.js";
 import type { SchedulerRun } from "../scheduler/contracts.js";
 import { dispatchLocalServiceCall } from "../local-host/app-service-dispatch.js";
-import { createLockedRequestSteeringInbox } from "../request/locked-request-steering.js";
 import { handleRuntimeReplayBridgeMessage } from "../../bridge/runtime-replay.js";
 import { startAgentBridge } from "../../bridge/start-agent-bridge.js";
 import { LocalRequestExecution } from "../../web-ui/local-runtime/request-execution.js";
 import { RealtimeClientHub } from "../../web-ui/local-runtime/realtime-hub.js";
 import type { RuntimeEnvironment } from "../../web-ui/local-runtime/contracts.js";
+import { createEnvironmentPathsFixture } from "./support/environment-paths-fixture.js";
+import { createSignedBridgePhone } from "./support/signed-bridge-phone.js";
 
 const directories: string[] = [];
 
@@ -128,25 +129,24 @@ describe("locked automation session entry points", () => {
     );
   });
 
-  test("Bridge run_request rejects a locked session before opening a request", async () => {
+  test("signed Bridge run_request rejects a locked session before opening a request", async () => {
     const sessions = await lockedStore();
+    const environment = await createEnvironmentPathsFixture();
+    directories.push(environment.rootDir);
+    const config = environment.load();
     const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
     await new Promise<void>((resolve) => server.once("listening", resolve));
     const port = (server.address() as AddressInfo).port;
+    const url = `ws://127.0.0.1:${port}`;
+    const phone = await createSignedBridgePhone(config, url);
     const responses: Record<string, unknown>[] = [];
     server.on("connection", (socket) => {
       socket.on("message", (data) => {
-        const message = JSON.parse(data.toString()) as Record<string, unknown>;
+        const message = phone.receive(JSON.parse(data.toString()));
+        if (!message) return;
         if (message.type === "register") {
           socket.send(JSON.stringify({ type: "registered", ok: true }));
-          socket.send(
-            JSON.stringify({
-              type: "run_request",
-              requestId: "external-request",
-              sessionId: "internal",
-              text: "inject",
-            }),
-          );
+          phone.connect(socket);
         } else {
           responses.push(message);
         }
@@ -154,23 +154,43 @@ describe("locked automation session entry points", () => {
     });
     const run = vi.fn(async () => undefined);
     const bridge = startAgentBridge({
-      url: `ws://127.0.0.1:${port}`,
+      url,
       token: "test-token",
+      runtimeConfig: config,
       sessionStore: sessions,
       requestHandler: { handle: run },
       heartbeatIntervalMs: 10_000,
       heartbeatTimeoutMs: 30_000,
     });
     try {
+      await phone.ready();
+      phone.send({
+        type: "run_request",
+        correlationId: "locked-command",
+        requestId: "external-request",
+        sessionId: "internal",
+        text: "inject",
+      });
       await vi.waitFor(() =>
         expect(responses).toContainEqual(
           expect.objectContaining({
             type: "failed",
             requestId: "external-request",
+            sessionId: "internal",
             error: "automation_session_locked",
           }),
         ),
       );
+      await vi.waitFor(() =>
+        expect(responses).toContainEqual(
+          expect.objectContaining({
+            type: "relay.error",
+            correlationId: "locked-command",
+            code: "automation_session_locked",
+          }),
+        ),
+      );
+      expect(responses.some((response) => response.type === "relay.ack")).toBe(false);
       expect(run).not.toHaveBeenCalled();
     } finally {
       await bridge.stop();
@@ -179,15 +199,8 @@ describe("locked automation session entry points", () => {
     }
   });
 
-  test("a locked inbox cannot accept steering, while an ordinary session remains mutable", async () => {
+  test("an ordinary session remains mutable", async () => {
     const sessions = await lockedStore();
-    const inbox = createLockedRequestSteeringInbox("request-internal");
-    expect(inbox.append({ steerId: "steer-1", text: "inject" })).toEqual({
-      ok: false,
-      reason: "automation_session_locked",
-    });
-    await inbox.close();
-
     await sessions.appendMessage("ordinary", "user", "hello");
     await sessions.assertInteractiveSession!("ordinary");
     expect((await sessions.getSessionById("ordinary"))?.messageCount).toBe(1);

@@ -12,6 +12,7 @@ export async function createContextOverflowFlow(
   provider: "openai" | "openai-chatgpt",
   upstream: () => Response,
   prompt = "Check capacity.",
+  modelStep: "capability.controls" | "execution.file_payload.raw" = "capability.controls",
 ) {
   const artifacts = join(process.cwd(), ".codex/artifacts/hf221-1031/gateway-tests");
   await mkdir(artifacts, { recursive: true });
@@ -44,8 +45,8 @@ export async function createContextOverflowFlow(
   if (!address || typeof address === "string") throw new Error("fixture_port_missing");
   const baseUrl = `http://127.0.0.1:${address.port}`;
   const client = createModelGatewayClient({ baseUrl });
-  const body = { messages: [{ role: "user" as const, content: prompt }], prompt,
-    modelStep: "capability.controls" as const, format: controlsFormat };
+  const body = { messages: [{ role: "user" as const, content: prompt }], prompt, modelStep,
+    ...(modelStep === "capability.controls" ? { format: controlsFormat } : {}) };
   return {
     fetchImpl,
     post(endpoint: "chat" | "raw") {

@@ -1,5 +1,6 @@
 import { isHostIdentifier, isHostRecord } from "./protocol.js";
 
+export const SYSTEM_SANDBOX_CAPABILITY = "system_command_sandbox_v1";
 export const SYSTEM_OUTPUT_CAPABILITY = "system_command_output_v1";
 /** Base64 plus receipts stay below both Companion and broker message limits. */
 export const SYSTEM_OUTPUT_CHUNK_BYTES = 64 * 1024;

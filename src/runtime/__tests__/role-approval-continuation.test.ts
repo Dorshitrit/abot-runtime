@@ -6,7 +6,6 @@ import {
   ROLE_CALL_RESPONSE_MAX_LENGTH,
   ROLE_CALL_RESULT_MAX_LENGTH,
   type RoleCallLedger,
-  type RoleCallFrame,
 } from "../orchestration/role-calls/index.js";
 import {
   captureRoleCallLedgerCheckpoint,

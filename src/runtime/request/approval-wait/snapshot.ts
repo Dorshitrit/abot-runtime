@@ -43,6 +43,7 @@ export type RequestApprovalSnapshot = Readonly<{
   originalPrompt: string;
   seed: PersistedRequestSeed;
   requestWorkingDirectory: string;
+  sandboxProject?: import("../../command-sandbox/request-authority.js").SandboxProjectIdentity;
   toolAttachments: readonly ToolRequestAttachment[];
   runner: RequestApprovalContinuation;
   resources: ReturnType<RequestToolResources["snapshot"]>;

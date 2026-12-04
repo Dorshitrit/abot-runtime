@@ -1,13 +1,11 @@
 import JSZip from "jszip";
 import {
   validateCompanionInstaller,
-  validateWslDistribution,
   type CompanionInstallerInput,
   type InstallerDownload,
 } from "./installer-contract.js";
 import { renderMacCompanionScript } from "./companion-macos.js";
 import { renderLinuxCompanionScript } from "./companion-linux.js";
-import { renderWindowsWslInteropScript } from "./wsl-interop-windows.js";
 
 export { InstallerInputError } from "./installer-contract.js";
 
@@ -36,19 +34,5 @@ export async function renderCompanionInstaller(
       platform: "UNIX",
       compression: "DEFLATE",
     }),
-  };
-}
-
-export async function renderWslInteropInstaller(
-  input: Readonly<{ distribution?: string }>,
-): Promise<InstallerDownload> {
-  const distribution = validateWslDistribution(input.distribution);
-  return {
-    filename: "ABot-Enable-WSL-Interop.cmd",
-    mimeType: "application/octet-stream",
-    contentBase64: Buffer.from(
-      renderWindowsWslInteropScript(distribution),
-      "utf8",
-    ).toString("base64"),
   };
 }

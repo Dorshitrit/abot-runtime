@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { buildWebUiConfig } from "./config/web-ui.js";
 
 import {
@@ -196,6 +196,14 @@ export function loadRuntimeConfig(
 
   return {
     runtimeId: profileSelection.profileId ?? DEFAULT_RUNTIME_ID,
+    ...(typeof fileConfig.toolSandboxEnabled === "boolean"
+      ? { toolSandboxEnabled: fileConfig.toolSandboxEnabled }
+      : {}),
+    ...(fileConfig.toolSandboxEnabled === true ? {
+      sandboxProtectedConfigPaths: [resolve(loadedConfig.path), resolve(options.envPath ?? join(rootDir, ".env")),
+        ...Object.values(modelConfiguration.modelPolicy?.profiles ?? {}).flatMap(profile =>
+          profile.configRef ? [resolve(dirname(loadedConfig.path), profile.configRef)] : [])],
+    } : {}),
     agentBridgeUrl:
       readFirstString(env, ["AGENT_BRIDGE_URL"]) ??
       readConfigString(fileConfig, "agentBridgeUrl") ??

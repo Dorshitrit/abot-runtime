@@ -32,10 +32,10 @@ function budgetForStep(modelStep: ModelStep) {
 describe.each(EA_STEPS)("%s compaction trigger", (modelStep) => {
   test.each([
     ["estimated", 80_000], ["estimated", 89_999],
-    ["estimated", 90_000], ["estimated", 91_000],
+    ["estimated", 90_000], ["estimated", 91_000], ["estimated", 94_704], ["estimated", 94_705],
     ["measured", 80_000], ["measured", 89_999],
-    ["measured", 90_000], ["measured", 91_000],
-  ] as const)("%s input at %i tokens uses the 90 percent boundary", async (measurement, inputTokens) => {
+    ["measured", 90_000], ["measured", 91_000], ["measured", 94_704], ["measured", 94_705],
+  ] as const)("%s input at %i tokens uses the hard input ceiling", async (measurement, inputTokens) => {
     const harness = createAdmissionFixture({
       modelStep, contextWindowTokens: 100_000,
       counts: [inputTokens, 80_000], estimatorOnly: measurement === "estimated",
@@ -56,7 +56,7 @@ describe.each(EA_STEPS)("%s compaction trigger", (modelStep) => {
       contextCompaction: createAdmissionController([stage]),
       accept: (text) => text,
     })).resolves.toBe("ok");
-    const expectedCompactions = inputTokens >= 90_000 ? 1 : 0;
+    const expectedCompactions = inputTokens > 94_704 ? 1 : 0;
     expect(stage.prepare).toHaveBeenCalledTimes(expectedCompactions);
     expect(stage.commit).toHaveBeenCalledTimes(expectedCompactions);
     expect(harness.invoke).toHaveBeenCalledOnce();
@@ -80,7 +80,7 @@ describe.each(EA_STEPS)("%s compaction trigger", (modelStep) => {
       ...createAdmissionController([stage]),
       hasExhaustedVerifiedCompactionSources: proof,
     })).resolves.toBe("ok");
-    expect(proof).toHaveBeenCalledOnce();
+    expect(proof).not.toHaveBeenCalled();
     expect(stage.prepare).not.toHaveBeenCalled();
     expect(harness.invoke).toHaveBeenCalledOnce();
   });

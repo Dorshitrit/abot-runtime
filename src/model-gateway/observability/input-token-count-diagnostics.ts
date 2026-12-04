@@ -6,6 +6,7 @@ import type { ModelGatewayRequest, ResolvedModelInvocation } from "../types.js";
 type CountPhase = "prepare" | "resolve" | "provider_count" | "measurement_record"
   | "response_write" | "bridge_fetch" | "bridge_response" | "bridge_parse";
 type CountFailureKind = "exception" | "provider_result";
+export type InputTokenCountRetryOutcome = "started" | "response_received" | "failed";
 const TRANSPORT_CODES = new Set([
   "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "ECONNABORTED", "EPIPE",
   "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH",
@@ -107,6 +108,21 @@ export class InputTokenCountDiagnostics {
   setPhase(phase: CountPhase): void { this.phase = phase; }
   setProvider(provider: string): void { this.provider = provider; }
   bindInvocation(invocation: ResolvedModelInvocation): void { this.invocation = invocation; }
+
+  transportRetry(outcome: InputTokenCountRetryOutcome): void {
+    try {
+      traceDebug(this.scope, "input_tokens.transport_retry", {
+        diagnosticId: this.diagnosticId,
+        requestId: boundedDiagnosticId(this.requestBody.debugRequestId),
+        modelStep: boundedDiagnosticId(this.requestBody.modelStep),
+        provider: boundedDiagnosticId(this.invocation?.profile.provider),
+        causeCode: "ECONNRESET",
+        outcome,
+      });
+    } catch {
+      // Telemetry must not affect whether the count is sent or returned.
+    }
+  }
 
   observeFetch(fetchImpl: typeof fetch): typeof fetch {
     return async (input, init) => {

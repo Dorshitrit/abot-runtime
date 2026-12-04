@@ -5,6 +5,7 @@ import type {
 } from "./contracts.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import { hasSuperContextContract } from "../../context/super-context-policy.js";
+import { projectInheritedWorkerReportEvidence, type WorkerReportEvidence } from "./worker-report-evidence.js";
 
 const ROLE_DEPENDENCY_LOG_SCOPE = "runtime.role_dependencies";
 
@@ -21,6 +22,7 @@ export type RoleCallDependencyResult = Readonly<
   > & {
     /** Historical assignment of the canonical producer, not a new objective. */
     producerObjective?: string;
+    inheritedReportEvidence?: readonly WorkerReportEvidence[];
   }
 >;
 
@@ -95,7 +97,7 @@ function projectRoleCallDependencyResultsUnchecked(
     throw new Error("role_call_dependency_authority_invalid");
   }
 
-  const results = call.dependencyResultRefs.map((resultRef) => {
+  const roots = call.dependencyResultRefs.map((resultRef) => {
     const result = head.state.results.find(
       (candidate) => candidate.resultRef === resultRef,
     );
@@ -112,6 +114,12 @@ function projectRoleCallDependencyResultsUnchecked(
     ) {
       throw new Error("role_call_dependency_projection_invalid");
     }
+    return { result, producer };
+  });
+  const inherited = hasSuperContextContract(head.policy.authority, "supervisor")
+    ? projectInheritedWorkerReportEvidence(head.state, roots.map(({ result }) => result)) : undefined;
+  const results = roots.map(({ result, producer }) => {
+    const inheritedReportEvidence = inherited?.get(result.resultRef);
     return Object.freeze({
       resultRef: result.resultRef,
       producerCallId: result.producerCallId,
@@ -120,6 +128,7 @@ function projectRoleCallDependencyResultsUnchecked(
       ...(result.steeringVersion !== undefined ? { steeringVersion: result.steeringVersion } : {}),
       summary: result.summary,
       ...(result.receipt ? { receipt: result.receipt } : {}),
+      ...(inheritedReportEvidence ? { inheritedReportEvidence } : {}),
       ...projectSuperWorkerDependencyProvenance(head, call, producer),
     });
   });

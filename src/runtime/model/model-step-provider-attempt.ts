@@ -1,4 +1,5 @@
 import { modelIssueObserver } from "./model-issue-event.js";
+import type { ModelGatewayInvokeResult } from "../ports.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RequestModelInvocationView } from "../request/contracts.js";
 import type { RequestSteeringSnapshot } from "../request/request-steering.js";
@@ -8,6 +9,7 @@ import type { ModelStepInvocationInput, ModelStepOutputDiagnostics } from "./mod
 import type { ModelStepTimeoutIdentity } from "./model-step-timeout-event.js";
 import { invokeModelProvider } from "./provider-failure.js";
 import { projectPromptCacheBoundary } from "./prompt-cache-boundary.js";
+import { projectOutputDiagnostics, resolveOutputIncompleteError, type ModelOutputIncompleteError } from "./provider-completion.js";
 import { ProviderContextRecovery } from "./provider-context-recovery.js";
 import { ProviderStreamRecovery } from "./provider-stream-recovery.js";
 
@@ -23,7 +25,7 @@ type ModelStepAttemptConstructor<T> = Readonly<{
   streamRecovery: ProviderStreamRecovery;
   assertCurrent(): void;
   onProviderRetry(): void;
-  recoverContext?: (signal: AbortSignal) => Promise<ChatMessage[]>;
+  recoverContext?: (signal: AbortSignal, cutoff?: ModelOutputIncompleteError) => Promise<ChatMessage[]>;
   onContextEvent?: (name: string, extra?: Record<string, unknown>) => void;
 }>;
 
@@ -43,9 +45,21 @@ export class ModelStepAttempt {
 
   invokeProvider() {
     const { request, params } = this.input;
-    return this.input.contextRecovery.invoke({
+    return this.input.contextRecovery.invoke<ModelGatewayInvokeResult>({
       messages: this.input.messages, signal: this.signal, recover: this.input.recoverContext,
       identity: { requestId: request.requestId, modelStep: params.modelStep, invocationId: this.identity.invocationId },
+      onOutputRetry: (response) => {
+        this.recordOutputReceived(projectOutputDiagnostics(response.text, response.meta, this.steeringSnapshot.version));
+        this.input.onProviderRetry();
+      },
+      inspectCutoff: (response) => {
+        if (!params.takeOutputHeadroomRetry) return undefined;
+        const diagnostics = projectOutputDiagnostics(response.text, response.meta, this.steeringSnapshot.version);
+        const cutoff = resolveOutputIncompleteError(diagnostics, params.modelStep);
+        if (!cutoff || !params.takeOutputHeadroomRetry()) return undefined;
+        this.input.assertCurrent();
+        return cutoff;
+      },
       invoke: (messages) => invokeModelProvider(params.modelStep, () =>
         this.input.streamRecovery.invoke({
           signal: this.signal,

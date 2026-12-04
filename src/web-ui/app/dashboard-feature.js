@@ -1,5 +1,7 @@
 import { createSocketConnectionFeature } from "./components/socket-connection/feature.js";
 import { createManagedServerHome } from "./components/managed-llama-server/home.js";
+import { createSandboxHome } from "./components/home-connections/sandbox.js";
+import { mountBundledPluginHome } from "./components/dashboard/plugin-home.js";
 import { createWorkspaceConversationOpener } from "./controllers/workspace-conversation-opener.js";
 import { createDashboardWorkspace } from "./components/dashboard/workspace.js";
 import { createDashboardResourcesController } from "./controllers/dashboard-resources-controller.js";
@@ -18,16 +20,29 @@ export function createDashboardFeature({
   selectedEnvironmentId,
   loadSessions,
   openSession,
+  focusSandboxSettings,
   isComposerAvailable,
   passiveLearning,
 }) {
   const openConversation = createWorkspaceConversationOpener({ state, shell, openSession });
   let view;
   let controller;
+  let environmentRevision = 0;
   function canManageHomeResources() {
     if (!isComposerAvailable()) return false;
     if (shell.activeWorkspace() !== "home") return false;
     return document.visibilityState !== "hidden";
+  }
+  async function openSandboxSettings(environment) {
+    const revision = environmentRevision;
+    const currentEnvironment = () => revision === environmentRevision && environment === selectedEnvironmentId() &&
+      !state.environmentChangePending && isComposerAvailable();
+    if (!canManageHomeResources() || !currentEnvironment()) return;
+    const activate = await shell.prepareWorkspaceActivation("plugins", { focus: false });
+    if (!activate || !canManageHomeResources() || !currentEnvironment() || !activate()) return;
+    const destinationRevision = shell.navigationRevision();
+    focusSandboxSettings(() => currentEnvironment() && shell.activeWorkspace() === "plugins" &&
+      shell.navigationRevision() === destinationRevision);
   }
   const resources = createDashboardResourcesController({
     client, getEnvironmentId: selectedEnvironmentId,
@@ -99,29 +114,36 @@ export function createDashboardFeature({
       },
     },
   });
-  const socket = view.socketHost && createSocketConnectionFeature({ panel: view.socketHost, client,
-    getEnvironmentId: selectedEnvironmentId, supported: () => state.config?.backend === "runtime", ready: isComposerAvailable });
-  const llama = view.llamaHost && createManagedServerHome({ panel: view.llamaHost, client,
-    getEnvironmentId: selectedEnvironmentId, supported: () => state.config?.backend === "runtime", ready: isComposerAvailable });
+  const homeServiceOptions = { client, getEnvironmentId: selectedEnvironmentId,
+    supported: () => state.config?.backend === "runtime", ready: isComposerAvailable };
+  const socket = view.socketHost && createSocketConnectionFeature({ ...homeServiceOptions, panel: view.socketHost });
+  const services = [
+    socket,
+    view.gmailHost && mountBundledPluginHome({ ...homeServiceOptions, overview: view.gmailHost,
+      getApiBase: () => state.config?.apiBasePath || "/web-api", load: () => import("/plugin-home/gmail/feature.js") }),
+    view.calendarHost && mountBundledPluginHome({ ...homeServiceOptions, overview: view.calendarHost,
+      getApiBase: () => state.config?.apiBasePath || "/web-api", load: () => import("/plugin-home/google-calendar/home-ui/feature.js") }),
+    view.llamaHost && createManagedServerHome({ ...homeServiceOptions, panel: view.llamaHost }),
+    view.sandboxHost && createSandboxHome({ ...homeServiceOptions, panel: view.sandboxHost, openSettings: openSandboxSettings }),
+  ].filter(Boolean);
   controller.publish();
   document.addEventListener("visibilitychange", controller.visibilityChanged);
   return {
     ...controller,
     compactWidgets: view.compactWidgets,
-    setReady() { controller.setReady(); socket?.sync(); llama?.sync(); },
+    setReady() { controller.setReady(); services.forEach(service => service.sync()); },
     offerSocketSetup: (environment) => socket?.offerSetup(environment),
-    runtimeAvailabilityChanged() { controller.runtimeAvailabilityChanged(); socket?.sync(); llama?.sync(); },
+    runtimeAvailabilityChanged() { controller.runtimeAvailabilityChanged(); services.forEach(service => service.sync()); },
     setActive(value) {
       view.compactWidgets.setWorkspace(value ? "home" : "other");
       controller.setActive(value);
-      socket?.setActive(value);
-      llama?.setActive(value);
+      services.forEach(service => service.setActive(value));
     },
     environmentChanged() {
+      environmentRevision++;
       view.compactWidgets.close({ restoreFocus: false });
       controller.environmentChanged();
-      socket?.sync();
-      llama?.sync();
+      services.forEach(service => service.sync());
     },
     composerHost: view.composerHost,
     setupHost: view.setupHost,

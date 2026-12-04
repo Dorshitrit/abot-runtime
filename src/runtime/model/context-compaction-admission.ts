@@ -4,6 +4,7 @@ import {
 } from "./context-compaction-stage-plan.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import {
+  createContextAdmissionError,
   resolveRequestBudgetInputTokens,
   type RequestMessagesBudgetAssessment,
 } from "../context/request-context-budget.js";
@@ -22,6 +23,7 @@ import {
 import { isCompactionSteeringSuperseded } from "./model-step-steering.js";
 import { ModelStepTimeoutError } from "../steps/model-step-timeout.js";
 import { awaitModelStepWork } from "./model-step-acceptance.js";
+import { assessCompactionConsumer, createCheckpointBudgetMeasurement } from "./context-compaction-budget-measurement.js";
 import {
   prepareProjectionRepair,
   resolveProjectionRepairReason,
@@ -37,6 +39,7 @@ type RetainedStage = Readonly<{
   preparation: ModelStepContextCompactionPreparation;
 }>;
 
+/** Soft pressure is a planning hint for optional context owners. Ordinary model calls use the hard budget. */
 export function requiresContextCompaction(
   eligible: boolean,
   assessment: RequestMessagesBudgetAssessment,
@@ -54,6 +57,7 @@ export function hasReducedProjection(
   previous: RequestMessagesBudgetAssessment,
 ): boolean {
   return (
+    compactionMeasurement(candidate).source === compactionMeasurement(previous).source &&
     resolveRequestBudgetInputTokens(candidate.budget) <
     resolveRequestBudgetInputTokens(previous.budget)
   );
@@ -66,43 +70,12 @@ export function isCompactedEnvelopeAdmissible(
 ): boolean {
   if (!fitsCompactionTarget(candidate, targetInputTokens)) return false;
   if (!candidate.fits) return false;
-  if (requiresContextCompaction(true, candidate)) return false;
   return hasReducedProjection(candidate, original);
-}
-
-function canAdmitPreparedCompactedContext(
-  candidate: CompactionEnvelope,
-  original: RequestMessagesBudgetAssessment,
-  retained: readonly RetainedStage[],
-  plannedStageCount: number,
-  targetInputTokens?: number,
-): boolean {
-  if (!fitsCompactionTarget(candidate.assessment, targetInputTokens)) return false;
-  if (isCompactedEnvelopeAdmissible(candidate.assessment, original))
-    return true;
-  if (!candidate.assessment.fits) return false;
-  if (!hasReducedProjection(candidate.assessment, original)) return false;
-  if (retained.length !== plannedStageCount) return false;
-  if (retained.at(-1)?.preparation.messages !== candidate.messages)
-    return false;
-  return retained.every(
-    ({ preparation }) => preparation.hasExhaustedCompactionSources === true,
-  );
 }
 
 function fitsCompactionTarget(assessment: RequestMessagesBudgetAssessment, target: number | undefined): boolean {
   if (target === undefined) return true;
   return resolveRequestBudgetInputTokens(assessment.budget) <= target;
-}
-
-function canRetainCompactionProjection(
-  candidate: RequestMessagesBudgetAssessment,
-  stageInput: RequestMessagesBudgetAssessment,
-  targetInputTokens: number | undefined,
-): boolean {
-  if (!candidate.fits) return false;
-  if (!fitsCompactionTarget(candidate, targetInputTokens)) return false;
-  return hasReducedProjection(candidate, stageInput);
 }
 
 function canAdmitReusedCompactedContext(
@@ -114,13 +87,8 @@ function canAdmitReusedCompactedContext(
   return controller?.hasExhaustedVerifiedCompactionSources?.(messages) === true;
 }
 
-function hasChangedOptionalContextProjection(
-  candidate: readonly ChatMessage[] | undefined,
-  previous: readonly ChatMessage[],
-): candidate is readonly ChatMessage[] {
-  if (!candidate) return false;
-  return candidate !== previous;
-}
+// A local owner can offer progressively smaller presentations before semantic work begins.
+const MAX_OPTIONAL_PROJECTION_PASSES = 3;
 
 /** The model boundary owns budget decisions; stages own source selection only. */
 export async function admitCompactedContext(
@@ -129,6 +97,7 @@ export async function admitCompactedContext(
       controller: ModelStepContextCompactionController | undefined;
       assess(
         messages: readonly ChatMessage[],
+        signal?: AbortSignal,
       ): Promise<RequestMessagesBudgetAssessment>;
       assertCurrent(): void;
       assertNotAborted(): void;
@@ -147,7 +116,7 @@ export async function admitCompactedContext(
     params.assessment,
     stages[0]?.compactionScope,
     params.onEvent,
-    params.providerOverflowRepair ? "provider_context_overflow" : params.triggerReason,
+    params.providerOverflowRepair?.reason ?? params.triggerReason,
   );
   let current: CompactionEnvelope = params;
   const retained: RetainedStage[] = [];
@@ -159,18 +128,18 @@ export async function admitCompactedContext(
 
   try {
     params.assertCurrent();
-    const optionalProjection = params.controller?.projectForCompaction?.(
-      current.messages,
-    );
-    if (
-      hasChangedOptionalContextProjection(optionalProjection, current.messages)
-    ) {
+    const recoveryTarget = params.providerOverflowRepair?.targetInputTokens;
+    for (let pass = 0; pass < MAX_OPTIONAL_PROJECTION_PASSES; pass++) {
+      if (current.assessment.fits && fitsCompactionTarget(current.assessment, recoveryTarget)) break;
+      const messages = params.controller?.projectForCompaction?.(current.messages);
       params.assertCurrent();
-      const assessment = await params.assess(optionalProjection);
+      if (!messages || messages === current.messages) break;
+      const assessment = await params.assess(messages);
       params.assertCurrent();
-      current = { messages: optionalProjection, assessment };
+      if (!hasReducedProjection(assessment, current.assessment)) break;
+      current = { messages, assessment };
     }
-    if (isCompactedEnvelopeAdmissible(current.assessment, params.assessment, params.providerOverflowRepair?.targetInputTokens)) {
+    if (isCompactedEnvelopeAdmissible(current.assessment, params.assessment, recoveryTarget)) {
       diagnostics.trace("admitted", {
         outcome: "admitted",
         reason: "optional_context_removed_within_budget",
@@ -204,24 +173,38 @@ export async function admitCompactedContext(
     params.assertCurrent();
     diagnostics.start();
     if (!params.controller)
-      throw new Error("request_context_compaction_required");
+      throw createContextAdmissionError("request_context_compaction_required", params.identity.modelStep, current.assessment);
 
-    // Finish the captured compaction cycle before its caller applies new steering.
-    // Cancellation still fences every preparation, measurement and commit.
     for (const [stageIndex, stage] of stages.entries()) {
       activeStage = stage;
       params.assertNotAborted();
       const onProgress = diagnostics.observePreparation(stage, 1);
       const stageInput = current.assessment;
+      const measureCheckpointBudget = createCheckpointBudgetMeasurement(
+        params.assess, params.assertNotAborted, diagnostics,
+        stage.nextStepReserveTokens, params.providerOverflowRepair?.targetInputTokens,
+      );
+      const assessConsumerInput = stageIndex === stages.length - 1
+        ? assessCompactionConsumer(params.assess, params.providerOverflowRepair?.targetInputTokens)
+        : undefined;
       const prepare = () => stage.prepare(current.messages, {
         onProgress,
+        ...(measureCheckpointBudget ? { measureCheckpointBudget } : {}),
+        ...(assessConsumerInput ? { assessConsumerInput } : {}),
         async canRetainProjection(messages) {
           params.assertNotAborted();
           const candidate = await params.assess(messages);
           params.assertNotAborted();
-          return canRetainCompactionProjection(
+          return isCompactedEnvelopeAdmissible(
             candidate, stageInput, params.providerOverflowRepair?.targetInputTokens,
           );
+        },
+        async canAdmitProjection(messages) {
+          params.assertNotAborted();
+          const candidate = await params.assess(messages);
+          params.assertNotAborted();
+          const recoveryTarget = params.providerOverflowRepair?.targetInputTokens;
+          return isCompactedEnvelopeAdmissible(candidate, params.assessment, recoveryTarget);
         },
         ...(params.providerOverflowRepair ? {
           projectionRepair: params.providerOverflowRepair,
@@ -293,6 +276,8 @@ export async function admitCompactedContext(
           diagnostics,
           assertNotAborted: params.assertNotAborted,
           assess: params.assess,
+          measureCheckpointBudget,
+          assessConsumerInput,
         });
         if (!repaired) continue;
         prepared = repaired.preparation;
@@ -321,11 +306,9 @@ export async function admitCompactedContext(
       });
       diagnostics.trace("stage", { ...candidateMetadata, outcome: "retained" });
       if (
-        canAdmitPreparedCompactedContext(
-          current,
+        isCompactedEnvelopeAdmissible(
+          current.assessment,
           params.assessment,
-          retained,
-          stages.length,
           params.providerOverflowRepair?.targetInputTokens,
         )
       )
@@ -333,11 +316,9 @@ export async function admitCompactedContext(
     }
 
     if (
-      !canAdmitPreparedCompactedContext(
-        current,
+      !isCompactedEnvelopeAdmissible(
+        current.assessment,
         params.assessment,
-        retained,
-        stages.length,
         params.providerOverflowRepair?.targetInputTokens,
       )
     ) {
@@ -351,9 +332,9 @@ export async function admitCompactedContext(
           params.assessment,
         ),
       });
-      if (onlyEmptyActiveSource)
-        throw new Error("context_compaction_sources_empty");
-      throw new Error("context_compaction_projection_not_reduced");
+      const reason = onlyEmptyActiveSource ? "context_compaction_sources_empty" : "context_compaction_projection_not_reduced";
+      throw createContextAdmissionError(reason, params.identity.modelStep, current.assessment,
+        params.providerOverflowRepair?.reason === "provider_context_overflow");
     }
 
     for (const entry of retained) {
@@ -445,7 +426,7 @@ function resolveCompactionExhaustionReason(
 ): string {
   if (!current.fits) return "envelope_exceeds_available_input";
   if (!hasReducedProjection(current, original)) return "projection_not_reduced";
-  return "reduced_above_trigger";
+  return "recovery_target_not_met";
 }
 
 function resolveCompactionFailureReason(

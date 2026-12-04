@@ -9,7 +9,8 @@ import {
 import type { SemanticCompactionGenerationParams } from "../semantic-compaction/generation-contracts.js";
 import { doesSuperCheckpointFit, type prepareSuperCheckpointBudget } from "./checkpoint-budget.js";
 import { projectSuperContinuation } from "./continuation-projection.js";
-import { foldSuperCompactionSource } from "./source-fold.js";
+import { trySuperCapacityFold } from "./capacity-fold.js";
+import { fitSuperCheckpointExcerpts } from "./checkpoint-excerpts.js";
 
 type CheckpointBudget = Awaited<ReturnType<typeof prepareSuperCheckpointBudget>>["budget"];
 
@@ -25,15 +26,18 @@ export async function fitSuperRetainedDigests(
   if (checkpointFits && await canRetainConsumerProjection(params, candidate))
     return candidate;
   const steering = resolveRequestSteeringInbox(params.request.requestSteering);
+  const assertCurrent = () => {
+    params.request.abortSignal.throwIfAborted();
+    assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
+  };
   let replacement = candidate;
   for (const [index, existing] of (params.previous?.sourceDigests ?? []).entries()) {
     const maxCharacters = sourceCharacterLimits[index]!;
     // The inventory already validates each prior digest's text and canonical identity.
     if (!exceedsRetainedDigestWritingTarget(existing.digest, maxCharacters)) continue;
-    params.request.abortSignal.throwIfAborted();
-    assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
+    assertCurrent();
     const source = sources[index]!;
-    const folded = await foldSuperCompactionSource({
+    const folded = await trySuperCapacityFold({
       request: params.request,
       onProgress: (progress) => params.onProgress?.({
         ...progress, unit: "sources", completedUnits: sources.length, totalUnits: sources.length,
@@ -50,9 +54,8 @@ export async function fitSuperRetainedDigests(
       previousContinuation: projectSuperContinuation(params.previous!.continuation).text,
       // The already-authored handoff includes newer outcomes. Never replay an older
       // source into it or author the fresh sources again while reducing this digest.
-    });
-    params.request.abortSignal.throwIfAborted();
-    assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
+    }, assertCurrent);
+    if (!folded) break;
     const sourceDigests = [...replacement.sourceDigests];
     sourceDigests[index] = Object.freeze({
       sourceRef: source.sourceRef,
@@ -68,6 +71,13 @@ export async function fitSuperRetainedDigests(
     if (checkpointFits && await canRetainConsumerProjection(params, replacement))
       return replacement;
   }
+  const excerpt = await fitSuperCheckpointExcerpts(replacement, sources, async checkpoint => {
+    assertCurrent();
+    return await doesSuperCheckpointFit(params, checkpoint, budget) &&
+      (!params.assessCheckpointProjection || (await params.assessCheckpointProjection(checkpoint)).fits) &&
+      await canRetainConsumerProjection(params, checkpoint);
+  });
+  if (excerpt) return excerpt;
   // The consumer owns the original full-envelope rejection and its error code.
   if (checkpointFits) return replacement;
   throw new Error("context_compaction_checkpoint_tokens_exceeded");

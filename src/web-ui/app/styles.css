@@ -34,6 +34,7 @@
 @import url("./styles/41-plugin-discovery.css");
 @import url("./styles/41-plugin-configuration.css");
 @import url("./styles/42-runtime-setup-plugins.css");
+@import url("./styles/42-tool-sandbox.css");
 @import url("./styles/43-model-setup.css");
 @import url("./styles/44-model-provider-cards.css");
 @import url("./styles/47-config-controls.css");
@@ -92,6 +93,7 @@
 @import url("./styles/66-navigation-display.css");
 @import url("./styles/66-navigation-scroll.css");
 @import url("./styles/67-confirmation-dialog.css");
+@import url("./styles/67-conversation-files.css");
 @import url("./styles/68-socket-connection.css");
 @import url("./styles/68-step-timeout.css");
 @import url("./styles/53-project-changes.css");
@@ -100,3 +102,4 @@
 @import url("./styles/57-agents-space.css");
 @import url("./styles/58-agents-conversation.css");
 @import url("./styles/59-agents-onboarding.css");
+@import url("./styles/60-spaces.css");

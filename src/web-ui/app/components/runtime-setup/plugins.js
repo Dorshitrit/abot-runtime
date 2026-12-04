@@ -1,3 +1,5 @@
+import { createSandboxHostControl } from "../tool-sandbox-host.js";
+import { createSetupToolSandbox } from "./tool-sandbox.js";
 import { renderPluginPlatformNotice } from "../plugins/compatibility.js";
 import { escapeAttribute, escapeHtml } from "../../lib/text-format.js";
 
@@ -44,6 +46,7 @@ export function createSetupPluginStep({
   container,
   getEnvironmentId,
   loadPlugins,
+  toolSandboxClient,
   setPlugin,
   onChange,
 }) {
@@ -54,6 +57,9 @@ export function createSetupPluginStep({
     error: "",
     message: "",
   };
+  const host = createSandboxHostControl(toolSandboxClient);
+  const sandbox = createSetupToolSandbox(toolSandboxClient);
+  const sandboxReloadMessage = "Could not confirm the sandbox preference. Reload the selection before continuing.";
   let generation = 0;
   let focusTarget = null;
   const isCurrentPluginOperation = (revision, environment) =>
@@ -61,6 +67,8 @@ export function createSetupPluginStep({
 
   function reset() {
     generation += 1;
+    host.mount(null);
+    sandbox.reset();
     focusTarget = null;
     Object.assign(state, {
       snapshot: null,
@@ -79,10 +87,14 @@ export function createSetupPluginStep({
     state.error = "";
     onChange();
     try {
-      const snapshot = await loadPlugins();
+      const [snapshot] = await Promise.all([
+        loadPlugins(),
+        sandbox.load(environment, () => isCurrentPluginOperation(revision, environment)),
+      ]);
       if (!isCurrentPluginOperation(revision, environment)) return;
       state.snapshot = snapshot;
       state.loaded = true;
+      if (sandbox.needsConfirmation) state.error = sandboxReloadMessage;
     } catch {
       if (isCurrentPluginOperation(revision, environment))
         state.error = "Could not load plugins. Try again before continuing.";
@@ -95,7 +107,8 @@ export function createSetupPluginStep({
   }
 
   async function toggle(target) {
-    if (state.busy) return;
+    if (state.busy || sandbox.needsConfirmation) return;
+    const sandboxToggle = target.dataset.setupToolSandbox === "enabled";
     const pluginId = target.dataset.runtimePluginToggle;
     const capabilityId = target.dataset.runtimeCapability;
     const plugin = state.snapshot?.plugins?.find(
@@ -105,33 +118,36 @@ export function createSetupPluginStep({
       ? plugin?.capabilities?.find((entry) => entry.id === capabilityId)
       : null;
     if (
-      !plugin ||
-      (capabilityId && !capability) ||
-      blockReason(plugin, capability)
+      !sandboxToggle && (!plugin || (capabilityId && !capability) || blockReason(plugin, capability))
     )
       return;
     const enabled = target.checked === true;
     const revision = ++generation;
     const environment = getEnvironmentId();
-    focusTarget = { pluginId, capabilityId };
+    focusTarget = { pluginId, capabilityId, sandboxToggle };
     state.busy = true;
     state.error = "";
     state.message = "";
     onChange();
     try {
-      const snapshot = await setPlugin({
-        pluginId,
-        enabled,
-        ...(capabilityId ? { capabilityId } : {}),
-      });
-      if (!isCurrentPluginOperation(revision, environment)) return;
-      state.snapshot = snapshot;
+      const isCurrent = () => isCurrentPluginOperation(revision, environment);
+      if (sandboxToggle) {
+        await sandbox.save(enabled, environment, isCurrent);
+      } else {
+        const snapshot = await setPlugin({
+          pluginId, enabled, ...(capabilityId ? { capabilityId } : {}),
+        });
+        if (isCurrent()) state.snapshot = snapshot;
+      }
+      if (!isCurrent()) return;
       state.message =
         "Selection saved. It will take effect when you finish setup.";
     } catch {
       if (isCurrentPluginOperation(revision, environment))
         state.error =
-          "Could not save this selection. Your previous selection is still shown. Try again.";
+          sandboxToggle
+            ? sandboxReloadMessage
+            : "Could not save this selection. Your previous selection is still shown. Try again.";
     } finally {
       if (isCurrentPluginOperation(revision, environment)) {
         state.busy = false;
@@ -150,12 +166,14 @@ export function createSetupPluginStep({
       ${globalBlocked ? '<p class="runtime-setup-feedback">An existing global policy blocks plugins. Your saved policy is preserved.</p>' : ""}
       ${state.error ? `<p class="runtime-setup-feedback error" role="alert">${escapeHtml(state.error)}</p><button type="button" class="runtime-setup-inline-action" data-runtime-setup-action="plugins-reload">Reload selection</button>` : state.message ? `<p class="runtime-setup-feedback" role="status">${escapeHtml(state.message)}</p>` : ""}
       ${state.busy ? '<p class="runtime-setup-feedback" role="status">Saving or loading plugin selection…</p>' : ""}
-      <ul class="runtime-plugin-list">${plugins.map((plugin) => renderPluginCard(plugin, state.busy)).join("")}</ul>
+      ${sandbox.markup(state.busy)}
+      <ul class="runtime-plugin-list">${plugins.map((plugin) => renderPluginCard(plugin, state.busy || sandbox.needsConfirmation)).join("")}</ul>
       ${state.loaded && !plugins.length ? '<p class="runtime-setup-feedback">No installed plugins found. You can add plugins later.</p>' : ""}
     </div>`;
   }
 
   function afterPaint({ restoreFocus = true } = {}) {
+    host.mount(container.querySelector?.("[data-tool-sandbox-host]"));
     for (const input of container.querySelectorAll?.(
       "[data-runtime-plugin-toggle]",
     ) || []) {
@@ -168,8 +186,12 @@ export function createSetupPluginStep({
       )
         input.focus?.({ preventScroll: true });
     }
+    for (const input of container.querySelectorAll?.("[data-setup-tool-sandbox]") || []) {
+      input.addEventListener("change", () => void toggle(input));
+      if (restoreFocus && !state.busy && focusTarget?.sandboxToggle) input.focus?.({ preventScroll: true });
+    }
     if (!state.busy) focusTarget = null;
   }
 
-  return { state, reset, load, markup, afterPaint, toggle };
+  return { state, reset, load, markup, afterPaint, toggle, hide: () => host.mount(null) };
 }

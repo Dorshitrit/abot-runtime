@@ -209,11 +209,6 @@
   border-top: 1px solid var(--config-line);
 }
 
-.config-memory-layout {
-  display: grid;
-  min-width: 0;
-}
-
 .config-category-panel[hidden] {
   display: none;
 }
@@ -237,11 +232,9 @@
 }
 
 .config-section-header,
-.config-subheader,
 .config-calibration-title,
 .config-file-meta,
-.config-file-actions,
-.config-section-actions {
+.config-file-actions {
   min-width: 0;
 }
 
@@ -295,8 +288,7 @@
   font-size: var(--font-size-xs);
 }
 
-.config-file-actions,
-.config-section-actions {
+.config-file-actions {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
@@ -306,9 +298,7 @@
 }
 
 .config-file-status,
-.config-raw-status,
-.config-section-actions > span,
-.config-section-kicker {
+.config-raw-status {
   color: var(--config-faint);
   font-size: var(--font-size-xs);
   font-weight: 400;
@@ -721,8 +711,7 @@
   line-height: 1.45;
 }
 
-.config-form-panel-title,
-.config-subheader {
+.config-form-panel-title {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -730,15 +719,13 @@
   min-width: 0;
 }
 
-.config-form-panel-title strong,
-.config-subheader > div:first-child > span {
+.config-form-panel-title strong {
   color: var(--config-copy);
   font-size: var(--font-size-md);
   font-weight: 400;
 }
 
-.config-form-panel-title span,
-.config-subheader small {
+.config-form-panel-title span {
   overflow: hidden;
   color: var(--config-faint);
   text-overflow: ellipsis;
@@ -781,10 +768,6 @@
   margin: 0;
   padding: 0;
   accent-color: var(--accent);
-}
-
-.config-subheader {
-  padding: 18px 0 10px;
 }
 
 .config-calibration-grid {

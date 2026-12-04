@@ -11,7 +11,7 @@ import { createLocalServiceClients } from "../../runtime/local-host/client-servi
 import { dispatchLocalServiceCall } from "../../runtime/local-host/app-service-dispatch.js";
 import type { RuntimeEnvironmentServices } from "../../runtime/composition.js";
 import { readAgentSessionIds } from "../../runtime/agents/session-association.js";
-import { createAgentDeletion } from "./agent-deletion.js";
+import { createAgentDeletion } from "../../runtime/agents/deletion.js";
 import { WebAgentRegistry } from "./agents-registry.js";
 import type { RuntimeEnvironment } from "./contracts.js";
 

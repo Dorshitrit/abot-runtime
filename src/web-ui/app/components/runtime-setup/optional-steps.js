@@ -14,6 +14,7 @@ export function createSetupOptionalSteps({
   discoverEmbeddingModels,
   saveEmbedding,
   loadPlugins,
+  toolSandboxClient,
   setPlugin,
   loadHostConnection,
   connectLocalHost,
@@ -43,6 +44,7 @@ export function createSetupOptionalSteps({
     container,
     getEnvironmentId,
     loadPlugins,
+    toolSandboxClient,
     setPlugin,
     onChange,
   });
@@ -106,6 +108,7 @@ export function createSetupOptionalSteps({
   }
   function afterPaint(step, options) {
     if (step === 3) plugins.afterPaint(options);
+    else plugins.hide();
     if (step === 4)
       computer?.mount(container.querySelector("[data-onboarding-computer]"));
   }
@@ -128,7 +131,7 @@ export function createSetupOptionalSteps({
     reset,
     canContinueComputer,
     hasComputerStep: Boolean(computer),
-    hide: () => computer?.setActive(false),
-    dispose: () => computer?.dispose(),
+    hide() { plugins.hide(); computer?.setActive(false); },
+    dispose() { plugins.hide(); computer?.dispose(); },
   };
 }

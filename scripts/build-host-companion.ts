@@ -26,9 +26,35 @@ async function companionLicenseNotice(rootDir: string): Promise<string> {
   ].join("\n");
 }
 
+/** The guest receives only Node built-ins and the Linux runner, without any host setup code. */
+export async function buildCommandSandboxGuest(rootDir: string): Promise<Buffer> {
+  const result = await build({
+    absWorkingDir: rootDir,
+    entryPoints: ["src/runtime/command-sandbox/bridge/guest-entry.ts"],
+    platform: "node", target: "node20", format: "cjs", bundle: true,
+    write: false, metafile: true, logLevel: "silent", legalComments: "eof",
+  });
+  const imports = Object.values(result.metafile.outputs).flatMap(file => file.imports);
+  if (imports.some(entry => entry.external && !isBuiltin(entry.path)))
+    throw new Error("The command sandbox guest requires a non-builtin module.");
+  return Buffer.from(result.outputFiles[0].contents);
+}
+
+export async function writeCommandSandboxGuest(rootDir: string, bytes: Buffer): Promise<void> {
+  const output = resolve(rootDir, "dist/src/runtime/command-sandbox/guest.cjs");
+  await mkdir(dirname(output), {recursive: true});
+  const temporary = output + "." + randomUUID() + ".tmp";
+  try {
+    await writeFile(temporary, bytes, {flag: "wx"});
+    await rename(temporary, output);
+  } finally {
+    await rm(temporary, {force: true});
+  }
+}
+
 /** Produce the same native companion for every OS, with no npm runtime dependencies. */
 export async function buildHostCompanionBundle(
-  options: Readonly<{ rootDir?: string; outputPath?: string; entryPoint?: string }> = {},
+  options: Readonly<{ rootDir?: string; outputPath?: string; entryPoint?: string; guest?: Buffer }> = {},
 ): Promise<
   Readonly<{ outputPath: string; bytes: number; inputPaths: string[] }>
 > {
@@ -37,6 +63,7 @@ export async function buildHostCompanionBundle(
     options.outputPath ??
       resolve(rootDir, "dist/src/cli/host-companion-bundle.mjs"),
   );
+  const guest = options.guest ?? await buildCommandSandboxGuest(rootDir);
   const result = await build({
     absWorkingDir: rootDir,
     entryPoints: [options.entryPoint ?? "src/cli/host-companion-entry.ts"],
@@ -54,6 +81,7 @@ export async function buildHostCompanionBundle(
     write: false,
     logLevel: "silent",
     define: {
+      __ABOT_COMPANION_SANDBOX_GUEST__: JSON.stringify(guest.toString("base64")),
       "process.env.WS_NO_BUFFER_UTIL": "'1'",
       "process.env.WS_NO_UTF_8_VALIDATE": "'1'",
     },
@@ -99,6 +127,8 @@ const isBuildHostCompanionEntry =
   process.argv[1] !== undefined &&
   import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isBuildHostCompanionEntry) {
-  const companion = await buildHostCompanionBundle();
+  const guest = await buildCommandSandboxGuest(process.cwd());
+  await writeCommandSandboxGuest(process.cwd(), guest);
+  const companion = await buildHostCompanionBundle({ guest });
   console.log(`built standalone host companion (${companion.bytes} bytes)`);
 }

@@ -30,6 +30,8 @@ function computerMarkup(preview) {
 
 function previewMarkup(summary) {
   const preview = summary.preview;
+  if (preview?.kind === "action") return `<span class="home-account-state"><span class="home-account-connect">${escapeHtml(preview.label)}</span><span class="home-account-detail">${escapeHtml(preview.detail)}</span></span>`;
+  if (preview?.kind === "empty") return `<span class="home-account-state"><strong class="home-account-title">${escapeHtml(summary.title)}</strong>${summary.detail ? `<span class="home-account-detail">${escapeHtml(summary.detail)}</span>` : ""}</span>`;
   if (preview?.kind === "rows") return rowsMarkup(preview);
   if (preview?.kind === "metrics") return metricsMarkup(preview);
   if (preview?.kind === "computer") return computerMarkup(preview);
@@ -76,7 +78,8 @@ export function createHomeWidgetCard({ documentRoot, id, label, icon }) {
     }
     badge.hidden = !badgeMarkup;
     button.dataset.tone = summary.tone || "neutral";
-    button.setAttribute("aria-label", `${label} — open details`);
+    const action = summary.preview?.kind === "action" ? summary.preview.label : "open details";
+    button.setAttribute("aria-label", `${label} — ${action}`);
     const description = [...new Set([summary.title, summary.detail, summary.status, ...previewDescriptions(summary)].filter(Boolean))].join(". ");
     button.setAttribute("aria-description", description);
     button.setAttribute("title", description);

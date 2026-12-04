@@ -215,7 +215,7 @@ describe("current project changes lifecycle", () => {
 
 // Sending a new message must not close and reopen the current Git sidebar.
 import { describe as describeSendPreservation, it as itSendPreservation, expect as expectSendPreservation, vi as viSendPreservation } from "vitest";
-import { readFileSync as readSendPreservationSource } from "node:fs";
+import { projectChangesFixture } from "./support/project-changes-view-fixture.js";
 import { createChatRequestController as createSendPreservationController } from "../../web-ui/app/controllers/chat-request-controller.js";
 
 describeSendPreservation("Git sidebar preservation on chat preparation", () => {
@@ -263,25 +263,17 @@ describeSendPreservation("Git sidebar preservation on chat preparation", () => {
     }
   });
 
-  itSendPreservation("keeps full reset as the default and skips only project changes when requested", () => {
-    const source = readSendPreservationSource(new URL("../../web-ui/app/components/conversation-view.js", import.meta.url), "utf8");
-    const reset = source.match(/  function reset\(\{ preserveProjectChanges = false \} = \{\}\) \{([\s\S]*?)\n  \}/);
-    expectSendPreservation(reset).not.toBeNull();
-    expectSendPreservation(reset?.[1].trim()).toBe(`holdingPosition = false;
-    renderedMessageLayout = "";
-    outsideReasoningBubbles.clear();
-    filePreview.reset();
-    if (!preserveProjectChanges) projectChanges?.reset();
-    viewState.followMessages = true;
-    viewState.scrollSettleVersion += 1;
-    cancelScheduledMessageRender();
-    cancelScheduledThinkingRender();
-    conversationActivity.reset();
-    conversationReasoning.reset();
-    conversationStatus.reset();
-    conversationSchedule.reset();
-    composerContextWindow.reset();
-    composerPlan.reset();
-    messageLinkPreviews.reset();`);
+  itSendPreservation.each([false, true])("resets the answer file card and preserves the Git panel only when requested (preserve=%s)", async preserve => {
+    const f = projectChangesFixture({ width: 1800 });
+    f.view.render();
+    const panel = f.dom.host.querySelector(".conversation-project-changes-preview")!;
+    await viSendPreservation.waitFor(() => expectSendPreservation(panel.hidden).toBe(false));
+    expectSendPreservation(f.dom.chat.querySelector(".answer-files")?.hidden).toBe(false);
+
+    if (preserve) f.view.reset({ preserveProjectChanges: true });
+    else f.view.reset();
+
+    expectSendPreservation(panel.hidden).toBe(!preserve);
+    expectSendPreservation(f.dom.chat.querySelector(".answer-files")).toBeNull();
   });
 });

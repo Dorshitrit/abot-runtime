@@ -1,5 +1,4 @@
 import {
-  SEMANTIC_COMPACTION_LIST_MAX_COUNT,
   SEMANTIC_COMPACTION_TEXT_MAX_LENGTH,
   type SemanticCompactionContinuation,
   type SemanticCompactionDigest,
@@ -49,6 +48,7 @@ const SHA256_DIGEST_PATTERN = /^(?:sha256:)?[a-f\d]{64}$/iu;
 export function parseSemanticCompactionOutput(
   text: string,
   expectedSources: readonly SemanticCompactionSourceIdentity[],
+  sourceKeyOffset = 0,
 ): SemanticCompactionParseResult {
   let decoded: unknown;
   try {
@@ -67,7 +67,7 @@ export function parseSemanticCompactionOutput(
     return failure("context_compaction_continuation_invalid");
   }
   const digests = decoded.sourceDigests;
-  const sourceSlots = bindSemanticCompactionSourceSlots(expectedSources);
+  const sourceSlots = bindSemanticCompactionSourceSlots(expectedSources, sourceKeyOffset);
   const expectedRefs = expectedSources.map(({ sourceRef }) => sourceRef);
   if (
     expectedRefs.length === 0 ||
@@ -160,13 +160,9 @@ function boundedText(value: unknown): string | undefined {
     : undefined;
 }
 
+/** Any number of entries: the checkpoint token budget bounds the list, not a count the provider may not enforce. */
 function boundedTextList(value: unknown): readonly string[] | undefined {
-  if (
-    !Array.isArray(value) ||
-    value.length > SEMANTIC_COMPACTION_LIST_MAX_COUNT
-  ) {
-    return undefined;
-  }
+  if (!Array.isArray(value)) return undefined;
   const entries = value.map(boundedText);
   return entries.some((entry) => entry === undefined)
     ? undefined

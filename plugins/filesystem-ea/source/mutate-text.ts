@@ -23,8 +23,8 @@ export function createMutationHandler(paths: FilesystemPathService, references: 
       const snapshot = await readSnapshot(bound.target);
       if (!sameSourceVersion(bound.binding.version, versionKey(snapshot.version))) fail("filesystem_target_changed", "The target changed after preparation; no changes were applied.");
       const source = snapshot.content ?? "";
-      const edits = resolvePreparedFileEdits(bound.binding, bound.body);
-      const changedEdits = edits.filter((edit) => source.slice(edit.start, edit.end) !== edit.newText);
+      const edit = resolvePreparedFileEdit(bound.binding, bound.body);
+      const changedEdits = source.slice(edit.start, edit.end) === edit.newText ? [] : [edit];
       const { content, ranges } = applyEdits(source, changedEdits);
       if (content.includes("\0") || Buffer.from(content, "utf8").toString("utf8") !== content)
         fail("ea_content_invalid", "Expected exact, well-formed UTF-8 text without binary NUL bytes.");
@@ -49,12 +49,12 @@ export function createMutationHandler(paths: FilesystemPathService, references: 
         },
       }, context?.resultBudget);
       if (!result.ok) return result;
-      const reservation = bound.binding.mode === "range" ? references.reserveCommitted({
+      const reservation = bound.binding.mode !== "create" ? references.reserveCommitted({
         path: bound.target.absolutePath, targetPath: bound.target.logicalPath,
-        start: bound.binding.start!, end: bound.binding.start! + bound.body.length,
+        start: edit.start, end: edit.start + edit.newText.length,
       }, bound.binding.id) : undefined;
       try {
-        const receipt = reservation ? prepareCommittedRangeReceipt(result, reservation, context?.resultBudget) : undefined;
+        const receipt = reservation ? prepareCommittedRangeReceipt(result, reservation, context?.resultBudget, bound.binding.mode === "append_after" ? "inserted" : "replacement") : undefined;
         if (receipt?.failure) return receipt.failure;
         if (changed) {
           context?.abortSignal?.throwIfAborted();
@@ -74,9 +74,10 @@ export function createMutationHandler(paths: FilesystemPathService, references: 
   };
 }
 
-function resolvePreparedFileEdits(binding: PayloadBinding, body: string): readonly TextEdit[] {
-  if (binding.mode === "create") return [{ start: 0, end: 0, newText: body }];
-  if (binding.mode === "range") return [{ start: binding.start!, end: binding.end!, newText: body }];
+function resolvePreparedFileEdit(binding: PayloadBinding, body: string): TextEdit {
+  if (binding.mode === "create") return { start: 0, end: 0, newText: body };
+  if (binding.mode === "append_after") return { start: binding.end!, end: binding.end!, newText: body };
+  if (binding.mode === "range") return { start: binding.start!, end: binding.end!, newText: body };
   return fail("ea_payload_binding_invalid", "This saved file edit requires a new range selection.");
 }
 

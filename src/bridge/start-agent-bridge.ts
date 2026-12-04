@@ -1,39 +1,32 @@
+import { createAuthenticatedBridgeTransport } from "./authenticated-transport.js";
+import { REMOTE_AUTHORITY_FEATURE } from "./authenticated-command-contract.js";
 import { AGENT_NOTIFICATIONS_FEATURE, createAgentNotificationDelivery } from "./agent-notification-delivery.js";
 import { createAgentNotificationJournal } from "./agent-notification-journal.js";
 import type { AgentNotificationSource } from "../runtime/agents/notification-attention.js";
 import WebSocket from "ws";
-import { bindBridgeAgentSessionAccess } from "./agent-session-access.js";
-import { AGENTS_REMOTE_FEATURE, connectBridgeAgentEvents, handleAgentsBridgeMessage, type BridgeAgentsAccess } from "./agents-access.js";
-import { assertInteractiveSession as assertGlobalInteractiveSession } from "../sessions/index.js";
-import { isAutomationSessionLockedError } from "../sessions/automation-session-origin.js";
+import { createSocketPairingControl, SOCKET_PAIRING_FEATURE, type SocketPairingInvitation } from "./socket-pairing-control.js";
+import { AGENTS_REMOTE_FEATURE, type BridgeAgentsAccess } from "./agents-access.js";
+import { openRuntimeConnectionSocket } from "./runtime-socket-authentication.js";
+import type { RuntimeEnrollmentIntent, RuntimeTransportIdentity } from "./runtime-transport-identity.js";
 
-import type { RunRequestMessage } from "../runtime/request/contracts.js";
 import type { RuntimeRequestHandler } from "../runtime/composition.js";
 import { traceDebug } from "../runtime/observability/debug-logger.js";
 import { normalizeRuntimeId } from "../shared/agent.js";
 import { DEFAULT_AGENT_BRIDGE_URL } from "../shared/constants.js";
 import { loadDotEnvFile } from "../shared/load-dotenv.js";
-import { handleRuntimeAdminBridgeMessage } from "./runtime-admin.js";
-import { handleRuntimeReplayBridgeMessage } from "./runtime-replay.js";
-import { createBridgeRequestSteeringRegistry } from "./request-steering.js";
-import { publishRequestAdmissionFailure } from "./request-admission-failure.js";
 import { createBoundBridgeRequestHandler } from "./bound-request-handler.js";
 import type {
   EventSinkFactory,
   ModelGatewayClient,
   RuntimeConfig,
   SessionStore,
-  ToolApprovalController,
-  ToolApprovalDecision,
   ToolRegistry,
 } from "../runtime/ports.js";
 import type { RuntimeAttachmentStore } from "../runtime/attachments/store.js";
 import { loadRuntimeModelCatalog } from "../runtime/model/model-catalog.js";
 import { REQUEST_STEERING_FEATURE } from "../runtime/request/request-steering.js";
-import { createBridgeApprovalAccess } from "./request-approval-access.js";
-import { REQUEST_APPROVALS_FEATURE, refuseUnsupportedApprovalMessage } from "./request-approval-protocol.js";
+import { REQUEST_APPROVALS_FEATURE } from "./request-approval-protocol.js";
 import { SPARK_CHAT_FEATURE } from "../runtime/spark-chat/contracts.js";
-import { handleSparkChatBridgeMessage, resolveBridgeSparkRequest } from "./spark-chat-access.js";
 
 export type AgentBridgeOptions = {
   runtimeConfig?: RuntimeConfig;
@@ -42,6 +35,9 @@ export type AgentBridgeOptions = {
   subscribeAgentEvents?: (listener: (revision: number) => void) => () => void;
   url?: string;
   token?: string;
+  identity?: RuntimeTransportIdentity;
+  enrollment?: RuntimeEnrollmentIntent;
+  notificationJournalId?: string;
   runtimeId?: string;
   /** Exact, case-sensitive identity from an explicitly imported Socket grant. */
   registrationRuntimeId?: string;
@@ -63,6 +59,7 @@ export type AgentBridgeOptions = {
 export type AgentBridgeHandle = {
   stop: () => Promise<void>;
   getStatus: () => AgentBridgeConnectionStatus;
+  createPhoneInvitation: () => Promise<SocketPairingInvitation>;
 };
 
 export type AgentBridgeConnectionStatus = {
@@ -71,19 +68,13 @@ export type AgentBridgeConnectionStatus = {
   connectionId: number;
   state: "connecting" | "open" | "closed" | "stopped";
   registered: boolean;
-  connectionError?: "socket_connection_rejected" | "socket_connection_unreachable";
+  connectionError?: "socket_connection_rejected" | "socket_connection_unreachable" | "socket_connection_update_required" | "socket_connection_enrollment_unknown";
   reconnectAttempt: number;
   lastOpenAt?: string;
   lastRegisteredAt?: string;
   lastMessageAt?: string;
   lastPongAt?: string;
   nextReconnectAt?: string;
-};
-
-type PendingToolApproval = {
-  requestId: string;
-  allowLegacyResponse: boolean;
-  resolve: (decision: ToolApprovalDecision) => void;
 };
 
 const DEFAULT_RECONNECT_BASE_MS = 1_000;
@@ -141,10 +132,6 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function getString(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 function readBooleanEnv(value: string | undefined): boolean | undefined {
   const normalized = value?.trim().toLowerCase();
   if (!normalized) {
@@ -160,8 +147,8 @@ export function startAgentBridge(
   options: AgentBridgeOptions = {},
 ): AgentBridgeHandle {
   loadDotEnvFile();
-  const token = options.token || process.env.AGENT_BRIDGE_TOKEN;
-  if (!token) throw new Error("AGENT_BRIDGE_TOKEN required");
+  const token = options.identity ? undefined : options.token || process.env.AGENT_BRIDGE_TOKEN;
+  if (!options.identity && !token) throw new Error("AGENT_BRIDGE_TOKEN required");
 
   if (options.registrationRuntimeId !== undefined && (typeof options.registrationRuntimeId !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(options.registrationRuntimeId)))
     throw new Error("runtime_bridge_connection_invalid");
@@ -199,7 +186,6 @@ export function startAgentBridge(
     options.lifecycleTraceEnabled ??
     readBooleanEnv(process.env.AGENT_BRIDGE_TRACE_LIFECYCLE) ??
     false;
-  const agentSessions = bindBridgeAgentSessionAccess(options);
   const modelCatalog = options.runtimeConfig
     ? {
         schemaVersion: 1 as const,
@@ -223,29 +209,26 @@ export function startAgentBridge(
   let lastRegisteredAt: number | undefined;
   let lastMessageAt: number | undefined;
   let lastPongAt: number | undefined;
-  const pendingToolApprovals = new Map<string, PendingToolApproval>();
-  const requestSteering = createBridgeRequestSteeringRegistry(
-    requestHandler.steer,
-  );
-  const approvalAccess = requestHandler.approvalControls && options.sessionStore
-    ? createBridgeApprovalAccess({
-        controls: requestHandler.approvalControls, sessions: options.sessionStore,
-        currentSocket: () => stopped ? undefined : ws,
-        legacyController: () => createToolApprovalController(), steer: requestHandler.steer,
-      })
-    : undefined;
-  const unsubscribeAgents = connectBridgeAgentEvents(options.subscribeAgentEvents, () => registered && !stopped ? ws : undefined);
   const agentNotifications = options.agentNotifications && options.runtimeConfig
     ? createAgentNotificationDelivery({ source: options.agentNotifications,
-        journal: createAgentNotificationJournal(options.runtimeConfig.paths.runtimeDir, [url, runtimeId, token]),
+        journal: createAgentNotificationJournal(options.runtimeConfig.paths.runtimeDir,
+          [url, runtimeId, options.identity?.keyId ?? token!], Date.now, options.notificationJournalId),
         subscribe: options.subscribeAgentEvents,
         onError: () => console.error("Agent notification delivery needs attention."),
       }) : undefined;
-  const features = [REQUEST_STEERING_FEATURE,
+  const features = [REMOTE_AUTHORITY_FEATURE, SOCKET_PAIRING_FEATURE, REQUEST_STEERING_FEATURE,
+    ...(options.sessionStore ? ["session_mutation_v1"] : []),
     ...(agentNotifications ? [AGENT_NOTIFICATIONS_FEATURE] : []),
     ...(options.agents ? [AGENTS_REMOTE_FEATURE] : []),
-    ...(approvalAccess ? [REQUEST_APPROVALS_FEATURE] : []),
+    ...(requestHandler.approvalControls && options.sessionStore ? [REQUEST_APPROVALS_FEATURE] : []),
     ...(requestHandler.sparkChat ? [SPARK_CHAT_FEATURE] : [])];
+  const authenticated = createAuthenticatedBridgeTransport({ options, requestHandler, runtimeId, url, features, modelCatalog,
+    currentSocket: () => stopped ? undefined : ws });
+  const pairingOrigin = new URL(url);
+  pairingOrigin.protocol = pairingOrigin.protocol === "wss:" ? "https:" : "http:";
+  const socketPairing = createSocketPairingControl({ runtimeId, serverOrigin: pairingOrigin.origin,
+    currentSocket: () => stopped ? undefined : ws });
+  const unsubscribeAgents = options.subscribeAgentEvents?.(revision => authenticated.changed(revision)) ?? (() => {});
 
   function getStatus(): AgentBridgeConnectionStatus {
     return {
@@ -319,75 +302,6 @@ export function startAgentBridge(
     if (!statusTimer) return;
     clearInterval(statusTimer);
     statusTimer = undefined;
-  }
-
-  function createToolApprovalController(allowLegacyResponse = true): ToolApprovalController {
-    return {
-      requestToolApproval: (request, options) =>
-        new Promise<ToolApprovalDecision>((resolve) => {
-          if (options?.abortSignal?.aborted) {
-            resolve({
-              approved: false,
-              reason: "Tool approval was cancelled.",
-            });
-            return;
-          }
-
-          const complete = (decision: ToolApprovalDecision) => {
-            pendingToolApprovals.delete(request.approvalId);
-            options?.abortSignal?.removeEventListener("abort", onAbort);
-            resolve(decision);
-          };
-          const onAbort = () => {
-            complete({
-              approved: false,
-              reason: "Tool approval was cancelled.",
-            });
-          };
-          options?.abortSignal?.addEventListener("abort", onAbort, {
-            once: true,
-          });
-          pendingToolApprovals.set(request.approvalId, {
-            requestId: request.requestId,
-            allowLegacyResponse,
-            resolve: complete,
-          });
-          trace("tool_approval.pending", {
-            requestId: request.requestId,
-            approvalId: request.approvalId,
-            tool: request.call.tool,
-          });
-        }),
-    };
-  }
-
-  function handleToolApprovalResponse(msg: Record<string, unknown>): boolean {
-    if (msg.type !== "tool_approval_response") {
-      return false;
-    }
-    const approvalId = getString(msg.approvalId);
-    if (!approvalId) {
-      trace("tool_approval.invalid_response", {
-        reason: "missing_approval_id",
-      });
-      return true;
-    }
-    const pending = pendingToolApprovals.get(approvalId);
-    if (!pending) {
-      trace("tool_approval.unknown_response", { approvalId });
-      return true;
-    }
-    if (!pending.allowLegacyResponse) return true;
-    pending.resolve({
-      approved: msg.approved === true,
-      reason: getString(msg.reason).trim() || undefined,
-    });
-    trace("tool_approval.resolved", {
-      requestId: pending.requestId,
-      approvalId,
-      approved: msg.approved === true,
-    });
-    return true;
   }
 
   function computeReconnectDelayMs(): number {
@@ -490,77 +404,14 @@ export function startAgentBridge(
       traceLifecycle("registered", { connectionId: currentConnectionId });
       logStatus("registered");
       agentNotifications?.registered(currentWs, msg);
+      socketPairing.registered(currentWs, msg);
       return;
     }
 
-    try {
-      if (agentNotifications?.receive(currentWs, msg)) return;
-      if (await handleAgentsBridgeMessage(currentWs, msg, options.agents)) return;
-      if (await agentSessions?.handle(currentWs, msg)) return;
-      if (await handleSparkChatBridgeMessage(currentWs, msg, requestHandler.sparkChat)) return;
-      if (refuseUnsupportedApprovalMessage(currentWs, msg, Boolean(approvalAccess))) return;
-      if (await approvalAccess?.handleMessage(currentWs, msg)) return;
-      if (
-        await handleRuntimeAdminBridgeMessage(currentWs, msg, {
-          rootDir: options.runtimeConfig?.paths.rootDir,
-          env: process.env,
-          modelGatewayUrl: options.runtimeConfig?.modelGatewayUrl,
-        })
-      ) {
-        return;
-      }
-      if (
-        await handleRuntimeReplayBridgeMessage(currentWs, msg, {
-          sessionStore: options.sessionStore,
-          attachmentStore: options.attachmentStore,
-        })
-      ) {
-        return;
-      }
-      if (handleToolApprovalResponse(msg)) {
-        return;
-      }
-      if (await requestSteering.handleMessage(currentWs, msg)) {
-        return;
-      }
-      if (msg.type !== "run_request") return;
-      const sessionId = getString(msg.sessionId).trim();
-      const requestId = getString(msg.requestId);
-      const request = await resolveBridgeSparkRequest(requestHandler.sparkChat,
-        { ...msg, requestId, sessionId } as RunRequestMessage);
-      try {
-        if (sessionId) {
-          if (options.sessionStore)
-            await options.sessionStore.assertInteractiveSession?.(sessionId);
-          else await assertGlobalInteractiveSession(sessionId);
-        }
-      } catch (error) {
-        if (!isAutomationSessionLockedError(error)) throw error;
-        publishRequestAdmissionFailure(currentWs, { ...msg, requestId, sessionId }, error);
-        return;
-      }
-      const steeringInbox = requestSteering.open(requestId);
-      try {
-        const durableApprovals = approvalAccess?.acceptsMode(msg) === true;
-        const run = (requestSocket: WebSocket) => requestHandler.handle(requestSocket, request, {
-          toolApprovalController: createToolApprovalController(!durableApprovals),
-          requestSteering: steeringInbox,
-          ...(durableApprovals ? { durableApprovals: true } : {}),
-        });
-        if (approvalAccess && sessionId && requestId)
-          await approvalAccess.runRequest(currentWs, sessionId, requestId, run);
-        else await run(currentWs);
-      } finally {
-        await requestSteering.close(requestId, steeringInbox);
-      }
-    } catch (error) {
-      publishRequestAdmissionFailure(currentWs, msg, error);
-      trace("message.handle_failed", {
-        connectionId: currentConnectionId,
-        messageType,
-        error: getErrorMessage(error),
-      });
-    }
+    // Notification delivery receipts are transport bookkeeping, never execution authority.
+    if (agentNotifications?.receive(currentWs, msg)) return;
+    if (socketPairing.receive(currentWs, msg)) return;
+    await authenticated.receive(currentWs, currentConnectionId, msg);
   }
 
   function startHeartbeat(
@@ -610,12 +461,18 @@ export function startAgentBridge(
     const currentConnectionId = connectionId;
     traceLifecycle("connect.start", { reason });
 
-    const currentWs = new WebSocket(url, {
-      headers: {
-        Authorization: "Bearer " + token,
-      },
-    });
+    const { socket: currentWs, authenticated: authentication } = openRuntimeConnectionSocket(options.identity ?
+      { runtimeId, url, identity: options.identity, ...(options.enrollment && { enrollment: options.enrollment }) } :
+      { runtimeId, url, token: token! });
     ws = currentWs;
+    let transportAuthenticated = !options.identity;
+    void authentication.then(() => {
+      transportAuthenticated = true;
+      if (options.identity && ws === currentWs && !stopped) sendRegister(currentWs, currentConnectionId);
+    }).catch((error: Error) => {
+      if (ws !== currentWs || stopped) return;
+      connectionError = error.message === "socket_connection_update_required" ? error.message : "socket_connection_rejected";
+    });
 
     currentWs.on("open", () => {
       if (ws !== currentWs || stopped) {
@@ -626,7 +483,7 @@ export function startAgentBridge(
       lastPongAt = lastOpenAt;
       traceLifecycle("socket.open", { connectionId: currentConnectionId });
       logStatus("open");
-      sendRegister(currentWs, currentConnectionId);
+      if (!options.identity) sendRegister(currentWs, currentConnectionId);
       startHeartbeat(currentWs, currentConnectionId);
     });
 
@@ -638,6 +495,7 @@ export function startAgentBridge(
     });
 
     currentWs.on("message", (raw) => {
+      if (!transportAuthenticated) return;
       void handleMessage(currentWs, currentConnectionId, raw);
     });
 
@@ -651,11 +509,12 @@ export function startAgentBridge(
     });
 
     currentWs.on("close", (code, reasonBuffer) => {
+      socketPairing.disconnect(currentWs);
       agentNotifications?.disconnect(currentWs);
-      approvalAccess?.disconnect(currentWs);
       if (ws !== currentWs) {
         return;
       }
+      authenticated.disconnect(currentConnectionId);
       clearHeartbeatTimer();
       registered = false;
       if (!stopped && code === 1008) connectionError = "socket_connection_rejected";
@@ -685,21 +544,16 @@ export function startAgentBridge(
 
   return {
     getStatus,
+    createPhoneInvitation: socketPairing.create,
     stop: async () => {
       stopped = true;
+      socketPairing.disconnect();
       unsubscribeAgents();
       await agentNotifications?.stop();
-      approvalAccess?.stop();
+      authenticated.stop(connectionId);
       clearReconnectTimer();
       clearHeartbeatTimer();
       clearStatusTimer();
-      for (const pending of pendingToolApprovals.values()) {
-        pending.resolve({
-          approved: false,
-          reason: "Tool approval was cancelled.",
-        });
-      }
-      pendingToolApprovals.clear();
       traceLifecycle("stop.requested");
       const currentWs = ws;
       if (

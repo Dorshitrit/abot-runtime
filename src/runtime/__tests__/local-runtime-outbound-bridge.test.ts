@@ -21,7 +21,7 @@ afterEach(async () => {
 
 function mockTransport() {
   const stop = vi.fn(async () => {});
-  open.mockReturnValue({ stop, getStatus: vi.fn() });
+  open.mockReturnValue({ stop, getStatus: vi.fn(), createPhoneInvitation: vi.fn() });
   return stop;
 }
 

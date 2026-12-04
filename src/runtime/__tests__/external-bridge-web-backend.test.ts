@@ -1,6 +1,6 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { ExternalBridgeWebBackend } from "../../web-ui/external-bridge-backend.js";
 
@@ -45,6 +45,16 @@ describe("external bridge web backend", () => {
       await closeServer(upstream);
       upstream = undefined;
     }
+  });
+
+  test.each(["home", "update", "auto-update"])("keeps the local sandbox %s route off the external bridge", async (action) => {
+    const backend = new ExternalBridgeWebBackend({
+      apiBaseUrl: "", apiToken: "", realtimeUrl: "", healthUrl: "", agentModeUrl: "", assistantHostUrl: "",
+    });
+    const response = {writeHead: vi.fn(), end: vi.fn()};
+    expect(await backend.handleHttp({} as IncomingMessage, response as unknown as ServerResponse, "/web-api/runtime/tool-sandbox/" + action)).toBe(true);
+    expect(response.writeHead).toHaveBeenCalledWith(403, expect.anything());
+    expect(JSON.parse(response.end.mock.calls[0][0] as string)).toEqual({ok: false, error: "local_request_required"});
   });
 
   test("proxies web-api requests through the external bridge contract", async () => {

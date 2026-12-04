@@ -1,5 +1,4 @@
 import type {
-  ModelGatewayEmbeddingRequest,
   ModelGatewayPolicyConfig,
   ModelGatewayRequest,
   ResolvedModelInvocation,
@@ -56,11 +55,6 @@ export type ModelGatewayStatusResult = {
   startedAt: string;
   now: string;
 };
-
-export type ProviderRequestAbortScopeParams = Readonly<{
-  endpoint: "chat" | "raw" | "input_tokens" | "embeddings";
-  requestBody: ModelGatewayRequest | ModelGatewayEmbeddingRequest;
-}>;
 
 export type ProviderFetchParams = Readonly<{
   endpoint: "chat" | "raw" | "input_tokens";

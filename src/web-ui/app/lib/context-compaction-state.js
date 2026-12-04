@@ -24,10 +24,21 @@ function terminalFingerprint(event) {
     "afterUsedContextPercent",
     "issueCode",
     "reason",
+    "outcome",
   ];
   return JSON.stringify(
     fields.map((key) => [key, typeof event[key], String(event[key])]),
   );
+}
+
+export function isDiscardedCompaction(event) {
+  const name = event.eventName || event.name;
+  return (name === "context.compaction.completed" && event.outcome === "discarded") ||
+    (name === "context.compaction.failed" && event.reason === "projection_grew");
+}
+
+function terminalStatus(event) {
+  return isDiscardedCompaction(event) ? "discarded" : event.name?.replace("context.compaction.", "");
 }
 
 function hasConflictingCycleBinding(cycle, event) {
@@ -104,7 +115,7 @@ export function reduceContextCompaction(cycles, event, requestTerminal = null) {
   if (cycle.terminals.some((receipt) => receipt.fingerprint === fingerprint))
     return cycles;
   const terminals = [...cycle.terminals, { event, fingerprint }];
-  let status = phase;
+  let status = terminalStatus(event);
   if (!canConfirmCompactionTerminal(event, cycle.interruptedAt))
     status = "interrupted";
   if (terminals.length > 1 || cycle.status === "conflicted")
@@ -124,7 +135,7 @@ export function interruptContextCompactions(cycles, terminal) {
     const hasConfirmedTerminal =
       receipt && canConfirmCompactionTerminal(receipt.event, terminal);
     const status = hasConfirmedTerminal
-      ? receipt.event.name.replace("context.compaction.", "")
+      ? terminalStatus(receipt.event)
       : "interrupted";
     next.set(id, { ...cycle, status, interruptedAt: terminal });
   }

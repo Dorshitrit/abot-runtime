@@ -20,6 +20,7 @@ const bundle = { runtimeId: "remote-id", agentBridgeUrl: "wss://relay.example/so
 const status: SocketConnectionStatus = { revision: 8, localEnvironmentId: "dev", remoteRuntimeId: "remote-id",
   serverOrigin: "wss://relay.example", state: "offline", error: null, lastRegisteredAt: null, nextRetryAt: null, source: "managed" };
 const client = {
+  phoneAuthorityStatus: vi.fn(), createPhoneInvitation: vi.fn(), revokePhoneAuthority: vi.fn(),
   status: vi.fn(async () => status),
   preview: vi.fn(async () => ({ localEnvironmentId: "dev", remoteRuntimeId: "remote-id", serverOrigin: "wss://relay.example", bindingConfirmationRequired: true })),
   import: vi.fn(async () => status), pause: vi.fn(async () => status), resume: vi.fn(async () => status), forget: vi.fn(async () => status),
@@ -74,6 +75,21 @@ test("noninteractive and interactive refusal preserve the existing binding", asy
   expect(mocks.closePrompt).toHaveBeenCalledTimes(2);
   expect(client.import).not.toHaveBeenCalled();
   expect(client.forget).not.toHaveBeenCalled();
+});
+
+test("warns about losing the previous signing key before confirming a replacement, including an uncertain result", async () => {
+  terminal(true);
+  mocks.ask.mockImplementationOnce(async () => {
+    expect(output.join("\n")).toContain("even if the new connection cannot be confirmed");
+    expect(output.join("\n")).toContain("cannot restore that key");
+    expect(client.import).not.toHaveBeenCalled();
+    return "yes";
+  });
+  client.import.mockResolvedValueOnce({ ...status, error: "socket_connection_enrollment_unknown" });
+  await runSocketConnectionCli(["connect", "--file", file]);
+  expect(mocks.ask).toHaveBeenCalledWith(expect.stringContaining("Replace"));
+  expect(client.import).toHaveBeenCalledTimes(1);
+  expect(output.join("\n")).toContain("socket_connection_enrollment_unknown");
 });
 
 test("approval commits the previewed revision once, reporting a concurrent change without replay", async () => {

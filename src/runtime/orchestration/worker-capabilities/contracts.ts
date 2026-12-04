@@ -338,7 +338,7 @@ export type WorkerCapabilityAdapterProvider<TContext> = Readonly<{
   getAdapters(): readonly WorkerCapabilityAdapter<TContext>[];
 }>;
 
-export type WorkerCapabilityBinding<TContext> = Readonly<{
+export type WorkerCapabilityBinding = Readonly<{
   requestId: string;
   ledger: RoleCallLedger;
   callId: string;

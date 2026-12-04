@@ -69,7 +69,7 @@
           }
         },
         "system_command": {
-          "description": "Run shell commands to inspect or manage files, folders, applications, processes and services on available OS targets, including outside the project directory.",
+          "description": "Run a non-interactive shell command on the selected OS target. With the tool sandbox enabled, use Bash in the available offline workspace. With the sandbox disabled, the target shell can inspect or manage files, applications, processes and services outside the project directory.",
           "routingCapability": "filesystem_inspection",
           "catalogGroups": [
             "system"
@@ -385,7 +385,7 @@
           "description": "Inspect interactive desktops and their capture, accessibility, input and window capabilities; execution routes are not proof of GUI readiness.",
           "routingCapability": "filesystem_inspection",
           "catalogGroups": [
-            "system"
+            "desktop"
           ],
           "developmentRoles": [
             "inspect",
@@ -430,7 +430,7 @@
           "description": "Observe a bound user desktop with a temporary screenshot, bounded accessibility content and fresh observation/window references.",
           "routingCapability": "filesystem_inspection",
           "catalogGroups": [
-            "system"
+            "desktop"
           ],
           "developmentRoles": [
             "inspect",
@@ -532,7 +532,7 @@
           "description": "Perform one native input or focus action from a fresh observation. The tool attempts to return the next image and observation itself; use them for the next action when available.",
           "routingCapability": "filesystem_inspection",
           "catalogGroups": [
-            "system"
+            "desktop"
           ],
           "developmentRoles": [
             "inspect",

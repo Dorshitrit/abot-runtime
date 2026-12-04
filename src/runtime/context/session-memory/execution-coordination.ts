@@ -61,7 +61,10 @@ export function coordinateExecutionHistoryProjection(
       represented = memory.project();
       return controller.project(messages);
     },
-    projectForCompaction: refresh,
+    projectForCompaction(messages) {
+      const current = refresh(messages);
+      return controller.projectForCompaction?.(current) ?? current;
+    },
     getStages() {
       const coveredSourceCount = memory.project().compactableTurnCount;
       return controller.getStages().map((stage) => stage.compactionScope !== "session_history" ? stage : Object.freeze({

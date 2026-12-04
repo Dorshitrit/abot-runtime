@@ -11,6 +11,8 @@ export default defineConfig({
       "src/shared/**/*.test.ts",
       "src/web-ui/**/*.test.ts",
       "tests/private/**/*.test.ts",
+      "plugins/gmail/tests/**/*.test.ts",
+      "plugins/google-calendar/tests/**/*.test.ts",
     ],
   },
 });

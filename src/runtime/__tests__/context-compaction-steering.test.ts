@@ -31,7 +31,7 @@ describe("admission steering freshness", () => {
   test.each(["optional_context", "compaction_projection"] as const)(
     "keeps steering freshness during %s before semantic compaction starts",
     async (projection) => {
-      const harness = createAdmissionFixture({ counts: [23814, 1000] });
+      const harness = createAdmissionFixture({ counts: [29814, 1000] });
       const active = createAdmissionStage("active_request", "active");
       const controller = createAdmissionController([active]);
       const project = (messages: readonly ChatMessage[]) => [...messages];
@@ -239,7 +239,7 @@ describe("admission steering freshness", () => {
 
   test("starts the original step timeout only after compaction admission", async () => {
     vi.useFakeTimers();
-    const harness = createAdmissionFixture({ counts: [23814, 21000] });
+    const harness = createAdmissionFixture({ counts: [29814, 21000] });
     const active = createAdmissionStage("active_request", "active");
     const prepare = active.prepare.getMockImplementation()!;
     active.prepare.mockImplementation(async (messages) => {

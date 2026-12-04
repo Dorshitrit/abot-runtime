@@ -31,6 +31,7 @@ export const EXECUTION_AGENT_DECISION_ACTIONS = Object.freeze([
   "invoke_capability",
   "invoke_capabilities",
   "extend_capability_scope",
+  "load_capabilities",
   "invoke_planner",
   "invoke_auditor",
 ] as const);
@@ -75,6 +76,14 @@ export type ExecutionAgentExtendCapabilityScopeDecision = Readonly<
   ExecutionAgentDecisionPresentation & {
     action: "extend_capability_scope";
     catalogGroupIds: readonly string[];
+  }
+>;
+
+/** Loads full detail of authorized capabilities; it never executes or changes authority. */
+export type ExecutionAgentLoadCapabilitiesDecision = Readonly<
+  ExecutionAgentDecisionPresentation & {
+    action: "load_capabilities";
+    capabilityIds: readonly string[];
   }
 >;
 
@@ -132,6 +141,7 @@ type ExecutionAgentAction =
   | MemoryRecallDecision
   | ExecutionAgentOpenCapabilityScopeDecision
   | ExecutionAgentExtendCapabilityScopeDecision
+  | ExecutionAgentLoadCapabilitiesDecision
   | ExecutionAgentRespondDecision
   | ExecutionAgentBlockedDecision
   | ExecutionAgentInvokeCapabilityDecision
@@ -163,9 +173,15 @@ export type ExecutionAgentResolvedCapabilityInvocation = Readonly<
   }
 >;
 
+/** The Execution Agent step applies loads itself; the kernel never receives one. */
+export type ExecutionAgentKernelDecision = Exclude<
+  ExecutionAgentDecision,
+  { action: "load_capabilities" }
+>;
+
 export type ExecutionAgentResolvedDecision =
   | Exclude<
-      ExecutionAgentDecision,
+      ExecutionAgentKernelDecision,
       { action: "invoke_capability" | "invoke_capabilities" }
     >
   | (Omit<
@@ -205,6 +221,8 @@ export type ExecutionAgentDecisionParseResult =
 export type ExecutionAgentDecisionContractOptions = Readonly<{
   workPlan?: ExecutionWorkPlanOptions;
   capabilities?: readonly CapabilityDescriptor[];
+  /** Authorized capabilities offered by ID and summary for load_capabilities. */
+  loadableCapabilityIds?: readonly string[];
   eligibleControlsEvidenceExecutionIds?: readonly string[];
   capabilityCatalogGroupIds?: readonly string[];
   activeCapabilityCatalogGroupIds?: readonly string[] | null;

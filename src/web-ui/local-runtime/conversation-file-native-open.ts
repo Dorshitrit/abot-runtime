@@ -38,6 +38,7 @@ const NATIVE_DOCUMENT_EXTENSIONS = new Set([
 export type ConversationNativeOpenOptions = {
   platform?: NodeJS.Platform;
   launch?: (absolutePath: string) => Promise<void>;
+  reveal?: (absolutePath: string) => Promise<void>;
 };
 
 function isNativeDocument(file: OpenedConversationFile): boolean {

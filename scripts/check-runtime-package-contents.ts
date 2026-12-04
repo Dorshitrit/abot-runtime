@@ -181,6 +181,7 @@ const requiredPaths = [
     "web-ui/local-runtime/information-basket-routes",
     "model-gateway/providers/llamacpp/input-token-count",
     "model-gateway/policy/reasoning-mode-budget", "shared/model-reasoning-modes",
+    "model-gateway/policy/model-step-reasoning-default",
     "capabilities/tool-media", "model-gateway/observability/tool-media-privacy",
     "model-gateway/providers/openai/image-content", "runtime/attachments/request-tool-media",
     "runtime/automations/agent-session-lifetime", "runtime/automations/agent-assignment",
@@ -271,6 +272,7 @@ const requiredPaths = [
   "dist/src/cli/host-companion.js",
   "dist/src/cli/host-companion.d.ts",
   "dist/src/cli/host-companion-bundle.mjs",
+  "dist/src/runtime/command-sandbox/guest.cjs",
   "dist/src/cli/host-companion-entry.js",
   "dist/src/web-ui/system-host-setup/installers.js",
   "dist/src/web-ui/system-host-setup/readiness.js",
@@ -620,8 +622,6 @@ const requiredPaths = [
     "controllers/home-composer-feature.js",
     "controllers/home-composer-feature.d.ts",
     "controllers/home-conversation-activation.js",
-    "lib/composer-submission-scope.js",
-    "lib/composer-submission-scope.d.ts",
     "lib/dashboard-job-templates.js",
     "lib/dashboard-presentation.js",
     "lib/session-read-state.js",
@@ -784,8 +784,17 @@ const totalSize = pack.files.reduce((sum, file) => sum + file.size, 0);
 // SYSTEM evidence/scoped guidance and grouped error notifications add 50 packaged files.
 // Private Socket access to the shared Agents workspace adds 15 module/declaration pairs.
 // Agent notifications add four module/declaration pairs; provider-stream retry adds three.
-const maxFileCount = 5_731;
-const maxUnpackedSizeBytes = 17_280_878;
+// Windows ACL verification and the WSL command idle window add four module/declaration pairs.
+// The EA capability scope budget and its withheld-group memory add two module/declaration pairs.
+// Includes the model-step reasoning default, EA result budgeting and older-first compaction.
+// Google Calendar and the shared Google Home account and preview modules add 34 packaged files; the Anthropic provider adds 53.
+// Anthropic strict tool schemas, their refusal fallback and memory, and the tool output collector add four module/declaration pairs.
+// The EA capability working set, capability loading and its contract add three module/declaration pairs and retire the withheld-group pair.
+// Per-skill guidance deduplication adds 1,406 bytes net of the shorter SYSTEM skills.
+// The EA decision repair format adds one module/declaration pair.
+// Includes checkpoint recovery, shared Worker controls and reply startup replay; Docker sandbox setup availability adds one module/declaration pair.
+const maxFileCount = 6_263;
+const maxUnpackedSizeBytes = 19_541_773;
 
 if (paths.length > maxFileCount) {
   fail(`package includes too many files: ${paths.length} > ${maxFileCount}`);

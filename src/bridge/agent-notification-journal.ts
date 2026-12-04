@@ -46,9 +46,10 @@ function readJournal(value: unknown): AgentNotificationJournal {
 }
 
 /** One journal per exact Socket grant; it contains public pending previews, never credentials. */
-export function createAgentNotificationJournal(runtimeDirectory: string, target: readonly string[], now = Date.now): AgentNotificationJournalStore {
+export function createAgentNotificationJournal(runtimeDirectory: string, target: readonly string[], now = Date.now, preservedJournalId?: string): AgentNotificationJournalStore {
   const directory = join(runtimeDirectory, "agents", "notification-delivery");
-  const key = createHash("sha256").update(JSON.stringify(target)).digest("hex");
+  if (preservedJournalId !== undefined && !/^[a-f0-9]{64}$/.test(preservedJournalId)) throw new Error("agents_notification_journal_invalid");
+  const key = preservedJournalId ?? createHash("sha256").update(JSON.stringify(target)).digest("hex");
   const filename = join(directory, key + ".json");
   async function write(value: AgentNotificationJournal): Promise<void> {
     readJournal(value);

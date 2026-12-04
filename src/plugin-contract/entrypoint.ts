@@ -18,6 +18,7 @@ import type {
 } from "../capabilities/tool-types.js";
 import type { ToolNormalInvocationContract } from "../capabilities/normal-invocation/contracts.js";
 import type { ToolCapabilityDiscovery } from "../capabilities/tool-request-discovery.js";
+import type { PluginCommandSandbox } from "./command-sandbox.js";
 export type { ToolCapabilityDiscovery, ToolDiscoveryDeclaration } from "../capabilities/tool-request-discovery.js";
 export type { ToolExecutionAuthority, ToolExecutionBinding, ToolExecutionBindingContext } from "../capabilities/tool-execution-binding.js";
 
@@ -40,6 +41,7 @@ export type RuntimePluginLoadContext = {
     traceFile: string;
   };
   runtimePathResolver: RuntimeToolPathResolver;
+  commandSandbox?: PluginCommandSandbox;
   config?: Record<string, unknown>;
   secrets?: Readonly<{
     get(name: string): string | undefined;

@@ -9,6 +9,7 @@ export type WorkerPayloadDependencyResult = Readonly<
     | "roleId"
     | "outcome"
     | "summary"
+    | "inheritedReportEvidence"
     | "semanticCheckpoints"
     | "observations"
   >
@@ -33,6 +34,7 @@ export function projectWorkerPayloadDependencyResults(
         roleId: result.roleId,
         outcome: result.outcome,
         summary: result.summary,
+        ...(result.inheritedReportEvidence ? { inheritedReportEvidence: result.inheritedReportEvidence } : {}),
         ...(result.observations ? { observations: result.observations } : {}),
         ...(result.semanticCheckpoints
           ? { semanticCheckpoints: result.semanticCheckpoints }

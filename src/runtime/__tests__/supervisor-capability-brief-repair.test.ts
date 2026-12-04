@@ -228,11 +228,11 @@ test.each([19_000, 33_000])("exact delegation repair with %i mandatory provider 
 });
 
 describe.each([false, true])("Supervisor optional descriptions across structured repairs (initial delegation: %s)", (initialDelegation) => {
-  test("yields the optional brief before both repairs near the admission threshold", async () => {
+  test("retains the complete optional brief on both fitting repairs near the soft threshold", async () => {
     const harness = createHarness(true, initialDelegation);
     const initial = harness.projected(32000).context.budget;
     // Measure the actual fused envelope, including its contract and directory scope.
-    // The boundary remains two tokens above admission before the repair is added.
+    // Repair hints cross the soft threshold while the full invocation still has hard-budget room.
     let initialInputTokens = initial.estimatedInputTokens + initial.formatReserveTokens;
     if (initialDelegation) {
       const baseline = createHarness(true, true);
@@ -274,15 +274,7 @@ describe.each([false, true])("Supervisor optional descriptions across structured
     expect(firstBrief.content.split("\n").at(-1)!.split(" | ")).toHaveLength(40);
     for (const input of inputs.slice(1, 3)) {
       const brief = messages(input).find(isCapabilityBriefMessage);
-      if (brief) {
-        expect(brief.content).not.toContain("Detail: descriptions.");
-        expect(brief.content).not.toContain(entries[0]!.summary);
-        expect(brief.content).not.toContain(entries.at(-1)!.summary);
-        expect(brief.content).toContain("Detail: groups.");
-        expect(brief.content).toContain("memberCount=40");
-        for (const entry of entries)
-          expect(brief.content).not.toContain(entry.operationId);
-      }
+      expect(brief).toEqual(firstBrief);
     }
     if (!initialDelegation) expect(messages(inputs[3]!).filter(isCapabilityBriefMessage)).toEqual([]);
     assertRepairIsolation(inputs);
@@ -296,8 +288,8 @@ describe.each([false, true])("Supervisor optional descriptions across structured
       .map(({ extra }) => extra!);
     expect(admitted).toHaveLength(4);
     for (const snapshot of admitted)
-      expect(snapshot.estimatedInputTokens).toBeLessThan(
-        Number(snapshot.compactionTriggerInputTokens),
+      expect(snapshot.estimatedInputTokens).toBeLessThanOrEqual(
+        Number(snapshot.availableInputTokens),
       );
   });
 

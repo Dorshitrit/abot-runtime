@@ -26,8 +26,7 @@ describe("admission of already compacted evidence", () => {
           hasExhaustedVerifiedCompactionSources: proof,
         }),
       ).resolves.toBe("ok");
-      expect(proof).toHaveBeenCalledOnce();
-      expect(proof).toHaveBeenCalledWith(ADMISSION_MESSAGES);
+      expect(proof).not.toHaveBeenCalled();
       expect(stage.prepare).not.toHaveBeenCalled();
       expect(stage.commit).not.toHaveBeenCalled();
       expect(harness.countInputTokens).toHaveBeenCalledOnce();
@@ -69,7 +68,7 @@ describe("admission of already compacted evidence", () => {
   test.each(["absent", "fresh_source"] as const)(
     "%s proof keeps ordinary compaction and commits its reduction",
     async (kind) => {
-      const harness = createAdmissionFixture({ counts: [25_000, 21_000] });
+      const harness = createAdmissionFixture({ counts: [28_000, 21_000] });
       const stage = createAdmissionStage(
         "active_request",
         "fresh evidence compacted",
@@ -93,15 +92,15 @@ describe("admission of already compacted evidence", () => {
     },
   );
 
-  test("cancellation at the reuse proof cannot dispatch a provider call", async () => {
+  test("cancellation during canonical projection cannot dispatch a provider call", async () => {
     const harness = createAdmissionFixture({ counts: [25_000] });
     const cancelled = new Error("request_cancelled");
     await expect(
       harness.run({
         ...createAdmissionController([]),
-        hasExhaustedVerifiedCompactionSources() {
+        project(messages) {
           harness.abort.abort(cancelled);
-          return true;
+          return [...messages];
         },
       }),
     ).rejects.toBe(cancelled);

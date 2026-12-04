@@ -1,3 +1,4 @@
+import type { WorkerReportBinding } from "./worker-report-binding.js";
 import type {
   CanonicalStateHead,
   CanonicalStateHeadTransactionFailureCode,
@@ -163,6 +164,7 @@ export type RoleCallResult = Readonly<{
   steeringVersion?: number;
   summary: string;
   receipt?: RoleCallResultReceipt;
+  workerReportBinding?: WorkerReportBinding;
 }>;
 
 export type RoleCallPlanItemStatus =
@@ -324,6 +326,7 @@ export type ReturnChildRoleCallCommand = Readonly<{
   steeringVersion?: number;
   summary: string;
   receipt?: RoleCallResultReceipt;
+  workerReportBinding?: WorkerReportBinding;
 }>;
 
 export type BeginRoleCapabilityExecutionCommand = Readonly<{

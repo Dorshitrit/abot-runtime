@@ -15,6 +15,7 @@ import { createRootAuthoredResponseFormat } from "../../orchestration/final-resp
 import type { RequestExecutionSeed } from "../../request/contracts.js";
 import { appendRequestSteeringContext } from "../../request/request-steering-context.js";
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
+import { resolveExecutionResultBudget } from "./capability-result-budget.js";
 import { EXECUTION_AGENT_RESPONSE_MODEL_STEP } from "./contracts.js";
 import { buildExecutionAgentResponseInstructions } from "./response-prompt.js";
 import { automationResponseFormat } from "../../request/automation-output-contract.js";
@@ -65,6 +66,7 @@ export function buildExecutionAgentResponseInput(
     options.call,
     [],
     childContinuations,
+    resolveExecutionResultBudget(request),
   );
   const operationSupervisionEvidenceMessage =
     buildImmediateOperationSupervisionEvidenceMessage(

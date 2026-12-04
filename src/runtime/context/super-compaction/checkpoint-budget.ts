@@ -8,6 +8,9 @@ import type {
 } from "../semantic-compaction/contracts.js";
 import type { SemanticCompactionGenerationParams } from "../semantic-compaction/generation-contracts.js";
 import { prepareReplacementCompactionBudget } from "../semantic-compaction/replacement-budget.js";
+import { createContextAdmissionError, resolveRequestBudgetInputTokens } from "../request-context-budget.js";
+import { projectCompactionSourceInput } from "../compaction-source-input.js";
+import { superFoldedDigestHeader } from "./source-fold.js";
 import {
   createSuperContinuation,
   SUPER_CONTINUATION_MAX_CHARACTERS,
@@ -33,20 +36,26 @@ export async function prepareSuperCheckpointBudget(
     })),
     continuation: createSuperContinuation(""),
   };
-  const overhead = Math.max(
-    ...(await Promise.all(
-      budget.consumers.map((consumer) =>
-        measureCheckpoint(params, skeleton, consumer),
-      ),
-    )),
-  );
+  const baseline = await Promise.all(budget.consumers.map(consumer => measureCheckpoint(params, skeleton, consumer)));
+  const overhead = Math.max(...baseline.map(size => size.inputTokens));
   // One token per planned character leaves room for ordinary prose. This is a
   // writing target, not a token-count guarantee for arbitrary scripts/providers.
-  const availableCharacters = Math.floor(
-    budget.checkpointTokenAllowance -
-      overhead -
-      SUPER_CONTINUATION_MAX_CHARACTERS,
-  );
+  // A minimal, source-bound checkpoint retains embedded receipt fields, catalog and schema.
+  // Counting it through the caller's projection works even when no standalone message exists.
+  const floor = await params.assessCheckpointProjection?.({
+    ...skeleton, continuation: createSuperContinuation("."),
+    sourceDigests: skeleton.sourceDigests.map((identity, index) => {
+      const minimalFold = superFoldedDigestHeader(projectCompactionSourceInput(sources[index]!)) + ".";
+      const held = params.previous?.sourceDigests[index]?.digest;
+      return { ...identity, digest: held && held.length < minimalFold.length ? held : minimalFold };
+    }),
+  });
+  if (floor && !floor.fits)
+    throw createContextAdmissionError("context_compaction_envelope_exceeds_available_input", budget.consumer, floor);
+  const floorTokens = floor ? resolveRequestBudgetInputTokens(floor.budget) : undefined;
+  const writingRoom = Math.min(budget.checkpointTokenAllowance - overhead,
+    floor && floorTokens !== undefined ? floor.budget.availableInputTokens - floorTokens : Infinity);
+  const availableCharacters = Math.floor(writingRoom - SUPER_CONTINUATION_MAX_CHARACTERS);
   const minimums = sources.map(() => 256);
   const minimumTotal = minimums.reduce((sum, value) => sum + value, 0);
   // Minimum writing targets may exceed the allowance; only the actual checkpoint
@@ -64,7 +73,8 @@ export async function prepareSuperCheckpointBudget(
     ),
   );
   return Object.freeze({
-    budget,
+    budget: Object.freeze({ ...budget, estimated: Object.freeze(baseline.map(size => size.estimated)) }),
+    floor,
     sourceCharacterLimits: Object.freeze(sourceCharacterLimits),
   });
 }
@@ -72,11 +82,13 @@ export async function prepareSuperCheckpointBudget(
 export async function doesSuperCheckpointFit(
   params: SemanticCompactionGenerationParams,
   candidate: SemanticCompactionCandidate,
-  budget: ReturnType<typeof prepareReplacementCompactionBudget>,
+  budget: Awaited<ReturnType<typeof prepareSuperCheckpointBudget>>["budget"],
 ): Promise<boolean> {
-  for (const consumer of budget.consumers) {
-    const tokens = await measureCheckpoint(params, candidate, consumer);
-    if (!isWithinCheckpointAllowance(tokens, consumer.checkpointTokenAllowance))
+  for (const [index, consumer] of budget.consumers.entries()) {
+    const size = await measureCheckpoint(params, candidate, consumer);
+    if (size.estimated !== budget.estimated[index])
+      throw new Error("context_compaction_checkpoint_tokens_exceeded");
+    if (!isWithinCheckpointAllowance(size.inputTokens, consumer.checkpointTokenAllowance))
       return false;
   }
   return true;
@@ -88,7 +100,7 @@ async function measureCheckpoint(
   consumer: ReturnType<
     typeof prepareReplacementCompactionBudget
   >["consumers"][number],
-): Promise<number> {
+) {
   params.request.abortSignal.throwIfAborted();
   const messages = [
     buildCheckpointMessage(candidate, {
@@ -98,14 +110,13 @@ async function measureCheckpoint(
   const measured = await countModelInputTokens({
     request: params.request,
     modelStep: consumer.consumer,
+    abortSignal: params.request.abortSignal,
     invocation: consumer.admission.invocation,
     messages,
     format: { type: "text" },
   });
-  return (
-    measured ??
-    estimateMessagesTokens(messages, consumer.admission.budget.tokenEstimation)
-  );
+  params.request.abortSignal.throwIfAborted();
+  return { inputTokens: measured ?? estimateMessagesTokens(messages, consumer.admission.budget.tokenEstimation), estimated: measured === undefined };
 }
 
 function isWithinCheckpointAllowance(

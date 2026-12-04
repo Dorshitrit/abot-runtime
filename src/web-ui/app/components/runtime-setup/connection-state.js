@@ -3,6 +3,7 @@ import { hasSetupReasoningSummaryChanges, setupReasoningSummaryState, updateSetu
 import { textOf } from "../../lib/text-format.js";
 import { setupReasoningState, updateSetupReasoningField } from "./reasoning-fields.js";
 import { normalizeProvider, defaultSetupProviderAddress } from "./validation.js";
+import { modelProviderTraits, supportsProviderPromptCache } from "../../lib/model-provider-traits.js";
 import { readSetupContextWindowFeedback } from "./context-window-feedback.js";
 
 export function selectSetupProvider(state, value) {
@@ -11,9 +12,24 @@ export function selectSetupProvider(state, value) {
   if (providerChanged) {
     state.modelId = "";
     state.baseUrl = defaultSetupProviderAddress(provider);
+    state.contextWindowTokens = suggestedContextWindowTokens(provider, state.provider, state.defaultContextWindowTokens, state.contextWindowTokens);
     Object.assign(state, setupReasoningState(), setupPromptCacheState());
   }
   state.provider = provider;
+}
+
+function contextWindowSuggestion(providerType, genericDefault) {
+  return textOf(modelProviderTraits(providerType).contextWindowTokens ?? genericDefault);
+}
+
+/**
+ * A provider may suggest its own context window. A value the operator typed
+ * is theirs and survives a provider change; only an untouched suggestion moves.
+ */
+export function suggestedContextWindowTokens(providerType, previousProviderType, genericDefault, current) {
+  const untouched = textOf(current) === contextWindowSuggestion(previousProviderType, genericDefault);
+  if (!untouched) return current;
+  return contextWindowSuggestion(providerType, genericDefault) || current;
 }
 
 export function canEditSetupConnection(state) {
@@ -30,7 +46,7 @@ export function hasSetupConnectionChanges(state) {
   if (Number(state.contextWindowTokens) !== saved.contextWindowTokens)
     return true;
   if (state.supportsThinking !== saved.supportsThinking) return true;
-  if (state.provider === "openai" && (state.promptCache === true) !== (saved.promptCache === true)) return true;
+  if (supportsProviderPromptCache(state.provider) && (state.promptCache === true) !== (saved.promptCache === true)) return true;
   if (hasSetupReasoningSummaryChanges(state)) return true;
   if (state.provider === "llamacpp") {
     const reasoning = setupReasoningState(saved);
@@ -82,6 +98,7 @@ export function receiveSetupConnection(state, setup) {
   state.existingModel = setup?.existingModel || null;
   Object.assign(state, setupReasoningState(state.existingModel || {}), setupPromptCacheState(state.existingModel || {}));
   Object.assign(state, setupReasoningSummaryState(state.existingModel || undefined));
+  state.defaultContextWindowTokens = textOf(setup?.defaultContextWindowTokens);
   state.contextWindowTokens = textOf(
     state.existingModel?.contextWindowTokens ??
       setup?.defaultContextWindowTokens,

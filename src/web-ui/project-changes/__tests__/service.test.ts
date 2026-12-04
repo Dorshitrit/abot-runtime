@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { access, chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { projectChangesFixture } from "./fixture.js";
 import { authorizeProjectChanges } from "../access.js";

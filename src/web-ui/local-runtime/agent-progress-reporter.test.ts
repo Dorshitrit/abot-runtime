@@ -1,11 +1,11 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { agentApplicationFixture, disposeAgentApplicationFixtures } from "../../runtime/__tests__/support/agents-application-fixture.js";
 import { createAgentManagementModel } from "../../runtime/agents/management-model.js";
 import type { SessionRecord } from "../../sessions/types.js";
 import type { AgentApplicationDetail } from "../../runtime/agents/application-contracts.js";
 import type { AgentState } from "../../runtime/agents/agent-records.js";
-import { createAgentChatUpdates } from "./agent-chat-updates.js";
-import { createAgentProgressReporter } from "./agent-progress-reporter.js";
+import { createAgentChatUpdates } from "../../runtime/agents/chat-updates.js";
+import { createAgentProgressReporter } from "../../runtime/agents/progress-reporter.js";
 import { createAgentCoordinationPort } from "../../runtime/agents/coordination-port.js";
 import { applicationPlan } from "../../runtime/__tests__/support/agents-application-fixture.js";
 

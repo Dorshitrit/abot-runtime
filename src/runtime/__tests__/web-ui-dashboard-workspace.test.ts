@@ -20,6 +20,7 @@ function dashboardHarness(passiveLearning?: { mountHome: ReturnType<typeof vi.fn
     automations: node("[data-dashboard-automations]"),
     resources: node("[data-dashboard-resources]"),
     overview: node(".home-overview"),
+    accounts: node(".home-account-cards"),
     activity: node("[data-dashboard-activity]"),
     conversations: node("[data-dashboard-conversations]"),
     composer: node("[data-dashboard-composer]"),
@@ -194,6 +195,9 @@ describe("dashboard presentation interactions", () => {
 
   test("unavailable composer and Jobs expose no usable controls or empty-state templates", () => {
     const { workspace, refs } = dashboardHarness();
+    expect(refs.accounts.hidden).toBe(true);
+    expect(workspace.gmailHost.parentElement).toBe(refs.accounts);
+    expect(workspace.calendarHost.parentElement).toBe(refs.accounts);
     workspace.render({
       ...loaded,
       supportsSchedules: false,
@@ -203,6 +207,7 @@ describe("dashboard presentation interactions", () => {
     expect(refs.note.hidden).toBe(true);
     expect(refs.setup.hidden).toBe(false);
     expect(refs.overview.hidden).toBe(true);
+    expect(refs.accounts.hidden).toBe(true);
     expect(refs.activity.innerHTML).toBe("");
     expect(workspace.setupHost).toBe(refs.setup);
     expect(refs.activity.innerHTML).not.toContain("data-template-id");
@@ -210,5 +215,8 @@ describe("dashboard presentation interactions", () => {
     expect(refs.composer.hidden).toBe(false);
     expect(refs.setup.hidden).toBe(true);
     expect(refs.overview.hidden).toBe(false);
+    expect(refs.accounts.hidden).toBe(false);
+    workspace.render({ ...loaded, composerAvailable: false });
+    expect(refs.accounts.hidden).toBe(true);
   });
 });

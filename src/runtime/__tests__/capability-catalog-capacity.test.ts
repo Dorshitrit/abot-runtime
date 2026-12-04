@@ -17,7 +17,6 @@ import {
   createWorkerDecisionFormat,
   parseWorkerDecisionOutput,
 } from "../steps/worker-decision/index.js";
-import { buildSupervisorDecisionInput } from "../steps/supervisor-decision/input.js";
 import {
   buildExecutionAgentInput,
   createExecutionAgentDecisionFormat,
@@ -260,30 +259,6 @@ test("Worker and Execution Agent formats and parsers retain the last capability 
   expect(() =>
     createExecutionAgentDecisionFormat({ capabilities: capabilities(131) }),
   ).toThrow("execution_agent_capabilities_invalid");
-});
-
-test("Supervisor accepts 130 passive affordances while retaining its upper bound", () => {
-  const descriptors = capabilities(130);
-  const request = requestWithCatalog(descriptors);
-  const affordances = descriptors.map(({ summary, effect }) => ({
-    purpose: summary,
-    effect,
-  }));
-  const options = {
-    toolResults: { sourceRevision: 0, results: [] },
-    allowedRoleIds: ["worker" as const],
-    workerCapabilityAffordances: affordances,
-  };
-  expect(
-    buildSupervisorDecisionInput(request, options).workerCapabilityAffordances,
-  ).toHaveLength(130);
-  expect(() =>
-    buildSupervisorDecisionInput(request, {
-      ...options,
-      workerCapabilityAffordances: [...affordances, affordances[0]!],
-    }),
-  ).toThrow("supervisor_worker_capability_affordances_invalid");
-  expect(request.modelGatewayClient.invoke).not.toHaveBeenCalled();
 });
 
 test("larger catalogs do not raise the Execution Agent batch contract above 64", () => {

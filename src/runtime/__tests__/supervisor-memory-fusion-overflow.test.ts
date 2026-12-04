@@ -43,8 +43,8 @@ function createOverflowFixture(mode: "recover" | "overflow_twice" | "repair_then
   const original = f.invoke.getMockImplementation()!;
   let fusedAttempts = 0;
   f.invoke.mockImplementation(async input => {
-    if (input.modelStep?.startsWith("super.compact."))
-      return { text: CHILD_FACT, meta: {} };
+    if (input.modelStep === "super.compact.whole_source")
+      return { text: JSON.stringify({ digest: CHILD_FACT, continuation: CHILD_FACT }), meta: {} };
     if (input.modelStep === "worker.result")
       return { text: ORIGINAL_CHILD_DETAIL, meta: {} };
     if (memoryFusionFormat(input) !== FUSED_FORMAT) return original(input);
@@ -110,9 +110,7 @@ test("typed provider overflow compacts once and retries fused routing with exact
       sourceRequestId: f.request.requestId, sourceSessionId: f.request.sessionId,
     } },
   }]);
-  expect(f.compactionCalls().map(input => input.modelStep)).toEqual([
-    "super.compact.coverage", "super.compact.content", "super.compact.continuation",
-  ]);
+  expect(f.compactionCalls().map(input => input.modelStep)).toEqual(["super.compact.whole_source"]);
   const raw = f.calls().filter(input => input.modelStep === "supervisor.response" && input.format === undefined);
   expect(raw).toHaveLength(1);
   expect(hasCheckpoint(raw[0]!)).toBe(true);
@@ -126,7 +124,7 @@ test("a second fused provider overflow is terminal without another checkpoint cy
   const f = createOverflowFixture("overflow_twice");
   await expect(runRequestRunner(f.request)).rejects.toThrow("provider context rejected");
   expect(f.fusedCalls()).toHaveLength(2);
-  expect(f.compactionCalls().filter(input => input.modelStep === "super.compact.continuation")).toHaveLength(1);
+  expect(f.compactionCalls().map(input => input.modelStep)).toEqual(["super.compact.whole_source"]);
   expect(f.calls().some(input => input.modelStep === "supervisor.response")).toBe(false);
   expect(f.request.onAnswerToken).not.toHaveBeenCalled();
   expect(f.memory.scheduleCandidates).not.toHaveBeenCalled();
@@ -138,7 +136,7 @@ test("overflow during structured repair preserves the original two-repair allowa
   // Three invalid outputs plus one provider overflow; recovery must not restart the parser loop.
   expect(f.fusedCalls()).toHaveLength(4);
   expect(f.fusedCalls().map(hasCheckpoint)).toEqual([false, false, true, true]);
-  expect(f.compactionCalls().filter(input => input.modelStep === "super.compact.continuation")).toHaveLength(1);
+  expect(f.compactionCalls().map(input => input.modelStep)).toEqual(["super.compact.whole_source"]);
   expect(f.calls().some(input => input.modelStep === "supervisor.response")).toBe(false);
   expect(f.prepare).toHaveBeenCalledTimes(2);
   expect(f.memory.scheduleCandidates).not.toHaveBeenCalled();

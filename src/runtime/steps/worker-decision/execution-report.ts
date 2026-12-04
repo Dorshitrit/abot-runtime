@@ -8,6 +8,7 @@ import { isRequestToolResultsMessageBoundToView } from "../../context/request-to
 import { REQUEST_TOOL_RESULTS_MESSAGE_KIND } from "../../context/request-tool-results.js";
 import type { WorkerResultAuthorSource } from "./contracts.js";
 import type { WorkerEvidenceAssessmentReceipt } from "./evidence-assessment.js";
+import { createWorkerReportDependencyProjector } from "./execution-report-dependencies.js";
 
 type RecordValue = Record<string, unknown>;
 const DEPENDENCY_CARRIERS = new Set([
@@ -16,7 +17,7 @@ const DEPENDENCY_CARRIERS = new Set([
 ]);
 const DEPENDENCY_FIELDS = [
   "resultRef", "producerCallId", "roleId", "outcome", "steeringVersion", "summary",
-  "receipt", "observations", "semanticCheckpoints", "summaryProjection",
+  "receipt", "observations", "semanticCheckpoints", "summaryProjection", "inheritedReportEvidence",
 ] as const;
 const OUTCOME_FIELDS = [
   "executionId", "callId", "invocationAttempt", "capabilityId", "declaredEffect",
@@ -86,6 +87,7 @@ function projectOwnOutcomes(capsule: RecordValue | undefined, callId: string): r
 
 function readVisibleDependencies(messages: readonly ChatMessage[], source: WorkerResultAuthorSource): readonly RecordValue[] {
   const selected = new Map(source.dependencyResults.map((result) => [result.resultRef, result.producerCallId]));
+  const projectDependency = createWorkerReportDependencyProjector(source);
   const visible = new Map<string, RecordValue>();
   for (const message of messages) {
     const capsule = readRecordMessage(message);
@@ -94,7 +96,8 @@ function readVisibleDependencies(messages: readonly ChatMessage[], source: Worke
     for (const result of readRecords(capsule.dependencyResults)) {
       if (typeof result.resultRef !== "string" || !selected.has(result.resultRef) ||
           selected.get(result.resultRef) !== result.producerCallId) continue;
-      visible.set(result.resultRef, pickFields(result, DEPENDENCY_FIELDS));
+      const dependency = projectDependency(pickFields(result, DEPENDENCY_FIELDS));
+      visible.set(JSON.stringify(dependency), dependency);
     }
   }
   return [...visible.values()];

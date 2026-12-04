@@ -5,7 +5,7 @@ import { LlamaInstaller } from "../install.js";
 import { ManagedLlamaLifecycle, type LifecycleDependencies, type ReadyLlamaConnection } from "../lifecycle.js";
 import { ManagedLlamaError } from "../contracts.js";
 import { ServerStateStore, type SavedServerState } from "./state-store.js";
-import { parseServerSettings, serverFailure, type ServerSettings, type ServerModel } from "./settings.js";
+import { parseServerSettings, serverFailure } from "./settings.js";
 import { validateServerModels } from "./model-validation.js";
 import { createServerPresets, routerArguments, embeddingArguments } from "./presets.js";
 import { observeRouter, routerReady, type ModelObservation } from "./observation.js";

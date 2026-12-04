@@ -3,6 +3,7 @@ import {
   parseRuntimeModelProfileId,
 } from "./runtime-model-addition.js";
 import { supportsProviderAddress } from "./runtime-setup-provider-options.js";
+import { modelProviderCredentialEnvironment, requireSupportedSetupModel } from "../src/model-gateway/providers/setup-descriptors.js";
 import { requirePackagedSetupProvider } from "../src/cli/setup-provider-validation.js";
 import { warnSavedOllamaModel } from "../src/cli/setup-model-warning.js";
 import { parseSetupCommandOptions, requireSetupCommandProviderOptions, type SetupCommandOptions } from "./runtime-setup-command-options.js";
@@ -209,6 +210,8 @@ export async function runAddRuntimeModel(
   const commandMode = runOptions.commandMode ?? "source";
   const options = parseArgs(argv, commandMode);
   requirePackagedSetupProvider(options.provider, commandMode);
+  requireSupportedSetupModel(options.provider, options.model);
+  const providerCredentialEnvironment = modelProviderCredentialEnvironment(options.provider);
   const runtimeConfigPath = join(options.rootDir, RUNTIME_CONFIG_FILE);
   const runnerConfigPath = join(options.rootDir, REQUEST_RUNNER_CONFIG_FILE);
   const modelConfigPath = join(
@@ -269,8 +272,8 @@ export async function runAddRuntimeModel(
       `provider: ${options.provider} (${merged.providerAdded ? "added" : "kept"})`,
       `model: ${options.model}`,
       `default profile: ${options.setDefault ? options.profile : "unchanged"}`,
-      ...(options.provider === "openai"
-        ? ["credential: set OPENAI_API_KEY in .env"]
+      ...(providerCredentialEnvironment
+        ? ["credential: set " + providerCredentialEnvironment + " in .env"]
         : []),
       ...(options.apiKeyEnv ? ["credential: set " + options.apiKeyEnv + " in .env"] : []),
       getRestartInstruction(commandMode),

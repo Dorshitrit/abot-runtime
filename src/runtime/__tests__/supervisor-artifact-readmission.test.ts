@@ -7,6 +7,7 @@ import {
 import {
   ARTIFACT_TARGET,
   createArtifactReadmissionFixture,
+  countWithProviderOverhead,
   isArtifactMessage,
   modelFormatName,
   modelMessages,
@@ -15,6 +16,16 @@ import {
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
+
+function measuredRoutingLimit(
+  fixture: ReturnType<typeof createArtifactReadmissionFixture>,
+  targetTokens: number,
+) {
+  const { availableInputTokens } = fixture.assess([]);
+  return async (input: Parameters<typeof countWithProviderOverhead>[1]) =>
+    countWithProviderOverhead(fixture, input,
+      modelFormatName(input) === "supervisor_fused_routing" ? availableInputTokens - targetTokens : 0);
+}
 
 function phaseInputs(inputs: readonly ArtifactModelInput[]) {
   return inputs.filter((input) => modelFormatName(input) === "supervisor_fused_routing");
@@ -79,10 +90,9 @@ describe("Supervisor artifact paths across actual model attempt admission", () =
             mandatory[1]!.format as typeof baseline.input.format,
           ).estimatedInputTokens,
         ) + 10;
-      const contextWindowTokens = Math.ceil(targetTokens / 0.7);
       const fixture = createArtifactReadmissionFixture({
         ...options,
-        contextWindowTokens,
+        countInputTokens: measuredRoutingLimit(ample, targetTokens),
       });
       await expect(fixture.run()).resolves.toEqual(expected);
       const attempts = phaseInputs(fixture.workInputs());
@@ -142,7 +152,7 @@ describe("Supervisor artifact paths across actual model attempt admission", () =
       ) + 10;
     const fixture = createArtifactReadmissionFixture({
       ...options,
-      contextWindowTokens: Math.ceil(targetTokens / 0.7),
+      countInputTokens: measuredRoutingLimit(ample, targetTokens),
     });
     await expect(rerunAfterSteering(fixture)).resolves.toEqual(expected);
     const routing = phaseInputs(fixture.workInputs());

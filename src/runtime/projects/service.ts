@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import type { RuntimeConfig, SessionStore } from "../ports.js";
 import { copySessionProject } from "../../sessions/project-binding.js";
-import { FileProjectRepository } from "./repository.js";
+import { runtimeProjectRepository } from "./repository.js";
 import {
   browseProjectFolders,
   projectDisplayName,
@@ -22,9 +21,7 @@ export function createRuntimeProjectService(
   config: RuntimeConfig,
   sessions: Pick<SessionStore, "getOrCreateSession">,
 ): RuntimeProjectService {
-  const repository = new FileProjectRepository(
-    join(config.paths.runtimeDir, "projects", "registry.json"),
-  );
+  const repository = runtimeProjectRepository(config.paths.runtimeDir);
   const get = async (id: string) =>
     (await repository.list()).find((project) => project.id === id) ?? null;
   return Object.freeze({

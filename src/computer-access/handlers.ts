@@ -11,6 +11,7 @@ import { selectSystemApplications, systemApplicationResult } from "./application
 import { observeSystemApplicationExecutables } from "./application-executable-resolution.js";
 import { observeSystemTargets } from "./target-observation.js";
 import { launchSystemApplication } from "./application-launch.js";
+import { nativeSandboxTarget } from "./sandbox-command.js";
 import { executeSystemCommand } from "./commands.js";
 import {
   SystemOperationError,
@@ -42,6 +43,9 @@ function failedSystemProtectionReceipt(
 ) {
   const safeProcess: SystemProcessResult = {
     status: result.status,
+    ...(result.workspace ? {workspace: result.workspace} : {}),
+    ...(result.appliedFiles ? { appliedFiles: result.appliedFiles } : {}),
+    ...(result.changeSetId ? { changeSetId: result.changeSetId } : {}),
     exitCode: result.exitCode,
     outputTruncated: result.outputTruncated,
     stdout: "[UNAVAILABLE: result protection failed]",
@@ -121,13 +125,14 @@ export function createSystemHandlers(
     });
   };
   const command: ToolImplementation = async (params, context) => {
-    const target = await resolveTarget(readSystemTargetId(params.target));
+    const id = readSystemTargetId(params.target);
     const output = commandOutput?.(context);
+    const target = output?.runSandbox ? nativeSandboxTarget(id) : await resolveTarget(id);
     const observed = await executeSystemCommand({
       target,
       params,
       run,
-      ...(output ? { runCommand: output.run } : {}),
+      ...(output ? { runCommand: output.run, runSandbox: output.runSandbox } : {}),
       ...(context?.abortSignal ? { abortSignal: context.abortSignal } : {}),
     });
     let result = observed;

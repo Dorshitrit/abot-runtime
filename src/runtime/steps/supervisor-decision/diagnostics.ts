@@ -14,7 +14,6 @@ import {
   type SupervisorDelegateRoleId,
   type SupervisorRoutingDecision,
   type SupervisorWorkingDirectoryRoutingDecision,
-  type SupervisorWorkerCapabilityAffordance,
 } from "./contracts.js";
 
 const SUPERVISOR_LOG_SCOPE = "runtime.supervisor";
@@ -33,7 +32,6 @@ export function traceSupervisorContextProjected(params: {
   allowMemoryRecall: boolean;
   allowSkillAuthoring?: boolean;
   allowSkillReads?: boolean;
-  workerCapabilityAffordances: readonly SupervisorWorkerCapabilityAffordance[];
   availableWorkerCapabilityCatalog: readonly WorkerCapabilityCatalogGroup[];
   capabilityBrief: CapabilityBriefProjection;
   configuredInstructionBlockCount: number;
@@ -41,14 +39,6 @@ export function traceSupervisorContextProjected(params: {
   configuredInstructionRefs: readonly string[];
   configuredInstructionContentHashes: readonly string[];
 }): void {
-  const workerCapabilityEffectCounts =
-    params.workerCapabilityAffordances.reduce(
-      (counts, affordance) => ({
-        ...counts,
-        [affordance.effect]: counts[affordance.effect] + 1,
-      }),
-      { observation: 0, mutation: 0, mixed: 0 },
-    );
   traceDebug(SUPERVISOR_LOG_SCOPE, "context.projected", {
     ...baseFields(params.diagnostic),
     historyMessageCount: params.historyMessageCount,
@@ -82,17 +72,6 @@ export function traceSupervisorContextProjected(params: {
     availableWorkerCapabilityCatalogMemberCount:
       params.availableWorkerCapabilityCatalog.reduce(
         (total, group) => total + group.memberCount,
-        0,
-      ),
-    workerCapabilityAffordanceContextIncluded:
-      params.workerCapabilityAffordances.length > 0,
-    availableWorkerCapabilityAffordanceCount:
-      params.workerCapabilityAffordances.length,
-    availableWorkerCapabilityAffordanceEffectCounts:
-      workerCapabilityEffectCounts,
-    workerCapabilityAffordancePurposeCharacterCount:
-      params.workerCapabilityAffordances.reduce(
-        (total, affordance) => total + affordance.purpose.length,
         0,
       ),
     schemaCharacterCount: JSON.stringify(params.format.schema).length,
@@ -415,19 +394,6 @@ export function traceSupervisorModelFailed(params: {
     durationMs: params.durationMs,
     errorType: params.errorType,
     invalidStructuredOutput: params.invalidStructuredOutput,
-  });
-}
-
-export function traceSupervisorDispatchUnsupported(params: {
-  diagnostic: SupervisorDecisionDiagnosticContext;
-  roleId: SupervisorDelegateRoleId;
-  objectiveLength: number;
-}): void {
-  traceDebug(SUPERVISOR_LOG_SCOPE, "dispatch.unsupported", {
-    ...baseFields(params.diagnostic),
-    selectedAction: "invoke_role",
-    selectedRoleId: params.roleId,
-    objectiveLength: params.objectiveLength,
   });
 }
 

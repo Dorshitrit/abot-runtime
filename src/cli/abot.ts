@@ -65,6 +65,7 @@ async function runStart(args: string[]): Promise<void> {
   }
 
   const webUi = startWebUiServer({
+    sandboxMaintenanceOnStart: true,
     appDir,
     rootDir,
     host: webAddress.listenHost,

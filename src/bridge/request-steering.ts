@@ -31,8 +31,14 @@ const LOG_SCOPE = "agent-bridge.request_steering";
 
 export function createBridgeRequestSteeringRegistry(
   steer?: RuntimeRequestHandler["steer"],
+  canSteerRequest?: (socket: WebSocket, requestId: string) => boolean,
 ): BridgeRequestSteeringRegistry {
   const active = new Map<string, ActiveSteeringRequest>();
+
+  function activeRequestForSocket(socket: WebSocket, requestId: string) {
+    if (canSteerRequest && !canSteerRequest(socket, requestId)) return undefined;
+    return active.get(requestId);
+  }
 
   return Object.freeze({
     async close(requestId, inbox) {
@@ -59,7 +65,7 @@ export function createBridgeRequestSteeringRegistry(
       const requestId = readString(message.requestId);
       const steerId = readString(message.steerId).trim();
       const text = readString(message.text).trim();
-      const current = active.get(requestId);
+      const current = activeRequestForSocket(ws, requestId);
       const diagnosticScope = {
         requestId,
         steerId,

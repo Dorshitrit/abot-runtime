@@ -66,3 +66,30 @@ describe("fixed native Mac file launcher", () => {
     expect(io.spawn).not.toHaveBeenCalled();
   });
 });
+
+describe("showing the containing folder", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it.each([
+    {os:"darwin", label:"Show in Finder", file:"/a b/test.txt", app:"/usr/bin/open", args:["-R", "/a b/test.txt"]},
+    {os:"win32", label:"Show in File Explorer", file:"C:\\a b\\test.txt", app:"C:\\Windows\\explorer.exe", args:['/select,"C:\\a b\\test.txt"']},
+    {os:"linux", label:"Open containing folder", file:"/a b/test.txt", app:"/usr/bin/xdg-open", args:["/a b"]},
+  ])("reveals in $os without launching the document", async ({os, label, file, app, args}) => {
+    const {conversationRevealLabel, revealConversationFile} = await import("../../web-ui/local-runtime/conversation-file-reveal.js");
+    vi.stubEnv("DISPLAY", ":1");
+    vi.stubEnv("SystemRoot", "C:\\Windows");
+    vi.stubGlobal("process", {...process, platform:os});
+    expect(conversationRevealLabel()).toBe(label);
+    const manager = Object.assign(child(), {unref:vi.fn()});
+    const pending = revealConversationFile(file);
+    expect(io.spawn).toHaveBeenCalledExactlyOnceWith(app, args, {shell:false, stdio:"ignore", windowsHide:true, ...(os === "win32" ? {windowsVerbatimArguments:true} : {})});
+    if (os === "darwin") manager.emit("close", 0); else manager.emit("spawn");
+    await expect(pending).resolves.toBeUndefined();
+  });
+  it("hides native actions on a headless Linux runtime", async () => {
+    const {conversationRevealLabel} = await import("../../web-ui/local-runtime/conversation-file-reveal.js");
+    vi.stubEnv("DISPLAY", undefined); vi.stubEnv("WAYLAND_DISPLAY", undefined);
+    expect(conversationRevealLabel("linux")).toBeUndefined();
+    expect(io.spawn).not.toHaveBeenCalled();
+  });
+});

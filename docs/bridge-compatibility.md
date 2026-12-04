@@ -4,9 +4,121 @@
 bridge service. The bridge is transport infrastructure. It should not own the
 runtime state model.
 
-The source-checkout Web UI uses the direct local runtime transport by default.
-This is separate from the external bridge path, so private clients that use
-their own bridge can keep using the existing bridge protocol.
+The Web UI uses the direct local runtime transport by default. The 2.6.0
+external Socket path requires the phone-authority protocol below; transport
+credentials alone no longer authorize application commands. Local Web UI,
+embedded SDK use and locally configured scheduled work remain independent.
+
+## Remote authority (2.6.0)
+
+The Runtime is the enforcement point. A compromised relay can deny service or
+observe relayed content, but cannot authorize a request, alter its permissions,
+approve a tool or forge an accepted result without the paired phone's key.
+This protocol authenticates messages; it does not provide end-to-end encryption.
+
+1. Configure the computer-to-Socket connection. This provides connectivity only.
+2. In the local Runtime's Socket dialog, choose **Pair phone**. Scan the QR with
+   the unlocked compatible app, or copy its manual pairing code. The invitation
+   connects both the phone-to-Socket session and Runtime trust in one scan. It
+   is private, single-use and expires within five minutes. The local QR pins the
+   Runtime public key; a relay-supplied key is never trusted as a replacement.
+3. The phone stores a permanent device key and signs each remote command. The
+   app's biometric/device-passcode entry gate unlocks foreground use; individual
+   commands do not add another biometric prompt. Runtime responses and acceptance
+   acknowledgements are signed with the pinned computer key.
+
+One phone is authoritative per local Runtime environment. Replacing a phone
+requires **Revoke phone** locally, then a new local invitation. Revocation
+invalidates previous channels independently of the relay. Already accepted
+work may continue under its existing owner lifecycle. Pausing, forgetting or
+changing the Socket connection does not erase the computer identity or phone
+pin. Relay account logout is likewise separate from device trust.
+
+The Runtime advertises `remote_authority_v1`. The updated app declares
+`capabilities.remoteAuthority: true`; the relay forwards authority envelopes
+without rewriting their contents or issuing execution acknowledgements. Both
+the Runtime and app fail closed if the counterpart lacks support. An updated
+Runtime remains blocked with an old app or relay, including when the updated
+app has not reached an app store. Local operation is still available.
+
+### Wire contract
+
+The registered Socket peer advertises its own `serverFeatures` including
+`socket_pairing_v1`; echoed Runtime features are not proof of server support.
+The local Runtime owner requests `{type:"socket.pairing.create",id:<UUID>}` on
+that registered connection. Socket derives the scoped Runtime ID from the peer
+and replies `{type:"socket.pairing.created",id,runtimeId,pairing}` or a correlated
+`socket.pairing.error`. `pairing` is the existing weak `abot-pairing` version 1
+object. Runtime checks the current connection, target and configured HTTPS origin
+before generating its strong invitation. No Runtime enrollment secret is sent
+to Socket, and Socket's grant never confers execution authority.
+
+The local QR is `{type:"abot-pairing",version:2,serverUrl,pairingId,code,expiresAt,
+runtimeAuthority}`. `runtimeAuthority` is the v1 strong invitation below; the
+outer expiry is the earlier expiry. The app redeems only the weak fields with
+Socket and completes signed enrollment with Runtime. A lost fresh weak
+redemption response is an unknown outcome requiring a new QR; it is not retried
+automatically. Once weak credentials are known, the app persists the exact
+signed strong pairing attempt before sending it so a lost receipt can be
+recovered without repeating enrollment. Older peers fail closed; the local UI
+does not offer a separate second QR.
+
+Keys are P-256; public keys use the 65-byte uncompressed X9.63 form encoded as
+unpadded base64url. Key IDs are lowercase SHA-256 hex of those bytes. Signatures
+are ECDSA-SHA256 in DER form, encoded as unpadded base64url. Sign exactly the UTF-8
+bytes of `ABOT-REMOTE-AUTHORITY-V1\n` followed by the **original payload string**;
+never parse and reserialize it for verification. Frames are limited to 16 MiB.
+
+The local invitation contains `v:1`, `kind:"abot.runtime.authority"`,
+`serverOrigin`, `runtimeId`, `computerId`, `computerPublicKey`, `pairingId`,
+`pairingSecret` and `expiresAt`. The relay must never receive `pairingSecret`.
+The phone sends `{type:"authority.pair",channelId,payload,signature,proof}`.
+Its signed payload contains `v`, `kind:"pair"`, `runtimeId`, `computerId`,
+`channelId`, `pairingId`, `phonePublicKey`, `phoneKeyId` and `deviceName`.
+`proof` is HMAC-SHA256 of the same signing bytes using the decoded invitation
+secret, encoded as unpadded base64url. The Runtime atomically consumes the
+invitation and saves the phone pin plus a signed pairing receipt. An identical
+retry can recover that receipt after an ambiguous disconnect.
+
+For each connection, the app sends the nonprivileged
+`{type:"authority.hello",channelId,computerId,phoneKeyId}`. The signed challenge
+contains `v`, `kind:"challenge"`, `runtimeId`, `computerId`, `channelId`,
+`phoneKeyId`, `authorityRevision`, `challenge` and `expiresAt`. Challenges last
+30 minutes for new admissions. Repeating a hello never resets an existing
+counter. Runtime restart or transport disconnect invalidates old challenges.
+
+Commands use `{type:"authority.command",channelId,payload,signature}` with
+payload `{v:1,kind:"command",runtimeId,computerId,channelId,authorityRevision,
+challenge,sequence,commandId,command}`. The Runtime validates signature, target,
+current local pin, revision, nonce and strictly increasing sequence before
+dispatch. The first sequence is 1. Authentication is serialized; a request
+waiting for a signed approval does not block that approval's admission.
+The supported API is an explicit remote allowlist; local administration and
+caller-supplied authority fields are rejected.
+
+Runtime frames are `{type:"authority.frame",channelId,payload,signature}`.
+Message payloads contain `{v:1,kind:"message",runtimeId,computerId,channelId,
+authorityRevision,challenge,sequence,message}`; `message` is the existing full
+client-level `relay.ack`, `relay.response`, `relay.event` or `relay.error`.
+The relay delivers `{type:"relay.authority",runtimeId,body:frame}`. The app
+verifies the pin and full channel binding before exposing messages to its
+controllers. Only the request owner's signed acknowledgement with
+`body:{requestId,sessionId,status:"accepted"}` proves run admission. A transport
+receipt or timeout does not prove acceptance or rejection; reconcile uncertain
+outcomes through signed Runtime state without automatically resending work.
+
+`authority.capabilities.request` is a signed command. Its signed response
+returns `modelCatalog`, `features` and `allowedModes`. Relay registration or
+discovery metadata is only a hint, never authority for model/permission UI.
+
+`{type:"authority.close",channelId}` retires a channel on the current physical
+connection. It grants no execution authority. After a client disconnects, the
+relay closes idle channels and retains channels with accepted or uncertain
+work only for bounded notification delivery until settlement. A fresh hello always creates a fresh challenge after
+closure; queued outputs remain bound to the old challenge. Accepted work is
+recovered from Runtime state through a new authenticated channel. The relay
+may keep separate bounded notification bookkeeping after disconnect; it must
+never reuse those records as command or response routing permission.
 
 ## Ownership
 
@@ -163,12 +275,12 @@ the owner uses its existing decision receipts to avoid consuming a decision twic
 Resumed events continue on the normal request stream. Neither recovery nor
 decision handling guarantees exactly-once external tool effects after a crash.
 
-The external bridge must authenticate clients and preserve its own bounded
-owner/runtime/session/request routing bindings across its restart. Those bindings
-authorize access to the runtime's current state; they are not approval state.
-Never infer ownership or permission from a client-provided identifier, a session
-snapshot or replay. Scope recovery and decision responses to the active runtime
-connection, and discard responses from replaced connections.
+These examples describe the inner command after authentication. Clients put
+the command in the signed envelope above; the Runtime supplies its correlation
+ID from the envelope's `commandId`. The relay authenticates transport clients
+and bounds routing state, while the Runtime independently authorizes access.
+Never infer execution permission from a relay token, client-provided identifier,
+snapshot or replay. Discard responses from replaced connections.
 
 ## SPARK Companion Chat
 

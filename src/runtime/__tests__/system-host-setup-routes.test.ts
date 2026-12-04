@@ -13,17 +13,11 @@ import {
 import { companionReleaseStatus } from "../../computer-access/companion/release-version.js";
 import {
   renderCompanionInstaller,
-  renderWslInteropInstaller,
 } from "../../web-ui/system-host-setup/installers.js";
 
 vi.mock("../../web-ui/system-host-setup/installers.js", () => ({
   renderCompanionInstaller: vi.fn(async () => ({
     filename: "setup.command",
-    mimeType: "application/octet-stream",
-    contentBase64: "Zml4dHVyZQ==",
-  })),
-  renderWslInteropInstaller: vi.fn(async () => ({
-    filename: "wsl.cmd",
     mimeType: "application/octet-stream",
     contentBase64: "Zml4dHVyZQ==",
   })),
@@ -280,7 +274,6 @@ describe("GUI installation routes", () => {
       const upgrade = installer.code;
       expect(installer.upgradeHostId).toBe(existing.hostId);
       expect(installer.url).toBe(f.base);
-      expect(renderWslInteropInstaller).not.toHaveBeenCalled();
       expect(f.store.host()).toEqual(host);
       expect(f.store.authenticate(existing.credential)).toBe("credential");
       expect(f.store.authenticate(upgrade)).toBeUndefined();
@@ -343,7 +336,6 @@ describe("GUI installation routes", () => {
       expect(renderCompanionInstaller).toHaveBeenCalledWith(
         expect.objectContaining({ platform }),
       );
-      expect(renderWslInteropInstaller).not.toHaveBeenCalled();
     },
   );
 

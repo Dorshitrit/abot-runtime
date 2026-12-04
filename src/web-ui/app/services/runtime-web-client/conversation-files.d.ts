@@ -14,7 +14,7 @@ export interface ConversationFileClient {
   ): Promise<{ ok: true; file: ConversationFilePreview }>;
   openConversationFile?(input: ConversationFileRequest): Promise<{ ok: true }>;
   conversationFileUrl(
-    input: ConversationFileRequest & { mode?: "download" | "content" },
+    input: ConversationFileRequest & { mode?: "download" | "content" | "reveal" },
   ): string;
 }
 export declare function createConversationFileRequests(options: {

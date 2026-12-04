@@ -1,5 +1,5 @@
 import { lstat, open, link, rename, unlink } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ManagedLlamaError, type LaunchSettings } from "./contracts.js";
 import { canonicalManagedDirectory, createManagedFile, isLocalModelPath, openManagedRead, privatePosixMode, syncManagedDirectory as syncDirectory, verifyPrivateManagedFile } from "./host-files.js";

@@ -1,3 +1,5 @@
+import type { ToolOperationResultReference } from "./result-references.js";
+export type { ToolOperationResultReference } from "./result-references.js";
 import type { ToolInputDocumentation } from "./input-documentation.js";
 import type { ToolInputPropertyModes } from "./input-property-modes.js";
 import type { ToolNormalInvocationOutputChannels } from "./output-channels.js";
@@ -93,6 +95,7 @@ export type ToolNormalInvocationOperation = Readonly<{
   operationId: string;
   summary: string;
   outputChannels?: ToolNormalInvocationOutputChannels;
+  resultReferences?: readonly ToolOperationResultReference[];
   input: ToolNormalInvocationInput;
   selectionControlIds?: readonly string[];
   fixedParams?: Readonly<Record<string, ToolNormalInvocationFixedValue>>;

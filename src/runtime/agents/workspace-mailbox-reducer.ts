@@ -22,13 +22,13 @@ export function reduceWorkspaceMailbox(state:AgentState,command:MailboxCommand,a
     if(record.status!=="pending") throw new AgentStateError("agents_exchange_initial_status");
     if(record.limits.maxAttempts>mission.limits.maxAttempts-mission.usage.attempts||record.limits.maxModelCalls>mission.limits.maxModelCalls-mission.usage.modelCalls||record.limits.maxTotalTokens>mission.limits.maxTotalTokens-mission.usage.totalTokens||record.limits.maxClarificationRounds>mission.limits.maxClarificationRounds-mission.usage.clarificationRounds-1) throw new AgentStateError("agents_exchange_budget_escalation");
     const next=replaceWorkspaceMission(state,{...mission,updatedAt:at,usage:{...mission.usage,clarificationRounds:mission.usage.clarificationRounds+1}});
-    return workspaceTransition({...next,mailbox:[...state.mailbox,record]},command.agentId,mission.id,"Delegation and its reserved allowance saved before contacting the Agent.");
+    return workspaceTransition({...next,mailbox:[...state.mailbox,record]},mission.id,"Delegation and its reserved allowance saved before contacting the Agent.");
   }
   const record=state.mailbox.find((entry)=>entry.id===command.exchangeId&&entry.agentId===command.agentId);
   if(!record) throw new AgentStateError("agents_exchange_not_found");
   if(record.status!=="pending") {
     if(!isDeepStrictEqual(record.usage,command.usage)||record.output!==command.output||record.outcome!==command.outcome) throw new AgentStateError("agents_exchange_result_conflict");
-    return workspaceTransition(state,command.agentId,record.missionId,"Peer result already retained.",true);
+    return workspaceTransition(state,record.missionId,"Peer result already retained.",true);
   }
   const mission=state.missions.find((entry)=>entry.id===record.missionId)!;
   const updated={...record,status:command.usage===null?"unknown" as const:"answered" as const,output:command.output,usage:command.usage,outcome:command.outcome,updatedAt:at};
@@ -37,5 +37,5 @@ export function reduceWorkspaceMailbox(state:AgentState,command:MailboxCommand,a
     modelCalls:addWorkspaceUsage(mission.usage.modelCalls,command.usage.modelCalls),totalTokens:addWorkspaceUsage(mission.usage.totalTokens,command.usage.totalTokens),
     attempts:addWorkspaceUsage(mission.usage.attempts,command.usage.attempts),clarificationRounds:addWorkspaceUsage(mission.usage.clarificationRounds,command.usage.clarificationRounds)}});
   if(command.usage===null&&mission.status==="active") next=replaceWorkspaceMission(next,{...mission,status:"awaiting_user_decision",waitingReason:"A delegated result or its usage is unknown. A user decision is required.",revision:mission.revision+1,updatedAt:at});
-  return workspaceTransition(next,command.agentId,mission.id,"Peer reply retained in the original mission budget.");
+  return workspaceTransition(next,mission.id,"Peer reply retained in the original mission budget.");
 }

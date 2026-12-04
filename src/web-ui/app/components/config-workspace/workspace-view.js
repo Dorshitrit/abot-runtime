@@ -1,3 +1,5 @@
+import { createSandboxHostControl } from "../tool-sandbox-host.js";
+import { renderToolSandboxControl } from "../tool-sandbox-control.js";
 import {
   configRepairGuidance,
   configRequiresRawRepair,
@@ -10,6 +12,7 @@ import { renderConfigurationSummary, syncConfigurationSummary } from "./summary-
 
 export function createConfigWorkspaceView({
   modelPluginViewState,
+  toolSandboxClient,
   onNavigationChange = () => {},
   state,
   dom,
@@ -27,11 +30,14 @@ export function createConfigWorkspaceView({
   rawDraftFor,
   renderCategoryPanel,
   renderConfigMap,
+  renderFileActions,
   renderModelList,
   renderSelectedModelEditor,
   renderStepsEditor,
   selectedRawConfigFile,
 }) {
+  const host = createSandboxHostControl(toolSandboxClient, undefined, {showAutoUpdate: true});
+  let sandboxFocusIsCurrent;
   const operationsSection = dom.configDashboard.parentElement?.querySelector?.(
     "#configOperationsSection",
   );
@@ -96,6 +102,7 @@ export function createConfigWorkspaceView({
       ).join("") +
       "</div>";
     mountOperationsSection();
+    host.mount(null);
   }
 
   function unavailableDashboardNeedsShell() {
@@ -120,8 +127,36 @@ export function createConfigWorkspaceView({
       panel.inert = shouldLockConfigPanel(panel, busy);
     }
     dom.configDashboard.setAttribute("aria-busy", busy ? "true" : "false");
+    const sandboxFields = dom.configDashboard.querySelector("[data-tool-sandbox-settings]");
+    if (sandboxFields) sandboxFields.disabled = busy || state.savingKeys.has(configFileKey(state.configDashboard.files.runtime));
+    settleSandboxFocus();
     dom.refreshConfigButton.disabled = busy;
     syncDashboardSummary();
+  }
+
+  function renderSandboxSettings(file) {
+    if (!file?.exists || !file.revision || !file.config || file.invalidJson) return "";
+    return renderToolSandboxControl({ enabled: file.config.toolSandboxEnabled === true,
+      actions: `<div data-sandbox-draft hidden>${renderFileActions(file)}</div>` });
+  }
+
+  function mountSandboxSettings() {
+    const panel = state.activeCategory === "plugins" && dom.configDashboard.querySelector("#configPluginsPanel");
+    host.mount(panel ? panel.querySelector?.("[data-tool-sandbox-host]") : null);
+  }
+
+  function settleSandboxFocus() {
+    if (!sandboxFocusIsCurrent) return;
+    if (!sandboxFocusIsCurrent() || state.activeCategory !== "plugins") {
+      sandboxFocusIsCurrent = undefined;
+      return;
+    }
+    const fields = dom.configDashboard.querySelector("[data-tool-sandbox-settings]");
+    const input = fields?.querySelector("#configToolSandbox");
+    if (dashboardIsBusy() || fields?.disabled || !input) return;
+    sandboxFocusIsCurrent = undefined;
+    input.focus({ preventScroll: true });
+    fields.scrollIntoView({ block: "nearest" });
   }
 
   function renderConfigDashboard({ revealProvider } = {}) {
@@ -168,11 +203,12 @@ export function createConfigWorkspaceView({
             </div>
           </section>`,
         )}
-        ${renderCategoryPanel("plugins", "<div data-plugin-management></div>")}
+        ${renderCategoryPanel("plugins", renderSandboxSettings(runtime) + "<div data-plugin-management></div>")}
         ${renderCategoryPanel("operations", "")}
       </div>
     `;
     mountOperationsSection();
+    mountSandboxSettings();
     pluginManagement?.mount(
       dom.configDashboard.querySelector("[data-plugin-management]"),
     );
@@ -195,6 +231,7 @@ export function createConfigWorkspaceView({
     if (!CONFIG_CATEGORIES.includes(category)) return;
     state.activeCategory = category;
     syncActiveCategory();
+    mountSandboxSettings();
     syncDashboardSummary();
     onNavigationChange();
   }
@@ -310,6 +347,12 @@ export function createConfigWorkspaceView({
 
   function syncDirtyPresentation(options = {}) {
     syncFileControls();
+    const sandboxDraft = dom.configDashboard.querySelector("[data-sandbox-draft]");
+    if (sandboxDraft) {
+      const file = state.configDashboard.files.runtime;
+      const key = configFileKey(file);
+      sandboxDraft.hidden = !hasPendingFileChanges(file) && !state.savingKeys.has(key) && !state.savedKeys.has(key);
+    }
     syncDashboardSummary();
     syncRawControls(options);
   }
@@ -321,6 +364,11 @@ export function createConfigWorkspaceView({
 
   return {
     activateCategory,
+    leaveWorkspace() { host.mount(null); },
+    focusSandboxSettings(isCurrent) {
+      sandboxFocusIsCurrent = isCurrent;
+      settleSandboxFocus();
+    },
     selectModel,
     focusSelectedModel,
     renderConfigDashboard,

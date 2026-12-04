@@ -21,6 +21,7 @@ export async function executeCompanionCommand(input: {
   connection: ComputerAccessConnection;
   params: Record<string, unknown>;
   outputRetentionMs?: number;
+  sandboxRequired?: boolean;
   context?: ToolExecutionContext;
 }): Promise<ToolImplementationOutput> {
   const { route, context } = input;
@@ -28,9 +29,13 @@ export async function executeCompanionCommand(input: {
     hostId: route.hostId, connectionId: route.connectionId, operation,
     params: { ...params, target: route.target }, ...(signal ? { abortSignal: signal } : {}),
   });
-  const receipt = await call("system_command_capture", {
+  const captured = await call(input.sandboxRequired ? "system_command_sandbox_capture" : "system_command_capture", {
     ...input.params, ...(input.outputRetentionMs !== undefined ? { outputRetentionMs: input.outputRetentionMs } : {}),
   }, context?.abortSignal);
+  const receipt = input.sandboxRequired && captured.data?.changeSetId
+    ? { ...captured, data: { ...captured.data, changeSetLocation: "companion",
+      eventMeta: {sandboxFiles: {source: "companion", temporary: false, hostId: route.hostId,
+        connectionId: route.connectionId, changeSetId: captured.data.changeSetId}} } } : captured;
   if (!receipt.data?.outputTransfer && !receipt.ok) return receipt;
   let transfer: Transfer | undefined;
   try {

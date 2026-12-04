@@ -8,6 +8,7 @@ const INVALID_MODEL_OUTPUT_REASONS = new Set([
   "invalid_context_compaction_output",
   "invalid_session_memory_compaction_output",
   "invalid_super_compaction_coverage_output",
+  "invalid_super_compaction_whole_source_output",
   "invalid_super_compaction_content_output",
   "invalid_super_compaction_merge_output",
   "invalid_super_compaction_continuation_output",

@@ -17,7 +17,8 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 const tail = "EA_OBSERVATION_UNIQUE_END_MARKER";
-const output = ` \n${"observation detail ".repeat(600)}${tail}\n\t `;
+// Longer than a ledger summary, and within the result budget so the compactor reads it whole.
+const output = ` \n${"observation detail ".repeat(450)}${tail}\n\t `;
 
 test.each([
   { effect: "read_only", lane: "native" },

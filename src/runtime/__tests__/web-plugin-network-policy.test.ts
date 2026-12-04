@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 // Public regression coverage for the bundled Web plugin network boundary.
 
@@ -6,8 +6,8 @@ import {
   isPublicIpv4,
   isPublicIpv6,
   parsePublicHttpUrl,
-  resolvePublicTarget,
 } from "../../../plugins/web/source/network-policy.js";
+import { createPublicHttpClient } from "../../../plugins/web/source/public-http.js";
 
 const EXAMPLE_PUBLIC_IPV4 = [93, 184, 216, 34].join(".");
 const PUBLIC_IPV4_FIXTURES = [
@@ -72,19 +72,33 @@ describe("web network policy", () => {
   });
 
   test("rejects a hostname when any DNS answer is private", async () => {
-    await expect(
-      resolvePublicTarget(new URL("https://example.com"), async () => [
+    const requestHop = vi.fn(async () => {
+      throw new Error("Private DNS must be rejected before transport.");
+    });
+    const client = createPublicHttpClient({
+      resolveHost: async () => [
         { address: EXAMPLE_PUBLIC_IPV4, family: 4 },
         { address: "127.0.0.1", family: 4 },
-      ]),
-    ).rejects.toMatchObject({ code: "web_target_not_public" });
+      ],
+      requestHop,
+    });
+    await expect(client.get({ url: "https://example.com" })).rejects.toMatchObject({ code: "web_target_not_public" });
+    expect(requestHop).not.toHaveBeenCalled();
   });
 
-  test("returns a public DNS answer for connection pinning", async () => {
-    await expect(
-      resolvePublicTarget(new URL("https://example.com"), async () => [
+  test("passes a public DNS answer to the pinned transport", async () => {
+    const requestHop = vi.fn(async () => ({
+      status: 200, headers: {}, body: new Uint8Array(), bytesRead: 0, partialContent: false,
+    }));
+    const client = createPublicHttpClient({
+      resolveHost: async () => [
         { address: EXAMPLE_PUBLIC_IPV4, family: 4 },
-      ]),
-    ).resolves.toEqual({ address: EXAMPLE_PUBLIC_IPV4, family: 4 });
+      ],
+      requestHop,
+    });
+    await expect(client.get({ url: "https://example.com" })).resolves.toMatchObject({ status: 200 });
+    expect(requestHop).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      address: { address: EXAMPLE_PUBLIC_IPV4, family: 4 },
+    }));
   });
 });

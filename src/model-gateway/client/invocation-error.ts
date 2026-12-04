@@ -20,6 +20,14 @@ export class ModelGatewayInvocationError extends Error {
   }
 }
 
+/** A provider-reported cutoff on a stream that requires a completed response. */
+export class ModelGatewayOutputLimitError extends ModelGatewayInvocationError {
+  constructor(message: string) {
+    super("stream", message);
+    this.name = "ModelGatewayOutputLimitError";
+  }
+}
+
 export function wrapModelGatewayTransportError(
   kind: "network" | "stream",
   cause: unknown,

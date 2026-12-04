@@ -38,6 +38,7 @@ export type {
   ToolNormalInvocationInputValidation,
   ToolNormalInvocationNumberInput,
   ToolNormalInvocationOperation,
+  ToolOperationResultReference,
   ToolNormalInvocationOutputChannels,
   ToolNormalInvocationOutputChannelRole,
   ToolNormalInvocationPayload,
@@ -207,8 +208,6 @@ export type CanonicalToolDefinitionDeclaration = Omit<
   params?: never;
   executionEffect?: never;
 };
-
-export type ToolDefinitionDeclaration = CanonicalToolDefinitionDeclaration;
 
 export type ToolExecutionRequestContext = Readonly<{
   agentMode: "fast" | "reasoning" | "deep";
@@ -423,10 +422,6 @@ export type ToolObservationMeta = {
 export type ToolEventMetadata = {
   [key: string]: unknown;
 };
-
-export type ParsedToolCall =
-  | { ok: true; call: ToolCall }
-  | { ok: false; error: string; repairHint?: string };
 
 export type ToolExecutionResult = {
   /** Exact text remains in its field; the runtime owns its context budget. */

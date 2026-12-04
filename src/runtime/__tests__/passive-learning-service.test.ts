@@ -6,7 +6,6 @@ import { createPassiveLearningService } from "../passive-learning/service.js";
 import type {
   PassiveLearningConnection,
   PassiveLearningModel,
-  PassiveLearningService,
 } from "../passive-learning/contracts.js";
 import { createInMemoryLongTermMemoryRepository } from "../adapters/long-term-memory/in-memory-repository.js";
 import { createLongTermMemoryService } from "../long-term-memory/service.js";

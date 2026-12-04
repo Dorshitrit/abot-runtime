@@ -24,6 +24,7 @@ import {
   type ExecutionAgentOpenCapabilityScopeDecision,
 } from "./contracts.js";
 import { prepareExecutionAgentDecisionContract } from "./format.js";
+import { parseLoadCapabilitiesDecision } from "./capability-load-contract.js";
 import {
   parseCapabilityCatalogGroupIds,
   parseCapabilityBatch,
@@ -289,6 +290,9 @@ function parseExecutionAgentActionOutput(
         ...presentation,
       } satisfies ExecutionAgentExtendCapabilityScopeDecision;
     }
+  } else if (selectedAction === "load_capabilities") {
+    exactKeys(record, ["action", "capabilityIds", ...presentationKeys(contract)], issues, "decision");
+    decision = parseLoadCapabilitiesDecision(record, contract.loadableCapabilityIds, presentation, issues);
   } else if (selectedAction === "invoke_planner") {
     exactKeys(
       record,

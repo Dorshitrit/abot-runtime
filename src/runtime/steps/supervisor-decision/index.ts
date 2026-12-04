@@ -6,5 +6,4 @@ export * from "./parser.js";
 export * from "./prompt.js";
 export * from "./run.js";
 export * from "./resume.js";
-export * from "./worker-affordances.js";
 export * from "./working-directory.js";

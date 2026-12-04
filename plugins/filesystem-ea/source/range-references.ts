@@ -14,7 +14,8 @@ export type CommittedRangeReservation = Readonly<{
   cancel(): void;
 }>;
 export type PayloadBinding = Readonly<{
-  id: string; path: string; version: string; mode: "create" | "exact" | "range";
+  id: string; path: string; version: string; mode: "create" | "exact" | "range" | "append_after";
+  rangeRef?: string;
   start?: number; end?: number; bodyDigest?: string;
 }>;
 const STATE_KEY = "filesystem-ea.v1";
@@ -46,8 +47,9 @@ export function createRangeReferences(context?: ToolRequestPreparationContext) {
     }
     for (const binding of restored.bindings) {
       if (!isRecord(binding) || !validBase(binding) ||
-        !["create", "exact", "range"].includes(String(binding.mode)) ||
-        (binding.mode === "range" && !validOffsets(binding)) ||
+        !["create", "exact", "range", "append_after"].includes(String(binding.mode)) ||
+        ((binding.mode === "range" || binding.mode === "append_after") && !validOffsets(binding)) ||
+        (binding.mode === "append_after" && (typeof binding.rangeRef !== "string" || !binding.rangeRef.startsWith("range:"))) ||
         (binding.bodyDigest !== undefined && !/^[a-f0-9]{64}$/.test(String(binding.bodyDigest)))) invalidState();
       if (bindings.has(binding.id as string)) invalidState();
       bindings.set(binding.id as string, Object.freeze(binding as PayloadBinding));

@@ -130,6 +130,7 @@ async function runRipgrepBounded<T>(
   return new Promise<BoundedRipgrepResult<T>>((resolve, reject) => {
     const items: T[] = [];
     let completed = false;
+    let terminationRequested = false;
     let stoppedAfterExtraResult = false;
     let timedOut = false;
     let aborted = false;
@@ -160,6 +161,25 @@ async function runRipgrepBounded<T>(
             ),
       );
     };
+    const onProcessError = (error: unknown): void => {
+      if (completed) return;
+      if (terminationRequested) {
+        // A denied signal can leave a live helper holding the pipes.
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.unref();
+      }
+      settleFailure(parserError ?? failureForExit?.(undefined) ?? error);
+    };
+    const stopSearch = (): void => {
+      if (completed || terminationRequested) return;
+      terminationRequested = true;
+      try {
+        terminate();
+      } catch (error) {
+        onProcessError(error);
+      }
+    };
     const accept = (value: T, mayStopProcess: boolean): boolean => {
       if (items.length < maxResults) {
         items.push(value);
@@ -168,17 +188,17 @@ async function runRipgrepBounded<T>(
       stoppedAfterExtraResult = true;
       if (mayStopProcess) {
         child.stdout.pause();
-        terminate();
+        stopSearch();
       }
       return false;
     };
     const abortListener = (): void => {
       aborted = true;
-      terminate();
+      stopSearch();
     };
     const timeout = setTimeout(() => {
       timedOut = true;
-      terminate();
+      stopSearch();
     }, SEARCH_TIMEOUT_MS);
     timeout.unref?.();
 
@@ -189,12 +209,12 @@ async function runRipgrepBounded<T>(
       } catch (error) {
         parserError = error;
         child.stdout.pause();
-        terminate();
+        stopSearch();
       }
     });
     // Always drain stderr so the child cannot block on its diagnostic pipe.
     child.stderr.on("data", () => undefined);
-    child.on("error", (error) => settleFailure(failureForExit?.(undefined) ?? error));
+    child.on("error", onProcessError);
     child.on("close", (code) => {
       if (completed) return;
       if (parserError) {

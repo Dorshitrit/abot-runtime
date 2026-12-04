@@ -14,6 +14,24 @@ export function normalizePayloadAuthoringResult(
   if (isPlainRecord(input) && input.status === "failed" && input.code === "payload_model_timed_out") {
     return normalizePayloadTimeoutFailure(input) ?? Object.freeze({ status: "failed", code: "payload_author_result_invalid" });
   }
+  if (isPlainRecord(input) && input.status === "failed" &&
+      input.code === "payload_context_budget_exceeded" && Object.hasOwn(input, "inputBudget")) {
+    const budget = input.inputBudget;
+    if (
+      Object.keys(input).length !== 3 || !isPlainRecord(budget) || Object.keys(budget).length !== 3 ||
+      !isTokenCount(budget.inputTokens) || !isTokenCount(budget.availableInputTokens) ||
+      (budget.availableInputTokens > 0 && budget.inputTokens <= budget.availableInputTokens) ||
+      (budget.measurement !== "measured" && budget.measurement !== "estimated")
+    ) {
+      return Object.freeze({ status: "failed", code: "payload_author_result_invalid" });
+    }
+    return Object.freeze({
+      status: "failed", code: "payload_context_budget_exceeded",
+      inputBudget: Object.freeze({
+        inputTokens: budget.inputTokens, availableInputTokens: budget.availableInputTokens, measurement: budget.measurement,
+      }),
+    });
+  }
   if (!isPlainRecord(input) || Object.keys(input).length !== 2) {
     return Object.freeze({
       status: "failed" as const,
@@ -57,11 +75,17 @@ function isPayloadAuthorFailureCode(
 >["code"] {
   return (
     input === "payload_context_invalid" ||
+    input === "payload_compaction_budget_exceeded" ||
     input === "payload_context_budget_exceeded" ||
     input === "payload_model_unavailable" ||
     input === "payload_model_invocation_failed" ||
+    input === "payload_output_limit_exceeded" ||
     input === "payload_model_output_invalid" ||
     input === "payload_body_too_small" ||
     input === "payload_body_too_large"
   );
+}
+
+function isTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }

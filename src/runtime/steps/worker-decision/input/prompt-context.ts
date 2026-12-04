@@ -130,7 +130,6 @@ export function projectWorkerDecisionContext(
     session.capabilitySelection;
   const { format } = session.contract;
   const {
-    requestToolResultsMessage,
     baseReferenceMessages,
     continuationMessages,
   } = references;

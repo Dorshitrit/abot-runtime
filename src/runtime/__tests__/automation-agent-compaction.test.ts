@@ -18,7 +18,16 @@ type CompactionInput = ReturnType<typeof readCompactionEnvelope> & Readonly<{
 
 const fixtures: Fixture[] = [];
 const sourceFact = "The selected source confirms observation 42.";
-const sourceBody = `${"Uncompacted source detail. ".repeat(4_000)}\n${sourceFact}`;
+const sourceDetail = "Uncompacted source detail. ".repeat(4_700);
+const sourceEnd = "END_OF_OVERSIZED_SOURCE";
+/**
+ * SUPER's compactor reads the oversized source through its final slice, so its fact closes the source. The Execution
+ * Agent is shown only the budgeted start of an oversized result, so its fact opens the source.
+ */
+const sourceBodies = {
+  "execution-agent-v1": `${sourceFact}\n${sourceDetail}\n${sourceEnd}`,
+  "supervisor-worker-v1": `${sourceDetail}\n${sourceFact}`,
+} as const;
 const boundInputs = {
   sourceLabel: "The explicitly bound automation evidence.",
 };
@@ -58,8 +67,9 @@ function assignmentMessages(messages: readonly ChatMessage[]) {
 }
 
 test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
-  "%s compacts accumulated tool evidence and resumes the intact automation assignment",
+  "%s keeps an oversized tool result within its window and resumes the intact automation assignment",
   async (policy) => {
+    const sourceBody = sourceBodies[policy];
     const phases: string[] = [];
     const compactInputs: CompactionInput[] = [];
     const superCompactInputs: Array<{ currentRequest: string }> = [];
@@ -90,14 +100,17 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         expect(JSON.stringify(input.messages)).toContain(sourceFact);
         return { text: sourceFact, meta: {} };
       }
-      const isSuperCompactionStage = policy === "supervisor-worker-v1" &&
-        input.modelStep?.startsWith("super.compact.");
-      if (isSuperCompactionStage) {
+      if (policy === "supervisor-worker-v1" && input.modelStep?.startsWith("super.compact.")) {
         const messages = input.messages as readonly ChatMessage[];
         const envelope = JSON.parse(messages.find(({ role }) => role === "user")!.content);
-        expect(envelope.kind).toBe("runtime_super_compaction_stage_input_v1");
-        superCompactInputs.push(envelope.baseCapsule);
-        return { text: sourceFact, meta: {} };
+        const whole = input.modelStep === "super.compact.whole_source";
+        const capsule = whole ? envelope : envelope.baseCapsule;
+        if (capsule.kind === "runtime_super_compaction_capsule_v1") superCompactInputs.push(capsule);
+        else expect(capsule.kind).toBe("runtime_super_compaction_merge_v1");
+        const fact = JSON.stringify(envelope).includes(sourceFact) ? sourceFact : "Only repeated source detail.";
+        const text = input.modelStep === "super.compact.coverage"
+          ? `Supplied range: ${JSON.stringify(capsule.sourceSlice.range)}.` : fact;
+        return { text: whole ? JSON.stringify({ digest: text, continuation: text }) : text, meta: {} };
       }
       if (input.modelStep !== "context.compact") return scriptedInvoke(input);
       const messages = input.messages as readonly ChatMessage[];
@@ -109,13 +122,6 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     const studio = fixture.application.services.automations!;
     let draft = await studio.create("Compacted source evidence");
     draft = await addAgent(studio, draft, "Observe and report");
-    if (policy === "supervisor-worker-v1") {
-      // This large-source fixture exercises several RAW windows and merge stages.
-      draft = await studio.updateDraft(draft.automationId, draft.revision, {
-        kind: "update_definition",
-        patch: { limits: { ...draft.definition.limits, maxModelCallsPerRun: 128 } },
-      });
-    }
     const nodeId = draft.definition.body.children[0]!.id;
     draft = await studio.updateDraft(draft.automationId, draft.revision, {
       kind: "update_node",
@@ -149,7 +155,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       })
       .toMatch(/^(succeeded|failed)$/u);
     const run = await studio.getRun(started.id);
-    expect(run.status, JSON.stringify(run.report?.nodeResults)).toBe(
+    expect(run.status, JSON.stringify({ nodes: run.report?.nodeResults, phases })).toBe(
       "succeeded",
     );
     expect(run.report).toMatchObject({
@@ -159,21 +165,19 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     expect(tools.execute).toHaveBeenCalledOnce();
     expect(fixture.invokeRaw).not.toHaveBeenCalled();
 
-    const observedCompactionInputs = policy === "execution-agent-v1"
-      ? compactInputs : superCompactInputs;
-    const firstCompactionStep = policy === "execution-agent-v1"
-      ? "context.compact" : "super.compact.coverage";
-    expect(observedCompactionInputs.length).toBeGreaterThan(0);
-    expect(phases.indexOf(firstCompactionStep)).toBeGreaterThan(
-      phases.indexOf("tool.settled"),
-    );
-    expect(
-      observedCompactionInputs.some((input) => JSON.stringify(input).includes(sourceFact)),
-    ).toBe(true);
-    for (const input of observedCompactionInputs)
-      expect(input.currentRequest).toBe(expectedAssignment);
-    if (policy === "supervisor-worker-v1")
-      expect(compactInputs).toHaveLength(0);
+    // The Execution Agent's result budget shows only the start of the source, so nothing is compacted.
+    expect(compactInputs).toHaveLength(0);
+    if (policy === "supervisor-worker-v1") {
+      expect(superCompactInputs.length).toBeGreaterThan(0);
+      expect(phases.findIndex(step => step.startsWith("super.compact."))).toBeGreaterThan(
+        phases.indexOf("tool.settled"),
+      );
+      expect(
+        superCompactInputs.some((input) => JSON.stringify(input).includes(sourceFact)),
+      ).toBe(true);
+      for (const input of superCompactInputs)
+        expect(input.currentRequest).toBe(expectedAssignment);
+    }
 
     const prefix = policy === "execution-agent-v1" ? "execution" : "supervisor";
     const modelCalls = fixture.invoke.mock.calls.map(([call]) => call);
@@ -198,10 +202,15 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       .at(-1)!;
     const resumedContext = JSON.stringify(resumed.messages);
     expect(resumedContext).toContain(
-      "runtime_semantic_compaction_checkpoint_v2",
+      policy === "execution-agent-v1"
+        ? "runtime_result_window_v1"
+        : "runtime_semantic_compaction_checkpoint_v2",
     );
     expect(resumedContext).toContain(sourceFact);
-    expect(resumedContext.length).toBeLessThan(sourceBody.length / 2);
+    expect(resumedContext).not.toContain(sourceEnd);
+    expect(resumedContext.length).toBeLessThan(
+      policy === "execution-agent-v1" ? sourceBody.length : sourceBody.length / 2,
+    );
     expect(rootCalls.at(-1)!.modelStep).toBe(`${prefix}.response`);
   },
   20_000,

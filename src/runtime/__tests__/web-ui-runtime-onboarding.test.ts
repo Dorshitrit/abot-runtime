@@ -245,11 +245,10 @@ describe("web ui runtime onboarding", () => {
       onSubmissionBlocked: onboarding.presentSubmissionBlock,
     });
     composition.workspace.chatDraft().attachments = [];
-    const { composerActions, client, steer } = composition;
+    const { composerActions, client } = composition;
     const composer = composition.composer.submit;
     const input = composition.dom.composerInput;
     const sendMessage = client.postChatMessage;
-    const enqueue = vi.spyOn(composition.sessionQueue, "enqueue");
     input.value = "hello";
     composer.updateSendState();
     expect(composerActions.render).toHaveBeenLastCalledWith(

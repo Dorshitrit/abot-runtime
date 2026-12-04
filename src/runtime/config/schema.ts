@@ -336,6 +336,11 @@ export function createRuntimeConfigJsonSchema(): RuntimeConfigJsonSchema {
           stringFieldSchema(field),
         ]),
       ),
+      toolSandboxEnabled: {
+        type: "boolean",
+        default: false,
+        description: "Require sandboxed tool execution for every approval mode.",
+      },
       environment: {
         type: "object",
         description:

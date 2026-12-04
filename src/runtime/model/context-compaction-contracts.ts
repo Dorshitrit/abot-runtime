@@ -1,21 +1,32 @@
 import type { CompactionProgressObserver } from "./context-compaction-progress.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
+import type { RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
 
 export type ModelStepCompactionScope = "session_history" | "active_request";
 
 /** Feedback from the consumer envelope, local to one additional compaction cycle. */
 export type ContextCompactionProjectionRepair = Readonly<{
-  reason: "projection_not_reduced" | "envelope_exceeds_available_input" | "provider_context_overflow";
+  reason: "projection_not_reduced" | "envelope_exceeds_available_input" | "provider_context_overflow" | "provider_output_incomplete";
   originalInputTokens: number;
   candidateInputTokens: number;
   targetInputTokens: number;
 }>;
 
 export type ModelStepCompactionPreparationContext = Readonly<{
+  /** Check the actual consuming input before asking for a smaller checkpoint. */
+  assessConsumerInput?(messages: readonly ChatMessage[], signal: AbortSignal): Promise<RequestMessagesBudgetAssessment>;
   boundSteeringVersion?: number;
   onProgress?: CompactionProgressObserver;
   /** Assess one retained candidate through the current consumer's full input. */
   canRetainProjection?(messages: readonly ChatMessage[]): Promise<boolean>;
+  /** Assess strict reduction and the hard input ceiling, including any provider recovery target. */
+  canAdmitProjection?(messages: readonly ChatMessage[]): Promise<boolean>;
+  /** Count the consumer envelope after replacing the covered sources and removing its checkpoint. */
+  measureCheckpointBudget?(messagesWithoutCheckpoint: readonly ChatMessage[]): Promise<Readonly<{
+    fixedInputTokens: number;
+    availableInputTokens: number;
+    targetInputTokens: number;
+  }>>;
   projectionRepair?: ContextCompactionProjectionRepair;
   /** One rejected provider call may replace covered summaries from original sources. */
   recompactFromSources?: true;
@@ -26,6 +37,8 @@ export type ModelStepCompactionPreparationContext = Readonly<{
 /** Provisional checkpoint. Active-request owners commit synchronously. */
 export type ModelStepContextCompactionPreparation = Readonly<{
   messages: readonly ChatMessage[];
+  /** The compactor already spent the consumer's one budget correction on this candidate. */
+  usedCapacityRepair?: true;
   scopeId: string;
   sourceRevision: number | string;
   coveredSourceCount: number;
@@ -49,17 +62,31 @@ export type ModelStepCompactionStage = Readonly<{
   scopeId: string;
   /** The owning compactor supports a minimal-instruction projection repair. */
   supportsProjectionRepair?: true;
+  /** Ask admission to measure room for the checkpoint while reserving input for the next decision. */
+  nextStepReserveTokens?: number;
   prepare(
     messages: readonly ChatMessage[],
     context?: ModelStepCompactionPreparationContext,
   ): Promise<ModelStepCompactionStageOutcome>;
 }>;
 
+/** Ordered complete rows that an owner can omit only after counting its full provider view. */
+export type OptionalProviderContextProjection = Readonly<{
+  rowCount: number;
+  render(retainedRows: number, maximumEvidenceCharacters?: number): readonly ChatMessage[];
+  /** Only source-bound, explicitly abbreviated evidence can make room for these rows. */
+  maximumEvidenceCharacters?: number;
+}>;
+
 export type ModelStepContextCompactionController = Readonly<{
   /** Projects committed state once, before the complete envelope is assessed. */
   project(messages: readonly ChatMessage[]): ChatMessage[];
+  /** Renders the admitted provider view for counting and delivery. Source scans use the original messages. */
+  projectProviderMessages?(messages: readonly ChatMessage[]): readonly ChatMessage[];
+  projectOptionalProviderContext?(messages: readonly ChatMessage[]): OptionalProviderContextProjection | undefined;
   /**
-   * Drops only owned optional context once before semantic compaction.
+   * Offers a smaller presentation of owned optional context after measured overflow.
+   * A still-oversized reduction may be passed back to the same owner.
    * No model calls or persistent effects; mandatory messages remain unchanged.
    * Return the same array when unchanged to avoid another budget measurement.
    */

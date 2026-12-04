@@ -4,7 +4,7 @@ import { LearningDecisionEnvelopeError } from "../long-term-memory/maturation/de
 import { MAX_LEARNING_DECISIONS, parseLearningDecisions } from "../long-term-memory/maturation/decisions.js";
 import { MAX_MEMORY_CONTENT_CHARACTERS } from "../long-term-memory/policies/normalization.js";
 import * as logger from "../observability/debug-logger.js";
-import { parseLearningReviewOutput } from "../passive-learning/review-output.js";
+import { createLearningReviewInvocation } from "../passive-learning/review-invocation.js";
 
 const decision: LearningMemoryDecision = {
   action: "create", targetKind: "candidate", targetId: null, targetVersion: null,
@@ -13,6 +13,14 @@ const decision: LearningMemoryDecision = {
   reinforced: true, observationIds: ["observation-1"], mergedCandidateIds: [], reconsiderAt: null,
 };
 const batchId = "batch-envelope-test";
+const reviewInput = {
+  batchId, modelProfileId: "test-profile", signal: new AbortController().signal,
+  promotionScore: 90, observations: [],
+  context: { kind: "learning_knowledge_reference_v1" as const, authority: "passive_reference" as const,
+    presenceEffect: "does_not_authorize_actions_or_add_user_intent" as const,
+    repositoryRevision: 1, knowledgeRevision: 1, entries: [], omitted: 0,
+    referenceTime: "2026-09-25T12:00:00.000Z" },
+};
 const secretValue = "PRIVATE_SCREEN_CONTENT_947";
 const secretKey = "PRIVATE_SCREEN_KEY_862";
 const metadata = (shape: Record<string, unknown> = {}) => ({ decisionLimit: MAX_LEARNING_DECISIONS, ...shape });
@@ -44,11 +52,15 @@ describe("strict learning decision envelope and bounded diagnostics", () => {
     expect(() => parseLearningDecisions(text)).toThrow(reason);
     expect(logger.traceDebug).not.toHaveBeenCalled();
     let caught: unknown;
-    try { parseLearningReviewOutput(text, batchId); } catch (error) { caught = error; }
+    const invocation = createLearningReviewInvocation(reviewInput);
+    vi.mocked(logger.traceDebug).mockClear();
+    try { invocation.accept(text); } catch (error) { caught = error; }
     expect(caught).toBeInstanceOf(LearningDecisionEnvelopeError);
     expect(caught).toMatchObject({ message: reason, shape });
     expect(logger.traceDebug).toHaveBeenCalledExactlyOnceWith("runtime.passive_learning", "review.output_rejected", {
       requestId: `learning:${batchId}`, batchId, reason, ...shape,
+      modelProfileId: "test-profile", contract: "learning_review_decisions_v2", mode: "activity",
+      outputCharacters: text.length, stage: "envelope",
     });
     const emitted = JSON.stringify(vi.mocked(logger.traceDebug).mock.calls);
     expect(emitted).not.toContain(secretValue);
@@ -58,24 +70,22 @@ describe("strict learning decision envelope and bounded diagnostics", () => {
   test("accepts an explicit empty decisions array without logging a failure", () => {
     const text = '{"decisions":[]}';
     expect(parseLearningDecisions(text)).toEqual([]);
-    expect(parseLearningReviewOutput(text, batchId)).toEqual([]);
     expect(logger.traceDebug).not.toHaveBeenCalled();
   });
 
   test("parses a complete real decision without dropping fields or changing the contract", () => {
     const text = JSON.stringify({ decisions: [decision] });
     expect(parseLearningDecisions(text)).toEqual([decision]);
-    expect(parseLearningReviewOutput(text, batchId)).toEqual([decision]);
     expect(logger.traceDebug).not.toHaveBeenCalled();
   });
 
   test("retains every valid decision at the limit and rejects an extra one rather than truncating", () => {
     const decisions = Array.from({ length: 12 }, (_, index) => ({ ...decision, content: `Works on project number ${index}.` }));
-    expect(parseLearningReviewOutput(JSON.stringify({ decisions }), batchId)).toEqual(decisions);
+    expect(parseLearningDecisions(JSON.stringify({ decisions }))).toEqual(decisions);
     expect(logger.traceDebug).not.toHaveBeenCalled();
-    expect(() => parseLearningReviewOutput(JSON.stringify({ decisions: [...decisions, decision] }), batchId))
+    expect(() => parseLearningDecisions(JSON.stringify({ decisions: [...decisions, decision] })))
       .toThrow("learning_output_decision_limit");
-    expect(logger.traceDebug).toHaveBeenCalledOnce();
+    expect(logger.traceDebug).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -85,7 +95,6 @@ describe("strict learning decision envelope and bounded diagnostics", () => {
   ])("does not coerce or truncate invalid decision content: $reason", ({ change, reason }) => {
     const text = JSON.stringify({ decisions: [{ ...decision, ...change }] });
     expect(() => parseLearningDecisions(text)).toThrow(reason);
-    expect(() => parseLearningReviewOutput(text, batchId)).toThrow(reason);
     expect(logger.traceDebug).not.toHaveBeenCalled();
   });
 });

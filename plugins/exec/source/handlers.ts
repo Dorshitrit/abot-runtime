@@ -45,12 +45,14 @@ export function createExecHandlers(
     retentionMs: settings.outputRetentionMs,
   });
   outputStore.startMaintenance();
-  const processManager = createExecProcessManager(outputStore);
+  const sandbox = pluginContext.commandSandbox;
+  const processManager = createExecProcessManager(outputStore, sandbox);
   const pendingExecutions = new Map<string, PendingExecExecution>();
   const requestResources = new ExecRequestResources(
     processManager,
     pendingExecutions,
     preparation,
+    Boolean(sandbox),
   );
 
   const finalizeAndRelease = async (params: {
@@ -120,12 +122,13 @@ export function createExecHandlers(
   const exec: ToolImplementation = async (params, context) => {
     try {
       const command = readExecCommand(params.command);
+      const pathResolver = (sandbox ? preparation?.sandboxPathResolver : undefined) ?? preparation?.runtimePathResolver ?? context?.runtimePathResolver;
       const cwd = await resolveExecWorkingDirectory(
         pluginContext,
-        context,
+        sandbox && pathResolver ? { ...context, runtimePathResolver: pathResolver } : context,
         params.cwd,
       );
-      const filesystemStateBefore = await captureExecFilesystemSnapshot(
+      const filesystemStateBefore = sandbox ? null : await captureExecFilesystemSnapshot(
         cwd.absolutePath,
         cwd.logicalPath,
       ).catch(() => null);
@@ -134,6 +137,7 @@ export function createExecHandlers(
         marker: "\n[command preview truncated]",
       }).text;
       const execution: PendingExecExecution = Object.freeze({
+        ...(sandbox ? { sandboxed: true as const } : {}),
         commandPreview,
         cwd,
         filesystemStateBefore,
@@ -148,6 +152,7 @@ export function createExecHandlers(
         yieldAfterMs: Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
         idleTimeoutMs: execution.idleTimeoutMs,
         hardTimeoutMs: execution.hardTimeoutMs,
+        ...(sandbox && pathResolver ? { pathResolver } : {}),
         ...(context?.abortSignal ? { abortSignal: context.abortSignal } : {}),
         onDisposed: (processId) => {
           pendingExecutions.delete(processId);

@@ -40,7 +40,7 @@ export class PluginManagementError extends Error {
   }
 }
 
-function readPluginSelection(value: unknown): RuntimePluginConfig {
+export function readPluginSelection(value: unknown): RuntimePluginConfig {
   if (value === undefined) return {};
   if (!isRecord(value)) {
     throw new PluginManagementError(

@@ -305,9 +305,7 @@ describe("compatibility host scheduler ownership", () => {
     });
     const run = await scheduler.runNow(job.id);
     await scheduler.tick();
-    await vi.waitFor(async () => {
-      expect((await scheduler.listRuns())[0].status).toBe("succeeded");
-    });
+    expect((await fixture.waitForRun(run.id)).status).toBe("succeeded");
     const handler = bridge.start.mock.calls.at(-1)![0].requestHandler!;
     await handler.handle({ send() {} } as unknown as WebSocket, {
       type: "run_request",

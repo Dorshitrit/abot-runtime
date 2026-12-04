@@ -1,4 +1,5 @@
 import { ChatGptAuthError } from "../../../provider-auth/chatgpt/contracts.js";
+import { PROVIDER_CONTEXT_OVERFLOW } from "../../protocol/provider-context-overflow.js";
 import { observeParameterOmissions } from "../parameter-issues.js";
 import { getChatGptAuthService } from "../../../provider-auth/chatgpt/service.js";
 import type { ModelProviderAdapter } from "../contracts.js";
@@ -41,7 +42,7 @@ export function createChatGptProviderAdapter(options: Readonly<{
       }, {
         url: CHATGPT_RESPONSES_URL, accessToken, payload, requireCompletedResponse: true,
         assembleCompletedFunctionItems: true,
-        contextOverflowRecovery: true,
+        contextOverflow: PROVIDER_CONTEXT_OVERFLOW,
       });
     },
   });

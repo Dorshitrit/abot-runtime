@@ -4,6 +4,7 @@ export type RuntimeConfigFile = {
   agentBridgeUrl?: unknown;
   agentBridgeToken?: unknown;
   modelGatewayUrl?: unknown;
+  toolSandboxEnabled?: unknown;
   environment?: unknown;
   webUi?: unknown;
   paths?: unknown;

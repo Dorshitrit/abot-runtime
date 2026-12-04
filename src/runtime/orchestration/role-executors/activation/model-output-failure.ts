@@ -88,6 +88,7 @@ function isModelOutputFailureOwnedByRole(
       return roleId === "reviewer";
     case "context.compact":
     case "super.compact.coverage":
+    case "super.compact.whole_source":
     case "super.compact.content":
     case "super.compact.merge":
     case "super.compact.continuation":

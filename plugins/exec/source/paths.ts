@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, posix, relative, sep } from "node:path";
+import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
 import {
   readRequiredString,
@@ -72,6 +72,11 @@ export async function resolveExecWorkingDirectory(
     executionContext,
     requestedPath,
   );
+  if (pluginContext.commandSandbox) {
+    // Only the host service may inspect and stage the chosen source directory.
+    const absolutePath = resolve(target.absolutePath);
+    return Object.freeze({ absolutePath, logicalPath: logicalDirectory(absolutePath, target.base) });
+  }
   let absolutePath: string;
   let info;
   try {

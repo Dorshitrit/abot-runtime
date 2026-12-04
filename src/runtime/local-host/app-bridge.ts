@@ -1,5 +1,5 @@
 import { startAgentBridge } from "../../bridge/start-agent-bridge.js";
-import { validateRuntimeBridgeConnection, type RuntimeBridgeConnection } from "../../bridge/runtime-connection.js";
+import { sameRuntimeBridgeConnection, validateRuntimeBridgeConnection, type RuntimeBridgeConnection } from "../../bridge/runtime-connection.js";
 import type { RuntimeConfig } from "../ports.js";
 import { createSparkChatAccess } from "../spark-chat/service.js";
 import { createLocalAgentEvents, createLocalAgentsClient } from "./client-agents.js";
@@ -57,7 +57,7 @@ function openBridgePeer(config: RuntimeConfig, owner: LocalRuntimeOwner, connect
       sessionStore: services.sessions,
       attachmentStore: services.attachments,
     });
-    return { getStatus: handle.getStatus, fence() {
+    return { getStatus: handle.getStatus, createPhoneInvitation: handle.createPhoneInvitation, fence() {
       if (fenced || inFlight > 0 || hasActivePeer(peer)) throw new Error("socket_connection_busy");
       fenced = true;
       return () => { fenced = false; };
@@ -84,7 +84,7 @@ export function createLocalOwnerBridge(config: RuntimeConfig, hasActivePeer: (pe
       if (stopped) throw new Error("local_runtime_owner_stopped");
       const connection = validateRuntimeBridgeConnection(value, preserveIdentity ? value.runtimeId : config.runtimeId);
       if (current) {
-        if (current.url !== connection.url || current.token !== connection.token)
+        if (!sameRuntimeBridgeConnection(current, connection))
           throw new Error("runtime_bridge_connection_conflict");
         return;
       }
@@ -92,6 +92,7 @@ export function createLocalOwnerBridge(config: RuntimeConfig, hasActivePeer: (pe
       current = connection;
     },
     getStatus: () => handle?.getStatus(),
+    createPhoneInvitation: () => handle?.createPhoneInvitation() ?? Promise.reject(new Error("socket_pairing_unavailable")),
     fence: () => handle?.fence(),
     pause(): Promise<void> {
       current = undefined;

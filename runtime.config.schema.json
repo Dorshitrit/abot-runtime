@@ -25,6 +25,11 @@
       "x-env": ["MODEL_GATEWAY_URL", "SIMPLE_LLM_SERVER_URL"],
       "default": "http://127.0.0.1:3000"
     },
+    "toolSandboxEnabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Require sandboxed tool execution for every approval mode."
+    },
     "environment": {
       "type": "object",
       "description": "Optional named runtime environment profiles used to isolate runtime data roots while reusing the same runtime code and shared source directories.",

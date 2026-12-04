@@ -5,6 +5,7 @@ const fieldsByType = new Map([
   ["ollama", ["baseUrl", "keepAlive"]],
   ["llamacpp", ["baseUrl", "apiKeyEnv"]],
   ["openai", ["apiKeyEnv"]],
+  ["anthropic", ["apiKeyEnv"]],
   ["openai-chatgpt", ["accountRef"]],
 ]);
 

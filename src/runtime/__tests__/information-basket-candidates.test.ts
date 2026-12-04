@@ -20,7 +20,7 @@ function fixture(available = tools) {
   const abort = new AbortController();
   let changed = (_change: BasketDiscoveryChange) => {};
   const resolve: Array<(value: BasketSearchResult) => void> = [];
-  const search = vi.fn((input: { query: string; abortSignal: AbortSignal }) =>
+  const search = vi.fn((_input: { query: string; abortSignal: AbortSignal }) =>
     new Promise<BasketSearchResult>((accept) => { resolve.push(accept); }));
   const unsubscribe = vi.fn();
   const onEvent = vi.fn();

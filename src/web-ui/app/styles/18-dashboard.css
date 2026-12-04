@@ -102,6 +102,18 @@
   background: var(--panel);
 }
 
+.home-account-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
+}
+.home-account-cards > div { display: contents; }
+.home-account-cards [data-home-calendar] > .home-panel { flex: 1 1 max(min(100%, 16rem), calc(44% - 6px)); }
+.home-account-cards [data-home-gmail] > .home-panel { flex: 1 1 max(min(100%, 20rem), calc(56% - 6px)); }
+.home-account-cards:not(:has(.home-panel:not([hidden]))) { display: none; }
+.home-account-cards:has(.home-account-expanded:not([hidden])) .home-panel:not(.home-account-expanded) { display: none; }
+
 .home-overview > .home-panel {
   height: auto;
   min-height: 0;
@@ -117,10 +129,6 @@
 .home-overview .home-panel-header {
   flex: none;
   min-height: 48px;
-}
-
-.home-overview .home-panel-footer {
-  flex: none;
 }
 
 .home-overview .home-panel-rows,
@@ -311,17 +319,6 @@
 
 .home-recent-row.has-unread .home-row-detail {
   color: var(--accent);
-}
-
-.home-panel-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding: 9px 16px 12px;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
 }
 
 .home-suggestions-intro {

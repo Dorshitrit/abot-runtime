@@ -1,3 +1,4 @@
+import { issueWorkerReportBinding, type WorkerReportBinding } from "../../orchestration/role-calls/worker-report-binding.js";
 import { readSuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
 import { projectRequestContext } from "../../context/request-context.js";
 import { createPolicyModelStepCompactionController } from "../../context/super-compaction/routing.js";
@@ -42,6 +43,7 @@ export async function runWorkerResultAuthor(
     diagnostic: WorkerDecisionDiagnosticContext;
     source: WorkerResultAuthorSource;
     evidenceAssessment?: WorkerEvidenceAssessmentReceipt;
+    onWorkerReport?(binding: WorkerReportBinding): void;
   }>,
 ): Promise<string> {
   const diagnostic = {
@@ -70,6 +72,10 @@ export async function runWorkerResultAuthor(
         sourceRevision: options.source.requestToolResults.sourceRevision,
         resultLength: report.length,
       });
+      if (options.onWorkerReport) {
+        const binding = issueWorkerReportBinding(report, request.requestId);
+        if (binding) options.onWorkerReport(binding);
+      }
       return report;
     }
     const budget = resolveModelContextBudget({

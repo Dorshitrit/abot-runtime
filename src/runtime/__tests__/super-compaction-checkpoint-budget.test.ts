@@ -123,7 +123,7 @@ test("rejects an actually oversized checkpoint after retaining the same receipts
   );
 
   expect(f.invoke).toHaveBeenCalledTimes(12);
-  expect(f.checkpointCounts).toEqual([1_000, 4_801]);
+  expect(f.checkpointCounts).toEqual([1_000, 4_801, 4_801]); // Includes the smallest source-backed excerpt.
 });
 
 test.each([2_119, 4_096])(
@@ -165,7 +165,7 @@ test("rejects an over-budget RAW handoff without committing or retrying", async 
   await expect(generateSuperCompactionCandidate(f.params)).rejects.toThrow(
     "context_compaction_checkpoint_tokens_exceeded",
   );
-  expect(f.checkpointCounts).toEqual([1_000, 4_801]);
+  expect(f.checkpointCounts).toEqual([1_000, 4_801, 4_801]);
   expect(f.invoke).toHaveBeenCalledTimes(12);
   expect(
     f.params.request.contextCompactionStore!.get(f.params.scopeId),

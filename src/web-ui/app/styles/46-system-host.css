@@ -42,8 +42,6 @@
 .system-host-permission-state { color: var(--muted); }
 .system-host-permission-state[data-granted="true"] { color: var(--success, #79d7a7); }
 .system-host-permission-path { display: block; padding: 10px; border-radius: 6px; background: var(--control-bg); overflow-wrap: anywhere; user-select: text; }
-.system-host-native-permissions { margin-top: 16px; }
-.system-host-native-permissions pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .system-host-note { color: var(--config-muted, var(--muted)); }
 

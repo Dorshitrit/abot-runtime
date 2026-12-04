@@ -4,7 +4,7 @@ import { isNativeWindowsLocalAccess } from "../../web-ui/app/components/system-h
 // @ts-expect-error Browser-only module.
 import { hostSetupIsReady, renderSystemHostConnection } from "../../web-ui/app/components/system-host/rendering.js";
 // @ts-expect-error Browser-only module.
-import { macCompanionPermissionPath, renderMacPermissionGuide } from "../../web-ui/app/components/system-host/macos-permissions.js";
+import { macCompanionPermissionPath } from "../../web-ui/app/components/system-host/macos-permissions.js";
 import { FakeElement } from "./support/model-setup-wizard-harness.js";
 
 function nativeSnapshot(directAccessReady = true) {
@@ -27,7 +27,6 @@ describe("native Windows access presentation", () => {
     const snapshot = { ...nativeSnapshot(), paired: true,
       identity: { os: "macos", homeDir: "/fixture/old-mac" }, companion: { installedVersion: 6 } };
     expect(macCompanionPermissionPath(snapshot)).toBe("");
-    expect(renderMacPermissionGuide(snapshot)).toBe("");
   });
   test.each([true, false])("native source avoids pairing independently of command discovery (%s)", (direct) => {
     const snapshot = nativeSnapshot(direct), before = structuredClone(snapshot), root = render(snapshot);

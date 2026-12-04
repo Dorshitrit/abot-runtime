@@ -22,7 +22,7 @@ function steeringMessages(messages: readonly ChatMessage[]) {
 test("resumed Planner keeps exactly one caller steering envelope through compaction", async () => {
   const fixture = createAdmissionFixture({
     modelStep: "planner.decision",
-    counts: [23_814, 1000],
+    counts: [29_814, 1000],
   });
   fixture.steering.append({
     steerId: "redirect",
@@ -58,7 +58,7 @@ test("resumed Planner keeps exactly one caller steering envelope through compact
 test("new steering during resumed Planner admission prevents provider dispatch", async () => {
   const fixture = createAdmissionFixture({
     modelStep: "planner.decision",
-    counts: [23_814, 1000],
+    counts: [29_814, 1000],
   });
   fixture.steering.append({
     steerId: "first",

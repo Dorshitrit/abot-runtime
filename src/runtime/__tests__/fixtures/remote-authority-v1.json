@@ -1,0 +1,9 @@
+{
+  "purpose": "TEST ONLY; never an installation identity",
+  "publicKey": "BPz4LmAmy6D5ebX8ouc_utiQG41KCFjz4ZFPf3Jo4cXqfcQGf1bTMSsPVa7kwd26Yl4WfSCl02q9W1DhIOOzkpQ",
+  "keyId": "eadf0abe985c2b0c2b98136fedf8a94f7218271c82ebc1ca30461cbfd73b785c",
+  "payload": "{\"v\":1,\"kind\":\"command\",\"runtimeId\":\"test-runtime\",\"computerId\":\"test-computer\",\"channelId\":\"test-channel\",\"command\":{\"type\":\"run_request\",\"input\":\"שלום 🔑\\nline two\",\"sessionId\":\"test-session\",\"requestId\":\"test-request\"},\"sequence\":1}",
+  "signature": "MEQCICP9Z097SygqMwkLfwxsMGXmDgEkTspoP7t-6j5zyLkDAiAYaycEPsSrPGQtqJUm55j5C8suX4dZnMOTxRwA4edaJw",
+  "secret": "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio",
+  "proof": "-VgwoNaFvKlhBfXSvZrAzsTtw_eXUqYdhrHYEj8Z6lM"
+}

@@ -311,7 +311,7 @@ function searchMemory(entries, query, maximum) {
 
 // plugins/memory/source/store.ts
 var import_node_crypto2 = require("node:crypto");
-var import_promises6 = require("node:fs/promises");
+var import_promises7 = require("node:fs/promises");
 var import_node_path2 = require("node:path");
 
 // plugins/memory/source/types.ts
@@ -329,12 +329,13 @@ function isMemoryStoreError(error) {
 
 // plugins/memory/source/store-lock.ts
 var import_node_crypto = require("node:crypto");
-var import_promises4 = require("node:fs/promises");
+var import_promises5 = require("node:fs/promises");
 var import_node_path = require("node:path");
 
 // plugins/memory/source/lock-owner-file.ts
 var import_node_fs = require("node:fs");
 var import_promises2 = require("node:fs/promises");
+var import_promises3 = require("node:timers/promises");
 
 // plugins/memory/source/lock-path-observation.ts
 var import_promises = require("node:fs/promises");
@@ -358,6 +359,7 @@ async function rethrowLockObservationError(path, error) {
 }
 
 // plugins/memory/source/lock-owner-file.ts
+var WINDOWS_OWNER_OPEN_RECHECK_MS = 10;
 function lockOwnerOpenError(code) {
   return Object.assign(new Error("Memory lock owner is not a stable regular file."), {
     code
@@ -369,15 +371,20 @@ function hasSameRegularOwnerIdentity(before, current) {
   return current.ino === before.ino;
 }
 async function openObservedLockOwner(path, flags, before) {
-  try {
-    return await (0, import_promises2.open)(path, flags);
-  } catch (error) {
-    if (!isWindowsLockObservationDenial(error)) throw error;
-    const named = await (0, import_promises2.lstat)(path, { bigint: true });
-    if (!hasSameRegularOwnerIdentity(before, named)) {
-      throw lockOwnerOpenError("EAGAIN");
+  let retried = false;
+  for (; ; ) {
+    try {
+      return await (0, import_promises2.open)(path, flags);
+    } catch (error) {
+      if (!isWindowsLockObservationDenial(error)) throw error;
+      if (!retried) await (0, import_promises3.setTimeout)(WINDOWS_OWNER_OPEN_RECHECK_MS);
+      const named = await (0, import_promises2.lstat)(path, { bigint: true });
+      if (!hasSameRegularOwnerIdentity(before, named)) {
+        throw lockOwnerOpenError("EAGAIN");
+      }
+      if (retried) throw error;
+      retried = true;
     }
-    throw error;
   }
 }
 async function openLockOwnerFile(path) {
@@ -405,14 +412,14 @@ async function openLockOwnerFile(path) {
 }
 
 // plugins/memory/source/lock-directory-claim.ts
-var import_promises3 = require("node:fs/promises");
+var import_promises4 = require("node:fs/promises");
 function isAbsentLockClaimEntry(error) {
   if (!error || typeof error !== "object" || !("code" in error)) return false;
   return error.code === "ENOENT";
 }
 async function observeLockClaimPath(path) {
   try {
-    return { observed: true, entry: await (0, import_promises3.lstat)(path, { bigint: true }) };
+    return { observed: true, entry: await (0, import_promises4.lstat)(path, { bigint: true }) };
   } catch (error) {
     return { observed: isAbsentLockClaimEntry(error) };
   }
@@ -429,12 +436,12 @@ function hasObservedLockNameTransition(before, after) {
 }
 async function claimStoreLockDirectory(path) {
   if (process.platform !== "win32") {
-    await (0, import_promises3.mkdir)(path, { mode: 448 });
+    await (0, import_promises4.mkdir)(path, { mode: 448 });
     return;
   }
   const before = await observeLockClaimPath(path);
   try {
-    await (0, import_promises3.mkdir)(path, { mode: 448 });
+    await (0, import_promises4.mkdir)(path, { mode: 448 });
   } catch (error) {
     if (!isWindowsLockObservationDenial(error)) throw error;
     const after = await observeLockClaimPath(path);
@@ -642,7 +649,7 @@ async function readOwnerRecord(lockPath, entryName, expectedToken, directoryModi
 async function readLockSnapshot(lockPath) {
   let lockInfo;
   try {
-    lockInfo = await (0, import_promises4.lstat)(lockPath).catch(
+    lockInfo = await (0, import_promises5.lstat)(lockPath).catch(
       (error) => rethrowLockObservationError(lockPath, error)
     );
   } catch (error) {
@@ -654,7 +661,7 @@ async function readLockSnapshot(lockPath) {
   }
   let entries;
   try {
-    entries = await (0, import_promises4.readdir)(lockPath, { withFileTypes: true }).catch(
+    entries = await (0, import_promises5.readdir)(lockPath, { withFileTypes: true }).catch(
       (error) => rethrowLockObservationError(lockPath, error)
     );
   } catch (error) {
@@ -683,7 +690,7 @@ async function readLockSnapshot(lockPath) {
   let leaseInfo;
   let leaseEntries;
   try {
-    leaseInfo = await (0, import_promises4.lstat)(leasePath).catch(
+    leaseInfo = await (0, import_promises5.lstat)(leasePath).catch(
       (error) => rethrowLockObservationError(leasePath, error)
     );
     if (!leaseInfo.isDirectory()) {
@@ -694,7 +701,7 @@ async function readLockSnapshot(lockPath) {
         reclaimable: false
       });
     }
-    leaseEntries = await (0, import_promises4.readdir)(leasePath, { withFileTypes: true }).catch(
+    leaseEntries = await (0, import_promises5.readdir)(leasePath, { withFileTypes: true }).catch(
       (error) => rethrowLockObservationError(leasePath, error)
     );
   } catch (error) {
@@ -740,7 +747,7 @@ async function readLockSnapshot(lockPath) {
 }
 async function removeDirectoryIfEmpty(path) {
   try {
-    await (0, import_promises4.rmdir)(path);
+    await (0, import_promises5.rmdir)(path);
     return true;
   } catch (error) {
     const code = fileSystemErrorCode(error);
@@ -759,7 +766,7 @@ async function removeEmptyLockTree(lockPath, hasLeaseDirectory) {
 }
 async function removeObservedOwner(lockPath, observedOwnerFileName) {
   try {
-    await (0, import_promises4.unlink)((0, import_node_path.join)(lockPath, LEASE_DIRECTORY_NAME, observedOwnerFileName));
+    await (0, import_promises5.unlink)((0, import_node_path.join)(lockPath, LEASE_DIRECTORY_NAME, observedOwnerFileName));
   } catch (error) {
     if (fileSystemErrorCode(error) === "ENOENT") return false;
     throw error;
@@ -784,7 +791,7 @@ async function removeAbandonedLock(lockPath, processIsAlive) {
   }
   return removeEmptyLockTree(lockPath, snapshot.hasLeaseDirectory);
 }
-function delay(milliseconds) {
+function delay2(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 function isLockConflict(error) {
@@ -793,12 +800,12 @@ function isLockConflict(error) {
 }
 async function removeStagingLock(stagingPath, stagingOwnerPath) {
   try {
-    await (0, import_promises4.unlink)(stagingOwnerPath);
+    await (0, import_promises5.unlink)(stagingOwnerPath);
   } catch (error) {
     if (fileSystemErrorCode(error) !== "ENOENT") throw error;
   }
   try {
-    await (0, import_promises4.rmdir)(stagingPath);
+    await (0, import_promises5.rmdir)(stagingPath);
   } catch (error) {
     if (fileSystemErrorCode(error) !== "ENOENT") throw error;
   }
@@ -810,8 +817,8 @@ async function installLockDirectory(lockPath, token) {
   let installed = false;
   let claimedLockPath = false;
   try {
-    await (0, import_promises4.mkdir)(stagingPath, { mode: 448 });
-    handle = await (0, import_promises4.open)(stagingOwnerPath, "wx", 384);
+    await (0, import_promises5.mkdir)(stagingPath, { mode: 448 });
+    handle = await (0, import_promises5.open)(stagingOwnerPath, "wx", 384);
     await handle.writeFile(
       JSON.stringify({
         pid: process.pid,
@@ -825,7 +832,7 @@ async function installLockDirectory(lockPath, token) {
     handle = void 0;
     await claimStoreLockDirectory(lockPath);
     claimedLockPath = true;
-    await (0, import_promises4.rename)(stagingPath, (0, import_node_path.join)(lockPath, LEASE_DIRECTORY_NAME));
+    await (0, import_promises5.rename)(stagingPath, (0, import_node_path.join)(lockPath, LEASE_DIRECTORY_NAME));
     installed = true;
   } finally {
     await handle?.close().catch(() => void 0);
@@ -843,7 +850,7 @@ async function acquireStoreLock(filePath, options = {}) {
   const retryMs = options.retryMs ?? DEFAULT_RETRY_MS;
   const processIsAlive = options.processIsAlive ?? defaultProcessIsAlive;
   const deadline = Date.now() + waitMs;
-  await (0, import_promises4.mkdir)((0, import_node_path.dirname)(filePath), { recursive: true });
+  await (0, import_promises5.mkdir)((0, import_node_path.dirname)(filePath), { recursive: true });
   while (true) {
     const token = (0, import_node_crypto.randomUUID)();
     try {
@@ -879,13 +886,13 @@ async function acquireStoreLock(filePath, options = {}) {
           "Memory store is busy."
         );
       }
-      await delay(Math.min(retryMs, Math.max(deadline - Date.now(), 0)));
+      await delay2(Math.min(retryMs, Math.max(deadline - Date.now(), 0)));
     }
   }
 }
 
 // plugins/memory/source/prepared-memory-replacement.ts
-var import_promises5 = require("node:fs/promises");
+var import_promises6 = require("node:fs/promises");
 var import_node_perf_hooks = require("node:perf_hooks");
 var WINDOWS_REPLACEMENT_WAIT_MS = 1e3;
 var WINDOWS_REPLACEMENT_DELAY_MS = 25;
@@ -905,7 +912,7 @@ async function replacePreparedMemoryFile(temporary, target) {
   for (; ; ) {
     attempts += 1;
     try {
-      await (0, import_promises5.rename)(temporary, target);
+      await (0, import_promises6.rename)(temporary, target);
       return;
     } catch (error) {
       if (!isRetryableWindowsMemoryReplacementError(error)) throw error;
@@ -1017,13 +1024,13 @@ async function atomicWrite(filePath, state) {
     );
   }
   try {
-    await (0, import_promises6.writeFile)(temporaryPath, serialized, {
+    await (0, import_promises7.writeFile)(temporaryPath, serialized, {
       encoding: "utf8",
       mode: 384
     });
     await replacePreparedMemoryFile(temporaryPath, filePath);
   } finally {
-    await (0, import_promises6.rm)(temporaryPath, { force: true });
+    await (0, import_promises7.rm)(temporaryPath, { force: true });
   }
 }
 function nextSequenceAfter(entries) {
@@ -1043,7 +1050,7 @@ function fileSystemErrorCode2(error) {
   return error && typeof error === "object" && "code" in error ? String(error.code) : void 0;
 }
 async function readStoreFile(filePath) {
-  const handle = await (0, import_promises6.open)(filePath, "r");
+  const handle = await (0, import_promises7.open)(filePath, "r");
   try {
     const info = await handle.stat();
     if (!info.isFile()) {
@@ -1094,9 +1101,9 @@ var MemoryStore = class {
     return initialization;
   }
   async #initialize() {
-    await (0, import_promises6.mkdir)((0, import_node_path2.dirname)(this.#filePath), { recursive: true });
+    await (0, import_promises7.mkdir)((0, import_node_path2.dirname)(this.#filePath), { recursive: true });
     try {
-      await (0, import_promises6.access)(this.#filePath);
+      await (0, import_promises7.access)(this.#filePath);
       return;
     } catch (error) {
       if (fileSystemErrorCode2(error) !== "ENOENT") {

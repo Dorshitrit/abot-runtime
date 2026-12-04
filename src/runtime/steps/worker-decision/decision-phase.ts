@@ -1,3 +1,4 @@
+import type { WorkerReportBinding } from "../../orchestration/role-calls/worker-report-binding.js";
 import { completeWorkerHandoffEvidence } from "./worker-handoff-compaction.js";
 import { workerCompactionIntegrityInput, assertWorkerCheckpointApplicable, readWorkerCompactionCheckpoint } from "./compaction-integrity.js";
 import { readSuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
@@ -46,13 +47,15 @@ export async function runWorkerDecisionPhase(
     if (!evidenceAssessment.decision.requiresExecution) {
       const source = await completeWorkerHandoffEvidence(request, options, input);
       assertWorkerEvidenceAssessmentApplicable(evidenceAssessment, request, options);
+      let workerReportBinding: WorkerReportBinding | undefined;
       const result = await runWorkerResultAuthor(request, {
+        onWorkerReport(binding) { workerReportBinding = binding; },
         diagnostic: input.diagnostic,
         source,
         evidenceAssessment,
       });
       assertWorkerEvidenceAssessmentApplicable(evidenceAssessment, request, options);
-      return { decision: { action: "return_result", result }, evidenceAssessment };
+      return { decision: { action: "return_result", result, ...(workerReportBinding ? { workerReportBinding } : {}) }, evidenceAssessment };
     }
     options = { ...options, evidenceAssessment };
     input = await prepareWorkerDecisionInput(request, options);
@@ -78,6 +81,7 @@ export async function runWorkerDecisionPhase(
       format: input.format,
       messages: input.context.messages,
       contextCompaction: createPolicyModelStepCompactionController(request, {
+        projectForCompaction: input.projectForCompaction,
         consumer: input.modelStep,
         call: options.call,
         sourceRevision: options.requestToolResults.sourceRevision,

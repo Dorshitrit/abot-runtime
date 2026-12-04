@@ -32,7 +32,7 @@ describe.each([
   // Keep the same trigger-to-hard-limit gap with EA's 90% soft trigger.
   const offset = modelStep === "execution.decision" ? 64000 : 0;
   const pressure = {
-    trigger: 22400 + offset, reduced: 23000 + offset, retained: 24000 + offset,
+    trigger: 22400 + offset, reduced: 23000 + offset, retained: 27300 + offset,
     hardLimit: 26704 + offset, original: 28000 + offset, expanded: 29000 + offset,
   };
   const fixture = (counts: readonly number[]) => createAdmissionFixture({
@@ -55,15 +55,13 @@ describe.each([
   );
 
   test.each([false, undefined])(
-    "rejects without exhaustion proof (%s)",
+    "accepts a fitting reduction regardless of source exhaustion (%s)",
     async (proof) => {
       const h = fixture([pressure.original, pressure.reduced]);
       const active = preparedStage("active_request", proof);
-      await expect(h.run(createAdmissionController([active]))).rejects.toThrow(
-        "context_compaction_projection_not_reduced",
-      );
-      expect(active.commit).not.toHaveBeenCalled();
-      expect(h.invoke).not.toHaveBeenCalled();
+      await expect(h.run(createAdmissionController([active]))).resolves.toBe("ok");
+      expect(active.commit).toHaveBeenCalledOnce();
+      expect(h.invoke).toHaveBeenCalledOnce();
     },
   );
 
@@ -80,7 +78,7 @@ describe.each([
     },
   );
 
-  test("requires both scopes to be retained and exhausted, then commits in order", async () => {
+  test("retains an over-budget history reduction and commits both stages when they fit together", async () => {
     const h = fixture([pressure.original, pressure.retained, pressure.reduced]);
     const history = preparedStage("session_history", true);
     const active = preparedStage("active_request", true);
@@ -104,56 +102,31 @@ describe.each([
   });
 
   test.each([pressure.original, pressure.expanded])(
-    "cannot reuse discarded history proof at %s tokens",
-    async (historyTokens) => {
+    "discards non-reducing history and commits only the effective active reduction (%s)", async historyTokens => {
       const h = fixture([pressure.original, historyTokens, pressure.reduced]);
       const history = preparedStage("session_history", true);
-      const active = preparedStage("active_request", true);
-      await expect(
-        h.run(createAdmissionController([history, active])),
-      ).rejects.toThrow("context_compaction_projection_not_reduced");
+      const active = preparedStage("active_request");
+      await expect(h.run(createAdmissionController([history, active]))).resolves.toBe("ok");
       expect(active.prepare.mock.calls[0]![0]).toEqual(ADMISSION_MESSAGES);
       expect(history.commit).not.toHaveBeenCalled();
-      expect(active.commit).not.toHaveBeenCalled();
-      expect(h.invoke).not.toHaveBeenCalled();
+      expect(active.commit).toHaveBeenCalledOnce();
     },
   );
 
-  test.each([false, undefined])(
-    "cannot ignore retained but unexhausted history (%s)",
-    async (proof) => {
-      const h = fixture([pressure.original, pressure.retained, pressure.reduced]);
-      const history = preparedStage("session_history", proof);
-      const active = preparedStage("active_request", true);
-      await expect(
-        h.run(createAdmissionController([history, active])),
-      ).rejects.toThrow("context_compaction_projection_not_reduced");
-      expect(history.commit).not.toHaveBeenCalled();
-      expect(active.commit).not.toHaveBeenCalled();
-      expect(h.invoke).not.toHaveBeenCalled();
-    },
-  );
-
-  test("does not treat unavailable history as an exhaustion proof", async () => {
+  test("a sufficient bound history reduction returns before requesting an active checkpoint", async () => {
     const h = fixture([pressure.original, pressure.reduced]);
-    const history = preparedStage("session_history", true);
-    history.prepare.mockResolvedValue({
-      kind: "unavailable",
-      reason: "no_new_sources",
-    });
-    const active = preparedStage("active_request", true);
-    await expect(
-      h.run(createAdmissionController([history, active])),
-    ).rejects.toThrow("context_compaction_projection_not_reduced");
-    expect(active.commit).not.toHaveBeenCalled();
-    expect(h.invoke).not.toHaveBeenCalled();
+    const history = preparedStage("session_history", false);
+    const active = preparedStage("active_request");
+    await expect(h.run(createAdmissionController([history, active]))).resolves.toBe("ok");
+    expect(history.commit).toHaveBeenCalledOnce();
+    expect(active.prepare).not.toHaveBeenCalled();
   });
 });
 
 test.each(["reject", "cancel"] as const)(
   "cannot dispatch when exhausted history commit %s occurs",
   async (mode) => {
-    const h = createAdmissionFixture({ counts: [28000, 24000, 23000] });
+    const h = createAdmissionFixture({ counts: [28000, 27500, 23000] });
     const history = preparedStage("session_history", true);
     const active = preparedStage("active_request", true);
     const failure = new Error(

@@ -1,4 +1,6 @@
 import { validateConnectionFields } from "../runtime-setup/connection-form.js";
+import { usesProviderApiKey } from "../../lib/model-provider-traits.js";
+import { isNewModelProviderChoice } from "./provider-choices.js";
 
 export function selectedModelProvider(state) {
   return (
@@ -40,7 +42,7 @@ function validIdentifier(value, provider) {
 
 export function validateModelDraft(state) {
   const provider = selectedModelProvider(state);
-  if (!provider && !["new:openai", "new:openai-chatgpt", "new:ollama", "new:llamacpp"].includes(state.choice))
+  if (!provider && !isNewModelProviderChoice(state.choice))
     return { valid: false, field: "provider", message: "Choose a provider." };
   if (!provider && !validIdentifier(state.newProviderId, true))
     return {
@@ -98,7 +100,7 @@ export function requiresModelCredential(state) {
   const configured =
     provider?.credentialConfigured === true ||
     state.credentialSavedFor === (provider?.id || state.newProviderId);
-  return (modelProviderType(state) === "openai" || provider?.requiresApiKey === true) && !configured;
+  return (usesProviderApiKey(modelProviderType(state)) || provider?.requiresApiKey === true) && !configured;
 }
 
 export function requiresModelSaveCredential(state) {

@@ -163,19 +163,6 @@ test("keeps bounded child evidence guidance conditional without copying it into 
   expect(resumed.length).toBeLessThan(10_000);
 });
 
-test("preserves the catalog-free Worker affordance fallback and suppresses it without Worker", () => {
-  const affordances = [{ effect: "observation" as const, purpose: "Test-only external observation." }];
-  const fallback = buildSupervisorDecisionInstructions({ allowedRoleIds: ["worker"], workerCapabilityAffordances: affordances });
-  expect(fallback).toContain(JSON.stringify(affordances));
-  for (const options of [
-    { allowedRoleIds: ["planner"] as const },
-    { allowedRoleIds: ["worker"] as const, availableWorkerCapabilityCatalog: catalog },
-  ]) {
-    expect(buildSupervisorDecisionInstructions({ ...options, workerCapabilityAffordances: affordances }))
-      .not.toContain(JSON.stringify(affordances));
-  }
-});
-
 test("keeps the frozen working-directory phase identical with configured and installed steps without routing appendices", () => {
   const request = createRequest();
   const routing = buildSupervisorDecisionInput(request, { toolResults });

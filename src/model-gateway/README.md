@@ -175,6 +175,13 @@ and `reasoning_budget_tokens: 0` for disabled reasoning.
 `agentMode`, `reasoningOverride`, and calibrated `generation.reasoningEffort`
 select the requested effort. Without declared control support, the adapter leaves
 reasoning to the provider rather than claiming that it disabled it.
+A registered model step may declare `defaultReasoningEffort`. The gateway applies
+it over the selected profile's general generation, and only when no invocation
+profile or calibration slot configured for that exact step sets a reasoning
+effort or budget. A role, default or client selection is general and does not
+replace it; `reasoningOverride` does. It is skipped when the profile omits the
+effort control or when the matching parameter profile cannot disable thinking.
+`super.compact.whole_source` declares `none`.
 For OpenAI profiles with declared reasoning controls, the gateway sends the resolved
 `reasoning.effort`. The transport's conservative compatibility rule omits
 `temperature`/`top_p` while reasoning is active. A matching parameter profile may
@@ -478,8 +485,13 @@ at the client and gateway boundaries. It records the request/model-step binding,
 failure phase, elapsed time, numeric input shape and any upstream HTTP status or
 bounded request ID. Nested transport failures retain only error types and
 allowlisted codes (including aggregate connection errors). Prompt text, schemas,
-headers, response bodies, error messages and stacks are excluded. These records
-do not add retries or change HTTP errors, cancellation, counting or cache behavior.
+headers, response bodies, error messages and stacks are excluded.
+
+If the native token-count connection resets (`ECONNRESET`) before response
+headers arrive, the gateway retries the same serialized count once under the
+original abort signal. The retry applies only to that count. The internal
+`input_tokens.transport_retry` event records whether the retry received headers
+or failed.
 
 ## Source layout
 
@@ -518,3 +530,22 @@ providers retain their settings.
 This compatibility fallback trades reasoning for format enforcement on the repair
 only. The original parser still decides acceptance. Projection diagnostics record
 requested/effective thinking and the override reason without copying model output.
+
+After a schema violation the owning step may also offer that one repair attempt
+subsets of its schema, most complete first (`enforceableSubsets`). The format's
+own schema is not replaced, so a provider that already enforces it sends the
+same request as for any other repair. The Execution Agent decision does this:
+its repair offers only what the rejected output chose (or, when no choice can
+be read, its capability selections without controls). A rejected batch offers
+the capabilities it names as a batch and as single calls, then the batch alone,
+then its first capability.
+
+An Anthropic adapter sends the first subset that fits the documented
+structured-output limits as the enforced response format
+(`output_config.format`) with no tool, so the model can neither answer in text
+nor return other fields. The bounds the provider documents as unsupported
+(numeric ranges, string lengths, `minItems` above 1) are removed from its copy;
+each removal is diagnosed and the parser still validates the original. When no
+subset fits, the request keeps the tool and the full schema. A subset the
+provider refuses is resent once on the unenforced tool and passed over from
+then on, like a refused strict tool.

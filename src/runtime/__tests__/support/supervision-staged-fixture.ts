@@ -43,9 +43,10 @@ export function supervisionStagedFixture(
   const prompt =
     "Inspect report.txt, compare observations, and review the evidence.";
   const profileId = "staged-super";
-  const pressuredInputTokens = policy === "execution-agent-v1" ? 29_000 : 24_000;
+  const pressuredInputTokens = 32_000;
   const compactionSteps = policy === "supervisor-worker-v1"
     ? [
+        "super.compact.whole_source",
         "super.compact.coverage",
         "super.compact.content",
         "super.compact.merge",
@@ -194,7 +195,8 @@ export function supervisionStagedFixture(
     if (policy === "supervisor-worker-v1" && compactionSteps.includes(step)) {
       if (options.abortDuringCompaction)
         abort.abort(new Error("cancel_supervision_compaction"));
-      return { text: STAGED_FACT, meta: {} };
+      return { text: step === "super.compact.whole_source"
+        ? JSON.stringify({ digest: STAGED_FACT, continuation: STAGED_FACT }) : STAGED_FACT, meta: {} };
     }
     if (step === "context.compact") {
       if (options.abortDuringCompaction)

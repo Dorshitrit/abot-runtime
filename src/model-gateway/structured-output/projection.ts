@@ -3,6 +3,11 @@ export {
   resolveModelGatewayFormat,
 } from "./format-contract.js";
 export {
+  projectAnthropicFormat,
+  type AnthropicFormatProjection,
+  type AnthropicToolEnforcement,
+} from "./anthropic-format.js";
+export {
   projectOllamaFormat,
   toOllamaFormat,
   type OllamaFormatProjection,

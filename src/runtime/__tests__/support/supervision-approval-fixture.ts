@@ -220,7 +220,7 @@ export function supervisionApprovalFixture() {
               '{"kind":"runtime_operation_supervision_evidence_v1"',
             ),
         )
-          ? 29_000
+          ? 32_000
           : 1_000,
       profileId,
       provider: "openai",

@@ -79,8 +79,17 @@ The production path is:
    and results interleave with capabilities and memory recalls without guessing
    from prose or call IDs. EA decisions and response authoring share these exact
    evidence bytes and compaction identities; response authoring remains
-   presentation-only. State carries result references instead of duplicate
-   child summaries. Older checkpoints without child ordering metadata retain
+   presentation-only. One capability result may show the Execution Agent at
+   most 50% of the decision model's context window: text beyond that budget
+   is cut from the agent's view with a mechanical notice, and the compactor
+   later reads the same cut view. Results that each fit are never cut for
+   their combined size. The ledger keeps the exact result, and so does every
+   stored compaction identity. When the decision input must be compacted,
+   sources the agent has already read are compacted first and the results it
+   has not read yet stay raw. That projection is admitted only while the
+   decision's next-step reserve stays free; otherwise, as with a batch that
+   does not fit the window together, every source is compacted as before. State carries result references instead of duplicate child
+   summaries. Older checkpoints without child ordering metadata retain
    their original passive summary projection. Before its first direct capability execution, the
    kernel establishes one immutable normalized working directory on the root
    call from the accepted Execution Agent decision; an explicit `null`
@@ -424,11 +433,11 @@ ends at refinement and never enters adapter controls or prepared approvals.
 The delegated Supervisor workflow retains its shared Worker evidence scope and
 staged decision, Controls, payload, result and review contracts.
 
-When direct capability controls refinement exhausts structured-output
-validation, the kernel commits the canonical
+An active request retries one local `capability.controls` deadline per preparation.
+If direct refinement times out again or exhausts structured-output validation, the kernel commits the canonical
 `reconsider_capability_selection` RoleCall transition. It records the exact
 selection and fingerprint, advances the same root activation, and executes no
-adapter. Its bounded mechanical cause contains validation metadata but never
+adapter. Its bounded cause identifies the timeout or validation failure and excludes
 raw model output and is projected only to the immediately following Execution
 Agent activation. This projection is passive continuity only; it neither
 judges the selected capability, chooses a replacement, suppresses a later

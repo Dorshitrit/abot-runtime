@@ -130,6 +130,12 @@ export const RUNTIME_CONFIG_SCHEMA_FIELDS: readonly RuntimeConfigSchemaField[] =
       description: field.description,
     })),
     {
+      path: "toolSandboxEnabled",
+      type: "boolean",
+      defaultValue: "false",
+      description: "Require sandboxed tool execution for every approval mode.",
+    },
+    {
       path: "environment.default",
       type: "non-empty-string",
       env: ["LLM_RUNTIME_PROFILE"],

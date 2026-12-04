@@ -13,7 +13,6 @@ import { runPlannerGraph } from "../steps/planner-graph/run.js";
 import { runSupervisorResponse } from "../steps/supervisor-response/run.js";
 import {
   createRootCompactionFixture,
-  ACTIVE_FACT,
 } from "./support/root-compaction-fixture.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 import { isSemanticCheckpointMeasurement } from "./support/semantic-compaction-replacement-fixture.js";
@@ -107,19 +106,6 @@ test.each([
     const fixture = await createRootCompactionFixture("supervisor-worker-v1", {
       response: true,
     });
-    const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
-      if (input.modelStep === "super.compact.coverage")
-        return {
-          text: "The supplied source window is complete; no unread range is claimed.",
-          meta: {},
-        };
-      if (
-        input.modelStep === "super.compact.content" ||
-        input.modelStep === "super.compact.continuation"
-      )
-        return { text: ACTIVE_FACT, meta: {} };
-      return fixture.invoke(input);
-    });
     const measuredConsumers: string[] = [];
     const countInputTokens = vi.fn<
       NonNullable<ModelGatewayClient["countInputTokens"]>
@@ -141,7 +127,7 @@ test.each([
           "runtime_semantic_compaction_checkpoint_v2",
         )
           ? 20_000
-          : 100_000;
+          : 120_000;
       }
       return {
         inputTokens,
@@ -165,7 +151,7 @@ test.each([
       sessionMemory: undefined,
       modelGatewayClient: {
         ...fixture.request.modelGatewayClient,
-        invoke,
+        invoke: fixture.invoke,
         countInputTokens,
       },
     });
@@ -224,13 +210,11 @@ test.each([
       "supervisor.decision",
       "supervisor.response",
       "supervisor.decision",
+      ...(accepted ? [] : ["supervisor.response", "supervisor.decision"]),
     ]);
-    const calledSteps = invoke.mock.calls.map(([input]) => input.modelStep);
-    expect(calledSteps).toContain("super.compact.coverage");
-    expect(calledSteps).toContain("super.compact.content");
-    expect(
-      calledSteps.filter((step) => step === "super.compact.continuation"),
-    ).toHaveLength(1);
+    const calledSteps = fixture.invoke.mock.calls.map(([input]) => input.modelStep);
+    expect(calledSteps.filter((step) => step?.startsWith("super.compact.")))
+      .toEqual(["super.compact.whole_source"]);
     expect(calledSteps).not.toContain("context.compact");
   },
 );

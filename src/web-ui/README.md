@@ -483,6 +483,13 @@ dispatch, including when Origin matches. Forwarded headers do not establish
 trust, and reverse-proxy aliases are not configured by this policy. This is
 a request-authority check, not authentication for clients on an exposed LAN.
 
+For a Docker container published exclusively on host loopback,
+`ABOT_WEB_TRUST_LOOPBACK_PUBLISH=1` allows supported Runtime-management routes
+through the published port when the Runtime listens on a wildcard address.
+Host and same-origin checks still apply. Managed llama.cpp installation targets
+the container. Native file opening, native OS permissions and local sandbox
+reviews retain their direct-connection requirements.
+
 The direct runtime backend uses the active runtime config and environment
 profiles. The environment picker is populated from
 `environment.profiles` in the runtime config, and defaults to

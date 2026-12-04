@@ -75,7 +75,7 @@ test("real EA file operations are discoverable without binding and execute only 
   const catalog = await studio.catalog(draft.automationId);
   expect(catalog.operations).toEqual([]);
   expect(catalog.grantableOperations.map(({ operationId }) => operationId).sort())
-    .toEqual(["create_text", "edit_text", "read_text"]);
+    .toEqual(["create_text", "edit_text", "insert_text_after", "read_text"]);
   for (const entry of catalog.grantableOperations) {
     expect(entry).toMatchObject({ requiresRequestBinding: true, executionPolicies: ["execution-agent-v1"] });
   }

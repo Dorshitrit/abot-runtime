@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute } from "node:path";
 import { assertConfigMutationRequest, ConfigMutationRequestError } from "../local-runtime/config-mutation-request.js";
-import { isLocalNativeFileRequest } from "../local-runtime/conversation-file-native-request.js";
+import { isLocalRuntimeManagementRequest } from "../local-runtime/local-management-request-authority.js";
 import { readBody, readJsonBody, sendJson } from "../local-runtime/http.js";
 import { ManagedLlamaError, type LaunchSettings } from "./contracts.js";
 import type { ManagedLlamaService } from "./service.js";
@@ -60,7 +60,7 @@ async function body(request: IncomingMessage): Promise<unknown> {
  * awaits installation or readiness. No credentials or configuration persistence.
  */
 export class ManagedLlamaRoutes {
-  constructor(private readonly service: ManagedLlamaService) {}
+  constructor(private readonly service: ManagedLlamaService, private readonly allowPublishedLoopback = false) {}
 
   async handle(params: {
     method: string; route: string; request: IncomingMessage; response: ServerResponse;
@@ -69,7 +69,7 @@ export class ManagedLlamaRoutes {
     if (!ROUTES.has(route)) return false;
     response.setHeader("cache-control", "no-store");
     try {
-      if (!isLocalNativeFileRequest(request)) {
+      if (!isLocalRuntimeManagementRequest(request, this.allowPublishedLoopback)) {
         throw new InputError(403, "local_request_required");
       }
       const statusRoute = route === BASE || route === BASE + "/status";

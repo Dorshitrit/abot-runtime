@@ -231,16 +231,6 @@
   opacity: 0.5;
 }
 
-.runtime-setup-result-mark {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  color: var(--green);
-}
-
 .runtime-setup-result p {
   margin: 16px 0;
   color: var(--muted);

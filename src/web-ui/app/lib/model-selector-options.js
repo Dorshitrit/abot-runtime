@@ -1,12 +1,6 @@
 import { modelProfileLabels } from "./model-profile-labels.js";
+import { modelProviderLabel } from "./model-provider-traits.js";
 import { textOf } from "./text-format.js";
-
-const providerNames = new Map([
-  ["ollama", "Ollama"],
-  ["llamacpp", "llama.cpp"],
-  ["openai", "OpenAI"],
-  ["openai-chatgpt", "ChatGPT"],
-]);
 
 /** Keep configured connections distinct while preserving catalog order. */
 export function groupModelSelectorOptions(options) {
@@ -37,7 +31,7 @@ export function modelSelectorOptions(profiles) {
   const presentation = new Map();
   for (const group of groups) {
     const type = group.options[0].provider;
-    const providerName = providerNames.get(type) || type || group.id;
+    const providerName = modelProviderLabel(type) || group.id;
     const providerLabel = connectionsByType.get(type) > 1 && type
       ? `${providerName} · ${group.id}`
       : providerName;

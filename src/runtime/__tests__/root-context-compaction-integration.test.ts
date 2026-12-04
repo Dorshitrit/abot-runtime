@@ -23,6 +23,15 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       decision: { action: "respond" },
     });
     expect(fixture.counts.map(({ inputTokens }) => inputTokens)).toEqual(fixture.pressureCounts);
+    if (policy === "execution-agent-v1") {
+      const fixed = fixture.counts[2]!;
+      expect(fixed.inputTokens).toBe(17_000);
+      const contents = JSON.stringify(fixed.messages);
+      expect(contents).toContain(HISTORY_FACT);
+      expect(contents).not.toContain(ACTIVE_FACT);
+      expect(contents).not.toContain("runtime_semantic_compaction_checkpoint_v2");
+      expect(fixed.messages.filter(({ role }) => role === "tool")).toEqual([]);
+    }
     expect(fixture.rootInputs).toHaveLength(1);
     const messages = fixture.rootInputs[0]!;
     expect(() => validateModelGatewayMessages(messages)).not.toThrow();
@@ -60,19 +69,19 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       const compactors = fixture.modelInputs.filter(({ step }) => step.startsWith("super.compact."));
       expect(compactors.map(({ step }) => step)).toEqual([
         "super.compact.coverage", "super.compact.content",
-        "super.compact.coverage", "super.compact.content", "super.compact.continuation",
+        "super.compact.whole_source",
       ]);
-      const capsules = compactors.map(({ messages }) =>
-        JSON.parse(messages.find(({ role }) => role === "user")!.content).baseCapsule,
-      );
+      const capsules = compactors.map(({ step, messages }) => {
+        const envelope = JSON.parse(messages.find(({ role }) => role === "user")!.content);
+        return step === "super.compact.whole_source" ? envelope : envelope.baseCapsule;
+      });
       expect(capsules[0]).toMatchObject({
         authority: "prior_conversation", currentRequest: "",
         sourceSlice: { sourceRef: "settled-history" },
       });
       expect(capsules[0]).toEqual(capsules[1]);
       expect(capsules[2]).toMatchObject({ authority: "settled_evidence", currentRequest: ROOT_REQUEST });
-      expect(capsules[2]).toEqual(capsules[3]);
-      expect(capsules[3]).toEqual(capsules[4]);
+      expect(capsules[2].sourceSlice.content).toContain(ACTIVE_FACT);
       expect(fixture.modelInputs.some(({ step }) => step === "context.compact")).toBe(false);
       const integrity = {
         requestId: fixture.request.requestId,

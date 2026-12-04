@@ -12,6 +12,24 @@ const start = { ...base, name: "context.compaction.started", eventSequence: 1 };
 const progress = { ...base, name: "context.compaction.progress", eventSequence: 2, step: "processing",
   status: "Compacting context · 2/5 sources processed", completedUnits: 2, totalUnits: 5, progressAt: 1000 };
 
+test.each([
+  { name: "context.compaction.completed", outcome: "discarded", reason: "projection_grew" },
+  { name: "context.compaction.failed", reason: "projection_grew" },
+])("a discarded projection closes the cycle and preserves the last real reduction ($name)", (terminal) => {
+  const { controller, state, assistant } = createRealtimeContextHarness();
+  controller.handle({ ...start, invocationId: "committed" });
+  controller.handle({ ...base, invocationId: "committed", name: "context.compaction.completed",
+    eventSequence: 2, beforeInputTokens: 90, afterInputTokens: 60, contextWindowTokens: 100 });
+  controller.handle({ ...start, eventSequence: 3 });
+  controller.handle({ ...base, ...terminal, eventSequence: 4 });
+  const current = state.contextWindowByRequest.get("request-1") as ContextWindowState;
+  expect(current.pendingCompaction).toBeNull();
+  expect(current.cycles.get("outer-1")?.status).toBe("discarded");
+  expect(current.lastCompaction).toMatchObject({ invocationId: "committed", beforePercent: 90, afterPercent: 60 });
+  expect(state.events.at(-1)).toMatchObject({ name: "Continuing with original context", tone: "neutral" });
+  expect(assistant.streaming).toBe(true);
+});
+
 test("live/replayed progress updates one cycle without replacing lifecycle or reopening terminal work", () => {
   const { controller, state } = createRealtimeContextHarness();
   controller.handle(start);

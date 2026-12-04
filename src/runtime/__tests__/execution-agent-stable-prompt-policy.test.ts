@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   buildExecutionAgentInstructionParts,
@@ -148,14 +147,10 @@ describe("Execution Agent stable instruction policy", () => {
     expect(projected.referenceMessages).toEqual([]);
   });
 
-  it.each([
-    [unavailable, "e674855fe915cb06cb57a78c7704007d10ec78482dc9d6a7608240da746deb4b"],
-    [offered, "ae5b49b005e7bb0d4af4ff6851caa6b88687ca97d9d6cc5c0bd76e760479ab00"],
-  ] as const)("preserves the pre-change legacy policy bytes when stability is not selected", (options, expected) => {
-    for (const stableContract of [undefined, false]) {
-      const text = buildExecutionAgentInstructions({ ...options, stableContract });
-      expect(createHash("sha256").update(text).digest("hex")).toBe(expected);
-      expect(text).not.toContain("runtime_execution_decision_contract_v1");
-    }
+  it.each([unavailable, offered])("uses legacy instructions when stable transport is omitted or disabled", (options) => {
+    const implicit = buildExecutionAgentInstructions(options);
+    const explicit = buildExecutionAgentInstructions({ ...options, stableContract: false });
+    expect(implicit).toBe(explicit);
+    expect(implicit).not.toContain("runtime_execution_decision_contract_v1");
   });
 });

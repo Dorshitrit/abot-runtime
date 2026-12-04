@@ -33,7 +33,7 @@ test.each(["sessionId", "modelProfileId", "toolPermissionMode"])(
   "open refuses caller-selected %s before creating a companion", async (field) => {
     const f = await fixture();
     expect(await f.command({ type: "spark.chat.open.request", [field]: "untrusted" }))
-      .toMatchObject({ ok: false, error: "invalid_spark_chat_request" });
+      .toMatchObject({ type: "relay.error", code: "remote_command_field_invalid" });
     expect(await f.sessions.getSessionById(SPARK_SESSION_ID)).toBeNull();
     expect(f.status).not.toHaveBeenCalled();
     expect(f.run).not.toHaveBeenCalled();

@@ -277,11 +277,3 @@ export class RequestLifecycle {
     this.dispose();
   }
 }
-
-export function buildLifecycleDegradedOutput(
-  reason: RequestLifecycleAbortReason,
-): string {
-  return reason === "request_inactivity_timeout"
-    ? "Unable to complete the request before the inactivity timeout."
-    : "Unable to complete the request before the request timeout.";
-}

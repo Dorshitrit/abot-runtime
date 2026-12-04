@@ -665,7 +665,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/streams-script.ts
+// src/shared/windows-file-io/streams-script.ts
 var WINDOWS_FILESYSTEM_STREAMS = String.raw`
 public static partial class AbotFilesystem {
   static void RequireUnnamedDataStreamOnly(SafeFileHandle file) {
@@ -690,7 +690,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/storage-script.ts
+// src/shared/windows-file-io/storage-script.ts
 var WINDOWS_FILESYSTEM_STORAGE = String.raw`
 public static partial class AbotFilesystem {
   static void RequireReplaceableStorage(SafeFileHandle file) {
@@ -702,7 +702,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/publication-script.ts
+// src/shared/windows-file-io/publication-script.ts
 var WINDOWS_FILESYSTEM_PUBLICATION = String.raw`
 public static partial class AbotFilesystem {
   static void CheckLinkPublication(int status) {
@@ -732,7 +732,7 @@ public static partial class AbotFilesystem {
 }
 `;
 
-// plugins/filesystem/source/windows/write-script.ts
+// src/shared/windows-file-io/write-script.ts
 var WINDOWS_FILESYSTEM_WRITE = String.raw`
 public static partial class AbotFilesystem {
   static string Digest(byte[] bytes) {
@@ -2492,7 +2492,7 @@ function notifyCommittedFileOutput(root, onCommitted) {
   }
 }
 
-// plugins/filesystem/source/directory-write-task.ts
+// src/shared/directory-authority/commit-file.ts
 async function commitDirectoryWrite(input) {
   const fs = require("node:fs/promises");
   const { constants: constants4 } = require("node:fs");
@@ -2541,6 +2541,7 @@ async function commitDirectoryWrite(input) {
       await handle.close();
     }
   }
+  if (input.reviewMetadata && (segments.length || expected.kind !== "file")) failWrite("sandbox_review_metadata");
   for (const segment of segments) await enterChildDirectory(segment);
   function hasExpectedMetadata(info) {
     if (expected.kind !== "file" || !info.isFile()) return false;
@@ -2551,7 +2552,71 @@ async function commitDirectoryWrite(input) {
     if (String(info.mtimeNs) !== expected.modifiedNs) return false;
     return String(info.ctimeNs) === expected.changedNs;
   }
-  async function assertExpectedTarget() {
+  async function protectedMetadata(name, handle, includeValue) {
+    const { execFileSync } = require("node:child_process");
+    function observe(executable, args) {
+      return execFileSync(executable, args, {
+        encoding: "utf8",
+        env: { LC_ALL: "C" },
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 8192,
+        timeout: 2500,
+        killSignal: "SIGKILL"
+      });
+    }
+    try {
+      const path = "./" + name;
+      const stat5 = await handle.stat({ bigint: true });
+      const bound2 = async () => {
+        const named = await fs.lstat(path, { bigint: true });
+        return named.isFile() && named.nlink === 1n && stat5.dev === named.dev && stat5.ino === named.ino && stat5.birthtimeNs === named.birthtimeNs && stat5.ctimeNs === named.ctimeNs;
+      };
+      if (!await bound2() || Number(stat5.uid) !== process.getuid?.() || (stat5.mode & 0o7000n) !== 0n)
+        failWrite("sandbox_review_metadata");
+      const parent2 = await fs.stat(".", { bigint: true });
+      const darwin = process.platform === "darwin";
+      const group = darwin || (parent2.mode & 0o2000n) !== 0n ? Number(parent2.gid) : process.getegid?.();
+      if (Number(stat5.gid) !== group) failWrite("sandbox_review_metadata");
+      let attribute = "";
+      if (darwin) {
+        const listing = observe("/bin/ls", ["-ldneO", path]).trimEnd().split("\n");
+        const [permissions, , , , flags] = listing[0].trimStart().split(/\s+/u);
+        if (listing.length !== 1 || !/^-[rwx-]{9}@?$/u.test(permissions) || flags !== "-") failWrite("sandbox_review_metadata");
+        const names = observe("/usr/bin/xattr", ["-s", path]);
+        if (names) {
+          if (names !== "com.apple.provenance\n") failWrite("sandbox_review_metadata");
+          attribute = "com.apple.provenance";
+          if (includeValue) {
+            const hex = observe("/usr/bin/xattr", ["-psx", "com.apple.provenance", path]).replace(/\s+/gu, "");
+            if (!/^(?:[a-f0-9]{2})+$/iu.test(hex)) failWrite("sandbox_review_metadata");
+            attribute += ":" + createHash3("sha256").update(Buffer.from(hex, "hex")).digest("hex");
+          }
+        }
+      } else if (process.platform === "linux") {
+        try {
+          if (observe("/usr/bin/getfattr", ["-h", "-m", "-", "--", path]).trim()) failWrite("sandbox_review_metadata");
+        } catch (error) {
+          if (!hasNodeCode(error, "ENOENT")) throw error;
+          observe("/usr/bin/python3", [
+            "-I",
+            "-S",
+            "-c",
+            "import os,sys; sys.exit(bool(os.listxattr(sys.argv[1],follow_symlinks=False)))",
+            path
+          ]);
+        }
+        const permissions = observe("/bin/ls", ["-ldn", path]).trimStart().split(/\s+/u)[0];
+        const flags = observe("/usr/bin/lsattr", ["-d", path]).trimStart().split(/\s+/u)[0];
+        if (!/^-[rwx-]{9}$/u.test(permissions) || !/^[-e]+$/u.test(flags)) failWrite("sandbox_review_metadata");
+        attribute = flags;
+      } else failWrite("sandbox_review_metadata");
+      if (!await bound2()) failWrite("sandbox_review_metadata");
+      return [String(stat5.uid), String(stat5.gid), String(stat5.mode), attribute].join("/");
+    } catch {
+      failWrite("sandbox_review_metadata");
+    }
+  }
+  async function assertExpectedTarget(temporary, temporaryName2) {
     let target;
     try {
       target = await fs.open(
@@ -2566,6 +2631,10 @@ async function commitDirectoryWrite(input) {
       const before = await target.stat({ bigint: true });
       if (!hasExpectedMetadata(before)) failWrite("filesystem_target_changed");
       if (expected.kind !== "file") failWrite("filesystem_target_changed");
+      if (input.reviewMetadata === "inspect") {
+        await protectedMetadata(targetName, target, false);
+        return;
+      }
       const bytes = Buffer.alloc(expected.size);
       let offset = 0;
       while (offset < bytes.length) {
@@ -2582,10 +2651,28 @@ async function commitDirectoryWrite(input) {
       if (!hasExpectedMetadata(after)) failWrite("filesystem_target_changed");
       const digest2 = createHash3("sha256").update(bytes).digest("hex");
       if (digest2 !== expected.digest) failWrite("filesystem_target_changed");
+      if (input.reviewMetadata === "preserve") {
+        if (!temporary || !temporaryName2) failWrite("sandbox_review_metadata");
+        const original = await protectedMetadata(targetName, target, true);
+        if (await protectedMetadata(temporaryName2, temporary, true) !== original) failWrite("sandbox_review_metadata");
+        if (!hasExpectedMetadata(await fs.lstat(targetName, { bigint: true }))) failWrite("filesystem_target_changed");
+      }
     } finally {
       await target.close();
     }
   }
+  function verifyReviewLocation() {
+    const location = input.reviewLocation;
+    if (!location) return;
+    const sync = require("node:fs");
+    const path = require("node:path");
+    const relative4 = path.relative(location.sourceRoot, location.directory);
+    if (!path.isAbsolute(location.sourceRoot) || !path.isAbsolute(location.directory) || path.isAbsolute(relative4) || relative4 === ".." || relative4.startsWith(".." + path.sep)) failWrite("filesystem_path_changed");
+    const root = sync.lstatSync(location.sourceRoot, { bigint: true });
+    if (!root.isDirectory() || String(root.dev) !== location.rootIdentity.device || String(root.ino) !== location.rootIdentity.inode || String(root.birthtimeNs) !== location.rootIdentity.birthtimeNs || sync.realpathSync.native(location.sourceRoot) !== location.sourceRoot || sync.realpathSync.native(location.directory) !== location.directory || sync.realpathSync.native(".") !== location.directory) failWrite("filesystem_path_changed");
+  }
+  verifyReviewLocation();
+  if (input.reviewMetadata === "inspect") return assertExpectedTarget();
   const parent = await fs.open(
     ".",
     constants4.O_RDONLY | constants4.O_DIRECTORY | constants4.O_NOFOLLOW
@@ -2593,29 +2680,34 @@ async function commitDirectoryWrite(input) {
   const temporaryName = `.abot-${targetName}-${randomUUID2()}.tmp`;
   let temporaryCreated = false;
   try {
-    const temporary = await fs.open(temporaryName, "wx");
+    const temporary = await fs.open(temporaryName, "wx", input.privateTemporary ? 384 : void 0);
     temporaryCreated = true;
     try {
       await temporary.writeFile(input.content, "utf8");
       if (expected.kind === "file") await temporary.chmod(expected.mode);
       await temporary.sync();
+      await assertExpectedTarget(temporary, temporaryName);
+      verifyReviewLocation();
+      if (expected.kind === "file") {
+        if (input.reviewLocation) {
+          const sync = require("node:fs");
+          if (!hasExpectedMetadata(sync.lstatSync(targetName, { bigint: true }))) failWrite("filesystem_target_changed");
+          sync.renameSync(temporaryName, targetName);
+        } else await fs.rename(temporaryName, targetName);
+        temporaryCreated = false;
+      } else {
+        try {
+          if (input.reviewLocation) require("node:fs").linkSync(temporaryName, targetName);
+          else await fs.link(temporaryName, targetName);
+        } catch (error) {
+          if (hasNodeCode(error, "EEXIST")) failWrite("filesystem_target_changed");
+          throw error;
+        }
+        const removed = await fs.rm(temporaryName, { force: true }).then(() => true).catch(() => false);
+        temporaryCreated = !removed;
+      }
     } finally {
       await temporary.close();
-    }
-    await assertExpectedTarget();
-    if (expected.kind === "file") {
-      await fs.rename(temporaryName, targetName);
-      temporaryCreated = false;
-    } else {
-      try {
-        await fs.link(temporaryName, targetName);
-      } catch (error) {
-        if (hasNodeCode(error, "EEXIST"))
-          failWrite("filesystem_target_changed");
-        throw error;
-      }
-      const removed = await fs.rm(temporaryName, { force: true }).then(() => true).catch(() => false);
-      temporaryCreated = !removed;
     }
     await parent.sync().catch(() => void 0);
   } finally {

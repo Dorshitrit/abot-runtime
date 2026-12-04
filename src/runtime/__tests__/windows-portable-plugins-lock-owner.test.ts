@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { openLockOwnerFile } from "../../../plugins/memory/source/lock-owner-file.js";
+import { acquireStoreLock } from "../../../plugins/memory/source/store-lock.js";
 import { createPortablePluginFixture, removePortablePluginFixtures } from "./windows-portable-plugins-fixture.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -12,6 +13,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 afterEach(async () => {
+  vi.mocked(fs.open).mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await removePortablePluginFixtures();
@@ -70,6 +72,24 @@ function emulateWindowsOwnerOpen(): void {
   vi.stubGlobal("process", nativeProcess);
 }
 
+async function interceptOwnerOpen(ownerPath: string, beforeOpen: () => void | Promise<void>): Promise<void> {
+  const actual = await vi.importActual<typeof fs>("node:fs/promises");
+  vi.mocked(fs.open).mockImplementation(async (path, flags, mode) => {
+    if (String(path) === ownerPath) await beforeOpen();
+    return actual.open(path, flags, mode);
+  });
+}
+
+async function holdMemoryLease() {
+  const context = await createPortablePluginFixture("memory");
+  const storePath = join(context.stateDir, "memory.json");
+  const release = await acquireStoreLock(storePath);
+  const leasePath = join(`${storePath}.lock`, "lease");
+  const [ownerName] = await fs.readdir(leasePath);
+  if (!ownerName) throw new Error("Fixture lock has no owner");
+  return { storePath, leasePath, ownerName, ownerPath: join(leasePath, ownerName), release };
+}
+
 test("classifies a Windows owner-open denial as absent only after observing its deletion", async () => {
   const context = await createPortablePluginFixture("memory");
   const ownerPath = join(context.stateDir, "owner.json");
@@ -87,10 +107,66 @@ test("preserves a Windows permission denial while the observed owner still exist
   const ownerPath = join(context.stateDir, "owner.json");
   await fs.writeFile(ownerPath, "original");
   emulateWindowsOwnerOpen();
-  const denied = Object.assign(new Error("Permission denied"), { code: "EPERM" });
-  vi.mocked(fs.open).mockRejectedValueOnce(denied);
+  const denied = Object.assign(new Error("Permission denied"), { code: "EPERM", syscall: "open" });
+  await interceptOwnerOpen(ownerPath, () => { throw denied; });
   await expect(openLockOwnerFile(ownerPath)).rejects.toBe(denied);
+  expect(fs.open).toHaveBeenCalledTimes(2);
   expect(await fs.readFile(ownerPath, "utf8")).toBe("original");
+});
+
+test("a contender acquires its own lease after a transient Windows owner-open denial and release", async () => {
+  emulateWindowsOwnerOpen();
+  const holder = await holdMemoryLease();
+  let ownerOpens = 0;
+  await interceptOwnerOpen(holder.ownerPath, () => {
+    ownerOpens += 1;
+    if (ownerOpens === 1) {
+      throw Object.assign(new Error("Temporary owner-open denial"), { code: "EPERM", syscall: "open" });
+    }
+  });
+
+  let notifyLiveOwner!: () => void;
+  const observedLiveOwner = new Promise<void>((resolve) => { notifyLiveOwner = resolve; });
+  const contender = acquireStoreLock(holder.storePath, {
+    waitMs: 2_000,
+    retryMs: 1,
+    processIsAlive(pid) {
+      expect(pid).toBe(process.pid);
+      notifyLiveOwner();
+      return true;
+    },
+  });
+  try {
+    await Promise.race([observedLiveOwner, contender.then(() => {
+      throw new Error("Contender acquired the live owner's lease before release");
+    })]);
+    expect(ownerOpens).toBeGreaterThanOrEqual(2);
+    expect(await fs.readdir(holder.leasePath)).toEqual([holder.ownerName]);
+    await holder.release();
+    await contender;
+    const contenderOwners = await fs.readdir(holder.leasePath);
+    expect(contenderOwners).toHaveLength(1);
+    expect(contenderOwners).not.toContain(holder.ownerName);
+  } finally {
+    await holder.release();
+    await contender.then((release) => release(), () => undefined);
+  }
+});
+
+test("persistent Windows owner-open denial leaves the live lease intact and the store unavailable", async () => {
+  emulateWindowsOwnerOpen();
+  const holder = await holdMemoryLease();
+  const ownerRecord = await fs.readFile(holder.ownerPath, "utf8");
+  const denied = Object.assign(new Error("Persistent owner-open denial"), { code: "EPERM", syscall: "open" });
+  await interceptOwnerOpen(holder.ownerPath, () => { throw denied; });
+  try {
+    await expect(acquireStoreLock(holder.storePath, { waitMs: 2_000, retryMs: 1 }))
+      .rejects.toMatchObject({ code: "memory_store_unavailable" });
+    expect(await fs.readdir(holder.leasePath)).toEqual([holder.ownerName]);
+    expect(await fs.readFile(holder.ownerPath, "utf8")).toBe(ownerRecord);
+  } finally {
+    await holder.release();
+  }
 });
 
 test("does not accept a replacement owner after a Windows open denial", async () => {

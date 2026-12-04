@@ -162,7 +162,7 @@ relative paths resolve beneath it. `logging` controls the active JSONL trace at
 the resolved `traceFile`: `enabled` toggles writes,
 `rotation.maxFileSizeMb` rotates the active file by size, `rotation.maxFiles`
 limits retained rotated siblings, and `rotation.maxAgeDays` prunes rotated
-siblings by age. `runtime.logs.tail` continues to read only the active file.
+siblings by age. The local Web API log reader reads only the active file.
 
 Every installed capability and its skill bindings are declared by one package
 under `plugins/`. The request-scoped Worker capability provider projects the

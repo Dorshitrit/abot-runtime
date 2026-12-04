@@ -32,7 +32,6 @@ import {
 } from "../../sessions/record/rules.js";
 import type {
   SessionArtifactPathInput,
-  SessionContextEntry,
   SessionContextEntryKind,
   SessionDeleteResult,
   SessionListResult,

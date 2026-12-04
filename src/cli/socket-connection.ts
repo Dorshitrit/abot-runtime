@@ -80,19 +80,21 @@ export async function runSocketConnectionCli(args: string[]): Promise<void> {
     withSocketConnectionManagement(config, operation, legacy);
   if (options.command === "connect") {
     const bundle = readPrivateConnectionJson(resolve(rootDir, options.file!));
-    const { target, revision } = await manage(async client => ({
-      target: await client.preview(bundle), revision: (await client.status()).revision,
+    const { target, current } = await manage(async client => ({
+      target: await client.preview(bundle), current: await client.status(),
     }));
     printTarget(target);
-    if (!await confirm("Connect this environment to this Socket server?", options.yes)) return;
-    printStatus(await manage(client => client.import({ bundle, confirmBinding: true, expectedRevision: revision })));
+    if (current.source) console.warn("Replacing this connection may delete its private signing key, even if the new connection cannot be confirmed. A consumed enrollment file cannot restore that key; returning to the previous server may require a new registration by its operator.");
+    const question = current.source ? "Replace this environment's saved Socket connection?" : "Connect this environment to this Socket server?";
+    if (!await confirm(question, options.yes)) return;
+    printStatus(await manage(client => client.import({ bundle, confirmBinding: true, expectedRevision: current.revision })));
     return;
   }
   const command = options.command;
   if (command === "forget") {
     const current = await manage(client => client.status());
     printTarget(current);
-    if (!await confirm("Forget this connection on this machine?", options.yes)) return;
+    if (!await confirm("Forget this connection and its private credentials? A consumed enrollment file cannot restore a deleted identity; server-side recovery may be required.", options.yes)) return;
     printStatus(await manage(client => client.forget({ expectedRevision: current.revision })));
     console.log("Connection forgotten locally. Manage credential revocation on your Socket server.");
     return;

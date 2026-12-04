@@ -7,7 +7,8 @@ import { createLearningMemoryService } from "../long-term-memory/maturation/serv
 import * as logger from "../observability/debug-logger.js";
 import type { LearningBatch } from "../passive-learning/contracts.js";
 import { processLearningBatch } from "../passive-learning/process-batch.js";
-import { parseLearningReviewOutput } from "../passive-learning/review-output.js";
+import { createLearningReviewInvocation } from "../passive-learning/review-invocation.js";
+import type { LearningReviewInput } from "../passive-learning/review-references.js";
 import { learningFailureReason, summarizeBatch } from "../passive-learning/status-projection.js";
 
 afterEach(() => vi.restoreAllMocks());
@@ -28,7 +29,7 @@ function fixture(changes: Partial<LearningMemoryDecision> = {}) {
     observations: [{ id: "observation", deviceId: "device", timestamp, sequence: 1,
       source: { app: "editor", windowId: "window" }, content: "Private screen text", kind: "view", extraction: "uia", coverage: "partial" }],
   };
-  const review = vi.fn(async () => parseLearningDecisions(JSON.stringify({ decisions: [decision] })));
+  const review = vi.fn(async (_input: LearningReviewInput) => parseLearningDecisions(JSON.stringify({ decisions: [decision] })));
   const trace = vi.spyOn(logger, "traceDebug").mockImplementation(() => {});
   const options = {
     batch: latest, signal: new AbortController().signal, modelProfileId: "model",
@@ -48,7 +49,7 @@ describe("Co-worker rejection diagnostics", () => {
     [JSON.stringify({ decisions: Array.from({ length: 13 }, () => ({})) }), "learning_output_decision_limit"],
   ])("preserves the precise envelope rejection without saving or retrying: %s", async (output, reason) => {
     const f = fixture();
-    f.review.mockImplementationOnce(async () => parseLearningReviewOutput(output, "batch"));
+    f.review.mockImplementationOnce(async (input) => createLearningReviewInvocation(input).accept(output));
     await processLearningBatch(f.options);
     expect(f.review).toHaveBeenCalledOnce();
     expect(f.latest()).toMatchObject({ status: "failed", reason, recordIds: [] });

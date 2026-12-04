@@ -1,9 +1,9 @@
 import { copyFile, cp, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { buildHostCompanionBundle } from "./build-host-companion.js";
+import { buildHostCompanionBundle, buildCommandSandboxGuest, writeCommandSandboxGuest } from "./build-host-companion.js";
 
 const buildAssets = [
-  ...["llamacpp", "ollama", "openai", "openai-chatgpt"].map((provider) => ({
+  ...["anthropic", "llamacpp", "ollama", "openai", "openai-chatgpt"].map((provider) => ({
     source: `src/model-gateway/providers/${provider}/parameter-capabilities.json`,
     target: `dist/src/model-gateway/providers/${provider}/parameter-capabilities.json`,
     recursive: false,
@@ -43,5 +43,7 @@ for (const asset of buildAssets) {
 }
 
 console.log(`copied ${buildAssets.length} build asset(s)`);
-const companion = await buildHostCompanionBundle();
+const guest = await buildCommandSandboxGuest(process.cwd());
+await writeCommandSandboxGuest(process.cwd(), guest);
+const companion = await buildHostCompanionBundle({ guest });
 console.log(`built standalone host companion (${companion.bytes} bytes)`);

@@ -1,4 +1,5 @@
 import { supportsProviderAddress } from "./runtime-setup-provider-options.js";
+import { requireSupportedSetupModel } from "../src/model-gateway/providers/setup-descriptors.js";
 import { requirePackagedSetupProvider } from "../src/cli/setup-provider-validation.js";
 import { warnSavedOllamaModel } from "../src/cli/setup-model-warning.js";
 import {
@@ -157,6 +158,7 @@ export async function runInitRuntime(
   const commandMode = runOptions.commandMode ?? "source";
   const options = parseArgs(argv, commandMode);
   requirePackagedSetupProvider(options.provider, commandMode);
+  requireSupportedSetupModel(options.provider, options.model);
   const templateRoot = resolveRuntimePackageRoot(import.meta.dirname);
   const files = await planInitRuntimeFiles(options, templateRoot);
   await validateInitRuntimeFiles(options.rootDir, files);

@@ -23,8 +23,7 @@ export async function executionCompactionSteeringFixture(
   const fixture = await createControlsEvidenceFixture(overrides);
   const executionId = await fixture.addResult(STEERED_RAW);
   fixture.countInputTokens.mockImplementation(async (input) => {
-    const mainEaConsumer = input.modelStep === "execution.decision" || input.modelStep === "execution.response";
-    const pressuredInputTokens = mainEaConsumer ? 29_000 : 24_000;
+    const pressuredInputTokens = 32_000;
     return {
       inputTokens:
         input.modelStep !== "context.compact" &&

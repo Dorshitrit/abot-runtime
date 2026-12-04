@@ -183,7 +183,8 @@ function generationFixture(source: SemanticCompactionSource, split = false) {
   const readSlice = (messages: readonly ChatMessage[]) => {
     const user = messages.find((message) => message.role === "user");
     if (!user) return undefined;
-    return JSON.parse(user.content).baseCapsule?.sourceSlice as
+    const envelope = JSON.parse(user.content);
+    return (envelope.baseCapsule ?? envelope).sourceSlice as
       | SemanticCompactionSourceSlice
       | undefined;
   };
@@ -199,11 +200,14 @@ function generationFixture(source: SemanticCompactionSource, split = false) {
       expect(counted.has(`${input.modelStep}:${JSON.stringify(slice)}`)).toBe(
         true,
       );
+    const fact = "Preserve the observed identifier and unfinished verification.";
     return {
       text:
-        input.modelStep === "super.compact.coverage"
+        input.modelStep === "super.compact.whole_source"
+          ? JSON.stringify({ digest: fact, continuation: "Verification is pending." })
+          : input.modelStep === "super.compact.coverage"
           ? "Observed the supplied range; no missing-data claim."
-          : "Preserve the observed identifier and unfinished verification.",
+          : fact,
       meta: {},
     };
   });
@@ -328,7 +332,7 @@ test("deduplication does not select the verbatim retention path using a smaller 
   expect(input.content.length + 55).toBeLessThan(sourceCharacterLimits[0]!);
   expect(source.content.length).toBeGreaterThan(sourceCharacterLimits[0]!);
   await generateSuperCompactionCandidate(fixture.params);
-  expect(fixture.sent[0]!.step).toBe("super.compact.coverage");
+  expect(fixture.sent.map(({ step }) => step)).toEqual(["super.compact.whole_source"]);
 });
 
 test("a restored checkpoint reuses original source identities when fresh evidence is compacted", async () => {
