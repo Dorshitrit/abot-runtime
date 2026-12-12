@@ -94,9 +94,9 @@ test.each([
     let decision;
     if (!catalogOpened) {
       catalogOpened = true;
-      decision = { action: "open_capability_scope", catalogGroupIds: ["read", "write"] };
+      decision = { action: "search_tools", query: "read edit text" };
     } else if (!result) {
-      decision = { ...readSelection(false), workingDirectory: null };
+      decision = { ...readSelection(false), keepToolIds: ["edit_text"], workingDirectory: null };
     } else if (result.capabilityId === "read_text") {
       decision = editSelection(result);
     } else if (result.outcome === "failed" && !failedEdit) {

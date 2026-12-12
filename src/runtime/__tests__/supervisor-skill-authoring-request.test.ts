@@ -1,6 +1,10 @@
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type WebSocket from "ws";
+import { createTurnExecutionReceipt } from "../../sessions/memory/turn-execution-receipt.js";
+import { SESSION_MEMORY_PROTECTED_TURN_COUNT } from "../context/session-memory/contracts.js";
+import * as historyRouting from "../context/super-compaction/history-routing.js";
+import * as tokenCount from "../model/input-token-count.js";
 import * as capabilityComposition from "../request/worker-capability-composition.js";
 import { createRuntimeKnowledgeSkillStore } from "../knowledge-skills/personal-store.js";
 import { SKILL_CREATOR } from "../knowledge-skills/builtins/skill-creator.js";
@@ -27,7 +31,7 @@ async function runAuthoring(f: Fixture, options: {
   discoveryIds?: readonly string[];
   expectedDiscoveryCalls?: number;
   body?: string;
-  beforeAuthoring?: () => Promise<void>;
+  beforeAuthoring?: (input: KnowledgeModelInput) => void | Promise<void>;
   inspectRouting?: (input: KnowledgeModelInput) => void;
   inspectRaw?: (input: KnowledgeModelInput) => void;
   inspectResponse?: (input: KnowledgeModelInput) => void;
@@ -81,7 +85,7 @@ async function runAuthoring(f: Fixture, options: {
       }
       expect(phase).toBe("supervisor_skill_authoring");
       expect(phases.filter((entry) => entry === phase)).toHaveLength(1);
-      await options.beforeAuthoring?.();
+      await options.beforeAuthoring?.(input);
       return { text: decision(options.selection), meta: {} };
     } catch (error) { assertion ??= error; throw error; }
   });
@@ -132,6 +136,44 @@ test("SUPER creates once, reuses the routing descriptor snapshot and answers dir
       expect(capsules(input, "runtime_core_skill_read_v1")).toContainEqual(expect.objectContaining({
         document: expect.objectContaining({ skillId: SKILL_CREATOR.skillId }),
       }));
+    },
+    inspectResponse(input) { savedId = exactSkillOutput(input, "create_skill").skillId as string; },
+  });
+  expect(createRuntimeKnowledgeSkillStore(f.config.paths.runtimeDir).read(savedId))
+    .toMatchObject({ ...metadata, content: body, revision: 1 });
+});
+
+test("SUPER saves a Skill after compacting session history with a retained execution receipt", async () => {
+  const compact = vi.fn(async () => "Earlier review guidance.");
+  vi.spyOn(historyRouting, "resolvePolicySessionMemoryCompactor").mockReturnValue({ compact });
+  vi.spyOn(tokenCount, "countModelInputTokens").mockImplementation(async ({ format, messages, invocation }) => {
+    if (typeof format !== "object" || format?.name !== "supervisor_skill_authoring") return undefined;
+    const hasOldestTurn = messages.some(message => message.content === "Review request 0");
+    return hasOldestTurn ? invocation.profile.contextWindowTokens : 1_000;
+  });
+
+  const f = await createSchedulerRuntimeFixture("supervisor-worker-v1");
+  fixtures.push(f);
+  const sessions = f.application.services.sessions;
+  const retainedReply = "The requested review was completed.";
+  for (let i = 0; i <= SESSION_MEMORY_PROTECTED_TURN_COUNT; i++) {
+    const requestId = `prior-review-${i}`;
+    await sessions.appendMessage("session", "user", `Review request ${i}`, { requestId });
+    const latest = i === SESSION_MEMORY_PROTECTED_TURN_COUNT;
+    const receipt = latest ? createTurnExecutionReceipt(requestId, [{ capabilityId: "read_text", outcome: "succeeded" }]) : undefined;
+    await sessions.appendMessage("session", "assistant", latest ? retainedReply : `Review findings ${i}`, {
+      requestId, grounding: "conversation", ...(receipt ? { executionReceipt: receipt } : {}),
+    });
+  }
+
+  let savedId = "";
+  await runAuthoring(f, {
+    requestId: "save-after-compaction", selection: { action: "create_skill", ...metadata }, body,
+    discoveryIds: [SKILL_CREATOR.skillId],
+    beforeAuthoring(input) {
+      expect(compact).toHaveBeenCalledOnce();
+      expect(messages(input)).toContainEqual({ role: "assistant", content: retainedReply });
+      expect(messages(input).some(message => message.content === "Review request 0")).toBe(false);
     },
     inspectResponse(input) { savedId = exactSkillOutput(input, "create_skill").skillId as string; },
   });

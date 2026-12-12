@@ -141,6 +141,7 @@ export async function createRequestPluginSnapshotFixture(
       const model = createSnapshotModelScript({
         policy,
         capabilityId: options.capabilityId ?? "fixture_dispatch",
+        searchQuery: "fixture",
         channel: options.channel ?? "attached",
         ...options,
       });

@@ -96,7 +96,7 @@ export function validateWorkerCapabilityControls(
   const unknownId = suppliedIds.find(
     (controlId) => !Object.hasOwn(schema.properties, controlId),
   );
-  if (unknownId) {
+  if (unknownId !== undefined) {
     return failure("controls_unknown", unknownId);
   }
   const missingId = schema.required.find(
@@ -448,6 +448,6 @@ function failure(
   return Object.freeze({
     ok: false as const,
     issueCode,
-    ...(controlId ? { controlId } : {}),
+    ...(controlId !== undefined ? { controlId } : {}),
   });
 }

@@ -1,3 +1,4 @@
+import { hasSuperContextContract } from "../../context/super-context-policy.js";
 import {
   ROLE_CALL_OBJECTIVE_MAX_LENGTH,
   ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH,
@@ -5,6 +6,10 @@ import {
   type RoleCallLedger,
 } from "../../orchestration/role-calls/index.js";
 import type { PlannerDecisionPlanContext } from "./contracts.js";
+
+export function isOrderedPlannerBatch(context: PlannerDecisionPlanContext | undefined): boolean {
+  return context?.mode !== "select" && context?.orderedDispatch === true;
+}
 
 export function normalizePlannerDecisionPlanContext(
   input: PlannerDecisionPlanContext,
@@ -14,7 +19,8 @@ export function normalizePlannerDecisionPlanContext(
     Number.isSafeInteger(input.maxItems) &&
     input.maxItems >= 0
   ) {
-    return Object.freeze({ mode: "declare", maxItems: input.maxItems });
+    return Object.freeze({ mode: "declare", maxItems: input.maxItems,
+      ...(input.orderedDispatch ? { orderedDispatch: true as const } : {}) });
   }
   if (
     input.mode === "extend" &&
@@ -27,6 +33,7 @@ export function normalizePlannerDecisionPlanContext(
   ) {
     return Object.freeze({
       mode: "extend",
+      ...(input.orderedDispatch ? { orderedDispatch: true as const } : {}),
       planId: input.planId,
       summary: input.summary.trim(),
       existingItemCount: input.existingItemCount,
@@ -101,12 +108,15 @@ export function projectPlannerDecisionPlanContext(
   const plan = head.state.plans.find(
     (candidate) => candidate.definition.plannerCallId === params.call.callId,
   );
+  const orderedDispatch = hasSuperContextContract(head.policy.authority, "delegated.planner")
+    ? { orderedDispatch: true as const } : {};
   if (!plan) {
     if (params.call.childCallIds.length > 0) {
       throw new Error("planner_plan_context_missing");
     }
     return Object.freeze({
       mode: "declare",
+      ...orderedDispatch,
       maxItems: Math.max(
         0,
         params.call.depth >= head.policy.limits.maxDepth
@@ -129,6 +139,7 @@ export function projectPlannerDecisionPlanContext(
             itemId: item.itemId,
             title: item.title,
             objective: item.objective,
+            ...(item.workerCapabilityScope !== undefined ? { workerCapabilityScope: item.workerCapabilityScope } : {}),
           }),
         ]
       : [];
@@ -145,6 +156,7 @@ export function projectPlannerDecisionPlanContext(
   if (pendingItems.length === 0) {
     return Object.freeze({
       mode: "extend",
+      ...orderedDispatch,
       planId: plan.definition.planId,
       summary: plan.definition.summary,
       existingItemCount: plan.definition.items.length,

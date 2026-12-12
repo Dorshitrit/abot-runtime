@@ -13,6 +13,7 @@ const pluginSnapshot = {
   selection: { enabled: true, allow: ["*"], deny: [] },
   plugins: [
     {
+      onboardingAvailable: true,
       id: "filesystem",
       description: "Read and edit workspace files.",
       pluginEnabled: true,
@@ -82,6 +83,8 @@ describe("optional onboarding steps", () => {
     expect(harness.saveEmbedding).not.toHaveBeenCalled();
     expect(harness.applySetup).not.toHaveBeenCalled();
     harness.submit();
+    expect(harness.container.innerHTML).toContain("data-setup-plugins-review");
+    harness.submit();
     expect(harness.container.innerHTML).toContain("Set up later");
     expect(harness.container.innerHTML).toContain("1 selected");
     harness.click("apply");
@@ -100,6 +103,7 @@ describe("optional onboarding steps", () => {
       plugins: [
         ...pluginSnapshot.plugins,
         {
+          onboardingAvailable: true,
           id: "memory",
           description: "Saved memory",
           pluginEnabled: memoryEnabled,
@@ -127,6 +131,7 @@ describe("optional onboarding steps", () => {
         .find((input) => input.dataset.runtimePluginToggle === "memory")!;
     await openPlugins(harness);
     expect(memoryInput().checked).toBe(true);
+    expect(harness.container.innerHTML).not.toContain("Built-in memory is enabled");
     harness.click("back");
     harness.inputEmbeddingModel("embedding-model");
     harness.submit();
@@ -135,6 +140,9 @@ describe("optional onboarding steps", () => {
     expect(loadPlugins).toHaveBeenCalledTimes(2);
     expect(memoryInput().checked).toBe(false);
     expect(pluginInput(harness).checked).toBe(true);
+    harness.submit();
+    expect(harness.container.innerHTML).toContain("Built-in memory is enabled");
+    expect(harness.container.innerHTML).not.toContain('data-setup-plugin-review-id="memory"');
   });
 
   test("uses a new provider for embedding, clears its key during the explicit probe and never applies early", async () => {
@@ -328,11 +336,13 @@ describe("optional onboarding steps", () => {
     await harness.ready();
     expect(harness.container.innerHTML).toContain("Reload selection");
     expect(pluginInput(harness, "read_file").checked).toBe(true);
+    harness.click("plugins-review");
     harness.submit();
-    expect(harness.container.innerHTML).not.toContain("Ready to finish");
+    expect(harness.container.innerHTML).toContain("data-setup-plugins-picker");
     harness.click("plugins-reload");
     await harness.ready();
     expect(loadPlugins).toHaveBeenCalledTimes(2);
+    harness.submit();
     harness.submit();
     expect(harness.container.innerHTML).toContain("Ready to finish");
   });
@@ -364,6 +374,7 @@ describe("optional onboarding steps", () => {
       .mockRejectedValueOnce(new Error("catalog offline"))
       .mockResolvedValueOnce(undefined);
     harness.guide.bind({ onCheckAgain });
+    harness.submit();
     harness.submit();
     harness.click("apply");
     await harness.ready();

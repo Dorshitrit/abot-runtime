@@ -58,6 +58,22 @@ test("reduces an old canonical source only after actual overflow, without replay
   expect(f.request.contextCompactionStore!.materializeSource(old.sourceRef, old.sourceFingerprint)).toEqual(old);
 });
 
+test("a corrective fold reads the owner view of materialized prior sources", async () => {
+  const f = fixture();
+  const old = source("old-0"), fresh = source("fresh-0");
+  const previous = seedPrevious(f, [old], [17_000]);
+  const content = "A verified partial result from the old source.".repeat(35);
+  const modelInput = { sourceRef: old.sourceRef, content, sourceFingerprint: hash(content) };
+  const candidate = await generateSuperCompactionCandidate({
+    ...f.params, previous, sources: [fresh], sourceRevision: 2,
+    projectSourceInput: original => original.sourceRef === old.sourceRef ? modelInput : original,
+  });
+  expect(f.calls.filter(call => call.sourceRef === old.sourceRef).map(call => call.content))
+    .toEqual([content, content]);
+  expect(candidate.sourceDigests[0]!.sourceFingerprint).toBe(old.sourceFingerprint);
+  expect(f.request.contextCompactionStore!.materializeSource(old.sourceRef, old.sourceFingerprint)).toEqual(old);
+});
+
 test("stops after the first old reduction fits and leaves the other old digest unchanged", async () => {
   const f = fixture();
   const old = [source("old-0"), source("old-1")], fresh = source("fresh-0");
@@ -138,10 +154,11 @@ test.each(["raw", "derived"] as const)("a second %s excerpt keeps one provenance
   const previous = seedPrevious(f, [source], [700]);
   const digest = kind === "raw" ? "Retained source (verbatim):\n" + text + "\nEnd of retained source." : text;
   const row = { sourceRef: source.sourceRef, sourceFingerprint: source.sourceFingerprint, digest };
-  const first = await fitSuperCheckpointExcerpts({ ...previous, sourceDigests: [row] }, [source],
+  const sources = [{ source, modelInput: source }];
+  const first = await fitSuperCheckpointExcerpts({ ...previous, sourceDigests: [row] }, sources,
     async c => c.sourceDigests[0]!.digest.length <= 300);
   expect(first).toBeDefined();
-  const second = await fitSuperCheckpointExcerpts(first!, [source], async c => c.sourceDigests[0]!.digest.length <= 160);
+  const second = await fitSuperCheckpointExcerpts(first!, sources, async c => c.sourceDigests[0]!.digest.length <= 160);
   const repeated = second!.sourceDigests[0]!.digest;
   expect(repeated.match(/(?:Digest|Source) excerpt:/gu)).toEqual([kind === "raw" ? "Source excerpt:" : "Digest excerpt:"]);
   expect(repeated.match(/\[…\]/gu)).toHaveLength(1);

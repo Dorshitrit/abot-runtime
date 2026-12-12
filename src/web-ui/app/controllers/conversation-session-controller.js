@@ -38,6 +38,7 @@ export function normalizeConversationMessage(raw, fallbackIndex = 0) {
     approvalRequest: message?.approvalRequest,
     role: textOf(message?.role, "assistant"),
     text: textOf(message?.text ?? message?.content ?? message?.output),
+    ...(message?.outputStopReason === "max_output_tokens" ? { outputStopReason: message.outputStopReason } : {}),
     createdAt: message?.createdAt || Date.now(),
     requestId: textOf(message?.requestId),
     streaming: false,

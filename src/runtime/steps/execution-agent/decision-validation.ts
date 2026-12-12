@@ -54,20 +54,6 @@ export function presentationKeys(
   ];
 }
 
-export function exactPresentationKeys(
-  record: Record<string, unknown>,
-  contract: PreparedExecutionAgentDecisionContract,
-  actionKeys: readonly string[],
-  issues: ExecutionAgentDecisionValidationIssue[],
-): void {
-  exactKeys(
-    record,
-    [...actionKeys, ...presentationKeys(contract)],
-    issues,
-    "decision",
-  );
-}
-
 export function validateObjective(
   value: unknown,
   issues: ExecutionAgentDecisionValidationIssue[],

@@ -38,6 +38,7 @@ import {
 } from "./input.js";
 import { parsePlannerDecisionOutput } from "./parser.js";
 import { projectPlannerDecisionPlanContext } from "./plan.js";
+import { dispatchNextPlannedWorker } from "./ordered-dispatch.js";
 import { PLANNER_GRAPH_MODEL_STEP } from "../planner-graph/contracts.js";
 import { createPlannerCapabilityBriefReadmissionController } from "./capability-brief.js";
 
@@ -165,21 +166,20 @@ export const GENERIC_PLANNER_EXECUTOR: RoleExecutor<
     if (continuation && continuation.kind !== "role_child") {
       throw new Error("planner_capability_continuation_unsupported");
     }
+    const head = ledger.current();
+    const planContext = projectPlannerDecisionPlanContext({ ledger, call });
+    const next = dispatchNextPlannedWorker(head, call, planContext, continuation?.commit);
+    if (next) return next;
     emitRuntimeStatus(context, {
       stage: "planner",
       phase: "planning",
       message: "Planning the delegated work...",
     });
-    const head = ledger.current();
     const toolResults = projectRequestToolResults({
       ledger,
       head,
       modelStep: PLANNER_DECISION_MODEL_STEP,
       callId: call.callId,
-    });
-    const planContext = projectPlannerDecisionPlanContext({
-      ledger,
-      call,
     });
     const { decision, steeringVersion } = await decidePlannerWithWorkerSteering({
       request: context,

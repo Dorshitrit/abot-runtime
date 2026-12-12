@@ -3,6 +3,7 @@ import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../model-gate
 import { validateModelGatewayMessages } from "../../model-gateway/message-contract.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { resolveExecutionDecisionRepairFormat } from "../steps/execution-agent/decision-repair-format.js";
+import { EXECUTION_LOOKUP_GUIDANCE } from "../steps/execution-agent/evidence-reuse-instructions.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
 import { runExecutionAgentDecision } from "../steps/execution-agent/run.js";
 import { buildExecutionContinuationMessages } from "../steps/execution-agent/state-context.js";
@@ -64,14 +65,14 @@ test("moves the latest mixed-outcome batch as one native group after all ordinar
   const input = buildExecutionAgentInput(f.request, options(f));
   const chronological = buildExecutionContinuationMessages(f.ledger.current(), activeEvidenceCall(f.ledger.current()));
   const latest = chronological.slice(-3);
-  expect(input.messages.slice(-3)).toEqual(latest);
+  expect(input.messages.slice(-4)).toEqual([...latest, { role: "system", content: EXECUTION_LOOKUP_GUIDANCE }]);
   expect(latest[0]).toMatchObject({ role: "assistant", toolCalls: executionIds.map((callId) => ({ callId })) });
   expect(latest.slice(1).map((message) => message.role === "tool" && message.toolCallId)).toEqual(executionIds);
   expect(native(input.messages)).toEqual(chronological);
   const boundary = input.messages.indexOf(input.promptCacheBoundaryBeforeMessage!);
   expect(native(input.messages.slice(0, boundary))).toEqual(chronological.slice(0, -3));
   expect(native(input.messages.slice(boundary))).toEqual(latest);
-  expect(input.messages.slice(0, -3).some(({ content }) => content.includes('"kind":"runtime_execution_state_v1"'))).toBe(true);
+  expect(input.messages.slice(0, -4).some(({ content }) => content.includes('"kind":"runtime_execution_state_v1"'))).toBe(true);
   expect(JSON.stringify(latest)).toContain("EXACT_STALE_RANGE_FAILURE");
   expect(JSON.stringify(latest)).toContain("EXACT_SUCCESSFUL_SIBLING");
   expect(input.context.messages).toEqual(input.messages);

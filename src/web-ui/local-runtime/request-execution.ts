@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 import type WebSocket from "ws";
+import { outputStopReasonFields } from "../../shared/completion-disposition.js";
 import { isAutomationSessionLockedError } from "../../sessions/automation-session-origin.js";
 
 import type { RunRequestMessage } from "../../runtime/request/contracts.js";
@@ -413,6 +414,7 @@ export class LocalRequestExecution {
         active.finalState = {
           status: "completed",
           output: getString(payload.output),
+          ...outputStopReasonFields(payload.disposition !== "blocked" && payload.outputStopReason),
           completedAt: Date.now(),
         };
       }

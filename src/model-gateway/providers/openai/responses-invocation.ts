@@ -16,7 +16,7 @@ import {
 } from "./protocol.js";
 import { bindOpenAIResponseLifetime } from "./response-lifetime.js";
 import { resolveOpenAIFunctionOutputName } from "./function-output.js";
-import { requiresSingleMessageOutput } from "./message-output-policy.js";
+import { isPlainFinalAnswer, requiresSingleMessageOutput } from "./message-output-policy.js";
 import { fetchWithOpenAIReasoningFallback } from "./reasoning-fallback.js";
 import { requestsOpenAIReasoningSummary } from "./reasoning-summary-options.js";
 import { OpenAIResponseDisconnectionEvidence } from "./response-disconnection.js";
@@ -35,8 +35,10 @@ export async function invokeOpenAIResponses(
 ): Promise<ModelProviderInvocationResult> {
   const { payload } = options;
   const functionOutputName = resolveOpenAIFunctionOutputName(payload);
+  const finalAnswerText = !functionOutputName && isPlainFinalAnswer(params.requestBody);
   const completionOptions = {
     functionOutputName,
+    finalAnswerText,
     reportOutputLimit: params.requestBody.modelStep === "execution.file_payload.raw"
       || (params.invocation.profile.provider === "openai"
         && params.requestBody.modelStep === "context.compact" && functionOutputName !== undefined),
@@ -50,7 +52,7 @@ export async function invokeOpenAIResponses(
   };
   const streamOptions = {
     ...presentationOptions,
-    structuredOutput: requiresSingleMessageOutput(params.requestBody, payload),
+    structuredOutput: finalAnswerText || requiresSingleMessageOutput(params.requestBody, payload),
     onMessageOutputDiagnostic: (diagnostic: OpenAIMessageOutputNormalizationDiagnostic) =>
       emitOpenAIMessageOutputDiagnostic(params, diagnostic),
   };

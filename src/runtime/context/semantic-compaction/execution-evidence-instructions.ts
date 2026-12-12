@@ -1,7 +1,14 @@
 import type { ModelStep } from "../../../shared/model-steps.js";
 import { SEMANTIC_COMPACTION_INSTRUCTIONS, EXECUTION_SEMANTIC_COMPACTION_INSTRUCTIONS } from "./prompt.js";
 
+const OBSERVATION_COVERAGE = "In each observation digest, record what that call returned and its observed range or limit. Omit predictions about what remains unread or unavailable to the task. When updating prior digests, replace such predictions with the original observed coverage. Keep explicit failures and source-established constraints.";
+
+export function executionObservationCoverageInstructions(consumers: readonly ModelStep[]): readonly string[] {
+  return hasExclusiveExecutionAgentConsumers(consumers) ? [OBSERVATION_COVERAGE] : [];
+}
+
 export const EXECUTION_AGENT_COMPACTION_REQUIREMENTS = [
+  OBSERVATION_COVERAGE,
   "Compress the record; do not advance the task. Preserve source-established facts, decisions, failures, and progress. Update pending work only from supplied outcomes. Do not review correctness, perform unfinished analysis, infer new defects or requirements, or propose actions. Compression omissions are information limits, not new work. The execution agent alone decides what happens next.",
   "Distinguish successful retrieval or a completed source change from completion of the analysis, implementation or transformation that depends on it. Preserve supplied results and exact task-relevant identifiers, interfaces and relationships needed for that unfinished work, including names, keys, selectors, signatures and their associations. A read/write receipt or description of what a source contains cannot replace those concrete facts.",
   "If task-relevant detail still cannot fit after removing repetition and using compact records, identify exactly which task-relevant facts, identifiers or relationships were omitted and their sourceRef or supplied location in findings. Distinguish detail omitted by compaction from detail absent in the original source. A sourceRef names provenance; it does not mean the original content remains visible to the owner. Do not claim that a summary preserves full contents or completes unfinished work.",

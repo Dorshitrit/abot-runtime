@@ -8,7 +8,7 @@ import { stageSandboxWorkspace } from "../command-sandbox/workspace/stage.js";
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, {recursive: true, force: true}))); });
 
-async function startFixture(frames: readonly unknown[], hold = false) {
+async function startFixture(frames: readonly unknown[], hold = false, trackProjectMutations = false) {
   const root = await mkdtemp(join(tmpdir(), "abot-transport-"));
   roots.push(root);
   const project = join(root, "source");
@@ -29,7 +29,8 @@ async function startFixture(frames: readonly unknown[], hold = false) {
     '});',
   ].join("\n");
   return runManagedGuest({file: process.execPath, args: ["-e", peer, fixtureFile, hold ? "hold" : "end"], env: {}},
-    staged, undefined, {command: "fixture only", relativeCwd: ".", timeoutMs: 10_000, signal: AbortSignal.timeout(10_000)});
+    staged, undefined, {command: "fixture only", relativeCwd: ".", timeoutMs: 10_000, signal: AbortSignal.timeout(10_000),
+      trackProjectMutations});
 }
 
 const done = {type: "done", exitCode: 0, timedOut: false, omitted: 0};
@@ -62,4 +63,34 @@ test("revokes a guest lease while the output consumer is backpressured", async (
   await new Promise(resolve => child.stdout.once("readable", resolve));
   child.cancel();
   await failure;
+});
+
+const source = {type: "change", path: "demo.txt", data: null, executable: false};
+const moved = {type: "change", path: "moved.txt", data, executable: false, renamedFrom: "demo.txt"};
+
+test("requires a distinct, paired baseline deletion for a reported rename", async () => {
+  const child = await startFixture([moved, source, done], false, true);
+  await expect(child.completion).resolves.toMatchObject({changes: [{renamedFrom: "demo.txt"}, {path: "demo.txt", after: null}]});
+});
+
+test.each([true, false])("returns a deletion from an older peer with no host mutation evidence (requested=%s)", async requested => {
+  const child = await startFixture([source, done], false, requested);
+  expect((await child.completion).changes).toEqual([{path: "demo.txt", after: null, executable: false}]);
+});
+
+test("round-trips a confirmed deletion for an opted-in client", async () => {
+  const child = await startFixture([{...source, removed: true}, done], false, true);
+  await expect(child.completion).resolves.toMatchObject({changes: [{path: "demo.txt", after: null, removed: true}]});
+});
+
+test.each([
+  ["rename without source", [moved, done], true],
+  ["unknown source", [{...moved, renamedFrom: "other"}, source, done], true],
+  ["reused source", [moved, {...moved, path: "more.txt"}, source, done], true],
+  ["unlinked and renamed", [moved, {...source, removed: true}, done], true],
+  ["deletion proof on write", [{...moved, removed: true}, source, done], true],
+  ["unrequested proof", [{...source, removed: true}, done], false],
+] as const)("rejects %s from the bridge", async (_name, frames, requested) => {
+  const child = await startFixture(frames, false, requested);
+  await expect(child.completion).rejects.toThrow();
 });

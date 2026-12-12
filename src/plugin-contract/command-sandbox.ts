@@ -1,3 +1,4 @@
+import type { SandboxRemainingChanges } from "./sandbox-writeback.js";
 import type { Readable } from "node:stream";
 import type { RuntimeToolPathResolver } from "../capabilities/tool-types.js";
 
@@ -18,6 +19,8 @@ export type SandboxWorkspaceReceipt = Readonly<{
   temporary?: true;
   /** Content-free, request-bound host manifest for the conversation UI. */
   fileReceiptId?: string;
+  /** Host outcomes for a project proposal with outstanding changes. No file contents or host paths. */
+  remainingChanges?: SandboxRemainingChanges;
   includedFiles: number;
   excludedInputs: number;
   excludedOutputs: number;

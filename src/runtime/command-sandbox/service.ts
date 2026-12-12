@@ -22,7 +22,7 @@ export function createCommandSandbox(
       const signal = command.signal ? AbortSignal.any([command.signal, authority.signal]) : authority.signal;
       signal.throwIfAborted();
       if (authority.kind === "project")
-        return startIsolatedCommand({...command, signal}, authority.target, directories, authority.writeback, authority.sessionId, undefined, authority.requestId);
+        return startIsolatedCommand({...command, signal}, authority.target, directories, authority.writeback, authority.sessionId, authority.assertSessionLive, authority.requestId);
       return startIsolatedCommand({...command, cwd: authority.cwd, signal}, undefined, directories, undefined,
         authority.sessionId, authority.assertSessionLive, authority.requestId);
     }

@@ -1,10 +1,9 @@
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
-import { projectCompactionSourceInput } from "../compaction-source-input.js";
 import { createContextAdmissionError, resolveRequestBudgetInputTokens } from "../request-context-budget.js";
-import { assertValidSemanticCompactionCheckpoint, type SemanticCompactionCandidate, type SemanticCompactionSource } from "../semantic-compaction/contracts.js";
+import { assertValidSemanticCompactionCheckpoint, type SemanticCompactionCandidate } from "../semantic-compaction/contracts.js";
 import type { SemanticCompactionGenerationParams } from "../semantic-compaction/generation-contracts.js";
-import { doesSuperCheckpointFit, type prepareSuperCheckpointBudget } from "./checkpoint-budget.js";
+import { doesSuperCheckpointFit, type prepareSuperCheckpointBudget, type SuperCompactionSourcePlan } from "./checkpoint-budget.js";
 import { createSuperContinuation, SUPER_CONTINUATION_MAX_CHARACTERS } from "./continuation.js";
 import { superFoldedDigestHeader } from "./source-fold.js";
 import { trySuperCapacityFold } from "./capacity-fold.js";
@@ -13,8 +12,7 @@ import { fitSuperCheckpointExcerpts } from "./checkpoint-excerpts.js";
 type RepairInput = Readonly<{
   params: SemanticCompactionGenerationParams;
   candidate: SemanticCompactionCandidate;
-  sources: readonly SemanticCompactionSource[];
-  sourceCharacterLimits: readonly number[];
+  sourcePlans: readonly SuperCompactionSourcePlan[];
   budget: Awaited<ReturnType<typeof prepareSuperCheckpointBudget>>["budget"];
   floor: Awaited<ReturnType<typeof prepareSuperCheckpointBudget>>["floor"];
   lastHandoffInput: string | undefined;
@@ -22,7 +20,7 @@ type RepairInput = Readonly<{
 
 /** Re-fold each source at most once, stopping as soon as the bound consumer can resume. */
 export async function repairSuperConsumerEnvelope(input: RepairInput): Promise<SemanticCompactionCandidate | undefined> {
-  const { params, candidate, sources, budget, floor } = input;
+  const { params, candidate, sourcePlans, budget, floor } = input;
   const assess = params.assessCheckpointProjection;
   if (!assess || !floor) return undefined;
   let measured = await assess(candidate);
@@ -40,9 +38,9 @@ export async function repairSuperConsumerEnvelope(input: RepairInput): Promise<S
   const handoff = candidate.continuation.currentState;
   const handoffLimit = Math.max(1, Math.min(SUPER_CONTINUATION_MAX_CHARACTERS, Math.floor(handoff.length * ratio)));
   const reductions = candidate.sourceDigests.map(({ digest }, index) => {
-    const minimumTarget = superFoldedDigestHeader(projectCompactionSourceInput(sources[index]!)).length + 2;
-    const maxCharacters = Math.max(minimumTarget, Math.min(input.sourceCharacterLimits[index]!, Math.floor(digest.length * ratio)));
-    const rewriteHandoff = index === sources.length - 1 && handoffLimit < handoff.length;
+    const minimumTarget = superFoldedDigestHeader(sourcePlans[index]!.modelInput).length + 2;
+    const maxCharacters = Math.max(minimumTarget, Math.min(sourcePlans[index]!.maxCharacters, Math.floor(digest.length * ratio)));
+    const rewriteHandoff = index === sourcePlans.length - 1 && handoffLimit < handoff.length;
     const saving = Math.max(0, digest.length - maxCharacters) + (rewriteHandoff ? handoff.length - handoffLimit : 0);
     return { index, maxCharacters, rewriteHandoff, saving };
   }).filter(({ saving }) => saving > 0).sort((a, b) => b.saving - a.saving);
@@ -56,17 +54,16 @@ export async function repairSuperConsumerEnvelope(input: RepairInput): Promise<S
   let unchanged = 0;
   for (const { index, maxCharacters, rewriteHandoff } of reductions) {
     assertCurrent();
-    const source = sources[index]!;
     const folded = await trySuperCapacityFold({
       request: params.request,
       currentRequest: params.request.prompt,
       assignment: { ...params.binding, preservationObjective: params.preservationObjective },
-      source: projectCompactionSourceInput(source), maxCharacters,
+      source: sourcePlans[index]!.modelInput, maxCharacters,
       allowIntermediateJoins: true, allowTightDigestTarget: true,
       boundSteeringVersion: params.boundSteeringVersion,
       ...(rewriteHandoff ? { previousContinuation: input.lastHandoffInput, continuationMaxCharacters: handoffLimit } : {}),
       onProgress: progress => params.onProgress?.({ ...progress, unit: "sources",
-        completedUnits: sources.length, totalUnits: sources.length }),
+        completedUnits: sourcePlans.length, totalUnits: sourcePlans.length }),
     }, assertCurrent);
     if (!folded) break;
     assertCurrent();
@@ -88,7 +85,7 @@ export async function repairSuperConsumerEnvelope(input: RepairInput): Promise<S
     measured = assessment;
     if (measured.fits && await doesSuperCheckpointFit(params, replacement, budget)) return replacement;
   }
-  const excerpt = await fitSuperCheckpointExcerpts(replacement, sources, async checkpoint => {
+  const excerpt = await fitSuperCheckpointExcerpts(replacement, sourcePlans, async checkpoint => {
     assertCurrent();
     const assessment = await assess(checkpoint);
     assertCurrent();

@@ -8,6 +8,7 @@ import type { SemanticCompactionCheckpoint } from "../context/semantic-compactio
 import { normalizeCapabilityAdapterResult, type RegisteredToolCapabilityResult } from "../orchestration/capability-adapters/result.js";
 import { buildExecutionCapabilityResultSource } from "../steps/execution-agent/capability-result-context.js";
 import { createExecutionOperationInputProjection } from "../steps/execution-agent/operation-input-reference-projection.js";
+import { createRequestedSourceExcerpts } from "../steps/execution-agent/requested-source-excerpts.js";
 import { projectExecutionHistoryObservation } from "../steps/execution-agent/history-observation.js";
 import { createAdmissionController, createAdmissionFixture } from "./support/compaction-admission-fixture.js";
 import { createControlsEvidenceFixture } from "./support/execution-controls-evidence-fixture.js";
@@ -51,6 +52,24 @@ function capsule(messages: readonly ChatMessage[]) {
     operationInputReferences: { executionId: string; controls: Record<string, unknown>; partialControls?: boolean; references: { value: string }[] }[];
   } : undefined;
 }
+
+test("quotes complete requested fields only from covered, permitted result text within the counted row budget", async () => {
+  const { head, executions, checkpoint, carrier } = await origins(2);
+  const output = "Build Number: 12B\nPrivate field: abc\nRelease Channel: " + "x".repeat(1200);
+  const updated = executions.map(row => ({ ...row, exactResult: { ...row.exactResult, result: { ...row.exactResult.result, output } } }));
+  const sources = updated.map(row => buildExecutionCapabilityResultSource(head, row));
+  const select = createRequestedSourceExcerpts("Check release channel and BUILD NUMBER", checkpoint.scopeId, updated, sources, { tokens: 25 });
+  const bound = { ...checkpoint, sourceDigests: sources.map(({ sourceRef, sourceFingerprint }) => ({ sourceRef, sourceFingerprint, digest: "Done" })) };
+  const projection = createExecutionOperationInputProjection(head, checkpoint.callId, updated, sources, undefined, select)!;
+  projection.bindProviderCheckpoint(carrier, bound);
+  const plan = projection.projectOptionalProviderContext([carrier])!;
+  expect(plan.rowCount).toBe(4);
+  expect(plan.render(2)).toHaveLength(2);
+  expect(JSON.parse(plan.render(3)[2]!.content).excerpts).toEqual([{ sourceRef: sources[0]!.sourceRef, text: "Build Number: 12B" }]);
+  expect(select({ ...bound, scopeId: "old" }, new Set())).toEqual([]);
+  expect(select({ ...bound, sourceDigests: [{ ...bound.sourceDigests[0]!, sourceFingerprint: "stale" }, bound.sourceDigests[1]!] },
+    new Set([updated[1]!.executionId]))).toEqual([]);
+});
 
 test.each([192, 3, 0])("serves exactly the measured complete origin rows from a 192-result request (fit=%i)", async retained => {
   const { projection, carrier, checkpoint } = await origins(192);

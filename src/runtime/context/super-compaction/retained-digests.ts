@@ -1,13 +1,11 @@
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
-import { projectCompactionSourceInput } from "../compaction-source-input.js";
 import {
   assertValidSemanticCompactionCheckpoint,
   type SemanticCompactionCandidate,
-  type SemanticCompactionSource,
 } from "../semantic-compaction/contracts.js";
 import type { SemanticCompactionGenerationParams } from "../semantic-compaction/generation-contracts.js";
-import { doesSuperCheckpointFit, type prepareSuperCheckpointBudget } from "./checkpoint-budget.js";
+import { doesSuperCheckpointFit, type prepareSuperCheckpointBudget, type SuperCompactionSourcePlan } from "./checkpoint-budget.js";
 import { projectSuperContinuation } from "./continuation-projection.js";
 import { trySuperCapacityFold } from "./capacity-fold.js";
 import { fitSuperCheckpointExcerpts } from "./checkpoint-excerpts.js";
@@ -18,8 +16,7 @@ type CheckpointBudget = Awaited<ReturnType<typeof prepareSuperCheckpointBudget>>
 export async function fitSuperRetainedDigests(
   params: SemanticCompactionGenerationParams,
   candidate: SemanticCompactionCandidate,
-  sources: readonly SemanticCompactionSource[],
-  sourceCharacterLimits: readonly number[],
+  sourcePlans: readonly SuperCompactionSourcePlan[],
   budget: CheckpointBudget,
 ): Promise<SemanticCompactionCandidate> {
   let checkpointFits = await doesSuperCheckpointFit(params, candidate, budget);
@@ -32,22 +29,21 @@ export async function fitSuperRetainedDigests(
   };
   let replacement = candidate;
   for (const [index, existing] of (params.previous?.sourceDigests ?? []).entries()) {
-    const maxCharacters = sourceCharacterLimits[index]!;
+    const { source, modelInput, maxCharacters } = sourcePlans[index]!;
     // The inventory already validates each prior digest's text and canonical identity.
     if (!exceedsRetainedDigestWritingTarget(existing.digest, maxCharacters)) continue;
     assertCurrent();
-    const source = sources[index]!;
     const folded = await trySuperCapacityFold({
       request: params.request,
       onProgress: (progress) => params.onProgress?.({
-        ...progress, unit: "sources", completedUnits: sources.length, totalUnits: sources.length,
+        ...progress, unit: "sources", completedUnits: sourcePlans.length, totalUnits: sourcePlans.length,
       }),
       currentRequest: params.request.prompt,
       assignment: {
         ...params.binding,
         preservationObjective: params.preservationObjective,
       },
-      source: projectCompactionSourceInput(source),
+      source: modelInput,
       maxCharacters,
       allowIntermediateJoins: true,
       boundSteeringVersion: params.boundSteeringVersion,
@@ -71,7 +67,7 @@ export async function fitSuperRetainedDigests(
     if (checkpointFits && await canRetainConsumerProjection(params, replacement))
       return replacement;
   }
-  const excerpt = await fitSuperCheckpointExcerpts(replacement, sources, async checkpoint => {
+  const excerpt = await fitSuperCheckpointExcerpts(replacement, sourcePlans, async checkpoint => {
     assertCurrent();
     return await doesSuperCheckpointFit(params, checkpoint, budget) &&
       (!params.assessCheckpointProjection || (await params.assessCheckpointProjection(checkpoint)).fits) &&

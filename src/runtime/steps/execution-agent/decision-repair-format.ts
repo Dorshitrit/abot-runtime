@@ -46,7 +46,10 @@ function readDecisionVariants(schema: Schema): Offer | undefined {
   return variants.every((variant) => variant && actionsOf(variant)) ? variants as Schema[] : undefined;
 }
 
-/** Rejected outputs carry the choice in the envelope, as a JSON string, wrapped twice, or at the root. */
+/**
+ * Rejected outputs carry the choice in the envelope, as a JSON string, wrapped
+ * twice, or at the root, and may name a capability without the action.
+ */
 function readDecisionChoice(text: string): DecisionChoice | undefined {
   let decoded: unknown;
   try { decoded = JSON.parse(text); } catch { return undefined; }
@@ -61,10 +64,22 @@ function readDecisionChoice(text: string): DecisionChoice | undefined {
 }
 
 function choiceOf(record: Schema | undefined): DecisionChoice | undefined {
-  if (!record || typeof record.action !== "string") return undefined;
-  const invoked = record.action === BATCH_INVOCATION && Array.isArray(record.invocations)
+  const action = record && chosenAction(record);
+  if (!record || !action) return undefined;
+  const invoked = action === BATCH_INVOCATION && Array.isArray(record.invocations)
     ? record.invocations.map((invocation) => asRecord(invocation)?.capabilityId) : [record.capabilityId];
-  return { action: record.action, capabilityIds: [...new Set(invoked.filter((id): id is string => typeof id === "string"))] };
+  return { action, capabilityIds: [...new Set(invoked.filter((id): id is string => typeof id === "string"))] };
+}
+
+/** The stated action, or one invocation when the output names a capability and no batch beside it. */
+function chosenAction(record: Schema): string | undefined {
+  if (typeof record.action === "string") return record.action;
+  return namesOneCapability(record) ? SINGLE_INVOCATION : undefined;
+}
+
+/** With a capability and a batch side by side the output chose neither, so no choice is read from it. */
+function namesOneCapability(record: Schema): boolean {
+  return typeof record.capabilityId === "string" && !Object.hasOwn(record, "invocations");
 }
 
 /** Offers for a choice that was read, most complete first; none when the schema offers nothing it chose. */

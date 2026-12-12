@@ -26,7 +26,7 @@ async function serveGuest(): Promise<void> {
     const input = await receiveGuestInputs(frames, directory, join(scratch, "npm"), lost.signal);
     // The host owns the input lease. Any further frame or EOF cancels the active command.
     void frames.next().then(disconnect, disconnect);
-    const child = await runLinuxCopy(directory, input.files, input.npmDirectory, {...request, signal: lost.signal});
+    const child = await runLinuxCopy(directory, input.files, input.npmDirectory, {...request, signal: lost.signal}, input.directories);
     async function output(stream: Readable, type: string) {
       for await (const chunk of stream) {
         const data = Buffer.from(chunk);
@@ -43,9 +43,11 @@ async function serveGuest(): Promise<void> {
     for (const change of result.changes) {
       lost.signal.throwIfAborted();
       await writeFrame(process.stdout, {type: "change", path: change.path, executable: change.executable,
+        ...(change.removed ? {removed: true} : {}), ...(change.renamedFrom ? {renamedFrom: change.renamedFrom} : {}),
         data: change.after === null ? null : Buffer.from(change.after).toString("base64")});
     }
-    await writeFrame(process.stdout, {type: "done", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), omitted: result.omitted});
+    await writeFrame(process.stdout, {type: "done", exitCode: result.exitCode, timedOut: Boolean(result.timedOut),
+      omitted: result.omitted, directories: result.directories});
   } finally {
     clearTimeout(timeout);
     process.removeListener("SIGTERM", disconnect);

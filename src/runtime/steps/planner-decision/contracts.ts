@@ -48,6 +48,7 @@ export type PlannerInvokeRoleDecision = Readonly<
 export type PlannerDecisionPlanContext =
   | Readonly<{
       mode: "declare";
+      orderedDispatch?: true;
       maxItems: number;
     }>
   | Readonly<{
@@ -59,10 +60,12 @@ export type PlannerDecisionPlanContext =
         itemId: string;
         title: string;
         objective: string;
+        workerCapabilityScope?: RoleCallWorkerCapabilityScope | null;
       }>[];
     }>
   | Readonly<{
       mode: "extend";
+      orderedDispatch?: true;
       planId: string;
       summary: string;
       existingItemCount: number;

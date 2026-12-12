@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import { relative, sep } from "node:path";
 
@@ -58,13 +58,22 @@ export async function readBoundedRegularFile(
     signal?: AbortSignal;
   }>,
 ): Promise<BoundedRegularFileReadResult> {
+  return readObservedRegularFile(absolutePath, options);
+}
+
+/** Host-internal variant binds the safe opened handle to an earlier eligibility observation. */
+export async function readObservedRegularFile(
+  absolutePath: string,
+  options: Readonly<{maxBytes: number; rootPath: string; signal?: AbortSignal}>,
+  matchesObservation?: (info: BigIntStats) => boolean,
+): Promise<BoundedRegularFileReadResult> {
   if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 0) {
     throw new RangeError("maxBytes must be a non-negative safe integer");
   }
   throwIfAborted(options.signal);
   if (process.platform === "win32") {
     const { readWindowsBoundedRegularFile } = await import("./files-windows/read.js");
-    return readWindowsBoundedRegularFile(absolutePath, options);
+    return readWindowsBoundedRegularFile(absolutePath, options, matchesObservation);
   }
   if (typeof constants.O_NOFOLLOW !== "number") {
     return Object.freeze({ ok: false, reason: "safe_open_unsupported" });
@@ -76,6 +85,8 @@ export async function readBoundedRegularFile(
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
     const before = await handle.stat({ bigint: true });
+    if (matchesObservation && !matchesObservation(before))
+      return Object.freeze({ok: false, reason: "changed_during_read"});
     if (!before.isFile()) {
       return Object.freeze({ ok: false, reason: "not_regular_file" });
     }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { link, open, rename, rm, type FileHandle } from "node:fs/promises";
 import { posix } from "node:path";
 
-import type { ResolvedRuntimeToolPath } from "../../../src/plugin-sdk/index.js";
+import type { ResolvedRuntimeToolPath, ToolExecutionContext } from "../../../src/plugin-sdk/index.js";
 
 import {
   assertMutationContentSize,
@@ -20,10 +20,18 @@ export async function atomicWriteText(
     target: ResolvedRuntimeToolPath;
     content: string;
     expectedVersion: MutationTargetVersion;
+    backupBeforeFileMutation?: ToolExecutionContext["backupBeforeFileMutation"];
     onCommitted?: (root: FileHandle) => void;
   }>,
 ): Promise<void> {
   assertMutationContentSize(input.content);
+  if (input.expectedVersion.kind === "file" && input.backupBeforeFileMutation) {
+    try {
+      await input.backupBeforeFileMutation(input.target, input.expectedVersion.digest);
+    } catch {
+      fail("project_backup_failed", "ABot could not back up the original file. The change was not applied.");
+    }
+  }
   if (process.platform === "win32") return writeWindowsFile(input);
   if (requiresIsolatedDirectoryAuthority()) {
     await writeWithDirectoryAuthority(input);

@@ -14,6 +14,7 @@ import { sendJson } from "./http.js";
 import { consumeConfirmation, issueConfirmation, sendWriteResult } from "./sandbox-review-authority.js";
 import { revealSandboxFile, sandboxRevealTarget, type SandboxRevealOptions } from "./conversation-sandbox-reveal.js";
 import { dialogLifetime, frameReviewAddress, hasReviewHostAuthority, hasReviewShell, reviewOrigin, verifyFrameReviewAddress } from "./sandbox-review-grants.js";
+import { sandboxReviewBackupAccess } from "./sandbox-review-backup.js";
 
 const route = "/web-api/chat/sandbox-files";
 const keys = ["environment", "sessionId", "requestId", "executionId", "generation", "file", "action", "frame"];
@@ -57,7 +58,11 @@ function present(group: SandboxFileGroup, scope: ConversationSandboxScope, ref: 
     const applyUrl = row.state === "pending" ? address("apply", index) : undefined;
     const reveal = revealLabel ? sandboxRevealTarget(group, scope, row) : undefined;
     const revealUrl = reveal && address("reveal", index);
+    const rename = row.snapshot?.rename ?? row.recorded?.rename;
     return {executionId: group.receipt.executionId, path: row.path, operation: row.operation, state: row.state,
+      ...(row.state === "unavailable" && row.snapshot?.status === "applying" ? {writeOutcomeUnconfirmed: true} : {}),
+      ...(rename ? {rename} : {}),
+      ...(row.state === "patch-only" && row.snapshot?.downloadOnly ? {downloadOnlyReason: row.snapshot.downloadOnly} : {}),
       ...(readableFile ? {previewUrl: address("preview", index)} : {}),
       ...(readableFile && row.snapshot?.after !== null ? {downloadUrl: address("download", index)} : {}),
       ...(patchUrl ? {patchUrl} : {}),
@@ -120,7 +125,7 @@ export async function handleConversationSandboxFiles(req: IncomingMessage, res: 
       if (params.size !== 3) missingFile();
       const files = [];
       for (const receipt of scope.receipts) {
-        const group = await readConversationSandboxGroup(scope, receipt);
+        const group = await readConversationSandboxGroup(scope, receipt, controller.signal);
         files.push(...present(group, scope, ref, origin, revealLabel));
       }
       sendJson(res, 200, {ok: true, files});
@@ -201,7 +206,8 @@ export async function handleConversationSandboxFiles(req: IncomingMessage, res: 
       return;
     } else if (action === "apply") {
       if (row?.state !== "pending" || row.reviewIndex === undefined) missingFile();
-      await applySandboxReviewFile(scope.stateDir, receipt.changeSetId, row.reviewIndex);
+      await applySandboxReviewFile(scope.stateDir, receipt.changeSetId, row.reviewIndex,
+        sandboxReviewBackupAccess(registry.get(ref.environment).services, scope.session.id));
     } else await discardSandboxReview(scope.stateDir, receipt.changeSetId);
     sendWriteResult(res, 200, "Saved.");
   } catch (error) {

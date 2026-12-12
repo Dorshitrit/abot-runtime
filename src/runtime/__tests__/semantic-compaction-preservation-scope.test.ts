@@ -3,6 +3,7 @@ import type { ModelStep } from "../../shared/model-steps.js";
 import { generateSemanticCompactionCandidateBatched } from "../context/semantic-compaction/index.js";
 import {
   EXECUTION_AGENT_COMPACTION_REQUIREMENTS,
+  executionObservationCoverageInstructions,
   resolveSemanticCompactionInstructions,
 } from "../context/semantic-compaction/execution-evidence-instructions.js";
 import { SEMANTIC_COMPACTION_INSTRUCTIONS, EXECUTION_SEMANTIC_COMPACTION_INSTRUCTIONS } from "../context/semantic-compaction/prompt.js";
@@ -38,6 +39,8 @@ test.each(scopeCases)(
       : SEMANTIC_COMPACTION_INSTRUCTIONS;
     // Assert assembly identity and scope, never a snapshot of instruction prose.
     expect(instructions).toBe(expected);
+    expect(executionObservationCoverageInstructions(consumers)).toHaveLength(executionAgentOnly ? 1 : 0);
+    for (const rule of executionObservationCoverageInstructions(consumers)) expect(instructions).toContain(rule);
   },
 );
 

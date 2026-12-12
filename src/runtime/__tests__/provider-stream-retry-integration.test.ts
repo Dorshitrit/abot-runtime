@@ -43,7 +43,7 @@ test.each(["decision", "response"] as const)("a %s disconnect after a committed 
     ? [{ text: '{"decision":{"action":"invoke_capability"', ending: "eof" as const }, decision, response]
     : [decision, { text: "DISCARDED_PARTIAL_ANSWER", ending: "eof" as const }, response];
   const fixture = await createProviderStreamRetryFixture([
-    { text: decisionOutput({ action: "open_capability_scope", catalogGroupIds: ["files"] }) },
+    { text: decisionOutput({ action: "search_tools", query: "write_fixture" }) },
     { text: decisionOutput(mutationDecision) },
     ...continuation,
   ]);

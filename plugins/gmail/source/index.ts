@@ -5,6 +5,7 @@ import { loadReview } from "./read-approval.js";
 import { createGmailReadHandler } from "./read-handler.js";
 import { createGmailHomeService } from "./home-service.js";
 import { GmailHomeError } from "./home-error.js";
+import { prepareMorningClock } from "./morning-search.js";
 
 const unavailable = async () => failureResult({
   errorCode: "gmail_connection_required",
@@ -29,6 +30,7 @@ const gmailPlugin = defineRuntimePlugin(({ rootDir }) => ({
   async prepareRequest(selected, context) {
     const requestOwner = context?.requestId ?? randomUUID();
     const identity = availableIdentity(rootDir);
+    const clock = prepareMorningClock(context?.requestState);
     if (!identity) return [];
     return selected.map((module) => ({
       ...module,
@@ -44,7 +46,7 @@ const gmailPlugin = defineRuntimePlugin(({ rootDir }) => ({
             metadata: { instruction: scope, displayTarget: question, inputPreview: details } };
         },
       },
-      implementation: createGmailReadHandler(rootDir, identity, module.definition.name, requestOwner),
+      implementation: createGmailReadHandler(rootDir, identity, module.definition.name, requestOwner, clock),
     }));
   },
 }));

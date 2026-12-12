@@ -9,7 +9,7 @@ import type { RequestContextCompactionStore } from "./semantic-compaction/store.
 
 type CompactionGenerationSources = Pick<
   SemanticCompactionGenerationParams,
-  "sources" | "previous" | "inheritedSourceDigests"
+  "sources" | "previous" | "inheritedSourceDigests" | "requiresFullCoverage"
 >;
 
 /** A replacement regenerates derived state from the same verified original bytes. */
@@ -21,10 +21,12 @@ export function resolveModelStepCompactionGenerationSources(params: Readonly<{
   recompactFromSources?: true;
 }>): CompactionGenerationSources {
   if (params.recompactFromSources) {
+    const evidence = params.previous ?? params.inherited;
     return {
+      ...(evidence ? { requiresFullCoverage: true } : {}),
       sources: materializeRecompactionSources(
         params.store,
-        params.previous ?? params.inherited,
+        evidence,
         params.newSources,
       ),
     };

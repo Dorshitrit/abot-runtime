@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import { projectChildOwnExecutionClosing } from "../../context/child-own-execution-closing.js";
 import type { RequestContextPinnedPart } from "../../context/request-context-contracts.js";
 import { projectStoredCompletedRoleChild } from "../../orchestration/role-calls/child-return.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
@@ -165,6 +166,7 @@ function buildCompletedChildMessages(
           ? { dependencyResultRefs: child.dependencyResultRefs }
           : {}),
         ...projectCompletedChildReceipt(child),
+        ...projectChildOwnExecutionClosing(child),
       }),
     }),
   ]);
@@ -195,6 +197,7 @@ function buildCompactCompletedChildMessage(
       ...(child.steeringVersion !== undefined ? { steeringVersion: child.steeringVersion } : {}),
       summary: child.summary,
       ...projectCompletedChildReceipt(child),
+      ...projectChildOwnExecutionClosing(child),
     }),
   });
 }

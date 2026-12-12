@@ -271,6 +271,12 @@ export const RUNTIME_CONFIG_SCHEMA_FIELDS: readonly RuntimeConfigSchemaField[] =
         "Per-model calibration slots keyed by semantic slot id. Runtime step config maps modelStep names to these slot ids. Slots may tune timeout, generation, context, format, and short model-specific instructions.",
     },
     {
+      path: "models.profiles.<profileId>.plugins.codeMode",
+      type: "boolean",
+      defaultValue: "false",
+      description: "Allow eligible Execution Agent requests to chain plugin reads in a sandboxed script.",
+    },
+    {
       path: "models.profiles.<profileId>.plugins.deny",
       type: "string-array",
       description:

@@ -37,6 +37,7 @@ describe("request runner approval boundary", () => {
           output: `Finished: ${approved ? "succeeded" : "failed"}.`,
           outputTextMode: "exact",
           disposition: "blocked",
+          executionReceipt: expect.objectContaining({ requestId: "runner-approval" }),
         },
       });
       expect(f.prepare).toHaveBeenCalledOnce();

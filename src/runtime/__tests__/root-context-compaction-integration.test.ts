@@ -165,23 +165,12 @@ test("D25/D26: native batch and recall remain valid while the explicit target st
   ).toHaveLength(1);
   const checkpoint =
     fixture.request.contextCompactionStore!.snapshot!().checkpoints[0]!;
-  expect(
-    checkpoint.sourceDigests.some(({ sourceRef }) =>
-      sourceRef.includes("capability-execution-1"),
-    ),
-  ).toBe(true);
-  expect(
-    checkpoint.sourceDigests.some(({ sourceRef }) =>
-      sourceRef.includes("capability-execution-2"),
-    ),
-  ).toBe(true);
+  const rawBefore = before.filter(message => message.role === "tool");
+  expect(checkpoint.sourceDigests.map(source => source.sourceRef)).toEqual([
+    `tool-result:${rawBefore[0]!.toolCallId}`,
+  ]);
+  expect(after.filter(message => message.role === "tool")).toEqual(rawBefore.slice(1));
   expect(JSON.stringify(after)).toContain(RECALL_FACT);
-  for (const message of before) {
-    if (message.role !== "tool") continue;
-    expect(
-      checkpoint.sourceDigests.map(({ sourceRef }) => sourceRef),
-    ).toContain(`tool-result:${message.toolCallId}`);
-  }
 });
 
 test("D22: completed Planner, Worker, Reviewer handoffs remain canonical through root staged admission", async () => {

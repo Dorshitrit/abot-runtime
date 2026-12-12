@@ -55,6 +55,16 @@ test("a local sandboxed command bypasses the host shell, host cwd check and elev
   expect(start).toHaveBeenCalledOnce();
 });
 
+test("SYSTEM reports an untouched original separately from an unconfirmed write on exit zero", async () => {
+  const workspace = {includedFiles: 2, excludedInputs: 0, excludedOutputs: 0, remainingChanges: {patchOnly: 0, other: 2, unconfirmed: 1,
+    paths: {pending: ["stale.txt"], unconfirmed: ["maybe.txt"]}}};
+  const f = await local(async () => resultProcess({exitCode: 0, changeSetId: "review", workspace}));
+  const receipt = await f.command(params);
+  expect(receipt.output).toContain('awaiting review and has not been applied to the project ("stale.txt")');
+  expect(receipt.output).toContain('could not confirm the write outcome for 1 file change ("maybe.txt")');
+  expect(receipt.data).not.toHaveProperty("mutationEvidence");
+});
+
 test("SYSTEM keeps the write receipt when the output does not fit delivery", async () => {
   const start = vi.fn<PluginCommandSandbox["start"]>(async () => ({
     ...resultProcess({ exitCode: 0, appliedFiles: 2 }), stdout: Readable.from(["x".repeat(300_000)]),

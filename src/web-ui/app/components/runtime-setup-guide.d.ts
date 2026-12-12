@@ -90,7 +90,7 @@ export interface RuntimeSetupGuideDependencies {
     pluginId: string;
     capabilityId?: string;
     enabled: boolean;
-  }) => Promise<Record<string, unknown>>;
+  }, setupRevision?: string) => Promise<Record<string, unknown>>;
   readonly getEnvironmentId?: () => string;
   readonly loadHostConnection?: () => Promise<Record<string, unknown>>;
   readonly connectLocalHost?: () => Promise<Record<string, unknown>>;

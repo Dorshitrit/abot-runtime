@@ -19,4 +19,6 @@ export type ToolExecutionBinding = Readonly<{
 export type ToolExecutionAuthority = Readonly<{
   toolPermissionMode: ToolPermissionMode;
   executionIdentity?: string;
+  /** Exact operations admitted by the active host decision for a nested invocation. */
+  admittedOperationIds?: readonly string[];
 }>;

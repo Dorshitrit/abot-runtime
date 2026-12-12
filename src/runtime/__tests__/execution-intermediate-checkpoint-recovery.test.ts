@@ -9,7 +9,7 @@ test("EA recovers the 17th source after both standalone size repairs and admits 
   const f = await intermediateCheckpointFixture();
   await expect(f.run()).resolves.toMatchObject({ decision: { action: "respond" } });
   const refs = f.inventory.map(source => source.sourceRef);
-  expect(f.folds).toEqual([refs.slice(16), [refs[16]], [refs[16]], [refs[16]], [refs[17]]]);
+  expect(f.folds).toEqual([[refs[16]], [refs[16]], [refs[16]], [refs[17]]]);
   expect(f.standalone.slice(0, 3)).toEqual([10_322, 10_023, 9878]);
   expect(f.standalone.at(-1)).toBeLessThanOrEqual(9600);
   expect(f.rescues).toEqual([refs[6]]);
@@ -17,8 +17,7 @@ test("EA recovers the 17th source after both standalone size repairs and admits 
   const checkpoint = f.store.get(f.scopeId)!;
   expect(checkpoint).toMatchObject({ requestId: f.prior.requestId, scopeId: f.scopeId,
     callId: f.prior.callId, objectiveFingerprint: f.prior.objectiveFingerprint, allowedConsumers: f.prior.allowedConsumers });
-  expect(checkpoint.sourceDigests).toEqual(f.inventory.map(({ sourceRef, sourceFingerprint }, slot) => ({
-    sourceRef, sourceFingerprint, digest: f.fact(slot) })));
+  expect(checkpoint.sourceDigests).toEqual(f.expectedDigests);
   expect(checkpoint.sourceRevision).toBeGreaterThan(f.prior.sourceRevision);
   expect(checkpoint.continuation).toEqual(f.continuation);
   expect(f.decisionCheckpoint()!.coveredSources).toEqual(checkpoint.sourceDigests);
@@ -34,7 +33,8 @@ test.each(["malformed", "fixed_floor", "no_progress", "aborted"] as const)(
     if (mode === "aborted") await expect(f.run()).rejects.toBe(f.cancelled);
     else await expect(f.run()).rejects.toMatchObject({ name: "StructuredModelInvalidOutputError", repairAttempts: 2,
       issues: [expect.objectContaining({ code: mode === "malformed" ? "context_compaction_sources_invalid" : "context_compaction_checkpoint_tokens_exceeded" })] });
-    expect(f.folds).toHaveLength(4);
+    const firstResult = f.inventory[16]!.sourceRef;
+    expect(f.folds).toEqual([[firstResult], [firstResult], [firstResult]]);
     expect(f.rescues.length).toBe(mode === "aborted" || mode === "no_progress" ? 1 : 0);
     expect(f.store.get(f.scopeId)).toEqual(f.prior);
     expect(f.invoke.mock.calls.every(([call]) => call.modelStep === "context.compact")).toBe(true);
@@ -78,7 +78,8 @@ test("a smaller estimate cannot prove progress after an actual consumer measurem
   expect(f.standalone).toEqual([10_322, 10_023, 9878, 8001]);
   expect(f.rescues).toHaveLength(1);
   expect(f.lostMeasurement()).toBe(true);
-  expect(f.folds).toHaveLength(4);
+  const firstResult = f.inventory[16]!.sourceRef;
+  expect(f.folds).toEqual([[firstResult], [firstResult], [firstResult]]);
   expect(f.store.get(f.scopeId)).toEqual(f.prior);
   expect(f.invoke.mock.calls.every(([call]) => call.modelStep === "context.compact")).toBe(true);
 });
@@ -87,7 +88,8 @@ test("a newly available provider count is incomparable to the second consumer's 
   const f = await intermediateCheckpointFixture("gained_measurement");
   await expect(f.run()).rejects.toMatchObject({ name: "StructuredModelInvalidOutputError" });
   expect(f.responseCounts).toEqual([undefined, undefined, 1200]);
-  expect(f.folds).toHaveLength(4);
+  const firstResult = f.inventory[16]!.sourceRef;
+  expect(f.folds).toEqual([[firstResult], [firstResult], [firstResult]]);
   expect(f.rescues).toHaveLength(1);
   expect(f.store.get(f.scopeId)).toEqual(f.prior);
 });

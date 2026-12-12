@@ -13,6 +13,8 @@ afterEach(removePortablePluginFixtures);
 
 const PUBLICATION =
   "PublishLinkRelative(file, chain.Current, name, current != null);";
+const nativeSetNameCall =
+  "NtSetInformationFile(file, out status, buffer, (uint)(nameOffset+bytes.Length), informationClass)";
 const CHECKPOINT = "ABOT_PUBLICATION_CHECKPOINT";
 const PAUSE =
   'Console.WriteLine("' +
@@ -70,6 +72,10 @@ async function writeFixture(existing: boolean) {
   };
 }
 
+test("the unsupported-publication fixture intercepts exactly one native call", () => {
+  expect(WINDOWS_FILESYSTEM_SOURCE.split(nativeSetNameCall)).toHaveLength(2);
+});
+
 describe.skipIf(process.platform !== "win32")(
   "Windows atomic file publication",
   () => {
@@ -119,8 +125,8 @@ describe.skipIf(process.platform !== "win32")(
         // Simulate only the OS rejecting FileLinkInformationEx; all preparation and
         // automatic handle cleanup still execute in the actual Windows helper.
         const source = WINDOWS_FILESYSTEM_SOURCE.replace(
-          "IoStatus status;\n      CheckLinkPublication(NtSetInformationFile(file, out status, buffer, (uint)(nameOffset+bytes.Length), 72));",
-          "CheckLinkPublication(unchecked((int)0xC0000003));",
+          nativeSetNameCall,
+          `informationClass == 72 ? unchecked((int)0xC0000003) : ${nativeSetNameCall}`,
         );
         expect(
           await runFilesystemScript(source, fixture.root, fixture.request),

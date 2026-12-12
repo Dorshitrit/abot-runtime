@@ -11,11 +11,13 @@ export function parseStart(frame: Frame | undefined) {
       typeof frame.timeoutMs !== "number" || !Number.isSafeInteger(frame.timeoutMs) ||
       frame.timeoutMs < 1 || frame.timeoutMs > 3_600_000 || frame.cwd !== "." && !relativeName(frame.cwd))
     throw new Error("sandbox_bridge_header_invalid");
-  return {command: frame.command, relativeCwd: frame.cwd as string, timeoutMs: frame.timeoutMs};
+  return {command: frame.command, relativeCwd: frame.cwd as string, timeoutMs: frame.timeoutMs,
+    ...(frame.trackProjectMutations === true ? {trackProjectMutations: true} : {})};
 }
 
 export async function receiveGuestInputs(frames: AsyncIterator<Frame>, workspace: string, npm: string, signal: AbortSignal) {
   const files = new Map<string, InputFingerprint>();
+  const directories = new Set<string>();
   let entries = 0, bytes = 0, npmBytes = 0, npmFileBytes = 0, npmFiles = 0;
   let npmFile: FileHandle | undefined;
   const npmNames = new Set<string>();
@@ -37,7 +39,7 @@ export async function receiveGuestInputs(frames: AsyncIterator<Frame>, workspace
       if (frame.type === "run") {
         if (npmFiles && (!npmNames.has("package.json") || !npmNames.has("package-lock.json")))
           throw new Error("sandbox_bridge_npm_inputs");
-        return {files, npmDirectory: npmFiles ? npm : undefined};
+        return {files, directories, npmDirectory: npmFiles ? npm : undefined};
       }
       if (frame.type === "npm-input" && typeof frame.name === "string") {
         const name = frame.name;
@@ -54,7 +56,11 @@ export async function receiveGuestInputs(frames: AsyncIterator<Frame>, workspace
         continue;
       }
       if (++entries > workspaceLimits.entries || !relativeName(frame.path)) throw new Error("sandbox_bridge_path");
-      if (frame.type === "directory") { await mkdir(join(workspace, frame.path), {mode: 0o700}); continue; }
+      if (frame.type === "directory") {
+        await mkdir(join(workspace, frame.path), {mode: 0o700});
+        directories.add(frame.path);
+        continue;
+      }
       if (frame.type !== "file" || typeof frame.executable !== "boolean" || files.size >= workspaceLimits.files)
         throw new Error("sandbox_bridge_input_invalid");
       const data = decodeData(frame.data, workspaceLimits.fileBytes);

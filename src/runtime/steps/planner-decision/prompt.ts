@@ -1,4 +1,5 @@
 import { SUPER_SKILL_GUIDANCE_INSTRUCTION, SUPER_SKILL_DELEGATION_INSTRUCTION } from "../supervisor-skill-instructions.js";
+import { isOrderedPlannerBatch } from "./plan.js";
 import {
   PLANNER_OBJECTIVE_MAX_LENGTH,
   type PlannerDecisionPlanContext,
@@ -70,7 +71,9 @@ export function buildPlannerDecisionInstructions(
         ]
       : []),
     "Do not invent tool choices, payloads, internal workflow, or verification deliverables. Canonical results return automatically; require tests, rereads, listings, or full artifact contents only when the assignment requests them.",
-    "A child return resumes this Planner. Use bound outcomes to track progress; never create independent audit items, invoke Reviewer or Researcher, or wait for their verdict.",
+    isOrderedPlannerBatch(planContext)
+      ? "Runtime dispatches these items in order and returns all Worker outcomes to you at the end. Use them to finish the assignment or append any missing work."
+      : "A child return resumes this Planner. Use bound outcomes to track progress; never create independent audit items, invoke Reviewer or Researcher, or wait for their verdict.",
     ...(planContext?.mode === "select"
       ? []
       : [
@@ -92,12 +95,16 @@ function planContextInstructions(
     case "declare":
       return [
         "Before invoking Worker, declare every currently known required outcome in plan, in dependency order, within maxItems. Give each non-overlapping item a concise title and executable objective; together they must cover the assignment. No placeholders, administrative tasks, or speculative work.",
-        "Dispatch the earliest executable item using exactly one zero-based selectedItemIndexes entry; consume its bound result before selecting another item.",
+        planContext.orderedDispatch
+          ? "List items in execution order. For each item, assign its own required capability groups when offered."
+          : "Dispatch the earliest executable item using exactly one zero-based selectedItemIndexes entry; consume its bound result before selecting another item.",
       ];
     case "extend":
       return [
         "All declared plan items are settled. If evidence establishes new required work, append only that work in extension within maxItems; never rewrite, repeat, or speculate about work. Give each new item a concise title and executable objective.",
-        "Dispatch the earliest executable new item using exactly one zero-based selectedItemIndexes entry.",
+        planContext.orderedDispatch
+          ? "List new items in execution order. For each item, assign its own required capability groups when offered."
+          : "Dispatch the earliest executable new item using exactly one zero-based selectedItemIndexes entry.",
       ];
     case "select":
       return [

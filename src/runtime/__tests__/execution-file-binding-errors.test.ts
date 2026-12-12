@@ -58,12 +58,12 @@ test.each([
     decisions++;
     if (decisions === 1) {
       return { text: JSON.stringify({ decision: {
-        action: "open_capability_scope", catalogGroupIds: ["read", "write"],
+        action: "search_tools", query: "read edit text",
       } }), meta: {} };
     }
     if (decisions === 2) {
       return { text: JSON.stringify({ decision: {
-        action: "invoke_capability", capabilityId: "read_text", workingDirectory: null,
+        action: "invoke_capability", capabilityId: "read_text", keepToolIds: ["edit_text"], workingDirectory: null,
         selectionControls: { path: "target.txt", start_line: 1, end_line: 1, locator: null },
       } }), meta: {} };
     }

@@ -40,7 +40,7 @@ test("configuration writes use JSON and captured environment without leaking the
   expect(input.apiKey).toBe("synthetic-key");
 });
 
-test("a capability toggle carries only the selected tool and captured environment", async () => {
+test.each([undefined, "saved-connection"])("a capability toggle keeps its JSON body with setup revision %s", async (setupRevision) => {
   const fetchImpl = vi.fn<typeof fetch>(
     async () => new Response(JSON.stringify({ ok: true })),
   );
@@ -55,13 +55,17 @@ test("a capability toggle carries only the selected tool and captured environmen
     capabilityId: "read_file",
     enabled: false,
   };
-  await client.setRuntimePlugin(input, "dev");
+  if (setupRevision) await client.setRuntimePlugin(input, "dev", setupRevision);
+  else await client.setRuntimePlugin(input, "dev");
   expect(fetchImpl.mock.calls[0]).toEqual([
     "/web-api/runtime/plugins?environment=dev",
     {
       method: "PUT",
       body: JSON.stringify(input),
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(setupRevision ? { "x-abot-setup-revision": setupRevision } : {}),
+      },
     },
   ]);
 });

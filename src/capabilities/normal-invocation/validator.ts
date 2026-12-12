@@ -1,8 +1,9 @@
-import { boundedInteger, boundedText, fail, hasExactKeys, identifier, isPlainObject } from "./contract-fields.js";
+import { boundedInteger, boundedText, fail, hasExactKeys, identifier, isPlainObject, parseDirectInvocationOnly, parseOperationPriority } from "./contract-fields.js";
 import { parseToolNormalInvocationInputSchema } from "./input-schema.js";
 export { validateToolNormalInvocationInput } from "./input-value.js";
 import { parseOptionalToolResultReferences } from "./result-references.js";
 import { parseOptionalToolOutputChannels } from "./output-channels.js";
+import { parseOptionalResultDataSchema } from "./result-data-schema.js";
 import {
   TOOL_NORMAL_INVOCATION_STRING_MAX_LENGTH as MAX_STRING_LENGTH_BOUND,
   TOOL_NORMAL_INVOCATION_PAYLOAD_MAX_BYTES,
@@ -175,13 +176,13 @@ function parseOperation(
     !hasExactKeys(
       raw,
       ["operationId", "summary", "input", "effect", "approval"],
-      ["selectionControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels", "resultReferences"],
+      ["priority", "selectionControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels", "resultDataSchema", "resultReferences", "directInvocationOnly"],
     )
   ) {
     fail(
       toolName,
       path,
-      "operation must contain operationId/summary/input/effect/approval and optional selectionControlIds/fixedParams/payload/attachmentInput/outputChannels/resultReferences",
+      "operation must contain operationId/summary/input/effect/approval and optional priority/selectionControlIds/fixedParams/payload/attachmentInput/outputChannels/resultDataSchema/resultReferences/directInvocationOnly",
     );
   }
   if (
@@ -231,8 +232,11 @@ function parseOperation(
   return Object.freeze({
     operationId: identifier(toolName, `${path}.operationId`, raw.operationId),
     summary: boundedText(toolName, `${path}.summary`, raw.summary, MAX_SUMMARY_LENGTH),
+    ...parseDirectInvocationOnly(raw.directInvocationOnly, `${toolName}.${path}.directInvocationOnly`),
+    ...parseOperationPriority(raw.priority, `${toolName}.${path}.priority`),
     ...parseOptionalToolResultReferences(raw.resultReferences, `${toolName}.${path}.resultReferences`),
     ...parseOptionalToolOutputChannels(raw.outputChannels, `${toolName}.${path}.outputChannels`),
+    ...parseOptionalResultDataSchema(raw.resultDataSchema, `${toolName}.${path}.resultDataSchema`),
     input,
     ...(selectionControlIds ? { selectionControlIds } : {}),
     ...(fixedParams ? { fixedParams } : {}),

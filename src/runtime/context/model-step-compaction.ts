@@ -1,12 +1,11 @@
 import type { SupervisorToolEvidence } from "./supervisor-tool-evidence.js";
 import type { CheckpointContinuationProjector } from "./semantic-compaction/continuation-projection.js";
 import { readInheritedCompactionCheckpoint } from "./model-step-compaction-inheritance.js";
-import { createResultSourceOverrideMap } from "./model-step-compaction-projection.js";
+import { createResultSourceOverrideMap, type projectCheckpointMessages } from "./model-step-compaction-projection.js";
 import { resolveSuperDependencyObservationCompaction } from "./super-dependency-observation-compaction.js";
 import { createVerifiedCompactionProjection } from "./verified-compaction-projection.js";
-import { createCheckpointCapacityCheck, createCheckpointFloorProbe, createConsumerCheckpointBudgetMeasurement } from "./semantic-compaction/consumer-checkpoint-budget.js";
+import { createCheckpointCapacityCheck, createConsumerCheckpointBudgetMeasurement } from "./semantic-compaction/consumer-checkpoint-budget.js";
 import { resolveModelStepCompactionGenerationSources } from "./model-step-recompaction-sources.js";
-import { selectRetainedCompactionSourceRefs } from "./model-step-compaction-retained-sources.js";
 import type { SemanticCompactionGenerationParams } from "./semantic-compaction/generation-contracts.js";
 import { withModelAbortSignal } from "../model/scoped-model-abort.js";
 import { readOperationSupervisionEvidenceBinding } from "./operation-supervision-evidence-binding.js";
@@ -26,7 +25,6 @@ import type {
   ModelStepContextCompactionController,
   ModelStepCompactionStage,
 } from "../model/model-step-port.js";
-import type { ModelStepCompactionStageOutcome } from "../model/context-compaction-contracts.js";
 import {
   SEMANTIC_COMPACTION_CONTEXT_LANE,
   assertValidSemanticCompactionCheckpoint,
@@ -40,6 +38,7 @@ import {
 } from "./semantic-compaction/index.js";
 
 type ModelStepCompactionOptions = Readonly<{
+  projectCheckpointMessages?: typeof projectCheckpointMessages;
   call: Readonly<{
     roleId: string;
     callId: string;
@@ -62,8 +61,6 @@ type ModelStepCompactionOptions = Readonly<{
   supportsProjectionRepair?: true;
   nextStepReserveTokens?: number;
   hasVerifiedCompactedEvidence?(messages: readonly ChatMessage[]): boolean;
-  /** Tool calls whose results the consumer has not read yet; older sources are compacted first. */
-  retainedToolCallIds?: readonly string[];
   projectSourceInput?: SemanticCompactionGenerationParams["projectSourceInput"];
   projectForCompaction?: ModelStepContextCompactionController["projectForCompaction"];
   bindProviderCheckpoint?(message: ChatMessage, checkpoint: SemanticCompactionCheckpoint): void;
@@ -219,117 +216,93 @@ export function createModelStepCompactionController(
           return false;
         }),
       );
-      const retainedSourceRefs = selectRetainedCompactionSourceRefs({
-        messages, uncovered, context, retainedToolCallIds: options.retainedToolCallIds,
-      });
-      // With `mustBeAdmitted`, a projection that keeps retained sources is offered only when the
-      // model boundary confirms it, first for the smallest possible checkpoint and then for the real one.
-      const confirmsAdmission = async (projected: readonly ChatMessage[]) =>
-        (await context?.canAdmitProjection?.(projected)) === true;
-      const prepareCovering = async (
-        newSources: readonly SemanticCompactionSource[],
-        mustBeAdmitted: boolean,
-      ): Promise<ModelStepCompactionStageOutcome | undefined> => {
-        const generationSources = withSuperCompactionFailure(failureOwner, () =>
-          resolveModelStepCompactionGenerationSources({
-            store, previous, inherited, newSources,
-            // A different consumer can exceed its cap even if every source is already covered.
-            // Rebuild from the verified originals only on the final hard-budget path.
-            recompactFromSources: context?.recompactFromSources ||
-              (!mustBeAdmitted && !newSources.length && evidence && context?.assessConsumerInput ? true : undefined),
-          }),
-        );
-        const hasCompactionSources = generationSources.sources.length > 0;
-        if (!hasCompactionSources) {
-          return Object.freeze({
-            kind: "unavailable",
-            reason: evidence ? "no_new_sources" : "no_eligible_sources",
-          });
-        }
-        const projectCandidate = (candidate: SemanticCompactionCheckpoint, recordStandaloneCheckpoint?: (message: ChatMessage) => void) =>
-          withSuperCompactionFailure(failureOwner, () =>
-            reconcileEvidence(
-              projection.projectCheckpointMessages(
-                messages, scopeId, candidate, resultSourceOverrides,
-                failureOwner !== undefined, undefined,
-                { replacesScopeId: inherited?.scopeId, projectContinuation: options.projectContinuation,
-                  recordStandaloneCheckpoint(message) {
-                    recordStandaloneCheckpoint?.(message);
-                    options.bindProviderCheckpoint?.(message, candidate);
-                  },
-                },
-              ),
-              candidate,
-            ),
-          );
-        const canRetainProjection = context?.canRetainProjection;
-        const floor = createCheckpointFloorProbe({
-          binding, scopeId, sourceRevision: options.sourceRevision, ...generationSources,
-        });
-        if (mustBeAdmitted && !(await confirmsAdmission(projectCandidate(floor)))) return undefined;
-        const assessConsumer = mustBeAdmitted ? undefined : context?.assessConsumerInput;
-        const capacity = createCheckpointCapacityCheck(options.consumer, assessConsumer, projectCandidate);
-        const scopedRequest = withModelAbortSignal(request, context?.abortSignal);
-        const candidate = await generateCandidate({
-          request: scopedRequest,
-          scopeId,
-          binding,
-          sourceRevision: options.sourceRevision,
-          preservationObjective: options.call.objective!,
-          boundSteeringVersion: context?.boundSteeringVersion,
-          projectionRepair: context?.projectionRepair,
-          onProgress: context?.onProgress,
-          consumer: options.consumer,
-          measureCheckpointTarget: createConsumerCheckpointBudgetMeasurement(context?.measureCheckpointBudget, projectCandidate, options.projectFixedCheckpointEvidence),
-          checkCheckpointCapacity: capacity?.check,
-          ...(assessConsumer ? {
-            assessCheckpointProjection: (checkpoint: SemanticCompactionCheckpoint) =>
-              assessConsumer(projectCandidate(checkpoint), scopedRequest.abortSignal),
-          } : {}),
-          ...(options.projectSourceInput ? { projectSourceInput: options.projectSourceInput } : {}),
-          ...generationSources,
-          ...(canRetainProjection ? {
-            canRetainCandidate: (candidate: SemanticCompactionCheckpoint) =>
-              canRetainProjection(projectCandidate(candidate)),
-          } : {}),
-          ...(sidecar || failureOwner
-            ? { registrationMode: "atomic" as const }
-            : {}),
-          ...(failureOwner ? { failureOwner } : {}),
-        });
-        const preparedMessages = projectCandidate(candidate);
-        if (mustBeAdmitted && !(await confirmsAdmission(preparedMessages))) return undefined;
-        return Object.freeze({
-          kind: "prepared",
-          preparation: Object.freeze({
-            messages: preparedMessages,
-            ...(capacity?.repaired ? { usedCapacityRepair: true as const } : {}),
-            hasExhaustedCompactionSources:
-              projection.scanCompactionSources(
-                preparedMessages,
-                scopeId,
-                resultSourceOverrides,
-                sidecar,
-              ).length === 0,
-            commit() {
-              withSuperCompactionFailure(failureOwner, () =>
-                store.commit(candidate),
-              );
-            },
-            scopeId,
-            sourceRevision: candidate.sourceRevision,
-            coveredSourceCount: candidate.sourceDigests.length,
-          }),
-        });
-      };
       const newSources = uncovered.map(({ source }) => source);
-      const olderFirst = retainedSourceRefs.size > 0
-        ? await prepareCovering(newSources.filter(({ sourceRef }) => !retainedSourceRefs.has(sourceRef)), true)
-        : undefined;
-      if (olderFirst?.kind === "prepared") return olderFirst;
-      const everything = await prepareCovering(newSources, false);
-      if (!everything) throw new Error("context_compaction_preparation_missing");
-      return everything;
+      const generationSources = withSuperCompactionFailure(failureOwner, () =>
+        resolveModelStepCompactionGenerationSources({
+          store, previous, inherited, newSources,
+          // A different consumer can exceed its cap even if every source is already covered.
+          // Rebuild from the verified originals only on the final hard-budget path.
+          recompactFromSources: context?.recompactFromSources ||
+            (!newSources.length && evidence && context?.assessConsumerInput ? true : undefined),
+        }),
+      );
+      const hasCompactionSources = generationSources.sources.length > 0;
+      if (!hasCompactionSources) {
+        return Object.freeze({
+          kind: "unavailable",
+          reason: evidence ? "no_new_sources" : "no_eligible_sources",
+        });
+      }
+      const projectCandidate = (candidate: SemanticCompactionCheckpoint, recordStandaloneCheckpoint?: (message: ChatMessage) => void) =>
+        withSuperCompactionFailure(failureOwner, () =>
+          reconcileEvidence(
+            (options.projectCheckpointMessages ?? projection.projectCheckpointMessages)(
+              messages, scopeId, candidate, resultSourceOverrides,
+              failureOwner !== undefined, undefined,
+              { replacesScopeId: inherited?.scopeId, projectContinuation: options.projectContinuation,
+                recordStandaloneCheckpoint(message) {
+                  recordStandaloneCheckpoint?.(message);
+                  options.bindProviderCheckpoint?.(message, candidate);
+                },
+              },
+            ),
+            candidate,
+          ),
+        );
+      const canRetainProjection = context?.canRetainProjection;
+      const assessConsumer = context?.assessConsumerInput;
+      const capacity = createCheckpointCapacityCheck(options.consumer, assessConsumer, projectCandidate);
+      const scopedRequest = withModelAbortSignal(request, context?.abortSignal);
+      const candidate = await generateCandidate({
+        request: scopedRequest,
+        scopeId,
+        binding,
+        sourceRevision: options.sourceRevision,
+        preservationObjective: options.call.objective!,
+        boundSteeringVersion: context?.boundSteeringVersion,
+        projectionRepair: context?.projectionRepair,
+        onProgress: context?.onProgress,
+        consumer: options.consumer,
+        measureCheckpointTarget: createConsumerCheckpointBudgetMeasurement(context?.measureCheckpointBudget, projectCandidate, options.projectFixedCheckpointEvidence),
+        checkCheckpointCapacity: capacity?.check,
+        ...(assessConsumer ? {
+          assessCheckpointProjection: (checkpoint: SemanticCompactionCheckpoint) =>
+            assessConsumer(projectCandidate(checkpoint), scopedRequest.abortSignal),
+        } : {}),
+        ...(options.projectSourceInput ? { projectSourceInput: options.projectSourceInput } : {}),
+        ...generationSources,
+        ...(canRetainProjection ? {
+          canRetainCandidate: (candidate: SemanticCompactionCheckpoint) =>
+            canRetainProjection(projectCandidate(candidate)),
+        } : {}),
+        ...(sidecar || failureOwner
+          ? { registrationMode: "atomic" as const }
+          : {}),
+        ...(failureOwner ? { failureOwner } : {}),
+      });
+      const preparedMessages = projectCandidate(candidate);
+      return Object.freeze({
+        kind: "prepared",
+        preparation: Object.freeze({
+          messages: preparedMessages,
+          ...(capacity?.repaired ? { usedCapacityRepair: true as const } : {}),
+          hasExhaustedCompactionSources:
+            projection.scanCompactionSources(
+              preparedMessages,
+              scopeId,
+              resultSourceOverrides,
+              sidecar,
+            ).length === 0,
+          commit() {
+            withSuperCompactionFailure(failureOwner, () =>
+              store.commit(candidate),
+            );
+          },
+          scopeId,
+          sourceRevision: candidate.sourceRevision,
+          coveredSourceCount: candidate.sourceDigests.length,
+        }),
+      });
     },
   });
 
@@ -347,7 +320,7 @@ export function createModelStepCompactionController(
       return withSuperCompactionFailure(failureOwner, () =>
         reconcileEvidence(
           evidence
-            ? projection.projectCheckpointMessages(
+            ? (options.projectCheckpointMessages ?? projection.projectCheckpointMessages)(
                 messages,
                 scopeId,
                 evidence,

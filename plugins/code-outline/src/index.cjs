@@ -536,7 +536,7 @@ function identity(stats) {
     birthtimeNs: String(stats.birthtimeNs)
   };
 }
-async function readWindowsBoundedRegularFile(absolutePath, options) {
+async function readWindowsBoundedRegularFile(absolutePath, options, matchesObservation) {
   const relativePath = import_node_path2.win32.relative(options.rootPath, absolutePath);
   if (isOutsideRoot(relativePath)) return Object.freeze({ ok: false, reason: "outside_root" });
   if (relativePath === "") return Object.freeze({ ok: false, reason: "not_regular_file" });
@@ -549,6 +549,8 @@ async function readWindowsBoundedRegularFile(absolutePath, options) {
       return Object.freeze({ ok: false, reason: "safe_open_unsupported" });
     const targetPath = import_node_path2.win32.resolve(canonicalRoot, relativePath);
     const target = await (0, import_promises.lstat)(targetPath, { bigint: true });
+    if (matchesObservation && !matchesObservation(target))
+      return Object.freeze({ ok: false, reason: "changed_during_read" });
     if (!target.isFile()) return Object.freeze({ ok: false, reason: "not_regular_file" });
     const canonicalTarget = await (0, import_promises.realpath)(targetPath);
     if (isOutsideRoot(import_node_path2.win32.relative(canonicalRoot, canonicalTarget)))
@@ -642,13 +644,16 @@ async function readExact(handle, buffer, signal) {
   return true;
 }
 async function readBoundedRegularFile(absolutePath, options) {
+  return readObservedRegularFile(absolutePath, options);
+}
+async function readObservedRegularFile(absolutePath, options, matchesObservation) {
   if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 0) {
     throw new RangeError("maxBytes must be a non-negative safe integer");
   }
   throwIfAborted(options.signal);
   if (process.platform === "win32") {
     const { readWindowsBoundedRegularFile: readWindowsBoundedRegularFile2 } = await Promise.resolve().then(() => (init_read(), read_exports));
-    return readWindowsBoundedRegularFile2(absolutePath, options);
+    return readWindowsBoundedRegularFile2(absolutePath, options, matchesObservation);
   }
   if (typeof import_node_fs.constants.O_NOFOLLOW !== "number") {
     return Object.freeze({ ok: false, reason: "safe_open_unsupported" });
@@ -660,6 +665,8 @@ async function readBoundedRegularFile(absolutePath, options) {
       import_node_fs.constants.O_RDONLY | import_node_fs.constants.O_NOFOLLOW | import_node_fs.constants.O_NONBLOCK
     );
     const before = await handle.stat({ bigint: true });
+    if (matchesObservation && !matchesObservation(before))
+      return Object.freeze({ ok: false, reason: "changed_during_read" });
     if (!before.isFile()) {
       return Object.freeze({ ok: false, reason: "not_regular_file" });
     }

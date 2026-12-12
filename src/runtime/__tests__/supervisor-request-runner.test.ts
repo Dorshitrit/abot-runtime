@@ -604,7 +604,6 @@ describe("Supervisor-root request runner slice", () => {
                   },
                 ],
               },
-              selectedItemIndexes: [0],
             }),
             meta: {},
           };
@@ -1619,7 +1618,7 @@ describe("Supervisor-root request runner slice", () => {
     );
 
     await expect(runRequestRunner(request)).resolves.toEqual({
-      output: `Current system state: ${observation}`,
+      output: `Current system state: ${observation}`, executionReceipt: expect.objectContaining({ requestId: request.requestId }),
     });
 
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
@@ -1899,7 +1898,7 @@ describe("Supervisor-root request runner slice", () => {
       );
 
       await expect(runRequestRunner(request)).resolves.toEqual({
-        output: "The requested file was created.",
+        output: "The requested file was created.", executionReceipt: expect.any(Object),
       });
       await expect(readFile(physicalTarget, "utf8")).resolves.toBe(body);
 
@@ -2109,7 +2108,6 @@ describe("Supervisor-root request runner slice", () => {
                   },
                 ],
               },
-              selectedItemIndexes: [0],
             }),
             meta: {},
           };

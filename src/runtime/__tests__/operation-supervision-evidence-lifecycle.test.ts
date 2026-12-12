@@ -1,3 +1,4 @@
+import { readCompactionEnvelope } from "./support/semantic-compaction-contract-fixture.js";
 import { expectCompactedSupervisionReference } from "./support/compacted-supervision-assertions.js";
 import {
   captureRequestContextCompaction,
@@ -28,9 +29,12 @@ test("S14: warning compaction then ASK reload resumes exactly one approved prepa
   expect(f.sourceExecute).toHaveBeenCalledTimes(2);
   expect(f.prepare).toHaveBeenCalledOnce();
   expect(f.performed).not.toHaveBeenCalled();
-  expect(f.calls.filter(({ step }) => step === "context.compact")).toHaveLength(
-    1,
-  );
+  const compactCalls = () => f.calls.filter(({ step }) => step === "context.compact");
+  const beforeApproval = compactCalls();
+  expect(beforeApproval.map(call => readCompactionEnvelope(call.messages).newSources?.map(source => source.sourceRef))).toEqual([
+    ["tool-result:capability-execution-1"],
+    ["tool-result:capability-execution-2"],
+  ]);
   const warning = f.calls.find(
     ({ step, messages }) =>
       step === "execution.decision" && readEvidence(messages).length,
@@ -85,9 +89,7 @@ test("S14: warning compaction then ASK reload resumes exactly one approved prepa
     "capability-execution-3",
     { target: "chosen/report.txt" },
   );
-  expect(f.calls.filter(({ step }) => step === "context.compact")).toHaveLength(
-    1,
-  );
+  expect(compactCalls()).toEqual(beforeApproval);
   // Settling the approved mutation expires the earlier immediate notice.
   const finalDecision = f.calls
     .filter(({ step }) => step === "execution.decision")

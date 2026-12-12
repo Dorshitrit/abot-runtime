@@ -1,5 +1,5 @@
 import {
-  isConfirmedSandboxWriteCount,
+  isConfirmedSandboxWriteCount, isSandboxRemainingChanges,
   type ToolRequestPreparationContext,
   type ToolExecutionContext,
 } from "../../../src/plugin-sdk/index.js";
@@ -187,6 +187,8 @@ function isSavedExecution(value: unknown): value is SavedExecution {
   if (receipt?.fileReceiptId !== undefined && (typeof receipt.fileReceiptId !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.fileReceiptId))) return false;
   if (receipt?.temporary !== undefined &&
       (receipt.temporary !== true || value.snapshot.appliedFiles !== undefined)) return false;
+  if (receipt?.remainingChanges !== undefined &&
+      (receipt.temporary || !value.snapshot.changeSetId || !isSandboxRemainingChanges(receipt.remainingChanges, value.snapshot.appliedFiles))) return false;
   const before = value.execution.filesystemStateBefore;
   if (value.execution.sandboxed !== undefined && value.execution.sandboxed !== true)
     return false;

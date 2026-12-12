@@ -81,8 +81,8 @@ test.each([
       return invoke;
     };
     const script = policy === "execution-agent-v1" ? [
-      { step: "execution.decision" as const, output: decision({ action: "open_capability_scope",
-        catalogGroupIds: ["knowledge"] }) },
+      { step: "execution.decision" as const, output: decision({ action: "search_tools",
+        query: "read_skills" }) },
       { step: "execution.decision" as const, output: readStart },
       { step: "execution.decision" as const, output: (input: KnowledgeModelInput) => {
         check(input); return decision({ action: "respond" });

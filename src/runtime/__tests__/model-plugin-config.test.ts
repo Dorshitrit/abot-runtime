@@ -86,7 +86,18 @@ describe("model profile plugin configuration", () => {
     });
   });
 
-  test.each([undefined, {}, { deny: [] }])(
+  test.each([false, true])("captures Code Mode for the request profile with configRef=%s", async (referenced) => {
+    const config = await loadProfile({
+      plugins: { codeMode: true, deny: ["web"] },
+      execution: { policy: "execution-agent-v1" },
+    }, { referenced });
+    expect(config.modelExecutionPolicies?.selected).toEqual({
+      policy: "execution-agent-v1", plugins: { codeMode: true, deny: ["web"] },
+    });
+    expect(config.models?.profiles?.selected).not.toHaveProperty("plugins");
+  });
+
+  test.each([undefined, {}, { deny: [] }, { codeMode: false }])(
     "does not add runtime policy for unrestricted plugins %j",
     async (plugins) => {
       const config = await loadProfile(
@@ -114,6 +125,7 @@ describe("model profile plugin configuration", () => {
 
   test.each([
     { plugins: "memory", error: "plugins must be an object" },
+    { plugins: { codeMode: "true" }, error: "plugins.codeMode must be a boolean" },
     {
       plugins: { deny: "memory" },
       error: "plugins.deny must be an array of strings",
@@ -136,7 +148,7 @@ describe("model profile plugin configuration", () => {
     },
   );
 
-  test("advertises deny only in the profile schema", () => {
+  test("advertises request-level plugin settings in the profile schema", () => {
     expect(RUNTIME_CONFIG_JSON_SCHEMA).toHaveProperty(
       "properties.models.properties.profiles.additionalProperties.properties.plugins",
       {
@@ -144,6 +156,7 @@ describe("model profile plugin configuration", () => {
         description: expect.any(String),
         additionalProperties: false,
         properties: {
+          codeMode: { type: "boolean", default: false, description: expect.any(String) },
           deny: {
             type: "array",
             items: { type: "string" },

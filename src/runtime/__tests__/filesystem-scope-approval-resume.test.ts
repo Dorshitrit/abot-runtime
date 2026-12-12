@@ -78,6 +78,10 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
               required: ["path"],
             },
           },
+          ...["inspect_marker", "discard_marker"].map(operationId => ({
+            operationId, summary: "Check a fixture marker.", effect: "read_only" as const, approval: "request_policy" as const,
+            input: { type: "object" as const, additionalProperties: false as const, properties: {}, required: [] },
+          })),
         ],
       },
       prepareRequest: async (modules, preparation) => {
@@ -95,7 +99,25 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     );
     const invoke = model.invoke.getMockImplementation()!;
     let rootEstablished = false;
+    let inspectRestoredOffer = false;
+    let requestedMissingTool = false;
     model.invoke.mockImplementation(async (input) => {
+      const offer = capsules(input, "runtime_tool_search_results_v1")[0];
+      if (inspectRestoredOffer && input.modelStep === "execution.decision") {
+        inspectRestoredOffer = false;
+        expect(offer).toMatchObject({ query: "marker" });
+        expect(offer!.matches).toHaveLength(2);
+        for (const capabilityId of ["save_file", "inspect_marker"])
+          expect(offer!.matches).toContainEqual(expect.objectContaining({ capabilityId }));
+        expect(offer).not.toHaveProperty("latestSearch");
+        expect(JSON.stringify(input.format)).not.toContain('"discard_marker"');
+        expect(JSON.stringify(input.format)).not.toContain('"keepToolIds"');
+      }
+      if (input.modelStep === "execution.decision" && offer && !requestedMissingTool) {
+        expect(offer.matches).toHaveLength(3);
+        requestedMissingTool = true;
+        return { text: JSON.stringify({ decision: { action: "search_tools", query: "unmatched" } }), meta: {} };
+      }
       const directorySelection =
         typeof input.format === "object" &&
         input.format?.name === "supervisor_fused_routing";
@@ -111,10 +133,10 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       } else if (input.modelStep === "execution.decision") {
         const catalog = capsules(
           input,
-          "runtime_execution_capability_catalog_v1",
+          "runtime_tool_search_results_v1",
         )[0];
         const available =
-          (catalog?.capabilities as unknown[] | undefined)?.length ?? 0;
+          (catalog?.matches as unknown[] | undefined)?.length ?? 0;
         if (available)
           assertFilesystemScope(
             input,
@@ -129,6 +151,11 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       if (!directorySelection && input.modelStep !== "execution.decision") return result;
       const parsed = JSON.parse(result.text);
       const selected = parsed.decision;
+      if (selected.action === "search_tools") selected.query = "marker";
+      if (input.modelStep === "execution.decision" && selected.action === "invoke_capability") {
+        expect(offer).toMatchObject({ latestSearch: { query: "unmatched", outcome: "no_matches" } });
+        selected.keepToolIds = ["inspect_marker"];
+      }
       if (Object.hasOwn(selected, "workingDirectory")) {
         selected.workingDirectory = "LUNA";
         rootEstablished = true;
@@ -198,6 +225,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       expect(JSON.parse(JSON.stringify(snapshot))).toMatchObject({
         requestWorkingDirectory: originalRoot,
       });
+      inspectRestoredOffer = policy === "execution-agent-v1";
       const beforeResume = model.invoke.mock.calls.length;
       await initial.stop();
       await initial.whenIdle?.();
@@ -224,6 +252,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         await resumed.call("request.approval.decide", [command], peer),
       ).toEqual({ accepted: true, duplicate: true });
       await resumed.whenIdle?.();
+      expect(inspectRestoredOffer).toBe(false);
       const resumedScopes = model.invoke.mock.calls.slice(beforeResume).flatMap(
         ([input]) => capsules(input, RUNTIME_FILESYSTEM_SCOPE_KIND),
       );

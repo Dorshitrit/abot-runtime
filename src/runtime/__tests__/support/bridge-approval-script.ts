@@ -13,6 +13,9 @@ export function createBridgeApprovalScript(grouped: boolean) {
     const response = await invoke(input);
     if (input.modelStep !== "execution.decision") return response;
     const selection = JSON.parse(response.text);
+    if (selection.decision?.action === "search_tools") {
+      return { ...response, text: JSON.stringify({ decision: { action: "search_tools", query: "bridge effect" } }) };
+    }
     if (selection.decision?.action !== "invoke_capability") return response;
     return {
       ...response,

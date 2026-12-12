@@ -1,6 +1,11 @@
 import { realpathSync } from "node:fs";
+import { join } from "node:path";
+import { withFileLock } from "../runtime/adapters/long-term-memory/file-lock.js";
+import { inspectEditableRuntimeSetupDraft, setupConfigurationChanged } from "./local-runtime/runtime-setup-draft.js";
+import { requireRuntimeSetupEditSettled } from "./local-runtime/runtime-setup-edit-recovery.js";
 import {
   ConfigFileConflictError,
+  withConfigFileTransaction,
   type ConfigFileTransaction,
 } from "../runtime/adapters/config-file-transaction.js";
 import { inspectRuntimeConfigFileWithMeta } from "../runtime/config/loader.js";
@@ -171,6 +176,25 @@ function configuredPluginSource(options: PluginManagementOptions) {
   return source;
 }
 
+/** A wizard edit shares the setup receipt lock with connection saves and finalization, then takes the config lock. */
+export function setSetupPluginEnabled(
+  options: PluginManagementOptions,
+  input: unknown,
+  revision: string,
+) {
+  return withFileLock(join(options.rootDir, ".runtime-setup.lock"), async () => {
+    requireRuntimeSetupEditSettled(options.rootDir);
+    const source = inspectRuntimeConfigFileWithMeta(options.rootDir, options.configPath);
+    if (!source.exists) throw setupConfigurationChanged();
+    return withConfigFileTransaction(source.path, async (transaction) => {
+      const current = inspectRuntimeConfigFileWithMeta(options.rootDir, transaction.path);
+      const draft = await inspectEditableRuntimeSetupDraft(current);
+      if (draft?.revision !== revision) throw setupConfigurationChanged();
+      return setRuntimePluginEnabled({ ...options, configPath: transaction.path }, input, transaction);
+    });
+  });
+}
+
 export async function setRuntimePluginEnabled(
   options: PluginManagementOptions,
   input: unknown,
@@ -241,8 +265,8 @@ async function savePluginSelection(
       409,
     );
   }
-  options.requireMutationIdle?.();
   const result = await saveConfigDashboardFile({
+    beforeWrite: options.requireMutationIdle,
     ...options,
     kind: "runtime",
     config: { ...source.config, plugins: next },

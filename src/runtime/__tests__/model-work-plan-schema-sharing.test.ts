@@ -14,8 +14,7 @@ const options = {
   allowPlanner: true,
   allowAuditor: true,
   availableAuditCriterionIds: ["criterion-1"],
-  capabilityCatalogGroupIds: ["read", "write"],
-  activeCapabilityCatalogGroupIds: ["read"],
+  allowToolSearch: true,
   capabilities: [
     {
       capabilityId: "observe_file",

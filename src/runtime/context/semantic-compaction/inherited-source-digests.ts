@@ -1,4 +1,4 @@
-import type { ModelStep } from "../../../shared/model-steps.js";
+import { hasExclusiveExecutionCompactionConsumers } from "./continuation-contract.js";
 import {
   createSemanticCompactionSha256Fingerprint,
   isSemanticCompactionSha256Fingerprint,
@@ -60,17 +60,6 @@ export function projectCompactionBatchParams(
     sources,
     checkCheckpointCapacity: coversRemainingSources ? params.checkCheckpointCapacity : undefined,
   });
-}
-
-export function hasExclusiveExecutionCompactionConsumers(
-  consumers: readonly ModelStep[],
-): boolean {
-  if (consumers.length === 0) return false;
-  return consumers.every(isExecutionCompactionConsumer);
-}
-
-function isExecutionCompactionConsumer(consumer: ModelStep): boolean {
-  return consumer === "execution.decision" || consumer === "execution.response";
 }
 
 function isWellFormedInheritedSourceDigest(

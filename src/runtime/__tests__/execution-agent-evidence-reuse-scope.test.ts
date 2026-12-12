@@ -127,7 +127,7 @@ describe("execution evidence reuse instruction scope", () => {
     });
 
     expect(call.workerCapabilityScope).toBeUndefined();
-    expect(input.capabilityCatalogGroups.length).toBeGreaterThan(0);
+    expect(input.contract.allowToolSearch).toBe(true);
     expect(input.capabilities).toEqual([]);
     expect(policyOccurrences(input.messages)).toBe(0);
     expect(fixture.invoke).not.toHaveBeenCalled();
@@ -143,6 +143,8 @@ describe("execution evidence reuse instruction scope", () => {
 
     const input = decisionInput(fixture);
     expect(input.capabilities).toEqual([]);
+    expect(input.contract.allowToolSearch).toBe(false);
+    expect(JSON.stringify(input.format.schema)).not.toContain('"search_tools"');
     expect(policyOccurrences(input.messages)).toBe(0);
     expect(input.messages.filter(({ role }) => role === "tool"))
       .toEqual(buildExecutionContinuationMessages(head, activeEvidenceCall(head))

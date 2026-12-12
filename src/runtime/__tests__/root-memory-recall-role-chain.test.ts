@@ -220,7 +220,6 @@ test.each([false, true])(
                   },
                 ],
               },
-              selectedItemIndexes: [0],
             };
           }
           expect(

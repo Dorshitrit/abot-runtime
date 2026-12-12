@@ -9,10 +9,7 @@ import {
 } from "../observability/debug-logger.js";
 import type { ModelGatewayClient } from "../ports.js";
 import { handleRunRequest } from "../request/handler.js";
-import {
-  EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND as ACTIVE_KIND,
-  EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER as GROUP_HEADER,
-} from "../steps/execution-agent/state-context.js";
+import { PLUGIN_DISCOVERY_CATALOG_HEADER as GROUP_HEADER } from "../context/capability-descriptions.js";
 import {
   capsules,
   decision,
@@ -22,6 +19,7 @@ import {
 } from "./support/filesystem-scope-integration-fixture.js";
 
 type Fixture = Awaited<ReturnType<typeof filesystemScopeFixture>>;
+const ACTIVE_KIND = "runtime_tool_search_results_v1";
 const CAPABILITY_ID = "create_text";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -40,8 +38,8 @@ test.each(["LUNA/index.html", "LUNA/README"])(
           {
             step: "execution.decision",
             output: decision({
-              action: "open_capability_scope",
-              catalogGroupIds: ["write"],
+              action: "search_tools",
+              query: CAPABILITY_ID,
             }),
           },
           {
@@ -85,11 +83,11 @@ test.each(["LUNA/index.html", "LUNA/README"])(
         const groups = messages(input).filter(({ content }) =>
           content.startsWith(GROUP_HEADER),
         );
-        expect(groups).toHaveLength(1);
+        expect(groups).toHaveLength(0);
         expect(occurrences(groups, summary)).toBe(0);
         const active = capsules(input, ACTIVE_KIND);
         expect(occurrences(active, summary)).toBe(input === inputs[0] ? 0 : 1);
-        expect(active.flatMap((capsule) => capsule.capabilities)).toEqual(
+        expect(active.flatMap((capsule) => capsule.matches)).toEqual(
           input === inputs[0]
             ? []
             : [{ capabilityId: CAPABILITY_ID, effect: "mutation", summary }],

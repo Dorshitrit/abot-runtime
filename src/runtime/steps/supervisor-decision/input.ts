@@ -11,7 +11,7 @@ import { projectCapabilityBrief } from "../../context/capability-brief.js";
 import { resolveConfiguredStepInstructionMetadata } from "../../config/runner/step-instructions.js";
 import type { RequestContextProjection } from "../../context/request-context-contracts.js";
 import { projectRequestContext } from "../../context/request-context.js";
-import { projectRootSessionMemory } from "../../context/session-memory/root-projection.js";
+import { projectSupervisorDecisionSessionMemory } from "../../context/supervisor-executed-turn-history.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
 import {
@@ -204,7 +204,7 @@ export function buildSupervisorDecisionInput(
     "decision",
   );
   referenceMessages.unshift(...scheduledExecution.referenceMessages);
-  const sessionMemory = projectRootSessionMemory(request);
+  const sessionMemory = projectSupervisorDecisionSessionMemory(request);
   const contextInput: Parameters<typeof projectRequestContext>[0] = {
     instructions: scheduledExecution.instructions,
     format,

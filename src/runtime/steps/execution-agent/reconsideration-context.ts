@@ -64,7 +64,8 @@ function projectCapabilityReconsideration(
     fingerprint: reconsideration.fingerprint,
     cause: reconsideration.cause,
     selection: {
-      ...reconsideration.selection,
+      action: reconsideration.selection.action,
+      workingDirectory: reconsideration.selection.workingDirectory,
       invocations: reconsideration.selection.invocations.map((invocation) => ({
         capabilityId: invocation.capabilityId,
         selectionControls: JSON.parse(

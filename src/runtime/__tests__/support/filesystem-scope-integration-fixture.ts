@@ -46,7 +46,7 @@ export function capsules(
 
 export function assertFilesystemScope(
   input: FilesystemModelInput,
-  root: string,
+  root: string | { relativeRoot: "." },
   workingDirectory: string | null,
   canSelectWorkingDirectory: boolean,
   pathControls?: Readonly<Record<string, readonly string[]>>,
@@ -57,12 +57,14 @@ export function assertFilesystemScope(
       role: "system",
       authority: "canonical_runtime_state",
       provenance: "request_bound_agent_work_directory",
-      agentWorkRoot: root,
+      ...(typeof root === "string" ? { agentWorkRoot: root } : root),
       hostPathSyntax: process.platform === "win32" ? "win32" : "posix",
       workingDirectory,
       applicability: expect.objectContaining({ canSelectWorkingDirectory }),
     }),
   ]);
+  if (typeof root === "string") expect(scope[0]).not.toHaveProperty("relativeRoot");
+  else expect(scope[0]).not.toHaveProperty("agentWorkRoot");
   if (pathControls !== undefined) {
     expect((scope[0]!.applicability as Record<string, unknown>).pathControls)
       .toEqual(pathControls);
@@ -73,11 +75,17 @@ export async function filesystemScopeFixture(
   policy: RequestExecutionPolicyId,
   capacity = 32_000,
   pluginAllow: readonly string[] = ["filesystem.write_file"],
+  sandboxAgentWorkDir?: string,
 ) {
   const base = await createProjectFixture();
   const config: RuntimeConfig = {
     ...base.config,
-    paths: { ...base.config.paths, rootDir: process.cwd() },
+    ...(sandboxAgentWorkDir ? { toolSandboxEnabled: true } : {}),
+    paths: {
+      ...base.config.paths,
+      rootDir: process.cwd(),
+      agentWorkDir: sandboxAgentWorkDir ?? base.config.paths.agentWorkDir,
+    },
     logging: {
       enabled: false,
       rotation: { maxFileSizeMb: 1, maxFiles: 1, maxAgeDays: 1 },

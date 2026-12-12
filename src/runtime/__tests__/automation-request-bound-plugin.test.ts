@@ -99,7 +99,7 @@ test("real EA file operations are discoverable without binding and execute only 
     if (input.modelStep === "execution.response") return { text: "The file was read.", meta: {} };
     if (input.modelStep !== "execution.decision") throw new Error(`unexpected_model_step:${input.modelStep}`);
     const actions = [
-      { action: "open_capability_scope", catalogGroupIds: ["read"] },
+      { action: "search_tools", query: "read_text" },
       { action: "invoke_capability", capabilityId: "read_text", workingDirectory: ".",
         selectionControls: { path: "notes.txt", start_line: null, end_line: null, locator: null, context_lines: null } },
       { action: "respond" },

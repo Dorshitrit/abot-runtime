@@ -3,7 +3,15 @@ import { deserialize, serialize } from "node:v8";
 export type RpcFrame =
   | { kind: "call"; id: string; method: string; args: readonly unknown[] }
   | { kind: "result"; id: string; value: unknown }
-  | { kind: "error"; id: string; message: string; name?: string; code?: string }
+  | {
+      kind: "error";
+      id: string;
+      message: string;
+      name?: string;
+      code?: string;
+      // Present only for a typed memory management failure. Some failures have no record ID.
+      memoryId?: string | null;
+    }
   | { kind: "event"; value: unknown };
 
 export function encodeRpcFrame(frame: RpcFrame): Buffer {
@@ -24,6 +32,10 @@ export function decodeRpcFrame(data: Buffer): RpcFrame {
       message: frame.message,
       ...(typeof frame.name === "string" ? { name: frame.name } : {}),
       ...(typeof frame.code === "string" ? { code: frame.code } : {}),
+      ...(frame.memoryId === null ||
+      typeof frame.memoryId === "string"
+        ? { memoryId: frame.memoryId }
+        : {}),
     };
   if (hasRpcInvocation(frame))
     return {

@@ -84,6 +84,7 @@ export type RegisteredToolPreparedNormalInvocation = Readonly<{
     executorIdentity?: ToolEventExecutorIdentity,
     selectedReferences?: readonly CapabilityResultReference[],
     executionFreshness?: import("../../../orchestration/worker-capabilities/contracts.js").WorkerCapabilityExecutionFreshness,
+    admittedOperationIds?: readonly string[],
   ): Promise<RegisteredToolNormalInvocationResult>;
 }>;
 
@@ -166,6 +167,8 @@ export type RegisteredToolNormalInvocationExecutor = Readonly<{
     input: Readonly<{
       handle: RegisteredToolNormalInvocationHandle;
       controls: Readonly<Record<string, unknown>>;
+      /** The host admitted this operation only. Normalization must resolve back to its captured operation. */
+      requireSelectedOperation?: true;
       payload?: string;
       materializedParams?: Readonly<Record<string, string>>;
       /** Client-facing lifecycle metadata; never part of tool parameters. */

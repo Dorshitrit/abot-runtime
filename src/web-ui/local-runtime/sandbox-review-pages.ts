@@ -52,7 +52,7 @@ export function detailPage(environment: string, review: Review, index: number | 
   if (index === undefined) {
     body += "<ul>" + review.files.map((file, number) => "<li>" + link(at(number), file.path) + " · " +
       (review.exportOnly ? "available for download" :
-        (file.before === null ? "new" : file.after === null ? "deleted" : "modified") + " · " +
+        (file.rename ? "rename" : file.before === null ? "new" : file.after === null ? "deleted" : "modified") + " · " +
         (file.status === "applying" ? "outcome unconfirmed" : file.status)) + "</li>").join("") + "</ul>";
     if (review.exportOnly) return page("Temporary session files", body + form(at(undefined, "discard"), issue("discard"), "Discard temporary files"));
     body += form(at(undefined, "discard"), issue("discard"), "Discard stored proposal") +
@@ -61,6 +61,7 @@ export function detailPage(environment: string, review: Review, index: number | 
     const file = review.files[index];
     if (!file) throw new Error("sandbox_review_reference");
     body += "<p>" + link(at(), "All files") + "</p><h2>" + esc(file.path) + "</h2>";
+    if (file.rename) body += "<p>Rename <code>" + esc(file.rename.from) + "</code> to <code>" + esc(file.rename.to) + "</code></p>";
     function contents(label: string, text: string | null, executable: boolean) {
       return "<h3>" + label + "</h3>" + (text === null ? "<p>File absent</p>" :
         "<p>" + Buffer.byteLength(text) + " bytes · " + (executable ? "executable" : "regular file") +
@@ -73,8 +74,9 @@ export function detailPage(environment: string, review: Review, index: number | 
     else if (file.status === "applying") body += "<p>The outcome of a previous apply could not be confirmed. Inspect this file in your project.</p>";
     else if (file.downloadOnly) body += "<p>" + esc(file.downloadOnly) + ". Use the Git patch to apply this change.</p>";
     else {
-      body += form(at(index, "apply"), issue("apply", index), "Apply this file to my project");
-      if (file.before !== null) body += "<p>Applying replaces the file after checking its saved version and contents. Close other editors writing this file first. Use the Git patch for files with custom metadata you need to preserve.</p>";
+      const label = file.rename ? "Apply this rename to my project" : file.after === null ? "Delete this file from my project" : "Apply this file to my project";
+      body += form(at(index, "apply"), issue("apply", index), label);
+      if (file.before !== null && file.after !== null && !file.rename) body += "<p>Applying replaces the file after checking its saved version and contents. Close other editors writing this file first. Use the Git patch for files with custom metadata you need to preserve.</p>";
     }
   }
   return page("Review sandbox changes", body);

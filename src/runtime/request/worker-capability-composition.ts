@@ -25,6 +25,7 @@ import type {
 import type { ToolRequestAttachment } from "../../capabilities/tool-types.js";
 import type { WorkerCapabilityAdapterProvider, WorkerCapabilityPayloadAuthor } from "../orchestration/worker-capabilities/index.js";
 import { createRequestRuntimeToolRegistry } from "../capabilities/request-runtime-tool-registry.js";
+import { getCodeModeOperationIds, getCodeModeOperationSpecs } from "../capabilities/code-mode/request-registry.js";
 import { routeFilePayloadAuthor } from "./execution-file-payload/author.js";
 import {
   projectAvailableTools,
@@ -39,6 +40,7 @@ import type {
 
 type RequestWorkerCapabilityProviderParams<TRequest> = Readonly<{
   request: TRequest;
+  scheduled?: boolean;
   requestWorkingDirectory?: string;
   filesystemScope?: RuntimeFilesystemScope;
   executionPolicyAuthority?: ExecutionPolicyAuthoritySnapshot;
@@ -65,6 +67,7 @@ export function createRequestWorkerCapabilityProvider(
     if (requestToolRegistry) return requestToolRegistry;
     const registryInput = {
       request: params.request,
+      scheduled: params.scheduled,
       requestWorkingDirectory: params.requestWorkingDirectory,
       toolPermissionMode: params.request.toolPermissionMode,
       executionPolicy: params.executionPolicyAuthority?.id,
@@ -154,6 +157,9 @@ export function createRequestWorkerCapabilityProvider(
     ...provider,
     ...candidates,
     getAvailableTools,
+    getCodeModeOperationIds: () => getCodeModeOperationIds(getRequestToolRegistry(), params.request.toolPermissionMode),
+    getCodeModeOperationSpecs: (ids: readonly string[]) =>
+      getCodeModeOperationSpecs(getRequestToolRegistry(), params.request.toolPermissionMode, ids),
     getAvailableSkills: () => projectAvailableSkills(
       params.knowledgeSkillStore
         ? bindKnowledgeSkillsToRequest(params.knowledgeSkillStore, params.executionPolicyAuthority?.rootContractId)

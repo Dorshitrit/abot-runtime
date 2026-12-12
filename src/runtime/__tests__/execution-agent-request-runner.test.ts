@@ -280,8 +280,8 @@ describe("Execution Agent request runner", () => {
           );
           return {
             text: encodeDecision({
-              action: "open_capability_scope",
-              catalogGroupIds: [FILE_GROUP],
+              action: "search_tools",
+              query: observeDescriptor.capabilityId,
               title: "Exact file inspection",
             }),
             meta: {},
@@ -529,8 +529,8 @@ describe("Execution Agent request runner", () => {
           expect(input.modelStep).toBe(EXECUTION_AGENT_DECISION_MODEL_STEP);
           return {
             text: encodeDecision({
-              action: "open_capability_scope",
-              catalogGroupIds: [FILE_GROUP],
+              action: "search_tools",
+              query: descriptor.capabilityId,
             }),
             meta: {},
           };
@@ -735,8 +735,8 @@ describe("Execution Agent request runner", () => {
         case 1:
           return {
             text: encodeDecision({
-              action: "open_capability_scope",
-              catalogGroupIds: [FILE_GROUP],
+              action: "search_tools",
+              query: observeDescriptor.capabilityId,
             }),
             meta: {},
           };
@@ -821,8 +821,7 @@ describe("Execution Agent request runner", () => {
     });
     expect(invoke).toHaveBeenCalledTimes(4);
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).not.toContain(CAPABILITY_CONTROLS_MODEL_STEP);
-    // One read while the scope budget measures the opened scope, then one per owning decision.
-    expect(getExecutionGuidance).toHaveBeenCalledTimes(3);
+    expect(getExecutionGuidance).toHaveBeenCalledTimes(2);
     expect(getExecutionGuidance).toHaveBeenCalledWith(
       observeDescriptor.capabilityId,
     );
@@ -861,8 +860,8 @@ describe("Execution Agent request runner", () => {
       if (invocationIndex === 1) {
         return {
           text: encodeDecision({
-            action: "open_capability_scope",
-            catalogGroupIds: [FILE_GROUP],
+            action: "search_tools",
+            query: "exact",
           }),
           meta: {},
         };
@@ -871,7 +870,7 @@ describe("Execution Agent request runner", () => {
         return {
           text: encodeDecision({
             action: "invoke_capability",
-            capabilityId: updateDescriptor.capabilityId,
+            capabilityId: updateDescriptor.capabilityId, keepToolIds: [],
             operationObjective: "Write only the approved update to exact.txt.",
             controlsEvidenceExecutionIds: [],
             selectionControls: EXACT_CONTROLS,
@@ -936,9 +935,9 @@ describe("Execution Agent request runner", () => {
             },
           },
         });
-        expect(JSON.stringify(state)).not.toContain(
-          "legacy-semantic-veto-must-be-rejected",
-        );
+        expect(JSON.stringify(state)).not.toContain("legacy-semantic-veto-must-be-rejected");
+        expect(JSON.stringify(input.format)).toContain(JSON.stringify(observeDescriptor.capabilityId));
+        expect(JSON.stringify(input.format)).toContain('"keepToolIds"');
         return { text: encodeDecision({ action: "respond" }), meta: {} };
       }
       if (invocationIndex === 7) {
@@ -965,8 +964,8 @@ describe("Execution Agent request runner", () => {
       modelPolicy,
       modelGatewayClient: { invoke, invokeRaw },
       workerCapabilityProvider: {
-        getDescriptors: () => Object.freeze([updateDescriptor]),
-        getAdapters: () => Object.freeze([adapter]),
+        getDescriptors: () => Object.freeze([updateDescriptor, observeDescriptor]),
+        getAdapters: () => Object.freeze([adapter, { descriptor: observeDescriptor, execute }]),
         getExecutionGuidance: async () =>
           "Preserve the selected path and author only the approved update.",
       },
@@ -1024,8 +1023,8 @@ describe("Execution Agent request runner", () => {
           expect(input.modelStep).toBe(EXECUTION_AGENT_DECISION_MODEL_STEP);
           return {
             text: encodeDecision({
-              action: "open_capability_scope",
-              catalogGroupIds: [FILE_GROUP],
+              action: "search_tools",
+              query: "write_complete_file",
               title: "Direct file creation",
             }),
             meta: {},
@@ -1256,8 +1255,8 @@ describe("Execution Agent request runner", () => {
         if (decisionCount === 1) {
           return {
             text: encodeDecision({
-              action: "open_capability_scope",
-              catalogGroupIds: [FILE_GROUP],
+              action: "search_tools",
+              query: "write_complete_file",
             }),
             meta: {},
           };

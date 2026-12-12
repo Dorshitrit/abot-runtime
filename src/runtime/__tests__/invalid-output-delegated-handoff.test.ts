@@ -137,7 +137,6 @@ function createScript(
           summary: PLANNER_OBJECTIVE,
           items: [{ title: "Produce report", objective: WORKER_OBJECTIVE }],
         },
-        selectedItemIndexes: [0],
       }),
     },
   ];

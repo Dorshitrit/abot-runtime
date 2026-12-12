@@ -7,8 +7,7 @@ import { stableReadCapability, stableWriteCapability } from "./support/stable-de
 
 const liveContract: ExecutionAgentDecisionContractOptions = {
   capabilities: [stableReadCapability, stableWriteCapability],
-  capabilityCatalogGroupIds: ["read", "write"],
-  activeCapabilityCatalogGroupIds: ["read", "write"],
+  allowToolSearch: true,
   maxBatchCapabilityExecutions: 2,
   eligibleControlsEvidenceExecutionIds: ["execution-one"],
   allowUserInteraction: true,

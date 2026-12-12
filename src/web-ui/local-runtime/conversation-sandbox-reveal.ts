@@ -19,11 +19,13 @@ export function sandboxRevealTarget(group: SandboxFileGroup, scope: Conversation
     if (row.recorded?.sha256 && row.recorded.sha256 !== sha) return;
     return {kind: "copy" as const, sha, text};
   }
-  const project = scope.session.project;
-  if (!project || group.receipt.temporary || row.state !== "applied") return;
+  if (group.receipt.temporary || row.state !== "applied") return;
+  // A recorded output is verified against this session's own work root, with or without a selected project.
   const original = row.recorded?.fileOutput;
   if (original && row.recorded?.sha256 && original.location === "agent_work" && original.relativePath === row.path)
     return {kind: "output" as const, sha: row.recorded.sha256, original};
+  const project = scope.session.project;
+  if (!project) return;
   const manifestProject = group.receipt.projectIdentity;
   const review = group.review;
   const authorized = manifestProject?.id === project.id && manifestProject.directory === project.directory ? manifestProject :

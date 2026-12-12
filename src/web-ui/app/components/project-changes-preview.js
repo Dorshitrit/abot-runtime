@@ -9,7 +9,7 @@ export function projectChangesCountLabel(changes) {
   return `${count} · +${changes.additions} −${changes.deletions}`;
 }
 
-export function createProjectChangesPreview({ host, documentRoot = document, viewport = window, onClose, onRefresh, onSelect }) {
+export function createProjectChangesPreview({ host, documentRoot = document, viewport = window, onClose, onRefresh, onSelect, onRestore }) {
   function element(tag, className, text = "") {
     const node = documentRoot.createElement(tag);
     node.className = className;
@@ -40,6 +40,7 @@ export function createProjectChangesPreview({ host, documentRoot = document, vie
   const toolbar = element("div", "conversation-file-toolbar");
   const refresh = button("conversation-file-mode", "Refresh", () => void onRefresh());
   toolbar.appendChild(refresh);
+  if (onRestore) toolbar.appendChild(button("conversation-file-mode", "Restore points", onRestore));
   const body = element("div", "conversation-file-body project-changes-body");
   const notice = element("p", "conversation-file-state project-changes-notice");
   notice.setAttribute("role", "status");

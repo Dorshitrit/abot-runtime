@@ -40,15 +40,19 @@ export function projectExecutionResultBudget(budget: RequestContextBudget): Exec
   });
 }
 
-/** Every Execution Agent consumer bounds results by the decision model's window, so one result has one view. */
-export function resolveExecutionResultBudget(request: ResultBudgetRequest): ExecutionResultBudget {
-  return projectExecutionResultBudget(resolveModelContextBudget({
+export function resolveExecutionDecisionContextBudget(request: ResultBudgetRequest): RequestContextBudget {
+  return resolveModelContextBudget({
     runnerConfig: request.runnerConfig,
     agentMode: request.agentMode,
     modelStep: EXECUTION_AGENT_DECISION_MODEL_STEP,
     ...(request.modelPreference ? { modelPreference: request.modelPreference } : {}),
     ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
-  }));
+  });
+}
+
+/** Every Execution Agent consumer bounds results by the decision model's window, so one result has one view. */
+export function resolveExecutionResultBudget(request: ResultBudgetRequest): ExecutionResultBudget {
+  return projectExecutionResultBudget(resolveExecutionDecisionContextBudget(request));
 }
 
 /** The budget in plain ASCII characters. Other text costs more per character, so this is an upper bound. */

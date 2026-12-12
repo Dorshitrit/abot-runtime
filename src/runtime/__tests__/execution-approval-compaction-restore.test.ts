@@ -49,7 +49,11 @@ test("restores a legacy parked EA request, compacts current evidence, and perfor
     ({ sourceRef }) => sourceRef === snapshot.sources[0]!.sourceRef,
   )!;
   const message = JSON.parse(source.content);
-  expect(message).toEqual(f.currentMessage);
+  const { callArguments, ...resultMessage } = message;
+  expect(resultMessage).toEqual(f.currentMessage);
+  expect(JSON.parse(callArguments).invocation).toMatchObject({
+    executionId: resultMessage.toolCallId, capabilityId: "evidence.read", controls: {},
+  });
   expect(JSON.parse(message.content).result).toMatchObject({
     outcome: "succeeded",
     observedEffect: "observation",

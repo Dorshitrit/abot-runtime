@@ -6,15 +6,32 @@ import {
   ConfigMutationRequestError,
 } from "./config-mutation-request.js";
 import { readBody, readJsonBody, sendJson } from "./http.js";
-import { RuntimeSetupError } from "./runtime-setup-input.js";
+import { RuntimeSetupError, type RuntimeSetupActivation } from "./runtime-setup-input.js";
+import { applyAndCompleteRuntimeSetup } from "./runtime-setup-completion.js";
 import { runtimeSetupContextWindowErrorDetails } from "./runtime-setup-context-window.js";
 import { RuntimeSetupService } from "./runtime-setup-service.js";
 
 export class RuntimeSetupRoutes {
+  private pendingApplies = 0;
+
   constructor(
     private readonly service: RuntimeSetupService,
     private readonly resolveSaveInput: ConfigurationHandoff = createManagedLlamaHandoff("runtime"),
   ) {}
+
+  get isApplying(): boolean {
+    return this.pendingApplies > 0;
+  }
+
+  /** Keep wizard changes closed until every concurrent Apply has settled its receipt. */
+  async applyAndComplete(apply: () => Promise<RuntimeSetupActivation>): Promise<RuntimeSetupActivation> {
+    this.pendingApplies++;
+    try {
+      return await applyAndCompleteRuntimeSetup(this, apply);
+    } finally {
+      this.pendingApplies--;
+    }
+  }
 
   status() {
     return this.service.status();

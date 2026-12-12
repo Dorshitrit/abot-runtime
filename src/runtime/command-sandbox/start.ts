@@ -5,7 +5,7 @@ import { reserveCommandStaging } from "./staging-directory.js";
 import { runManagedGuest } from "./bridge/client.js";
 import { getManagedGuestInvocation } from "./host/readiness.js";
 import { prepareSandboxNpmDependencies } from "./npm/prepare.js";
-import { prepareCommandProject, type CommandProjectTarget } from "./project-command.js";
+import { prepareCommandProject, type CommandProjectTarget, type SandboxChangeDelivery } from "./project-command.js";
 import { prepareSessionWorkspace } from "./workspace/session.js";
 import type { WindowsWarmClient } from "./host/wsl-keep-warm.js";
 import type { CommandSandboxDirectories } from "./service.js";
@@ -25,8 +25,13 @@ export async function startIsolatedCommand(
   let warm: WindowsWarmClient | undefined;
   async function cleanup() {
     warm?.close();
-    try { if (scratch) await rm(scratch, {force: true, recursive: true}); }
-    finally { await invocation.release(); }
+    try {
+      if (scratch) await rm(scratch, {force: true, recursive: true, maxRetries: process.platform === "win32" ? 3 : 0, retryDelay: 50});
+    } catch (error) {
+      // A staging cleanup failure is a host diagnostic. Keep the command's result or original error.
+      const code = (error as NodeJS.ErrnoException).code ?? "unknown";
+      process.emitWarning(`Could not remove command sandbox staging directory (${code}).`, {code: "ABOT_SANDBOX_CLEANUP_FAILED"});
+    } finally { await invocation.release(); }
   }
   try {
     // An optional idle client must never prevent the command from running.
@@ -34,7 +39,7 @@ export async function startIsolatedCommand(
     signal.throwIfAborted();
     scratch = await reserveCommandStaging(host.stateDir, signal);
     const prepared = target
-      ? await prepareCommandProject(target, host, scratch, writeback === "automatic", signal)
+      ? await prepareCommandProject(target, host, scratch, writeback === "automatic", signal, {sessionId, requestId, assertSessionLive})
       : await prepareSessionWorkspace(host.stateDir, scratch, sessionId, request.cwd, assertSessionLive);
     const {workspace, relativeCwd, excludedInputs} = prepared;
     // Only the user's local project may authorize host-side package acquisition.
@@ -43,21 +48,32 @@ export async function startIsolatedCommand(
       ? await prepareSandboxNpmDependencies(Buffer.from(lock.text), {stagingParent: scratch, signal})
       : undefined;
     signal.throwIfAborted();
-    const child = runManagedGuest(invocation, workspace, npm, {command: request.command, relativeCwd, timeoutMs: request.timeoutMs, signal});
+    const child = runManagedGuest(invocation, workspace, npm, {command: request.command, relativeCwd, timeoutMs: request.timeoutMs, signal,
+      // Removals and renames reach every host folder a command may write back to, including agent work.
+      ...(target?.projectIdentity ? {trackProjectMutations: true} : {})});
     const completion = child.completion.then(async result => {
       const {exitCode} = result;
       if (result.timedOut || timeout.aborted) return {exitCode, timedOut: true as const};
       signal.throwIfAborted();
-      const delivered = result.changes.length && exitCode !== null ? await prepared.save(result.changes, signal) : {};
-      const {appliedPaths, fileVersions, ...receipt} = delivered as {appliedPaths?: Set<string>; fileVersions?: Map<string, string>; appliedFiles?: number; changeSetId?: string};
+      // A nonzero shell exit can still leave real changes, just as it would in a local folder.
+      const deliverChanges = exitCode !== null && (result.changes.length > 0 || result.directories !== undefined);
+      // A missing source can be a move to an excluded destination. Never turn that move into data loss.
+      if (writeback === "automatic" && result.omitted && deliverChanges) {
+        const moved = new Set(result.changes.map(change => change.renamedFrom));
+        if (result.changes.some(change => change.after === null && !change.removed && !moved.has(change.path)))
+          throw new Error("sandbox_sync_destination_omitted");
+      }
+      const delivered: SandboxChangeDelivery = deliverChanges ? await prepared.save(result.changes, signal, result.directories) : {};
+      const {appliedPaths, fileVersions, remainingChanges, ...receipt} = delivered;
       // Failure to save presentation metadata cannot undo an already committed write.
-      const fileReceiptId = sessionId && requestId && result.changes.length && exitCode !== null
+      const fileReceiptId = sessionId && requestId && deliverChanges && result.changes.length
         ? await saveConversationFiles(host.stateDir, sessionId, requestId, result.changes, workspace.baseline.files,
             !target, target?.projectIdentity, receipt.changeSetId, appliedPaths, fileVersions, assertSessionLive).catch(() => undefined)
         : undefined;
       if (exitCode === 0 && !signal.aborted) warm?.renew();
       return {exitCode, ...receipt, workspace: {includedFiles: workspace.baseline.files.size, ...(fileReceiptId ? {fileReceiptId} : {}),
-        ...(target ? {} : {temporary: true as const}), excludedInputs, excludedOutputs: result.omitted}};
+        ...(remainingChanges ? {remainingChanges} : {}), ...(target ? {} : {temporary: true as const}),
+        excludedInputs, excludedOutputs: result.omitted}};
     }, (error: unknown) => {
       if (timeout.aborted) return {exitCode: null, timedOut: true as const};
       throw error;

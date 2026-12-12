@@ -79,8 +79,8 @@ it("carries scoped catalog evidence through the full SUPER draft-authoring and r
     if (input.modelStep === "planner.decision") {
       plannerTurns += 1;
       if (plannerTurns === 1) return decision({ action: "invoke_role", roleId: "worker",
-        plan: { summary: objective, items: [{ title: "Author the connected draft", objective }] },
-        selectedItemIndexes: [0], workerCapabilityScope: { catalogGroupIds: ["automations"] } });
+        plan: { summary: objective, items: [{ workerCapabilityScope: { catalogGroupIds: ["automations"] }, title: "Author the connected draft", objective }] },
+        });
       expect(plannerTurns).toBe(2);
       const child = capsule<{ summary: string }>(messages, "runtime_child_result");
       expect(child).toMatchObject({

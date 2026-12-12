@@ -1,3 +1,4 @@
+import { decodeCapabilityScopeCommand } from "./capability-scope-command.js";
 import { isIssuedWorkerReportBinding } from "./worker-report-binding.js";
 import { isOptionalRoleCapabilityIntent } from "./capability-intent.js";
 import { isWorkerSteeringVersion } from "./worker-steering.js";
@@ -324,36 +325,8 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
           }
         : { ok: false, code: "invalid_command" };
     }
-    case "update_capability_scope": {
-      const scope = parseRoleCallWorkerCapabilityScope({
-        catalogGroupIds: input.catalogGroupIds,
-      });
-      return exactKeys(input, [
-        "authority",
-        "type",
-        "callId",
-        "invocationAttempt",
-        "mode",
-        "catalogGroupIds",
-      ]) &&
-        input.authority === "active_role" &&
-        typeof input.callId === "string" &&
-        Number.isInteger(input.invocationAttempt) &&
-        (input.mode === "open" || input.mode === "extend") &&
-        scope
-        ? {
-            ok: true,
-            value: {
-              authority: "active_role",
-              type: "update_capability_scope",
-              callId: input.callId,
-              invocationAttempt: input.invocationAttempt as number,
-              mode: input.mode,
-              catalogGroupIds: scope.catalogGroupIds,
-            },
-          }
-        : { ok: false, code: "invalid_command" };
-    }
+    case "update_capability_scope":
+      return decodeCapabilityScopeCommand(input);
     case "establish_working_directory": {
       const workingDirectory = normalizeEstablishedRoleCallWorkingDirectory(
         input.workingDirectory,

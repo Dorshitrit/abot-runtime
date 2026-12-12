@@ -1,11 +1,17 @@
 import type {
   RegisteredToolNormalInvocation,
   ToolAvailabilityEntry,
+  ToolNormalInvocationOperation,
 } from "../../capabilities/tool-types.js";
+import { indexAvailableReferenceSources } from "./reference-source-operations.js";
+
+export type CodeModeOperationSpec = Pick<ToolNormalInvocationOperation, "operationId" | "input" | "resultDataSchema">;
 
 /** Passive request-effective tool facts, independent of execution services. */
 export interface ToolAvailabilitySource {
   getAvailableTools(): readonly ToolAvailabilityEntry[] | undefined;
+  getCodeModeOperationIds?(): readonly string[];
+  getCodeModeOperationSpecs?(operationIds: readonly string[]): readonly CodeModeOperationSpec[];
 }
 
 export function projectAvailableTools(
@@ -13,6 +19,7 @@ export function projectAvailableTools(
 ): readonly ToolAvailabilityEntry[] | undefined {
   if (registrations === undefined) return undefined;
 
+  const referenceSources = indexAvailableReferenceSources(registrations);
   const entries = registrations.flatMap((registration) =>
     registration.contract.operations.map((operation) =>
       Object.freeze({
@@ -25,10 +32,12 @@ export function projectAvailableTools(
           : {}),
         operationId: operation.operationId,
         summary: operation.summary,
+        ...(operation.priority !== undefined ? { priority: operation.priority } : {}),
         catalogGroups: Object.freeze([
           ...(registration.definition.catalogGroups ?? ["other"]),
         ]),
         effect: operation.effect,
+        ...(referenceSources.has(operation) ? { referenceSourceOperationIds: referenceSources.get(operation)! } : {}),
       }),
     ),
   );

@@ -9,8 +9,8 @@ export const EXEC_REQUEST_FINAL = "The exec verification attempt settled.";
 function executionDecision(turn: number) {
   if (turn === 1)
     return {
-      action: "open_capability_scope",
-      catalogGroupIds: ["exec"],
+      action: "search_tools",
+      query: "execute_command",
     };
   if (turn === 2)
     return {

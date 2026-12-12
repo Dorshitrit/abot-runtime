@@ -1,5 +1,7 @@
 import { parseOptionalToolResultReferences, validatePluginResultReferenceConsumers } from "../../capabilities/normal-invocation/result-references.js";
 import { parseOptionalToolOutputChannels } from "../../capabilities/normal-invocation/output-channels.js";
+import { parseOptionalResultDataSchema } from "../../capabilities/normal-invocation/result-data-schema.js";
+import { parseDirectInvocationOnly, parseOperationPriority } from "../../capabilities/normal-invocation/contract-fields.js";
 import { isToolControlsRefinement } from "../../capabilities/controls-refinement.js";
 import { parseRequiredToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
 import { parseRequestExecutionPolicies } from "../../shared/request-execution-policy.js";
@@ -393,7 +395,10 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
     operation,
     [
       "summary",
+      "priority",
       "outputChannels",
+      "resultDataSchema",
+      "directInvocationOnly",
       "resultReferences",
       "input",
       "selectionControlIds",
@@ -439,7 +444,10 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
   return {
     manifest: {
       summary: operation.summary.trim(),
+      ...parseDirectInvocationOnly(operation.directInvocationOnly, `${path}.directInvocationOnly`),
+      ...parseOperationPriority(operation.priority, `${path}.priority`),
       ...parseOptionalToolResultReferences(operation.resultReferences, `${path}.resultReferences`),
+      ...parseOptionalResultDataSchema(operation.resultDataSchema, `${path}.resultDataSchema`),
       ...parseOptionalToolOutputChannels(
         operation.outputChannels,
         `${path}.outputChannels`,

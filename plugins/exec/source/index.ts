@@ -4,7 +4,7 @@ import { readExecSettings } from "./settings.js";
 import { createExecAdapter } from "./validation.js";
 
 const isolatedCommand =
-  "Run requested terminal work in Linux Bash offline. Use cwd '.' for the filtered project copy or private session workspace. Write output files relative to cwd. The receipt identifies project writes, pending changes or downloadable session files.";
+  "Run terminal work offline in Linux Bash. Set cwd relative to the selected project or agent work folder. '.' means the root. Use an existing subfolder as cwd and write command paths relative to it. Files and directories sync back after each command, even on a nonzero exit. Check the receipt for exclusions or temporary storage.";
 
 export default defineRuntimePlugin((context) => ({
   handlers: createExecHandlers(context, readExecSettings(context.config)),

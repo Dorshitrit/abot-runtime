@@ -30,11 +30,6 @@ export function createExecutionInstructionPolicy(options: ExecutionAgentInstruct
       "Offered fields retain their documented required, optional and null semantics; null cannot replace a required offered value. Existing null meanings for an agent-root workingDirectory, no interaction update and an intentionally omitted optional selectionControl remain unchanged.",
     ] : [],
     boolean,
-    scopeAction: (open: string, extend: string, unavailable: string) => alternatives([
-      { applies: options.capabilityScopeAction === "open", instructions: [open] },
-      { applies: options.capabilityScopeAction === "extend", instructions: [extend] },
-      { applies: options.capabilityScopeAction === null, instructions: [unavailable] },
-    ]),
     audit: (offered: string, unavailable: string) => alternatives([
       { applies: options.availableAuditCriterionCount > 0, instructions: [offered] },
       { applies: options.availableAuditCriterionCount <= 0, instructions: [unavailable] },

@@ -90,8 +90,9 @@ export function createSetupOptionalSteps({
     if (step === 3)
       return {
         ...common,
-        content: plugins.markup(),
-        canContinue: plugins.state.loaded && !plugins.state.error,
+        content: plugins.markup(embedding.state.status?.enabled === true),
+        pluginReview: plugins.state.view === "review",
+        pluginFooter: plugins.footer,
       };
     if (step === 4 && computer)
       return {

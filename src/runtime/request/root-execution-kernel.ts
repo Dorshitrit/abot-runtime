@@ -13,6 +13,7 @@ import { createEnteredChildInvocation } from "../orchestration/role-executors/ch
 import { projectRootChildCompletion } from "./root-child-completion.js";
 import type {
   RootActivation,
+  RootCapabilityActivation,
   RootDecisionActivation,
   RootActivationAttempt,
   RootLoopControl,
@@ -21,6 +22,7 @@ import type {
 } from "./root-execution-contracts.js";
 import { finalizeInvalidRootOutput } from "./root-invalid-output.js";
 import { commitSupervisorResponse } from "./root-response-commit.js";
+import { projectTurnExecutionReceipt } from "./turn-execution-receipt.js";
 import { projectRequestToolResults } from "../context/request-tool-results.js";
 import { emitRuntimeStatus } from "../events/runtime-status.js";
 import { isModelStepSteeringSuperseded } from "../model/model-step-steering.js";
@@ -292,6 +294,7 @@ class RootExecutionSession {
       ...activation,
       decision: decisionOutcome.decision,
       memoryCandidates: decisionOutcome.memoryCandidates,
+      nestedOperationAdmission: decisionOutcome.nestedOperationAdmission,
       ...(decisionOutcome.interaction ? { interaction: decisionOutcome.interaction } : {}),
       decisionSteeringVersion: decisionOutcome.steeringVersion,
       requiresFreshPresentation,
@@ -504,6 +507,7 @@ class RootExecutionSession {
       invocationAttempt: activation.call.activationCount,
       mode: decision.mode,
       catalogGroupIds: decision.catalogGroupIds,
+      ...(decision.discovery ? { discovery: decision.discovery } : {}),
     });
     if (!updated.ok) {
       throw new Error(`role_call_ledger_rejected:${updated.issueCode}`);
@@ -512,7 +516,7 @@ class RootExecutionSession {
   }
 
   private async invokeCapabilities(
-    activation: RootActivation & Readonly<{ decisionSteeringVersion: number }>,
+    activation: RootCapabilityActivation,
     decision: Extract<
       RootContractDecision,
       { action: "invoke_capability" | "invoke_capabilities" }
@@ -670,6 +674,7 @@ class RootExecutionSession {
     finalObservation = projectExecutionHistoryObservation(
       this.request, activation.head, activation.call,
     ) ?? finalObservation;
+    const executionReceipt = projectTurnExecutionReceipt(this.request, activation.head);
     attempt.failureStage = "seal_response";
     this.request.abortSignal.throwIfAborted();
     if (!this.requestSteering.seal(activation.decisionSteeringVersion)) {
@@ -692,7 +697,9 @@ class RootExecutionSession {
           ? { outputTextMode: "exact" as const }
           : {}),
         ...(isBlockedCompletion ? { disposition: "blocked" as const } : {}),
+        ...(authoredResponse.outputStopReason ? { outputStopReason: authoredResponse.outputStopReason } : {}),
         ...(finalObservation ? { finalObservation } : {}),
+        ...(executionReceipt ? { executionReceipt } : {}),
         ...(authoredResponse.memoryCandidates.length > 0
           ? { memoryCandidates: authoredResponse.memoryCandidates }
           : {}),

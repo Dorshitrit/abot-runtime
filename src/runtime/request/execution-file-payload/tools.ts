@@ -13,15 +13,19 @@ export type FilePayloadToolCatalog = Readonly<{
 }>;
 
 /** Reuse EA's contracts within the file author's observation-only tool scope. */
-export async function buildFilePayloadTools(provider: FilePayloadToolCatalog, input: FilePayloadInput) {
+export async function buildFilePayloadTools(
+  provider: FilePayloadToolCatalog, input: FilePayloadInput,
+) {
   const scoped = projectCapabilityScope({
     entries: provider.getDescriptors(), scope: input.call.workerCapabilityScope,
     descriptorOf: (entry) => entry,
   }).entries;
-  const capabilities = projectFilePayloadObservationCapabilities(scoped);
+  const discovered = input.call.capabilityDiscovery;
+  const offered = discovered ? scoped.filter(tool => discovered.capabilityIds.includes(tool.capabilityId)) : scoped;
+  const capabilities = projectFilePayloadObservationCapabilities(offered);
   if (capabilities.length === 0) return undefined;
   const contract: ExecutionAgentDecisionContractOptions = {
-    capabilities, activeCapabilityCatalogGroupIds: input.call.workerCapabilityScope?.catalogGroupIds,
+    capabilities,
     eligibleControlsEvidenceExecutionIds: input.settledCapabilityResults
       .filter((result) => result.callId === input.call.callId).map((result) => result.executionId),
     maxBatchCapabilityExecutions: EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX,

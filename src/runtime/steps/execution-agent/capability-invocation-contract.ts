@@ -1,6 +1,7 @@
-import type {
-  CapabilityControlsPartition,
-  CapabilityControlsSchema,
+import {
+  CAPABILITY_CONTROL_ID_MAX_LENGTH,
+  type CapabilityControlsPartition,
+  type CapabilityControlsSchema,
 } from "../../orchestration/capability-adapters/index.js";
 
 import type { ExecutionAgentDecisionValidationIssue } from "./contracts.js";
@@ -60,16 +61,19 @@ export function parseExecutionOperationObjective(
 export function normalizeGeneratedExecutionCapabilityControls(
   value: unknown,
   schema: CapabilityControlsSchema,
+  observedToolSchema?: CapabilityControlsSchema,
 ): unknown {
   const record = asRecord(value);
   if (!record) return value;
   const required = new Set(schema.required);
   return Object.fromEntries(
     Object.entries(record).filter(
-      ([controlId, controlValue]) =>
-        controlValue !== null ||
-        required.has(controlId) ||
-        !Object.hasOwn(schema.properties, controlId),
+      ([controlId, controlValue]) => {
+        if (controlValue !== null || required.has(controlId)) return true;
+        if (Object.hasOwn(schema.properties, controlId)) return false;
+        // A null unknown to an observation's entire contract cannot select or restrict it.
+        return !observedToolSchema || Object.hasOwn(observedToolSchema.properties, controlId);
+      },
     ),
   );
 }
@@ -78,16 +82,18 @@ export function executionCapabilityControlsIssue(
   params: Readonly<{
     issueCode: string;
     controlId?: string;
+    supportedControls?: readonly string[];
     path: string;
   }>,
 ): ExecutionAgentDecisionValidationIssue {
-  return {
-    code: `execution_agent_capability_${params.issueCode}`,
-    path: params.path,
-    message: params.controlId
-      ? `Capability control ${JSON.stringify(params.controlId)} failed ${params.issueCode}.`
-      : `Capability controls failed ${params.issueCode}.`,
-  };
+  const controlId = params.controlId;
+  const boundedId = controlId !== undefined && controlId.length <= CAPABILITY_CONTROL_ID_MAX_LENGTH ? controlId : undefined;
+  const path = boundedId ? `${params.path}.${boundedId}` : params.path;
+  const label = boundedId !== undefined ? `Capability control ${JSON.stringify(boundedId)}` : "Capability controls";
+  const message = params.issueCode === "controls_unknown" && params.supportedControls
+    ? `${label} not recognized. Supported controls: ${JSON.stringify(params.supportedControls)}.`
+    : `${label} failed ${params.issueCode}.`;
+  return { code: `execution_agent_capability_${params.issueCode}`, path, message };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

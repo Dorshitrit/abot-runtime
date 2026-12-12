@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import WebSocket, { type RawData } from "ws";
+import { isLongTermMemoryManagementErrorCode } from "../long-term-memory/management/contracts.js";
+import { LongTermMemoryManagementError } from "../long-term-memory/management/errors.js";
 import type { LocalRuntimeCallHandler } from "./contracts.js";
 import {
   decodeRpcFrame,
@@ -8,6 +10,7 @@ import {
 } from "./rpc-protocol.js";
 
 type PendingRpcCall = {
+  method: string;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
 };
@@ -37,7 +40,7 @@ export class LocalRuntimeRpcPeer {
       return Promise.reject(new Error("local_runtime_connection_lost"));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { method, resolve, reject });
       try {
         this.send({ kind: "call", id, method, args });
       } catch (error) {
@@ -104,7 +107,8 @@ export class LocalRuntimeRpcPeer {
       const pending = this.pending.get(frame.id);
       if (!pending) return;
       this.pending.delete(frame.id);
-      if (frame.kind === "error") pending.reject(restoreRpcError(frame));
+      if (frame.kind === "error")
+        pending.reject(restoreRpcError(pending.method, frame));
       else pending.resolve(frame.value);
     } catch {
       this.close();
@@ -126,6 +130,10 @@ export class LocalRuntimeRpcPeer {
           message: error instanceof Error ? error.message : String(error),
           ...(error instanceof Error ? { name: error.name } : {}),
           ...(hasRpcErrorCode(error) ? { code: error.code } : {}),
+          ...(frame.method.startsWith("memory.") &&
+          error instanceof LongTermMemoryManagementError
+            ? { memoryId: error.memoryId ?? null }
+            : {}),
         });
       } catch {
         this.close();
@@ -164,7 +172,19 @@ function hasRpcErrorCode(error: unknown): error is { code: string } {
   return typeof error.code === "string";
 }
 
-function restoreRpcError(frame: Extract<RpcFrame, { kind: "error" }>): Error {
+function restoreRpcError(
+  method: string,
+  frame: Extract<RpcFrame, { kind: "error" }>,
+): Error {
+  if (
+    method.startsWith("memory.") &&
+    frame.memoryId !== undefined &&
+    isLongTermMemoryManagementErrorCode(frame.code)
+  ) {
+    return new LongTermMemoryManagementError(frame.code, {
+      memoryId: frame.memoryId ?? undefined,
+    });
+  }
   const error = new Error(frame.message);
   if (frame.name !== undefined) error.name = frame.name;
   if (frame.code !== undefined) Object.assign(error, { code: frame.code });

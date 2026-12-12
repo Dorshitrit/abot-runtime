@@ -33,7 +33,7 @@ describe.each(ROOT_OUTPUT_POLICIES)(
   "$policyId root provider output limit",
   (policy) => {
     test.each(["decision", "response"] as const)(
-      "replaces incomplete %s with one deterministic canonical degraded result",
+      "replaces incomplete %s that yields no usable answer with one deterministic canonical degraded result",
       async (phase) => {
         const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
           if (input.modelStep === "degraded.finalization")
@@ -41,7 +41,7 @@ describe.each(ROOT_OUTPUT_POLICIES)(
           if (phase === "response" && input.modelStep === policy.decisionStep)
             return { text: rootRespondOutput(policy.policyId), meta: {} };
           return {
-            text: PARTIAL_OUTPUT,
+            text: phase === "response" ? "" : PARTIAL_OUTPUT,
             meta: { providerCompletionReason: "length" },
           };
         }));

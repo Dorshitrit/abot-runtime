@@ -129,10 +129,8 @@ function createScript(
         roleId: "worker",
         plan: {
           summary: plannerObjective,
-          items: [{ title: "Create the file", objective: workerObjective }],
+          items: [{ workerCapabilityScope: { catalogGroupIds: ["write"] }, title: "Create the file", objective: workerObjective }],
         },
-        selectedItemIndexes: [0],
-        workerCapabilityScope: { catalogGroupIds: ["write"] },
       }),
     },
     {
@@ -361,7 +359,7 @@ describe("Supervisor and Planner capability brief handoff", () => {
 
       try {
         await expect(runRequestRunner(request)).resolves.toEqual({
-          output: finalResponse,
+          output: finalResponse, executionReceipt: expect.any(Object),
         });
         expect(nextCall).toBe(script.length);
         for (const [input] of invoke.mock.calls.slice(1)) {

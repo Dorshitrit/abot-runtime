@@ -1,5 +1,6 @@
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { createAssessmentFormat } from "./evidence-assessment.js";
+import { authoredAssessmentSchema } from "./fused-decision-format.js";
 
 type Schema = Record<string, unknown>;
 
@@ -16,11 +17,11 @@ export function projectWorkerFusedOutputContract(
   selectionFormat: ModelGatewayJsonSchemaFormat,
   evidenceRefs: readonly string[],
 ): string {
-  const assessment = decisionSchema(createAssessmentFormat(evidenceRefs));
+  const assessment = authoredAssessmentSchema(decisionSchema(createAssessmentFormat(evidenceRefs)));
   const selection = decisionSchema(selectionFormat);
   return [
     `${WORKER_OUTPUT_TYPE_NOTATION} Apply the readiness rules above.`,
-    `{decision:{assessment:${renderType(assessment)},selection:${renderType(selection)}}}`,
+    `{decision:{selection:${renderType(selection)},assessment:${renderType(assessment)}}}`,
   ].join("\n");
 }
 

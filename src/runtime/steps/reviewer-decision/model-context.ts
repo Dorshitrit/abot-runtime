@@ -166,7 +166,6 @@ export function projectReviewerModelContext(
                 evidenceRef: item.evidenceRef,
                 outcome: item.outcome,
                 effect: item.effect,
-                summary: item.summary,
                 ...(item.references ? { references: item.references } : {}),
               }),
               "BEGIN BOUNDED EVIDENCE CONTENT",

@@ -256,7 +256,23 @@ test.each([
   });
   await expect(runRequestRunner(request)).resolves.toMatchObject({ output: answer });
   expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual(["execution.decision"]);
-  expect(countInputTokens).toHaveBeenCalledOnce();
+  const sent = invoke.mock.calls[0]![0];
+  const counts = countInputTokens.mock.calls.map(([input]) => input);
+  expect(counts).toHaveLength(memoryEnabled ? 2 : 1);
+  const currentUser = { role: "user", content: request.prompt };
+  const admission = counts.at(-1)!;
+  expect(admission.messages).toContainEqual(currentUser);
+  expect(admission.messages).toEqual(sent.messages);
+  expect(admission.format).toEqual(sent.format);
+  expect(admission.modelStep).toBe(sent.modelStep);
+  if (memoryEnabled) {
+    const fixed = counts[0]!;
+    expect(fixed).toMatchObject({ modelStep: sent.modelStep, format: sent.format });
+    expect(fixed.messages).toContainEqual({ role: "user", content: "." });
+    expect(fixed.messages).toContainEqual(memoryMessage);
+    expect(fixed.messages).not.toContainEqual(currentUser);
+    expect(JSON.stringify(fixed.messages)).toContain(methodology);
+  }
   expect(request.onAnswerToken).toHaveBeenCalledExactlyOnceWith(answer);
   expect(retrieve).toHaveBeenCalledTimes(memoryEnabled ? 1 : 0);
 });

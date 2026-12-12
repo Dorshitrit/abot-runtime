@@ -1,5 +1,10 @@
 import type { ModelGatewayRequest } from "../../types.js";
 
+export function isPlainFinalAnswer(request: ModelGatewayRequest): boolean {
+  return (request.modelStep === "execution.response" || request.modelStep === "supervisor.response")
+    && (request.format === undefined || readRecord(request.format)?.type === "text");
+}
+
 /** Content authoring consumes one message even when its wire format is plain text. */
 export function requiresSingleMessageOutput(
   request: ModelGatewayRequest,

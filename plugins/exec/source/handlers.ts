@@ -123,10 +123,11 @@ export function createExecHandlers(
     try {
       const command = readExecCommand(params.command);
       const pathResolver = (sandbox ? preparation?.sandboxPathResolver : undefined) ?? preparation?.runtimePathResolver ?? context?.runtimePathResolver;
+      const requestedCwd = params.cwd;
       const cwd = await resolveExecWorkingDirectory(
         pluginContext,
         sandbox && pathResolver ? { ...context, runtimePathResolver: pathResolver } : context,
-        params.cwd,
+        requestedCwd,
       );
       const filesystemStateBefore = sandbox ? null : await captureExecFilesystemSnapshot(
         cwd.absolutePath,
@@ -148,7 +149,8 @@ export function createExecHandlers(
       const snapshot = await processManager.start({
         scope,
         shellCommand: command,
-        cwd: cwd.absolutePath,
+        // Host normalization can add a Windows drive or erase traversal before sandbox validation.
+        cwd: sandbox && pathResolver && typeof requestedCwd === "string" ? requestedCwd : cwd.absolutePath,
         yieldAfterMs: Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
         idleTimeoutMs: execution.idleTimeoutMs,
         hardTimeoutMs: execution.hardTimeoutMs,

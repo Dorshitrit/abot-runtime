@@ -57,9 +57,10 @@ describe("OpenAI API EA decision stable context prefix", () => {
     const promptIndex = current.messages.findIndex(({ content }) => content === fixture.request.prompt);
     expect(current.messages.filter(({ content }) => content === fixture.request.prompt)).toHaveLength(1);
     const stateIndex = capsuleIndex(current.messages, "runtime_execution_state_v1");
-    const catalogIndex = capsuleIndex(current.messages, "runtime_execution_capability_catalog_v1");
+    const catalogIndex = capsuleIndex(current.messages, "runtime_tool_search_results_v1");
     const toolIndex = current.messages.findIndex(({ role }) => role === "tool");
-    expect(current.messages[1]?.content).toMatch(/^Tool groups:/);
+    expect(current.messages[1]?.content).toBe(fixture.request.prompt);
+    expect(catalogIndex).toBeGreaterThan(promptIndex);
     expect(catalogIndex).toBeLessThan(toolIndex);
     expect(promptIndex).toBeLessThan(toolIndex);
     expect(stateIndex).toBeLessThan(toolIndex);

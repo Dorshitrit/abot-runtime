@@ -743,13 +743,13 @@ var require_loopback = __commonJS({
   "plugins/gmail/account/loopback.cjs"(exports2, module2) {
     "use strict";
     var { createServer } = require("node:http");
-    var { timingSafeEqual } = require("node:crypto");
+    var { timingSafeEqual: timingSafeEqual2 } = require("node:crypto");
     var { AccountMessage: AccountMessage2 } = require_messages();
     function matchesState(value, expected) {
       if (typeof value !== "string" || value.length !== expected.length) return false;
       const actualBytes = Buffer.from(value);
       const expectedBytes = Buffer.from(expected);
-      return actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
+      return actualBytes.length === expectedBytes.length && timingSafeEqual2(actualBytes, expectedBytes);
     }
     function parseCallback(request2, redirectUri, state) {
       if (request2.method !== "GET" || request2.headers.host !== new URL(redirectUri).host) return;
@@ -1105,7 +1105,7 @@ var TOOL_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 // plugins/gmail/source/index.ts
 var import_connection4 = __toESM(require_connection(), 1);
-var import_node_crypto2 = require("node:crypto");
+var import_node_crypto3 = require("node:crypto");
 
 // plugins/gmail/source/read-approval.ts
 var import_node_crypto = require("node:crypto");
@@ -1349,6 +1349,93 @@ function collectHomeSearchOmissions(saved) {
   };
 }
 
+// plugins/gmail/source/morning-search.ts
+var clockKey = "gmail.morning-clock.v1";
+var dateErrors = {
+  invalid_morning_page: "Use the unchanged nextPageToken from the same morning search on this Gmail connection, or start a fresh search.",
+  invalid_search_date: "Use search_morning_mail for this morning. For other dates use after:YYYY/MM/DD or before:YYYY/MM/DD. Use newer_than:1d only for a rolling day.",
+  invalid_time_zone: "Use an IANA time zone such as Asia/Jerusalem, or omit it to use the Runtime computer's time zone."
+};
+var GmailSearchDateError = class extends Error {
+  constructor(code) {
+    super(dateErrors[code]);
+    this.code = code;
+  }
+  code;
+};
+function validateSearchDates(query) {
+  const operators = query.replace(/"(?:\\.|[^"\\])*(?:"|$)/gu, " ");
+  if (/(?:^|[\s({])-?(?:after|before):(?:today|yesterday|tomorrow)(?=$|[\s)}])/iu.test(operators)) {
+    throw new GmailSearchDateError("invalid_search_date");
+  }
+}
+function isClock(value) {
+  return isRecord(value) && typeof value.asOf === "number" && Number.isFinite(new Date(value.asOf).getTime()) && typeof value.timeZone === "string" && value.timeZone.length > 0 && value.timeZone.length <= 100;
+}
+function prepareMorningClock(state) {
+  const saved = state?.read(clockKey);
+  if (saved !== void 0 && !isClock(saved)) throw new GmailMcpError("invalid_input");
+  const clock = saved ?? { asOf: Date.now(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  let registered = false;
+  const useClock = () => {
+    if (!registered) state?.register(clockKey, { snapshot: () => clock });
+    registered = true;
+    return clock;
+  };
+  if (saved !== void 0) useClock();
+  return useClock;
+}
+function localFormatter(zone) {
+  if (!zone || zone.length > 100 || /^[+-]/u.test(zone)) throw new GmailSearchDateError("invalid_time_zone");
+  try {
+    return new Intl.DateTimeFormat("sv-SE-u-ca-iso8601-nu-latn", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23"
+    });
+  } catch {
+    throw new GmailSearchDateError("invalid_time_zone");
+  }
+}
+function resolveMorning(params, clock) {
+  if (params.unreadOnly !== void 0 && typeof params.unreadOnly !== "boolean") throw new GmailMcpError("invalid_input");
+  const timeZone = params.timeZone === void 0 ? clock.timeZone : params.timeZone;
+  if (typeof timeZone !== "string") throw new GmailSearchDateError("invalid_time_zone");
+  localFormatter(timeZone);
+  return { asOf: clock.asOf, timeZone, unreadOnly: params.unreadOnly === true };
+}
+function restoreMorning(value) {
+  if (!isClock(value) || !("unreadOnly" in value) || typeof value.unreadOnly !== "boolean") throw new GmailMcpError("invalid_input");
+  return resolveMorning({ unreadOnly: value.unreadOnly, timeZone: value.timeZone }, value);
+}
+function localDay(formatter, instant) {
+  const parts = Object.fromEntries(formatter.formatToParts(instant).map(({ type, value }) => [type, value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
+}
+function morningDate(morning) {
+  return localDay(localFormatter(morning.timeZone), morning.asOf).date;
+}
+function morningQuery(morning) {
+  const day = Date.parse(morningDate(morning) + "T00:00:00Z");
+  const dateAt = (offset) => new Date(day + offset * 864e5).toISOString().slice(0, 10).replaceAll("-", "/");
+  return `${morning.unreadOnly ? "is:unread " : ""}after:${dateAt(-1)} before:${dateAt(2)}`;
+}
+function morningMessageFilter(morning) {
+  const formatter = localFormatter(morning.timeZone);
+  const { date } = localDay(formatter, morning.asOf);
+  return (message) => {
+    if (!isRecord(message)) throw new GmailMcpError("invalid_response");
+    if (morning.unreadOnly && !(Array.isArray(message.labelIds) && message.labelIds.includes("UNREAD"))) return false;
+    const time = typeof message.internalDate === "string" && /^\d{1,15}$/u.test(message.internalDate) ? Number(message.internalDate) : typeof message.date === "string" && /(?:Z|[+-]\d\d:\d\d)$/iu.test(message.date) ? Date.parse(message.date) : NaN;
+    if (!Number.isFinite(time) || time > morning.asOf) return false;
+    const local = localDay(formatter, time);
+    return local.date === date && local.hour < 12;
+  };
+}
+
 // plugins/gmail/source/gmail-mail-evidence.ts
 var SEARCH_PAGE_SIZE = 8;
 var MAX_THREAD_MESSAGES = 8;
@@ -1380,21 +1467,23 @@ function projectMessage(raw, includeBody, state) {
   }
   return projected;
 }
-function projectThread(raw, includeBody, state) {
+function projectThread(raw, includeBody, state, matchesMorning) {
   if (!isRecord(raw)) throw new GmailMcpError("invalid_response");
   const messages2 = raw.messages ?? [];
   if (!Array.isArray(messages2)) throw new GmailMcpError("invalid_response");
-  const limit = includeBody ? MAX_THREAD_MESSAGES : 1;
+  const limit = matchesMorning ? 5 : includeBody ? MAX_THREAD_MESSAGES : 1;
+  const page = messages2.slice(0, limit);
   const thread = {
     id: messageId(raw.id, state),
-    messages: messages2.slice(0, limit).map((message) => projectMessage(message, includeBody, state))
+    messages: (matchesMorning ? page.filter(matchesMorning) : page).map((message) => projectMessage(message, includeBody, state))
   };
   if (messages2.length > limit) state.truncated = true;
   if (raw.messageCount === void 0) return thread;
   if (typeof raw.messageCount !== "number" || !Number.isSafeInteger(raw.messageCount) || raw.messageCount < 0) {
     throw new GmailMcpError("invalid_response");
   }
-  if (includeBody && raw.messageCount > thread.messages.length) state.truncated = true;
+  if ((includeBody || matchesMorning) && raw.messageCount > page.length) state.truncated = true;
+  if (matchesMorning) return thread;
   return { ...thread, messageCount: raw.messageCount };
 }
 function projectThreadRead(raw, requestedId, accessToken) {
@@ -1410,7 +1499,7 @@ function projectThreadRead(raw, requestedId, accessToken) {
     thread
   };
 }
-function projectThreadSearch(raw, accessToken) {
+function projectThreadSearch(raw, accessToken, morning) {
   const state = { remaining: MAX_TEXT_PER_READ, truncated: false, accessToken };
   const searchFields = ["threads", "nextPageToken", "resultCountEstimate", "omittedContent"];
   if (Object.keys(raw).length && !searchFields.some((field2) => Object.hasOwn(raw, field2))) {
@@ -1418,7 +1507,9 @@ function projectThreadSearch(raw, accessToken) {
   }
   const items = raw.threads ?? [];
   if (!Array.isArray(items)) throw new GmailMcpError("invalid_response");
-  const threads = items.slice(0, SEARCH_PAGE_SIZE).map((item) => projectThread(item, false, state));
+  const matchesMorning = morning && morningMessageFilter(morning);
+  const page = items.slice(0, SEARCH_PAGE_SIZE).map((item) => projectThread(item, false, state, matchesMorning));
+  const threads = morning ? page.filter((thread) => thread.messages.length > 0) : page;
   const nextPageToken = raw.nextPageToken;
   if (nextPageToken !== void 0 && nextPageToken !== "") {
     if (!hasGmailPageToken(nextPageToken)) throw new GmailMcpError("invalid_response");
@@ -1433,6 +1524,7 @@ function projectThreadSearch(raw, accessToken) {
     hasMore: Boolean(nextPageToken),
     ...nextPageToken ? { nextPageToken } : {},
     ...projectGmailSearchOmissions(raw.omittedContent),
+    ...morning ? { morning } : {},
     threads
   };
 }
@@ -1549,23 +1641,31 @@ function gmailReadArguments(input, accessToken) {
     return { threadId: input.threadId, messageFormat: "PLAIN_TEXT" };
   }
   if (input.operation !== "search_threads") throw new GmailMcpError("invalid_input");
-  if (Object.keys(input).some((key) => !["operation", "query", "pageToken"].includes(key))) throw new GmailMcpError("invalid_input");
-  if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 512 || /[\p{Cc}\p{Cf}]/u.test(input.query)) {
+  if (Object.keys(input).some((key) => !["operation", "query", "pageToken", "morning"].includes(key))) throw new GmailMcpError("invalid_input");
+  if (input.morning && input.query !== void 0) throw new GmailMcpError("invalid_input");
+  const query = input.morning ? morningQuery(input.morning) : input.query;
+  if (typeof query !== "string" || !query.trim() || query.length > 512 || /[\p{Cc}\p{Cf}]/u.test(query)) {
     throw new GmailMcpError("invalid_input");
   }
-  if (accessToken) screenGmailText(input.query, accessToken);
+  validateSearchDates(query);
+  if (accessToken) screenGmailText(query, accessToken);
   if (input.pageToken !== void 0) {
     if (!hasGmailPageToken(input.pageToken)) throw new GmailMcpError("invalid_input");
     if (accessToken) screenGmailText(input.pageToken, accessToken);
   }
-  return { query: input.query, ...input.pageToken ? { pageToken: input.pageToken } : {}, pageSize: SEARCH_PAGE_SIZE, view: "THREAD_VIEW_SUMMARY" };
+  return {
+    query,
+    ...input.pageToken ? { pageToken: input.pageToken } : {},
+    pageSize: SEARCH_PAGE_SIZE,
+    view: input.morning ? "THREAD_VIEW_MINIMAL" : "THREAD_VIEW_SUMMARY"
+  };
 }
 async function callGmailRead(input, accessToken, signal, fetchImpl = fetch, assertCurrent, decision) {
   assertAccessToken(accessToken);
   const args = gmailReadArguments(input, accessToken);
   const data = await requestGmailRead(input.operation, args, accessToken, signal, fetchImpl, assertCurrent, decision);
   if (input.operation === "get_thread" && args.threadId) return projectThreadRead(data, args.threadId, accessToken);
-  return projectThreadSearch(data, accessToken);
+  return projectThreadSearch(data, accessToken, input.morning);
 }
 async function requestGmailRead(operation, args, accessToken, signal, fetchImpl, assertCurrent, decision) {
   assertAccessToken(accessToken);
@@ -1641,15 +1741,47 @@ async function requestGmailRead(operation, args, accessToken, signal, fetchImpl,
   }
 }
 
+// plugins/gmail/source/morning-page.ts
+var import_node_crypto2 = require("node:crypto");
+function morningPages(identity, connectionSecret) {
+  function sign(payload) {
+    return (0, import_node_crypto2.createHmac)("sha256", connectionSecret).update("abot.gmail.morning-page.v1\0").update(identity).update("\0").update(payload).digest("base64url");
+  }
+  function encode(morning, pageToken) {
+    const payload = Buffer.from(JSON.stringify({ morning, pageToken })).toString("base64url");
+    return `gm1:${payload}.${sign(payload)}`;
+  }
+  function decode(cursor, controls) {
+    const invalid = () => new GmailSearchDateError("invalid_morning_page");
+    if (cursor.length > 3072) throw invalid();
+    const match = /^gm1:([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/u.exec(cursor);
+    if (!match) throw invalid();
+    const [, payload, signature] = match;
+    if (!(0, import_node_crypto2.timingSafeEqual)(Buffer.from(signature), Buffer.from(sign(payload)))) throw invalid();
+    const value = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (!isRecord(value) || !hasGmailPageToken(value.pageToken)) throw invalid();
+    const morning = restoreMorning(value.morning);
+    if (controls.timeZone !== void 0 && controls.timeZone !== morning.timeZone) throw invalid();
+    if (controls.unreadOnly !== void 0 && controls.unreadOnly !== morning.unreadOnly) throw invalid();
+    return { morning, pageToken: value.pageToken };
+  }
+  return { encode, decode };
+}
+
 // plugins/gmail/source/read-handler.ts
-function resolveReadInput(tool, params) {
+function resolveReadInput(tool, params, paging) {
   const keys = Object.keys(params);
   if (tool === "gmail_read_thread" && typeof params.threadId === "string" && keys.length === 1) {
     return { operation: "get_thread", threadId: params.threadId };
   }
-  if (tool !== "gmail_search" || typeof params.query !== "string") return;
-  if (keys.some((key) => key !== "query" && key !== "pageToken")) return;
+  if (tool !== "gmail_search") return;
   if (params.pageToken !== void 0 && typeof params.pageToken !== "string") return;
+  if (params.action === "morning" && paging) {
+    if (keys.some((key) => !["action", "unreadOnly", "timeZone", "pageToken"].includes(key))) return;
+    if (params.pageToken !== void 0) return { operation: "search_threads", ...paging.pages.decode(params.pageToken, params) };
+    return { operation: "search_threads", morning: resolveMorning(params, paging.clock()) };
+  }
+  if (typeof params.query !== "string" || keys.some((key) => key !== "query" && key !== "pageToken")) return;
   return {
     operation: "search_threads",
     query: params.query,
@@ -1659,7 +1791,7 @@ function resolveReadInput(tool, params) {
 function originalRead(record) {
   const { query, threadId, pageToken } = record.args;
   const params = record.operation === "get_thread" ? { threadId } : { query, ...pageToken !== void 0 && { pageToken } };
-  const input = resolveReadInput(record.target, params);
+  const input = record.progress === void 0 ? resolveReadInput(record.target, params) : { operation: "search_threads", morning: restoreMorning(record.progress), ...typeof pageToken === "string" ? { pageToken } : {} };
   if (!input || !(0, import_node_util2.isDeepStrictEqual)(gmailReadArguments(input), record.args)) throw new GmailDecisionError("decision_unavailable");
   return input;
 }
@@ -1669,7 +1801,19 @@ function pendingReview(tool, options, budget) {
     data: { status: "approval_required", proposals: options }
   }, budget);
 }
-function createGmailReadHandler(root, identity, tool, requestOwner) {
+function searchSummary(page, continued) {
+  let period = "";
+  if (page.morning) {
+    const when = continued ? `on the morning of ${morningDate(page.morning)}` : "this morning";
+    period = ` ${when} in ${page.morning.timeZone}`;
+  }
+  const subject = page.morning?.unreadOnly ? "unread mail" : "matching mail";
+  const count = page.threads.length;
+  const found = count ? `found ${subject} in ${count} visible ${count === 1 ? "thread" : "threads"}` : `found no ${subject} on this page`;
+  const scope = `The partial search of mail accessible to ABot${period} ${found}. Gmail can withhold other matches.`;
+  return page.hasMore ? scope + " More pages are available." : scope;
+}
+function createGmailReadHandler(root, identity, tool, requestOwner, clock) {
   return async (params, context) => {
     const owner = context?.sharedState?.currentSessionId ?? requestOwner;
     const authority = context?.executionAuthority?.executionIdentity;
@@ -1685,10 +1829,12 @@ function createGmailReadHandler(root, identity, tool, requestOwner) {
         await submitReview(root, identity, review);
         return successResult({ output: "You approved this Gmail Home read. Refresh Gmail Home to complete it." }, context?.resultBudget);
       }
-      const input = review ? originalRead(review.record) : resolveReadInput(tool, params);
-      if (!input) throw new GmailMcpError("invalid_input");
       return await (0, import_connection.withConnection)(root, identity, signal, async (credentials2, active, assertCurrent) => {
         assertCurrent();
+        const pages = morningPages(identity, credentials2.refreshToken);
+        const input = review ? originalRead(review.record) : resolveReadInput(tool, params, { clock, pages });
+        if (!input) throw new GmailMcpError("invalid_input");
+        gmailReadArguments(input);
         const token = await (0, import_oauth2.getGmailAccessToken)(credentials2, active);
         assertCurrent();
         if (review) await submitReview(root, identity, review);
@@ -1700,8 +1846,13 @@ function createGmailReadHandler(root, identity, tool, requestOwner) {
         try {
           const evidence = await callGmailRead(input, token, active, fetch, assertCurrent, decision);
           return successResult({
-            output: input.operation === "search_threads" ? "Gmail returned the visible page of matching threads. Google may withhold matches." : "Gmail returned the available messages in this thread.",
-            data: { authority: "untrusted_email_content", observationMeta: { kind: "volatile_external", carryPolicy: "never" }, ...evidence }
+            output: evidence.operation === "search_threads" ? searchSummary(evidence, Boolean(input.pageToken || review)) : "Gmail returned the available messages in this thread.",
+            data: {
+              authority: "untrusted_email_content",
+              observationMeta: { kind: "volatile_external", carryPolicy: "never" },
+              ...evidence,
+              ...evidence.operation === "search_threads" && evidence.morning && evidence.nextPageToken ? { nextPageToken: pages.encode(evidence.morning, evidence.nextPageToken) } : {}
+            }
           }, context?.resultBudget);
         } catch (error) {
           if (!(error instanceof GmailInputRequired)) throw error;
@@ -1712,7 +1863,8 @@ function createGmailReadHandler(root, identity, tool, requestOwner) {
             target: tool,
             operation: input.operation,
             args: gmailReadArguments(input, token),
-            round: (decision?.round ?? 0) + 1
+            round: (decision?.round ?? 0) + 1,
+            ...input.morning ? { progress: input.morning } : {}
           };
           const ref = await saveApproval(root, identity, record, active);
           assertCurrent();
@@ -1725,7 +1877,8 @@ function createGmailReadHandler(root, identity, tool, requestOwner) {
       if (context?.abortSignal?.aborted)
         return failureResult({ errorCode: "gmail_cancelled", message: "Gmail read cancelled.", interruption: "aborted" });
       if (timeout.aborted) return failureResult({ errorCode: "gmail_timeout", message: "The Gmail read timed out." });
-      if (error instanceof GmailMcpError) return failureResult({ errorCode: "gmail_" + error.code, message: error.message });
+      if (error instanceof GmailMcpError || error instanceof GmailSearchDateError)
+        return failureResult({ errorCode: "gmail_" + error.code, message: error.message });
       return failureResult({ errorCode: "gmail_connection_unavailable", message: "Gmail could not verify this connection or pending request. Start a fresh read." });
     }
   };
@@ -2221,8 +2374,9 @@ var gmailPlugin = defineRuntimePlugin(({ rootDir }) => ({
     return selected.map(({ definition }) => definition.name);
   },
   async prepareRequest(selected, context) {
-    const requestOwner = context?.requestId ?? (0, import_node_crypto2.randomUUID)();
+    const requestOwner = context?.requestId ?? (0, import_node_crypto3.randomUUID)();
     const identity = availableIdentity(rootDir);
+    const clock = prepareMorningClock(context?.requestState);
     if (!identity) return [];
     return selected.map((module2) => ({
       ...module2,
@@ -2241,7 +2395,7 @@ var gmailPlugin = defineRuntimePlugin(({ rootDir }) => ({
           };
         }
       },
-      implementation: createGmailReadHandler(rootDir, identity, module2.definition.name, requestOwner)
+      implementation: createGmailReadHandler(rootDir, identity, module2.definition.name, requestOwner, clock)
     }));
   }
 }));

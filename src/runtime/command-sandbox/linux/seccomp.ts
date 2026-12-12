@@ -73,7 +73,9 @@ export function linuxSeccomp(arch: LinuxSandboxArch): Buffer {
   // PR_SET_NAME / GET_NAME and GET_DUMPABLE. Keep PR_SET_PDEATHSIG under launcher control.
   restricted(x64 ? 157 : 167, [[16, [15, 16, 3]]]);
   // FIONREAD, FIONBIO, TIOCGWINSZ and TCGETS. No terminal is mounted.
-  restricted(x64 ? 16 : 29, [[24, [0x541b, 0x5421, 0x5413, 0x5401]]]);
+  // FIONCLEX and FIOCLEX only set a descriptor's close-on-exec flag, as the allowed fcntl does.
+  // CPython uses them on a script file it opens and treats "unavailable" as a failed open.
+  restricted(x64 ? 16 : 29, [[24, [0x541b, 0x5421, 0x5413, 0x5401, 0x5450, 0x5451]]]);
   // libuv constructs child stdio with an unnamed AF_UNIX stream pair.
   // Accept protocol 0 and the close-on-exec/nonblocking flags used on Linux.
   const stream = 1, nonblock = 0x800, cloexec = 0x80000;

@@ -8,7 +8,7 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { handleRunRequest } from "../request/handler.js";
-import { EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER as GROUP_HEADER } from "../steps/execution-agent/state-context.js";
+import { PLUGIN_DISCOVERY_CATALOG_HEADER as GROUP_HEADER } from "../context/capability-descriptions.js";
 import {
   capsules,
   decision,
@@ -18,7 +18,7 @@ import {
 } from "./support/filesystem-scope-integration-fixture.js";
 
 const GROUP_KIND = "runtime_execution_capability_group_catalog_v1";
-const ACTIVE_KIND = "runtime_execution_capability_catalog_v1";
+const ACTIVE_KIND = "runtime_tool_search_results_v1";
 const OBSERVE_SUMMARY =
   "Observe exactly one fixture item.\nPreserve this exact second line: itemId.";
 const CHANGE_SUMMARY = "Change exactly one fixture item.";
@@ -30,7 +30,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("retains complete overlapping discovery and exact executable controls across closed, partial and full scopes", async () => {
+test("rejects an unmatched operation and executes each matched operation with exact controls", async () => {
   const fixture = await filesystemScopeFixture("execution-agent-v1");
   const observe = vi.fn<ToolModuleDeclaration["implementation"]>(async () =>
     successResult({ output: "Observed the selected fixture item." }),
@@ -66,8 +66,7 @@ test("retains complete overlapping discovery and exact executable controls acros
       {
         step: "execution.decision",
         output: decision({
-          action: "open_capability_scope",
-          catalogGroupIds: ["beta", "alpha"],
+          action: "search_tools", query: "observe_item",
         }),
       },
       {
@@ -91,8 +90,7 @@ test("retains complete overlapping discovery and exact executable controls acros
       {
         step: "execution.decision",
         output: decision({
-          action: "extend_capability_scope",
-          catalogGroupIds: ["omega"],
+          action: "search_tools", query: "change_item",
         }),
       },
       {
@@ -122,44 +120,13 @@ test("retains complete overlapping discovery and exact executable controls acros
         messages(input).filter(({ content }) =>
           content.startsWith(GROUP_HEADER),
         ),
-      ).toEqual([
-        { role: "user", content: `${GROUP_HEADER} alpha: change_item_fixture, observe_item_fixture | beta: change_item_fixture, observe_item_fixture | omega: inspect_and_change_fixture` },
-      ]);
-      const offeredGroups = decisionVariants(input).flatMap(
-        ({ properties }) => properties.catalogGroupIds?.items.enum ?? [],
-      );
-      expect(offeredGroups).toEqual(
-        [["alpha", "beta", "omega"], ["omega"], ["omega"], ["omega"], [], []][
-          decisionTurn - 1
-        ],
-      );
+      ).toEqual([]);
       const activeCatalog = capsules(input, ACTIVE_KIND);
-      const expectedActive =
-        decisionTurn === 1
-          ? []
-          : [
-              {
-                capabilityId: "observe_item",
-                effect: "observation",
-                summary: OBSERVE_SUMMARY,
-              },
-              {
-                capabilityId: "change_item",
-                effect: "mutation",
-                summary: CHANGE_SUMMARY,
-              },
-              ...(decisionTurn >= 5
-                ? [
-                    {
-                      capabilityId: "inspect_and_change",
-                      effect: "mixed",
-                      summary: MIXED_SUMMARY,
-                    },
-                  ]
-                : []),
-            ];
+      const expectedActive = decisionTurn === 1 ? [] : decisionTurn < 5
+        ? [{ capabilityId: "observe_item", effect: "observation", summary: OBSERVE_SUMMARY }]
+        : [{ capabilityId: "change_item", effect: "mutation", summary: CHANGE_SUMMARY }];
       expect(activeCatalog).toHaveLength(decisionTurn === 1 ? 0 : 1);
-      const active = activeCatalog[0]?.capabilities ?? [];
+      const active = activeCatalog[0]?.matches ?? [];
       expect(active).toEqual(expect.arrayContaining(expectedActive));
       expect(active).toHaveLength(expectedActive.length);
       const catalogText = messages(input)
@@ -241,7 +208,7 @@ test("retains complete overlapping discovery and exact executable controls acros
   }
 });
 
-test("a greeting receives the same closed catalog with one or 32 operations in one tool", async () => {
+test("a greeting receives the same initial offer with one or 32 operations in one tool", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-13T00:00:00.000Z"));
   const projections: unknown[] = [];
@@ -308,12 +275,12 @@ test("a greeting receives the same closed catalog with one or 32 operations in o
         messages(initial).filter(({ content }) =>
           content.startsWith(GROUP_HEADER),
         ),
-      ).toEqual([{ role: "user", content: `${GROUP_HEADER} dynamic_group: dynamic_fixture` }]);
+      ).toEqual([]);
       expect(
         decisionVariants(initial).flatMap(
           ({ properties }) => properties.catalogGroupIds?.items.enum ?? [],
         ),
-      ).toEqual(["dynamic_group"]);
+      ).toEqual([]);
       expect(invocationVariants(initial)).toEqual([]);
       expect(capsules(initial, ACTIVE_KIND)).toEqual([]);
       expect(

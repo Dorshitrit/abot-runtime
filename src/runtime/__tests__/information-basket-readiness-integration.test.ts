@@ -66,14 +66,14 @@ async function requestFixture() {
     },
   };
   return {
-    async run(policy: SnapshotPolicy, basket?: ReturnType<typeof basketStub>, beforeModel?: (input: SnapshotModelInput) => void | Promise<void>) {
+    async run(policy: SnapshotPolicy, basket?: ReturnType<typeof basketStub>, beforeModel?: (input: SnapshotModelInput) => void | Promise<void>, searchQuery?: string, keepToolIds?: readonly string[]) {
       const executed = vi.fn();
       const readSkill = vi.fn(builtinKnowledgeSkillStore.read);
       const skills = { ...builtinKnowledgeSkillStore, read: readSkill };
       const modules = [unrelatedTool(executed), createKnowledgeSkillsToolModule(skills),
         ...(basket ? [createInformationBasketToolModule(basket.service)] : [])];
       const registry = createConfiguredToolRegistry(config, modules);
-      const model = createSnapshotModelScript({ policy, capabilityId: "fixture_basic", channel: "local", beforeModel });
+      const model = createSnapshotModelScript({ policy, capabilityId: "fixture_basic", channel: "local", beforeModel, searchQuery, keepToolIds });
       const sessions = createInMemorySessionStore();
       await sessions.getOrCreateSession("readiness-session");
       await sessions.updateSessionTitle("readiness-session", "Readiness fixture");
@@ -144,14 +144,14 @@ test.each(policies)("%s handler keeps unavailable basket out of model inputs wit
 test.each(["execution-agent-v1"] as const)("%s keeps a ready basket available after optional search finds no matches", async policy => {
   const f = await requestFixture();
   const basket = basketStub(true);
-  const result = await f.run(policy, basket);
+  const result = await f.run(policy, basket, undefined, "fixture_basic list_information_sources", ["list_information_sources"]);
   assertCompleted(result);
   expect(basket.search).toHaveBeenCalledOnce();
   const inputs = result.model.invoke.mock.calls.map(([input]) => input);
   assertBasketSkillMetadata(inputs, policy);
   const decisions = inputs.filter(input => input.modelStep === "execution.decision");
   expect(decisions.length).toBeGreaterThan(1);
-  expect(JSON.stringify(decisions.at(-1)!.messages)).toContain("information_basket");
+  expect(JSON.stringify(decisions.at(-1)!.format)).toContain('"list_information_sources"');
   expect(JSON.stringify(inputs.map(input => input.messages))).not.toContain("runtime_information_basket_candidates_v1");
   expect(basket.readSource).not.toHaveBeenCalled();
 });

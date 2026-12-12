@@ -14,10 +14,8 @@ export function withPlannerApprovalScope(
         ? {
           action: "invoke_role", roleId: "worker",
           plan: { summary: "Perform the fixture action.", items: [
-            { title: "Act", objective: "Perform the exact fixture actions." },
+            { workerCapabilityScope: { catalogGroupIds }, title: "Act", objective: "Perform the exact fixture actions." },
           ] },
-          selectedItemIndexes: [0],
-          workerCapabilityScope: { catalogGroupIds },
         }
         : { action: "return_result", result: "The fixture action settled." };
       return { text: JSON.stringify({ decision }), meta: {} };

@@ -581,7 +581,7 @@ function projectRejectedCommand(
       ...(Number.isInteger(command.invocationAttempt)
         ? { attemptedInvocationAttempt: command.invocationAttempt as number }
         : {}),
-      ...(command.mode === "open" || command.mode === "extend"
+      ...(command.mode === "open" || command.mode === "extend" || command.mode === "discover" || command.mode === "retain"
         ? { attemptedCapabilityScopeMode: command.mode }
         : {}),
       ...(Array.isArray(command.catalogGroupIds)

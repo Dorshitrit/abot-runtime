@@ -35,6 +35,7 @@ export function buildWorkerExecutionReport(
   const dependencyResults = readVisibleDependencies(messages, source);
   const checkpoints = readVisibleCheckpoints(messages);
   const operationSupervision = readVisibleSupervision(messages, source, assessment);
+  const ownOutcomes = projectOwnOutcomes(requestToolResults, source.callId);
   return JSON.stringify({
     kind: "runtime_worker_execution_report_v1",
     authority: "reference_data",
@@ -43,8 +44,9 @@ export function buildWorkerExecutionReport(
     invocationAttempt: source.invocationAttempt,
     sourceRevision: source.requestToolResults.sourceRevision,
     presenceEffect: "Transfers existing evidence only; the assessment is model judgment, not a new execution, verified completion, or action authority. Omitted detail is not evidence of absence.",
+    ownExecution: summarizeOwnExecution(ownOutcomes),
     assessment: { authority: "accepted_model_judgment", ...assessment.decision },
-    executionOutcomes: projectOwnOutcomes(requestToolResults, source.callId),
+    executionOutcomes: ownOutcomes,
     evidence: {
       ...(requestToolResults ? { requestToolResults } : {}),
       dependencyResults,
@@ -83,6 +85,18 @@ function projectOwnOutcomes(capsule: RecordValue | undefined, callId: string): r
     outcomes.set(result.executionId, pickFields(result, OUTCOME_FIELDS));
   }
   return [...outcomes.values()];
+}
+
+/** States the call footprint as a runtime fact, so an empty outcome list is not left to inference. */
+function summarizeOwnExecution(outcomes: readonly RecordValue[]): RecordValue {
+  const succeeded = outcomes.filter(({ outcome }) => outcome === "succeeded");
+  return {
+    authority: "runtime_observed",
+    settledExecutionCount: outcomes.length,
+    succeededExecutionCount: succeeded.length,
+    succeededMutationCount: succeeded.filter(({ observedEffect }) => observedEffect === "mutation").length,
+    presenceEffect: "Counts only capability executions this call itself ran. settledExecutionCount 0 means this call ran no capability and changed no file, system or external state itself; dependency results are the work of other calls. A returned or completed call with settledExecutionCount 0 performed no action, whatever its assessment says.",
+  };
 }
 
 function readVisibleDependencies(messages: readonly ChatMessage[], source: WorkerResultAuthorSource): readonly RecordValue[] {

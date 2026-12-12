@@ -1,5 +1,5 @@
 import { isAssistantInitiativeMessage } from "../assistant-initiative-message.js";
-import { blockedCompletionFields } from "../../shared/completion-disposition.js";
+import { completionDisplayFields, outputStopReasonFields } from "../../shared/completion-disposition.js";
 import { projectSessionRequestLifecycle } from "../request-lifecycle/projection.js";
 import { requestEventSnapshotKey } from "../../shared/request-event-snapshots.js";
 import type {
@@ -80,8 +80,10 @@ export function toEpochMs(timestamp: string): number {
 export function toClientReplayEvent(
   event: SessionRuntimeEvent,
 ): Record<string, unknown> {
+  const { outputStopReason, ...payload } = event.payload;
   return {
-    ...event.payload,
+    ...payload,
+    ...outputStopReasonFields(event.type === "completed" && payload.disposition !== "blocked" && outputStopReason),
     type: event.type,
     requestId: event.requestId,
     seqNo: event.seqNo,
@@ -98,7 +100,7 @@ export function getRequestFinalState(
       return {
         status: "completed",
         output: event.payload.output,
-        ...blockedCompletionFields(event.payload.disposition),
+        ...completionDisplayFields(event.payload.disposition, event.payload.outputStopReason),
         completedAt: toEpochMs(event.timestamp),
       };
     }
@@ -214,6 +216,7 @@ export function toSnapshotMessage(
     sessionId,
     role: message.role,
     text: message.content,
+    ...outputStopReasonFields(message.role === "assistant" && message.outputStopReason),
     source: messageSource(message),
     createdAt: toEpochMs(message.createdAt),
     requestId: resolveRequestId(message),

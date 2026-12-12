@@ -59,7 +59,7 @@ export function renderConversationFilesCard({ root, documentRoot: doc, direct, f
   function writeForm(file, removing) {
     return createFileMutationForm({ documentRoot: doc,
       url: removing ? file.discardUrl : file.applyUrl, token: removing ? file.discardToken : file.applyToken,
-      label: removing ? "Discard changes" : "Apply to project", className: "answer-file-action",
+      label: removing ? "Discard changes" : file.rename ? "Apply rename" : "Apply to project", className: "answer-file-action",
       begin: () => beginMutation(file, removing ? "discard" : "apply") });
   }
   function revealForm(file, direct = false) {
@@ -108,9 +108,13 @@ export function renderConversationFilesCard({ root, documentRoot: doc, direct, f
   function addSandboxActions(file, item, actions) {
     if (file.downloadUrl) actions.appendChild(downloadIcon(control("Download", () => download(file, false), busy), file.path));
     if (file.state === "temporary" && canReveal(file)) actions.appendChild(revealForm(file));
-    const patchOnly = file.state === "patch-only" && !file.previewUrl && !file.downloadUrl;
-    if (file.patchUrl && patchOnly) actions.appendChild(control("Download patch", () => download(file, true), busy));
-    if (file.applyUrl && file.applyToken && !busy) actions.appendChild(writeForm(file, false));
+    const patchOnly = file.state === "patch-only";
+    if (file.patchUrl && patchOnly) {
+      const button = control("Download patch", () => download(file, true), busy);
+      button.title = "Download the Git patch for this proposal";
+      actions.appendChild(button);
+    }
+    if (file.state === "pending" && file.applyUrl && file.applyToken && !busy) actions.appendChild(writeForm(file, false));
     const group = file.discardUrl || file.patchUrl;
     if (group) {
       const proposal = proposals.get(group) || {file, count:0, secondaryPatch:false};
@@ -144,8 +148,11 @@ export function renderConversationFilesCard({ root, documentRoot: doc, direct, f
       const item = element("li", "answer-file-row");
       const copy = element("div", "answer-file-copy");
       copy.appendChild(pathControl(entry));
-      if (!entry.direct && (file.state !== "applied" || file.operation === "deleted")) {
-        const change = element("span", "answer-file-change", [operations[file.operation], states[file.state]].filter(Boolean).join(" · "));
+      if (!entry.direct && (file.state !== "applied" || file.operation === "deleted" || file.rename)) {
+        const reason = file.state === "patch-only" && typeof file.downloadOnlyReason === "string" && file.downloadOnlyReason;
+        const operation = file.rename ? `Rename ${file.rename.from} → ${file.rename.to}` : operations[file.operation];
+        const status = file.state === "unavailable" && file.writeOutcomeUnconfirmed === true ? "Save unconfirmed — check the original" : states[file.state];
+        const change = element("span", "answer-file-change", [operation, status, reason].filter(Boolean).join(" · "));
         change.dataset.operation = file.operation;
         copy.appendChild(change);
       }

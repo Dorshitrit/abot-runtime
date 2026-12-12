@@ -94,6 +94,8 @@ export function appendMessage(
     grounding?: SessionMessageGrounding;
     observationMeta?: SessionMessageObservationMeta;
     observationContent?: string;
+    outputStopReason?: import("./types.js").SessionMessage["outputStopReason"];
+    executionReceipt?: import("./types.js").SessionMessage["executionReceipt"];
     thinkingTrace?: SessionThinkingTraceEntry[];
     source?: SessionMessageSource;
     taskType?: SessionMessageTaskType;

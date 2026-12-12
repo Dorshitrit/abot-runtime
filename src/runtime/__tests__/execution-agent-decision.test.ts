@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 
 import {
-  CAPABILITY_CATALOG_GROUP_COUNT_MAX,
   type CapabilityDescriptor,
 } from "../orchestration/capability-adapters/index.js";
 import {
@@ -56,7 +55,7 @@ describe("Single Execution Agent structured decision", () => {
   test("builds one strict dynamic envelope and gates optional services", () => {
     const format = createExecutionAgentDecisionFormat({
       capabilities: [observeFile, observeProject, writeFile],
-      capabilityCatalogGroupIds: ["read", "write"],
+      allowToolSearch: true,
       maxBatchCapabilityExecutions: 3,
       includeAcknowledgement: true,
       includeTitle: true,
@@ -79,7 +78,7 @@ describe("Single Execution Agent structured decision", () => {
     expect(variants.flatMap(readActionEnums)).toEqual(
       expect.arrayContaining([
         "respond",
-        "open_capability_scope",
+        "search_tools",
         "blocked",
         "invoke_capability",
         "invoke_capabilities",
@@ -88,7 +87,7 @@ describe("Single Execution Agent structured decision", () => {
       ]),
     );
     expect(variants.slice(0, 2).flatMap(readActionEnums)).toEqual([
-      "open_capability_scope",
+      "search_tools",
       "respond",
     ]);
     expect(variants.flatMap(readActionEnums)).not.toContain(
@@ -145,182 +144,6 @@ describe("Single Execution Agent structured decision", () => {
     expect(parameterlessObservationActions).toContain("invoke_capability");
     expect(parameterlessObservationActions).toContain("invoke_capabilities");
 
-    const activeScopeActions = decisionVariants(
-      createExecutionAgentDecisionFormat({
-        capabilities: [observeFile, observeProject],
-        capabilityCatalogGroupIds: ["read", "write"],
-        activeCapabilityCatalogGroupIds: ["read"],
-        maxBatchCapabilityExecutions: 2,
-      }).schema,
-    ).flatMap(readActionEnums);
-    expect(activeScopeActions).not.toContain("open_capability_scope");
-    expect(activeScopeActions).toContain("extend_capability_scope");
-    expect(
-      activeScopeActions.indexOf("extend_capability_scope"),
-    ).toBeGreaterThan(activeScopeActions.lastIndexOf("invoke_capabilities"));
-
-    const fullyActiveScopeActions = decisionVariants(
-      createExecutionAgentDecisionFormat({
-        capabilities: [observeFile, observeProject],
-        capabilityCatalogGroupIds: ["read", "write"],
-        activeCapabilityCatalogGroupIds: ["read", "write"],
-        maxBatchCapabilityExecutions: 2,
-      }).schema,
-    ).flatMap(readActionEnums);
-    expect(fullyActiveScopeActions).not.toContain("extend_capability_scope");
-  });
-
-  test("accepts only a nonempty unique selection of manifest-projected catalog groups", () => {
-    const options = {
-      capabilityCatalogGroupIds: ["read", "write"],
-    } as const;
-    const accepted = parseExecutionAgentDecisionOutput(
-      JSON.stringify({
-        decision: {
-          action: "open_capability_scope",
-          catalogGroupIds: ["read", "write"],
-        },
-      }),
-      options,
-    );
-    expect(accepted).toEqual({
-      ok: true,
-      decision: {
-        action: "open_capability_scope",
-        catalogGroupIds: ["read", "write"],
-      },
-    });
-    if (accepted.ok && accepted.decision.action === "open_capability_scope") {
-      expect(Object.isFrozen(accepted.decision.catalogGroupIds)).toBe(true);
-    }
-
-    for (const catalogGroupIds of [[], ["read", "read"], ["unknown"]]) {
-      expect(
-        parseExecutionAgentDecisionOutput(
-          JSON.stringify({
-            decision: {
-              action: "open_capability_scope",
-              catalogGroupIds,
-            },
-          }),
-          options,
-        ),
-      ).toMatchObject({ ok: false, stage: "domain_parser" });
-    }
-
-    expect(
-      JSON.stringify(createExecutionAgentDecisionFormat(options).schema),
-    ).not.toContain("uniqueItems");
-
-    expect(
-      parseExecutionAgentDecisionOutput(
-        JSON.stringify({
-          decision: {
-            action: "extend_capability_scope",
-            catalogGroupIds: ["write"],
-          },
-        }),
-        options,
-      ),
-    ).toMatchObject({
-      ok: false,
-      issues: expect.arrayContaining([
-        expect.objectContaining({
-          code: "execution_agent_capability_scope_extend_unavailable",
-        }),
-      ]),
-    });
-
-    const activeOptions = {
-      ...options,
-      activeCapabilityCatalogGroupIds: ["read"],
-    } as const;
-    expect(
-      parseExecutionAgentDecisionOutput(
-        JSON.stringify({
-          decision: {
-            action: "extend_capability_scope",
-            catalogGroupIds: ["write"],
-          },
-        }),
-        activeOptions,
-      ),
-    ).toEqual({
-      ok: true,
-      decision: {
-        action: "extend_capability_scope",
-        catalogGroupIds: ["write"],
-      },
-    });
-
-    for (const catalogGroupIds of [["read"], ["write", "write"], ["unknown"]]) {
-      expect(
-        parseExecutionAgentDecisionOutput(
-          JSON.stringify({
-            decision: {
-              action: "extend_capability_scope",
-              catalogGroupIds,
-            },
-          }),
-          activeOptions,
-        ),
-      ).toMatchObject({
-        ok: false,
-        stage: "domain_parser",
-        issues: expect.arrayContaining([
-          expect.objectContaining({
-            code: expect.stringMatching(
-              /^execution_agent_capability_scope_(invalid|group_unavailable)$/u,
-            ),
-          }),
-        ]),
-      });
-    }
-
-    const activeFormat = createExecutionAgentDecisionFormat(activeOptions);
-    const extendVariant = decisionVariants(activeFormat.schema).find(
-      (variant) => readActionEnums(variant).includes("extend_capability_scope"),
-    );
-    expect(extendVariant).toBeDefined();
-    expect(extendVariant?.properties.catalogGroupIds).toMatchObject({
-      type: "array",
-      minItems: 1,
-      maxItems: 1,
-      items: { type: "string", enum: ["write"] },
-    });
-    const activeSchema = JSON.stringify(activeFormat.schema);
-    expect(activeSchema).not.toContain('"uniqueItems"');
-    expect(activeSchema).not.toContain('"contains"');
-    expect(activeSchema).not.toContain('"not"');
-
-    expect(
-      parseExecutionAgentDecisionOutput(
-        JSON.stringify({
-          decision: {
-            action: "open_capability_scope",
-            catalogGroupIds: ["read"],
-          },
-        }),
-        activeOptions,
-      ),
-    ).toMatchObject({
-      ok: false,
-      issues: expect.arrayContaining([
-        expect.objectContaining({
-          code: "execution_agent_capability_scope_open_unavailable",
-        }),
-      ]),
-    });
-
-    const overLimitGroups = Array.from(
-      { length: CAPABILITY_CATALOG_GROUP_COUNT_MAX + 1 },
-      (_, index) => `group-${index}`,
-    );
-    expect(() =>
-      createExecutionAgentDecisionFormat({
-        capabilityCatalogGroupIds: overLimitGroups,
-      }),
-    ).toThrow("execution_agent_capability_catalog_groups_invalid");
   });
 
   test("accepts respond metadata but keeps its response body in the raw presentation step", () => {

@@ -27,7 +27,7 @@ test.each([
     const answers: boolean[] = [];
     stage.prepare.mockImplementation(async (messages, context) => {
       for (const label of ["within the reserve", "inside the reserve"]) {
-        answers.push(await context!.canAdmitProjection!([...messages, { role: "system", content: label }]));
+        answers.push(await context!.canRetainProjection!([...messages, { role: "system", content: label }]));
       }
       return prepare(messages, context);
     });

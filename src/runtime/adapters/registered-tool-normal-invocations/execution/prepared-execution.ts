@@ -120,10 +120,12 @@ export function createPreparedNormalInvocation(params: {
       executorIdentity?: ToolEventExecutorIdentity,
       selectedReferences?: readonly CapabilityResultReference[],
       executionFreshness?: WorkerCapabilityExecutionFreshness,
+      admittedOperationIds?: readonly string[],
     ) =>
       executePreparedNormalInvocation({
         ...params,
         selectedReferences,
+        admittedOperationIds,
         ...(executionFreshness ? { executionFreshness } : {}),
         ...(approvalRequest ? { approvalRequest } : {}),
         ...(decision ? { decision, decisionRecorded } : {}),
@@ -134,6 +136,7 @@ export function createPreparedNormalInvocation(params: {
 }
 
 async function executePreparedNormalInvocation(params: {
+  admittedOperationIds?: readonly string[];
   executionFreshness?: WorkerCapabilityExecutionFreshness;
   selectedReferences?: readonly CapabilityResultReference[];
   executionId?: string;
@@ -259,6 +262,7 @@ async function executePreparedNormalInvocation(params: {
       options: {
         executionAuthority: Object.freeze({
           toolPermissionMode: params.executor.toolPermissionMode,
+          ...(params.admittedOperationIds ? { admittedOperationIds: params.admittedOperationIds } : {}),
           ...(params.executionIdentity
             ? { executionIdentity: params.executionIdentity }
             : {}),

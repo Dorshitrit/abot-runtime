@@ -109,11 +109,12 @@ export class OpenAIStructuredMessageOutput {
     return this.takeSelectedText(output);
   }
 
-  finish(): { text: string[]; error?: string } {
+  finish(terminal: "completed" | "output_limit"): { text: string[]; error?: string } {
     if (this.selectedOutput) {
       return { text: takePendingText(this.selectedOutput) };
     }
     if (this.hasExplicitPhase) {
+      if (terminal === "output_limit") return { text: [] };
       return { text: [], error: "openai structured response missing final_answer" };
     }
     // Older responses have no phase: retain the first text message, never join them.

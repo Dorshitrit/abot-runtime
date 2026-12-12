@@ -41,6 +41,7 @@ async function openComputer(h: ReturnType<typeof harness>) {
   h.click("skip-embedding");
   await h.ready();
   h.submit();
+  h.submit();
   await vi.waitFor(() => expect(h.loadHostConnection).toHaveBeenCalledOnce());
   await h.ready();
 }

@@ -1,4 +1,5 @@
 import type WebSocket from "ws";
+import type { OutputStopReason } from "../shared/completion-disposition.js";
 import type { SessionCreationOptions } from "../sessions/project-binding.js";
 
 import type {
@@ -154,11 +155,13 @@ export type RuntimeHost = {
 };
 
 export type AppendSessionMessageOptions = {
+  outputStopReason?: OutputStopReason;
   schedule?: import("../sessions/schedule-metadata.js").ScheduleMessageReference;
   lastAgentMode?: AgentMode;
   grounding?: SessionMessageGrounding;
   observationMeta?: SessionMessageObservationMeta;
   observationContent?: string;
+  executionReceipt?: import("../sessions/memory/turn-execution-receipt.js").TurnExecutionReceipt;
   thinkingTrace?: SessionThinkingTraceEntry[];
   source?: SessionMessageSource;
   taskType?: SessionMessageTaskType;
@@ -441,7 +444,7 @@ export type EventSink = {
     delta: string,
     accumulatedText: string,
   ) => void | Promise<void>;
-  completed: (output: string, disposition?: "blocked") => void | Promise<void>;
+  completed: (output: string, disposition?: "blocked", outputStopReason?: OutputStopReason) => void | Promise<void>;
   failed: (
     error: string,
     details?: Record<string, unknown>,

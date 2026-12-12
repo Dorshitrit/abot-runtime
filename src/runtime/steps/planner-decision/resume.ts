@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import { projectChildOwnExecutionClosing } from "../../context/child-own-execution-closing.js";
 import type { RequestContextPinnedPart } from "../../context/request-context-contracts.js";
 import {
   normalizeRoleCallWorkResultReceipt,
@@ -104,6 +105,7 @@ export function buildPlannerCompletedChildMessages(
       ...(child.steeringVersion !== undefined ? { steeringVersion: child.steeringVersion } : {}),
       summary: child.summary,
       ...(workProjection ?? {}),
+      ...projectChildOwnExecutionClosing(child),
     }),
   });
   if (hasCanonicalPlanContext) {

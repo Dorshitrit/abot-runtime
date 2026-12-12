@@ -25,7 +25,7 @@ async function fixture() {
   const connect = async () => completeConnect(root, await beginConnect(root), {
     clientId: "sample.apps.googleusercontent.com", refreshToken: "sample-refresh-credential",
   });
-  const prepare = () => prepareRequestToolModules(modules);
+  const prepare = (requestId?: string) => prepareRequestToolModules(modules, requestId ? { requestId } : undefined);
   return { modules, root, connect, prepare };
 }
 
@@ -35,9 +35,13 @@ test("built plugin only advertises the two declared reads while connected", asyn
   await f.connect();
   const prepared = await f.prepare();
   expect(prepared.map(m => m.definition.name).sort()).toEqual(["gmail_read_thread", "gmail_search"]);
-  for (const module of prepared) {
-    expect(module.normalInvocation.operations.map(op => op.effect)).toEqual(["read_only", "mixed"]);
-  }
+  const effects = Object.fromEntries(prepared.flatMap(module => module.normalInvocation.operations.map(
+    op => [op.operationId, op.effect],
+  )));
+  expect(effects).toEqual({
+    search_mail: "read_only", search_morning_mail: "read_only", review_gmail_search_access: "mixed",
+    read_thread: "read_only", review_gmail_read_thread_access: "mixed",
+  });
   await disconnect(f.root);
   expect(await f.prepare()).toEqual([]);
 });
@@ -52,6 +56,7 @@ test("the worker catalog resolves both Gmail review operations to their owning t
   ]));
   expect(owners).toEqual({
     search_mail: "gmail_search",
+    search_morning_mail: "gmail_search",
     review_gmail_search_access: "gmail_search",
     read_thread: "gmail_read_thread",
     review_gmail_read_thread_access: "gmail_read_thread",
@@ -108,7 +113,9 @@ const confirmation = "Read thread abc for this Google account?";
 const grants = ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "DENY_ONCE"];
 const grantLabels = ["Allow once", "Always allow this thread", "Don't allow"];
 
-function mockGoogle(message = confirmation) {
+function mockGoogle(message = confirmation, grantedData: Record<string, unknown> = {
+  id: "abc", messages: [{ id: "def", labelIds: ["INBOX"], plaintextBody: "The meeting starts at ten." }],
+}) {
   const calls: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (url, init) => {
     if (url === "https://oauth2.googleapis.com/token") return Response.json({
@@ -117,8 +124,7 @@ function mockGoogle(message = confirmation) {
     expect(url).toBe("https://gmailmcp.googleapis.com/mcp/v1");
     const { id, params } = JSON.parse(String(init?.body));
     calls.push(params);
-    const result = params.inputResponses ? { resultType: "complete", structuredContent: { id: "abc", messages: [{ id: "def", labelIds: ["INBOX"],
-      plaintextBody: "The meeting starts at ten." }] } } : {
+    const result = params.inputResponses ? { resultType: "complete", structuredContent: grantedData } : {
       resultType: "input_required", requestState: "private-server-state",
       inputRequests: { approval_choice: { method: "elicitation/create", params: { mode: "form", message,
         requestedSchema: { type: "object", required: ["approval_choice"], properties: { approval_choice: {
@@ -130,17 +136,21 @@ function mockGoogle(message = confirmation) {
   return calls;
 }
 
-async function registeredThread(mode: ToolPermissionMode) {
+async function registeredGmail(mode: ToolPermissionMode, tool = "gmail_read_thread") {
   const f = await fixture();
   await f.connect();
-  const gmail = (await f.prepare()).find(module => module.definition.name === "gmail_read_thread")!;
+  return gmailRequest(f, mode, tool, "test-read");
+}
+
+async function gmailRequest(f: Awaited<ReturnType<typeof fixture>>, mode: ToolPermissionMode, tool: string, requestId: string) {
+  const gmail = (await f.prepare(requestId)).find(module => module.definition.name === tool)!;
   const registry = createConfiguredToolRegistry(undefined, [gmail]);
   const decide = vi.fn<ToolApprovalController["requestToolApproval"]>(async () => ({ approved: true }));
   let sequence = 0;
   const sessionId = "gmail-test-session";
   const onEvent = vi.fn();
   const executor = createRegisteredToolNormalInvocationExecutor({
-    registrations: registry.listNormalInvocations!(), toolRegistry: registry, requestId: "test-read",
+    registrations: registry.listNormalInvocations!(), toolRegistry: registry, requestId,
     abortSignal: new AbortController().signal, toolPermissionMode: mode, sharedState: { currentSessionId: sessionId },
     nextApprovalId: () => "approval-" + ++sequence, toolApprovalController: { requestToolApproval: decide }, onEvent,
   });
@@ -149,8 +159,157 @@ async function registeredThread(mode: ToolPermissionMode) {
   return { root: f.root, gmail, executor, decide, handle, review, sessionId, onEvent };
 }
 
+function mockSearchPage(threads: unknown[], nextPageToken?: string) {
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (url, init) => {
+    if (url === "https://oauth2.googleapis.com/token") return Response.json({
+      access_token: "sample-access-credential", token_type: "Bearer", scope: "https://www.googleapis.com/auth/gmail.readonly",
+    });
+    expect(url).toBe("https://gmailmcp.googleapis.com/mcp/v1");
+    const { id, params } = JSON.parse(String(init?.body));
+    expect(params.name).toBe("search_threads");
+    requests.push(params.arguments);
+    return Response.json({ jsonrpc: "2.0", id, result: { resultType: "complete", structuredContent: { threads, nextPageToken } } });
+  }));
+  return requests;
+}
+
+test.each([
+  { timeZone: "Asia/Jerusalem", today: "2026-12-02", yesterday: "2026-12-01", early: "+02:00", late: "+02:00" },
+  { timeZone: "America/New_York", today: "2026-03-08", yesterday: "2026-03-07", early: "-05:00", late: "-04:00" },
+])("morning Gmail search selects unread messages from local midnight to the request time in $timeZone", async ({
+  timeZone, today, yesterday, early, late,
+}) => {
+  const at = Date.parse(today + "T09:30:00" + late);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(at);
+  try {
+    const f = await fixture();
+    await f.connect();
+    const host = await gmailRequest(f, "full_plus", "gmail_search", "morning-start");
+    const message = (id: string, date: string, unread = true) => ({
+      id, date, internalDate: String(Date.parse(date)), labelIds: unread ? ["INBOX", "UNREAD"] : ["INBOX"],
+    });
+    const threads = [
+      { id: "early", messages: [message("night", yesterday + "T23:50:00" + early), message("first", today + "T00:15:00" + early)] },
+      { id: "mixed", messages: [message("read", today + "T09:25:00" + late, false), message("recent", today + "T09:27:00" + late)] },
+      { id: "future", messages: [message("later", today + "T09:31:00" + late)] },
+    ];
+    const calls = mockSearchPage(threads, "pg_more");
+    const controls = { timeZone, unreadOnly: true };
+    const reply = await host.executor.execute({ handle: host.handle("search_morning_mail"), controls });
+    expect(reply).toMatchObject({ status: "executed", result: { ok: true, data: {
+      morning: { timeZone, asOf: at }, partial: true, hasMore: true,
+      threads: expect.arrayContaining([
+        expect.objectContaining({ id: "early", messages: [expect.objectContaining({ id: "first" })] }),
+        expect.objectContaining({ id: "mixed", messages: [expect.objectContaining({ id: "recent" })] }),
+      ]),
+    } } });
+    if (reply.status !== "executed") throw new Error(reply.code);
+    expect(reply.result.data?.threads).toHaveLength(2);
+    expect(reply.result.output).toContain(timeZone);
+    expect(reply.result.output).toMatch(/partial/i);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.query).toContain("is:unread");
+
+    const pageToken = reply.result.data?.nextPageToken;
+    expect(typeof pageToken).toBe("string");
+    expect(pageToken).not.toEqual("pg_more");
+    clock.mockReturnValue(at + 18 * 3_600_000);
+    const followup = await gmailRequest(f, "full_plus", "gmail_search", "next-day");
+    const next = mockSearchPage(threads);
+    const continued = await followup.executor.execute({ handle: followup.handle("search_morning_mail"), controls: { pageToken } });
+    expect(continued).toMatchObject({ status: "executed", result: { ok: true, data: {
+      partial: true, hasMore: false, morning: { timeZone, asOf: at, unreadOnly: true }, threads: reply.result.data?.threads,
+    } } });
+    if (continued.status !== "executed") throw new Error(continued.code);
+    expect(continued.result.output).toContain(`on the morning of ${today} in ${timeZone}`);
+    expect(next).toEqual([{ ...calls[0], pageToken: "pg_more" }]);
+  } finally { clock.mockRestore(); }
+});
+
+test("an ambiguous Gmail date fails before OAuth and empty morning pages disclose the runtime time zone and partial coverage", async () => {
+  const host = await registeredGmail("full_plus", "gmail_search");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const invalid = await host.executor.execute({ handle: host.handle("search_mail"), controls: { query: "is:unread after:today" } });
+  expect(invalid).toMatchObject({ status: "executed", result: { ok: false, errorCode: "gmail_invalid_search_date" } });
+  expect(fetch).not.toHaveBeenCalled();
+
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  mockSearchPage([], "pg_next");
+  const empty = await host.executor.execute({ handle: host.handle("search_morning_mail"), controls: {} });
+  expect(empty).toMatchObject({ status: "executed", result: { ok: true, data: {
+    morning: { timeZone }, partial: true, hasMore: true, nextPageToken: expect.any(String), threads: [],
+  } } });
+  if (empty.status !== "executed") throw new Error(empty.code);
+  expect(empty.result.output).toContain(timeZone);
+  expect(empty.result.output).toMatch(/partial/i);
+  expect(empty.result.output.split(".")[0]).toBe(`The partial search of mail accessible to ABot this morning in ${timeZone} found no matching mail on this page`);
+});
+
+test("a morning approval after midnight replays the original query and filters the original morning", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-02T23:59:00Z"));
+  try {
+    const f = await fixture();
+    await f.connect();
+    const host = await gmailRequest(f, "full_plus", "gmail_search", "before-midnight");
+    const pageOne = mockSearchPage([], "pg_second");
+    const start = await host.executor.execute({ handle: host.handle("search_morning_mail"), controls: { timeZone: "UTC" } });
+    if (start.status !== "executed" || typeof start.result.data?.nextPageToken !== "string") throw new Error("missing second page");
+    clock.mockReturnValue(Date.parse("2026-12-03T00:01:00Z"));
+    const followup = await gmailRequest(f, "full_plus", "gmail_search", "after-midnight");
+    const calls = mockGoogle("Allow this Gmail search?", { nextPageToken: "pg_third", threads: [{ id: "abc", messages: [
+      { id: "before-noon", date: "2026-12-02T11:59:59Z" }, { id: "noon", date: "2026-12-02T12:00:00Z" },
+      { id: "next-day", date: "2026-12-03T00:00:00Z" },
+    ] }] });
+    const first = await followup.executor.execute({ handle: followup.handle("search_morning_mail"), controls: { pageToken: start.result.data.nextPageToken } });
+    if (first.status !== "executed" || !Array.isArray(first.result.data?.proposals)) throw new Error("missing Gmail review");
+    clock.mockReturnValue(Date.parse("2026-12-03T00:02:00Z"));
+    const result = await followup.executor.execute({ handle: followup.handle("review_gmail_search_access"), controls: first.result.data.proposals[0] });
+    expect(result).toMatchObject({ status: "executed", result: { ok: true, data: { partial: true,
+      threads: [{ id: "abc", messages: [{ id: "before-noon" }] }] } } });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.arguments).toEqual({ ...pageOne[0], pageToken: "pg_second" });
+    expect(calls[1]?.arguments).toEqual(calls[0]?.arguments);
+    if (result.status !== "executed" || typeof result.result.data?.nextPageToken !== "string") throw new Error("missing third page");
+    const pageThree = mockSearchPage([]);
+    const third = await followup.executor.execute({ handle: followup.handle("search_morning_mail"), controls: { pageToken: result.result.data.nextPageToken } });
+    expect(third).toMatchObject({ status: "executed", result: { ok: true, data: {
+      morning: { asOf: Date.parse("2026-12-02T23:59:00Z"), timeZone: "UTC" }, hasMore: false,
+    } } });
+    expect(pageThree).toEqual([{ ...pageOne[0], pageToken: "pg_third" }]);
+  } finally { clock.mockRestore(); }
+});
+
+test("a morning continuation honors the provider token limit and rejects conflicting controls or a different account", async () => {
+  const host = await registeredGmail("full_plus", "gmail_search");
+  const search = (operationId: string, controls: Record<string, unknown>) =>
+    host.executor.execute({ handle: host.handle(operationId), controls });
+  const providerToken = "p".repeat(2048);
+  mockSearchPage([], providerToken);
+  const start = await search("search_morning_mail", { timeZone: "UTC", unreadOnly: true });
+  if (start.status !== "executed" || typeof start.result.data?.nextPageToken !== "string") throw new Error("missing morning continuation");
+  const pageToken = start.result.data.nextPageToken;
+  const next = mockSearchPage([]);
+  expect(await search("search_morning_mail", { pageToken, timeZone: "UTC", unreadOnly: true })).toMatchObject({ status: "executed", result: { ok: true } });
+  expect(next[0]?.pageToken).toBe(providerToken);
+  expect(await search("search_mail", { query: "is:unread", pageToken: providerToken })).toMatchObject({ status: "executed", result: { ok: true } });
+  expect(next[1]).toMatchObject({ query: "is:unread", pageToken: providerToken, view: "THREAD_VIEW_SUMMARY" });
+
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const invalid = { status: "executed", result: { ok: false, errorCode: "gmail_invalid_morning_page" } };
+  for (const controls of [
+    { pageToken: providerToken }, { pageToken: pageToken.slice(0, -2) },
+    { pageToken, unreadOnly: false }, { pageToken, timeZone: "Asia/Jerusalem" },
+  ]) expect(await search("search_morning_mail", controls)).toMatchObject(invalid);
+  const foreign = await registeredGmail("full_plus", "gmail_search");
+  expect(await foreign.executor.execute({ handle: foreign.handle("search_morning_mail"), controls: { pageToken } })).toMatchObject(invalid);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 async function pendingThreadReview(mode: ToolPermissionMode = "full_plus") {
-  const host = await registeredThread(mode);
+  const host = await registeredGmail(mode);
   const calls = mockGoogle();
   const original = { threadId: "abc" };
   const first = await host.executor.execute({ handle: host.handle("read_thread"), controls: original });
@@ -213,7 +372,7 @@ test("rejecting Google's card in Full+ sends no decision, and a lookup or previo
 });
 
 test("a Home message can obtain its scoped Google approval through the normal Full+ chat card", async () => {
-  const host = await registeredThread("full_plus");
+  const host = await registeredGmail("full_plus");
   const calls = mockGoogle();
   const home = loadGmailHomePlugin().createGmailHomeService(host.root);
   const read = () => home.message(readConnectionIdentity(host.root)!, "abc", "def", new AbortController().signal);
@@ -245,7 +404,7 @@ test("a Home message can obtain its scoped Google approval through the normal Fu
 });
 
 test("a Google question that cannot be fully displayed on the phone cannot authorize a read", async () => {
-  const { executor, handle, decide } = await registeredThread("full_plus");
+  const { executor, handle, decide } = await registeredGmail("full_plus");
   const calls = mockGoogle("x".repeat(501));
   const outcome = await executor.execute({ handle: handle("read_thread"), controls: { threadId: "abc" } });
   expect(outcome).toMatchObject({ status: "executed", result: { ok: false, errorCode: "gmail_decision_not_displayable" } });

@@ -3,6 +3,7 @@ import { buildOpenAIResponsesPayload } from "../../model-gateway/providers/opena
 import { validateModelGatewayMessages } from "../../model-gateway/message-contract.js";
 import type { RequestExecutionScope } from "../request/execution-scope.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
+import { EXECUTION_LOOKUP_GUIDANCE } from "../steps/execution-agent/evidence-reuse-instructions.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { activeEvidenceCall, createControlsEvidenceFixture, runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
 import { executionPrefixCachePolicy } from "./support/execution-prefix-cache-fixture.js";
@@ -75,7 +76,10 @@ describe("EA provider prompt cache contract", () => {
         .toEqual(promptItems(payloads[index - 1]!.input).slice(0, prefixEnd));
       const boundary = current.messages.indexOf(current.promptCacheBoundaryBeforeMessage!);
       expect(boundary).toBeGreaterThan(prefixEnd);
-      expect(current.messages.at(-1)?.role).toBe("tool");
+      expect(current.messages.at(-2)?.role).toBe("tool");
+      expect(current.messages.at(-1)).toEqual({ role: "system", content: EXECUTION_LOOKUP_GUIDANCE });
+      expect(current.messages.filter(message => message.content.includes(EXECUTION_LOOKUP_GUIDANCE))).toHaveLength(1);
+      expect(current.fixedContextMessages()).toContainEqual(current.messages.at(-1));
       const previousResult = previous.messages.filter(({ role }) => role === "tool").at(-1)!;
       expect(current.messages.slice(0, boundary)).toContainEqual(previousResult);
       expect(current.messages.slice(boundary)).not.toContainEqual(previousResult);
@@ -111,10 +115,9 @@ describe("EA provider prompt cache contract", () => {
     expect(a.tools).not.toEqual(b.tools);
     expect(withoutPresentationFields(first.format.schema)).toEqual(samePresentation.format.schema);
     const aItems = promptItems(a.input), bItems = promptItems(b.input);
-    expect(JSON.stringify(aItems.slice(0, 3))).toBe(JSON.stringify(bItems.slice(0, 3)));
-    expect(first.messages[1]?.content).toMatch(/^Tool groups:/);
-    expect(second.messages[1]?.content).toBe(first.messages[1]?.content);
-    expect(second.messages[2]?.content).toBe(firstRequest.prompt);
+    expect(JSON.stringify(aItems.slice(0, 2))).toBe(JSON.stringify(bItems.slice(0, 2)));
+    expect(first.messages[1]?.content).toBe(firstRequest.prompt);
+    expect(second.messages[1]?.content).toBe(firstRequest.prompt);
     const timeIndex = second.messages.findIndex(({ content }) => content.includes('"kind":"runtime_request_time_v1"'));
     expect(timeIndex).toBeGreaterThan(second.messages.findIndex(({ content }) => content === "Second exact user request."));
     expect(runtimeCapsule(first.messages, "runtime_execution_decision_contract_v1")).toMatchObject({ includeTitle: true });

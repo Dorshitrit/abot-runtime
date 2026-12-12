@@ -11,6 +11,7 @@ import { createLongTermMemoryService } from "../long-term-memory/service.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { createRequestExecutionScope } from "../request/execution-scope.js";
 import { runRequestRunner } from "../request/runner.js";
+import { EXECUTION_LOOKUP_GUIDANCE } from "../steps/execution-agent/evidence-reuse-instructions.js";
 import { createSupervisorArtifactPathsReadmissionController } from "../steps/supervisor-decision/artifact-paths.js";
 import { buildSupervisorResponseInput } from "../steps/supervisor-response/input.js";
 import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
@@ -54,7 +55,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     const progress = "I will inspect the selected target.";
     const answer = "The target is ready for inspection.";
     const gateway = createGateway(template, [
-      JSON.stringify({ decision: { action: "open_capability_scope", catalogGroupIds: ["evidence"],
+      JSON.stringify({ decision: { action: "search_tools", query: "evidence",
         interaction: { kind: "message", text: progress } } }),
       JSON.stringify({ decision: { action: "respond", response: answer, memoryCandidates: [] } }),
     ]);
@@ -78,7 +79,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     expect(turns).toHaveLength(2);
     const second = turns[1]!;
     const messages = second.request.messages;
-    expect(messages.map(m => m.role)).toEqual(["system", "user", "system", "system", "system", "system", "user", "user", "user", "user"]);
+    expect(messages.map(m => m.role)).toEqual(["system", "user", "system", "system", "system", "system", "user", "user", "user", "system"]);
     expect(JSON.parse(messages[1]!.content)).toMatchObject({
       kind: "runtime_user_interaction_receipts_v1", authority: "assistant_communication", entries: [{ text: progress }],
     });
@@ -88,8 +89,9 @@ test.each(["first-system-only", "all-roles"] as const)(
     });
     expect(messages[4]!.content.startsWith(CONVERSATION_MEMORY_PLAIN_TEXT_HEADER)).toBe(true);
     expect(JSON.parse(messages[5]!.content)).toMatchObject({ kind: "runtime_request_time_v1", ...time });
-    expect(messages.at(-1)!.content).toBe(request.prompt);
-    expectPackedMessages(gateway.exchanges, second, [2, 3, 4, 5], template);
+    expect(messages.at(-2)!.content).toBe(request.prompt);
+    expect(messages.at(-1)!.content).toBe(EXECUTION_LOOKUP_GUIDANCE);
+    expectPackedMessages(gateway.exchanges, second, [2, 3, 4, 5, 9], template);
   },
 );
 
@@ -99,7 +101,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     const targets = ["first", "second", "rejected", "fourth", "fifth"];
     const decision = (value: Record<string, unknown>) => JSON.stringify({ decision: value });
     const gateway = createGateway(template, [
-      decision({ action: "open_capability_scope", catalogGroupIds: ["files"], interaction: { kind: "message", text: "Starting work." } }),
+      decision({ action: "search_tools", query: "fixture.write", interaction: { kind: "message", text: "Starting work." } }),
       ...targets.map((target, index) => decision({ action: "invoke_capability", capabilityId: "fixture.write",
         selectionControls: { target }, ...(index === 0 ? { workingDirectory: "." } : {}) })),
       decision({ action: "respond" }), JSON.stringify({ finalResponse: answer, memoryCandidates: [] }),

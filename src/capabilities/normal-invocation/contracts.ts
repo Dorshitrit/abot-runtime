@@ -3,6 +3,8 @@ export type { ToolOperationResultReference } from "./result-references.js";
 import type { ToolInputDocumentation } from "./input-documentation.js";
 import type { ToolInputPropertyModes } from "./input-property-modes.js";
 import type { ToolNormalInvocationOutputChannels } from "./output-channels.js";
+import type { ToolResultDataSchema } from "./result-data-schema.js";
+export type { ToolResultDataSchema } from "./result-data-schema.js";
 export type { ToolNormalInvocationOutputChannels, ToolNormalInvocationOutputChannelRole } from "./output-channels.js";
 
 export const TOOL_NORMAL_INVOCATION_VERSION = 1 as const;
@@ -94,7 +96,12 @@ export type ToolNormalInvocationAttachmentInput = Readonly<{
 export type ToolNormalInvocationOperation = Readonly<{
   operationId: string;
   summary: string;
+  /** Higher values rank earlier among matching catalog operations. Defaults to zero. */
+  priority?: number;
+  /** This operation requires direct invocation to deliver its complete result. */
+  directInvocationOnly?: boolean;
   outputChannels?: ToolNormalInvocationOutputChannels;
+  resultDataSchema?: ToolResultDataSchema;
   resultReferences?: readonly ToolOperationResultReference[];
   input: ToolNormalInvocationInput;
   selectionControlIds?: readonly string[];

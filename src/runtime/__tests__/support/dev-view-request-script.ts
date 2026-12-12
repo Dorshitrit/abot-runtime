@@ -18,8 +18,8 @@ const invocation = {
 function rootDecision(turn: number) {
   if (turn === 1)
     return {
-      action: "open_capability_scope",
-      catalogGroupIds: ["read"],
+      action: "search_tools",
+      query: invocation.capabilityId,
     };
   if (turn === 2)
     return {

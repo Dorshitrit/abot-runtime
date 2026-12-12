@@ -114,7 +114,6 @@ test.each(["supervisor", "planner"] as const)(
                 },
               ],
             },
-            selectedItemIndexes: [0],
           });
         expect(capsules(input, REQUEST_STEERING_MESSAGE_KIND)).toEqual([
           expect.objectContaining({
@@ -200,7 +199,6 @@ test("Planner replaces only remaining work after a yielded child and the same st
             summary: "Initial assignment.",
             items: [{ title: "Original", objective: "Do the original work." }],
           },
-          selectedItemIndexes: [0],
         });
       expect(capsules(input, REQUEST_STEERING_MESSAGE_KIND)).toHaveLength(1);
       if (plannerDecisions === 2)
@@ -215,7 +213,6 @@ test("Planner replaces only remaining work after a yielded child and the same st
               },
             ],
           },
-          selectedItemIndexes: [0],
         });
       expect(
         capsules(input, "runtime_child_result").map((value) => value.outcome),

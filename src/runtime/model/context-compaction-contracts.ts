@@ -19,8 +19,6 @@ export type ModelStepCompactionPreparationContext = Readonly<{
   onProgress?: CompactionProgressObserver;
   /** Assess one retained candidate through the current consumer's full input. */
   canRetainProjection?(messages: readonly ChatMessage[]): Promise<boolean>;
-  /** Assess strict reduction and the hard input ceiling, including any provider recovery target. */
-  canAdmitProjection?(messages: readonly ChatMessage[]): Promise<boolean>;
   /** Count the consumer envelope after replacing the covered sources and removing its checkpoint. */
   measureCheckpointBudget?(messagesWithoutCheckpoint: readonly ChatMessage[]): Promise<Readonly<{
     fixedInputTokens: number;

@@ -68,7 +68,7 @@ test("EA reads directly from Available Skills through ordinary capabilities with
       expect(fixture.store.list).toHaveBeenCalled();
       expect(fixture.store.read).not.toHaveBeenCalled();
       return decision({
-        action: "open_capability_scope", catalogGroupIds: ["knowledge"],
+        action: "search_tools", query: "read_skill",
       });
     } },
     { step: "execution.decision", output: (input) => {
@@ -146,11 +146,9 @@ test("SUPER supplies captured Skills to Planner and Worker without copying guida
       }
       return decision({
         action: "invoke_role", roleId: "worker",
-        workerCapabilityScope: { catalogGroupIds: ["knowledge"] },
         plan: { summary: "Explain the supplied checks.", items: [
-          { title: "Explain reference checks", objective },
+          { workerCapabilityScope: { catalogGroupIds: ["knowledge"] }, title: "Explain reference checks", objective },
         ] },
-        selectedItemIndexes: [0],
       });
     } },
     { step: "worker.decision", output: (input) => {

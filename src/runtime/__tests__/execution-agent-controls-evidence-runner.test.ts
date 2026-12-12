@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { CapabilityDescriptor } from "../orchestration/capability-adapters/index.js";
 import type { WorkerCapabilityAdapter } from "../orchestration/worker-capabilities/index.js";
-import type { RequestCapabilityExecutionView } from "../request/execution-scope.js";
+import type { RequestCapabilityExecutionView, RequestWorkerCapabilities } from "../request/execution-scope.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -88,13 +88,13 @@ test("C5/C8/C20: EA selects guided exact URLs before direct batch dispatch", asy
     decisionCount++;
     if (decisionCount === 1)
       return reply({
-        action: "open_capability_scope",
-        catalogGroupIds: ["web"],
+        action: "search_tools",
+        query: "web",
       });
     if (decisionCount === 2)
       return reply({
         action: "invoke_capability",
-        capabilityId: lookup.capabilityId,
+        capabilityId: lookup.capabilityId, keepToolIds: [fetch.capabilityId],
         workingDirectory: null,
       });
     if (decisionCount === 3) {
@@ -157,4 +157,78 @@ test("C16: direct response adds no Controls selection schema, index or evidence"
     "execution.decision",
     "execution.response",
   ]);
+});
+
+test("a first observation batch keeps both invoked tools and its selected follow-up", async () => {
+  const descriptors = ["first", "second", "later", "unused"].map(name => ({
+    ...lookup, capabilityId: `fixture_${name}`, summary: `Inspect fixture ${name}.`,
+  }));
+  const execute = vi.fn(async () => ({ outcome: "succeeded" as const, observedEffect: "observation" as const, summary: "Observed." }));
+  const fixture = await createControlsEvidenceFixture({ workerCapabilityProvider: {
+    getDescriptors: () => descriptors, getAdapters: () => descriptors.map(descriptor => ({ descriptor, execute })),
+  } });
+  let turns = 0;
+  fixture.invoke.mockImplementation(async input => {
+    if (input.modelStep === "execution.response") return { text: "Done.", meta: {} };
+    expect(input.modelStep).toBe("execution.decision");
+    if (++turns === 1) return reply({ action: "search_tools", query: "fixture" });
+    if (turns === 2) return reply({ action: "invoke_capabilities", workingDirectory: ".",
+      invocations: [{ capabilityId: "fixture_first" }, { capabilityId: "fixture_second" }],
+      keepToolIds: ["fixture_later"] });
+    const schema = JSON.stringify(input.format);
+    for (const tool of ["fixture_first", "fixture_second", "fixture_later"]) expect(schema).toContain(tool);
+    expect(schema).not.toContain("fixture_unused");
+    expect(schema).not.toContain('"keepToolIds"');
+    if (turns === 3) return reply({ action: "search_tools", query: "unmatched" });
+    const messages = input.messages as readonly ChatMessage[];
+    const offer = messages.find(message => message.content.includes('"kind":"runtime_tool_search_results_v1"'));
+    if (turns === 4) {
+      expect(JSON.parse(offer!.content)).toMatchObject({ latestSearch: { query: "unmatched", outcome: "no_matches" } });
+      return reply({ action: "invoke_capability", capabilityId: "fixture_later" });
+    }
+    expect(JSON.parse(offer!.content)).not.toHaveProperty("latestSearch");
+    return reply({ action: "respond" });
+  });
+  await expect(runRequestRunner(fixture.request)).resolves.toMatchObject({ output: "Done." });
+  expect(turns).toBe(5);
+  expect(execute).toHaveBeenCalledTimes(3);
+});
+
+test.each(["invoked", "kept"] as const)("retains an offered reference source when the consumer is %s without executing the source", async selection => {
+  const ids = ["mark", "index", "inspect", "unrelated", "outside"];
+  const descriptors = ids.map(capabilityId => ({
+    ...lookup, capabilityId, summary: capabilityId === "outside" ? "Independent archive." : "Observe a fixture.",
+  }));
+  const executions: string[] = [];
+  const provider: RequestWorkerCapabilities["provider"] = {
+    getDescriptors: () => descriptors,
+    getAdapters: () => descriptors.map(descriptor => ({ descriptor, execute: async () => {
+      executions.push(descriptor.capabilityId);
+      return { outcome: "succeeded", observedEffect: "observation", summary: "Observed." };
+    } })),
+    getAvailableTools: () => descriptors.map(({ capabilityId: operationId, summary }) => ({
+      toolName: operationId, operationId, summary, catalogGroups: ["other"], effect: "read_only" as const,
+      ...(operationId === "inspect" ? { referenceSourceOperationIds: ["index", "outside"] } : {}),
+    })),
+  };
+  const fixture = await createControlsEvidenceFixture({ workerCapabilityProvider: provider });
+  const invoked = selection === "invoked" ? "inspect" : "mark";
+  let turns = 0;
+  fixture.invoke.mockImplementation(async input => {
+    if (input.modelStep === "execution.response") return { text: "Done.", meta: {} };
+    expect(input.modelStep).toBe("execution.decision");
+    if (++turns === 1) return reply({ action: "search_tools", query: "fixture" });
+    const messages = input.messages as readonly ChatMessage[];
+    const offer = messages.find(message => message.content.includes('"kind":"runtime_tool_search_results_v1"'));
+    const matches = JSON.parse(offer!.content).matches.map((match: CapabilityDescriptor) => match.capabilityId);
+    if (turns === 2) {
+      expect(matches.sort()).toEqual(["index", "inspect", "mark", "unrelated"]);
+      return reply({ action: "invoke_capability", workingDirectory: ".", capabilityId: invoked,
+        keepToolIds: selection === "kept" ? ["inspect"] : [] });
+    }
+    expect(matches.sort()).toEqual(selection === "kept" ? ["index", "inspect", "mark"] : ["index", "inspect"]);
+    return reply({ action: "respond" });
+  });
+  await expect(runRequestRunner(fixture.request)).resolves.toMatchObject({ output: "Done." });
+  expect(executions).toEqual([invoked]);
 });

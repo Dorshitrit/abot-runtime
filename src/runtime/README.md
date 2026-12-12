@@ -57,9 +57,10 @@ The production path is:
    and evidence to that activation's steering version. Response methodology is
    scoped to memory authoring in the combined call and remains unchanged in RAW.
    Invalid optional candidates become an empty result without retrying routing;
-   superseded candidates are discarded. Different model/calibration bindings or
-   context pressure retain separate authoring. Candidates stay ephemeral until
-   the existing response persistence and background-memory finalization path.
+   superseded candidates are discarded. Different model/calibration bindings, a
+   routing timeout shorter than the memory-authoring timeout, or context
+   pressure retain separate authoring; a longer routing timeout still fuses.
+   Candidates stay ephemeral until the existing response persistence and background-memory finalization path.
 4. The role-executor registry mechanically opens the selected child, runs it,
    commits its result, and returns that result to the exact caller. A
    Supervisor or Planner that directly invokes a Worker may narrow that child
@@ -81,10 +82,14 @@ The production path is:
    evidence bytes and compaction identities; response authoring remains
    presentation-only. One capability result may show the Execution Agent at
    most 50% of the decision model's context window: text beyond that budget
-   is cut from the agent's view with a mechanical notice, and the compactor
-   later reads the same cut view. Results that each fit are never cut for
-   their combined size. The ledger keeps the exact result, and so does every
-   stored compaction identity. When the decision input must be compacted,
+   is cut from the initial view. The compactor sees that same view. An EA decision
+   can search all retained outputs with `search_result_text` or use `read_result_lines` with a result reference,
+   field and zero-based inclusive line range. Matches identify the source and line. Clipped excerpts and omitted
+   matches are marked. The bounded source catalog includes recently selected receipts, and search also reaches
+   older receipts after compaction or approval resume. Checkpoint summary matches identify sources for inspection.
+   Selected findings are available together to the next decision and to the response author within each model's
+   input budget. Lookups read settled evidence without executing the originating capability.
+   Each result has its own allowance and stored compaction identity. When the decision input must be compacted,
    sources the agent has already read are compacted first and the results it
    has not read yet stay raw. That projection is admitted only while the
    decision's next-step reserve stays free; otherwise, as with a batch that
@@ -254,8 +259,17 @@ isolation boundaries.
   the next semantic action, consumes returned child results, and may select
   catalog groups for a directly invoked Worker.
 - **Execution Agent contract** may invoke root-authorized capabilities
-  directly and consumes their mechanically linked continuation before choosing
-  its next action. It does not create a second root or state machine.
+  directly. It starts with `search_tools` for capability discovery. A name or
+  description query offers up to ten matches from the request's effective registry.
+  A combined query keeps the strongest overall match and gives each requested
+  action a place before filling the remaining slots by relevance.
+  With the first invocation, EA retains the invoked tools and any additional
+  matches it selects for later steps. Subsequent decisions see only those tools.
+  A search with matches replaces the preceding offer. An empty search preserves
+  the current offer and reports the miss to the next decision. Search is available
+  while the request has eligible tools and remaining executions.
+  The ledger binds the query and IDs to the same call across approval
+  resume. Invocations use the regular adapter and permission checks.
 - **Delegated Planner contract** coordinates one bounded delegated objective.
   It declares every currently known execution outcome before its first child
   dispatch. Each Worker invocation binds exactly one independently completable
@@ -383,8 +397,10 @@ multiple observed windows; preparing an edit never adds the whole file to model
 context. An explicitly selected revision-bound range supplies only that range.
 The file author may request auxiliary capabilities only when their declared
 effect is `observation`, within the already accepted capability scope and normal
-permissions. The same policy gates its offered catalog, parsed selection and
-saved handoff. After an observation settles, the accepted write resumes with
+permissions. The writer receives observation tools from the current EA search offer. It can request a missing fact through
+`NEED_EVIDENCE` even if that set offers no observations. For older parked requests, the writer uses the authorized observations in the saved group scope.
+The parser validates the offer, and saved handoffs retain their scope and
+permission checks. After an observation settles, the accepted write resumes with
 that result. A required prerequisite mutation returns to EA through the existing
 decline path; the author cannot delegate another mutation or mixed-effect tool.
 An empty observation catalog still permits ordinary RAW writing or declining.

@@ -18,7 +18,7 @@ export function createMediaRequestScript(policy: MediaPolicy) {
       ? { invocations: { invocation_1: { disposition: "execute", controls: {} } } }
       : { action: "invoke_capability", controls: {} });
     if (step === "execution.decision") {
-      if (turn === 1) return reply({ action: "open_capability_scope", catalogGroupIds: ["fixture"] });
+      if (turn === 1) return reply({ action: "search_tools", query: "capture_fixture" });
       if (turn === 2) return reply({ action: "invoke_capability", capabilityId: "capture_fixture", workingDirectory: "." });
       expect(turn).toBe(3);
       return reply({ action: "respond" });
@@ -30,7 +30,7 @@ export function createMediaRequestScript(policy: MediaPolicy) {
       return reply({ action: "respond" });
     }
     if (step === "planner.decision") {
-      if (turn === 1) return reply({ action: "invoke_role", roleId: "worker", plan: { summary: "Inspect the fixture.", items: [{ title: "Inspect fixture", objective: "Inspect the fixture." }] }, selectedItemIndexes: [0], workerCapabilityScope: { catalogGroupIds: ["fixture"] } });
+      if (turn === 1) return reply({ action: "invoke_role", roleId: "worker", plan: { summary: "Inspect the fixture.", items: [{ workerCapabilityScope: { catalogGroupIds: ["fixture"] }, title: "Inspect fixture", objective: "Inspect the fixture." }] }, });
       expect(turn).toBe(2);
       expect(JSON.stringify(input.messages)).toContain(MEDIA_FINAL);
       return reply({ action: "return_result", result: MEDIA_FINAL });

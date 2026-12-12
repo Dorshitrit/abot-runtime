@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { AGENT_WORK_SOURCE_ID } from "../../runtime/command-sandbox/agent-work-source.js";
 import { digest } from "../../runtime/command-sandbox/review/contracts.js";
 import { readSandboxReview } from "../../runtime/command-sandbox/review/store.js";
 import { readRetainedSessionFiles } from "../../runtime/command-sandbox/workspace/session.js";
@@ -40,21 +41,30 @@ export async function readConversationSandboxScope(registry: SandboxFileRegistry
   const paths = projectSessionRuntimePaths(services.config.paths, session);
   const stateDir = join(paths.runtimeDir, "command-sandbox");
   return {stateDir, session, generation: request.generation, paths,
-    receipts: await conversationSandboxReceipts(session, requestId, stateDir)};
+    receipts: await conversationSandboxReceipts(session, requestId, stateDir, paths.agentWorkDir)};
 }
 
-async function readBoundReview(scope: ConversationSandboxScope, receipt: Receipt) {
+/** A saved review belongs to the selected project, or to the agent work folder of a projectless session. */
+function reviewBelongsToSessionSource(scope: ConversationSandboxScope, review: Review): boolean {
+  const project = scope.session.project;
+  if (project) return review.sourceRoot === project.directory && (!review.projectId || review.projectId === project.id);
+  return review.sourceRoot === scope.paths.agentWorkDir && (!review.projectId || review.projectId === AGENT_WORK_SOURCE_ID);
+}
+
+async function readBoundReview(scope: ConversationSandboxScope, receipt: Receipt, signal?: AbortSignal) {
   if (!receipt.changeSetId) return;
   let review: Review;
-  try { review = await readSandboxReview(scope.stateDir, receipt.changeSetId); }
+  const project = scope.session.project;
+  try {
+    review = await readSandboxReview(scope.stateDir, receipt.changeSetId, project && signal ? {...project, signal} : undefined);
+  }
   catch (error) {
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return;
     throw error;
   }
   if (review.exportOnly) {
     if (scope.session.project || review.sessionKey !== digest("sandbox-session\0" + scope.session.id)) missingFile();
-  } else if (!scope.session.project || review.sourceRoot !== scope.session.project.directory ||
-      (review.projectId && review.projectId !== scope.session.project.id)) missingFile();
+  } else if (!reviewBelongsToSessionSource(scope, review)) missingFile();
   return review;
 }
 
@@ -66,12 +76,12 @@ function rowState(file: SandboxFileRow["snapshot"], temporary: boolean, applied:
   return file.downloadOnly ? "patch-only" : "pending";
 }
 
-export async function readConversationSandboxGroup(scope: ConversationSandboxScope, receipt: Receipt): Promise<SandboxFileGroup> {
+export async function readConversationSandboxGroup(scope: ConversationSandboxScope, receipt: Receipt, signal?: AbortSignal): Promise<SandboxFileGroup> {
   if (receipt.source === "companion") {
     return {receipt, rows: [{path: "Changes on paired computer", operation: "modified",
       state: receipt.hostId && receipt.connectionId && receipt.changeSetId ? "patch-only" : "unavailable"}]};
   }
-  const review = await readBoundReview(scope, receipt);
+  const review = await readBoundReview(scope, receipt, signal);
   const indexed = new Map(review?.files.map((file, index) => [file.path, {file, index}]));
   const files = receipt.files ?? review?.files ?? [];
   const expected = new Map<string, {sha256: string; version: string}>();

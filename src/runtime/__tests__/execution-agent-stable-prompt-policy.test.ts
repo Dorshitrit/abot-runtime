@@ -10,8 +10,6 @@ import { createControlsEvidenceFixture, evidenceDescriptor } from "./support/exe
 
 const unavailable: ExecutionAgentInstructionOptions = {
   hasCapabilities: false,
-  hasCapabilityCatalogGroups: false,
-  capabilityScopeAction: null,
   allowPlanner: false,
   availableAuditCriterionCount: 0,
   allowRespond: false,
@@ -24,8 +22,6 @@ const offered: ExecutionAgentInstructionOptions = {
   hasCapabilities: true,
   hasControlsEvidenceSelection: true,
   hasExecutionHistoryReference: true,
-  hasCapabilityCatalogGroups: true,
-  capabilityScopeAction: "extend",
   allowPlanner: true,
   allowWorkPlan: true,
   availableAuditCriterionCount: 3,
@@ -41,8 +37,7 @@ const offered: ExecutionAgentInstructionOptions = {
 const variants: ExecutionAgentInstructionOptions[] = [
   unavailable,
   offered,
-  { ...offered, capabilityScopeAction: "open", availableAuditCriterionCount: 12 },
-  { ...offered, capabilityScopeAction: null },
+  { ...offered, availableAuditCriterionCount: 12 },
   { ...offered, allowMemoryRecall: false, hasMemoryRecallContext: true },
   { ...offered, allowDirectResponse: false },
   { ...offered, hasCapabilities: false, hasControlsEvidenceSelection: false },
@@ -97,10 +92,7 @@ describe("Execution Agent stable instruction policy", () => {
       .toEqual(["historical"]);
     expect(closed.audit("offered", "unavailable")).toEqual(["unavailable"]);
     expect(active.audit("offered", "unavailable")).toEqual(["offered"]);
-    for (const scope of ["open", "extend", null] as const) {
-      const policy = createExecutionInstructionPolicy({ ...offered, capabilityScopeAction: scope, stableContract });
-      expect(policy.scopeAction("open", "extend", "unavailable")).toEqual([scope ?? "unavailable"]);
-    }
+
   });
 
   it("keeps response and recall eligibility independent of transport mode", () => {
@@ -119,7 +111,7 @@ describe("Execution Agent stable instruction policy", () => {
         request: fixture.request, options,
         capabilities: options.hasCapabilities ? [evidenceDescriptor] : [], observationGuidance: [],
         directResponseMaxLength: options.allowDirectResponse ? 128 : undefined,
-        directMemoryAuthoring: false, remainingExecutions: options.hasCapabilities ? 4 : 0,
+        directMemoryAuthoring: false,
       };
       const legacy = buildExecutionInputInstructions({ ...params, stablePrefix: false });
       const current = buildExecutionInputInstructions({ ...params, stablePrefix: true });
@@ -141,7 +133,7 @@ describe("Execution Agent stable instruction policy", () => {
     const fixture = await createControlsEvidenceFixture();
     const projected = buildExecutionInputInstructions({
       request: fixture.request, options: unavailable, capabilities: [], observationGuidance: [],
-      directMemoryAuthoring: false, remainingExecutions: 0, stablePrefix: false,
+      directMemoryAuthoring: false, stablePrefix: false,
     });
     expect(projected.instructions).toBe(buildExecutionAgentInstructions(unavailable));
     expect(projected.referenceMessages).toEqual([]);

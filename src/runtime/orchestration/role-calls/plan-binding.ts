@@ -90,6 +90,7 @@ export function bindRoleCallPlanChild(params: {
         itemId: `${planId}-item-${index + 1}`,
         title: item.title.trim(),
         objective: item.objective.trim(),
+        ...(item.workerCapabilityScope !== undefined ? { workerCapabilityScope: item.workerCapabilityScope } : {}),
       }),
     );
     const selectedItems = selectProposedPlanItems(
@@ -153,6 +154,7 @@ export function bindRoleCallPlanChild(params: {
         }`,
         title: item.title.trim(),
         objective: item.objective.trim(),
+        ...(item.workerCapabilityScope !== undefined ? { workerCapabilityScope: item.workerCapabilityScope } : {}),
       }),
     );
     const selectedItems = selectProposedPlanItems(

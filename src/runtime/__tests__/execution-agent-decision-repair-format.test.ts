@@ -54,6 +54,9 @@ describe("EA decision repair format", () => {
     ["a JSON string", { decision: JSON.stringify(readChoice) }],
     ["a second envelope", { decision: { decision: readChoice } }],
     ["the root", readChoice],
+    // A model that calls the capability by name sends its fields without the action.
+    ["the root without its action", { capabilityId: "read_file", controlsEvidenceExecutionIds: "[]", selectionControls: "null" }],
+    ["the envelope without its action", { decision: { capabilityId: "read_file" } }],
   ])("offers only the chosen capability when the choice is in %s", (_placement, output) => {
     const repair = repairFor(output);
     expect(repair.kind).toBe("narrowed");
@@ -115,6 +118,8 @@ describe("EA decision repair format", () => {
   test.each([
     ["text instead of a decision", "I will answer the user directly."],
     ["a capability that is not offered", { decision: { action: "invoke_capability", capabilityId: "delete_everything" } }],
+    ["a capability that is not offered and no action", { capabilityId: "delete_everything" }],
+    ["one capability beside a batch and no action", { capabilityId: "read_file", invocations: [{ capabilityId: "search_text" }] }],
     ["an action that is not offered", { decision: { action: "improvise" } }],
     ["a JSON array", "[]"],
   ])("shrinks capability variants to their selection for %s and keeps every other action whole", (_case, output) => {

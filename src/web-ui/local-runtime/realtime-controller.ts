@@ -1,4 +1,5 @@
 import type WebSocket from "ws";
+import { outputStopReasonFields } from "../../shared/completion-disposition.js";
 import { assertOrdinaryWebSession } from "../../runtime/agents/session-association.js";
 
 import type { JsonObject, LocalRuntimeBackendOptions } from "./contracts.js";
@@ -146,6 +147,7 @@ export class LocalRealtimeController {
         sessionId: replay.sessionId,
         environment: environmentId,
         output: replay.finalState.output,
+        ...outputStopReasonFields(replay.finalState.outputStopReason),
       });
     }
     if (replay?.finalState?.status === "failed") {

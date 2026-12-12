@@ -15,11 +15,14 @@ export type RequestCompletionDisposition = "responded" | "blocked";
 
 export type RequestRunnerResult = {
   output: string;
+  outputStopReason?: import("../../shared/completion-disposition.js").OutputStopReason;
   /** Explicit root blockage; omission preserves ordinary response semantics. */
   disposition?: RequestCompletionDisposition;
   /** Omission preserves the legacy normalized finalization contract. */
   outputTextMode?: RequestOutputTextMode;
   finalObservation?: RequestObservation;
+  /** Capabilities settled for this request; saved beside the terminal reply. */
+  executionReceipt?: import("../../sessions/memory/turn-execution-receipt.js").TurnExecutionReceipt;
   memoryCandidates?: readonly MemoryCandidate[];
 };
 

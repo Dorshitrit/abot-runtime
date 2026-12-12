@@ -22,6 +22,7 @@ class Node extends ContextElement {
   title = "";
   value = "";
   readOnly = false;
+  click() { this.dispatch("click"); }
   set innerHTML(value: string) { this.textContent = value; }
   get innerHTML() { return this.textContent; }
 }
@@ -337,6 +338,40 @@ function renderSandboxAnswer(f: ReturnType<typeof fixture>) {
   f.events.push(result("r", "sandbox", 1, {commandSandbox:true}));
   f.view.render();
 }
+
+test("an unconfirmed original is labeled separately from a pending write and cannot be applied again", async () => {
+  const f = fixture();
+  f.list.mockResolvedValue([{...sandbox, state: "unavailable", writeOutcomeUnconfirmed: true}]);
+  renderSandboxAnswer(f); await tick();
+  expandFiles(f.card());
+  const [row] = nodes(f.card(), ".answer-file-row");
+  expect(row.textContent).toContain("Save unconfirmed — check the original");
+  expect(nodes(row, "form")).toHaveLength(0);
+});
+
+test("the protected row explains why Apply is unavailable and downloads the patch beside an actionable sibling", async () => {
+  const f = fixture(), reason = "Cannot apply without changing file metadata or permissions";
+  f.list.mockResolvedValue([
+    {...sandbox, path: "protected.txt", state: "patch-only", downloadOnlyReason: reason},
+    {...sandbox, path: "ordinary.txt"},
+  ]);
+  renderSandboxAnswer(f); await tick();
+  expandFiles(f.card());
+  const [protectedRow, ordinary] = nodes(f.card(), ".answer-file-row");
+  expect(protectedRow.textContent).toContain("protected.txt");
+  expect(protectedRow.textContent).toContain("Available for download · " + reason);
+  expect(nodes(protectedRow, "form")).toHaveLength(0);
+  expect(ordinary.textContent).toContain("ordinary.txt");
+  expect(ordinary.textContent).not.toContain(reason);
+  expect(nodes(ordinary, "form").map(form => form.textContent)).toEqual(["Apply to project"]);
+  f.download.mockResolvedValue(new Blob(["test patch"]));
+  const patch = fileButton(protectedRow, "Download patch");
+  expect(patch.title).toContain("proposal");
+  patch.dispatch("click"); await tick();
+  expect(f.download.mock.calls[0]?.[1]).toBe("patch");
+  expect(f.card().textContent).not.toContain("Download unavailable");
+  vi.advanceTimersByTime(1000);
+});
 
 test("a stale shell offers a new tab for this chat, and a transient failure retries its list", async () => {
   const f = fixture();

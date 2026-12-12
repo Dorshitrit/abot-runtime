@@ -153,19 +153,36 @@ test("S8: multiple Workers preserve separate evidence through independent SUPER 
     ref.startsWith("operation-supervision-evidence:"),
   );
   expect(supervisionRefs).toHaveLength(0);
-  const visibleReports = fixture.calls.filter(({ step }) => step === "planner.decision").flatMap(({ messages }) =>
-    messages.flatMap(({ content }) => {
-      try { const child = JSON.parse(content); return child.kind === "runtime_child_result" && child.roleId === "worker"
-        ? [JSON.parse(child.summary)] : []; } catch { return []; }
-    }));
-  const reports = [...new Map(visibleReports.map((report) => [report.callId, report])).values()];
-  expect(reports).toHaveLength(2);
-  for (const report of visibleReports) expect(report).toEqual(reports.find((entry) => entry.callId === report.callId));
+  const plannerCalls = fixture.calls.filter(({ step }) => step === "planner.decision");
+  expect(plannerCalls).toHaveLength(2);
+  const children = plannerCalls[1]!.messages.flatMap(({ content }) => {
+    if (!content.startsWith("{")) return [];
+    const child = JSON.parse(content);
+    return child.kind === "runtime_child_result" && child.roleId === "worker" ? [child] : [];
+  });
+  expect(children.map(child => child.resultRef)).toEqual(["result-1", "result-2"]);
+  const reports = children.filter(child => !child.summaryProjection).map(child => {
+    const report = JSON.parse(child.summary);
+    const covered = report.evidence.requestToolResults.semanticCheckpoint.coveredSources;
+    const checkpoint = checkpoints.find(entry => entry.callId === report.callId)!;
+    for (const source of checkpoint.sourceDigests) {
+      if (source.sourceRef !== dependencyResultSourceRef("result-1")) {
+        expect(covered).toContainEqual(source);
+        continue;
+      }
+      const { digest, ...identity } = source;
+      expect(covered).toContainEqual({ ...identity, digestReference: { resultRef: "result-1", field: "summary" } });
+      expect(covered).not.toContainEqual(source);
+      expect(children.filter(entry => entry.resultRef === "result-1")).toMatchObject([{
+        summary: digest, summaryProjection: { kind: "compacted_result_handoff", ...identity },
+      }]);
+    }
+    return report;
+  });
+  expect(reports.map(report => report.callId)).toEqual(["call-4"]);
   expect(reports.flatMap((report) => report.executionOutcomes.map(({ executionId }: { executionId: string }) => executionId)))
-    .toEqual(["capability-execution-1", "capability-execution-2", "capability-execution-3", "capability-execution-4"]);
+    .toEqual(["capability-execution-3", "capability-execution-4"]);
   for (const report of reports) {
-    expect(report.evidence.requestToolResults.semanticCheckpoint.coveredSources)
-      .toEqual(expect.arrayContaining([...checkpoints.find(({ callId }) => callId === report.callId)!.sourceDigests]));
     expect(JSON.stringify(report)).toContain(STAGED_FACT);
     expect(JSON.stringify(report)).not.toContain(STAGED_RAW_MARKER);
   }
@@ -192,10 +209,6 @@ test("S8: multiple Workers preserve separate evidence through independent SUPER 
       ({ name }) => name === "context.compaction.completed",
     ),
   ).toHaveLength(4);
-  const plannerCalls = fixture.calls.filter(
-    ({ step }) => step === "planner.decision",
-  );
-  expect(plannerCalls).toHaveLength(3);
   const plannerResult = plannerCalls
     .at(-1)!
     .messages.map(({ content }) => content)

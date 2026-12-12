@@ -12,6 +12,7 @@ export function resolveDirectResponseOffer(
   request: RequestExecutionScope,
   head: RoleCallLedgerHead,
   call: RoleCallFrame,
+  deferMemoryAuthoring = false,
 ): Readonly<{ reason: string; maxLength?: number }> {
   if (request.automationOutputContract)
     return { reason: "automation_output_contract" };
@@ -24,6 +25,7 @@ export function resolveDirectResponseOffer(
   if (call.adoptedWorkPlan) return { reason: "work_plan" };
   if (!hasCompatibleDirectResponseConfiguration(request))
     return { reason: "response_configuration" };
+  if (deferMemoryAuthoring) return { reason: "deferred_memory_authoring" };
   return {
     reason: "eligible",
     maxLength: Math.min(

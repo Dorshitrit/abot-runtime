@@ -11,6 +11,8 @@ export function createSnapshotModelScript(input: {
   policy: SnapshotPolicy;
   capabilityId: string;
   channel: string;
+  searchQuery?: string;
+  keepToolIds?: readonly string[];
   beforeModel?: (
     input: SnapshotModelInput,
     index: number,
@@ -57,7 +59,7 @@ export function createSnapshotModelScript(input: {
     decisions += 1;
     const decision =
       input.policy === "execution-agent-v1"
-        ? directDecision(decisions, input.capabilityId, input.channel)
+        ? directDecision(decisions, input.capabilityId, input.channel, input.searchQuery, input.keepToolIds)
         : delegatedDecision(decisions);
     return { text: JSON.stringify({ decision }), meta: {} };
   });
@@ -75,17 +77,18 @@ export function createSnapshotModelScript(input: {
   return { invoke, invokeRaw: vi.fn<ModelGatewayClient["invokeRaw"]>() };
 }
 
-function directDecision(index: number, capabilityId: string, channel: string) {
+function directDecision(index: number, capabilityId: string, channel: string, searchQuery = capabilityId, keepToolIds?: readonly string[]) {
   if (index === 1)
     return {
-      action: "open_capability_scope",
-      catalogGroupIds: ["fixture"],
+      action: "search_tools",
+      query: searchQuery,
     };
   if (index === 2)
     return {
       action: "invoke_capability",
       capabilityId,
       selectionControls: { channel },
+      ...(keepToolIds ? { keepToolIds } : {}),
       workingDirectory: ".",
     };
   expect(index).toBe(3);

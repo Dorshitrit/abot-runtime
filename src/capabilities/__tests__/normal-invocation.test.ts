@@ -57,6 +57,14 @@ describe("normal tool invocation contract", () => {
     expect(registry.getNormalInvocations()).toBe(registrations);
   });
 
+  test.each([1.5, Number.MAX_SAFE_INTEGER + 1, "1", null])("rejects invalid operation priority %s", priority => {
+    const base = createNormalModule();
+    const operation = { ...base.normalInvocation.operations[0]!, priority };
+    expect(() => createToolRegistry({ modules: [{ ...base, normalInvocation: {
+      version: 1, operations: [operation] as ToolNormalInvocationContract["operations"],
+    } }] })).toThrow(/priority must be a safe integer/);
+  });
+
   test("post-validates exact scalar and array inputs plus raw payload bytes", () => {
     const operation = createNormalModule().normalInvocation?.operations[0];
     expect(operation).toBeDefined();

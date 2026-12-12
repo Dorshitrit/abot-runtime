@@ -4,14 +4,24 @@ import type {
 } from "../contracts.js";
 import type { LearningCandidateRecord } from "../maturation/contracts.js";
 
+const memoryManagementErrorCodes = [
+  "long_term_memory_disabled",
+  "long_term_memory_management_conflict",
+  "long_term_memory_management_duplicate",
+  "long_term_memory_management_input_invalid",
+  "long_term_memory_management_not_found",
+  "long_term_memory_management_sensitive_data",
+  "long_term_memory_unavailable",
+] as const;
+
 export type LongTermMemoryManagementErrorCode =
-  | "long_term_memory_disabled"
-  | "long_term_memory_management_conflict"
-  | "long_term_memory_management_duplicate"
-  | "long_term_memory_management_input_invalid"
-  | "long_term_memory_management_not_found"
-  | "long_term_memory_management_sensitive_data"
-  | "long_term_memory_unavailable";
+  (typeof memoryManagementErrorCodes)[number];
+
+export function isLongTermMemoryManagementErrorCode(
+  value: unknown,
+): value is LongTermMemoryManagementErrorCode {
+  return memoryManagementErrorCodes.some((code) => code === value);
+}
 
 export type MemoryManagementSource = "web_ui" | "management_api";
 

@@ -1,5 +1,6 @@
 import { resolvePluginPlatformCompatibility } from "../runtime/plugins/platform-compatibility.js";
 import { readPluginConfigurationStore } from "../runtime/plugins/configuration-store.js";
+import { onboardingPluginSource } from "./plugin-onboarding-source.js";
 import { hasConfigurablePluginValues } from "./plugin-configuration-view.js";
 import { installedPluginPackage } from "../runtime/plugins/installation/installed-package.js";
 import { ABOT_RUNTIME_EXTENSION, type AbotRuntimePluginExtension } from "../plugin-contract/manifest.js";
@@ -31,6 +32,7 @@ export type RuntimePluginSnapshot = {
     version?: string;
     executionPolicies?: AbotRuntimePluginExtension["executionPolicies"];
     pluginEnabled: boolean;
+    onboardingAvailable: boolean;
     compatibility: ReturnType<typeof resolvePluginPlatformCompatibility>;
     removable: boolean;
     configurable: boolean;
@@ -87,6 +89,7 @@ export function projectPluginSnapshot(
   runtimePlatform: NodeJS.Platform = process.platform,
 ): RuntimePluginSnapshot {
   const selection = normalizePluginSelection(config);
+  const isOnboardingSource = onboardingPluginSource();
   const local = consumerRoot
     ? readPluginConfigurationStore(consumerRoot).plugins
     : {};
@@ -102,6 +105,7 @@ export function projectPluginSnapshot(
       ).length;
       return {
         id: manifest.name,
+        onboardingAvailable: isOnboardingSource(plugin),
         ...(executionPolicies ? { executionPolicies: [...executionPolicies] } : {}),
         compatibility: resolvePluginPlatformCompatibility(
           manifest,

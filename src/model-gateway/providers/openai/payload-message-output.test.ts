@@ -111,9 +111,27 @@ describe.each(["chat", "raw"] as const)("OpenAI plain payloads over %s", (endpoi
       { type: "error", error: { message: "provider failure" } }])).rejects.toThrow("provider failure");
   });
 
-  test.each(["supervisor.response", "execution.response", "custom.text"])(
-    "leaves ordinary text streaming for %s unchanged", async (modelStep) => {
-      expect((await invoke(endpoint, phases(), modelStep)).text).toBe(draft + products);
+  test.each(["supervisor.response", "execution.response"])(
+    "delivers the designated answer for a completed %s", async (modelStep) => {
+      const result = await invoke(endpoint, phases(), modelStep);
+      expect(result.text).toBe(products);
+      expect(result.reason).toBeFalsy();
+    },
+  );
+
+  test("keeps all messages for general-purpose text streaming", async () => {
+    expect((await invoke(endpoint, phases(), "custom.text")).text).toBe(draft + products);
+  });
+
+  test.each(["supervisor.response", "execution.response"])(
+    "preserves the cutoff cause when %s has produced only commentary", async (modelStep) => {
+      for (const status of ["incomplete", undefined]) {
+        const incomplete = { type: "response.incomplete", response: {
+          status, incomplete_details: { reason: "max_output_tokens" },
+        } };
+        const result = await invoke(endpoint, [item(0, "commentary"), delta(0, draft), incomplete], modelStep);
+        expect(result).toEqual({ text: "", reason: "max_output_tokens" });
+      }
     },
   );
 

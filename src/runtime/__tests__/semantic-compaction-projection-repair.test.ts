@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { buildOpenAIInputTokenCountPayload } from "../../model-gateway/providers/openai/payload.js";
 import { generateSemanticCompactionCandidateBatched } from "../context/semantic-compaction/index.js";
 import { buildMinimalSemanticCompactionInstructions } from "../context/semantic-compaction/minimal-instructions.js";
-import { resolveSemanticCompactionInstructions } from "../context/semantic-compaction/execution-evidence-instructions.js";
+import { executionObservationCoverageInstructions, resolveSemanticCompactionInstructions } from "../context/semantic-compaction/execution-evidence-instructions.js";
 import { SEMANTIC_COMPACTION_INSTRUCTIONS } from "../context/semantic-compaction/prompt.js";
 import {
   semanticContractFixture,
@@ -44,6 +44,8 @@ test.each(projectionRepairs.flatMap((projectionRepair) =>
   for (const messages of fixture.captured) {
     // Verify instruction-owner selection and exact authority data, not prompt wording.
     expect(messages[0]?.content).toContain(buildMinimalSemanticCompactionInstructions(projectionRepair));
+    for (const rule of executionObservationCoverageInstructions(fixture.params.binding.allowedConsumers))
+      expect(messages[0]?.content).toContain(rule);
     expect(messages[0]?.content).not.toContain(resolveSemanticCompactionInstructions(["execution.decision"]));
     const envelope = JSON.parse(messages[1]!.content) as Record<string, unknown>;
     expect(envelope.currentRequest).toBe(fixture.params.request.prompt);

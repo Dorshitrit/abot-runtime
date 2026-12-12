@@ -1,36 +1,9 @@
 import { createHash } from "node:crypto";
-import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { readBoundedRegularFile } from "../../plugin-sdk/files.js";
 import { PROJECT_FILE_BYTES, PROJECT_IDENTITY_BYTES, ProjectChangesError } from "./contracts.js";
-import { isProjectRelativePath } from "./repository.js";
-
-export type ProjectFileState = { version: string; kind: "file" | "missing" | "unsupported"; size: number; identity?: readonly string[]; leafSymlink?: boolean };
-export async function readProjectFileState(directory: string, path: string): Promise<ProjectFileState> {
-  if (!isProjectRelativePath(path)) throw new ProjectChangesError("project_changes_reference_invalid", "Invalid project file.");
-  const parts = path.split("/");
-  let current = directory;
-  for (const [index, part] of parts.entries()) {
-    current = join(current, part);
-    let info;
-    try { info = await lstat(current, { bigint: true }); }
-    catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
-        return { version: "missing", kind: "missing", size: 0 };
-      throw error;
-    }
-    const version = [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].map(String).join(":");
-    if (info.isSymbolicLink()) return { version, kind: "unsupported", size: Number(info.size), leafSymlink: index === parts.length - 1 };
-    if (index < parts.length - 1) {
-      if (!info.isDirectory()) return { version, kind: "unsupported", size: Number(info.size) };
-      continue;
-    }
-    if (!info.isFile()) return { version, kind: "unsupported", size: Number(info.size) };
-    if (await realpath(current) !== current) return { version, kind: "unsupported", size: Number(info.size) };
-    return { version, kind: "file", size: Number(info.size), identity: [info.ctimeNs, info.mtimeNs, info.dev & 0xffffffffn, info.ino & 0xffffffffn, info.size, info.mode & 0o111n].map(String) };
-  }
-  throw new ProjectChangesError("project_changes_reference_invalid", "Invalid project file.");
-}
+import { readProjectFileState } from "../../shared/project-files/file-state.js";
+export { readProjectFileState, type ProjectFileState } from "../../shared/project-files/file-state.js";
 
 export type ProjectContent = { status: "text"; text: string; hash: string } | { status: "binary"; hash: string } | { status: "too_large"; hash: string; text?: string } | { status: "unavailable" };
 export async function readProjectContent(directory: string, path: string, algorithm: "sha1" | "sha256", signal?: AbortSignal): Promise<ProjectContent> {

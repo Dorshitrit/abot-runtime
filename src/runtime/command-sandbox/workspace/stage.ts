@@ -3,12 +3,12 @@ import { chmod, lstat, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import type { SandboxProjectIdentity } from "../request-authority.js";
-import { capturedIdentity, sameDirectoryIdentity, sameWorkspaceIdentity, workspaceLimits,
+import { capturedIdentity, sameDirectoryIdentity, workspaceLimits,
   type DirectoryRequest, type WorkspaceBaselineFile, type WorkspaceIdentity, type WorkspaceOmissions } from "./contracts.js";
-import { gitWorkspaceInventory, workspaceIgnoreContext, type GitInventory } from "./git-inventory.js";
+import { checkStagedIgnores, gitWorkspaceInventory, workspaceIgnoreContext, type GitInventory } from "./git-inventory.js";
 import { checkProjectSourceRoot, isWithin, omissionForName, protectedWorkspaceText, requiredProjectManifest } from "./policy.js";
-import { posixDirectoryPacket, workspaceLinuxMount, type ReadInput } from "./posix-directory.js";
-import { windowsDirectoryPacket } from "./windows-directory.js";
+import { createPosixStageReader, workspaceLinuxMount, type ReadInput } from "./posix-directory.js";
+import { createWindowsStageReader } from "./windows-stage-reader.js";
 
 export type StageWorkspaceRequest = Readonly<{
   sourceRoot: string; relativeCwd: string; scratchParent: string; stateDir: string; signal?: AbortSignal;
@@ -37,11 +37,6 @@ async function protectedRoots(input: StageWorkspaceRequest): Promise<string[]> {
       return resolve(path);
     }
   }));
-}
-
-function sameGitInventory(first?: GitInventory, second?: GitInventory): boolean {
-  if (!first || !second) return first === second;
-  return first.files.size === second.files.size && [...first.files].every(name => second.files.has(name));
 }
 
 function retainedByInventory(inventory: GitInventory | undefined, path: string, directory: boolean, cwd: string): boolean {
@@ -80,12 +75,11 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
     binary: 0, secretContent: 0, unsupportedName: 0, dependencyTree: 0, oversized: 0 };
   const files = new Map<string, WorkspaceBaselineFile>();
   const directories = new Map<string, WorkspaceIdentity>([["", rootIdentity]]);
-  const packet = process.platform === "win32" ? windowsDirectoryPacket : posixDirectoryPacket;
+
   let seen = 0, inputBytes = 0, fileCount = 0, includedBytes = 0;
   const omittedPaths = new Set<string>();
-  // ls-files omits empty directories. Recheck those accepted separately, one
-  // depth per query so Git cannot collapse a parent's and child's pathspecs.
-  const emptyDirectoriesByDepth = new Map<number, string[]>();
+  // ls-files omits empty directories. Include admitted names in the ignore check.
+  const emptyDirectories: string[] = [];
   const gitDirectories = async (names: string[]) => (await gitWorkspaceInventory(sourceRoot, scratchParent, signal,
     protectedPaths, sourceRoot === trustedAgentWorkRoot, names))?.directories;
   function omit(reason: keyof WorkspaceOmissions, path: string) {
@@ -93,7 +87,10 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
     ++omitted[reason];
     omittedPaths.add(path);
   }
+  let reader: ReturnType<typeof createPosixStageReader> | undefined;
   try {
+    reader = process.platform === "win32" ? createWindowsStageReader(signal) : createPosixStageReader(signal);
+    const { packet } = reader;
     // Map iteration visits child directories as they are appended by their verified parent.
     for (const [relative, identity] of directories) {
       signal.throwIfAborted();
@@ -176,10 +173,7 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
           }
           await mkdir(join(directory, path), {mode: 0o700});
           directories.set(path, identity);
-          const depth = path.split("/").length;
-          const atDepth = emptyDirectoriesByDepth.get(depth) ?? [];
-          atDepth.push(path);
-          emptyDirectoriesByDepth.set(depth, atDepth);
+          emptyDirectories.push(path + "/");
         }
       }
     }
@@ -188,19 +182,19 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
       signal.throwIfAborted();
       const stat = await lstat(join(sourceRoot, path), { bigint: true });
       if (!stat.isDirectory() || !sameDirectoryIdentity(capturedIdentity(stat), identity)) throw new Error("sandbox_workspace_changed");
+      if (!inventory) {
+        const rules = await lstat(join(sourceRoot, path, ".gitignore")).catch(error => {
+          if (error.code !== "ENOENT") throw error;
+        });
+        if (rules) throw new Error("sandbox_workspace_ignore_unavailable");
+      }
     }
-    for (const [path, file] of files) {
-      signal.throwIfAborted();
-      const stat = await lstat(join(sourceRoot, path), { bigint: true });
-      if (!stat.isFile() || !sameWorkspaceIdentity(capturedIdentity(stat), file)) throw new Error("sandbox_workspace_changed");
-    }
-    if (!sameGitInventory(inventory, await gitWorkspaceInventory(sourceRoot, scratchParent, signal, protectedPaths, sourceRoot === trustedAgentWorkRoot))) throw new Error("sandbox_workspace_changed");
-    for (const names of emptyDirectoriesByDepth.values()) {
-      const allowed = await gitDirectories(names);
-      if (!names.every(name => allowed?.has(name))) throw new Error("sandbox_workspace_changed");
-    }
-    if ((await workspaceIgnoreContext(sourceRoot, sourceRoot === trustedAgentWorkRoot, signal)).stamp !== ignoreFingerprint)
-      throw new Error("sandbox_workspace_changed");
+    // Each reader already verified the bytes during the read. Recheck only
+    // whether a copied path has since become excluded by the host's rules.
+    const context = await workspaceIgnoreContext(sourceRoot, sourceRoot === trustedAgentWorkRoot, signal);
+    if (context.stamp !== ignoreFingerprint) throw new Error("sandbox_workspace_changed");
+    if (inventory) await checkStagedIgnores(sourceRoot, scratchParent, signal, context, [...files.keys(), ...emptyDirectories]);
+    signal.throwIfAborted();
     return { directory, cwd: join(directory, relativeCwd), sourceRoot,
       baseline: { rootIdentity, files, directories, omittedPaths, ignoreFingerprint, protectedPaths: [...protectedPaths],
         trustedAgentWorkRoot, selectedProject: selectedPersonalProject },
@@ -210,5 +204,7 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
     signal.throwIfAborted();
     if (error instanceof Error && /^sandbox_workspace_[a-z_]+$/u.test(error.message)) throw error;
     throw new Error("sandbox_workspace_staging_failed");
+  } finally {
+    await reader?.close();
   }
 }

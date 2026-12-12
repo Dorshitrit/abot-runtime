@@ -160,32 +160,27 @@ describe("EA selected Controls evidence contract", () => {
     });
   });
 
-  test("C13: forbids evidence field on fully materialized payload guidance", () => {
-    expect(
-      parse({
-        action: "invoke_capability",
-        ...selection(complete.capabilityId),
-      }),
-    ).toMatchObject({ ok: true });
-    expect(
-      parse({
-        action: "invoke_capability",
-        ...selection(complete.capabilityId),
-        controlsEvidenceExecutionIds: [],
-      }),
-    ).toMatchObject({ ok: false });
+  test("C13: drops unused evidence without changing the selected operation", () => {
+    const decision = { action: "invoke_capability", ...selection(complete.capabilityId) };
+    const canonical = parse(decision);
+    expect(canonical.ok).toBe(true);
+    expect(parse({ ...decision, controlsEvidenceExecutionIds: [evidence[0]] })).toEqual(canonical);
+    expect(parse({ ...decision, controlsEvidenceExecutionIds: [], otherField: [] }).ok).toBe(false);
+    expect(parse({ ...decision, capabilityId: "unavailable", controlsEvidenceExecutionIds: [] }).ok).toBe(false);
+    expect(parse({ ...decision, selectionControls: {}, controlsEvidenceExecutionIds: [] }).ok).toBe(false);
   });
 
   test("C19: batch parser applies each invocation's own requirement", () => {
-    expect(
-      parse({
-        action: "invoke_capabilities",
-        invocations: [
-          selection(complete.capabilityId),
-          { ...selection(), controlsEvidenceExecutionIds: [] },
-        ],
-      }),
-    ).toMatchObject({ ok: true });
+    const original = {
+      action: "invoke_capabilities",
+      invocations: [selection(complete.capabilityId), { ...selection(), controlsEvidenceExecutionIds: [evidence[0]] }],
+    };
+    const accepted = parse(original);
+    expect(accepted).toMatchObject({ ok: true, decision: { invocations: original.invocations } });
+    expect(parse({
+      ...original,
+      invocations: [{ ...original.invocations[0], controlsEvidenceExecutionIds: [evidence[1]] }, original.invocations[1]],
+    })).toEqual(accepted);
     expect(
       parse({
         action: "invoke_capabilities",

@@ -4,6 +4,7 @@ import type {
 } from "../types.js";
 
 const INTERNAL_PROJECTION_METADATA_KEYS = [
+  "inlineableDefinition",
   "postValidatedSchemaConstraints",
   "postValidatedSchemaKeywords",
 ] as const;

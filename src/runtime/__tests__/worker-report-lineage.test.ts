@@ -39,23 +39,22 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
         acknowledgement: "I will check the sources and summarize the findings." });
     }
     if (input.modelStep === "planner.decision") {
-      const completed = plannerInputs.length;
+      const children = readInvalidOutputCapsules(input, "runtime_child_result");
       plannerInputs.push(input);
-      if (!completed) return reply({
-        action: "invoke_role", roleId: "worker", workerCapabilityScope: workerScope,
+      if (!children.length) return reply({
+        action: "invoke_role", roleId: "worker",
         plan: { summary: "Check sources in sequence.", items: [
-          { title: "Read", objective: "Read and assess the initial source." },
-          { title: "Compare", objective: "Assess the prior result and report a comparison." },
-          { title: "Review", objective: "Review the selected results together." },
-        ] }, selectedItemIndexes: [0],
+          { workerCapabilityScope: workerScope, title: "Read", objective: "Read and assess the initial source." },
+          { workerCapabilityScope: workerScope, title: "Compare", objective: "Assess the prior result and report a comparison." },
+          { workerCapabilityScope: approvalWrite ? { catalogGroupIds: ["write"] } : workerScope, title: "Review", objective: "Review the selected results together." },
+        ] },
       });
-      if (completed === 3) return reply({ action: "return_result", result: "The source checks are complete." });
-      const scope = completed === 2 && approvalWrite ? { catalogGroupIds: ["write"] } : workerScope;
-      return reply({ action: "invoke_role", roleId: "worker", workerCapabilityScope: scope,
-        planItemIds: [`plan-call-2-item-${completed + 1}`] });
+      expect(children).toHaveLength(3);
+      return reply({ action: "return_result", result: "The source checks are complete." });
     }
     if (input.modelStep === "worker.decision") {
-      const worker = plannerInputs.length - 1;
+      const assignment = readInvalidOutputCapsules(input, "runtime_worker_assignment")[0]!;
+      const worker = ["call-3", "call-4", "call-5"].indexOf(String(assignment.callId));
       const inputs = workerInputs[worker]!;
       inputs.push(input);
       if (worker === 2 && approvalWrite && inputs.length === 1)
@@ -83,9 +82,9 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
 
 async function collectWorkerChain(secondWorkerReads: boolean) {
   const { makeRequest, execute, workerInputs, plannerInputs } = createWorkerChain(secondWorkerReads);
-  await expect(runRequestRunner(makeRequest())).resolves.toEqual({ output: "Checks complete." });
+  await expect(runRequestRunner(makeRequest())).resolves.toEqual({ output: "Checks complete.", executionReceipt: expect.any(Object) });
   expect(execute).toHaveBeenCalledTimes(secondWorkerReads ? 2 : 1);
-  expect(plannerInputs).toHaveLength(4);
+  expect(plannerInputs).toHaveLength(2);
   expect(workerInputs.map(inputs => inputs.length)).toEqual([2, secondWorkerReads ? 2 : 1, 1]);
   return { thirdWorker: workerInputs[2]![0]!, planner: plannerInputs.at(-1)! };
 }

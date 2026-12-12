@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DirectoryAuthorityError } from "../../shared/directory-authority/errors.js";
+import * as authority from "../../shared/directory-authority/task.js";
 import * as reviewApply from "../command-sandbox/review/apply.js";
+import * as macAttributes from "../command-sandbox/review/mac-document-attributes.js";
 import { stageSandboxWorkspace } from "../command-sandbox/workspace/stage.js";
 import { applySandboxReviewFile, discardSandboxReview, downloadSandboxPatch, listSandboxReviews,
   readSandboxReview, saveSandboxChanges } from "../command-sandbox/review/store.js";
@@ -109,21 +111,37 @@ test("applies ordinary text updates after rechecking the saved original", async 
   expect(await readFile(join(project, "source.txt"), "utf8")).toBe("external update");
 });
 
-test.runIf(process.platform === "darwin").each(["attribute", "ACL"] as const)(
+test.runIf(process.platform === "darwin").each(["attribute", "quarantine", "ACL"] as const)(
   "keeps the original and offers a patch for a macOS %s", async kind => {
     const path = join(project, "annotated.txt"), run = promisify(execFile);
     await writeFile(path, "old", {mode: 0o600});
-    if (kind === "attribute") await run("/usr/bin/xattr", ["-w", "org.abot.review-fixture", "synthetic", path]);
+    if (kind === "attribute") await run("/usr/bin/xattr", ["-w", "org.abot.review fixture", "synthetic", path]);
+    else if (kind === "quarantine") await run("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;00000000;ABot QA;", path]);
     else await run("/bin/chmod", ["+a", "everyone deny execute", path]);
     const id = await save([{path: "annotated.txt", before: "old", after: "new", executable: false}]);
     expect((await readSandboxReview(state, id, 0)).files[0].downloadOnly).toBeTruthy();
     await expect(applySandboxReviewFile(state, id, 0)).rejects.toThrow("sandbox_review_metadata");
     expect(await readdir(project)).toEqual(["annotated.txt"]);
     expect(await readFile(path, "utf8")).toBe("old");
-    expect((await readSandboxReview(state, id)).files[0].status).toBe("pending");
+    expect((await readSandboxReview(state, id)).files[0].status).toBe("patch-only");
     expect(await downloadSandboxPatch(state, id)).toContain("+new");
   },
 );
+
+test.runIf(process.platform === "darwin")("an inconclusive metadata inspection leaves the unchanged proposal retryable", async () => {
+  const path = join(project, "original.txt");
+  await writeFile(path, "old");
+  const id = await save([{path: "original.txt", before: "old", after: "new", executable: false}]);
+  const observer = vi.spyOn(authority, "runDirectoryAuthorityTask").mockRejectedValueOnce(
+    new DirectoryAuthorityError("sandbox_review_metadata", "sandbox_review_metadata"));
+  try {
+    await expect(applySandboxReviewFile(state, id, 0)).rejects.toThrow("sandbox_review_metadata");
+    expect(await readFile(path, "utf8")).toBe("old");
+    expect((await readSandboxReview(state, id)).files[0].status).toBe("pending");
+  } finally { observer.mockRestore(); }
+  await applySandboxReviewFile(state, id, 0);
+  expect(await readFile(path, "utf8")).toBe("new");
+});
 
 test("records a conclusive pre-publication metadata mismatch as patch-only", async () => {
   await writeFile(join(project, "original.txt"), "old");
@@ -139,4 +157,46 @@ test("records a conclusive pre-publication metadata mismatch as patch-only", asy
     expect(writer).toHaveBeenCalledTimes(1);
     expect(await readFile(join(project, "original.txt"), "utf8")).toBe("old");
   } finally { writer.mockRestore(); }
+});
+
+test.runIf(process.platform === "darwin").each(["supported", "encoding", "parent"] as const)(
+  "review screens offer the same action as writeback for a %s macOS document", async kind => {
+    const file = join(project, "document.txt");
+    await writeFile(file, "original");
+    await promisify(execFile)("/usr/bin/xattr", ["-w", "com.apple.TextEncoding", kind === "encoding" ? "utf-16" : "utf-8", file]);
+    if (kind === "parent") await chmod(project, 0o775);
+    const id = await save([{path: "document.txt", before: "original", after: "edited", executable: false}]);
+    const detail = await readSandboxReview(state, id, 0);
+    const card = await readSandboxReview(state, id, {id: "fixture", directory: project, signal: new AbortController().signal});
+    for (const review of [detail, card]) {
+      expect(review.files[0].status).toBe("pending");
+      expect(Boolean(review.files[0].downloadOnly)).toBe(kind !== "supported");
+    }
+    expect(await readdir(project)).toEqual(["document.txt"]);
+    if (kind === "supported") {
+      await applySandboxReviewFile(state, id, 0);
+      expect(await readFile(file, "utf8")).toBe("edited");
+    } else {
+      await expect(applySandboxReviewFile(state, id, 0)).rejects.toThrow("sandbox_review_metadata");
+      expect((await readSandboxReview(state, id)).files[0].status).toBe("patch-only");
+      expect(await readFile(file, "utf8")).toBe("original");
+    }
+  },
+);
+
+test.runIf(process.platform === "darwin")("an unavailable macOS document observer leaves a review retryable", async () => {
+  const file = join(project, "document.txt");
+  await writeFile(file, "original");
+  await promisify(execFile)("/usr/bin/xattr", ["-w", "com.apple.TextEncoding", "utf-8", file]);
+  const id = await save([{path: "document.txt", before: "original", after: "edited", executable: false}]);
+  const observer = vi.spyOn(macAttributes, "inspectMacDocumentEncoding").mockRejectedValueOnce(new Error("sandbox_review_metadata_unverified"));
+  const copy = vi.spyOn(macAttributes, "copyMacDocumentAttributes").mockRejectedValueOnce(new Error("sandbox_review_metadata_unverified"));
+  try {
+    expect((await readSandboxReview(state, id, 0)).files[0].downloadOnly).toBeUndefined();
+    await expect(applySandboxReviewFile(state, id, 0)).rejects.toThrow("sandbox_review_metadata_unverified");
+    expect((await readSandboxReview(state, id)).files[0].status).toBe("pending");
+    expect(await readFile(file, "utf8")).toBe("original");
+  } finally { observer.mockRestore(); copy.mockRestore(); }
+  await applySandboxReviewFile(state, id, 0);
+  expect(await readFile(file, "utf8")).toBe("edited");
 });

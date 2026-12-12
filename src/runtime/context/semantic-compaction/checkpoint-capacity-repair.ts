@@ -13,6 +13,7 @@ import type { SemanticCompactionSourceSlice } from "./chunking.js";
 import { assessSemanticCompactionMessagesForAdmission } from "./generation-admission.js";
 import type { SemanticCompactionGenerationParams } from "./generation-contracts.js";
 import { MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS } from "./minimal-instructions.js";
+import { executionObservationCoverageInstructions } from "./execution-evidence-instructions.js";
 import { parseSemanticCompactionOutput } from "./parser.js";
 import { bindSemanticCompactionSourceSlots } from "./source-slots.js";
 
@@ -144,6 +145,7 @@ async function tightenSourceDigest(
   };
   const messages: ChatMessage[] = [
     { role: "system", content: [...MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS,
+      ...executionObservationCoverageInstructions(params.binding.allowedConsumers),
       "Condense the supplied digest using its original evidence. Aim for targetCharacters and return only its source key. Keep the existing digest if it cannot be shortened faithfully.",
     ].join("\n") },
     { role: "user", content: JSON.stringify({ kind: "runtime_semantic_compaction_digest_repair_v1",
@@ -165,7 +167,9 @@ async function tightenSourceDigest(
       parse: text => {
         let sourceDigests: unknown;
         try { sourceDigests = JSON.parse(text); } catch { return { ok: true, decision: undefined }; }
-        const parsed = parseSemanticCompactionOutput(JSON.stringify({ continuation: candidate.continuation, sourceDigests }), [source], index);
+        const parsed = parseSemanticCompactionOutput(
+          JSON.stringify({ continuation: candidate.continuation, sourceDigests }), [source], index, candidate.allowedConsumers,
+        );
         const digest = parsed.ok ? parsed.sourceDigests[0]!.digest : undefined;
         return { ok: true, decision: digest && /[\p{L}\p{N}]/u.test(digest) ? digest : undefined };
       },

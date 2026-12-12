@@ -1,3 +1,5 @@
+import type { ModelStep } from "../../../shared/model-steps.js";
+import { hasExclusiveExecutionCompactionConsumers } from "./continuation-contract.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import {
   SEMANTIC_COMPACTION_LIST_MAX_COUNT,
@@ -15,6 +17,7 @@ export function createSemanticCompactionFormat(
   checkpointTokenAllowance: number,
   calibrationInstructions?: "omit",
   sourceKeyOffset = 0,
+  allowedConsumers: readonly ModelStep[] = [],
 ): ModelGatewayJsonSchemaFormat {
   if (expectedSources.length > SEMANTIC_COMPACTION_BATCH_SOURCE_MAX_COUNT) {
     throw new Error("context_compaction_source_count_exceeds_schema_limit");
@@ -38,6 +41,15 @@ export function createSemanticCompactionFormat(
       maxLength: SEMANTIC_COMPACTION_TEXT_MAX_LENGTH,
     }),
   });
+  const tokenBoundedFindings = hasExclusiveExecutionCompactionConsumers(allowedConsumers);
+  const findingsSchema = tokenBoundedFindings ? Object.freeze({
+    ...textListSchema,
+    items: Object.freeze({
+      type: "string",
+      minLength: 1,
+      description: `Aim for at most ${SEMANTIC_COMPACTION_TEXT_MAX_LENGTH} characters per finding. Preserve needed evidence within the complete checkpoint token budget.`,
+    }),
+  }) : textListSchema;
   const sourceKeys = bindSemanticCompactionSourceSlots(expectedSources, sourceKeyOffset).map(
     ({ sourceKey }) => sourceKey,
   );
@@ -49,7 +61,7 @@ export function createSemanticCompactionFormat(
     postValidatedSchemaConstraints: Object.freeze([
       ...[
         "completed",
-        "findings",
+        ...(tokenBoundedFindings ? [] : ["findings"]),
         "evidenceRefs",
         "artifacts",
         "decisions",
@@ -84,7 +96,7 @@ export function createSemanticCompactionFormat(
               minLength: 1,
               maxLength: SEMANTIC_COMPACTION_TEXT_MAX_LENGTH,
             }),
-            findings: textListSchema,
+            findings: findingsSchema,
             evidenceRefs: textListSchema,
             artifacts: textListSchema,
             decisions: textListSchema,

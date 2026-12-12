@@ -2,11 +2,11 @@ import {
   hasModelGatewayToolInteractionLane, isAssistantToolCallMessage, isTextChatMessage,
   isToolResultMessage, validateModelGatewayMessages,
 } from "../../protocol/message-contract.js";
-import type { ModelGatewayRequest, ResolvedModelInvocation } from "../../types.js";
+import type { ModelGatewayRequest } from "../../types.js";
 
 export function projectLlamaCppMessages(
   request: ModelGatewayRequest,
-  invocation: ResolvedModelInvocation,
+  instructions: readonly string[],
   endpoint: "chat" | "raw",
 ): Record<string, unknown>[] {
   validateModelGatewayMessages(request.messages);
@@ -33,7 +33,6 @@ export function projectLlamaCppMessages(
     if (!isTextChatMessage(message)) throw new TypeError("llamacpp_message_invalid");
     return { role: message.role, content: message.content };
   });
-  const instructions = (invocation.instructions ?? []).map((line) => line.trim()).filter(Boolean);
   return instructions.length
     ? [{ role: "system", content: instructions.join("\n") }, ...messages]
     : messages;

@@ -22,6 +22,7 @@ function identity(stats: BigIntStats) {
 export async function readWindowsBoundedRegularFile(
   absolutePath: string,
   options: Readonly<{ maxBytes: number; rootPath: string; signal?: AbortSignal }>,
+  matchesObservation?: (info: BigIntStats) => boolean,
 ): Promise<BoundedRegularFileReadResult> {
   const relativePath = win32.relative(options.rootPath, absolutePath);
   if (isOutsideRoot(relativePath)) return Object.freeze({ ok: false, reason: "outside_root" });
@@ -36,6 +37,8 @@ export async function readWindowsBoundedRegularFile(
     // Metadata only: all content reads happen through the rooted native handles.
     const targetPath = win32.resolve(canonicalRoot, relativePath);
     const target = await lstat(targetPath, { bigint: true });
+    if (matchesObservation && !matchesObservation(target))
+      return Object.freeze({ok: false, reason: "changed_during_read"});
     if (!target.isFile()) return Object.freeze({ ok: false, reason: "not_regular_file" });
     const canonicalTarget = await realpath(targetPath);
     if (isOutsideRoot(win32.relative(canonicalRoot, canonicalTarget)))

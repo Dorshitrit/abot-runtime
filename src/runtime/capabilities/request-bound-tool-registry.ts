@@ -21,6 +21,7 @@ export function bindRequestToolRegistry(
     requestWorkingDirectory?: string;
     requestAttachments?: readonly ToolRequestAttachment[];
   }>,
+  extendRegistry?: (direct: ToolRegistry) => ToolRegistry,
 ): ToolRegistry {
   const registry = params.registry;
   let normalInvocations: readonly RegisteredToolNormalInvocation[] | undefined;
@@ -42,13 +43,13 @@ export function bindRequestToolRegistry(
     | readonly ToolAvailabilityEntry[]
     | undefined {
     if (!availableToolsResolved) {
-      availableTools = projectAvailableTools(resolveNormalInvocations());
+      availableTools = projectAvailableTools(catalog.listNormalInvocations?.());
       availableToolsResolved = true;
     }
     return availableTools;
   }
 
-  return Object.freeze({
+  const direct = Object.freeze<ToolRegistry>({
     discoverOperations: () => discoverToolOperations(registry),
     listDefinitions: () => registry.listDefinitions(),
     ...(registry.listNormalInvocations
@@ -60,6 +61,19 @@ export function bindRequestToolRegistry(
       : {}),
     hasToolsAvailable: () => registry.hasToolsAvailable(),
     getImplementations: () => registry.getImplementations(),
+    execute: (call, options) => registry.execute(call, {
+      ...options,
+      modelInvoker: params.modelInvoker,
+      ...(params.requestWorkingDirectory !== undefined
+        ? { requestWorkingDirectory: params.requestWorkingDirectory }
+        : {}),
+    }),
+  });
+  // Nested calls dispatch through the same bound executor. Shared state
+  // describes the complete catalog, including request additions.
+  const catalog = extendRegistry ? extendRegistry(direct) : direct;
+  return Object.freeze({
+    ...catalog,
     prepareSharedState: (sharedState?: ToolExecutionSharedState) => {
       const requestAvailableTools = resolveAvailableTools();
       const requestState: ToolExecutionSharedState = {
@@ -79,13 +93,5 @@ export function bindRequestToolRegistry(
         params.requestWorkingDirectory,
       );
     },
-    execute: (call, options) =>
-      registry.execute(call, {
-        ...options,
-        modelInvoker: params.modelInvoker,
-        ...(params.requestWorkingDirectory !== undefined
-          ? { requestWorkingDirectory: params.requestWorkingDirectory }
-          : {}),
-      }),
   });
 }

@@ -18,7 +18,7 @@ test("EA carries a failed exact locator into a direct numeric read without contr
   try {
     await writeFile(file, content);
     const scripted = fixture.script([
-      { step: "execution.decision", output: decision({ action: "open_capability_scope", catalogGroupIds: ["read"] }) },
+      { step: "execution.decision", output: decision({ action: "search_tools", query: "read_text" }) },
       { step: "execution.decision", output: decision({
         action: "invoke_capability", capabilityId: "read_text", workingDirectory: ".",
         selectionControls: { path: "notes.txt", locator: "missing target", context_lines: 1, start_line: null, end_line: null },
@@ -44,8 +44,8 @@ test("EA carries a failed exact locator into a direct numeric read without contr
     expect(inputs.map(({ modelStep }) => modelStep)).toEqual([
       "execution.decision", "execution.decision", "execution.decision", "execution.decision", "execution.response",
     ]);
-    expect(capsules(inputs[1]!, "runtime_execution_capability_catalog_v1")[0]).toMatchObject({
-      capabilities: [expect.objectContaining({ capabilityId: "read_text", effect: "observation" })],
+    expect(capsules(inputs[1]!, "runtime_tool_search_results_v1")[0]).toMatchObject({
+      matches: [expect.objectContaining({ capabilityId: "read_text", effect: "observation" })],
     });
     expect(JSON.stringify(inputs[2]!.messages)).toContain("ea_locator_not_found");
     expect(JSON.stringify(inputs[3]!.messages)).toContain("y target two");

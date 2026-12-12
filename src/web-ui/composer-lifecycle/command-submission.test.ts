@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { afterEach, expect, test, vi } from "vitest";
 import { composerProductFixture } from "./__tests__/composer-product-fixture.js";
 import { RUNTIME_COMMANDS } from "../../runtime/commands/catalog.js";
@@ -126,7 +127,7 @@ test("filtering ranks names and per-command modes allow future steering commands
   });
 });
 
-test("the command menu narrows as typed and keyboard acceptance fills the draft without submitting", async () => {
+test("selecting a partial command leaves the next Enter available to submit", async () => {
   const f = await fixture();
   f.type("/com");
   const menu = f.dom.composerForm.querySelector(".composer-command-menu");
@@ -145,6 +146,19 @@ test("the command menu narrows as typed and keyboard acceptance fills the draft 
   expect(prevented).toHaveBeenCalledOnce();
   expect(stopped).toHaveBeenCalledOnce();
   expect(f.requests).toHaveLength(0);
+
+  await setImmediate();
+  expect(menu.hidden).toBe(true);
+  f.dom.composerInput.dispatch("keydown", {
+    key: "Enter",
+    preventDefault: prevented,
+    stopImmediatePropagation: stopped,
+  });
+  expect(stopped).toHaveBeenCalledOnce();
+  expect(prevented).toHaveBeenCalledOnce();
+
+  f.type("/com");
+  await vi.waitFor(() => expect(menu.hidden).toBe(false));
   f.type("/unknown");
   await vi.waitFor(() => expect(menu.hidden).toBe(true));
 });

@@ -1,8 +1,11 @@
+import { commitToolSearch } from "./execution-tool-search.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
+import type { ToolAvailabilityEntry } from "../../../capabilities/tool-types.js";
 import { createDefaultToolRegistry } from "../../default-adapters.js";
+import { projectAvailableTools } from "../../capabilities/tool-availability.js";
 import { restrictToolRegistryToRequestMode } from "../../capabilities/request-permission-tool-registry.js";
 import { resolveRegisteredToolCapabilityCatalog } from "../../adapters/registered-tool-worker-capabilities/catalog.js";
 import { builtinKnowledgeSkillStore } from "../../knowledge-skills/catalog.js";
@@ -17,6 +20,7 @@ import { EXECUTION_AGENT_V1_EXECUTION_POLICY } from "../../request/role-executor
 import { createRequestSteeringInbox } from "../../request/request-steering.js";
 import { buildExecutionAgentInput } from "../../steps/execution-agent/input.js";
 import { loadPublicRuntimeConfig } from "../public-runtime-config-fixture.js";
+import { createRequestUserInteractions } from "../../user-interactions/request-service.js";
 import { createTestRequestExecutionScope } from "./request-execution-scope.js";
 import { executionPrefixCachePolicy } from "./execution-prefix-cache-fixture.js";
 
@@ -43,9 +47,11 @@ export function loadFullExecutionCatalog() {
       builtinKnowledgeSkillStore, unavailableService<InformationBasketService>(),
     );
     const registry = restrictToolRegistryToRequestMode(installed, "full_access", undefined, "execution-agent-v1");
+    const registrations = registry.listNormalInvocations!();
     return {
       descriptors: resolveRegisteredToolCapabilityCatalog(registry, true).descriptors,
-      operationIds: registry.listNormalInvocations!().flatMap(({ contract }) =>
+      availableTools: projectAvailableTools(registrations)!,
+      operationIds: registrations.flatMap(({ contract }) =>
         contract.operations.map(({ operationId }) => operationId)),
     };
   } finally {
@@ -53,13 +59,20 @@ export function loadFullExecutionCatalog() {
   }
 }
 
-export async function createFullCatalogDecisionFixture(capabilities: readonly CapabilityDescriptor[]) {
+export async function createFullCatalogDecisionFixture(capabilities: readonly CapabilityDescriptor[],
+  modelPolicy = executionPrefixCachePolicy, availableTools?: readonly ToolAvailabilityEntry[],
+  options: { allowUserInteraction?: boolean } = {}) {
   const requestId = "full-catalog-cache-test";
   const steering = createRequestSteeringInbox({ requestId });
+  const workerCapabilityProvider = {
+    getDescriptors: () => capabilities,
+    getAdapters: () => [],
+    getAvailableTools: () => availableTools,
+  };
   const request = createTestRequestExecutionScope({
     requestId, sessionId: "full-catalog-cache-session", prompt: "Inspect and update the requested local file.",
     historyMessages: [], shouldGenerateSessionTitle: false,
-    modelPolicy: executionPrefixCachePolicy,
+    modelPolicy,
     executionPolicySelection: { policy: "execution-agent-v1", primaryProfileId: "test", source: "model_profile" },
     runnerConfig: {
       models: { defaults: { profileId: "test", steps: { "execution.decision": "execution.decision" } } },
@@ -69,10 +82,13 @@ export async function createFullCatalogDecisionFixture(capabilities: readonly Ca
     agentMode: "reasoning", toolPermissionMode: "full_access", requestSteering: steering,
     modelGatewayClient: { invoke: vi.fn(unexpectedExecution), invokeRaw: vi.fn(unexpectedExecution),
       countInputTokens: vi.fn(unexpectedExecution) },
-    workerCapabilityProvider: { getDescriptors: () => capabilities, getAdapters: () => [] },
+    workerCapabilityProvider,
     abortSignal: new AbortController().signal,
     onAcknowledgement: vi.fn(), onSessionTitle: vi.fn(async () => undefined),
     onThinkingDelta: vi.fn(), onThinkingTrace: vi.fn(), onAnswerToken: vi.fn(), onEvent: vi.fn(),
+    userInteractions: options.allowUserInteraction
+      ? createRequestUserInteractions({ requestId, events: { event: unexpectedExecution } })
+      : undefined,
   });
   const ledger = createRoleCallLedger({ requestId, policy: {
     authority: EXECUTION_AGENT_V1_EXECUTION_POLICY.authority,
@@ -97,10 +113,17 @@ export async function createFullCatalogDecisionFixture(capabilities: readonly Ca
       head: ledger.current(), call: activeCall(), steeringSnapshot: steering.snapshot(),
       includeAcknowledgement: false, includeTitle: false, allowPlanner: true, allowAuditor: true,
     }),
-    scope: (mode: "open" | "extend", catalogGroupIds: readonly string[]) => {
+    async retain(capabilityIds: readonly string[]) {
       const call = activeCall();
-      return commit({ authority: "active_role", type: "update_capability_scope", callId: call.callId,
-        invocationAttempt: call.activationCount, mode, catalogGroupIds: [...catalogGroupIds] });
+      await commit({ type: "update_capability_scope", authority: "active_role", callId: call.callId,
+        invocationAttempt: call.activationCount, mode: "retain", catalogGroupIds: [],
+        discovery: { query: call.capabilityDiscovery?.query, capabilityIds } });
+    },
+    search: (query: string) => commitToolSearch(request, ledger, query),
+    async establishWorkingDirectory(workingDirectory: string) {
+      const call = activeCall();
+      await commit({ type: "establish_working_directory", authority: "active_role", callId: call.callId,
+        invocationAttempt: call.activationCount, workingDirectory });
     },
   };
 }

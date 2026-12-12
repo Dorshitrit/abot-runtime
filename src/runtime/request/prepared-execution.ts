@@ -26,6 +26,8 @@ import type { RequestLifecycle } from "../orchestration/lifecycle/request-lifecy
 import type { RequestSteeringInbox } from "./request-steering.js";
 import type { RequestTemporalContext } from "../context/request-temporal-context.js";
 import { resolveSessionWorkingDirectory } from "../projects/session-paths.js";
+import { captureTurnStartCheckpoint } from "../project-checkpoints/turn-start.js";
+import { bindProjectFileMutationBackup } from "../project-checkpoints/request-mutation-backup.js";
 import { resolveModelSelection } from "../model/model-selection.js";
 import { resolveScheduledExecution } from "./scheduled-execution.js";
 import { resolveRequestExecutionPolicy } from "./role-executor-composition.js";
@@ -172,6 +174,10 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
           params.onSessionAdmitted?.(selection.agentMode),
         ...(schedule ? { schedule } : {}),
       });
+  await captureTurnStartCheckpoint({
+    project: opened?.session.project, config: options.runtimeConfig,
+    sessionId, requestId, sessionStore, signal: lifecycle.signal, events,
+  });
   const requestWorkingDirectory =
     resume?.snapshot.requestWorkingDirectory ??
     resolveSessionWorkingDirectory(opened!.session) ??
@@ -305,6 +311,10 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
         rootContractId: executionPolicy.rootContract.contractId,
         executionPolicy: executionPolicy.authority.id,
         runtimePathResolver,
+        backupBeforeFileMutation: bindProjectFileMutationBackup({
+          project: opened?.session.project, resuming: Boolean(resume), workingDirectory: requestWorkingDirectory,
+          config: options.runtimeConfig, sessionId, requestId, store: sessionStore, signal: lifecycle.signal,
+        }),
         ...(commandPaths ? {sandboxPathResolver: commandPaths.resolver} : {}),
         requestState: resources.state,
         onRequestDispose: resources.onRequestDispose,
@@ -317,11 +327,14 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     ...(options.informationBasket ? { informationBasket: options.informationBasket } : {}),
     ...(options.knowledgeSkillStore ? { knowledgeSkillStore: options.knowledgeSkillStore } : {}),
     requestWorkingDirectory,
+    // Only a bound project or agent folder is shared with the isolated command environment.
+    relativeModelPaths: commandPaths?.project !== undefined,
     executionPolicy,
     ...(superFailureFinalization ? { superFailureFinalization } : {}),
     createWorkerCapabilities: (view, filesystemScope) =>
       createRequestWorkerCapabilityProvider({
         request: view,
+        scheduled: seed.scheduledExecution !== undefined,
         requestWorkingDirectory,
         ...(filesystemScope ? { filesystemScope } : {}),
         executionPolicyAuthority: executionPolicy.authority,

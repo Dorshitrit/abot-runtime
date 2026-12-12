@@ -5,6 +5,7 @@ import { resolveMemoryRecallSteeringVersion } from "../../long-term-memory/recal
 import { buildSupervisorMemoryRecallContinuationParts } from "./memory-recall-continuation.js";
 import { buildSparkConversationInstructions } from "../../context/spark-conversation-policy.js";
 import { projectLatestSettledConversationTurn, projectRequestContext } from "../../context/request-context.js";
+import { projectSupervisorExecutedTurnHistory } from "../../context/supervisor-executed-turn-history.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
 import { resolveModelContextBudget } from "../../model/model-context-budget.js";
@@ -68,7 +69,7 @@ export function buildSupervisorDelegationInput(
     ...(!options.memoryRecallMessage && options.initialMemoryMessage ? [options.initialMemoryMessage] : []),
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
   ];
-  const historyMessages = projectLatestSettledConversationTurn(request.historyMessages) ?? [];
+  const historyMessages = projectSupervisorExecutedTurnHistory(projectLatestSettledConversationTurn(request.historyMessages) ?? []);
   const contextInput: Parameters<typeof projectRequestContext>[0] = {
     instructions: scheduledExecution.instructions,
     format,

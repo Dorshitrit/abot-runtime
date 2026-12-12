@@ -20,8 +20,8 @@ type JsonRecord = Record<string, unknown>;
 type Carrier = Readonly<{ prefix: string; record: JsonRecord; dependencies: readonly JsonRecord[] }>;
 type DependencySelection = SuperWorkerCompactionSidecar | PlannerDependencySelection;
 
-export function dependencyResultSourceRef(resultRef: string): string {
-  return SOURCE_PREFIX + resultRef;
+export function dependencyResultSourceRef(resultRef: string, inherited = false): string {
+  return (inherited ? INHERITED_PREFIX : SOURCE_PREFIX) + resultRef;
 }
 
 export function isDependencyResultSource(source: SemanticCompactionSource): boolean {
@@ -39,9 +39,10 @@ export function createDependencyResultSource(result: RoleCallResult): SemanticCo
 }
 
 /** The inherited representation admits a summary, without the direct result's receipt and steering fields. */
-function createInheritedReportSource(row: WorkerReportEvidence): SemanticCompactionSource {
-  const content = JSON.stringify({ kind: SOURCE_KIND, authority: "reference_data", ...row });
-  return Object.freeze({ sourceRef: INHERITED_PREFIX + row.resultRef, sourceFingerprint: hash(content), content });
+export function createInheritedReportSource(row: WorkerReportEvidence): SemanticCompactionSource {
+  const { resultRef, producerCallId, roleId, outcome, summary } = row;
+  const content = JSON.stringify({ kind: SOURCE_KIND, authority: "reference_data", resultRef, producerCallId, roleId, outcome, summary });
+  return Object.freeze({ sourceRef: dependencyResultSourceRef(resultRef, true), sourceFingerprint: hash(content), content });
 }
 
 /** No active-call requirement: restoration also verifies completed historical consumers. */

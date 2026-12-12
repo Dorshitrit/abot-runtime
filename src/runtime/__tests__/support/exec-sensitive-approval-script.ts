@@ -17,7 +17,7 @@ export function createExecApprovalScript(
 ) {
   let selectedActions = 0;
   let supervisorTurns = 0;
-  let executionTurns = 0;
+  let searchedForAction = -1;
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
     if (input.modelStep === "worker.result")
       return { text: EXEC_APPROVAL_FINAL, meta: {} };
@@ -59,17 +59,19 @@ export function createExecApprovalScript(
       return { text: JSON.stringify({ decision }), meta: {} };
     }
     if (input.modelStep === "execution.decision") {
-      executionTurns += 1;
-      if (executionTurns === 1)
+      const next = actions[selectedActions];
+      if (next && searchedForAction !== selectedActions && !JSON.stringify(input.format).includes(JSON.stringify(next.capabilityId))) {
+        searchedForAction = selectedActions;
         return {
           text: JSON.stringify({
             decision: {
-              action: "open_capability_scope",
-              catalogGroupIds: [catalogGroup],
+              action: "search_tools",
+              query: next.capabilityId,
             },
           }),
           meta: {},
         };
+      }
     } else expect(input.modelStep).toBe("worker.decision");
     const action = actions[selectedActions];
     const decision = action

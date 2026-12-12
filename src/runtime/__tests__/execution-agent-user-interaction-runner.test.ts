@@ -57,13 +57,13 @@ function createFixture(emitMessages: boolean, invalidFirst = false) {
     if (invalidFirst && !repairOffered) {
       repairOffered = true;
       return encode({
-        action: "open_capability_scope", catalogGroupIds: ["fixture"],
+        action: "search_tools", query: "fixture",
         interaction: { kind: "message", text: "DRAFT MUST NOT PUBLISH", interactionId: "model-invented" },
       });
     }
     stage += 1;
     if (stage === 1) return encode({
-      action: "open_capability_scope", catalogGroupIds: ["fixture"],
+      action: "search_tools", query: "fixture",
       interaction: emitMessages ? { kind: "message", text: "I will inspect the requested target." } : null,
     });
     if (stage === 2) return encode({

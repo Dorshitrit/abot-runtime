@@ -23,6 +23,7 @@ import { refineExecutionCapabilityInvocations } from "../steps/execution-agent/r
 import { createObservationControlsFixture, observationRefinementCall } from "./support/execution-observation-controls-fixture.js";
 import type { WorkerCapabilityAdapterResult, WorkerSettledCapabilityResult } from "../orchestration/worker-capabilities/contracts.js";
 import { filePayloadOutput } from "./support/execution-file-output-fixture.js";
+import type { ToolRequestPreparationContext } from "../../capabilities/tool-request-resources.js";
 
 const roots: string[] = [];
 const states: RequestToolState[] = [];
@@ -33,6 +34,7 @@ type FixtureOptions = {
   pluginIds?: readonly string[];
   globalDeny?: string[];
   modelPlugins?: RuntimeModelPluginConfig;
+  backupBeforeFileMutation?: ToolRequestPreparationContext["backupBeforeFileMutation"];
 };
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(async () => {
@@ -59,6 +61,7 @@ async function fixture(policyId: "execution-agent-v1" | "supervisor-worker-v1", 
   const registry = await original.prepareRequest!({
     requestId: "file-integration", rootContractId: policy.rootContract.contractId,
     runtimePathResolver: createRuntimeToolPathResolver(config.paths), requestState: state.port,
+    backupBeforeFileMutation: options.backupBeforeFileMutation,
   });
   state.assertRestoredStateClaimed();
   const ledger = createRoleCallLedger({ requestId: "file-integration", policy: {
@@ -157,6 +160,19 @@ test.each<{ name: string; options: FixtureOptions }>([
   expect(f.events.filter(({ name }) => name === "tool.payload.started")).toHaveLength(2);
   expect(f.events.filter(({ name }) => name === "tool.completed").map(({ tool }) => tool))
     .toEqual(["create_text", "read_text", "edit_text"]);
+});
+
+test("a rejected project backup leaves the EA selection unchanged", async () => {
+  const backup = vi.fn(async () => { throw new Error("backup unavailable"); });
+  const f = await fixture("execution-agent-v1", true, undefined, { backupBeforeFileMutation: backup });
+  const file = join(f.root, "notes.txt");
+  await writeFile(file, "keep me");
+  const observed = await f.execute("read_text", { path: "notes.txt" });
+  const result = await f.execute("edit_text", { path: "notes.txt", range_ref: readRangeRef(observed) },
+    "new content", [settledRead(observed, "read-1")]);
+  expect(result.outcome).not.toBe("succeeded");
+  expect(backup).toHaveBeenCalledOnce();
+  expect(await readFile(file, "utf8")).toBe("keep me");
 });
 
 function settledRead(result: WorkerCapabilityAdapterResult,

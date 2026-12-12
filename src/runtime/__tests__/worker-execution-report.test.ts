@@ -77,6 +77,21 @@ test("keeps failed and superseded receipts while separating foreign evidence fro
   expect(JSON.stringify(actual).indexOf('"executionOutcomes"')).toBeLessThan(JSON.stringify(actual).indexOf('"evidence"'));
 });
 
+test("states the call's own execution footprint as a runtime fact, including a call that ran nothing", () => {
+  const idle = report(source([result({ executionId: "foreign-1", callId: "other-worker", observedEffect: "mutation" })]));
+  expect(idle.executionOutcomes).toEqual([]);
+  expect(idle.ownExecution).toMatchObject({
+    authority: "runtime_observed", settledExecutionCount: 0, succeededExecutionCount: 0, succeededMutationCount: 0,
+  });
+  expect(report(source()).ownExecution).toMatchObject({ settledExecutionCount: 0, succeededMutationCount: 0 });
+  const active = report(source([
+    result({ executionId: "execution-1" }),
+    result({ executionId: "execution-2", observedEffect: "mutation" }),
+    result({ executionId: "execution-3", outcome: "failed", observedEffect: "none" }),
+  ]));
+  expect(active.ownExecution).toMatchObject({ settledExecutionCount: 3, succeededExecutionCount: 2, succeededMutationCount: 1 });
+});
+
 test("uses the current checkpoint and dependency projection without recovering hidden source bodies", () => {
   const hidden = result({ summary: "HIDDEN_ORIGINAL_BODY", referenceData: "HIDDEN_ORIGINAL_DATA" });
   const checkpoint = { kind: "runtime_semantic_compaction_checkpoint_v2", callId: "worker-1", scopeId: "worker:worker-1:request-tool-results",

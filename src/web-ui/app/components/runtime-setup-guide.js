@@ -52,6 +52,7 @@ export function createRuntimeSetupGuide({
   chatgptClient,
   managedLlamaClient,
   saveSetup,
+  setPlugin,
   applySetup,
   onFirstModelReady,
   getEnvironmentId = () => "",
@@ -95,6 +96,9 @@ export function createRuntimeSetupGuide({
   const optionalSteps = createSetupOptionalSteps({
     container, getEnvironmentId, getPreferredProvider: () => state.provider,
     ...optionalStepDependencies,
+    setPlugin: (input) => state.editableConnection
+      ? setPlugin(input, state.editableConnection.revision)
+      : setPlugin(input),
     loadManagedServer: managedLlamaClient?.getManagedLlamaServer ? () => managedLlamaClient.getManagedLlamaServer(getEnvironmentId()) : undefined,
     onChange: paint, goToStep,
   });
@@ -358,8 +362,8 @@ export function createRuntimeSetupGuide({
       void embedding.submit();
       return;
     }
-    if (state.step === 3 && plugins.state.loaded && !plugins.state.error) {
-      goToStep(4);
+    if (state.step === 3) {
+      if (!plugins.next()) goToStep(4);
       return;
     }
     if (optionalSteps.canContinueComputer(state.step)) goToStep(readyStep);
@@ -367,8 +371,8 @@ export function createRuntimeSetupGuide({
 
   function click(event) {
     if (managedClick(event)) return;
-    const action = event.target.closest?.("[data-runtime-setup-action]")
-      ?.dataset.runtimeSetupAction;
+    const button = event.target.closest?.("[data-runtime-setup-action]");
+    const action = button?.dataset.runtimeSetupAction;
     if (requiresConfigurationRecovery(availability)) {
       if (availability.status === "checking") return;
       if (action === "configuration") openConfiguration();
@@ -405,10 +409,12 @@ export function createRuntimeSetupGuide({
       goToStep(readyStep);
       return;
     }
-    if (action === "plugins-reload" && state.step === 3) {
-      void plugins.load(true);
+    if (state.step === 3 && action.startsWith("plugins-")) {
+      if (action === "plugins-reload") void plugins.load(true);
+      else plugins.click(action, button);
       return;
     }
+    if (state.step === 3 && action === "back" && plugins.back()) return;
     if (action.startsWith("embedding-") && state.step === 2) {
       embedding.click(action);
       return;

@@ -13,7 +13,7 @@ import {
 } from "../orchestration/worker-capabilities/index.js";
 import { projectCapabilities } from "../steps/worker-decision/input/canonical-state.js";
 import { createExecutionAgentDecisionFormat } from "../steps/execution-agent/format.js";
-import { buildExecutionCapabilityCatalogMessage } from "../steps/execution-agent/state-context.js";
+import { toolSearchResultMessage } from "../steps/execution-agent/tool-search.js";
 import type { ToolRegistry } from "../ports.js";
 
 const requestId = "request-control-documentation";
@@ -133,11 +133,11 @@ describe("selected capability control documentation transport", () => {
   test("leaves EA capability catalog and response schema unchanged", () => {
     const documented = createProvider(["news"]).getDescriptors();
     const structural = documented.map(({ controlDocumentation: _documentation, ...descriptor }) => descriptor);
-    expect(buildExecutionCapabilityCatalogMessage(documented))
-      .toEqual(buildExecutionCapabilityCatalogMessage(structural));
+    expect(toolSearchResultMessage("news", documented))
+      .toEqual(toolSearchResultMessage("news", structural));
     expect(createExecutionAgentDecisionFormat({ capabilities: documented }))
       .toEqual(createExecutionAgentDecisionFormat({ capabilities: structural }));
-    expect(JSON.stringify(buildExecutionCapabilityCatalogMessage(documented)))
+    expect(JSON.stringify(toolSearchResultMessage("news", documented)))
       .not.toContain("Optional source filter.");
   });
 

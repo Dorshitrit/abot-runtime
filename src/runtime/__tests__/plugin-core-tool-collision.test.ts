@@ -99,7 +99,7 @@ const loaders = [
 ] as const;
 
 describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMode, load, registry, skillConfig }) => {
-  test.each(coreNames)(
+  test.each([...coreNames, "code_mode"])(
     "ignores the entire plugin declaring %s without executing or modifying it",
     async (name) => {
       const f = await fixture(name);
@@ -125,7 +125,7 @@ describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMo
     },
   );
 
-  test.each(operationCollisions)(
+  test.each([...operationCollisions, ["run_code_mode", "code_mode"] as const])(
     "ignores a custom capability colliding with %s from %s before loading its entrypoint",
     async (operationId) => {
       const f = await fixture("custom_skill_lookup", true, collisionId, operationId);

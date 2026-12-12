@@ -1,7 +1,6 @@
 import {
   isRoleCallResultText,
   normalizeRoleCallWorkingDirectory,
-  type RoleCallPlanBinding,
   type RoleCallWorkerCapabilityScope,
 } from "../../orchestration/role-calls/index.js";
 import type { RuntimeDelegateRoleId } from "../../orchestration/roles.js";
@@ -15,6 +14,7 @@ import {
   PLANNER_DECISION_ACTIONS,
   PLANNER_OBJECTIVE_MAX_LENGTH,
   type PlannerDecision,
+  type PlannerInvokeRoleDecision,
   type PlannerDecisionDiagnosticContext,
   type PlannerDecisionPlanContext,
   type PlannerDecisionParseResult,
@@ -31,10 +31,13 @@ import {
 import { normalizeAvailableChildRoleIds } from "./format.js";
 import {
   normalizePlannerDecisionPlanContext,
+  isOrderedPlannerBatch,
   plannerPlanAllowsInvocation,
 } from "./plan.js";
 import { parsePlannerPlanInvocation } from "./plan-parser.js";
 import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
+
+type PlannerInvocation = Pick<PlannerInvokeRoleDecision, "objective" | "plannerPlan" | "workerCapabilityScope">;
 
 export function parsePlannerDecisionOutput(
   text: string,
@@ -67,6 +70,7 @@ export function parsePlannerDecisionOutput(
     ? normalizePlannerDecisionPlanContext(options.planContext)
     : undefined;
   const diagnostic = options.diagnostic;
+  const itemScopes = isOrderedPlannerBatch(planContext) ? workerCapabilityScopeContract : undefined;
   let decoded: unknown;
   try {
     decoded = JSON.parse(text.trim()) as unknown;
@@ -102,12 +106,7 @@ export function parsePlannerDecisionOutput(
   }
 
   const issues: PlannerDecisionValidationIssue[] = [];
-  let invocation:
-    | Readonly<{
-        objective: string;
-        plannerPlan?: RoleCallPlanBinding;
-      }>
-    | undefined;
+  let invocation: PlannerInvocation | undefined;
   let workerCapabilityScope: RoleCallWorkerCapabilityScope | undefined;
   let workingDirectory = inheritedWorkingDirectory;
   const selectedAction =
@@ -135,14 +134,8 @@ export function parsePlannerDecisionOutput(
       [
         "action",
         "roleId",
-        ...(planContext?.mode === "declare"
-          ? ["plan", "selectedItemIndexes"]
-          : planContext?.mode === "extend"
-            ? ["extension", "selectedItemIndexes"]
-            : planContext?.mode === "select"
-              ? ["planItemIds"]
-              : ["objective"]),
-        ...(record.roleId === "worker" && workerCapabilityScopeContract.required
+        ...plannerInvocationFields(planContext),
+        ...(record.roleId === "worker" && workerCapabilityScopeContract.required && !itemScopes
           ? ["workerCapabilityScope"]
           : []),
         ...(record.roleId === "worker" &&
@@ -163,7 +156,7 @@ export function parsePlannerDecisionOutput(
         issue("planner_child_invocation_unavailable", "decision.action"),
       );
     }
-    invocation = parsePlannerInvocation(record, planContext, issues);
+    invocation = parsePlannerInvocation(record, planContext, issues, itemScopes);
     if (
       record.roleId === "worker" &&
       inheritedWorkingDirectory === undefined &&
@@ -181,7 +174,8 @@ export function parsePlannerDecisionOutput(
         );
       }
     }
-    if (record.roleId === "worker" && workerCapabilityScopeContract.required) {
+    workerCapabilityScope = invocation?.workerCapabilityScope;
+    if (record.roleId === "worker" && workerCapabilityScopeContract.required && !itemScopes) {
       workerCapabilityScope = parsePlannerWorkerCapabilityScope(
         record.workerCapabilityScope,
         workerCapabilityScopeContract,
@@ -252,18 +246,21 @@ export function parsePlannerDecisionOutput(
   return { ok: true, decision: accepted };
 }
 
+function plannerInvocationFields(context: PlannerDecisionPlanContext | undefined): readonly string[] {
+  if (!context) return ["objective"];
+  if (context.mode === "select") return ["planItemIds"];
+  const batch = context.mode === "declare" ? "plan" : "extension";
+  return context.orderedDispatch ? [batch] : [batch, "selectedItemIndexes"];
+}
+
 function parsePlannerInvocation(
   record: Record<string, unknown>,
   planContext: PlannerDecisionPlanContext | undefined,
   issues: PlannerDecisionValidationIssue[],
-):
-  | Readonly<{
-      objective: string;
-      plannerPlan?: RoleCallPlanBinding;
-    }>
-  | undefined {
+  itemScopes?: WorkerCapabilityScopeDecisionContract,
+): PlannerInvocation | undefined {
   if (planContext) {
-    return parsePlannerPlanInvocation(record, planContext, issues);
+    return parsePlannerPlanInvocation(record, planContext, issues, itemScopes);
   }
   validateBoundedText(
     record.objective,

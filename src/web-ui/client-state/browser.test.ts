@@ -1,9 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createServer, type Server } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebClientStateRoutes } from "./routes.js";
+import { ensurePrivateRuntimeDirectory } from "../../runtime/local-host/private-directory.js";
 // @ts-expect-error Browser module is intentionally shared with the transport tests.
 import { createWorkspaceStateStorage } from "../app/services/workspace-state-storage.js";
 // @ts-expect-error Browser module.
@@ -13,15 +14,23 @@ import { createHomeGuidancePreferences } from "../app/services/home-guidance-pre
 import { createRuntimeWebClient } from "../app/services/runtime-web-client.js";
 import { createClientPreferences } from "../app/services/client-preferences.js";
 
+// These fixtures exercise the HTTP and disk contracts. The store tests exercise native directory ACLs.
+vi.mock("../../runtime/local-host/private-directory.js", () => ({
+  ensurePrivateRuntimeDirectory: vi.fn(async (directory: string) => {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+  }),
+}));
+
 const roots: string[] = [];
 const servers: Server[] = [];
 afterEach(async () => {
+  vi.mocked(ensurePrivateRuntimeDirectory).mockClear();
   vi.unstubAllGlobals();
   await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 async function root() { const value = await mkdtemp(join(tmpdir(), "abot-workspace-browser-")); roots.push(value); return value; }
-async function serve(directory: string) {
+async function listen(directory: string) {
   const routes = new WebClientStateRoutes(directory);
   const server = createServer((req, res) => { void routes.handle(req, res, "/web-ui-state"); });
   servers.push(server);
@@ -30,9 +39,27 @@ async function serve(directory: string) {
   if (!address || typeof address === "string") throw new Error("No listener");
   const url = `http://127.0.0.1:${address.port}`;
   const client = createWorkspaceStateStorage({ fetchImpl: (path: string, options: RequestInit) => fetch(url + path, options) });
-  await client.refresh();
   return { url, client };
 }
+
+async function serve(directory: string) {
+  const listener = await listen(directory);
+  await listener.client.refresh();
+  return listener;
+}
+
+test("a denied state directory fails the initial HTTP read and recovers on explicit refresh", async () => {
+  const directory = await root();
+  const stateDirectory = join(directory, ".runtime", "web-ui", "client-state");
+  const { client } = await listen(directory);
+  vi.mocked(ensurePrivateRuntimeDirectory).mockRejectedValueOnce(new Error("local_runtime_directory_not_private"));
+  await expect(client.refresh()).rejects.toMatchObject({ status: 500, code: "workspace_state_unavailable" });
+  expect(ensurePrivateRuntimeDirectory).toHaveBeenCalledExactlyOnceWith(stateDirectory);
+  await expect(access(stateDirectory)).rejects.toMatchObject({ code: "ENOENT" });
+  await client.refresh();
+  expect(client.snapshot().revision).toBe(0);
+  expect(ensurePrivateRuntimeDirectory).toHaveBeenCalledTimes(2);
+});
 
 test("fresh browser and different server port retain acknowledged preferences and the queue", async () => {
   const directory = await root();

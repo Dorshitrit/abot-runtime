@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { GmailInputRequired } from "../source/gmail-elicitation.js";
 import { callGmailRead, type GmailReadInput } from "../source/gmail-mcp.js";
+import { prepareMorningClock } from "../source/morning-search.js";
+import { RequestToolState } from "../../../src/runtime/capabilities/request-tool-state.js";
 
 const access = "fixture-access-value-9345";
 const search = { operation: "search_threads", query: "subject:fixture" } as const;
@@ -20,6 +22,27 @@ function run(input: GmailReadInput, fetchImpl: typeof fetch) {
 }
 
 describe("official Gmail read-only MCP", () => {
+  it("stores the clock only for a morning read and preserves it across a request restore", () => {
+    const state = new RequestToolState();
+    const clock = prepareMorningClock(state.port);
+    expect(state.snapshot()).toEqual({});
+    const morning = clock();
+    const restored = new RequestToolState();
+    restored.restore(state.snapshot());
+    const later = vi.spyOn(Date, "now").mockReturnValue(morning.asOf + 86_400_000);
+    try {
+      const afterResume = prepareMorningClock(restored.port);
+      restored.assertRestoredStateClaimed();
+      expect(afterResume()).toEqual(morning);
+    } finally { later.mockRestore(); }
+  });
+  it.each(["after:2026/12/01 before:2026/12/03", "is:unread newer_than:1d", 'subject:"after:today"'])(
+    "preserves supported searches and quoted text: %s", async query => {
+      const fetchImpl = deliver(rpc({ structuredContent: {} }));
+      await run({ ...search, query }, fetchImpl);
+      expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body)).params.arguments.query).toBe(query);
+    },
+  );
   it("sends a fixed stateless search and projects only safe summary data", async () => {
     const fetchImpl = deliver(rpc({ resultType: "complete", structuredContent: {
       threads: [{ id: "18a1", messages: [{ id: "18b1", subject: "שלום", plaintextBody: "private body", raw: "private MIME" }] }],

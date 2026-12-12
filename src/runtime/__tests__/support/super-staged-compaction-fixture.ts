@@ -106,21 +106,12 @@ export function stagedSuperFixture(
           plan: {
             summary: prompt,
             items: [
-              { title: "Inspect target", objective: prompt },
+              { workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Inspect target", objective: prompt },
               ...(options.twoWorkers
-                ? [{ title: "Compare target", objective: prompt }]
+                ? [{ workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Compare target", objective: prompt }]
                 : []),
             ],
           },
-          selectedItemIndexes: [0],
-          workerCapabilityScope: { catalogGroupIds: ["other"] },
-        });
-      if (options.twoWorkers && plannerTurns === 2)
-        return decision({
-          action: "invoke_role",
-          roleId: "worker",
-          planItemIds: ["plan-call-2-item-2"],
-          workerCapabilityScope: { catalogGroupIds: ["other"] },
         });
       return decision({ action: "return_result", result: STAGED_FACT });
     }

@@ -117,7 +117,7 @@ export function buildExecutionAgentResponseInput(
       ...(options.longTermMemoryMessage ? [options.longTermMemoryMessage] : []),
       ...(options.memoryAuthoringMessage ? [options.memoryAuthoringMessage] : []),
     ],
-    ...(continuationMessages.length > 0 ? { continuationMessages } : {}),
+    continuationMessages,
     deferCompactionFailure: true,
     budget,
     diagnostic: {

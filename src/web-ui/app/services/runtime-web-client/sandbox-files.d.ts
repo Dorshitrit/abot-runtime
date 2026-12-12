@@ -7,7 +7,10 @@ export interface ConversationSandboxFile {
   path: string;
   executionId: string;
   operation: "created" | "modified" | "deleted";
+  rename?: {from: string; to: string};
   state: "temporary" | "pending" | "applied" | "patch-only" | "unavailable";
+  writeOutcomeUnconfirmed?: true;
+  downloadOnlyReason?: string;
   previewUrl?: string;
   downloadUrl?: string;
   revealUrl?: string;

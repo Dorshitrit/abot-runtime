@@ -3,6 +3,7 @@ import { createToolRegistry as createToolRegistryInstance } from "../../capabili
 import { executeToolCall } from "../../capabilities/tool-executor.js";
 import type {
   ToolExecutionSharedState,
+  ToolExecutionContext,
   ToolModuleDeclaration,
 } from "../../capabilities/tool-types.js";
 import type { RuntimeConfig, ToolRegistry } from "../ports.js";
@@ -14,6 +15,7 @@ export function createConfiguredToolRegistry(
   config: RuntimeConfig | undefined,
   modules: readonly ToolModuleDeclaration[],
   availability: "configured" | "prepared" = "configured",
+  backupBeforeFileMutation?: ToolExecutionContext["backupBeforeFileMutation"],
 ): ToolRegistry {
   const baseRegistry = createToolRegistryInstance({ modules });
   const getImplementations = () => baseRegistry.getImplementations();
@@ -50,6 +52,7 @@ export function createConfiguredToolRegistry(
               config,
               await prepareRequestToolModules(modules, context),
               "prepared",
+              context?.backupBeforeFileMutation,
             ),
         }
       : {}),
@@ -68,6 +71,7 @@ export function createConfiguredToolRegistry(
       );
       return executeToolCall(call, {
         ...options,
+        backupBeforeFileMutation,
         sharedState,
         runtimePathResolver: createRuntimeToolPathResolver(
           sharedState.runtimePaths,

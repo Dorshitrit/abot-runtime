@@ -49,7 +49,7 @@ export function createSupervisorWorkingDirectoryFormat(): ModelGatewayJsonSchema
           minLength: 1,
           maxLength: ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
           description:
-            "The narrowest exact existing or new project directory relative to the configured agent work root; use '.' only when no narrower project directory owns the frozen outcome.",
+            "The narrowest exact existing or new project directory relative to the configured agent work root; a named directory comes from supplied data or the request; use '.' when none owns the frozen outcome.",
         },
       },
       required: ["workingDirectory"],

@@ -49,8 +49,8 @@ const observe = (path: string, establishDirectory = true) => ({
 function prelude(index: number) {
   if (index === 1)
     return {
-      action: "open_capability_scope",
-      catalogGroupIds: ["files"],
+      action: "search_tools",
+      query: "fixture",
     };
   return {
     action: "invoke_planner",

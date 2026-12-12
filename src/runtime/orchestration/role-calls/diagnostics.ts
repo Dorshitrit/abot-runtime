@@ -27,7 +27,7 @@ export type RoleCallRejectedCommandDiagnostic = Readonly<{
   attemptedPlanSummaryLength?: number;
   attemptedSelectedItemIndexes?: readonly number[];
   attemptedWorkerCapabilityCatalogGroupIds?: readonly string[];
-  attemptedCapabilityScopeMode?: "open" | "extend";
+  attemptedCapabilityScopeMode?: "open" | "extend" | "discover" | "retain";
   attemptedWorkingDirectoryIncluded?: boolean;
   attemptedWorkingDirectoryLength?: number;
   attemptedDeclaredEffect?: "observation" | "mutation" | "mixed";

@@ -1,3 +1,4 @@
+import type { CapabilityDiscovery } from "../orchestration/role-calls/capability-discovery.js";
 import type { UserInteractionKind, UserInteractionProposal } from "../user-interactions/contracts.js";
 import type { SupervisorSkillWriteSelection } from "../steps/supervisor-skill-authoring/contract.js";
 import type { SkillReadDecision } from "../steps/skill-read-decision.js";
@@ -62,13 +63,15 @@ type RootContractAction =
     }>
   | Readonly<{
       action: "update_capability_scope";
-      mode: "open" | "extend";
+      mode: "open" | "extend" | "discover";
+      discovery?: CapabilityDiscovery;
       catalogGroupIds: readonly string[];
       acknowledgement?: string;
       title?: string;
     }>
   | Readonly<{
       action: "invoke_capability";
+      keepToolIds?: readonly string[];
       capabilityId: string;
       intent?: string;
       authoringObjective?: string;
@@ -79,6 +82,7 @@ type RootContractAction =
     }>
   | Readonly<{
       action: "invoke_capabilities";
+      keepToolIds?: readonly string[];
       invocations: readonly Readonly<{
         capabilityId: string;
         intent?: string;
@@ -108,10 +112,17 @@ export type RootContractDecision = RootContractAction &
 
 export type RootContractDecisionOutcome = Readonly<{
   interaction?: UserInteractionProposal;
+  /** Bound by the contract to the current accepted invocation, never restored from history. */
+  nestedOperationAdmission?: RootNestedOperationAdmission;
   decision: RootContractDecision;
   steeringVersion: number;
   /** Ephemeral authoring bound to this accepted decision and steering version. */
   memoryCandidates?: readonly MemoryCandidate[];
+}>;
+
+export type RootNestedOperationAdmission = Readonly<{
+  capabilityId: string;
+  admittedOperationIds: readonly string[];
 }>;
 
 export type RootContractAdapter<TRequest> = Readonly<{

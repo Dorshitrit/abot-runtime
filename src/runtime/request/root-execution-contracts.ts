@@ -14,6 +14,7 @@ import type { RequestRunnerResult } from "./result.js";
 import type {
   RootContractCallIdentity,
   RootContractDecision,
+  RootNestedOperationAdmission,
 } from "./root-contract.js";
 import type { RootObservationHandoff } from "./root-observation-handoff.js";
 import type { SupervisorRootFailureStage } from "./supervisor-root-execution-diagnostics.js";
@@ -23,12 +24,15 @@ export type RootActivation = Readonly<{
   call: RoleCallFrame;
   callIdentity: RootContractCallIdentity;
 }>;
-export type RootDecisionActivation = RootActivation &
+export type RootCapabilityActivation = RootActivation & Readonly<{
+  decisionSteeringVersion: number;
+  nestedOperationAdmission?: RootNestedOperationAdmission;
+}>;
+export type RootDecisionActivation = RootCapabilityActivation &
   Readonly<{
     decision: RootContractDecision;
     memoryCandidates?: readonly MemoryCandidate[];
     interaction?: UserInteractionProposal;
-    decisionSteeringVersion: number;
     requiresFreshPresentation: boolean;
     deferPresentation: boolean;
   }>;

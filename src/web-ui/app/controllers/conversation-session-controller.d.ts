@@ -5,6 +5,7 @@ export type ConversationSessionMessage = Record<string, unknown> & {
   createdAt?: unknown;
   requestId: string;
   streaming?: boolean;
+  outputStopReason?: "max_output_tokens";
   thinkingText?: string;
   events?: string[];
   attachments?: unknown[];

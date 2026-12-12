@@ -41,6 +41,8 @@ export type SemanticCompactionGenerationParams = Readonly<{
   ): Promise<string | CheckpointEnvelopeMeasurement | undefined>;
   onProgress?: CompactionProgressObserver;
   previous?: SemanticCompactionCheckpoint;
+  /** Rebuilding an existing checkpoint from originals must cover the entire source inventory. */
+  requiresFullCoverage?: true;
   /** Invocation-local consumer admission for retained SUPER digests. */
   canRetainCandidate?(candidate: SemanticCompactionCandidate): Promise<boolean>;
   /** Measure the bound invocation, including checkpoint carriers and retained evidence. */

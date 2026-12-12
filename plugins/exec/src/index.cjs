@@ -247,24 +247,91 @@ function failureFromError(error, options) {
   });
 }
 
+// src/shared/project-files/relative-path.ts
+var import_node_path = require("node:path");
+function isProjectRelativePath(path) {
+  if (!path || (0, import_node_path.isAbsolute)(path) || path.includes("\0") || path.includes("\\")) return false;
+  if (path.split("/").some((part) => part === ".." || part === "." || !part)) return false;
+  return !/^[A-Za-z]:/u.test(path);
+}
+
+// src/plugin-contract/sandbox-writeback.ts
+var sandboxWriteOutcomes = ["applied", "pending", "patch-only", "unconfirmed"];
+var sandboxPathsPerOutcome = 2;
+function isSandboxReceiptPath(value) {
+  return typeof value === "string" && value.length <= 160 && isProjectRelativePath(value) && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value);
+}
+
 // src/plugin-sdk/sandbox-write-receipt.ts
 function isConfirmedSandboxWriteCount(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function isFileCount(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function isSandboxRemainingChanges(value, appliedFiles) {
+  if (!value || typeof value !== "object" || !("patchOnly" in value) || !("other" in value)) return false;
+  if (!isFileCount(value.patchOnly) || !isFileCount(value.other)) return false;
+  if (!isConfirmedSandboxWriteCount(value.patchOnly + value.other)) return false;
+  if (!("unconfirmed" in value)) return !("paths" in value);
+  if (!isFileCount(value.unconfirmed) || value.unconfirmed > value.other) return false;
+  if (!("paths" in value)) return true;
+  if (!value.paths || typeof value.paths !== "object" || Array.isArray(value.paths)) return false;
+  const limits = {
+    applied: isConfirmedSandboxWriteCount(appliedFiles) ? appliedFiles : 0,
+    "patch-only": value.patchOnly,
+    pending: value.other - value.unconfirmed,
+    unconfirmed: value.unconfirmed
+  };
+  const seen = /* @__PURE__ */ new Set();
+  for (const [key, names] of Object.entries(value.paths)) {
+    const state = sandboxWriteOutcomes.find((outcome) => outcome === key);
+    if (!state || !Array.isArray(names) || names.length > Math.min(limits[state], sandboxPathsPerOutcome)) return false;
+    for (const name of names) {
+      if (!isSandboxReceiptPath(name) || seen.has(name)) return false;
+      seen.add(name);
+    }
+  }
+  return true;
 }
 function confirmedSandboxProjectWrites(receipt) {
   if (receipt.workspace?.temporary) return void 0;
   return isConfirmedSandboxWriteCount(receipt.appliedFiles) ? receipt.appliedFiles : void 0;
 }
+function namedFiles(changes, state, count) {
+  const names = changes?.paths?.[state];
+  if (!names?.length) return "";
+  const listed = names.map((name) => JSON.stringify(name)).join(", ");
+  return " (" + listed + (names.length < count ? ", others in the file panel" : "") + ")";
+}
+function outstandingSummary(changes, id) {
+  const lines = [];
+  if (!changes) {
+    lines.push("The host has not confirmed the remaining project writes. Review the changed files in this reply.");
+  } else {
+    const { patchOnly, other, unconfirmed } = changes;
+    if (patchOnly) {
+      const subject = patchOnly === 1 ? "1 file change was" : patchOnly + " file changes were";
+      lines.push(subject + " not applied to the project and " + (patchOnly === 1 ? "is" : "are") + " available only as a downloadable patch" + namedFiles(changes, "patch-only", patchOnly) + ".");
+    }
+    if (unconfirmed === void 0 && other) lines.push("Check this reply for the status of " + other + (other === 1 ? " other change." : " other changes."));
+    const pending = unconfirmed === void 0 ? 0 : other - unconfirmed;
+    if (pending) lines.push(pending + (pending === 1 ? " file change is" : " file changes are") + " awaiting review and " + (pending === 1 ? "has" : "have") + " not been applied to the project" + namedFiles(changes, "pending", pending) + ".");
+    if (unconfirmed) lines.push("The host could not confirm the write outcome for " + unconfirmed + (unconfirmed === 1 ? " file change" : " file changes") + namedFiles(changes, "unconfirmed", unconfirmed) + ". Check the original before repeating the command.");
+  }
+  return lines.join(" ") + " Change set: " + id + ".";
+}
 function projectSandboxWriteReceipt(result) {
   const lines = [];
   const count = confirmedSandboxProjectWrites(result);
+  const remaining = result.changeSetId && !result.workspace?.temporary && isSandboxRemainingChanges(result.workspace?.remainingChanges, count) ? result.workspace.remainingChanges : void 0;
   if (count) {
-    lines.push("ABot wrote " + count + (count === 1 ? " file" : " files") + " to the selected project.");
+    lines.push("ABot wrote " + count + (count === 1 ? " file" : " files") + " to the selected project" + namedFiles(remaining, "applied", count) + ".");
   }
   if (result.workspace?.temporary) {
     lines.push(result.changeSetId ? "Files were saved in the temporary workspace. Download them from this reply. Snapshot ID: " + result.changeSetId + "." : "The command ran in a temporary workspace.");
   } else if (result.changeSetId) {
-    lines.push("Review the changed files in this reply. Change set: " + result.changeSetId + ".");
+    lines.push(outstandingSummary(remaining, result.changeSetId));
   }
   const summary = lines.join(" ");
   const fileReceiptId = result.workspace?.fileReceiptId;
@@ -305,7 +372,7 @@ var TOOL_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 // plugins/exec/source/filesystem-observer.ts
 var import_promises2 = require("node:fs/promises");
-var import_node_path = require("node:path");
+var import_node_path2 = require("node:path");
 
 // plugins/exec/source/filesystem-file-observer.ts
 var import_node_crypto = require("node:crypto");
@@ -438,14 +505,14 @@ async function captureExecFilesystemSnapshot(absoluteRoot, logicalRoot) {
   const pendingDirectories = [""];
   while (pendingDirectories.length > 0 && complete) {
     const relativeDirectory = pendingDirectories.pop() ?? "";
-    const absoluteDirectory = relativeDirectory ? (0, import_node_path.join)(absoluteRoot, relativeDirectory) : absoluteRoot;
+    const absoluteDirectory = relativeDirectory ? (0, import_node_path2.join)(absoluteRoot, relativeDirectory) : absoluteRoot;
     const directory = await readBoundedDirectory(
       absoluteDirectory,
       SNAPSHOT_MAX_ENTRIES - entries.size
     );
     for (const child of directory.children) {
-      const relativePath = relativeDirectory ? (0, import_node_path.join)(relativeDirectory, child.name) : child.name;
-      const absolutePath = (0, import_node_path.join)(absoluteRoot, relativePath);
+      const relativePath = relativeDirectory ? (0, import_node_path2.join)(relativeDirectory, child.name) : child.name;
+      const absolutePath = (0, import_node_path2.join)(absoluteRoot, relativePath);
       const info = await (0, import_promises2.lstat)(absolutePath).catch((error) => {
         if (isMissingPathError(error)) return null;
         throw error;
@@ -522,7 +589,7 @@ function entryChanged(before, after) {
 }
 function logicalChild(root, relativePath) {
   const target = sanitizeJsonText(
-    root === "." ? relativePath.replaceAll("\\", "/") : import_node_path.posix.join(root, relativePath.replaceAll("\\", "/"))
+    root === "." ? relativePath.replaceAll("\\", "/") : import_node_path2.posix.join(root, relativePath.replaceAll("\\", "/"))
   );
   const characters = [...target];
   if (characters.length <= ACTION_TARGET_MAX_CHARS) return target;
@@ -901,23 +968,23 @@ var ExecTerminalDelivery = class {
 // plugins/exec/source/output-files.ts
 var import_node_crypto3 = require("node:crypto");
 var import_promises3 = require("node:fs/promises");
-var import_node_path2 = require("node:path");
+var import_node_path3 = require("node:path");
 var ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 function outputStorageRoot(stateDir) {
   if (!stateDir.trim()) throw outputFailure("state_dir_invalid");
-  return (0, import_node_path2.resolve)(stateDir, "output");
+  return (0, import_node_path3.resolve)(stateDir, "output");
 }
 function outputOwnerDirectory(root, ownerId) {
   if (!ownerId.trim()) throw outputFailure("owner_invalid");
-  return (0, import_node_path2.join)(root, (0, import_node_crypto3.createHash)("sha256").update(ownerId).digest("hex"));
+  return (0, import_node_path3.join)(root, (0, import_node_crypto3.createHash)("sha256").update(ownerId).digest("hex"));
 }
 function outputStreamPath(directory, id) {
   assertOutputId(id);
-  return (0, import_node_path2.join)(directory, `${id}.bytes`);
+  return (0, import_node_path3.join)(directory, `${id}.bytes`);
 }
 function outputSnapshotPath(directory, id) {
   assertOutputId(id);
-  return (0, import_node_path2.join)(directory, `${id}.snapshot.json`);
+  return (0, import_node_path3.join)(directory, `${id}.snapshot.json`);
 }
 function assertOutputId(id) {
   if (typeof id !== "string" || !ID.test(id)) throw outputFailure("id_invalid");
@@ -950,7 +1017,7 @@ async function writeOutputMetadata(path, value) {
 }
 async function syncOutputDirectoryEntry(path) {
   if (process.platform === "win32") return;
-  const directory = await (0, import_promises3.open)((0, import_node_path2.dirname)(path), "r");
+  const directory = await (0, import_promises3.open)((0, import_node_path3.dirname)(path), "r");
   try {
     await directory.sync();
   } finally {
@@ -967,7 +1034,7 @@ async function prepareOutputOwnerDirectory(directory) {
 async function readOutputOwner(directory) {
   let value;
   try {
-    value = JSON.parse(await (0, import_promises3.readFile)((0, import_node_path2.join)(directory, "owner.json"), "utf8"));
+    value = JSON.parse(await (0, import_promises3.readFile)((0, import_node_path3.join)(directory, "owner.json"), "utf8"));
   } catch (error) {
     if (error.code === "ENOENT") return void 0;
     throw outputFailure("owner_read_failed", error);
@@ -1148,6 +1215,7 @@ function isSavedExecution(value) {
   ))) return false;
   if (receipt?.fileReceiptId !== void 0 && (typeof receipt.fileReceiptId !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.fileReceiptId))) return false;
   if (receipt?.temporary !== void 0 && (receipt.temporary !== true || value.snapshot.appliedFiles !== void 0)) return false;
+  if (receipt?.remainingChanges !== void 0 && (receipt.temporary || !value.snapshot.changeSetId || !isSandboxRemainingChanges(receipt.remainingChanges, value.snapshot.appliedFiles))) return false;
   const before = value.execution.filesystemStateBefore;
   if (value.execution.sandboxed !== void 0 && value.execution.sandboxed !== true)
     return false;
@@ -1175,9 +1243,9 @@ function invalid() {
 
 // plugins/exec/source/paths.ts
 var import_promises4 = require("node:fs/promises");
-var import_node_path3 = require("node:path");
+var import_node_path4 = require("node:path");
 function resolveContextualDirectory(pluginContext, executionContext, requestedPath) {
-  if ((0, import_node_path3.isAbsolute)(requestedPath)) return { absolutePath: requestedPath };
+  if ((0, import_node_path4.isAbsolute)(requestedPath)) return { absolutePath: requestedPath };
   const isWorkspaceAlias = requestedPath === "workspace" || requestedPath.startsWith("workspace/");
   const base = resolvePluginPath(
     {
@@ -1187,18 +1255,18 @@ function resolveContextualDirectory(pluginContext, executionContext, requestedPa
     { allowedLocations: [isWorkspaceAlias ? "workspace" : "agent_work"] }
   );
   const relativePath = isWorkspaceAlias ? requestedPath.slice("workspace".length + 1) || "." : requestedPath;
-  return { absolutePath: `${base.absolutePath}${import_node_path3.sep}${relativePath}`, base };
+  return { absolutePath: `${base.absolutePath}${import_node_path4.sep}${relativePath}`, base };
 }
 function isOutsideExecContextBase(relativePath) {
   if (relativePath === "..") return true;
-  if (relativePath.startsWith(`..${import_node_path3.sep}`)) return true;
-  return (0, import_node_path3.isAbsolute)(relativePath);
+  if (relativePath.startsWith(`..${import_node_path4.sep}`)) return true;
+  return (0, import_node_path4.isAbsolute)(relativePath);
 }
 function logicalDirectory(absolutePath, base) {
   if (!base) return absolutePath;
-  const fromBase = (0, import_node_path3.relative)(base.absolutePath, absolutePath);
+  const fromBase = (0, import_node_path4.relative)(base.absolutePath, absolutePath);
   if (isOutsideExecContextBase(fromBase)) return absolutePath;
-  return import_node_path3.posix.join(base.logicalPath, fromBase.split(import_node_path3.sep).join("/") || ".");
+  return import_node_path4.posix.join(base.logicalPath, fromBase.split(import_node_path4.sep).join("/") || ".");
 }
 async function resolveExecWorkingDirectory(pluginContext, executionContext, rawPath) {
   const inputPath = readRequiredString(rawPath, {
@@ -1219,7 +1287,7 @@ async function resolveExecWorkingDirectory(pluginContext, executionContext, rawP
     requestedPath
   );
   if (pluginContext.commandSandbox) {
-    const absolutePath2 = (0, import_node_path3.resolve)(target.absolutePath);
+    const absolutePath2 = (0, import_node_path4.resolve)(target.absolutePath);
     return Object.freeze({ absolutePath: absolutePath2, logicalPath: logicalDirectory(absolutePath2, target.base) });
   }
   let absolutePath;
@@ -1254,7 +1322,7 @@ async function resolveExecWorkingDirectory(pluginContext, executionContext, rawP
 // plugins/exec/source/process-manager.ts
 var import_node_crypto6 = require("node:crypto");
 var import_node_os = require("node:os");
-var import_node_path7 = require("node:path");
+var import_node_path8 = require("node:path");
 var import_promises12 = require("node:stream/promises");
 
 // plugins/exec/source/shell-process.ts
@@ -1263,11 +1331,11 @@ var import_node_child_process = require("node:child_process");
 // plugins/exec/source/shell-platform.ts
 var import_node_fs2 = require("node:fs");
 var import_promises5 = require("node:fs/promises");
-var import_node_path4 = require("node:path");
+var import_node_path5 = require("node:path");
 var EXEC_SHELL = "/bin/bash";
 function execShell(platform = process.platform) {
   if (platform === "win32")
-    return import_node_path4.win32.join(
+    return import_node_path5.win32.join(
       process.env.SystemRoot ?? "C:\\Windows",
       "System32",
       "WindowsPowerShell",
@@ -1603,7 +1671,7 @@ async function createExecProcessOutput(store, ownerId) {
 
 // plugins/exec/source/output-store.ts
 var import_promises11 = require("node:fs/promises");
-var import_node_path6 = require("node:path");
+var import_node_path7 = require("node:path");
 
 // plugins/exec/source/output-contracts.ts
 var DEFAULT_EXEC_OUTPUT_RETENTION_MS = 7 * 24 * 60 * 6e4;
@@ -1726,7 +1794,7 @@ function scheduleExecOutputCleanup(root, retentionMs, cleanup) {
 
 // plugins/exec/source/output-retention.ts
 var import_promises8 = require("node:fs/promises");
-var import_node_path5 = require("node:path");
+var import_node_path6 = require("node:path");
 async function outputCaptureCompletedAt(directory, owner) {
   if (owner?.completedAt !== null && owner?.completedAt !== void 0)
     return owner.completedAt;
@@ -1737,7 +1805,7 @@ async function outputCaptureCompletedAt(directory, owner) {
   if (!captures.length) return (await (0, import_promises8.stat)(directory)).mtimeMs;
   const times = await Promise.all(
     captures.map(
-      async (entry) => (await (0, import_promises8.stat)((0, import_node_path5.join)(directory, entry.name))).mtimeMs
+      async (entry) => (await (0, import_promises8.stat)((0, import_node_path6.join)(directory, entry.name))).mtimeMs
     )
   );
   return Math.max(...times);
@@ -1896,7 +1964,7 @@ function createExecOutputStore(params) {
     if (previous && previous.ownerId !== ownerId)
       throw outputFailure("owner_binding_invalid");
     if (previous?.completedAt === null) return;
-    await writeOutputMetadata((0, import_node_path6.join)(directory, "owner.json"), {
+    await writeOutputMetadata((0, import_node_path7.join)(directory, "owner.json"), {
       kind: "exec_output_owner_v1",
       ownerId,
       completedAt: null
@@ -1919,7 +1987,7 @@ function createExecOutputStore(params) {
               if (count > 0) activeWriters.set(directory, count);
               if (count > 0) return;
               activeWriters.delete(directory);
-              await writeOutputMetadata((0, import_node_path6.join)(directory, "owner.json"), {
+              await writeOutputMetadata((0, import_node_path7.join)(directory, "owner.json"), {
                 kind: "exec_output_owner_v1",
                 ownerId: input.ownerId,
                 completedAt: now()
@@ -1986,7 +2054,7 @@ function createExecOutputStore(params) {
       for (const entry of directories) {
         if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name))
           continue;
-        const directory = (0, import_node_path6.join)(root, entry.name);
+        const directory = (0, import_node_path7.join)(root, entry.name);
         await withOutputOwnerLock(directory, async () => {
           if (activeWriters.has(directory)) return;
           if (activeReaders.has(directory)) return;
@@ -2084,7 +2152,7 @@ async function materializeExecOutput(store, scope, snapshot) {
 // plugins/exec/source/process-manager.ts
 var MAX_ACTIVE_PROCESSES_PER_SCOPE = 4;
 function createExecProcessManager(store = createExecOutputStore({
-  stateDir: (0, import_node_path7.join)((0, import_node_os.tmpdir)(), "abot-exec")
+  stateDir: (0, import_node_path8.join)((0, import_node_os.tmpdir)(), "abot-exec")
 }), sandbox) {
   const processes = /* @__PURE__ */ new Map();
   const opening = /* @__PURE__ */ new Map();
@@ -2553,10 +2621,11 @@ function createExecHandlers(pluginContext, settings, preparation) {
     try {
       const command = readExecCommand(params.command);
       const pathResolver = (sandbox ? preparation?.sandboxPathResolver : void 0) ?? preparation?.runtimePathResolver ?? context?.runtimePathResolver;
+      const requestedCwd = params.cwd;
       const cwd = await resolveExecWorkingDirectory(
         pluginContext,
         sandbox && pathResolver ? { ...context, runtimePathResolver: pathResolver } : context,
-        params.cwd
+        requestedCwd
       );
       const filesystemStateBefore = sandbox ? null : await captureExecFilesystemSnapshot(
         cwd.absolutePath,
@@ -2578,7 +2647,8 @@ function createExecHandlers(pluginContext, settings, preparation) {
       const snapshot = await processManager.start({
         scope,
         shellCommand: command,
-        cwd: cwd.absolutePath,
+        // Host normalization can add a Windows drive or erase traversal before sandbox validation.
+        cwd: sandbox && pathResolver && typeof requestedCwd === "string" ? requestedCwd : cwd.absolutePath,
         yieldAfterMs: Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
         idleTimeoutMs: execution.idleTimeoutMs,
         hardTimeoutMs: execution.hardTimeoutMs,
@@ -2661,7 +2731,7 @@ function createExecHandlers(pluginContext, settings, preparation) {
 }
 
 // plugins/exec/source/index.ts
-var isolatedCommand = "Run requested terminal work in Linux Bash offline. Use cwd '.' for the filtered project copy or private session workspace. Write output files relative to cwd. The receipt identifies project writes, pending changes or downloadable session files.";
+var isolatedCommand = "Run terminal work offline in Linux Bash. Set cwd relative to the selected project or agent work folder. '.' means the root. Use an existing subfolder as cwd and write command paths relative to it. Files and directories sync back after each command, even on a nonzero exit. Check the receipt for exclusions or temporary storage.";
 var index_default = defineRuntimePlugin((context) => ({
   handlers: createExecHandlers(context, readExecSettings(context.config)),
   prepareRequest: async (modules, preparation) => {

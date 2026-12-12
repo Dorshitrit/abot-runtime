@@ -1,3 +1,5 @@
+import type { ModelStep } from "../../../shared/model-steps.js";
+
 /** Structural storage contract. Actual projected token budgets are enforced at admission. */
 export const SEMANTIC_COMPACTION_TEXT_MAX_LENGTH = 2_000;
 /**
@@ -22,14 +24,26 @@ export type SemanticCompactionContinuation = Readonly<{
   nextStep: string;
 }>;
 
+export function hasExclusiveExecutionCompactionConsumers(
+  consumers: readonly ModelStep[],
+): boolean {
+  if (consumers.length === 0) return false;
+  return consumers.every(isExecutionCompactionConsumer);
+}
+
+function isExecutionCompactionConsumer(consumer: ModelStep): boolean {
+  return consumer === "execution.decision" || consumer === "execution.response";
+}
+
 export function isValidSemanticCompactionContinuation(
   continuation: SemanticCompactionContinuation,
+  allowedConsumers: readonly ModelStep[] = [],
 ): boolean {
   if (!hasContinuationRecord(continuation)) return false;
   if (!hasSupportedContinuationFormat(continuation)) return false;
   if (!hasValidContinuationState(continuation)) return false;
   if (!isBoundedContinuationText(continuation.nextStep)) return false;
-  return hasValidContinuationLists(continuation);
+  return hasValidContinuationLists(continuation, allowedConsumers);
 }
 
 function hasContinuationRecord(value: SemanticCompactionContinuation): boolean {
@@ -54,10 +68,10 @@ function hasValidContinuationState(
 
 function hasValidContinuationLists(
   value: SemanticCompactionContinuation,
+  allowedConsumers: readonly ModelStep[],
 ): boolean {
   const lists = [
     value.completed,
-    value.findings,
     value.evidenceRefs,
     value.artifacts,
     value.decisions,
@@ -67,8 +81,10 @@ function hasValidContinuationLists(
   ];
   // RAW lists are runtime-authored and keep their count bound.
   if (value.format === "raw_handoff_v1")
-    return lists.every(isCountBoundedContinuationList);
-  return lists.every(isContinuationTextList);
+    return isCountBoundedContinuationList(value.findings) && lists.every(isCountBoundedContinuationList);
+  const validFinding = hasExclusiveExecutionCompactionConsumers(allowedConsumers)
+    ? isCanonicalContinuationText : isBoundedContinuationText;
+  return Array.isArray(value.findings) && value.findings.every(validFinding) && lists.every(isContinuationTextList);
 }
 
 function isContinuationTextList(value: readonly string[]): boolean {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { CONCISE_LOCAL_REASONING } from "../../policy/local-reasoning-instructions.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import type {
   ModelGatewayPolicyConfig,
@@ -223,7 +224,7 @@ describe("Ollama generation allowance", () => {
   });
 
   test("preserves messages, schema, sampling, context and thinking across step selection", () => {
-    const request: ModelGatewayRequest = {
+    const request = {
       agentMode: "deep",
       messages: [
         { role: "system", content: "Choose a permitted action." },
@@ -239,13 +240,13 @@ describe("Ollama generation allowance", () => {
           },
         },
       },
-    };
+    } satisfies ModelGatewayRequest;
     const baseline = buildOllamaPayload({
       ...request,
       modelStep: MODEL_STEPS.CAPABILITY_CONTROLS,
     });
 
-    expect(baseline.messages).toEqual(request.messages);
+    expect(baseline.messages).toEqual([{ role: "system", content: CONCISE_LOCAL_REASONING }, ...request.messages]);
     expect(baseline.format).toEqual(SMALL_STRICT_DECISION_FORMAT.schema);
     expect(baseline.options).toMatchObject({
       num_ctx: 4_096,

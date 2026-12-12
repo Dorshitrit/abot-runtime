@@ -24,6 +24,7 @@ import {
 } from "./contracts.js";
 import {
   normalizePlannerDecisionPlanContext,
+  isOrderedPlannerBatch,
   plannerPlanAllowsInvocation,
 } from "./plan.js";
 
@@ -134,12 +135,12 @@ function invokeRoleSchema(params: {
           workingDirectory: boundedText(ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH),
         }
       : {}),
-    ...(params.workerCapabilityScopeSchema
+    ...(params.workerCapabilityScopeSchema && !isOrderedPlannerBatch(params.planContext)
       ? {
           workerCapabilityScope: params.workerCapabilityScopeSchema,
         }
       : {}),
-    ...planInvocationFields(params.planContext, dispatchItemCount),
+    ...planInvocationFields(params.planContext, dispatchItemCount, params.workerCapabilityScopeSchema),
   });
 }
 
@@ -158,9 +159,16 @@ function resolveWorkerDispatchItemCount(
 function planInvocationFields(
   planContext: PlannerDecisionPlanContext | undefined,
   dispatchItemCount: number | undefined,
+  scopeSchema: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
   if (!planContext) {
     return { objective: boundedText(PLANNER_OBJECTIVE_MAX_LENGTH) };
+  }
+  if (planContext.mode !== "select" && planContext.orderedDispatch) {
+    const items = planItemsSchema(planContext.maxItems, scopeSchema);
+    return planContext.mode === "extend"
+      ? { extension: exactObject({ items }) }
+      : { plan: exactObject({ summary: boundedText(PLANNER_OBJECTIVE_MAX_LENGTH), items }) };
   }
   switch (planContext.mode) {
     case "declare":
@@ -199,7 +207,7 @@ function planInvocationFields(
   }
 }
 
-function planItemsSchema(maxItems: number): Record<string, unknown> {
+function planItemsSchema(maxItems: number, scopeSchema?: Record<string, unknown>): Record<string, unknown> {
   return {
     type: "array",
     minItems: 1,
@@ -207,6 +215,7 @@ function planItemsSchema(maxItems: number): Record<string, unknown> {
     items: exactObject({
       title: boundedText(ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH),
       objective: boundedText(PLANNER_OBJECTIVE_MAX_LENGTH),
+      ...(scopeSchema ? { workerCapabilityScope: scopeSchema } : {}),
     }),
   };
 }

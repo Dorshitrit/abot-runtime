@@ -1,6 +1,9 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import type {
   LongTermMemoryManagementService,
@@ -16,11 +19,169 @@ import {
 } from "../../web-ui/local-runtime/http.js";
 import { LongTermMemoryManagementRoutes } from "../../web-ui/local-runtime/memory-management-routes.js";
 
+import { createLocalRuntimeConnection } from "../local-host/transport.js";
+import { createLocalMemoryClient } from "../local-host/client-memory.js";
+import { LocalMemoryDispatcher } from "../local-host/app-memory-dispatch.js";
+import { createInMemoryLongTermMemoryRepository } from "../adapters/long-term-memory/in-memory-repository.js";
+import { createLongTermMemoryService } from "../long-term-memory/service.js";
+
 describe("long-term memory management routes", () => {
   const servers: Server[] = [];
 
   afterEach(async () => {
     await Promise.all(servers.splice(0).map(closeServer));
+  });
+
+  async function throughLocalOwner() {
+    const repository = createInMemoryLongTermMemoryRepository();
+    const record = createManualRecord();
+    const candidate = {
+      id: "candidate",
+      revision: 2,
+      content: "Prefers tea.",
+      tags: [],
+      score: 25,
+      reason: "Tentative",
+      certainty: "inferred" as const,
+      sources: [],
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      lastReinforcedAt: record.createdAt,
+      expiresAt: "2099-11-02T10:00:00Z",
+      reconsiderAt: null,
+      embedding: {
+        memoryId: "candidate",
+        modelFingerprint: "fixture",
+        dimensions: 2,
+        vector: [1, 0],
+      },
+    };
+    await repository.update((state) => ({
+      ...state,
+      records: [record],
+      learningCandidates: [candidate],
+    }));
+    const memory = {
+      ...createLongTermMemoryService({
+        repository,
+        enabled: true,
+        emitClientEvents: false,
+        now: () => new Date(Date.parse(record.updatedAt) + 60_000),
+        embeddings: {
+          embed: async () => ({
+            modelFingerprint: "fixture",
+            dimensions: 2,
+            vectors: [[1, 0]],
+          }),
+        },
+      }),
+    };
+    onTestFinished(() => memory.retention?.stop());
+    const owner = new LocalMemoryDispatcher(memory);
+    const directory = await mkdtemp(join(tmpdir(), "abot-memory-rpc-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const transport = await createLocalRuntimeConnection({
+      directory,
+      identity: directory,
+      createOwner: async () => ({
+        call: (method, args, peer) => owner.call(method, args, peer),
+        subscribe: () => () => {},
+        stop: async () => owner.stop(),
+      }),
+    });
+    onTestFinished(() => transport.close());
+    const client = createLocalMemoryClient(transport.call, true).service;
+    const base =
+      (await startRouteServer(client, servers)) + "/web-api/runtime/memory";
+    return { base, memory, record, candidate, repository };
+  }
+
+  test("a stale Memory edit over the local owner returns the conflict and the winning record", async () => {
+    const { base, record, repository } = await throughLocalOwner();
+    const patch = (content: string) =>
+      fetch(
+        base + "/records/" + record.id,
+        jsonRequest("PATCH", {
+          content,
+          tags: [],
+          expectedUpdatedAt: record.updatedAt,
+        }),
+      );
+    expect((await patch("The garden uses a blue watering can.")).status).toBe(
+      200,
+    );
+    const response = await patch("An outdated change to the garden plan.");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      ok: false,
+      error: "long_term_memory_management_conflict",
+      memoryId: record.id,
+    });
+    expect((await repository.read()).records[0]?.content).toBe(
+      "The garden uses a blue watering can.",
+    );
+  });
+
+  test("Spark stale candidate actions over the local owner return the candidate conflict", async () => {
+    const { base, candidate, repository } = await throughLocalOwner();
+    for (const [method, suffix] of [
+      ["POST", "/promote"],
+      ["DELETE", ""],
+    ] as const) {
+      const response = await fetch(
+        base + "/candidates/" + candidate.id + suffix,
+        jsonRequest(method, { revision: 1 }),
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        ok: false,
+        error: "long_term_memory_management_conflict",
+        memoryId: candidate.id,
+      });
+    }
+    expect((await repository.read()).learningCandidates).toEqual([candidate]);
+  });
+
+  test("a typed owner error without an ID discloses only its code", async () => {
+    const { base, memory } = await throughLocalOwner();
+    vi.spyOn(memory, "list").mockRejectedValue(
+      new LongTermMemoryManagementError("long_term_memory_unavailable", {
+        cause: new Error("private cause"),
+      }),
+    );
+    const response = await fetch(base + "/records");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      ok: false,
+      error: "long_term_memory_unavailable",
+    });
+  });
+
+  test("an unrelated owner error or an unknown code remains a generic failure", async () => {
+    const { base, memory } = await throughLocalOwner();
+    const fault = vi.spyOn(memory, "list");
+    const errors = [
+      Object.assign(new Error("private detail"), {
+        name: "LongTermMemoryManagementError",
+        code: "long_term_memory_management_conflict",
+        memoryId: "private",
+      }),
+      Object.assign(
+        new LongTermMemoryManagementError("long_term_memory_unavailable", {
+          memoryId: "private",
+        }),
+        { code: "future_error" },
+      ),
+    ];
+    for (const error of errors) {
+      fault.mockRejectedValueOnce(error);
+      const response = await fetch(base + "/records");
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        ok: false,
+        error: "long_term_memory_management_failed",
+      });
+    }
   });
 
   test("lists safe record projections with exact pagination", async () => {

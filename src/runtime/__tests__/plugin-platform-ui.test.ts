@@ -21,6 +21,7 @@ function incompatibleSnapshot() {
     ...snapshot,
     plugins: snapshot.plugins.map((plugin) => ({
       ...plugin,
+      onboardingAvailable: true,
       compatibility: {
         supported: false,
         status: "unsupported",

@@ -12,12 +12,13 @@ import { RealtimeClientHub } from "./realtime-hub.js";
 import type { RuntimeEnvironmentRegistry } from "./environment-registry.js";
 import type { ResolvedLocalRuntimeBackendOptions } from "./contracts.js";
 import { traceDebug } from "../../runtime/observability/debug-logger.js";
+import type { SessionRequestReplay } from "../../sessions/types.js";
 
 vi.mock("../../runtime/observability/debug-logger.js", () => ({ traceDebug: vi.fn() }));
 afterEach(() => vi.clearAllMocks());
 
 function fixture() {
-  const replay = { requestId: "request", sessionId: "authoritative-session", events: [], finalState: null };
+  const replay: SessionRequestReplay = { requestId: "request", sessionId: "authoritative-session", events: [], finalState: null };
   const getRequestReplayById = vi.fn(async (_id: string, _after?: number, _session?: string) => replay);
   const list = vi.fn(async (_session?: string) => []);
   const environments = { get: () => ({ services: { config: { paths: { runtimeDir: join(tmpdir(), `web-empty-agents-${randomUUID()}`) } }, sessions: { getRequestReplayById } }, approvals: { list } }) } as unknown as RuntimeEnvironmentRegistry;
@@ -42,6 +43,18 @@ function fixture() {
 function completedResumes() {
   return vi.mocked(traceDebug).mock.calls.filter(([, event]) => event === "resume.dispatch_returned");
 }
+
+test("a reconnect after the last event still delivers the output limit with the final text", async () => {
+  const f = fixture();
+  f.replay.finalState = {
+    status: "completed", output: "First part", outputStopReason: "max_output_tokens", completedAt: 1234,
+  };
+  f.resume("authoritative-session");
+  await vi.waitFor(() => expect(f.sent).toEqual([{
+    type: "completed", requestId: "request", sessionId: "authoritative-session", environment: "dev",
+    output: "First part", outputStopReason: "max_output_tokens",
+  }]));
+});
 
 test("HTTP replay forwards the optional session hint without changing the response", async () => {
   const f = fixture();

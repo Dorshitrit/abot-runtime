@@ -3,6 +3,7 @@ import type { SessionMemoryCheckpoint } from "../../../sessions/memory/contracts
 import type { SessionMessage } from "../../../sessions/types.js";
 import { isExecutionSessionMemoryScope } from "../../../sessions/memory/checkpoint-scope.js";
 import { projectExecutionHistoryContent } from "../../../sessions/memory/execution-observation.js";
+import { readTurnExecutionReceipt } from "../../../sessions/memory/turn-execution-receipt.js";
 import type { SessionMemoryScope } from "../../../sessions/memory/contracts.js";
 import { isAssistantInitiativeMessage } from "../../../sessions/assistant-initiative.js";
 import {
@@ -63,12 +64,15 @@ function toRequestHistoryMessage(
   message: SessionMessage,
   scope?: SessionMemoryScope,
 ): RequestHistoryMessage {
+  const executionHistory = isExecutionSessionMemoryScope(scope);
+  const executionReceipt = executionHistory ? undefined : readTurnExecutionReceipt(message);
   return Object.freeze({
     id: message.id,
     role: message.role,
-    content: isExecutionSessionMemoryScope(scope) ? projectExecutionHistoryContent(message) : message.content,
+    content: executionHistory ? projectExecutionHistoryContent(message) : message.content,
     createdAt: message.createdAt,
     ...(message.requestId ? { requestId: message.requestId } : {}),
+    ...(executionReceipt ? { executionReceipt } : {}),
     ...(isAssistantInitiativeMessage(message) ? { assistantInitiativeId: message.initiative!.proposalId } : {}),
   });
 }

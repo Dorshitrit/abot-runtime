@@ -1,6 +1,7 @@
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { buildCoreSkillReadContextMessages } from "../../context/core-skill-read-context.js";
 import { projectLatestSettledConversationTurn, projectRequestContext } from "../../context/request-context.js";
+import { projectSupervisorExecutedTurnHistory } from "../../context/supervisor-executed-turn-history.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
 import { invokeStructuredModelStep, type StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import { resolveModelContextBudget } from "../../model/model-context-budget.js";
@@ -22,13 +23,17 @@ export type SupervisorProcedureGateDecision = Readonly<
   | { requiresProcedure: false; responseRecommendation?: string }
 >;
 
+export const SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS = [
+  "You are ABot's Supervisor. ABot can use tools to carry out work on the user's behalf. At this step, decide what outcome the user asked ABot to deliver.",
+  "Choose requiresProcedure=true when ABot needs to inspect, create, change, or run something to deliver that outcome. This includes saving, deleting, sending, scheduling, or checking current files, systems, or external state, even when the user wants the result reported in chat.",
+  "Choose requiresProcedure=false when the chat reply itself fulfills the request using information already available, or when a clarification from the user is necessary.",
+] as const;
+
 const PROCEDURE_GATE_INSTRUCTIONS = [
+  ...SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS,
   ...SUPERVISOR_HISTORY_INSTRUCTIONS,
-  "Decide only whether fulfilling the current user request requires a procedure before answering.",
-  "requiresProcedure=true: work must be carried out, observed or changed before a grounded final reply can fulfill the request.",
-  "requiresProcedure=false: the requested outcome is a direct conversational answer, explanation, or necessary clarification.",
-  "Judge what the request requires, regardless of which tools exist. Tool availability and role/tool selection belong to later stages.",
-  "Do not execute work, plan it, or claim completion. Return only the supplied JSON. If false, include a short response recommendation, not the final answer.",
+  "Later runtime stages carry out the work, so classify what the request asks for, not what you yourself can do. Tool availability and role/tool selection belong to later stages.",
+  "Do not execute work, plan it, or claim completion. Return only the supplied JSON. If false, include a short response recommendation, not the final answer; it must never claim, simulate or hand back to the user work that the request asked to have done.",
 ].join("\n");
 
 export function createSupervisorProcedureGateFormat(): ModelGatewayJsonSchemaFormat {
@@ -129,7 +134,7 @@ export function buildSupervisorProcedureGateInput(request: RequestExecutionScope
       ...(memory ? [memory.instructions] : [])].join("\n"), format,
     prompt: request.prompt, budget,
     ...(request.attachments ? { attachments: request.attachments } : {}),
-    historyMessages: projectLatestSettledConversationTurn(request.historyMessages) ?? [],
+    historyMessages: projectSupervisorExecutedTurnHistory(projectLatestSettledConversationTurn(request.historyMessages) ?? []),
     // Keep the source turn whole; exact admission rejects an oversized envelope.
     historyRetention: "compaction_managed",
     referenceMessages: [...skillMessages, ...(memory?.message ? [memory.message] : [])],

@@ -108,6 +108,23 @@
             "fetch_one": {
               "summary": "Read one public HTTP(S) URL already supplied by the user or found in search results or retrieved content. Copy it unchanged; never invent or repair article paths. Cannot access local files, configured work paths, file URLs, localhost, or private-network targets.",
               "outputChannels": {"text": "content", "data": "metadata"},
+              "resultDataSchema": {
+                "type": "object",
+                "description": "Fetch metadata. The output string contains the source titles, URLs and extracted page text.",
+                "properties": {
+                  "hasData": { "type": "boolean" },
+                  "itemCount": { "type": "integer" },
+                  "eventMeta": {
+                    "type": "object",
+                    "properties": {
+                      "urls": { "type": "array", "items": { "type": "string" }, "description": "Final fetched URLs in request order." },
+                      "partialUrls": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "required": ["urls", "partialUrls"]
+                  }
+                },
+                "required": ["hasData", "itemCount", "eventMeta"]
+              },
               "input": {
                 "type": "object",
                 "additionalProperties": false,
@@ -126,6 +143,23 @@
             "fetch_many": {
               "summary": "Read up to three public HTTP(S) URLs already supplied by the user or found in search results or retrieved content. Copy them unchanged; never invent or repair article paths. Cannot access local files, configured work paths, file URLs, localhost, or private-network targets.",
               "outputChannels": {"text": "content", "data": "metadata"},
+              "resultDataSchema": {
+                "type": "object",
+                "description": "Fetch metadata. The output string contains the source titles, URLs and extracted page text.",
+                "properties": {
+                  "hasData": { "type": "boolean" },
+                  "itemCount": { "type": "integer" },
+                  "eventMeta": {
+                    "type": "object",
+                    "properties": {
+                      "urls": { "type": "array", "items": { "type": "string" }, "description": "Final fetched URLs in request order." },
+                      "partialUrls": { "type": "array", "items": { "type": "string" } }
+                    },
+                    "required": ["urls", "partialUrls"]
+                  }
+                },
+                "required": ["hasData", "itemCount", "eventMeta"]
+              },
               "input": {
                 "type": "object",
                 "additionalProperties": false,

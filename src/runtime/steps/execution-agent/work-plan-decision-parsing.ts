@@ -3,8 +3,7 @@ import type {
   ExecutionAgentDecisionContractOptions,
   ExecutionAgentDecisionParseResult,
 } from "./contracts.js";
-import { parseExecutionWorkPlanReport } from "./work-plan-contract.js";
-import { canCarryWorkPlanReport } from "./capability-load-contract.js";
+import { canCarryWorkPlanReport, parseExecutionWorkPlanReport } from "./work-plan-contract.js";
 
 export function parseDecisionWithWorkPlan(
   text: string,
@@ -31,7 +30,7 @@ export function parseDecisionWithWorkPlan(
         {
           code: "execution_agent_work_plan_not_carried",
           path: "decision.workPlan",
-          message: "workPlan cannot be attached to load_capabilities.",
+          message: "This input-only decision cannot update the work plan.",
         },
       ],
     };

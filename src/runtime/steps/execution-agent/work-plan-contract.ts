@@ -1,6 +1,12 @@
 import { exactKeys, isRecord } from "../../validation/strict-record.js";
 import type { ModelWorkPlanItemUpdate } from "../../orchestration/role-calls/work-plan-contracts.js";
 import { parseModelWorkPlanItemUpdates } from "../../orchestration/role-calls/work-plan-validation.js";
+import { SEARCH_RESULT_TEXT_ACTION, READ_RESULT_LINES_ACTION } from "./result-range-contract.js";
+
+/** Only decisions that reach the kernel can update its committed work plan. */
+export function canCarryWorkPlanReport(action: unknown): boolean {
+  return action !== READ_RESULT_LINES_ACTION && action !== SEARCH_RESULT_TEXT_ACTION && action !== "enter_code_mode";
+}
 
 export type ExecutionWorkPlanReport = Readonly<{
   mode: "adopt" | "progress";

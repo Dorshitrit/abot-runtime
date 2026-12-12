@@ -444,6 +444,7 @@ export function createRealtimeEventController({
         const assistant = activeAssistantForRequest(requestId);
         assistant.streaming = false;
         if (message.output) assistant.text = textOf(message.output);
+        if (message.outputStopReason === "max_output_tokens") assistant.outputStopReason = message.outputStopReason;
       }
       cancelScheduledMessageRender();
       recordEvent(message);

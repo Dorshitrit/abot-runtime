@@ -4,6 +4,66 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 2.7.0 - 2026-12-12
+
+ABot 2.7.0 adds project file restoration, experimental Code Mode and
+better handling of long conversations. Sandboxed commands can now save
+changes to the agent work folder in conversations without a project.
+
+### Added
+
+- Restore individual project files from the local Web UI. Preview a saved
+  version before restoring it. Git projects also have restore points from
+  the start of a turn, and restoring a file preserves its staged changes.
+- Enable experimental Code Mode per Execution Agent model profile. In
+  interactive Full and Full+ requests, the agent can use a sandboxed script
+  to chain eligible plugin reads and return just the data it needs.
+  Plugins can describe structured results and mark reads that require a
+  direct call.
+- The Execution Agent can search retained tool output and read selected
+  lines, including after earlier results have been compacted.
+
+### Changed
+
+- The Execution Agent ranks tools on demand and keeps related operations
+  available when a selected tool needs a reference from an earlier read.
+  Older tool results are compacted first, leaving room for recent output.
+- SUPER runs Workers in the order the Planner already selected. The Planner,
+  Workers and Reviewer can reuse verified summaries of earlier results.
+  The Reviewer receives shared execution evidence once and preserves room
+  for observations made after compaction.
+- Sandboxed commands sync file changes and empty directories back to the
+  selected project or agent work folder. A command can edit and rename a
+  file in one step. Changes can overwrite concurrent edits and persist even
+  after a nonzero exit. Automatic sync no longer merges, queues changes for
+  review or creates per-file restore points.
+- Onboarding groups bundled plugins into pages and remembers selections made
+  before setup finishes.
+
+### Fixed
+
+- Show the model a relative folder when a sandboxed command can work in
+  the project or agent work folder. This helps prevent commands from
+  using a host path that does not exist inside the sandbox.
+- Speed up file preparation on macOS and Windows. Each sandboxed command
+  still gets a fresh, filtered copy of the current files.
+- Reduce the startup delay for the first command after the Windows sandbox
+  has stopped. The account check still runs without privileges.
+- Edit existing files in place, including files on a Windows drive mounted
+  in WSL that does not store the executable bit.
+- Fix a sandbox error that prevented Python from opening script files
+  with `python3 script.py` on Linux and Windows.
+- Preserve the selected operation, target file and working directory when the
+  Execution Agent asks the model to correct misplaced or invalid arguments.
+- Deliver partial final answers when a provider reaches its output limit and
+  show the cutoff in the Web UI.
+- On macOS, preserve extended attributes when editing a file in place.
+- Show which sandbox edits reached the project. For changes sent to
+  review, show which ones are available as a patch. If a save cannot be
+  confirmed, the file panel asks the user to check the original.
+- Keep Gmail morning searches within the original local time window across
+  pages. Preserve Memory editor conflicts and keep Escape inside the editor.
+
 ## 2.6.0 - 2026-12-03
 
 ABot 2.6.0 adds a command sandbox and improves how SUPER and the Execution

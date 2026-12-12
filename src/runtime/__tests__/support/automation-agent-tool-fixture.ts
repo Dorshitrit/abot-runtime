@@ -43,7 +43,7 @@ export function scriptToolUsingAgent(fixture: Fixture, policy: Policy) {
   fixture.invoke.mockImplementation(withSupervisorPreparation(async (input) => {
     if (input.modelStep === "execution.decision") {
       const action = [
-        { action: "open_capability_scope", catalogGroupIds: ["identity_probe"] },
+        { action: "search_tools", query: operation.operationId },
         { action: "invoke_capability", capabilityId: operation.operationId,
           workingDirectory: "project" },
         { action: "respond" },

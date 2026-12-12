@@ -3,6 +3,8 @@ import {
   parseSemanticCompactionOutput,
   generateSemanticCompactionCandidateBatched,
 } from "../context/semantic-compaction/index.js";
+import { captureRequestContextCompaction, restoreRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
+import { createSemanticCompactionFormat } from "../context/semantic-compaction/format.js";
 import { STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS } from "../model/repair-prompts.js";
 import {
   compactContinuation,
@@ -89,6 +91,71 @@ test("repairs an oversized measured checkpoint without altering source bytes or 
   expect(fixture.store.get(candidate.scopeId)).toBeUndefined();
   fixture.store.commit(candidate);
   expect(fixture.store.get(candidate.scopeId)).toEqual(candidate);
+});
+
+const LONG_FINDING = "evidence ".repeat(280) + "exact final finding";
+
+test.each([false, true])("EA preserves one long finding through token admission and restore (sliced=%s)", async (sliced) => {
+  const fixture = semanticContractFixture({
+    policy: "execution-agent-v1", sliced,
+    output: () => JSON.stringify({
+      continuation: compactContinuation({ findings: [LONG_FINDING] }),
+      sourceDigests: semanticCompactionDigestSlots([COMPACTION_FACT]),
+    }),
+  });
+  const candidate = await generateSemanticCompactionCandidateBatched(fixture.params);
+  if (!sliced) expect(fixture.invoke).toHaveBeenCalledTimes(1);
+  expect(candidate.continuation.findings).toEqual([LONG_FINDING]);
+  for (const [input] of fixture.invoke.mock.calls) {
+    expect(input.format).toMatchObject({ schema: { properties: { continuation: {
+      required: expect.arrayContaining(["findings"]), properties: {
+        findings: { items: { minLength: 1, description: expect.any(String) } },
+        completed: { items: { maxLength: 2_000 } },
+      },
+    } } } });
+    expect(input.format).not.toHaveProperty("schema.properties.continuation.properties.findings.items.maxLength");
+    const constraints = JSON.stringify(input.format);
+    expect(constraints).not.toContain("/findings/items/maxLength");
+  }
+  fixture.store.commit(candidate);
+  const snapshot = JSON.parse(JSON.stringify(captureRequestContextCompaction(fixture.store)));
+  const restored = restoreRequestContextCompaction(snapshot);
+  expect(restored.get(candidate.scopeId)).toEqual(candidate);
+  expect(restored.materializeSource(fixture.source.sourceRef, fixture.source.sourceFingerprint)).toEqual(fixture.source);
+});
+
+test("EA still rejects a long finding when the complete checkpoint exceeds its token allowance", async () => {
+  const fixture = semanticContractFixture({
+    policy: "execution-agent-v1",
+    output: () => JSON.stringify({
+      continuation: compactContinuation({ findings: [LONG_FINDING] }),
+      sourceDigests: semanticCompactionDigestSlots([COMPACTION_FACT]),
+    }),
+  });
+  const counter = fixture.countInputTokens.getMockImplementation()!;
+  fixture.countInputTokens.mockImplementation(async input => {
+    const measured = (await counter(input))!;
+    const checkpoint = JSON.stringify(input.messages).includes(LONG_FINDING);
+    return { ...measured, inputTokens: checkpoint ? 4_801 : measured.inputTokens };
+  });
+  await expect(generateSemanticCompactionCandidateBatched(fixture.params)).rejects.toMatchObject({
+    issues: [expect.objectContaining({ code: "context_compaction_checkpoint_tokens_exceeded" })],
+  });
+  expect(fixture.store.get(fixture.params.scopeId)).toBeUndefined();
+});
+
+test("mixed-consumer checkpoints keep the hard finding limit", () => {
+  const { source } = semanticContractFixture();
+  const consumers = ["execution.decision", "worker.decision"] as const;
+  const output = JSON.stringify({
+    continuation: compactContinuation({ findings: [LONG_FINDING] }),
+    sourceDigests: semanticCompactionDigestSlots([COMPACTION_FACT]),
+  });
+  expect(parseSemanticCompactionOutput(output, [source], 0, consumers)).toMatchObject({
+    ok: false, issueCode: "context_compaction_continuation_invalid",
+  });
+  expect(createSemanticCompactionFormat([source], 4_800, undefined, 0, consumers).schema)
+    .toMatchObject({ properties: { continuation: { properties: { findings: { items: { maxLength: 2_000 } } } } } });
 });
 
 const LONG_LIST = Array.from({ length: 25 }, (_, index) => `finding ${index + 1}`);

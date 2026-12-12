@@ -42,7 +42,7 @@ export class RuntimeEnvironmentRegistry {
   private stopped = false;
   private readonly desiredEnvironmentIds = new Set<string>();
   private applying: Promise<RuntimeSetupActivation> | undefined;
-  private setupActivationPending = false;
+  private setupActivationPending: "deferred" | "restoration_failed" | undefined;
   private stopping: Promise<void> | undefined;
   private configuredEnvironments: WebUiEnvironmentConfig | undefined;
 
@@ -110,10 +110,11 @@ export class RuntimeEnvironmentRegistry {
     }
   }
 
-  requirePluginMutationIdle(hasAcknowledgedRequests = false): void {
+  requirePluginMutationIdle(hasAcknowledgedRequests = false, setupSelection = false): void {
     requirePluginOwnersIdle({
       environments: this.environments.values(),
-      unavailable: this.stopped || this.setupActivationPending,
+      unavailable: this.stopped || this.setupActivationPending === "restoration_failed" ||
+        (this.setupActivationPending === "deferred" && !setupSelection),
       busy: hasAcknowledgedRequests || !!this.applying,
     });
   }
@@ -173,7 +174,7 @@ export class RuntimeEnvironmentRegistry {
         ),
       createGatewayRestorePoint: this.options.createRuntimeSetupRestorePoint,
       onRestorationFailure: () => {
-        this.setupActivationPending = true;
+        this.setupActivationPending = "restoration_failed";
       },
       ...preparation,
       checkGateway: () => {
@@ -193,7 +194,7 @@ export class RuntimeEnvironmentRegistry {
       canContinue: () => !this.stopped,
     }).then((result) => {
       if (result.status !== "ready") return result;
-      this.setupActivationPending = false;
+      this.setupActivationPending = undefined;
       if (nextEnvironments) {
         this.configuredEnvironments = nextEnvironments;
         this.options.defaultEnvironmentId =
@@ -224,7 +225,8 @@ export class RuntimeEnvironmentRegistry {
   configure(configPath: string): void {
     this.requireEnvironmentIntakeOpen();
     this.options.configPath = configPath;
-    if (!this.hasStartedEnvironment()) this.setupActivationPending = true;
+    if (this.setupActivationPending === "restoration_failed") return;
+    if (!this.hasStartedEnvironment()) this.setupActivationPending = "deferred";
   }
 
   modelCatalog(environmentId: string): RuntimeModelCatalogState {

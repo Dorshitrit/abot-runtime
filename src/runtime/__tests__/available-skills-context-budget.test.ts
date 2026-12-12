@@ -74,7 +74,7 @@ test("EA retains discovery when opening knowledge pushes context above the compa
       assertCatalog(input);
       const { budget } = assessContext(input);
       expect(budget.estimatedInputTokens).toBeLessThan(budget.compactionTriggerInputTokens);
-      return decision({ action: "open_capability_scope", catalogGroupIds: ["knowledge"] });
+      return decision({ action: "search_tools", query: "read_skill" });
     } },
     { step: "execution.decision", output: input => {
       assertAboveCompactionThreshold(input);

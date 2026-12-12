@@ -132,6 +132,7 @@ export function createRequestExecutionScope(
     knowledgeSkillStore?: KnowledgeSkillStore;
     informationBasket?: InformationBasketService;
     requestWorkingDirectory?: string;
+    relativeModelPaths?: boolean;
     executionPolicy: CompiledRequestExecutionPolicy;
     superFailureFinalization?: SuperFailureFinalization;
     createWorkerCapabilities(
@@ -154,6 +155,7 @@ export function createRequestExecutionScope(
   );
   const filesystemScope = captureRuntimeFilesystemScope(
     input.requestWorkingDirectory,
+    input.relativeModelPaths,
   );
   const provider = input.createWorkerCapabilities(
     createCapabilityCompositionView(facets, modelSteps),

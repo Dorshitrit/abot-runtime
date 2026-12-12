@@ -1,4 +1,6 @@
+import { projectRetainedResultOffer, projectLookupEvidence } from "./result-range-context.js";
 import { shouldUseStableExecutionContextPrefix } from "../../../model-gateway/policy/context-prefix-policy.js";
+import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
 import { findExecutionActivationBoundary, projectExecutionContextPrefix } from "./context-prefix.js";
 import { projectExecutionChildContinuations } from "./child-continuation.js";
 import { projectInformationBasketCandidates, type BasketCandidateProjection } from "../../information-basket/candidate-context.js";
@@ -9,9 +11,11 @@ import {
 } from "../../context/runtime-filesystem-scope.js";
 import { canAuthorDirectResponseMemory, resolveDirectResponseOffer } from "./direct-response-policy.js";
 import { projectStableExecutionDecisionFormat } from "./stable-decision-format.js";
-import { projectExecutionResultBudget, projectExecutionResultBudgetCharacters } from "./capability-result-budget.js";
+import { projectExecutionResultBudget, projectExecutionResultBudgetCharacters, resolveExecutionDecisionContextBudget } from "./capability-result-budget.js";
+import type { RetainedResultIndex } from "./retained-checkpoint-index.js";
 import { buildExecutionDecisionContractMessage } from "./decision-contract-context.js";
 import { buildExecutionInputInstructions } from "./input-instructions.js";
+import { EXECUTION_LOOKUP_GUIDANCE } from "./evidence-reuse-instructions.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import type {
   ChatMessage,
@@ -27,20 +31,18 @@ import { canOfferMemoryRecall } from "../../long-term-memory/recall-policy.js";
 import { projectMemoryRecallContinuations } from "../../long-term-memory/recall-continuation.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
 import { buildImmediateOperationSupervisionEvidenceMessage } from "../../context/operation-supervision-evidence.js";
-import { resolveModelContextBudget } from "../../model/model-context-budget.js";
 import type {
   RoleCallFrame,
   RoleCallLedgerHead,
 } from "../../orchestration/role-calls/index.js";
 import type {
-  CapabilityCatalogGroup,
   CapabilityDescriptor,
 } from "../../orchestration/capability-adapters/index.js";
 import {
   resolveRequestWorkerCapabilities,
   type RequestExecutionScope,
 } from "../../request/execution-scope.js";
-import { resolveRequestCapabilityBriefEntries } from "../../request/capability-brief.js";
+import { projectToolSearchResult } from "./tool-search.js";
 import { appendRequestSteeringContext } from "../../request/request-steering-context.js";
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
 import {
@@ -64,30 +66,30 @@ import { projectExecutionWorkPlanOptions } from "./work-plan-sources.js";
 import type { ExecutionAgentInstructionOptions } from "./prompt.js";
 import {
   assertExecutionAgentCanonicalSource,
+  codeModeId,
   resolveExecutionCapabilityScope,
-  resolveExecutionSchemaCapabilities,
   type ExecutionCapabilityScope,
 } from "./capability-scope.js";
 import {
   type ExecutionObservationGuidance,
 } from "./observation-guidance.js";
 import {
-  buildExecutionCapabilityCatalogMessage,
-  buildExecutionCapabilityGroupCatalogMessage,
   buildExecutionContinuation,
   buildExecutionDecisionStateMessage,
 } from "./state-context.js";
 
 export type ExecutionAgentInput = Readonly<{
+  /** The decision's instructions, catalogs and automatic memory without user or execution evidence. */
+  fixedContextMessages(): readonly ChatMessage[];
   context: RequestContextProjection;
   messages: ReturnType<typeof appendRequestSteeringContext>;
   format: ModelGatewayJsonSchemaFormat;
   contract: ExecutionAgentDecisionContractOptions;
   modelStep: typeof EXECUTION_AGENT_DECISION_MODEL_STEP;
-  capabilityCatalogGroups: readonly CapabilityCatalogGroup[];
   capabilities: readonly CapabilityDescriptor[];
   eligibleSessionArtifactPaths: readonly string[];
   basketCandidates?: BasketCandidateProjection;
+  retainedIndex?: RetainedResultIndex;
   promptCacheBoundaryBeforeMessage?: ChatMessage;
   stableDecisionWire?: boolean;
 }>;
@@ -102,6 +104,7 @@ type BuildExecutionAgentInputOptions = Readonly<{
   allowAuditor: boolean;
   memoryRecallMessage?: ChatMessage;
   memoryContext?: ExecutionMemoryProjection;
+  deferPassiveMemoryAuthoring?: boolean;
   capabilityScope?: ExecutionCapabilityScope;
   observationGuidance?: readonly ExecutionObservationGuidance[];
 }>;
@@ -117,18 +120,8 @@ export function buildExecutionAgentInput(
     modelPreference: request.modelPreference,
     modelPolicy: request.modelPolicy,
   });
-  const directResponse = resolveDirectResponseOffer(request, options.head, options.call);
-  const {
-    capabilities,
-    capabilityCatalogGroups,
-    activeCapabilityCatalogGroupIds,
-    knownGroupIds,
-    remainingExecutions,
-    capabilityScopeAction,
-    loadableCapabilities,
-    unfitCapabilityIds,
-    workingSet,
-  } = options.capabilityScope ?? resolveExecutionCapabilityScope(request, options);
+  const scope = options.capabilityScope ?? resolveExecutionCapabilityScope(request, options);
+  const { capabilities, remainingExecutions, allowToolSearch } = scope;
   const eligibleSessionArtifactPaths = projectEligibleSessionArtifactPaths(
     request.sessionArtifactPaths,
     options.head,
@@ -147,12 +140,20 @@ export function buildExecutionAgentInput(
     ? options.memoryRecallMessage
     : undefined;
   const memoryContext = request.longTermMemory?.enabled ? options.memoryContext : undefined;
+  const deferMemoryAuthoring = options.deferPassiveMemoryAuthoring === true && memoryContext?.authoringEnabled === true;
+  const directResponse = resolveDirectResponseOffer(request, options.head, options.call, deferMemoryAuthoring);
   const automaticMemoryMessage = memoryRecallMessage ? undefined : memoryContext?.memoryMessage;
   const workPlan = projectExecutionWorkPlanOptions(options.head, options.call);
   const directMemoryAuthoring = canAuthorDirectResponseMemory(directResponse.maxLength, memoryContext)
     ? { ...(memoryContext.authoringContext ? { context: memoryContext.authoringContext } : {}) }
     : undefined;
+  const budget = resolveExecutionDecisionContextBudget(request);
+  const resultBudget = projectExecutionResultBudget(budget);
+  const resultOffer = projectRetainedResultOffer(request, options.head, options.call, options.steeringSnapshot.version, budget);
+  const finding = projectLookupEvidence(request, options.head, options.call, options.steeringSnapshot.version, "decision").latest;
+  const discovery = options.call.capabilityDiscovery;
   const contract = Object.freeze({
+    ...(resultOffer?.mayRead ? { allowResultRange: true } : {}),
     ...(directResponse.maxLength !== undefined
       ? { directResponseMaxLength: directResponse.maxLength } : {}),
     ...(directMemoryAuthoring ? { directResponseMemoryAuthoring: directMemoryAuthoring } : {}),
@@ -163,12 +164,16 @@ export function buildExecutionAgentInput(
       maxRecallCallsPerRequest: request.memoryRecallLimit,
     }),
     capabilities,
-    ...(loadableCapabilities.length > 0
-      ? { loadableCapabilityIds: loadableCapabilities.map(({ capabilityId }) => capabilityId) } : {}),
+    allowToolSearch,
+    codeModeEntryOperationIds: scope.codeModeEntryOperationIds,
+    codeModeOperationIds: scope.codeModeOperationIds,
+    selectToolsToKeep: discovery?.selectionPending === true && capabilities.length > 0,
+    ...(discovery?.selectionPending ? {
+      // Prior checkpoints can include the reserved wrapper ID among their ranked hits.
+      retainableToolIds: discovery.capabilityIds.filter(id => id !== codeModeId),
+    } : {}),
     eligibleControlsEvidenceExecutionIds:
       projectEligibleControlsEvidenceExecutionIds(options.head, options.call),
-    capabilityCatalogGroupIds: knownGroupIds,
-    activeCapabilityCatalogGroupIds,
     maxBatchCapabilityExecutions: Math.min(
       EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX,
       Math.max(0, remainingExecutions),
@@ -187,7 +192,7 @@ export function buildExecutionAgentInput(
     ({ partition }) => requiresControlsEvidenceSelection(partition),
   );
   const format = useStablePrefix
-    ? projectStableExecutionDecisionFormat(contract, resolveExecutionSchemaCapabilities(request, options.call, workingSet))
+    ? projectStableExecutionDecisionFormat(contract, capabilities)
     : createExecutionAgentDecisionFormat(contract);
   const filesystemMessage = buildRuntimeFilesystemScopeMessage({
     scope: request.workerCapabilities.filesystemScope,
@@ -204,11 +209,9 @@ export function buildExecutionAgentInput(
       allowMemoryRecall: contract.allowMemoryRecall,
       hasMemoryRecallContext: memoryRecallMessage !== undefined,
       hasCapabilities: capabilities.length > 0,
-      ...(loadableCapabilities.length > 0 ? { hasLoadableCapabilities: true } : {}),
+      allowToolSearch,
       hasControlsEvidenceSelection,
       hasExecutionHistoryReference: hasExecutionHistoryReference(request.sessionMemory),
-      hasCapabilityCatalogGroups: capabilityCatalogGroups.length > 0,
-      capabilityScopeAction,
       allowPlanner: options.allowPlanner,
       availableAuditCriterionCount: availableAuditCriterionIds.length,
       allowRespond: true,
@@ -217,28 +220,18 @@ export function buildExecutionAgentInput(
       includeTitle: options.includeTitle,
       includeWorkingDirectory: options.call.workingDirectory === undefined,
   };
-  const budget = resolveModelContextBudget({
-    runnerConfig: request.runnerConfig,
-    agentMode: request.agentMode,
-    modelStep: EXECUTION_AGENT_DECISION_MODEL_STEP,
-    ...(request.modelPreference
-      ? { modelPreference: request.modelPreference }
-      : {}),
-    ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
-  });
-  const resultBudget = projectExecutionResultBudget(budget);
   const resultBudgetCharacters = projectExecutionResultBudgetCharacters(resultBudget);
   const instructionContext = buildExecutionInputInstructions({
     request, options: instructionOptions, capabilities,
     observationGuidance: options.observationGuidance ?? [],
     directResponseMaxLength: directResponse.maxLength,
     directMemoryAuthoring: directMemoryAuthoring !== undefined,
-    remainingExecutions, stablePrefix: useStablePrefix, resultBudgetCharacters,
+    stablePrefix: useStablePrefix, resultBudgetCharacters,
   });
   const operationSupervisionEvidenceMessage =
     buildImmediateOperationSupervisionEvidenceMessage(
       options.head,
-      resolveLedgerCallFrame(options.head, options.call),
+      options.call,
     );
   const childContinuations = projectExecutionChildContinuations(options.head, options.call);
   const interactionContext = request.userInteractions?.projectContext();
@@ -251,19 +244,10 @@ export function buildExecutionAgentInput(
     hasControlsEvidenceSelection ? contract.eligibleControlsEvidenceExecutionIds : undefined,
     childContinuations.map(({ resultRef }) => resultRef),
   );
-  const hasCatalogEntries = capabilities.length > 0 || loadableCapabilities.length > 0;
-  const catalogMessages = [
-    buildExecutionCapabilityGroupCatalogMessage(
-      useStablePrefix ? [...knownGroupIds].sort() : knownGroupIds,
-      resolveRequestCapabilityBriefEntries(
-        resolveRequestWorkerCapabilities(request), capabilityCatalogGroups,
-      ),
-    ),
-    ...(!useStablePrefix && hasCatalogEntries ? [buildExecutionCapabilityCatalogMessage(capabilities, loadableCapabilities)] : []),
-  ];
+  const searchResult = allowToolSearch ? projectToolSearchResult(request, options.call, scope) : undefined;
   const activationMessages = [
     ...(useStablePrefix ? instructionContext.referenceMessages : []),
-    ...(useStablePrefix && hasCatalogEntries ? [buildExecutionCapabilityCatalogMessage(capabilities, loadableCapabilities)] : []),
+    ...(useStablePrefix && searchResult ? [searchResult] : []),
     ...(interactionContext ? [interactionContext] : []),
     ...(filesystemMessage ? [filesystemMessage] : []),
     ...(directMemoryMessage ? [directMemoryMessage] : []),
@@ -272,11 +256,10 @@ export function buildExecutionAgentInput(
     ...(useStablePrefix ? [buildExecutionDecisionContractMessage({
       requestId: request.requestId, callId: options.call.callId,
       activationCount: options.call.activationCount, instructions: instructionOptions,
-      contract, remainingExecutions, unfitCapabilityIds, resultBudgetCharacters,
+      contract, remainingExecutions, resultBudgetCharacters,
     })] : []),
   ];
   const referenceMessages = useStablePrefix ? [
-    ...catalogMessages,
     ...(automaticMemoryMessage ? [automaticMemoryMessage] : []),
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
     ...activationMessages,
@@ -289,7 +272,7 @@ export function buildExecutionAgentInput(
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
     stateMessage,
     ...(operationSupervisionEvidenceMessage ? [operationSupervisionEvidenceMessage] : []),
-    ...catalogMessages,
+    ...(searchResult ? [searchResult] : []),
   ];
   const { messages: continuationMessages, latestGroup } = buildExecutionContinuation(
     options.head,
@@ -298,6 +281,10 @@ export function buildExecutionAgentInput(
     childContinuations,
     resultBudget,
   );
+  const retainedEvidence = [...(resultOffer?.mayRead ? [resultOffer.message] : []), ...(finding ? [finding] : [])];
+  const lookupGuidance: ChatMessage | undefined = instructionOptions.hasCapabilities
+    ? markInvocationContextMessage({ role: "system", content: EXECUTION_LOOKUP_GUIDANCE }) : undefined;
+  const decisionTail = lookupGuidance ? [...retainedEvidence, lookupGuidance] : retainedEvidence;
   traceDebug("runtime.execution-agent", "continuation.projected", {
     requestId: request.requestId, callId: options.call.callId,
     invocationAttempt: options.call.activationCount,
@@ -316,7 +303,7 @@ export function buildExecutionAgentInput(
     prompt: request.prompt,
     ...(request.attachments ? { attachments: request.attachments } : {}),
     referenceMessages,
-    ...(continuationMessages.length > 0 ? { continuationMessages } : {}),
+    continuationMessages: [...continuationMessages, ...decisionTail],
     deferCompactionFailure: true,
     budget,
     diagnostic: {
@@ -332,8 +319,9 @@ export function buildExecutionAgentInput(
   const skillsProjection = projectAvailableSkillsInstructions({
     skills, context: useStablePrefix ? { ...contextInput, instructions: "" } : contextInput,
   });
-  if (useStablePrefix && skillsProjection.trim()) {
-    const skillsMessage: ChatMessage = { role: "system", content: skillsProjection };
+  const skillsMessage: ChatMessage | undefined = useStablePrefix && skillsProjection.trim()
+    ? { role: "system", content: skillsProjection } : undefined;
+  if (skillsMessage) {
     referenceMessages.push(skillsMessage);
     activationMessages.push(skillsMessage);
   }
@@ -347,18 +335,31 @@ export function buildExecutionAgentInput(
     referenceMessages.push(basketCandidates.message);
     activationMessages.push(basketCandidates.message);
   }
+  let currentUserMessage: ChatMessage | undefined;
   const projectedContext = projectRequestContext({
     ...contextInput,
     instructions: instructionsWithSkills,
+    onCurrentMessageProjected: message => { currentUserMessage = message; },
   });
   const context = useStablePrefix ? projectExecutionContextPrefix({
-    context: projectedContext, referenceMessages, catalogMessages, activationMessages,
-    latestContinuationGroup: latestGroup,
+    context: projectedContext, referenceMessages, catalogMessages: [], activationMessages,
+    latestContinuationGroup: [...latestGroup, ...decisionTail],
     ...(operationSupervisionEvidenceMessage ? { supervisionMessage: operationSupervisionEvidenceMessage } : {}),
   }) : projectedContext;
   const promptCacheBoundaryBeforeMessage = useStablePrefix
-    ? findExecutionActivationBoundary(context.messages, referenceMessages.filter((message) => !catalogMessages.includes(message))) : undefined;
+    ? findExecutionActivationBoundary(context.messages, referenceMessages) : undefined;
   return Object.freeze({
+    fixedContextMessages() {
+      const fixed = new Set([
+        context.messages[0], searchResult, ...instructionContext.referenceMessages,
+        skillsMessage, automaticMemoryMessage, directMemoryMessage, lookupGuidance,
+      ]);
+      // Preserve the provider's placement of system/user boundaries. The placeholder is count-only.
+      return context.messages.flatMap((message): ChatMessage[] => {
+        if (message === currentUserMessage) return [{ role: "user", content: "." }];
+        return fixed.has(message) ? [message] : [];
+      });
+    },
     ...(useStablePrefix ? { stableDecisionWire: true } : {}),
     ...(promptCacheBoundaryBeforeMessage ? { promptCacheBoundaryBeforeMessage } : {}),
     context,
@@ -369,19 +370,11 @@ export function buildExecutionAgentInput(
     format,
     contract,
     modelStep: EXECUTION_AGENT_DECISION_MODEL_STEP,
-    capabilityCatalogGroups,
     capabilities,
     eligibleSessionArtifactPaths,
     ...(basketCandidates ? { basketCandidates } : {}),
+    ...(resultOffer?.hidesSources ? { retainedIndex: { message: resultOffer.message, passive: !resultOffer.mayRead } } : {}),
   });
-}
-
-/**
- * A scope-budget measurement builds this input for a projected copy of the call. Supervision
- * evidence binds to the ledger's own frame, which carries the same call identity and activation.
- */
-function resolveLedgerCallFrame(head: RoleCallLedgerHead, call: RoleCallFrame): RoleCallFrame {
-  return head.state.calls.find(({ callId }) => callId === call.callId) ?? call;
 }
 
 export function projectEligibleSessionArtifactPaths(

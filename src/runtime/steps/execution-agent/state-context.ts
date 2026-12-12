@@ -23,18 +23,8 @@ import { projectImmediateRoleOperationSupervisionNotices } from "../../orchestra
 import { projectImmediateCapabilityReconsideration } from "./reconsideration-context.js";
 import { projectAuditorInputState } from "../auditor-decision/audit-input-state.js";
 import { projectExecutionWorkPlanContext } from "./work-plan-sources.js";
-import type {
-  CapabilityDescriptor,
-} from "../../orchestration/capability-adapters/index.js";
-
 export const EXECUTION_STATE_MESSAGE_KIND =
   "runtime_execution_state_v1" as const;
-export const EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND =
-  "runtime_execution_capability_catalog_v1" as const;
-export {
-  EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER,
-  buildExecutionCapabilityGroupCatalogMessage,
-} from "./plugin-catalog.js";
 export const EXECUTION_AGENT_ACTION_MESSAGE_KIND =
   "runtime_execution_agent_action_v1" as const;
 export { EXECUTION_CAPABILITY_RECONSIDERATION_MESSAGE_KIND } from "./reconsideration-context.js";
@@ -138,7 +128,6 @@ function buildExecutionStateMessageForConsumer(
         ? { eligibleControlsEvidenceExecutionIds }
         : {}),
       workingDirectory: call.workingDirectory ?? null,
-      activeCapabilityScope: call.workerCapabilityScope ?? null,
       ...(steeringVersion !== undefined
         ? {
             auditAvailability: projectAuditorInputState(
@@ -200,32 +189,6 @@ function buildExecutionStateMessageForConsumer(
       },
     }),
   });
-}
-
-export function buildExecutionCapabilityCatalogMessage(
-  capabilities: readonly CapabilityDescriptor[],
-  loadableCapabilities: readonly CapabilityDescriptor[] = [],
-): ChatMessage {
-  return Object.freeze({
-    role: "user" as const,
-    content: JSON.stringify({
-      kind: EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND,
-      authority: "runtime_registry",
-      capabilities: capabilities.map(projectCapabilityCatalogEntry),
-      ...(loadableCapabilities.length > 0 ? {
-        loadable: {
-          purpose: "authorized_capabilities_whose_full_detail_is_not_loaded",
-          eligibility: "invocable_only_after_load_capabilities",
-          presenceEffect: "no_user_intent_pending_work_or_completion_evidence",
-          capabilities: loadableCapabilities.map(projectCapabilityCatalogEntry),
-        },
-      } : {}),
-    }),
-  });
-}
-
-function projectCapabilityCatalogEntry(capability: CapabilityDescriptor) {
-  return { capabilityId: capability.capabilityId, summary: capability.summary, effect: capability.effect };
 }
 
 function hasChronologicalChildResults(nativeChildResultRefs: readonly string[]): boolean {
@@ -298,7 +261,7 @@ function buildBatchResultMessages(
   ));
 }
 
-function buildAcceptedActionMessage(
+export function buildAcceptedActionMessage(
   executions: readonly RoleCapabilityExecution[],
 ): ChatMessage {
   const invocationAttempt = executions[0]!.invocationAttempt;

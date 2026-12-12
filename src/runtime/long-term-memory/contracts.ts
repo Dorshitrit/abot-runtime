@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../../model-gateway/types.js";
+import type { OutputStopReason } from "../../shared/completion-disposition.js";
 import type { LongTermMemoryManagementService } from "./management/contracts.js";
 import type { LearningCandidateRecord, LearningMemoryReceipt, LearningMemoryService } from "./maturation/contracts.js";
 import type { MaturationPolicy } from "./maturation/contracts.js";
@@ -36,6 +37,7 @@ export type MemoryCandidate = Readonly<{
 
 export type RootAuthoredResponse = Readonly<{
   finalResponse: string;
+  outputStopReason?: OutputStopReason;
   memoryCandidates: readonly MemoryCandidate[];
 }>;
 

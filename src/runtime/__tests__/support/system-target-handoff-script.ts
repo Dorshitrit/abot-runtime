@@ -78,13 +78,12 @@ export function createTargetHandoffScript(
           summary: plannerObjective,
           items: [
             {
+              workerCapabilityScope: { catalogGroupIds: ["system"] },
               title: "Launch requested application",
               objective: workerObjective,
             },
           ],
         },
-        selectedItemIndexes: [0],
-        workerCapabilityScope: { catalogGroupIds: ["system"] },
       }),
     },
     { step: "worker.evidence", output: (input) => workerEvidenceReply(input, true).text },

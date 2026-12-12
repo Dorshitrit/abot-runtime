@@ -32,7 +32,7 @@ export function createConversationViewFeature({
     viewport,
   });
   projectChanges = createProjectChangesFeature({
-    client: filePreviewClient, getScope, scrollRoot: dom.messagesList, documentRoot, viewport,
+    client: filePreviewClient, getScope, scrollRoot: dom.messagesList, projectContext: dom.currentProjectContext, documentRoot, viewport,
     onBeforeOpen: filePreview.reset,
     canAutoOpen: () => !filePreview.isOpen(),
   });

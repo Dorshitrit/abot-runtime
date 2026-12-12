@@ -1,6 +1,7 @@
 import { buildModelRepairAttemptMessages } from "./repair-prompts.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { ModelStep } from "../../shared/model-steps.js";
+import type { OutputStopReason } from "../../shared/completion-disposition.js";
 import { traceDebug } from "../observability/debug-logger.js";
 import type { BoundRequestModelInvocationContext } from "../request/contracts.js";
 import {
@@ -85,8 +86,7 @@ export async function invokeRawModelStep(params: {
   });
 }
 
-/** Repairs only rejected raw text; provider/runtime failures still propagate. */
-export async function invokeRepairableRawModelStep(params: {
+type RepairableRawModelStepInput = {
   request: BoundRequestModelInvocationContext;
   modelStep: ModelStep;
   messages: ChatMessage[];
@@ -100,7 +100,30 @@ export async function invokeRepairableRawModelStep(params: {
     diagnostics: ModelStepOutputDiagnostics,
   ) => RawModelValidationResult;
   buildRepairHint: (input: RawModelRepairHintInput) => string;
-}): Promise<string> {
+};
+
+type RawModelOutput = Readonly<{
+  text: string;
+  outputStopReason?: OutputStopReason;
+}>;
+
+/** Internal raw output, including file payloads, must always be complete. */
+export async function invokeRepairableRawModelStep(params: RepairableRawModelStepInput): Promise<string> {
+  const output = await invokeValidatedRawModelStep(params, false);
+  return output.text;
+}
+
+/** A structured automation result can share the final answer step but must be complete. */
+export function invokeRawFinalResponse(
+  params: RepairableRawModelStepInput & { modelStep: "execution.response" | "supervisor.response" },
+): Promise<RawModelOutput> {
+  return invokeValidatedRawModelStep(params, params.format === undefined);
+}
+
+async function invokeValidatedRawModelStep(
+  params: RepairableRawModelStepInput,
+  acceptLimitedAnswer: boolean,
+): Promise<RawModelOutput> {
   const modelStepInvoker = resolveRequestModelStepInvoker(params.request);
   let messages = params.messages;
   let previousRejectedOutput: string | undefined;
@@ -121,16 +144,25 @@ export async function invokeRepairableRawModelStep(params: {
         ? { contextCompaction: params.contextCompaction }
         : {}),
       accept(text, outputDiagnostics) {
-        throwIfOutputIncomplete({
+        const completion = {
           requestId: params.request.requestId,
           modelStep: params.modelStep,
           abortSignal: params.request.abortSignal,
           outputDiagnostics,
-        });
+        };
+        const limitedAnswer = acceptLimitedAnswer && isExplicitOutputLimit(outputDiagnostics);
+        if (!limitedAnswer) throwIfOutputIncomplete(completion);
         const validation = params.validate(text, outputDiagnostics);
         if (validation.ok) {
-          return Object.freeze({ ok: true as const, value: validation.value });
+          return Object.freeze({
+            ok: true as const,
+            value: {
+              text: validation.value,
+              ...(limitedAnswer ? { outputStopReason: "max_output_tokens" as const } : {}),
+            },
+          });
         }
+        if (limitedAnswer) throwIfOutputIncomplete(completion);
         const repeatedInvalidOutput = previousRejectedOutput === text;
         const diagnostic = {
           requestId: params.request.requestId,
@@ -204,13 +236,18 @@ export async function invokeRepairableRawModelStep(params: {
 }
 
 type RawModelAttempt =
-  | Readonly<{ ok: true; value: string }>
+  | Readonly<{ ok: true; value: RawModelOutput }>
   | Readonly<{
       ok: false;
       validation: Exclude<RawModelValidationResult, { ok: true }>;
       rejectedOutput: string;
       repeatedInvalidOutput: boolean;
     }>;
+
+function isExplicitOutputLimit(diagnostics: ModelStepOutputDiagnostics): boolean {
+  const reason = diagnostics.providerCompletionReason;
+  return reason === "length" || reason === "max_tokens" || reason === "max_output_tokens";
+}
 
 function throwIfOutputIncomplete(params: {
   requestId: string;

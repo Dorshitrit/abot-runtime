@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, expect, test, vi } from "vitest";
 import type { PluginCommandSandbox, SandboxCommandResult } from "../../plugin-sdk/index.js";
+import { isSandboxRemainingChanges, projectSandboxWriteReceipt } from "../../plugin-sdk/sandbox-write-receipt.js";
 import { createExecHandlers } from "../../../plugins/exec/source/handlers.js";
 import createExecPlugin from "../../../plugins/exec/source/index.js";
 import { assertSupportedShell } from "../../../plugins/exec/source/shell-platform.js";
@@ -52,6 +53,49 @@ test("isolated EXEC delegates the lexical cwd and returns staged edits for revie
   expect((await result).data).not.toHaveProperty("filesystemObservation");
   expect((await result).output).toContain("pending-review");
   expect(start).toHaveBeenCalledExactlyOnceWith({ command: "example", cwd, timeoutMs: fixture.settings.hardTimeoutMs }, paths);
+});
+
+test("isolated EXEC leaves guest paths intact until the sandbox resolves them", async () => {
+  const fixture = await createExecOutputFixture();
+  const paths = fixture.context.runtimePathResolver;
+  for (const cwd of ["/work/site", "/work/../other", "./workspace"]) {
+    const child = sandboxProcess();
+    const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+    const handlers = createExecHandlers({...fixture.context, commandSandbox: {start}}, fixture.settings, {sandboxPathResolver: paths});
+    const result = handlers.exec({cwd, command: "pwd"});
+    child.finish({exitCode: 0});
+    await result;
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({cwd}), paths);
+  }
+});
+
+test("a patch-only edit reports download as the sole disposition even with a successful command exit", async () => {
+  const fixture = await createExecOutputFixture();
+  const child = sandboxProcess();
+  const start = vi.fn<PluginCommandSandbox["start"]>().mockResolvedValue(child);
+  const handlers = createExecHandlers({ ...fixture.context, commandSandbox: { start } }, fixture.settings);
+  const result = handlers.exec({cwd: ".", command: "edit"});
+  child.finish({exitCode: 0, changeSetId: "patch", workspace: {includedFiles: 1, excludedInputs: 0,
+    excludedOutputs: 0, remainingChanges: {patchOnly: 1, other: 0}}});
+  const receipt = await result;
+  expect(receipt.output).toContain("1 file change was not applied to the project and is available only as a downloadable patch.");
+  expect(receipt.output).not.toContain("Review the changed files");
+  expect(receipt.data).not.toHaveProperty("mutationEvidence");
+});
+
+test("an old aggregate or malformed write receipt never categorizes an unknown original as definitely untouched", () => {
+  const workspace = {includedFiles: 1, excludedInputs: 0, excludedOutputs: 0};
+  const legacy = projectSandboxWriteReceipt({changeSetId: "staged", workspace: {...workspace, remainingChanges: {patchOnly: 0, other: 1}}});
+  expect(legacy.summary).toContain("status of 1 other change");
+  expect(legacy.summary).not.toContain("not been applied");
+  const counts = {patchOnly: 0, other: 1, unconfirmed: 0};
+  for (const paths of [{pending: ["/absolute"]}, {pending: ["../escape"]}, {pending: ["file\nname"]},
+    {unconfirmed: ["wrong-count"]}, {pending: ["a", "b", "c"]}, {applied: ["duplicate"], pending: ["duplicate"]}]) {
+    expect(isSandboxRemainingChanges({...counts, paths}, 1)).toBe(false);
+    const receipt = projectSandboxWriteReceipt({appliedFiles: 1, changeSetId: "staged", workspace: {...workspace, remainingChanges: {...counts, paths}}});
+    expect(receipt.summary).toContain("host has not confirmed");
+    expect(receipt.summary).not.toContain("not been applied");
+  }
 });
 
 test("a silent confirmed project write is a settled mutation without inventing file paths", async () => {
@@ -152,7 +196,9 @@ test.each([{ exitCode: 1, appliedFiles: undefined }, { exitCode: 0, appliedFiles
   expect(result).toMatchObject({ errorCode: "exec_process_running", stdout: "first\n" });
   child.stdout.write("last\n");
   child.stderr.write("warning\n");
-  child.finish({ exitCode, appliedFiles, changeSetId: "pending-review" });
+  const workspace = appliedFiles ? {includedFiles: 6, excludedInputs: 0, excludedOutputs: 0,
+    remainingChanges: {patchOnly: 2, other: 1, unconfirmed: 1, paths: {applied: ["saved.txt"], "patch-only": ["protected.txt"], unconfirmed: ["uncertain.txt"]}}} : undefined;
+  child.finish({ exitCode, appliedFiles, workspace, changeSetId: "pending-review" });
   await request.resources.waitForQuiescence();
   const saved = JSON.parse(JSON.stringify(request.resources.snapshot()));
   const restored = fixture.createRequest(saved);
@@ -164,8 +210,17 @@ test.each([{ exitCode: 1, appliedFiles: undefined }, { exitCode: 0, appliedFiles
     data: { sandboxed: true, changeSetId: "pending-review", ...(appliedFiles ? { appliedFiles, mutationEvidence: true } : {}) },
   });
   expect(waited.data?.eventMeta).toMatchObject({sandboxFiles: {source: "local", changeSetId: "pending-review"}});
-  if (appliedFiles) expect(waited.data?.mutationGrounding).toContain("ABot wrote 3 files");
-  else expect(waited.data).not.toHaveProperty("appliedFiles");
+  if (appliedFiles) {
+    expect(waited.data?.mutationGrounding).toContain("ABot wrote 3 files");
+    expect(waited.output).toContain("2 file changes were not applied");
+    expect(waited.output).toContain('("protected.txt", others in the file panel)');
+    expect(waited.output).toContain('The host could not confirm the write outcome for 1 file change ("uncertain.txt")');
+    expect(waited.output).toContain('("saved.txt", others in the file panel)');
+    expect(waited.data?.workspace).toEqual(workspace);
+  } else {
+    expect(waited.output).toContain("Review the changed files");
+    expect(waited.data).not.toHaveProperty("appliedFiles");
+  }
   delete fixture.context.commandSandbox;
   expect(() => fixture.createRequest(saved)).toThrow("exec_terminal_isolation_changed");
   expect(start).toHaveBeenCalledTimes(1);

@@ -17,7 +17,7 @@ export async function sendGuestInput(
   output: Writable, workspace: PreparedWorkspace, npm: PreparedNpm | undefined, request: IsolatedExecution,
 ): Promise<void> {
   await writeFrame(output, { type: "start", version: 1, command: request.command,
-    cwd: request.relativeCwd, timeoutMs: request.timeoutMs });
+    cwd: request.relativeCwd, timeoutMs: request.timeoutMs, ...(request.trackProjectMutations ? {trackProjectMutations: true} : {}) });
   for (const path of workspace.baseline.directories.keys()) {
     request.signal.throwIfAborted();
     if (path) await writeFrame(output, {type: "directory", path});

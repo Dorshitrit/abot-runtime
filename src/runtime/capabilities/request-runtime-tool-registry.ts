@@ -3,7 +3,8 @@ import { restrictToolRegistryToRequestMode } from "./request-permission-tool-reg
 import { createRequestToolModelInvoker } from "../adapters/request-tool-model-invoker.js";
 import type { RuntimeConfig, ToolRegistry } from "../ports.js";
 import type { RuntimeModelPluginConfig } from "../config/model-plugin-config.js";
-import type { BoundRequestModelInvocationContext } from "../request/contracts.js";
+import type { RequestCapabilityCompositionView } from "../request/execution-scope.js";
+import { bindCodeModeRegistry } from "./code-mode/request-registry.js";
 import type { ToolRequestAttachment } from "../../capabilities/tool-types.js";
 import { createConfiguredToolRegistry } from "./configured-tool-registry.js";
 import { bindRequestToolRegistry } from "./request-bound-tool-registry.js";
@@ -16,7 +17,8 @@ import { DEFAULT_REQUEST_EXECUTION_POLICY_ID } from "../../shared/request-execut
  */
 export function createRequestRuntimeToolRegistry(
   params: Readonly<{
-    request: BoundRequestModelInvocationContext;
+    request: RequestCapabilityCompositionView;
+    scheduled?: boolean;
     toolPermissionMode?: ToolPermissionMode;
     modelPlugins?: RuntimeModelPluginConfig;
     executionPolicy?: string;
@@ -33,6 +35,7 @@ export function createRequestRuntimeToolRegistry(
     params.modelPlugins,
     params.executionPolicy ?? DEFAULT_REQUEST_EXECUTION_POLICY_ID,
   );
+  const samePermissionMode = (params.toolPermissionMode ?? "ask") === params.request.toolPermissionMode;
   return bindRequestToolRegistry({
     registry,
     modelInvoker: createRequestToolModelInvoker(params.request),
@@ -40,5 +43,5 @@ export function createRequestRuntimeToolRegistry(
     ...(params.requestAttachments
       ? { requestAttachments: params.requestAttachments }
       : {}),
-  });
+  }, samePermissionMode ? direct => bindCodeModeRegistry({ ...params, registry: direct }) : undefined);
 }

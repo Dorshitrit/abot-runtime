@@ -1,3 +1,4 @@
+import { commitToolSearch } from "./support/execution-tool-search.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { validateModelGatewayMessages } from "../../model-gateway/message-contract.js";
@@ -41,8 +42,6 @@ import {
   buildExecutionDecisionStateMessage,
   EXECUTION_AGENT_ACTION_MESSAGE_KIND,
   EXECUTION_AGENT_DECISION_MODEL_STEP,
-  EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND,
-  EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER,
   EXECUTION_CAPABILITY_RECONSIDERATION_MESSAGE_KIND,
   EXECUTION_CAPABILITY_RESULT_MESSAGE_KIND,
   EXECUTION_CAPABILITY_TOOL_NAME,
@@ -387,7 +386,6 @@ describe("Execution Agent bounded context", () => {
           },
         ],
         workingDirectory: ".",
-        activeCapabilityCatalogGroupIds: [FILE_GROUP],
       },
     });
     expect(JSON.stringify(state)).not.toContain("Observe the requested file.");
@@ -459,7 +457,7 @@ describe("Execution Agent bounded context", () => {
     expectOneCurrentRequest(input.messages);
   });
 
-  test("keeps the group catalog closed, then projects only full descriptors from the selected scope", async () => {
+  test("starts with search and projects only matched descriptors after discovery", async () => {
     const { request, getDescriptors } = createRequest();
     const ledger = await createRootLedger();
 
@@ -467,47 +465,11 @@ describe("Execution Agent bounded context", () => {
 
     expect(getDescriptors).toHaveBeenCalledOnce();
     expect(closed.capabilities).toEqual([]);
-    expect(closed.capabilityCatalogGroups).toEqual([
-      {
-        groupId: FILE_GROUP,
-        description: [
-          "files.observe_primary: Observe the primary file.",
-          "files.observe_secondary: Observe the secondary file.",
-        ].join("\n"),
-        memberCount: 2,
-        effects: ["observation"],
-      },
-      {
-        groupId: WEB_GROUP,
-        description: "web.lookup: Look up one web resource.",
-        memberCount: 1,
-        effects: ["observation"],
-      },
-    ]);
-    expect(closed.messages.filter(({ content }) =>
-      content.startsWith(EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER),
-    )).toEqual([{
-      role: "user",
-      content: `${EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER} ${FILE_GROUP}, ${WEB_GROUP}`,
-    }]);
-    expect(
-      parseRuntimeMessage(
-        closed.messages,
-        EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND,
-      ),
-    ).toBeUndefined();
     expectOneCurrentRequest(closed.messages);
 
-    const closedHead = ledger.current();
-    const closedCall = activeRootCall(closedHead);
-    await commit(ledger, {
-      authority: "active_role",
-      type: "update_capability_scope",
-      callId: closedCall.callId,
-      invocationAttempt: closedCall.activationCount,
-      mode: "open",
-      catalogGroupIds: [FILE_GROUP],
-    });
+    expect(closed.contract.allowToolSearch).toBe(true);
+    expect(JSON.stringify(closed.messages)).not.toContain(observePrimary.capabilityId);
+    await commitToolSearch(request, ledger, "observe");
     getDescriptors.mockClear();
 
     const scoped = buildInput(request, ledger);
@@ -523,12 +485,13 @@ describe("Execution Agent bounded context", () => {
     expect(
       parseRuntimeMessage(
         scoped.messages,
-        EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND,
+        "runtime_tool_search_results_v1",
       ),
-    ).toEqual({
-      kind: EXECUTION_CAPABILITY_CATALOG_MESSAGE_KIND,
+    ).toMatchObject({
+      kind: "runtime_tool_search_results_v1",
       authority: "runtime_registry",
-      capabilities: [
+      query: "observe",
+      matches: [
         {
           capabilityId: observePrimary.capabilityId,
           effect: observePrimary.effect,
@@ -552,7 +515,8 @@ describe("Execution Agent bounded context", () => {
     const { request } = createRequest([runtimeBoundObservation], {
       sessionArtifactPaths: Object.freeze(["prior.txt"]),
     });
-    const ledger = await createRootLedger([FILE_GROUP]);
+    const ledger = await createRootLedger();
+    await commitToolSearch(request, ledger, "observe");
 
     const input = buildInput(request, ledger);
     const schema = JSON.stringify(input.format.schema);
@@ -594,8 +558,8 @@ describe("Execution Agent bounded context", () => {
           getAdapters: () => Object.freeze([adapter]),
         },
       });
-      const ledger = await createRootLedger([FILE_GROUP]);
-      const head = ledger.current();
+      const ledger = await createRootLedger();
+      const head = await commitToolSearch(request, ledger, observePrimary.capabilityId);
       const binding = createRoleCapabilityBinding({
         requestId: request.requestId,
         context: request,
@@ -718,7 +682,8 @@ describe("Execution Agent bounded context", () => {
         getAdapters: () => Object.freeze(adapters),
       },
     });
-    const ledger = await createRootLedger([FILE_GROUP]);
+    const ledger = await createRootLedger();
+    await commitToolSearch(request, ledger, "observe");
     const head = ledger.current();
     const binding = createRoleCapabilityBinding({
       requestId: request.requestId,

@@ -159,7 +159,7 @@ export function assertValidSemanticCompactionCheckpoint(
     }
     sourceRefs.add(sourceDigest.sourceRef);
   }
-  if (!isValidSemanticCompactionContinuation(checkpoint.continuation)) {
+  if (!isValidSemanticCompactionContinuation(checkpoint.continuation, checkpoint.allowedConsumers)) {
     throw new Error("context_compaction_checkpoint_content_invalid");
   }
 }

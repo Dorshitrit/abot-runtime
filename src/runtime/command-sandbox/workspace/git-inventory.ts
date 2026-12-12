@@ -75,6 +75,42 @@ export async function workspaceIgnoreContext(root: string, dedicated: boolean, s
   } catch { signal?.throwIfAborted(); return {}; }
 }
 
+async function withEmptyIndex<T>(root: string, scratchParent: string, run: (args: string[]) => Promise<T>) {
+  const emptyGit = await mkdtemp(join(scratchParent, "sandbox-inventory-"));
+  try {
+    await mkdir(join(emptyGit, "objects"), { mode: 0o700 });
+    await mkdir(join(emptyGit, "refs"), { mode: 0o700 });
+    await writeFile(join(emptyGit, "HEAD"), "ref: refs/heads/empty\n", { mode: 0o600 });
+    return await run(["--git-dir=" + emptyGit, "--work-tree=" + root]);
+  } finally { await rm(emptyGit, { recursive: true, force: true }); }
+}
+
+/** Check only names admitted to the copy. Git honors tracked files and can
+ * evaluate a newly ignored name even if the original has since been moved. */
+export async function checkStagedIgnores(root: string, scratchParent: string, signal: AbortSignal,
+  context: Awaited<ReturnType<typeof workspaceIgnoreContext>>, paths: string[]) {
+  if (!paths.length) return;
+  const {git, standalone, stamp} = context;
+  if (!git || !stamp) throw new Error("sandbox_workspace_ignore_unavailable");
+  const {args, env} = workspaceGitPolicy();
+  const run = async (extra: string[]) => {
+    const check = promisify(execFile)(git, [...extra, ...args, "check-ignore", "--stdin", "-z"],
+      {cwd: root, env, windowsHide: true, maxBuffer: 3 * 1024 * 1024, timeout: 8_000, signal});
+    const input = check.child.stdin!;
+    input.on("error", () => check.child.kill());
+    input.end(paths.join("\0") + "\0");
+    try { await check; }
+    catch (error) {
+      signal.throwIfAborted();
+      // Exit 1 means no input path matched an exclusion.
+      if ((error as {code?: number}).code === 1 && input.writableFinished && !input.errored) return;
+      throw new Error("sandbox_workspace_ignore_unavailable");
+    }
+    throw new Error("sandbox_workspace_changed");
+  };
+  return standalone ? withEmptyIndex(root, scratchParent, run) : run([]);
+}
+
 export async function gitWorkspaceInventory(root: string, scratchParent: string, signal: AbortSignal, exclusions: readonly string[],
   dedicatedWork = false, candidateDirectories?: readonly string[]): Promise<GitInventory | undefined> {
   const executable = await systemGit();
@@ -106,21 +142,12 @@ export async function gitWorkspaceInventory(root: string, scratchParent: string,
     if (batch.length) chunks.push(await runPaths(extraArgs, batch));
     return Buffer.concat(chunks);
   };
-  async function runWithEmptyIndex() {
-    const emptyGit = await mkdtemp(join(scratchParent, "sandbox-inventory-"));
-    try {
-      await mkdir(join(emptyGit, "objects"), { mode: 0o700 });
-      await mkdir(join(emptyGit, "refs"), { mode: 0o700 });
-      await writeFile(join(emptyGit, "HEAD"), "ref: refs/heads/empty\n", { mode: 0o600 });
-      return await run(["--git-dir=" + emptyGit, "--work-tree=" + root]);
-    } finally { await rm(emptyGit, { recursive: true, force: true }); }
-  }
   const localGit = await lstat(join(root, ".git")).catch(error => {
     if (error.code !== "ENOENT") throw error;
   });
   let bytes: Buffer;
   if (dedicatedWork && !localGit) {
-    bytes = await runWithEmptyIndex();
+    bytes = await withEmptyIndex(root, scratchParent, run);
   } else {
     try { bytes = await run([]); }
     catch (e) {
@@ -128,7 +155,7 @@ export async function gitWorkspaceInventory(root: string, scratchParent: string,
       const error = e as { code?: number; stderr?: Buffer };
       if (localGit || error.code !== 128 || !error.stderr?.toString("utf8").includes("not a git repository"))
         throw new Error("sandbox_workspace_git_inventory");
-      bytes = await runWithEmptyIndex();
+      bytes = await withEmptyIndex(root, scratchParent, run);
     }
   }
   const files = new Set<string>(), directories = new Set<string>();

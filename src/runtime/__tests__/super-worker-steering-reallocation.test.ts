@@ -56,9 +56,8 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
     if (input.modelStep === "planner.decision") {
       plannerDecisions += 1;
       if (plannerDecisions === 1) return reply({
-        action: "invoke_role", roleId: "worker", workerCapabilityScope: { catalogGroupIds: ["read"] },
-        plan: { summary: "Initial work.", items: [{ title: "Original", objective: "Inspect the original artifact." }] },
-        selectedItemIndexes: [0],
+        action: "invoke_role", roleId: "worker",
+        plan: { summary: "Initial work.", items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Original", objective: "Inspect the original artifact." }] },
       });
       const updates = capsules(input, REQUEST_STEERING_MESSAGE_KIND);
       expect(updates).toHaveLength(1);
@@ -71,13 +70,13 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
       if (plannerDecisions === 2) {
         steering.append({ steerId: "newer", text: "Create only the newest artifact." });
         return reply({
-          action: "invoke_role", roleId: "worker", workerCapabilityScope: { catalogGroupIds: ["read"] },
-          extension: { items: [{ title: "Superseded", objective: "STALE_PLANNER_TARGET" }] }, selectedItemIndexes: [0],
+          action: "invoke_role", roleId: "worker",
+          extension: { items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Superseded", objective: "STALE_PLANNER_TARGET" }] },
         });
       }
       if (plannerDecisions === 3) return reply({
-        action: "invoke_role", roleId: "worker", workerCapabilityScope: { catalogGroupIds: ["write"] },
-        extension: { items: [{ title: "Newest", objective: "Create only the newest artifact." }] }, selectedItemIndexes: [0],
+        action: "invoke_role", roleId: "worker",
+        extension: { items: [{ workerCapabilityScope: { catalogGroupIds: ["write"] }, title: "Newest", objective: "Create only the newest artifact." }] },
       });
       expect(capsules(input, "runtime_child_result").map((value) => value.outcome)).toEqual(["yielded", "completed"]);
       const report = JSON.parse(capsules(input, "runtime_child_result").at(-1)!.summary as string);
@@ -118,7 +117,7 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
     workerCapabilityProvider: { getDescriptors: () => adapters.map(({ descriptor }) => descriptor), getAdapters: () => adapters },
     modelGatewayClient: { invoke: separateSupervisorRunnerModelPhases(invoke, { planner: ".", worker: "." }), invokeRaw: vi.fn() },
   });
-  await expect(runRequestRunner(request)).resolves.toEqual({ output: "The newest artifact was created." });
+  await expect(runRequestRunner(request)).resolves.toEqual({ output: "The newest artifact was created.", executionReceipt: expect.any(Object) });
   expect(plannerDecisions).toBe(4);
   expect(workerDecisions).toBe(2);
   expect(invoke.mock.calls.some(([input]) => input.modelStep === "worker.result")).toBe(false);

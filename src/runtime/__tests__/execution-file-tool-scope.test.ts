@@ -9,6 +9,7 @@ import { resolveRequestExecutionPolicy } from "../request/role-executor-composit
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { filePayloadFixture, filePayloadInput } from "./support/execution-file-payload-fixture.js";
 import { filePayloadOutput } from "./support/execution-file-output-fixture.js";
+import { createTestRequestExecutionScopeWithCapabilities } from "./support/request-execution-scope.js";
 
 function capability(capabilityId: string, effect: CapabilityDescriptor["effect"],
   catalogGroups: CapabilityDescriptor["catalogGroups"] = ["read"]): CapabilityDescriptor {
@@ -38,22 +39,61 @@ const batch = (...ids: string[]) => JSON.stringify({
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
-test("one scoped observation catalog owns the offer, schema, guidance and parser", async () => {
+test.each([
+  { loaded: undefined, offered: ["alpha", "delta"], rejected: ["beta", "gamma", "outside"] },
+  { loaded: ["alpha", "beta", "gamma", "outside"], offered: ["alpha"], rejected: ["beta", "gamma", "outside", "delta"] },
+  { loaded: [], offered: [], rejected: ["alpha", "beta", "gamma", "outside", "delta"] },
+])("the scoped offer, schema, guidance and parser match the visible observations: $offered", async ({ loaded, offered, rejected }) => {
   const input = filePayloadInput();
   const guidance = vi.fn((id: string) => `Guidance for ${id}.`);
+  const capabilityDiscovery = loaded ? { query: "fixture", capabilityIds: loaded } : undefined;
   const tools = await buildFilePayloadTools({
     getDescriptors: () => [...capabilities, capability("outside", "observation", ["web"])],
     getExecutionGuidance: guidance,
-  }, { ...input, call: { ...input.call, workerCapabilityScope: { catalogGroupIds: ["read", "write"] } } });
+  }, { ...input, call: { ...input.call, capabilityDiscovery, workerCapabilityScope: { catalogGroupIds: ["read", "write"] } } });
+  if (offered.length === 0) {
+    expect(tools).toBeUndefined();
+    expect(guidance).not.toHaveBeenCalled();
+    return;
+  }
   expect(tools).toBeDefined();
   const offer = JSON.parse(tools!.message.content);
-  expect(offer.capabilities.map(({ capabilityId }: CapabilityDescriptor) => capabilityId)).toEqual(["alpha", "delta"]);
-  expect(guidance.mock.calls.map(([id]) => id)).toEqual(["alpha", "delta"]);
-  for (const id of ["beta", "gamma", "outside"]) {
+  expect(offer.capabilities.map(({ capabilityId }: CapabilityDescriptor) => capabilityId)).toEqual(offered);
+  expect(guidance.mock.calls.map(([id]) => id)).toEqual(offered);
+  for (const id of rejected) {
     expect(JSON.stringify(offer.decisionFormat)).not.toContain(`"${id}"`);
     expect(() => parseFilePayloadToolSelection(selection(id), tools!.contract)).toThrow("payload_model_output_invalid");
   }
   expect(parseFilePayloadToolSelection(selection("alpha"), tools!.contract)).toMatchObject({ capabilityId: "alpha" });
+});
+
+test("a root's empty working set reaches its bound file author without leaking into a separately composed request", async () => {
+  const f = await filePayloadFixture();
+  const input = filePayloadInput();
+  const scoped = { ...input, call: { ...input.call, workerCapabilityScope: { catalogGroupIds: ["read"] } } };
+  function compose() {
+    let author!: ReturnType<typeof routeFilePayloadAuthor>;
+    const root = createTestRequestExecutionScopeWithCapabilities(f.request, (view) => {
+      author = routeFilePayloadAuthor(view, { author: vi.fn() }, f.request.executionPolicy.authority,
+        () => ({ getDescriptors: () => capabilities }));
+      return f.request.workerCapabilities.provider;
+    }, { executionPolicy: f.request.executionPolicy });
+    return { root, author };
+  }
+  const first = compose();
+  const fresh = compose();
+  const emptyOffer = { ...scoped, call: { ...scoped.call, capabilityDiscovery: { query: "read", capabilityIds: [] } } };
+  f.invoke.mockImplementationOnce(async ({ messages }) => {
+    expect(JSON.stringify(messages)).not.toContain("execution_file_tools_v1");
+    return { text: filePayloadOutput(messages, "Need the missing source.", "evidence"), meta: {} };
+  });
+  await expect(first.author.author(emptyOffer)).rejects.toMatchObject({ code: "payload_author_evidence_required" });
+  f.invoke.mockImplementationOnce(async ({ messages }) => {
+    const offer = (messages as ChatMessage[]).find(({ content }) => content.includes('"kind":"execution_file_tools_v1"'));
+    expect(JSON.parse(offer!.content).capabilities.map(({ capabilityId }: CapabilityDescriptor) => capabilityId)).toEqual(["alpha", "delta"]);
+    return { text: "Exact file body\n", meta: {} };
+  });
+  await expect(fresh.author.author(scoped)).resolves.toEqual({ status: "authored", body: "Exact file body\n" });
 });
 
 test.each(["beta", "gamma", "unavailable"])("a full caller contract cannot admit %s into RAW handoff", (id) => {

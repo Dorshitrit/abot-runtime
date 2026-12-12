@@ -54,6 +54,8 @@ const encode = (decision: unknown) => ({ text: JSON.stringify({ decision }), met
 const rawMarker = "OBSERVATION_FIRST_WINDOW_RAW";
 
 export function createObservationControlsFixture(options: {
+  searchQuery?: string;
+  stablePrefix?: boolean;
   guidance?: string;
   compactFirstRead?: boolean;
   batches?: readonly (readonly Record<string, unknown>[])[];
@@ -144,7 +146,7 @@ export function createObservationControlsFixture(options: {
     if (step === "execution.response") return { text: "The requested source windows were inspected.", meta: {} };
     if (step !== "execution.decision") throw new Error(`unexpected_observation_step:${step}`);
     rootCalls += 1;
-    if (rootCalls === 1) return encode({ action: "open_capability_scope", catalogGroupIds: ["read"] });
+    if (rootCalls === 1) return encode({ action: "search_tools", query: options.searchQuery ?? observationDescriptor.capabilityId });
     const batch = batches[rootCalls - 2];
     if (!batch) return encode({ action: "respond" });
     const workingDirectory = rootCalls === 2 ? { workingDirectory: null } : {};
@@ -170,7 +172,8 @@ export function createObservationControlsFixture(options: {
       context: { outputReserveTokens: 1000, safetyReserveTokens: 200, attachmentReserveTokens: 100 },
       steps: Object.fromEntries(Object.keys(steps).map((step) => [step, { timeoutMs: 20000 }])) },
     modelPolicy: { providers: { test: { type: "openai" } },
-      profiles: { "observation-test": { provider: "test", model: "observation-test", contextWindowTokens: 32000 } },
+      profiles: { "observation-test": { provider: "test", model: "observation-test", contextWindowTokens: 32000,
+        ...(options.stablePrefix ? { options: { prompt_cache_options: { mode: "implicit" } } } : {}) } },
       defaults: { profileId: "observation-test", steps } },
     modelGatewayClient: { invoke, invokeRaw: vi.fn(), countInputTokens }, requestSteering: steering,
     workerCapabilityProvider: { getDescriptors: () => descriptors, getAdapters: () => adapters, getExecutionGuidance },

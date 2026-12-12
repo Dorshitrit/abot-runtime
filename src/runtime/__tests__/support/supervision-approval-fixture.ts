@@ -1,4 +1,4 @@
-import { semanticCompactionDigestSlots } from "./semantic-compaction-model-fixture.js";
+import { semanticCompactionReplacementSlots } from "./semantic-compaction-replacement-fixture.js";
 import { vi } from "vitest";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../../ports.js";
@@ -154,8 +154,8 @@ export function supervisionApprovalFixture() {
       rootTurns += 1;
       if (rootTurns === 1)
         return encode({
-          action: "open_capability_scope",
-          catalogGroupIds: ["files"],
+          action: "search_tools",
+          query: "read_source apply_selected",
         });
       if (steering.snapshot().version > 0 || selected)
         return encode({ action: "respond" });
@@ -163,7 +163,7 @@ export function supervisionApprovalFixture() {
         return encode({
           action: "invoke_capability",
           capabilityId: "read_source",
-          ...(rootTurns === 2 ? { workingDirectory: "." } : {}),
+          ...(rootTurns === 2 ? { workingDirectory: ".", keepToolIds: [descriptor.capabilityId] } : {}),
         });
       selected = true;
       return encode({
@@ -195,9 +195,7 @@ export function supervisionApprovalFixture() {
             currentState: `Target ${TARGET}.`,
             evidenceRefs: refs,
           }),
-          sourceDigests: semanticCompactionDigestSlots(
-            refs.map(() => `Target ${TARGET}.`),
-          ),
+          sourceDigests: semanticCompactionReplacementSlots(envelope, () => `Target ${TARGET}.`),
         }),
         meta: {},
       };

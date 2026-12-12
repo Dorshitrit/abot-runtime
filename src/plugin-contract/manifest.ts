@@ -10,6 +10,7 @@ import type {
   ToolNormalInvocationInput,
   ToolNormalInvocationPayload,
   ToolNormalInvocationOutputChannels,
+  ToolResultDataSchema,
   ToolOperationResultReference,
   ToolPayloadChannelSpec,
   ToolRoutingCapability,
@@ -28,7 +29,11 @@ export const ABOT_RUNTIME_EXTENSION_VERSION = 1 as const;
 
 export type AgentPluginOperationManifest = Readonly<{
   summary: string;
+  priority?: number;
+  /** This operation requires direct invocation to deliver its complete result. */
+  directInvocationOnly?: boolean;
   outputChannels?: ToolNormalInvocationOutputChannels;
+  resultDataSchema?: ToolResultDataSchema;
   resultReferences?: readonly ToolOperationResultReference[];
   input: ToolNormalInvocationInput;
   selectionControlIds?: readonly string[];

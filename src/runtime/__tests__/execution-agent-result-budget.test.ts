@@ -17,6 +17,8 @@ import {
   EXECUTION_RESULT_WINDOW_KIND,
   buildExecutionResultWindowNotice,
   isWindowedViewOfAdapterResult,
+  matchesExecutionAdapterResultView,
+  omitRepresentedExecutionOutputPreview,
   projectWindowedAdapterResult,
 } from "../context/execution-result-window.js";
 import { buildExecutionDecisionContractMessage } from "../steps/execution-agent/decision-contract-context.js";
@@ -47,7 +49,7 @@ function settledExecution(executionId: string, fields: TextFields): RoleCapabili
 }
 
 /** One registered tool result, committed through the ledger like a real read. */
-async function addRegisteredResult(f: Fixture, output: string): Promise<RoleCapabilityExecution> {
+async function addRegisteredResult(f: Fixture, output: string, summary?: string): Promise<RoleCapabilityExecution> {
   const call = activeEvidenceCall(f.ledger.current());
   const observed = observeExternalResult({
     status: "executed", effect: "read_only", completionActions: [],
@@ -62,7 +64,7 @@ async function addRegisteredResult(f: Fixture, output: string): Promise<RoleCapa
   await f.commit({
     authority: "runtime", type: "settle_capability_execution", callId: call.callId,
     executionId: f.ledger.current().state.capabilityExecutions.at(-1)!.executionId,
-    ...observed,
+    ...observed, ...(summary === undefined ? {} : { summary }),
   });
   return f.ledger.current().state.capabilityExecutions.at(-1)!;
 }
@@ -112,7 +114,7 @@ test("a consumer that expects the exact result recognizes only its declared wind
   const exact = execution.exactResult!;
   const window = allocateExecutionResultWindow(execution, SMALL_BUDGET)!;
   const shown = projectWindowedAdapterResult(exact, window);
-  const presentation = buildExecutionResultWindowNotice(window);
+  const presentation = buildExecutionResultWindowNotice(window, exact);
   expect(isWindowedViewOfAdapterResult({ adapterResult: shown, presentation }, exact)).toBe(true);
   // A cut that is not declared, changed text and a changed non-text field are all rejected.
   expect(isWindowedViewOfAdapterResult({ adapterResult: shown }, exact)).toBe(false);
@@ -120,6 +122,53 @@ test("a consumer that expects the exact result recognizes only its declared wind
   expect(isWindowedViewOfAdapterResult({ adapterResult: changedText, presentation }, exact)).toBe(false);
   const changedOutcome = { ...shown, result: { ...(shown as { result: object }).result, ok: false } };
   expect(isWindowedViewOfAdapterResult({ adapterResult: changedOutcome, presentation }, exact)).toBe(false);
+});
+
+test("only a nonempty preview already visible in the presented output may be omitted", () => {
+  const preview = "🧵 the exact text";
+  const eventMeta = { operation: "read", outputPreview: preview, outputPreviewTruncated: true };
+  const data = { range_ref: "observed-range", eventMeta };
+  const result = { ok: true, tool: "test-tool", producedNewInformation: true, output: `Header\n${preview}\nrest`, data };
+  const exact = { kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
+    status: "executed", result } as const;
+  const visible = omitRepresentedExecutionOutputPreview(exact);
+  const remainingData = { ...data, eventMeta: { operation: "read", outputPreviewTruncated: true } };
+  expect(visible).toEqual({ ...exact, result: { ...result, data: remainingData } });
+  expect(exact.result.data.eventMeta.outputPreview).toBe(preview);
+  expect(matchesExecutionAdapterResultView(visible, exact)).toBe(true);
+  expect(matchesExecutionAdapterResultView(exact, exact)).toBe(true);
+  for (const alteredData of [
+    { ...remainingData, range_ref: "another-range" },
+    { ...remainingData, eventMeta: { operation: "read" } },
+    { ...remainingData, eventMeta: { ...eventMeta, outputPreview: "the exact" } },
+  ]) {
+    expect(matchesExecutionAdapterResultView({ ...exact, result: { ...result, data: alteredData } }, exact)).toBe(false);
+  }
+  for (const outputPreview of ["", "🧵 the Exact text", result.output + "!"]) {
+    const distinct = { ...exact, result: { ...result, data: { ...data, eventMeta: { ...eventMeta, outputPreview } } } };
+    expect(omitRepresentedExecutionOutputPreview(distinct)).toBe(distinct);
+    expect(matchesExecutionAdapterResultView(visible, distinct)).toBe(false);
+  }
+});
+
+test("cut results retain independent previews even if the complete original contained them", () => {
+  const output = "header: initially visible text; more text afterwards";
+  const base = { kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
+    status: "executed", result: { ok: true, tool: "read", producedNewInformation: true, output } } as const;
+  const length = output.indexOf(";");
+  const window = { shownByField: { output: length }, shownCharacters: length, totalCharacters: output.length };
+  const presentation = buildExecutionResultWindowNotice(window, base);
+  for (const preview of ["initially", "text; more", "afterwards"]) {
+    const data = { eventMeta: { outputPreview: preview, source: true } };
+    const exact = { ...base, result: { ...base.result, data } };
+    const shown = projectWindowedAdapterResult(exact, window);
+    const omitted = { ...exact, result: { ...exact.result, output: output.slice(0, length), data: { eventMeta: { source: true } } } };
+    const canOmit = preview === "initially";
+    expect(omitRepresentedExecutionOutputPreview(shown)).toEqual(canOmit ? omitted : shown);
+    expect(isWindowedViewOfAdapterResult({ adapterResult: shown, presentation }, exact)).toBe(true);
+    expect(isWindowedViewOfAdapterResult({ adapterResult: omitted, presentation }, exact)).toBe(canOmit);
+    expect(matchesExecutionAdapterResultView(omitted, exact)).toBe(false);
+  }
 });
 
 test("the agent reads the cut text with a notice while the ledger source stays whole", async () => {
@@ -148,7 +197,7 @@ test("the compactor reads a cut result exactly as the agent saw it and other sou
   const f = await createControlsEvidenceFixture();
   const budget = resolveExecutionResultBudget(f.request);
   const output = overBudgetEvidence(projectExecutionResultBudgetCharacters(budget));
-  const small = await addRegisteredResult(f, "short evidence");
+  const small = await addRegisteredResult(f, "short evidence", "An independent summary.");
   const large = await addRegisteredResult(f, output);
   const head = f.ledger.current();
   const call = activeEvidenceCall(head);

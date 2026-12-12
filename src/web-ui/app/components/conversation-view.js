@@ -226,6 +226,13 @@ export function createConversationView({
 
     if (progress) bubble.appendChild(progress);
     bubble.appendChild(body);
+    if (message.role === "assistant" && !message.streaming && message.outputStopReason === "max_output_tokens") {
+      const note = documentRoot.createElement("p");
+      note.className = "message-output-limit";
+      note.setAttribute("role", "note");
+      note.textContent = "This response was cut short by the output limit.";
+      bubble.appendChild(note);
+    }
     const status = conversationStatus.createNode(message);
     if (status && statusPlacement === "bubble") bubble.appendChild(status);
     const linkPreviews = messageLinkPreviews.createNode(message);

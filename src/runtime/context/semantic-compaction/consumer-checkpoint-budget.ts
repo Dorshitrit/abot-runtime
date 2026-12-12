@@ -72,22 +72,6 @@ export async function withConsumerCheckpointTarget(
   return { ...params, checkpointTarget: { sourceCount: probe.sourceDigests.length, tokens } };
 }
 
-/**
- * The smallest checkpoint a compaction can end with. A replacement keeps what the previous
- * checkpoint already holds, so the floor carries its digests and continuation at their real size.
- */
-export function createCheckpointFloorProbe(
-  params: Parameters<typeof createCheckpointBudgetProbe>[0],
-): SemanticCompactionCheckpoint {
-  const probe = createCheckpointBudgetProbe(params);
-  const priorDigests = resolvePriorCompactionSourceDigests(params);
-  return {
-    ...probe,
-    sourceDigests: [...priorDigests, ...probe.sourceDigests.slice(priorDigests.length)],
-    continuation: params.previous?.continuation ?? probe.continuation,
-  };
-}
-
 /** The smallest checkpoint over the final source inventory; it carries no account of the sources. */
 export function createCheckpointBudgetProbe(
   params: Pick<

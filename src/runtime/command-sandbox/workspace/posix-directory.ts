@@ -3,6 +3,7 @@ import { open, readFile } from "node:fs/promises";
 import * as hostFs from "node:fs/promises";
 import { join } from "node:path";
 import { runDirectoryAuthorityTask } from "../../../shared/directory-authority/index.js";
+import { createMacDirectoryWorker } from "./mac-directory-worker.js";
 import { capturedIdentity, sameDirectoryIdentity, workspaceLimits,
   type DirectoryRequest, type WorkspaceEntry, type WorkspaceIdentity } from "./contracts.js";
 
@@ -84,7 +85,9 @@ async function accessDirectory(input: Input, host?: {
   return { files };
 }
 
-export async function posixDirectoryPacket(request: DirectoryRequest, reads?: ReadInput[]): Promise<Packet> {
+type MacPacketRunner = (directoryPath: string, identity: WorkspaceIdentity, input: Input) => Promise<Packet>;
+
+async function posixDirectoryPacket(request: DirectoryRequest, reads?: ReadInput[], run?: MacPacketRunner): Promise<Packet> {
   request.signal.throwIfAborted();
   if (typeof constants.O_NOFOLLOW !== "number" || typeof constants.O_DIRECTORY !== "number" ||
       typeof constants.O_NONBLOCK !== "number") throw new Error("sandbox_workspace_authority_unavailable");
@@ -102,13 +105,28 @@ export async function posixDirectoryPacket(request: DirectoryRequest, reads?: Re
     const input: Input = { prefix: process.platform === "linux" ? "/proc/self/fd/" + handle.fd : ".",
       ...(reads ? { reads } : { list: true }), maxEntries: workspaceLimits.directoryEntries, maxFile: workspaceLimits.fileBytes,
       linuxMount: request.linuxMount, directoriesOnly: request.directoriesOnly };
-    const packet = process.platform === "linux" ? await accessDirectory(input, { fs: hostFs, flags: constants, pathJoin: join })
-      : await runDirectoryAuthorityTask({ directoryPath, directoryFd: handle.fd, input,
-          task: accessDirectory, signal: request.signal });
+    let packet: Packet;
+    if (run) {
+      packet = await run(directoryPath, request.identity, input);
+    } else if (process.platform === "linux") {
+      packet = await accessDirectory(input, { fs: hostFs, flags: constants, pathJoin: join });
+    } else {
+      packet = await runDirectoryAuthorityTask({ directoryPath, directoryFd: handle.fd, input,
+        task: accessDirectory, signal: request.signal });
+    }
     await assertDirectory();
     return packet;
   } catch {
     request.signal.throwIfAborted();
     throw new Error("sandbox_workspace_directory_unavailable");
   } finally { await handle.close(); }
+}
+
+export function createPosixStageReader(signal: AbortSignal) {
+  if (process.platform !== "darwin") return {packet: posixDirectoryPacket, close: async () => {}};
+  const worker = createMacDirectoryWorker<Input, Packet>(accessDirectory, signal);
+  return {
+    packet: (request: DirectoryRequest, reads?: ReadInput[]) => posixDirectoryPacket(request, reads, worker.run),
+    close: worker.close,
+  };
 }

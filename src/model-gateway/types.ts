@@ -67,6 +67,8 @@ export type ModelGatewayJsonSchemaFormat = {
   calibrationInstructions?: "omit";
   name: string;
   schema: Record<string, unknown>;
+  /** One self-contained local definition that may be written inline for enforcement or repair classification. */
+  inlineableDefinition?: string;
   description?: string;
   strict?: boolean;
   /**

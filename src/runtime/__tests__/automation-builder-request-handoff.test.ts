@@ -100,11 +100,11 @@ describe("automation builder request handoff", () => {
       expect(input.modelStep).toBe("execution.decision");
       activation += 1;
       if (activation === 1) return { text: JSON.stringify({ decision: {
-        action: "open_capability_scope", catalogGroupIds: ["automations"],
+        action: "search_tools", query: "create automation draft apply changes",
       } }), meta: {} };
       if (activation === 2) return { text: JSON.stringify({ decision: {
         action: "invoke_capability", capabilityId: "create_automation_draft",
-        operationObjective: createAssignment,
+        keepToolIds: ["apply_automation_draft_changes"], operationObjective: createAssignment,
         interaction: { kind: "message", text: presentation }, selectionControls: { title: "Connected authoring" },
         workingDirectory: ".",
       } }), meta: {} };
@@ -211,11 +211,11 @@ describe("automation builder request handoff", () => {
       expect(input.modelStep).toBe("execution.decision");
       activation += 1;
       if (activation === 1) return { text: JSON.stringify({ decision: {
-        action: "open_capability_scope", catalogGroupIds: ["automations"],
+        action: "search_tools", query: "create automation draft apply changes",
       } }), meta: {} };
       if (activation === 2) return { text: JSON.stringify({ decision: {
         action: "invoke_capability", capabilityId: "create_automation_draft",
-        operationObjective: createAssignment,
+        keepToolIds: [], operationObjective: createAssignment,
         selectionControls: { title: "Corrected authoring" },
         workingDirectory: ".",
       } }), meta: {} };

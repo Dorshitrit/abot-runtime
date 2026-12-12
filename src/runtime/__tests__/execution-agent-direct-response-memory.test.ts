@@ -28,6 +28,7 @@ const REQUEST_ID = "direct-memory-request";
 const SESSION_ID = "direct-memory-session";
 const ANSWER = "A concise explanation.";
 const INITIAL_MEMORY = "The user prefers metric units.";
+const EXPLICIT_SAVE = "Please remember that I prefer concise explanations.";
 const CANDIDATE = {
   content: "The user prefers concise explanations.", tags: ["style"], target: null,
   score: 90, reason: "The user states this preference in the current request.",
@@ -39,7 +40,7 @@ const authored = (content = CANDIDATE.content) => JSON.stringify({
   finalResponse: ANSWER, memoryCandidates: [{ ...CANDIDATE, content }],
 });
 
-async function memoryHandlerFixture(enabled: boolean, scenario: Scenario) {
+async function memoryHandlerFixture(enabled: boolean, scenario: Scenario, pressureWire?: "normal" | "stable") {
   const repository = createInMemoryLongTermMemoryRepository();
   await repository.update(() => ({ records: [{
     id: "initial-units", content: INITIAL_MEMORY, tags: ["units"],
@@ -122,7 +123,7 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario) {
     preparationOrder.push(String(input.modelStep));
     if (enabled) {
       expect(JSON.stringify(input.messages)).toContain(INITIAL_MEMORY);
-      expect(memory.retrieve).toHaveBeenCalledOnce();
+      expect(memory.retrieve).toHaveBeenCalledTimes(pressureWire && decisions >= 2 ? 2 : 1);
       expect(prepare).toHaveBeenCalledOnce();
       expect(preparationOrder.slice(0, 2)).toEqual(["retrieve", "prepare"]);
     }
@@ -136,11 +137,23 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario) {
         const schema = input.format as { schema: { properties: { decision: { anyOf: {
           properties: { action: { enum: string[] }; response?: unknown };
         }[] } } } };
-        expect(schema.schema.properties.decision.anyOf.filter(({ properties }) =>
-          properties.action.enum.includes("respond") && properties.response !== undefined)).toHaveLength(1);
+        const variants = schema.schema.properties.decision.anyOf;
+        expect(variants.filter(({ properties }) =>
+          properties.action.enum.includes("respond") && properties.response !== undefined)).toHaveLength(pressureWire ? 0 : 1);
+        if (pressureWire) {
+          expect(variants.some(({ properties }) => properties.action.enum.includes("recall_memory"))).toBe(true);
+          const messages = JSON.stringify(input.messages);
+          expect(messages).not.toContain("conversation_memory_authoring_reference_v1 (plain text)");
+          expect(messages.includes("runtime_execution_decision_contract_v1")).toBe(pressureWire === "stable");
+          return { text: decision({ action: "respond", response: "An unconfirmed save." }), meta: {} };
+        }
       }
+      if (pressureWire && decisions === 2)
+        return { text: decision({ action: "recall_memory", query: "Which units does the user prefer?" }), meta: {} };
+      if (pressureWire && decisions === 3)
+        expect(input.messages).toEqual(expect.arrayContaining([expect.objectContaining({ toolName: "recall_memory", role: "tool" })]));
       if (scenario === "tool" && decisions === 1)
-        return { text: decision({ action: "open_capability_scope", catalogGroupIds: ["other"] }), meta: {} };
+        return { text: decision({ action: "search_tools", query: registration.toolName }), meta: {} };
       if (scenario === "tool" && decisions === 2)
         return { text: decision({ action: "invoke_capability", capabilityId: registration.toolName,
           workingDirectory: "." }), meta: {} };
@@ -150,6 +163,9 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario) {
     }
     expect(input.modelStep).toBe("execution.response");
     responses += 1;
+    if (pressureWire) return { text: JSON.stringify({ finalResponse: ANSWER,
+      memoryCandidates: [{ ...CANDIDATE, explicitRequestQuote: EXPLICIT_SAVE }],
+    }), meta: {} };
     if (scenario === "retry" && responses === 1) return { text: "invalid", meta: {} };
     if (scenario === "steer" && responses === 1) {
       steering.append({ steerId: "updated", text: "Keep the explanation concise and include an example." });
@@ -161,7 +177,12 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario) {
   });
   const runtimeConfig = {
     ...(await createRuntimeConfig()), plugins: { enabled: false },
-    models: INVALID_OUTPUT_MODEL_POLICY,
+    models: pressureWire ? {
+      ...INVALID_OUTPUT_MODEL_POLICY,
+      providers: { test: { type: "openai" as const } },
+      profiles: { "invalid-output-test": { provider: "test", model: "invalid-output-test", contextWindowTokens: 32000,
+        ...(pressureWire === "stable" ? { options: { prompt_cache_options: { mode: "implicit" } } } : {}) } },
+    } : INVALID_OUTPUT_MODEL_POLICY,
     modelExecutionPolicies: { "invalid-output-test": { policy: "execution-agent-v1" as const } },
   };
   await writeFile(runtimeConfig.requestRunner.configPath!, JSON.stringify({
@@ -177,15 +198,36 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario) {
   } } as unknown as WebSocket;
   const run = () => handleRunRequest(ws, {
     type: "run_request", requestId: REQUEST_ID, sessionId: SESSION_ID,
-    input: "I prefer concise explanations. Explain gravity.",
+    input: pressureWire ? `${EXPLICIT_SAVE} Which units do I prefer?` : "I prefer concise explanations. Explain gravity.",
     agentMode: "reasoning", modelPreference: { profileId: "invalid-output-test", scope: "all" },
     toolPermissionMode: "full_access",
   }, {
-    runtimeConfig, sessionStore: sessions, modelGatewayClient: { invoke, invokeRaw: vi.fn() },
+    runtimeConfig, sessionStore: sessions, modelGatewayClient: { invoke, invokeRaw: vi.fn(),
+      ...(pressureWire ? { countInputTokens: async () => ({ inputTokens: 19000, contextWindowTokens: 32000,
+        profileId: "invalid-output-test", provider: "openai", model: "invalid-output-test", source: "provider_input_token_count" as const }) } : {}) },
     longTermMemory: memory, toolRegistry, requestSteering: steering, abortSignal: abort.signal,
   });
   return { run, memory, prepare, processor, repository, invoke, execute, sessions, events, timeline, preparationOrder };
 }
+
+test.each(["normal", "stable"] as const)("a pressured %s decision hands an explicit save to response authoring exactly once", async (wire) => {
+  const f = await memoryHandlerFixture(true, "deferred", wire);
+  await f.run();
+  expect(f.events.filter(({ type }) => type === "failed")).toEqual([]);
+  expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
+    "execution.decision", "execution.decision", "execution.decision", "execution.response",
+  ]);
+  expect(f.memory.retrieve).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(f.processor).toHaveBeenCalledOnce());
+  await f.processor.mock.results[0]!.value;
+  expect(f.memory.scheduleCandidates).toHaveBeenCalledOnce();
+  const snapshot = await f.repository.read();
+  expect(snapshot.learningCandidates ?? []).toHaveLength(0);
+  expect(snapshot.records.filter((record) => record.content === CANDIDATE.content)).toMatchObject([
+    { automaticManagement: "protected", provenance: { kind: "manual" } },
+  ]);
+  expect(f.timeline).toEqual(["assistant_persisted", "memory_queued", "completed"]);
+});
 
 test.each(["direct", "deferred"] as const)("memory disabled: %s answer never retrieves, authors candidates or saves", async (scenario) => {
   const f = await memoryHandlerFixture(false, scenario);

@@ -1,6 +1,9 @@
+import type { CapabilityDiscovery } from "../../orchestration/role-calls/capability-discovery.js";
+import type { RootNestedOperationAdmission } from "../../request/root-contract.js";
 import type { UserInteractionProposal } from "../../user-interactions/contracts.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import type { MemoryRecallDecision } from "../memory-recall-decision.js";
+import type { ExecutionResultLineSelection, ExecutionResultSearchSelection } from "./result-range-contract.js";
 import type { MemoryCandidate } from "../../long-term-memory/contracts.js";
 import type { ConversationMemoryAuthoringContext } from "../../long-term-memory/conversation-authoring/context.js";
 import type {
@@ -12,7 +15,6 @@ import type {
   RoleCapabilitySelectionReconsiderationCause,
 } from "../../orchestration/role-calls/index.js";
 import {
-  CAPABILITY_CATALOG_GROUP_COUNT_MAX,
   type CapabilityControls,
   type CapabilityDescriptor,
 } from "../../orchestration/capability-adapters/index.js";
@@ -25,13 +27,14 @@ export const EXECUTION_AGENT_RESPONSE_MODEL_STEP =
   MODEL_STEPS.EXECUTION_RESPONSE;
 
 export const EXECUTION_AGENT_DECISION_ACTIONS = Object.freeze([
-  "open_capability_scope",
+  "search_tools",
+  "enter_code_mode",
   "respond",
   "blocked",
   "invoke_capability",
   "invoke_capabilities",
-  "extend_capability_scope",
-  "load_capabilities",
+  "read_result_lines",
+  "search_result_text",
   "invoke_planner",
   "invoke_auditor",
 ] as const);
@@ -44,9 +47,6 @@ export const EXECUTION_AGENT_AUDIT_CRITERION_ID_MAX_LENGTH = 128;
 export const EXECUTION_AGENT_AUDIT_CRITERION_COUNT_MAX = 32;
 // Batch execution stays independently bounded as the available catalog grows.
 export const EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX = 64;
-export const EXECUTION_AGENT_CAPABILITY_SCOPE_GROUP_COUNT_MAX =
-  CAPABILITY_CATALOG_GROUP_COUNT_MAX;
-
 export type ExecutionAgentDecisionAction =
   (typeof EXECUTION_AGENT_DECISION_ACTIONS)[number];
 
@@ -62,28 +62,6 @@ export type ExecutionAgentRespondDecision = Readonly<
     response?: string;
     /** Assessed proposals bound to the same accepted direct response. */
     memoryCandidates?: readonly MemoryCandidate[];
-  }
->;
-
-export type ExecutionAgentOpenCapabilityScopeDecision = Readonly<
-  ExecutionAgentDecisionPresentation & {
-    action: "open_capability_scope";
-    catalogGroupIds: readonly string[];
-  }
->;
-
-export type ExecutionAgentExtendCapabilityScopeDecision = Readonly<
-  ExecutionAgentDecisionPresentation & {
-    action: "extend_capability_scope";
-    catalogGroupIds: readonly string[];
-  }
->;
-
-/** Loads full detail of authorized capabilities; it never executes or changes authority. */
-export type ExecutionAgentLoadCapabilitiesDecision = Readonly<
-  ExecutionAgentDecisionPresentation & {
-    action: "load_capabilities";
-    capabilityIds: readonly string[];
   }
 >;
 
@@ -111,6 +89,7 @@ export type ExecutionAgentInvokeCapabilityDecision = Readonly<
   ExecutionAgentDecisionPresentation &
     ExecutionAgentCapabilityInvocation & {
       action: "invoke_capability";
+      keepToolIds?: readonly string[];
       workingDirectory?: string;
     }
 >;
@@ -118,6 +97,7 @@ export type ExecutionAgentInvokeCapabilityDecision = Readonly<
 export type ExecutionAgentInvokeCapabilitiesDecision = Readonly<
   ExecutionAgentDecisionPresentation & {
     action: "invoke_capabilities";
+    keepToolIds?: readonly string[];
     invocations: readonly ExecutionAgentCapabilityInvocation[];
     workingDirectory?: string;
   }
@@ -139,9 +119,10 @@ export type ExecutionAgentInvokeAuditorDecision = Readonly<
 
 type ExecutionAgentAction =
   | MemoryRecallDecision
-  | ExecutionAgentOpenCapabilityScopeDecision
-  | ExecutionAgentExtendCapabilityScopeDecision
-  | ExecutionAgentLoadCapabilitiesDecision
+  | (ExecutionAgentDecisionPresentation & { readonly action: "search_tools"; readonly query: string })
+  | (ExecutionAgentDecisionPresentation & { readonly action: "enter_code_mode"; readonly operationIds: readonly string[] })
+  | (ExecutionAgentDecisionPresentation & ExecutionResultLineSelection & { readonly action: "read_result_lines" })
+  | (ExecutionAgentDecisionPresentation & ExecutionResultSearchSelection & { readonly action: "search_result_text" })
   | ExecutionAgentRespondDecision
   | ExecutionAgentBlockedDecision
   | ExecutionAgentInvokeCapabilityDecision
@@ -173,13 +154,16 @@ export type ExecutionAgentResolvedCapabilityInvocation = Readonly<
   }
 >;
 
-/** The Execution Agent step applies loads itself; the kernel never receives one. */
+/** The EA applies input-only actions before returning a decision to the kernel. */
 export type ExecutionAgentKernelDecision = Exclude<
   ExecutionAgentDecision,
-  { action: "load_capabilities" }
+  { action: "search_tools" | "enter_code_mode" | "read_result_lines" | "search_result_text" }
 >;
 
 export type ExecutionAgentResolvedDecision =
+  | (ExecutionAgentDecisionPresentation & Pick<ExecutionAgentDecision, "interaction" | "workPlan"> & {
+      readonly action: "discover_capabilities"; readonly catalogGroupIds: readonly string[]; readonly discovery: CapabilityDiscovery;
+    })
   | Exclude<
       ExecutionAgentKernelDecision,
       { action: "invoke_capability" | "invoke_capabilities" }
@@ -198,6 +182,7 @@ export type ExecutionAgentResolvedDecision =
 export type ExecutionAgentDecisionOutcome = Readonly<{
   decision: ExecutionAgentResolvedDecision;
   steeringVersion: number;
+  nestedOperationAdmission?: RootNestedOperationAdmission;
 }>;
 
 export type ExecutionAgentDecisionValidationStage =
@@ -215,17 +200,23 @@ export type ExecutionAgentDecisionParseResult =
   | Readonly<{
       ok: false;
       stage: ExecutionAgentDecisionValidationStage;
+      repairReference?: string;
       issues: readonly ExecutionAgentDecisionValidationIssue[];
     }>;
 
 export type ExecutionAgentDecisionContractOptions = Readonly<{
+  allowToolSearch?: boolean;
+  /** Eligible reads offered for entry on this decision only. Omitted while authoring the script. */
+  codeModeEntryOperationIds?: readonly string[];
+  /** Underlying reads selected for the active script, eligible for explicit retention. */
+  codeModeOperationIds?: readonly string[];
+  selectToolsToKeep?: boolean;
+  /** Persisted search hits that may outlive this decision. Derived invocation helpers are ephemeral. */
+  retainableToolIds?: readonly string[];
+  allowResultRange?: boolean;
   workPlan?: ExecutionWorkPlanOptions;
   capabilities?: readonly CapabilityDescriptor[];
-  /** Authorized capabilities offered by ID and summary for load_capabilities. */
-  loadableCapabilityIds?: readonly string[];
   eligibleControlsEvidenceExecutionIds?: readonly string[];
-  capabilityCatalogGroupIds?: readonly string[];
-  activeCapabilityCatalogGroupIds?: readonly string[] | null;
   maxBatchCapabilityExecutions?: number;
   includeAcknowledgement?: boolean;
   allowUserInteraction?: boolean;

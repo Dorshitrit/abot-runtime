@@ -21,7 +21,8 @@ export function hasCompatibleSupervisorMemoryConfiguration(
       SUPERVISOR_RESPONSE_MODEL_STEP,
     );
     if (!decision || !response) return false;
-    return isDeepStrictEqual(decision, response);
+    if (!isDeepStrictEqual(decision.invocation, response.invocation)) return false;
+    return coversMemoryAuthoringTimeout(decision.timeoutMs, response.timeoutMs);
   } catch {
     // Keep the existing separate path and its diagnostics on resolution failure.
     return false;
@@ -46,6 +47,14 @@ export function buildSupervisorMemoryConfiguredGuidance(
   ].join("\n");
 }
 
+/**
+ * The combined call runs under the routing step's timeout. It must allow at least the time
+ * memory authoring was configured to have; a longer routing allowance takes nothing away.
+ */
+function coversMemoryAuthoringTimeout(routingTimeoutMs: number, memoryTimeoutMs: number): boolean {
+  return routingTimeoutMs >= memoryTimeoutMs;
+}
+
 function resolveSupervisorMemoryConfiguration(
   request: RequestExecutionScope,
   modelStep: ModelStep,
@@ -63,7 +72,13 @@ function resolveSupervisorMemoryConfiguration(
   // Both callers own their JSON schemas; RAW response authoring remains separate.
   // Comparing those schema formats would not compare the invoked memory model.
   // Runner guidance is carried separately by buildSupervisorMemoryConfiguredGuidance.
-  return {
+  const timeoutMs = resolveModelStepTimeout({
+    modelStep,
+    fallbackTimeoutMs: step.timeoutMs,
+    ...(request.modelPreference ? { modelPreference: request.modelPreference } : {}),
+    ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
+  }).timeoutMs;
+  const invocationConfiguration = {
     profileId: profile.id,
     providerId: profile.providerId,
     provider: profile.provider,
@@ -79,11 +94,6 @@ function resolveSupervisorMemoryConfiguration(
     reasoningBudget: invocation.reasoningBudget,
     parameters: invocation.parameters,
     instructions: invocation.instructions ?? [],
-    timeoutMs: resolveModelStepTimeout({
-      modelStep,
-      fallbackTimeoutMs: step.timeoutMs,
-      ...(request.modelPreference ? { modelPreference: request.modelPreference } : {}),
-      ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
-    }).timeoutMs,
   };
+  return { invocation: invocationConfiguration, timeoutMs };
 }

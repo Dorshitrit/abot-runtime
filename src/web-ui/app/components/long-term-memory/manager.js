@@ -77,7 +77,8 @@ export function createLongTermMemoryManager({
   }
 
   function handleKeydown(event) {
-    if (event.key !== "Escape" || !view?.editor || view.mutation) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !view?.editor || view.mutation) return;
+    event.preventDefault();
     actions.cancelEdit();
   }
 

@@ -156,8 +156,8 @@ describe("Execution Agent operation supervision context", () => {
       switch (invocationIndex) {
         case 1:
           return decision({
-            action: "open_capability_scope",
-            catalogGroupIds: [FILE_GROUP],
+            action: "search_tools",
+            query: descriptor.capabilityId,
           });
         case 2:
           expect(

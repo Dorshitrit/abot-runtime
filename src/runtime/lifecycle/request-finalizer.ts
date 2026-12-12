@@ -1,5 +1,5 @@
 import type { SessionThinkingTraceEntry } from "../../sessions/types.js";
-import { blockedCompletionFields } from "../../shared/completion-disposition.js";
+import { completionDisplayFields, type OutputStopReason } from "../../shared/completion-disposition.js";
 import { throwIfRequestCancelled } from "../request/cancellation.js";
 import type { AgentMode } from "../../shared/types.js";
 import type { EventSink } from "../ports.js";
@@ -18,6 +18,7 @@ import type {
 import { scheduleFinalResponseMemory } from "../long-term-memory/finalization.js";
 import { traceDebug } from "../observability/debug-logger.js";
 import type { SessionTerminalMessage } from "../../sessions/request-lifecycle/contracts.js";
+import type { TurnExecutionReceipt } from "../../sessions/memory/turn-execution-receipt.js";
 
 type RequestFinalizationResult =
   | { status: "completed"; output: string }
@@ -34,6 +35,7 @@ export function failRequest(params: {
 
 export async function finalizeRequest(params: {
   rawOutput: string;
+  outputStopReason?: OutputStopReason;
   disposition?: RequestCompletionDisposition;
   outputTextMode?: RequestOutputTextMode;
   events: EventSink;
@@ -45,6 +47,7 @@ export async function finalizeRequest(params: {
   agentMode: AgentMode;
   thinkingTrace?: SessionThinkingTraceEntry[];
   finalObservation?: RequestObservation;
+  executionReceipt?: TurnExecutionReceipt;
   memoryCandidates?: readonly MemoryCandidate[];
   longTermMemory?: LongTermMemoryService;
   composeInvalidFinalOutput?: () => Promise<string>;
@@ -72,6 +75,9 @@ export async function finalizeRequest(params: {
   const finalObservation = hasValidFinalOutput
     ? params.finalObservation
     : undefined;
+  const executionReceipt = hasValidFinalOutput
+    ? params.executionReceipt
+    : undefined;
   const memoryCandidates = hasValidFinalOutput
     ? params.memoryCandidates
     : undefined;
@@ -92,7 +98,7 @@ export async function finalizeRequest(params: {
     requestId: params.requestId,
     agentMode: params.agentMode,
     output,
-    ...blockedCompletionFields(params.disposition),
+    ...completionDisplayFields(params.disposition, hasValidFinalOutput ? params.outputStopReason : undefined),
     grounding: "conversation",
     thinkingTrace: params.thinkingTrace,
     ...(finalObservation
@@ -101,6 +107,7 @@ export async function finalizeRequest(params: {
           observationContent: finalObservation.observationContent,
         }
       : {}),
+    ...(executionReceipt ? { executionReceipt } : {}),
     afterPersist: () =>
       scheduleFinalResponseMemory({
         service: params.longTermMemory,

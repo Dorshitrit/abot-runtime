@@ -121,8 +121,11 @@ export function projectManifestRuntimeContract(
           ([operationId, operation]) => ({
             operationId,
             summary: operation.summary,
+            ...(operation.priority !== undefined ? { priority: operation.priority } : {}),
             ...(operation.resultReferences ? { resultReferences: operation.resultReferences } : {}),
+            ...(operation.directInvocationOnly !== undefined ? { directInvocationOnly: operation.directInvocationOnly } : {}),
             ...(operation.outputChannels ? { outputChannels: operation.outputChannels } : {}),
+            ...(operation.resultDataSchema ? { resultDataSchema: operation.resultDataSchema } : {}),
             input: operation.input,
             ...(operation.selectionControlIds
               ? { selectionControlIds: operation.selectionControlIds }

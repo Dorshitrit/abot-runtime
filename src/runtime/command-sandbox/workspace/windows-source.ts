@@ -7,9 +7,7 @@ public static partial class AbotFilesystem {
   static string UnixNs(long ticks) { return ((ticks-116444736000000000L)*100L).ToString(); }
 
   static void CheckDirectory(SafeFileHandle dir, Dictionary<string,object> expected) {
-    var basic=Basic(dir);
-    if (!MatchesIdentity(Identity(dir), expected) || UnixNs(basic.Modified)!=Text(expected,"mtimeNs") ||
-        UnixNs(basic.Changed)!=Text(expected,"ctimeNs")) throw new FsFault("sandbox_workspace_changed");
+    if (!MatchesIdentity(Identity(dir), expected)) throw new FsFault("sandbox_workspace_changed");
   }
 
   static object Entries(SafeFileHandle dir, string device, int limit, bool directoriesOnly) {

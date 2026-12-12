@@ -16,7 +16,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)("selected Age
     const result = await ordinaryModel(input);
     if (!emitted && (input.modelStep === "execution.decision" || input.modelStep === "supervisor.decision")) {
       const body = JSON.parse(result.text);
-      if (policy === "execution-agent-v1" && body.decision.action === "open_capability_scope") {
+      if (policy === "execution-agent-v1" && body.decision.action === "search_tools") {
         body.decision.interaction = { kind: "message", text }; emitted = true;
         return { ...result, text: JSON.stringify(body) };
       }

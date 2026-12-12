@@ -792,8 +792,13 @@
               },
               "plugins": {
                 "type": "object",
-                "description": "Runtime-only restrictions applied to the entire request selected by this model profile. Global plugin restrictions still apply.",
+                "description": "Runtime-only tool settings for requests selected by this model profile. Global plugin restrictions still apply.",
                 "properties": {
+                  "codeMode": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allow eligible Execution Agent requests to chain plugin reads in a sandboxed script."
+                  },
                   "deny": {
                     "type": "array",
                     "items": { "type": "string" },

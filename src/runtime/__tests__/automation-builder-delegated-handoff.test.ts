@@ -67,8 +67,8 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
     }) },
     { step: "planner.decision", output: decision({ action: "invoke_role", roleId: "worker",
       plan: { summary: "Create the complete draft in one transaction.", items: [
-        { title: "Save connected draft", objective: workerObjective },
-      ] }, selectedItemIndexes: [0], workerCapabilityScope: { catalogGroupIds: ["automations"] },
+        { workerCapabilityScope: { catalogGroupIds: ["automations"] }, title: "Save connected draft", objective: workerObjective },
+      ] },
     }) },
     { step: "worker.decision", output: (input) => {
       expect(capsule(input, "runtime_worker_assignment")).toMatchObject({ objective: workerObjective });

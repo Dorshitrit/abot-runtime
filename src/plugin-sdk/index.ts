@@ -1,5 +1,5 @@
 export * from "./bounds.js";
-export * from "./files.js";
+export { readBoundedRegularFile, type BoundedRegularFileReadFailure, type BoundedRegularFileReadSuccess, type BoundedRegularFileReadResult } from "./files.js";
 export * from "./parameters.js";
 export * from "./paths.js";
 export * from "./plugin.js";

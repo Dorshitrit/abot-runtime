@@ -26,8 +26,8 @@ const model = {
         ? { action: "respond" }
         : turns === 1
           ? {
-              action: "open_capability_scope",
-              catalogGroupIds: ["fixture"],
+              action: "search_tools",
+              query: "effect",
             }
           : {
               action: "invoke_capability",

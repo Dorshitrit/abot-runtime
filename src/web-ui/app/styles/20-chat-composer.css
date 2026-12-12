@@ -153,6 +153,12 @@
   color: var(--muted-2);
 }
 
+.message-output-limit {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+}
+
 .message-timestamp {
   display: inline-flex;
   align-items: center;

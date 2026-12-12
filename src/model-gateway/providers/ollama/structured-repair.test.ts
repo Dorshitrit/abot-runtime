@@ -44,7 +44,9 @@ describe("Ollama structured repair projection", () => {
     const first = buildOllamaPayload(REQUEST);
     const repaired = buildOllamaPayload({ ...REQUEST, structuredOutputRepair: "json_schema_violation" });
     expect(first.think).toBe("high");
-    expect(repaired).toEqual({ ...first, think: false });
+    expect(repaired.think).toBe(false);
+    expect(repaired).toEqual(buildOllamaPayload({ ...REQUEST, reasoningOverride: "none" }));
+    expect(repaired.messages).toEqual(REQUEST.messages);
     expect(repaired).not.toHaveProperty("structuredOutputRepair");
     expect(REQUEST).toEqual(original);
     expect(buildOllamaPayload(REQUEST)).toEqual(first);

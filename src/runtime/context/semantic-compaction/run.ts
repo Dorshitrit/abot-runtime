@@ -264,6 +264,8 @@ function prepareSemanticCompactionInput(
     expectedSources,
     checkpointTokenAllowance,
     params.projectionRepair ? "omit" : undefined,
+    0,
+    params.binding.allowedConsumers,
   );
   const assessment = assessSemanticCompactionMessages(
     params.request,

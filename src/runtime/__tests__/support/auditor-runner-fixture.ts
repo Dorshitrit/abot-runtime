@@ -61,8 +61,8 @@ export function auditRootPrelude(
 ): unknown {
   if (decisionIndex === 1) {
     return {
-      action: "open_capability_scope",
-      catalogGroupIds: ["files"],
+      action: "search_tools",
+      query: descriptor.capabilityId,
     };
   }
   if (decisionIndex === 2) {

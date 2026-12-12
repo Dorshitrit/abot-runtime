@@ -25,6 +25,7 @@ import {
   traceReviewerModelStarted,
 } from "./diagnostics.js";
 import type { ReviewerReferenceDataBudget } from "./final-evidence.js";
+import { reviewerReferenceDataTokenCount } from "./role-result-continuation.js";
 import {
   assessReviewerDecisionInputBudget,
   buildReviewerDecisionInput,
@@ -126,9 +127,10 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
     });
     const budget = resolveReviewerDecisionContextBudget(context);
     const skillGuidanceMessages = buildCoreSkillReadContextMessages(ledger.current(), "delegate");
-    const emptyReferenceDataBudget: ReviewerReferenceDataBudget = Object.freeze(
+    const fixedReferenceDataBudget: ReviewerReferenceDataBudget = Object.freeze(
       {
-        maxTokens: 0,
+        maxTokens: budget.contextWindowTokens,
+        verifiedSourcesOnly: true,
         ...(budget.tokenEstimation
           ? { tokenEstimation: budget.tokenEstimation }
           : {}),
@@ -144,15 +146,16 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
         ledger,
         call,
         referenceDataBudget,
+        skillGuidanceMessages,
         ...(context.contextCompactionStore
           ? { contextCompactionStore: context.contextCompactionStore }
           : {}),
         trace,
       });
-    const baseSnapshot = projectSnapshot(emptyReferenceDataBudget, false);
-    // Reserve the larger verdict schema while sizing evidence. The zero-data
-    // projection is intentionally incomplete only because this pass omits all
-    // reference bodies; the final snapshot still owns actual pass eligibility.
+    // The base envelope includes whole verified digests; raw reference bodies compete for the remaining space.
+    const baseSnapshot = projectSnapshot(fixedReferenceDataBudget, false);
+    const fixedTokens = reviewerReferenceDataTokenCount(baseSnapshot.evidence, [], fixedReferenceDataBudget);
+    // Reserve the larger verdict schema. The final snapshot still decides pass eligibility.
     const budgetAssessmentSnapshot = Object.freeze({
       ...baseSnapshot,
       projectionComplete: true,
@@ -169,6 +172,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
       call,
       budget,
       baseAssessment,
+      fixedTokens,
       projectSnapshot,
       skillGuidanceMessages,
     });
@@ -212,6 +216,7 @@ function resolveReviewerReferenceDataBudget(
       Parameters<typeof buildReviewerDecisionInput>[1]["budget"]
     >;
     baseAssessment: ReturnType<typeof assessReviewerDecisionInputBudget>;
+    fixedTokens: number;
     skillGuidanceMessages?: readonly ChatMessage[];
     projectSnapshot: (
       budget: ReviewerReferenceDataBudget,
@@ -223,12 +228,22 @@ function resolveReviewerReferenceDataBudget(
     params.baseAssessment.budget.availableInputTokens,
     params.baseAssessment.budget.compactionTriggerInputTokens - 1,
   );
-  let low = 0;
-  let high = Math.max(
-    0,
-    inputTokenCeiling - params.baseAssessment.budget.estimatedInputTokens,
-  );
-  let selectedMaxTokens = 0;
+  let reservedTokens = params.fixedTokens;
+  let baseInputTokens = params.baseAssessment.budget.estimatedInputTokens;
+  if (reservedTokens > 0 && !params.baseAssessment.fits) {
+    // Even the fixed evidence exceeds the hard ceiling. Fit whole digests to the available
+    // space; the projection marks every omitted source and disables a complete verdict.
+    const empty = params.projectSnapshot(createReviewerReferenceDataBudget(0, params.budget), false);
+    const assessment = assessReviewerDecisionInputBudget(params.context, {
+      call: params.call, budget: params.budget, skillGuidanceMessages: params.skillGuidanceMessages,
+      snapshot: { ...empty, projectionComplete: true, freshness: "current" },
+    });
+    reservedTokens = 0;
+    baseInputTokens = assessment.budget.estimatedInputTokens;
+  }
+  let low = reservedTokens;
+  let high = reservedTokens + Math.max(0, inputTokenCeiling - baseInputTokens);
+  let selectedMaxTokens = reservedTokens;
 
   while (low <= high) {
     const maxTokens = Math.floor((low + high) / 2);

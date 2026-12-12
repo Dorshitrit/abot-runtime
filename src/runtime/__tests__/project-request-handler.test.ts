@@ -13,6 +13,7 @@ import { createConfiguredToolRegistry } from "../capabilities/configured-tool-re
 import { createRuntimeProjectService } from "../projects/service.js";
 import { resolveSandboxRequest } from "../command-sandbox/request-authority.js";
 import { handleRunRequest } from "../request/handler.js";
+import { assertFilesystemScope } from "./support/filesystem-scope-integration-fixture.js";
 import { createProjectFixture } from "./support/project-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -33,8 +34,8 @@ function createScriptedProjectModel(): ModelGatewayClient {
         return {
           text: JSON.stringify({
             decision: {
-              action: "open_capability_scope",
-              catalogGroupIds: ["files"],
+              action: "search_tools",
+              query: "save_marker",
               title: "Project marker",
             },
           }),
@@ -63,7 +64,7 @@ function createScriptedProjectModel(): ModelGatewayClient {
   };
 }
 
-test("real request handler and shared kernel keep concurrent project writes separate from the ordinary root", async () => {
+test.each([false, true])("EA separates concurrent project roots from the ordinary root (sandbox %s)", async (toolSandboxEnabled) => {
   const fixture = await createProjectFixture();
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -92,7 +93,7 @@ test("real request handler and shared kernel keep concurrent project writes sepa
     );
     const config = {
       ...fixture.config,
-      toolSandboxEnabled: true,
+      toolSandboxEnabled,
       plugins: { enabled: false },
       models: {
         defaults: { profileId: "scripted" },
@@ -144,6 +145,10 @@ test("real request handler and shared kernel keep concurrent project writes sepa
     const sandboxScopes = new Map<string, string>();
     const module: ToolModuleDeclaration = {
       async prepareRequest(modules, context) {
+        if (!toolSandboxEnabled) {
+          expect(context!.sandboxPathResolver).toBeUndefined();
+          return modules;
+        }
         const bound = await resolveSandboxRequest(context!.sandboxPathResolver!, join(config.paths.runtimeDir, "command-sandbox"), ".");
         sandboxScopes.set(context!.requestId!, bound.kind === "project" ? bound.target.rootPath : "private");
         return modules;
@@ -209,6 +214,7 @@ test("real request handler and shared kernel keep concurrent project writes sepa
     };
     const registry = createConfiguredToolRegistry(config, [module]);
     const modelGatewayClient = createScriptedProjectModel();
+    const invocations = vi.spyOn(modelGatewayClient, "invoke");
     const configBefore = JSON.stringify(config);
     const cwdBefore = process.cwd();
     const events: Record<string, unknown>[] = [];
@@ -246,7 +252,14 @@ test("real request handler and shared kernel keep concurrent project writes sepa
     }
     await running;
     for (const request of requests) {
-      expect(sandboxScopes.get(request.requestId)).toBe(request.sessionId === "ordinary" ? "private" : request.directory);
+      // The ordinary fixture is under .codex, so it only gets a private sandbox.
+      const bound = toolSandboxEnabled && request.sessionId !== "ordinary";
+      if (toolSandboxEnabled)
+        expect(sandboxScopes.get(request.requestId)).toBe(bound ? request.directory : "private");
+      const decisions = invocations.mock.calls.filter(([input]) =>
+        input.debugRequestId === request.requestId && input.modelStep === "execution.decision");
+      assertFilesystemScope(decisions[1]![0], bound ? { relativeRoot: "." } : request.directory,
+        null, true, { save_marker: ["path"] });
       expect(reachedAdapters).toContainEqual({
         sessionId: request.sessionId,
         target: join(request.directory, "result.txt"),

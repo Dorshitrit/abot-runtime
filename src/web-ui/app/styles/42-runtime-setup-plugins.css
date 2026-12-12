@@ -1,4 +1,4 @@
-/* Onboarding keeps every tool visible in naturally sized plugin cards. */
+/* The Plugins step pages through the offered catalog inside the existing wizard. */
 .runtime-setup-panel--plugins {
   width: min(100%, 1000px);
 }
@@ -12,18 +12,16 @@
 }
 
 .runtime-plugin-list {
-  column-width: 280px;
-  column-gap: 12px;
+  display: grid;
+  gap: 10px;
 }
 
 .runtime-plugin-card {
   display: flex;
   flex-direction: column;
-  break-inside: avoid;
   width: 100%;
   min-width: 0;
-  margin-bottom: 12px;
-  padding: 16px;
+  padding: 10px 16px 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
@@ -123,57 +121,46 @@
   line-height: 1.5;
 }
 
-.runtime-plugin-summary,
-.runtime-plugin-description {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.runtime-plugin-summary {
-  -webkit-line-clamp: 3;
-  margin: 12px 0 0;
-}
-
-.runtime-plugin-description {
-  -webkit-line-clamp: 2;
-}
-
-.runtime-plugin-tools-heading {
+.runtime-plugin-name,
+.runtime-plugin-page-heading,
+.runtime-plugin-review-list > li {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  align-items: baseline;
+  gap: 10px;
 }
 
-.runtime-plugin-tools-heading > span:first-child {
-  color: var(--text);
-}
-
-.runtime-plugin-capabilities {
-  margin-top: 8px;
-}
-
-.runtime-plugin-capabilities > li + li {
-  border-top: 1px solid var(--line);
-}
-
-.runtime-plugin-block {
+.runtime-plugin-description,
+.runtime-plugin-block,
+.runtime-plugin-memory-note,
+.runtime-plugin-review-list small,
+.runtime-plugin-card summary {
   color: var(--muted);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 520px) {
-  .runtime-plugin-card {
-    padding: 16px;
-  }
+.runtime-plugin-name { flex-wrap: wrap; }
+.runtime-plugin-page-heading,
+.runtime-plugin-review-list > li { justify-content: space-between; }
+.runtime-plugin-page-heading,
+.runtime-plugin-review-count { color: var(--text); font-size: var(--font-size-md); }
+.runtime-plugin-page-heading > span + span { color: var(--muted); }
+.runtime-plugin-page-track { display: flex; gap: 4px; margin: 8px 0 15px; }
+.runtime-plugin-page-track > i { flex: 1; height: 2px; background: var(--line); }
+.runtime-plugin-page-track > .current { background: var(--accent); }
+.runtime-plugin-card:has(.runtime-plugin-master input:checked) { border-color: var(--line-strong); }
+.runtime-plugin-card summary { width: fit-content; padding: 4px 0; cursor: pointer; }
+.runtime-plugin-capabilities > li { border-top: 1px solid var(--line); }
+.runtime-plugin-memory-note { margin: 6px 0; color: var(--accent-strong); }
+.runtime-plugin-review-count { margin: 0; }
+.runtime-plugin-review-list { list-style: none; padding: 0; margin: 8px 0; }
+.runtime-plugin-review-list > li { align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+.runtime-plugin-review-list small { display: block; margin-top: 2px; }
+.runtime-plugin-review-list strong { font-weight: 400; overflow-wrap: anywhere; }
+.runtime-plugin-review-list button { padding-inline: 12px; }
+[data-setup-plugins-review] .tool-sandbox-card { margin-top: 16px; }
+.runtime-setup-footer .runtime-plugin-skip { border-color: transparent; background: transparent; color: var(--muted); }
+@media (pointer: coarse) {
+  .runtime-plugin-card summary { min-height: 44px; padding-block: 11px; }
 }

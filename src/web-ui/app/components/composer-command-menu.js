@@ -20,11 +20,15 @@ export function createComposerCommandMenu({
     selected = 0,
     revision = 0,
     dismissed = "";
+  function dismiss() {
+    dismissed = input.value;
+    ++revision;
+    menu.hidden = true;
+  }
   function choose(entry) {
     if (!entry) return;
     input.value = `/${entry.name}`;
-    dismissed = input.value;
-    menu.hidden = true;
+    dismiss();
     input.focus();
   }
   function paint() {
@@ -79,15 +83,9 @@ export function createComposerCommandMenu({
         return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (event.key === "Escape") {
-        dismissed = input.value;
-        menu.hidden = true;
-        return;
-      }
-      if (event.key === "Enter" || event.key === "Tab") {
-        choose(entries[selected]);
-        return;
-      }
+      if (event.key === "Escape") return dismiss();
+      if (event.key === "Enter" || event.key === "Tab")
+        return choose(entries[selected]);
       selected =
         (selected + (event.key === "ArrowDown" ? 1 : entries.length - 1)) %
         entries.length;

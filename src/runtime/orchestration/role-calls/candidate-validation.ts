@@ -1,3 +1,4 @@
+import { parseCapabilityDiscovery } from "./capability-discovery.js";
 import { isWorkerReportBindingValid } from "./worker-report-binding.js";
 import { isOptionalRoleCapabilityIntent } from "./capability-intent.js";
 import { isValidRoleResultSteeringVersion, isValidWorkerSteeringBinding } from "./worker-steering.js";
@@ -224,6 +225,8 @@ export function validateRoleCallState(
       call.activationCount < 1 ||
       !Array.isArray(call.childCallIds) ||
       !isUniqueStringArray(call.dependencyResultRefs) ||
+      (call.capabilityDiscovery !== undefined &&
+        (call.parentCallId !== null || !hasCapabilityAuthority(policy.authority, state, call) || !parseCapabilityDiscovery(call.capabilityDiscovery, call.activationCount))) ||
       (call.workerCapabilityScope !== undefined &&
         (!hasCapabilityAuthority(policy.authority, state, call) ||
           !isRoleCallWorkerCapabilityScope(call.workerCapabilityScope))) ||

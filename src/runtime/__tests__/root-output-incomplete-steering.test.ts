@@ -60,7 +60,7 @@ describe.each(ROOT_OUTPUT_POLICIES)(
           if (phase === "response" && input.modelStep === policy.decisionStep)
             return { text: rootRespondOutput(policy.policyId), meta: {} };
           return {
-            text: "UNTRUSTED_CURRENT_PARTIAL_OUTPUT",
+            text: "Partial answer to the updated request",
             meta: { providerCompletionReason: "length", steeringVersion: 99 },
           };
         }));
@@ -74,12 +74,14 @@ describe.each(ROOT_OUTPUT_POLICIES)(
 
         const result = await runRequestRunner(request);
 
-        expect(result.output).toBe(DEGRADED_OUTPUT);
-        expect(result.finalObservation).toBeUndefined();
+        const expected = phase === "response" ? "Partial answer to the updated request" : DEGRADED_OUTPUT;
+        expect(result.output).toBe(expected);
+        expect(result.outputStopReason).toBe(phase === "response" ? "max_output_tokens" : undefined);
+        if (phase === "decision") expect(result.finalObservation).toBeUndefined();
         expect(result.memoryCandidates).toBeUndefined();
         expect(next).toBe(steps.length);
         expect(request.onAnswerToken).toHaveBeenCalledExactlyOnceWith(
-          DEGRADED_OUTPUT,
+          expected,
         );
         expect(
           steering.append({ steerId: "too-late", text: SECOND_UPDATE }),

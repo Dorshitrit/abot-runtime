@@ -1,7 +1,5 @@
 import { projectSuperContinuation } from "./continuation-projection.js";
-import { countModelInputTokens } from "../../model/input-token-count.js";
-import { estimateMessagesTokens } from "../token-estimator.js";
-import { buildCheckpointMessage } from "../semantic-compaction/checkpoint-message.js";
+import { measureSemanticCheckpoint } from "../semantic-compaction/output-validation.js";
 import type {
   SemanticCompactionCandidate,
   SemanticCompactionSource,
@@ -16,6 +14,13 @@ import {
   SUPER_CONTINUATION_MAX_CHARACTERS,
 } from "./continuation.js";
 
+export type SuperCompactionSourcePlan = Readonly<{
+  source: SemanticCompactionSource;
+  modelInput: SemanticCompactionSource;
+  writingCharacters: number;
+  maxCharacters: number;
+}>;
+
 const MAX_SOURCE_DIGEST_CHARACTERS = 2_400;
 
 /** Plan compact writing allowances; final admission still measures actual tokens. */
@@ -24,6 +29,9 @@ export async function prepareSuperCheckpointBudget(
   sources: readonly SemanticCompactionSource[],
 ) {
   const budget = prepareReplacementCompactionBudget(params);
+  // The owner's view determines writing size. Shared duplicate removal only changes the model input.
+  const writingSources = sources.map(source => params.projectSourceInput?.(source) ?? source);
+  const modelInputs = writingSources.map(projectCompactionSourceInput);
   const skeleton: SemanticCompactionCandidate = {
     ...params.binding,
     kind: "runtime_semantic_compaction_checkpoint_v2",
@@ -45,7 +53,7 @@ export async function prepareSuperCheckpointBudget(
   const floor = await params.assessCheckpointProjection?.({
     ...skeleton, continuation: createSuperContinuation("."),
     sourceDigests: skeleton.sourceDigests.map((identity, index) => {
-      const minimalFold = superFoldedDigestHeader(projectCompactionSourceInput(sources[index]!)) + ".";
+      const minimalFold = superFoldedDigestHeader(modelInputs[index]!) + ".";
       const held = params.previous?.sourceDigests[index]?.digest;
       return { ...identity, digest: held && held.length < minimalFold.length ? held : minimalFold };
     }),
@@ -61,11 +69,11 @@ export async function prepareSuperCheckpointBudget(
   // Minimum writing targets may exceed the allowance; only the actual checkpoint
   // can establish whether all retained evidence fits its consumers.
   const distributable = Math.max(0, availableCharacters - minimumTotal);
-  const totalWeight = sources.reduce(
+  const totalWeight = writingSources.reduce(
     (sum, source) => sum + source.content.length,
     0,
   );
-  const sourceCharacterLimits = sources.map((source, index) =>
+  const sourceCharacterLimits = writingSources.map((source, index) =>
     Math.min(
       MAX_SOURCE_DIGEST_CHARACTERS,
       minimums[index]! +
@@ -75,6 +83,11 @@ export async function prepareSuperCheckpointBudget(
   return Object.freeze({
     budget: Object.freeze({ ...budget, estimated: Object.freeze(baseline.map(size => size.estimated)) }),
     floor,
+    sourcePlans: sources.map((source, index): SuperCompactionSourcePlan => ({
+      source, modelInput: modelInputs[index]!,
+      writingCharacters: writingSources[index]!.content.length,
+      maxCharacters: sourceCharacterLimits[index]!,
+    })),
     sourceCharacterLimits: Object.freeze(sourceCharacterLimits),
   });
 }
@@ -102,21 +115,9 @@ async function measureCheckpoint(
   >["consumers"][number],
 ) {
   params.request.abortSignal.throwIfAborted();
-  const messages = [
-    buildCheckpointMessage(candidate, {
-      projectContinuation: projectSuperContinuation,
-    }),
-  ];
-  const measured = await countModelInputTokens({
-    request: params.request,
-    modelStep: consumer.consumer,
-    abortSignal: params.request.abortSignal,
-    invocation: consumer.admission.invocation,
-    messages,
-    format: { type: "text" },
+  return measureSemanticCheckpoint(params, candidate, consumer, params.request.abortSignal, {
+    projectContinuation: projectSuperContinuation,
   });
-  params.request.abortSignal.throwIfAborted();
-  return { inputTokens: measured ?? estimateMessagesTokens(messages, consumer.admission.budget.tokenEstimation), estimated: measured === undefined };
 }
 
 function isWithinCheckpointAllowance(

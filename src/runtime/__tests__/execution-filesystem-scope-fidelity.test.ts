@@ -10,7 +10,7 @@ import {
 } from "../observability/debug-logger.js";
 import { runtimePluginsToToolModules } from "../plugins/loader.js";
 import { loadRuntimeCapabilityPlugins } from "../plugins/runtime-capability-plugins.js";
-import { EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER } from "../steps/execution-agent/state-context.js";
+import { PLUGIN_DISCOVERY_CATALOG_HEADER as EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER } from "../context/capability-descriptions.js";
 import {
   assertFilesystemScope,
   capsules,
@@ -57,8 +57,8 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
         {
           step: "execution.decision",
           output: decision({
-            action: "open_capability_scope",
-            catalogGroupIds: ["system"],
+            action: "search_tools",
+            query: "run_system_command",
           }),
         },
         {
@@ -90,8 +90,8 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
         {
           step: "execution.decision",
           output: decision({
-            action: "extend_capability_scope",
-            catalogGroupIds: ["write"],
+            action: "search_tools",
+            query: "create_text",
           }),
         },
         {
@@ -119,9 +119,9 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
         if (input.modelStep === "execution.decision" && executionTurn === 2) {
           assertFilesystemScope(input, root, null, true, {});
           expect(
-            capsules(input, "runtime_execution_capability_catalog_v1")[0],
+            capsules(input, "runtime_tool_search_results_v1")[0],
           ).toMatchObject({
-            capabilities: [
+            matches: [
               expect.objectContaining({ capabilityId: "run_system_command" }),
             ],
           });
@@ -173,7 +173,7 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
             ),
             capabilities: capsules(
               input,
-              "runtime_execution_capability_catalog_v1",
+              "runtime_tool_search_results_v1",
             ),
             pathControls: capsules(input, RUNTIME_FILESYSTEM_SCOPE_KIND).map(
               (scope) => (scope.applicability as Record<string, unknown>).pathControls,

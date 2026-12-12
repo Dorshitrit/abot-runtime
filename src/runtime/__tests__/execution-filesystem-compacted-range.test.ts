@@ -21,7 +21,7 @@ const replacement = "REPLACED_FIRST_WINDOW\n";
 function readLine(line: number) {
   return decision({
     action: "invoke_capability", capabilityId: "read_text",
-    ...(line === 1 ? { workingDirectory: "." } : {}),
+    ...(line === 1 ? { workingDirectory: ".", keepToolIds: ["edit_text"] } : {}),
     selectionControls: { path: targetPath, start_line: line, end_line: line },
   });
 }
@@ -76,7 +76,7 @@ test.each(["matching", "changed", "other_path"] as const)(
       if (input.modelStep === "execution.response") return { text: "Done.", meta: {} };
       if (input.modelStep !== "execution.decision") throw new Error(`unexpected model step ${input.modelStep}`);
       decisionCount++;
-      if (decisionCount === 1) return { text: decision({ action: "open_capability_scope", catalogGroupIds: ["read", "write"] }), meta: {} };
+      if (decisionCount === 1) return { text: decision({ action: "search_tools", query: "read edit text" }), meta: {} };
       if (decisionCount < 4) return { text: readLine(decisionCount - 1), meta: {} };
       if (decisionCount === 4) {
         expect(nativeResults(supplied)).toEqual([]);
@@ -126,7 +126,7 @@ test.each(["matching", "changed", "other_path"] as const)(
       await writeFile(join(root, otherPath), original);
       await f.run({ invoke, invokeRaw: vi.fn(), countInputTokens });
       expect(f.events.filter(event => event.type === "failed")).toEqual([]);
-      expect(folds).toEqual([...issued.keys()].map(id => [expect.stringMatching(/^tool-action:/u), `tool-result:${id}`]));
+      expect(folds).toEqual([...issued.keys()].map(id => [`tool-result:${id}`]));
       expect(issued.size).toBe(2);
       expect(decisionCount).toBe(5);
       expect(authors).toBe(binding === "matching" ? 1 : 0);

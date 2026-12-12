@@ -28,8 +28,8 @@ beforeAll(async () => {
   expect(capabilities.map(({ capabilityId }) => capabilityId).sort())
     .toEqual(["create_text", "edit_text", "insert_text_after", "read_text"]);
   contract = {
-    capabilities, capabilityCatalogGroupIds: ["read", "write"],
-    activeCapabilityCatalogGroupIds: ["read", "write"], maxBatchCapabilityExecutions: 4,
+    capabilities, allowToolSearch: true,
+    maxBatchCapabilityExecutions: 4,
     eligibleControlsEvidenceExecutionIds: [],
   };
 });
@@ -191,14 +191,14 @@ describe.each(["legacy", "cached"] as const)("filesystem-ea %s OpenAI wire", (mo
   });
 });
 
-test("canonical scope order and later evidence do not change cached filesystem parameters", async () => {
+test("registry order and later evidence do not change cached filesystem parameters", async () => {
   const first = await createFullCatalogDecisionFixture(capabilities);
-  await first.scope("open", ["read"]);
+  await first.search("read_text");
   const readOnly = first.input();
-  await first.scope("extend", ["write"]);
+  await first.search("edit_text");
   const expanded = first.input();
   const second = await createFullCatalogDecisionFixture([...capabilities].reverse());
-  await second.scope("open", ["write", "read"]);
+  await second.search("edit_text");
   const sameOffer = second.input();
   const toolsFor = (format: ModelGatewayJsonSchemaFormat) =>
     buildOpenAIResponsesPayload(requestFor(format)).tools;
@@ -207,7 +207,7 @@ test("canonical scope order and later evidence do not change cached filesystem p
   const later = projectStableExecutionDecisionFormat({
     ...expanded.contract, maxBatchCapabilityExecutions: 1,
     eligibleControlsEvidenceExecutionIds: ["later-observation"],
-  }, capabilities);
+  }, expanded.capabilities);
   expect(JSON.stringify(toolsFor(later))).toBe(JSON.stringify(toolsFor(expanded.format)));
   expect(first.request.modelGatewayClient.invoke).not.toHaveBeenCalled();
   expect(first.request.modelGatewayClient.countInputTokens).not.toHaveBeenCalled();

@@ -368,26 +368,27 @@ array examples are supported; array-item schemas do not carry documentation.
 These fields are optional so existing plugins remain compatible. Types, bounds,
 enum choices, and requiredness continue to come from the same input schema.
 
-SUPER presents this input reference only when authoring remaining controls
-for an already selected invocation. It includes only that invocation's remaining
-arguments, including separate bindings for repeated invocations in a batch.
-Selection catalogs, response schemas, payload authoring, and execution parameters
-do not acquire the documentation. Existing plugins receive the structural
-reference even without descriptions or examples. EA, SPARK HOME, and automation
-catalogs retain their existing structural-only projections.
+SUPER presents the input reference when authoring the remaining controls of a selected invocation. Each invocation in a batch gets its own binding.
+The reference includes structural constraints even when a plugin omits descriptions and examples. Selection catalogs, response schemas, payload authoring, and execution parameters keep their existing contracts.
+EA, SPARK HOME, and automation catalogs use the structural projection. After explicit Code Mode entry, the EA receives the input reference for the selected operations.
 
-In the model's controls response, `null` means to omit an optional argument before
-calling the plugin. It is not passed as a plugin value, and required arguments
-cannot be null. Describe any plugin-specific behavior on omission in the
-argument's `description`; the Runtime does not infer defaults from settings or
-examples. Examples illustrate valid values and never supply missing arguments,
-change the user's objective, or grant permission. The reference is bounded by
-the existing argument limits and context admission; it is never silently cut.
+In a controls response, `null` omits an optional argument before execution. Required arguments must have a value.
+Describe omission behavior in the argument's `description`. Examples illustrate valid values. They supply no defaults or permissions and do not change the user's objective.
+The reference is subject to the existing argument limits and context admission and is never silently cut.
+
+An operation may declare an integer `priority` alongside `summary` (default `0`, within JavaScript's safe integer range).
+Tool search places higher-priority matches first before applying the result limit. Ties keep their relevance order. An exact operation ID returns that operation alone.
+
+Set `directInvocationOnly` to `true` when a read requires its ordinary delivery path. Examples include an operation that produces media or advances a cursor while delivering process streams. Code Mode excludes it from scripts and the direct operation stays available under its existing permissions. Omitting the flag or setting it to `false` lets the Runtime apply the normal Code Mode eligibility checks.
 
 An operation may declare `outputChannels` alongside `summary`, for example `{"text":"content","data":"metadata"}`. Both fields are required when declared:
 `content` can carry substantive output (possibly bounded or summarized), `metadata` contains only identifiers/status/counts/receipts, and `conditional` depends on the operation inputs. Omission means unknown, not metadata.
 This passive declaration describes the saved Studio channels, not every field in a chat tool result; it changes no execution or binding behavior.
 Only selected Studio `prepare_draft` operations expose it to models; ordinary tool summaries and discovery stay concise. Whole Data bindings do not need field pointers.
+
+Declare `resultDataSchema` to document the successful `data` field for that operation. Code Mode shows it only after entry. Each nested call returns `{ output: string, data: ... }`. Omit the schema for an unknown shape. A missing data value becomes `null`.
+Supported JSON Schema forms are `object` with `properties` and optional `required`, `array` with `items`, primitives (`string`, `number`, `integer`, `boolean`, `null`), and a nonempty `anyOf`. Additional result fields may occur.
+A declaration can contain 256 nodes, with 16 levels below the root and up to 512 characters per `description`. The entire schema, including property names, must fit in 8 KiB of compact UTF-8 JSON.
 
 A producer operation can declare `resultReferences`, for example `[{"dataField":"ticket","consumerOperationId":"apply_edit","inputParam":"ticket"}]`.
 On success, return the exact identifier in `result.data.ticket`. After compaction the Runtime presents issued values with their producing actions in the same request. If this view exceeds the input budget, it shortens verified summaries first, then keeps the newest complete rows that fit.
@@ -794,9 +795,9 @@ if (sandbox) {
 
 When the service is present, its failure must end the operation. Use the request's path resolver to bind the current project. The tool's approval binding should identify the selected execution route so approval and restore cannot switch routes. The host stages permitted project files, including eligible uncommitted changes. It excludes private and ignored inputs, links, dependency trees, binary files and recognized credentials. Its receipt records how many files were staged and how many entries were omitted. An arbitrary secret embedded in ordinary source may be indistinguishable from program data.
 
-Commands and descendants run without network access. For an npm project with a supported root version-3 lockfile, the host obtains verified tarballs from the configured registry before launch. A separate isolated install uses `npm ci --offline --ignore-scripts`. Projects that need install scripts, private registries, external network services or omitted inputs may require a different development environment. The exit status describes the command in the isolated copy. After command approval, ABot saves eligible creations and updates to the selected local project. A positive `appliedFiles` counts confirmed writes to that project. A `changeSetId` identifies any remaining changes for review. Both fields can appear in one receipt.
+Commands and descendants run without network access. For an npm project with a supported root version-3 lockfile, the host obtains verified tarballs from the configured registry before launch. A separate isolated install uses `npm ci --offline --ignore-scripts`. Projects that need install scripts, private registries, external network services or omitted inputs may require a different development environment. The exit status describes the command in the isolated copy. For a local project or the configured `agentWorkDir`, `appliedFiles` counts file operations synced to that folder. Empty directories also sync. A command can leave changes even if it exits with an error.
 
-Each reply with file changes shows the available files in the conversation. Without a selected project, a local session works in its own temporary workspace. The user can download its files from the reply. Pending project edits can be inspected and applied there. A paired Companion keeps its proposals on that computer and supplies a downloadable Git patch while connected.
+Local sessions without a project use `agentWorkDir` when available. In a temporary workspace, `workspace.temporary` is true and `changeSetId` identifies a downloadable snapshot. A paired Companion keeps its proposals on that computer and supplies a downloadable Git patch while connected.
 
 Dev View locators are literal substrings that must identify a unique occurrence
 in the bounded file scan. An ambiguous locator remains an explicit failure,

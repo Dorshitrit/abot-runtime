@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { outputStopReasonFields } from "../../shared/completion-disposition.js";
 import {
   assertSessionProjectUnchanged,
   copySessionProject,
@@ -279,6 +280,8 @@ class InMemorySessionStore {
       grounding?: SessionMessageGrounding;
       observationMeta?: SessionMessageObservationMeta;
       observationContent?: string;
+      outputStopReason?: SessionMessage["outputStopReason"];
+      executionReceipt?: SessionMessage["executionReceipt"];
       thinkingTrace?: SessionThinkingTraceEntry[];
       source?: SessionMessageSource;
       taskType?: SessionMessageTaskType;
@@ -311,6 +314,8 @@ class InMemorySessionStore {
         grounding: options.grounding,
         observationMeta: options.observationMeta,
         observationContent: options.observationContent,
+        ...outputStopReasonFields(role === "assistant" && options.outputStopReason),
+        ...(options.executionReceipt ? { executionReceipt: options.executionReceipt } : {}),
         thinkingTrace: options.thinkingTrace,
       });
       session.messageCount = session.messages.length;

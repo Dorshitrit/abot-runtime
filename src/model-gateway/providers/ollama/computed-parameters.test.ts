@@ -62,9 +62,12 @@ test.each(["chat", "raw"])("late %s allowance also removes reasoning whose depen
   let resolution: ResolvedModelParameters | undefined;
   const payload = build(input, { onParameterResolution(result) { resolution = result; } });
   expect(payload).not.toHaveProperty("think");
+  expect(payload.messages).toEqual([{ role: "user", content: "hello" }]);
   expect(resolution?.fields.reasoning_effort).toMatchObject({ omitted: true });
   expect(resolution?.fields.reasoning_effort?.warnings).toHaveLength(1);
   expect(payload).toHaveProperty("options.num_predict", expect.any(Number));
   input.modelPolicy!.profiles!.local!.generation!.parameters!.max_output_tokens = { mode: "value", value: 16 };
-  expect(build(input)).toHaveProperty("think", "high");
+  const enabled = build(input);
+  expect(enabled).toHaveProperty("think", "high");
+  expect(enabled.messages).toContainEqual({ role: "system", content: expect.stringContaining("Keep your internal reasoning concise.") });
 });

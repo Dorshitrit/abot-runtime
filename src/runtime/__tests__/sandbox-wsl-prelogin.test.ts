@@ -44,10 +44,16 @@ test("inspects the account as nobody after ownership validation and before retur
     "--distribution",
     "ABot-Sandbox",
     "--user",
-    "nobody",
+    "root",
     "--cd",
     "/",
     "--exec",
+    // WSL enters as root so a stopped guest does not wait for a user session; the check itself runs as nobody.
+    "/usr/bin/setpriv",
+    "--reuid=65534",
+    "--regid=65534",
+    "--clear-groups",
+    "--no-new-privs",
     "/bin/sh",
     "-s",
   ]);
@@ -90,7 +96,7 @@ test("running readiness preserves the exact account conflict error without invok
   expect(
     vi.mocked(runHost).mock.calls.map(([, options]) => options?.stage),
   ).toEqual(["wsl_version", "wsl_registration", "wsl_running", "wsl_account_prelogin"]);
-  expect(vi.mocked(runHost).mock.calls.at(-1)![0].args).toContain("nobody");
+  expect(vi.mocked(runHost).mock.calls.at(-1)![0].args).toEqual(expect.arrayContaining(["root", "--reuid=65534", "--regid=65534"]));
 });
 
 test.each([true, false])("an unsafe WSL cannot inspect or wake an existing guest (runningOnly=%s)", async runningOnly => {

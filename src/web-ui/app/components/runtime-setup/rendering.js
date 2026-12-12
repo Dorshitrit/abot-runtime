@@ -9,6 +9,7 @@ import {
   renderProviderChoices,
   renderConnectionFields,
 } from "./connection-form.js";
+import { isOnboardingPluginSelected } from "./plugin-pages.js";
 import { renderWizardShell } from "./wizard-shell.js";
 import { modelProviderTraits } from "../../lib/model-provider-traits.js";
 
@@ -31,7 +32,7 @@ function readyMarkup(state, optional) {
         "Your settings are saved. Try again when your agent is idle."
       : "Apply your choices to start your first conversation.";
   const selectedPlugins = (optional.plugins?.plugins || []).filter(
-    (plugin) => plugin.pluginEnabled,
+    isOnboardingPluginSelected,
   ).length;
   return `<div class="runtime-setup-result"><p>${escapeHtml(message)}</p><dl>
     <div><dt>Provider</dt><dd>${escapeHtml(state.providers.find((provider) => provider.id === state.provider)?.label || state.provider)}</dd></div>
@@ -88,7 +89,7 @@ function footerMarkup(state, availability, optional) {
   if (state.step === 2)
     return `<button type="button" class="runtime-setup-secondary" data-runtime-setup-action="back" ${disabled}>Back</button><div class="runtime-setup-footer-actions"><button type="button" class="runtime-setup-secondary" data-runtime-setup-action="skip-embedding" ${disabled}>Skip for now</button><button type="submit" class="runtime-setup-action" ${busy || !optional.canContinue ? "disabled" : ""}>${optional.busy ? "Checking…" : optional.primaryLabel}</button></div>`;
   if (state.step === 3)
-    return `<button type="button" class="runtime-setup-secondary" data-runtime-setup-action="back" ${disabled}>Back</button><button type="submit" class="runtime-setup-action" ${busy || !optional.canContinue ? "disabled" : ""}>Continue</button>`;
+    return optional.pluginFooter({ disabled: busy, hasComputerStep: optional.hasComputerStep });
   if (state.step === 4 && optional.hasComputerStep)
     return `<button type="button" class="runtime-setup-secondary" data-runtime-setup-action="back">Back</button><div class="runtime-setup-footer-actions">${optional.nativeWindowsAccess ? "" : '<button type="button" class="runtime-setup-secondary" data-runtime-setup-action="skip-computer">Skip for now</button>'}<button type="submit" class="runtime-setup-action" ${!optional.canContinue ? "disabled" : ""}>Continue</button></div>`;
   const secondary =
@@ -106,7 +107,7 @@ export function renderRuntimeSetup(state, availability, optional = {}) {
     "Connect your first model",
     "Connection details",
     "Add embedding",
-    "Choose your plugins",
+    optional.pluginReview ? "Review your plugins" : "Choose your plugins",
     state.finishAttempted && state.activation?.status === "ready"
       ? "You're ready"
       : "Ready to finish",
@@ -115,7 +116,9 @@ export function renderRuntimeSetup(state, availability, optional = {}) {
     "Choose where your model runs.",
     connectionStepDescription(state.provider),
     "Optional. Enable long-term memory with an embedding model, or set it up later.",
-    "Choose what your agent can use. You can change these choices later in Settings.",
+    optional.pluginReview
+      ? "Review your choices before continuing. You can change them later in Settings."
+      : "Choose what your agent can use. You can change these choices later in Settings.",
     "",
   ];
   const steps = [...STEP_LABELS];

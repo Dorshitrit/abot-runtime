@@ -1,3 +1,4 @@
+import { projectStableExecutionDecisionFormat } from "../steps/execution-agent/stable-decision-format.js";
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { buildOpenAIResponsesPayload } from "../../model-gateway/providers/openai/payload.js";
 import type { CapabilityDescriptor } from "../orchestration/capability-adapters/index.js";
@@ -21,11 +22,6 @@ function selectedIds(input: Input): string[] {
 
 function groupIds(capabilities: readonly CapabilityDescriptor[]): string[] {
   return projectCapabilityCatalogGroups(capabilities).map(({ groupId }) => groupId);
-}
-
-function expectedIds(capabilities: readonly CapabilityDescriptor[], groups: readonly string[]): string[] {
-  return capabilities.filter(({ catalogGroups }) => catalogGroups?.some((group) => groups.includes(group)))
-    .map(({ capabilityId }) => capabilityId).sort();
 }
 
 function payload(fixture: Fixture, input: Input) {
@@ -60,23 +56,12 @@ describe("EA cache schemas with the installed default catalog", () => {
     const unopened = fixture.input();
     expect(selectedIds(unopened)).toEqual([]);
     expect(unopened.contract.capabilities).toEqual([]);
-    expect(unopened.contract.capabilityCatalogGroupIds).toEqual(groupIds(catalog.descriptors));
-    const scopeVariant = stableDecisionVariants(unopened.format.schema)
-      .find(({ properties }) => properties?.action?.enum?.includes("open_capability_scope"))!;
-    expect(scopeVariant.properties!.catalogGroupIds!.items!.enum)
-      .toEqual([...groupIds(catalog.descriptors)].sort());
-
-    await fixture.scope("open", ["read"]);
-    const reading = fixture.input();
-    expect(selectedIds(reading)).toEqual(expectedIds(catalog.descriptors, ["read"]));
-    expect(selectedIds(reading)).toContain("read_text");
-    expect(selectedIds(reading)).not.toContain("create_text");
-    await fixture.scope("extend", ["write"]);
-    const writing = fixture.input();
-    expect(selectedIds(writing)).toEqual(expectedIds(catalog.descriptors, ["read", "write"]));
-    expect(selectedIds(writing)).toEqual(expect.arrayContaining(["read_text", "create_text", "edit_text"]));
-    expect(selectedIds(writing)).not.toContain("browse_catalog");
-    expect(JSON.stringify(tools(fixture, writing))).not.toContain('"browse_catalog"');
+    expect(unopened.contract.allowToolSearch).toBe(true);
+    expect(JSON.stringify(unopened.messages)).not.toContain('"read_text"');
+    await fixture.search("read_text");
+    expect(selectedIds(fixture.input())).toEqual(["read_text"]);
+    await fixture.search("create_text");
+    expect(selectedIds(fixture.input())).toEqual(["create_text"]);
     expect(fixture.request.modelGatewayClient.invoke).not.toHaveBeenCalled();
     expect(fixture.request.modelGatewayClient.countInputTokens).not.toHaveBeenCalled();
   });
@@ -84,19 +69,15 @@ describe("EA cache schemas with the installed default catalog", () => {
   test("keeps discovery and narrow scopes bounded against the full installed schema", async () => {
     const fixture = await createFullCatalogDecisionFixture(catalog.descriptors);
     const discovery = fixture.input();
-    await fixture.scope("open", ["read"]);
+    await fixture.search("read_text");
     const reading = fixture.input();
-    await fixture.scope("extend", ["write"]);
+    await fixture.search("create_text");
     const writing = fixture.input();
-    const full = await createFullCatalogDecisionFixture(catalog.descriptors);
-    await full.scope("open", groupIds(catalog.descriptors));
-    const fullInput = full.input();
-    expect(selectedIds(fullInput)).toEqual([...catalog.operationIds].sort());
     // Bytes are a structural regression guard, not proof of provider-token admission.
     expect(schemaBytes(discovery)).toBeLessThan(20_000);
     expect(schemaBytes(reading)).toBeLessThan(48_000);
     expect(schemaBytes(writing)).toBeLessThan(60_000);
-    expect(schemaBytes(writing)).toBeLessThan(schemaBytes(fullInput) * 0.65);
+    expect(schemaBytes(writing)).toBeLessThan(schemaBytes({ ...discovery, format: projectStableExecutionDecisionFormat(discovery.contract, catalog.descriptors) }) * 0.65);
     expect(schemaBytes(discovery)).toBeLessThan(schemaBytes(writing));
   });
 
@@ -104,9 +85,8 @@ describe("EA cache schemas with the installed default catalog", () => {
     const fixture = await createFullCatalogDecisionFixture(catalog.descriptors);
     const initial = fixture.input();
     const current = payload(fixture, initial);
-    await fixture.scope("open", groupIds(catalog.descriptors));
     // Reproduce the original schema mistake while preserving every initial message.
-    const allCatalog = payload(fixture, { ...initial, format: fixture.input().format });
+    const allCatalog = payload(fixture, { ...initial, format: projectStableExecutionDecisionFormat(initial.contract, catalog.descriptors) });
     expect(allCatalog.input).toEqual(current.input);
     expect(current.tools).not.toEqual(allCatalog.tools);
     const initialBytes = Buffer.byteLength(JSON.stringify(current), "utf8");
@@ -140,11 +120,11 @@ describe("EA cache schemas with the installed default catalog", () => {
     const before = await createFullCatalogDecisionFixture(catalog.descriptors);
     const after = await createFullCatalogDecisionFixture(expanded);
     expect(JSON.stringify(after.input().format)).toBe(JSON.stringify(before.input().format));
-    await before.scope("open", ["read", "write"]);
-    await after.scope("open", ["read", "write"]);
+    await before.search("read_text");
+    await after.search("read_text");
     const first = before.input(), second = after.input();
     expect(JSON.stringify(second.format)).toBe(JSON.stringify(first.format));
     expect(JSON.stringify(tools(after, second))).toBe(JSON.stringify(tools(before, first)));
-    expect(selectedIds(second)).toEqual(expectedIds(catalog.descriptors, ["read", "write"]));
+    expect(selectedIds(second)).toEqual(["read_text"]);
   });
 });

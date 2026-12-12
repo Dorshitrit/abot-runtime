@@ -1,46 +1,7 @@
 import { createSandboxHostControl } from "../tool-sandbox-host.js";
 import { createSetupToolSandbox } from "./tool-sandbox.js";
-import { renderPluginPlatformNotice } from "../plugins/compatibility.js";
-import { escapeAttribute, escapeHtml } from "../../lib/text-format.js";
-
-function blockReason(plugin, capability) {
-  if (capability?.blockedReason) return capability.blockedReason;
-  if (plugin.blockedByGlobalPolicy)
-    return "Blocked by the global plugin policy.";
-  if (capability && plugin.pluginEnabled === false)
-    return "Enable this plugin to choose individual tools.";
-  return capability?.blockedByPolicy
-    ? "Blocked by an existing plugin policy rule."
-    : "";
-}
-
-function checkbox(plugin, capability, busy) {
-  const reason = blockReason(plugin, capability);
-  const enabled = capability
-    ? capability.enabled === true
-    : plugin.pluginEnabled === true;
-  const id = capability?.id || plugin.id;
-  const description = capability?.description || "";
-  const version =
-    !capability && plugin.version
-      ? `<small class="runtime-plugin-version">v${escapeHtml(plugin.version)}</small>`
-      : "";
-  return `<label class="runtime-plugin-choice${capability ? "" : " runtime-plugin-master"}">
-    <input type="checkbox" data-runtime-plugin-toggle="${escapeAttribute(plugin.id)}" ${capability ? `data-runtime-capability="${escapeAttribute(capability.id)}"` : ""} ${enabled && !reason ? "checked" : ""} ${busy || reason ? "disabled" : ""} />
-    <span><strong>${escapeHtml(id)}</strong>${version}${description ? `<small class="runtime-plugin-description" title="${escapeAttribute(description)}">${escapeHtml(description)}</small>` : ""}${reason ? `<small class="runtime-plugin-block">${escapeHtml(reason)}</small>` : ""}</span>
-  </label>`;
-}
-
-function renderPluginCard(plugin, busy) {
-  const capabilities = plugin.capabilities || [];
-  return `<li class="runtime-plugin-card">
-    ${checkbox(plugin, null, busy)}
-    <p class="runtime-plugin-summary" title="${escapeAttribute(plugin.description || "")}">${escapeHtml(plugin.description || "Installed Runtime plugin.")}</p>
-    ${renderPluginPlatformNotice(plugin.compatibility)}
-    <div class="runtime-plugin-tools-heading"><span>Tools</span><span>${plugin.selectedCapabilityCount} of ${capabilities.length} selected</span></div>
-    <ul class="runtime-plugin-capabilities" aria-label="${escapeAttribute(`Tools in ${plugin.id}`)}">${capabilities.map((capability) => `<li>${checkbox(plugin, capability, busy)}</li>`).join("")}</ul>
-  </li>`;
-}
+import { escapeHtml } from "../../lib/text-format.js";
+import { pluginBlockReason, pluginsPerPage, renderPluginFooter, renderPluginPicker, renderPluginReview } from "./plugin-pages.js";
 
 export function createSetupPluginStep({
   container,
@@ -52,6 +13,8 @@ export function createSetupPluginStep({
 }) {
   const state = {
     snapshot: null,
+    page: 0,
+    view: "pick",
     loaded: false,
     busy: false,
     error: "",
@@ -60,6 +23,7 @@ export function createSetupPluginStep({
   const host = createSandboxHostControl(toolSandboxClient);
   const sandbox = createSetupToolSandbox(toolSandboxClient);
   const sandboxReloadMessage = "Could not confirm the sandbox preference. Reload the selection before continuing.";
+  const expanded = new Set();
   let generation = 0;
   let focusTarget = null;
   const isCurrentPluginOperation = (revision, environment) =>
@@ -69,13 +33,71 @@ export function createSetupPluginStep({
     generation += 1;
     host.mount(null);
     sandbox.reset();
+    expanded.clear();
     focusTarget = null;
     Object.assign(state, {
       snapshot: null,
+      page: 0,
+      view: "pick",
       loaded: false,
       busy: false,
       error: "",
       message: "",
+    });
+  }
+
+  function receiveSnapshot(snapshot) {
+    const plugins = snapshot.plugins.filter((plugin) => plugin.onboardingAvailable === true);
+    state.snapshot = { ...snapshot, plugins };
+    state.page = Math.min(state.page, Math.max(0, Math.ceil(plugins.length / pluginsPerPage) - 1));
+  }
+
+  function onLastPage() {
+    return (state.page + 1) * pluginsPerPage >= (state.snapshot?.plugins.length ?? 0);
+  }
+
+  function navigate(view, page = state.page) {
+    state.view = view;
+    state.page = page;
+    state.message = "";
+    focusTarget = null;
+    onChange({ focus: true });
+  }
+
+  function next() {
+    if (!state.loaded || state.busy || state.error) return true;
+    if (state.view === "review") return false;
+    if (onLastPage()) navigate("review");
+    else navigate("pick", state.page + 1);
+    return true;
+  }
+
+  function back() {
+    if (state.busy) return true;
+    if (state.view === "review") navigate("pick");
+    else if (state.page > 0) navigate("pick", state.page - 1);
+    else return false;
+    return true;
+  }
+
+  function click(action, target) {
+    if (!state.loaded || state.busy || state.error) return;
+    if (action === "plugins-review" && state.view === "pick") {
+      navigate("review");
+      return;
+    }
+    if (action !== "plugins-edit" || state.view !== "review") return;
+    const pluginId = target?.dataset.pluginId;
+    const index = state.snapshot.plugins.findIndex((plugin) => plugin.id === pluginId);
+    if (index < 0) return;
+    expanded.add(pluginId);
+    navigate("pick", Math.floor(index / pluginsPerPage));
+  }
+
+  function footer({ disabled, hasComputerStep }) {
+    return renderPluginFooter({
+      review: state.view === "review", lastPage: onLastPage(),
+      canContinue: state.loaded && !state.error, disabled, hasComputerStep,
     });
   }
 
@@ -92,7 +114,7 @@ export function createSetupPluginStep({
         sandbox.load(environment, () => isCurrentPluginOperation(revision, environment)),
       ]);
       if (!isCurrentPluginOperation(revision, environment)) return;
-      state.snapshot = snapshot;
+      receiveSnapshot(snapshot);
       state.loaded = true;
       if (sandbox.needsConfirmation) state.error = sandboxReloadMessage;
     } catch {
@@ -118,9 +140,11 @@ export function createSetupPluginStep({
       ? plugin?.capabilities?.find((entry) => entry.id === capabilityId)
       : null;
     if (
-      !sandboxToggle && (!plugin || (capabilityId && !capability) || blockReason(plugin, capability))
+      !sandboxToggle && (!plugin || (capabilityId && !capability) || pluginBlockReason(plugin, capability))
     )
       return;
+    const details = target.closest?.("[data-setup-plugin-tools]");
+    if (details?.open) expanded.add(pluginId);
     const enabled = target.checked === true;
     const revision = ++generation;
     const environment = getEnvironmentId();
@@ -137,7 +161,7 @@ export function createSetupPluginStep({
         const snapshot = await setPlugin({
           pluginId, enabled, ...(capabilityId ? { capabilityId } : {}),
         });
-        if (isCurrent()) state.snapshot = snapshot;
+        if (isCurrent()) receiveSnapshot(snapshot);
       }
       if (!isCurrent()) return;
       state.message =
@@ -156,24 +180,30 @@ export function createSetupPluginStep({
     }
   }
 
-  function markup() {
+  function markup(nativeMemory = false) {
     const plugins = state.snapshot?.plugins || [];
     const globalBlocked =
       state.snapshot?.selection?.enabled === false ||
       state.snapshot?.selection?.deny?.includes("*");
     return `<div class="runtime-setup-plugins">
-      <p class="runtime-setup-feedback">All installed plugins start selected in a new setup. Host compatibility determines which plugins can load. Turn off anything you do not need.</p>
       ${globalBlocked ? '<p class="runtime-setup-feedback">An existing global policy blocks plugins. Your saved policy is preserved.</p>' : ""}
       ${state.error ? `<p class="runtime-setup-feedback error" role="alert">${escapeHtml(state.error)}</p><button type="button" class="runtime-setup-inline-action" data-runtime-setup-action="plugins-reload">Reload selection</button>` : state.message ? `<p class="runtime-setup-feedback" role="status">${escapeHtml(state.message)}</p>` : ""}
       ${state.busy ? '<p class="runtime-setup-feedback" role="status">Saving or loading plugin selection…</p>' : ""}
-      ${sandbox.markup(state.busy)}
-      <ul class="runtime-plugin-list">${plugins.map((plugin) => renderPluginCard(plugin, state.busy || sandbox.needsConfirmation)).join("")}</ul>
-      ${state.loaded && !plugins.length ? '<p class="runtime-setup-feedback">No installed plugins found. You can add plugins later.</p>' : ""}
+      ${state.view === "review"
+        ? renderPluginReview(plugins, { busy: state.busy, nativeMemory, sandbox: sandbox.markup(state.busy) })
+        : renderPluginPicker(plugins, state.page, { loaded: state.loaded, busy: state.busy || sandbox.needsConfirmation, nativeMemory, expanded })}
     </div>`;
   }
 
   function afterPaint({ restoreFocus = true } = {}) {
     host.mount(container.querySelector?.("[data-tool-sandbox-host]"));
+    for (const details of container.querySelectorAll?.("[data-setup-plugin-tools]") || []) {
+      details.addEventListener("toggle", () => {
+        if (!details.isConnected) return;
+        if (details.open) expanded.add(details.dataset.setupPluginTools);
+        else expanded.delete(details.dataset.setupPluginTools);
+      });
+    }
     for (const input of container.querySelectorAll?.(
       "[data-runtime-plugin-toggle]",
     ) || []) {
@@ -193,5 +223,5 @@ export function createSetupPluginStep({
     if (!state.busy) focusTarget = null;
   }
 
-  return { state, reset, load, markup, afterPaint, toggle, hide: () => host.mount(null) };
+  return { state, reset, load, markup, footer, next, back, click, afterPaint, toggle, hide: () => host.mount(null) };
 }

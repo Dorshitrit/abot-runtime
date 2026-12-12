@@ -2,7 +2,8 @@ import { lstat, rename } from "node:fs/promises";
 import { join } from "node:path";
 import type { SandboxCommandProcess } from "../../../plugin-contract/command-sandbox.js";
 import { startLinuxSandbox, verifyLinuxSandboxScratch } from "../linux/index.js";
-import { collectGuestChanges, type GuestChange, type InputFingerprint } from "./changes.js";
+import { collectGuestChanges, type DirectoryChanges, type GuestChange, type InputFingerprint } from "./changes.js";
+import { trackGuestProjectFiles } from "./project-file-tracking.js";
 
 export async function linuxScratch(): Promise<string> {
   const uid = process.getuid?.();
@@ -13,15 +14,15 @@ export async function linuxScratch(): Promise<string> {
 }
 
 export type IsolatedExecution = {
-  command: string; relativeCwd: string; timeoutMs: number; signal: AbortSignal;
+  command: string; relativeCwd: string; timeoutMs: number; signal: AbortSignal; trackProjectMutations?: boolean;
 };
 export type ChildWithChanges = Omit<SandboxCommandProcess, "completion"> & {
-  completion: Promise<{exitCode: number | null; timedOut?: true; changes: GuestChange[]; omitted: number}>;
+  completion: Promise<{exitCode: number | null; timedOut?: true; changes: GuestChange[]; omitted: number; directories?: DirectoryChanges}>;
 };
 
 export async function runLinuxCopy(
   directory: string, baseline: ReadonlyMap<string, InputFingerprint>, npmDirectory: string | undefined,
-  request: IsolatedExecution,
+  request: IsolatedExecution, directories: ReadonlySet<string>,
 ): Promise<ChildWithChanges> {
   if (npmDirectory) {
     const install = await startLinuxSandbox({
@@ -45,11 +46,16 @@ export async function runLinuxCopy(
     }
   }
   request.signal.throwIfAborted();
-  const child = await startLinuxSandbox({directory, ...request});
+  const tracking = request.trackProjectMutations ? await trackGuestProjectFiles(directory, baseline.keys(), request.signal) : undefined;
+  const child = await startLinuxSandbox({directory, ...request}).catch(async error => {
+    await tracking?.close();
+    throw error;
+  });
   const completion = child.completion.then(async result => {
     if (request.signal.aborted || result.timedOut || result.exitCode === null)
       return { ...result, changes: [], omitted: 0 };
-    return { ...result, ...await collectGuestChanges(directory, baseline, request.signal) };
-  });
+    const originalDirectories = request.trackProjectMutations ? directories : undefined;
+    return { ...result, ...await collectGuestChanges(directory, baseline, request.signal, tracking, originalDirectories) };
+  }).finally(() => tracking?.close());
   return { ...child, completion };
 }

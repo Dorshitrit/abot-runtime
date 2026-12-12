@@ -1,5 +1,6 @@
+import type { ModelStep } from "../../../shared/model-steps.js";
+import { isValidSemanticCompactionContinuation } from "./continuation-contract.js";
 import {
-  SEMANTIC_COMPACTION_TEXT_MAX_LENGTH,
   type SemanticCompactionContinuation,
   type SemanticCompactionDigest,
   type SemanticCompactionSourceIdentity,
@@ -49,6 +50,7 @@ export function parseSemanticCompactionOutput(
   text: string,
   expectedSources: readonly SemanticCompactionSourceIdentity[],
   sourceKeyOffset = 0,
+  allowedConsumers: readonly ModelStep[] = [],
 ): SemanticCompactionParseResult {
   let decoded: unknown;
   try {
@@ -63,7 +65,7 @@ export function parseSemanticCompactionOutput(
     return failure("context_compaction_output_shape_invalid");
   }
   const continuation = parseContinuation(decoded.continuation);
-  if (!continuation) {
+  if (!continuation || !isValidSemanticCompactionContinuation(continuation, allowedConsumers)) {
     return failure("context_compaction_continuation_invalid");
   }
   const digests = decoded.sourceDigests;
@@ -113,16 +115,16 @@ export function parseSemanticCompactionOutput(
 function parseContinuation(
   value: Record<string, unknown>,
 ): SemanticCompactionContinuation | undefined {
-  const currentState = boundedText(value.currentState);
-  const nextStep = boundedText(value.nextStep);
-  const completed = boundedTextList(value.completed);
-  const findings = boundedTextList(value.findings);
-  const evidenceRefs = boundedTextList(value.evidenceRefs);
-  const artifacts = boundedTextList(value.artifacts);
-  const decisions = boundedTextList(value.decisions);
-  const failedApproaches = boundedTextList(value.failedApproaches);
-  const openWork = boundedTextList(value.openWork);
-  const blockers = boundedTextList(value.blockers);
+  const currentState = parseText(value.currentState);
+  const nextStep = parseText(value.nextStep);
+  const completed = parseTextList(value.completed);
+  const findings = parseTextList(value.findings);
+  const evidenceRefs = parseTextList(value.evidenceRefs);
+  const artifacts = parseTextList(value.artifacts);
+  const decisions = parseTextList(value.decisions);
+  const failedApproaches = parseTextList(value.failedApproaches);
+  const openWork = parseTextList(value.openWork);
+  const blockers = parseTextList(value.blockers);
   if (
     !currentState ||
     !nextStep ||
@@ -151,19 +153,15 @@ function parseContinuation(
   });
 }
 
-function boundedText(value: unknown): string | undefined {
+function parseText(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const normalized = value.trim();
-  return normalized.length > 0 &&
-    normalized.length <= SEMANTIC_COMPACTION_TEXT_MAX_LENGTH
-    ? normalized
-    : undefined;
+  return value.trim();
 }
 
 /** Any number of entries: the checkpoint token budget bounds the list, not a count the provider may not enforce. */
-function boundedTextList(value: unknown): readonly string[] | undefined {
+function parseTextList(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const entries = value.map(boundedText);
+  const entries = value.map(parseText);
   return entries.some((entry) => entry === undefined)
     ? undefined
     : Object.freeze(entries as string[]);

@@ -4,7 +4,8 @@ import type { ExecutionPolicyAuthoritySnapshot, RoleCallLedgerHead } from "../..
 import { createModelStepCompactionController } from "../model-step-compaction.js";
 import type { SemanticCompactionRequest } from "../semantic-compaction/generation-contracts.js";
 import { hasSuperContextContract } from "../super-context-policy.js";
-import { createWorkerReportDigestProjection } from "../super-worker-report-checkpoint-digests.js";
+import { createSuperResultHandoffProjection } from "../super-result-handoff-projection.js";
+import { createSuperResultHandoffDigestLookup } from "../super-result-handoff-digests.js";
 import { projectSuperContinuation } from "./continuation-projection.js";
 import { generateSuperCompactionCandidate } from "./run.js";
 import { createPlannerDependencySelection } from "../semantic-compaction/super-dependency-result-source.js";
@@ -44,17 +45,26 @@ export function createPolicyModelStepCompactionController(
     hasSuperContextContract(matchingHead.policy.authority, "delegated.planner")
     ? matchingHead.state.calls.find(frame => frame === options.call && frame.status === "active" && frame.dependencyResultRefs.length) : undefined;
   const plannerDependencies = activePlanner && matchingHead ? createPlannerDependencySelection(matchingHead, activePlanner) : undefined;
+  const recipient = matchingHead?.state.calls.find(frame => frame.callId === matchingHead.state.activeCallId &&
+    frame.callId === options.call.callId && frame.roleId === options.call.roleId && frame.objective === options.call.objective &&
+    (frame === options.call || frame.roleId === "worker" && options.superWorkerCompaction?.invocationAttempt === frame.activationCount &&
+      (options.call.activationCount === undefined || options.call.activationCount === frame.activationCount)));
+  const handoff = matchingHead && recipient && createSuperResultHandoffProjection(
+    matchingHead, recipient, plannerDependencies,
+    createSuperResultHandoffDigestLookup(matchingHead, recipient, request.contextCompactionStore, request.prompt),
+  );
   const controller = createModelStepCompactionController(
     request,
     {
       ...options, projectContinuation: projectSuperContinuation,
       superPlannerDependencies: plannerDependencies,
+      ...(handoff ? { projectSourceInput: handoff.projectSourceInput } : {}),
     },
     generateSuperCompactionCandidate,
   );
-  if (!matchingHead) return controller;
+  if (!handoff) return controller;
   return Object.freeze({
     ...controller,
-    projectProviderMessages: createWorkerReportDigestProjection(matchingHead, options.call.callId),
+    projectProviderMessages: handoff.projectProviderMessages,
   });
 }

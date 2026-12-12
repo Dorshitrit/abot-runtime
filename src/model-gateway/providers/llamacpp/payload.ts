@@ -1,5 +1,7 @@
 import { isFiniteReasoningBudgetTokens, type ModelReasoningBudget } from "../../../shared/model-reasoning.js";
 import { resolveModelGatewayFormat } from "../../structured-output/format-contract.js";
+import type { ResolvedModelInvocation } from "../../types.js";
+import { localReasoningInstructions } from "../../policy/local-reasoning-instructions.js";
 import type { ModelProviderInvocationParams } from "../contracts.js";
 import { projectLlamaCppMessages } from "./message-projection.js";
 import { projectLlamaCppFormat } from "./schema-format.js";
@@ -16,12 +18,14 @@ export type LlamaCppChatPayload = Record<string, unknown> & { messages: Record<s
 export function buildLlamaCppChatPayload(
   { requestBody, invocation, endpoint }: Pick<ModelProviderInvocationParams, "requestBody" | "invocation" | "endpoint">,
 ): LlamaCppChatPayload {
+  const reasoning = projectLlamaCppReasoningControls(invocation);
   const payload: LlamaCppChatPayload = {
     model: invocation.model,
-    messages: projectLlamaCppMessages(requestBody, invocation, endpoint),
+    messages: projectLlamaCppMessages(requestBody, projectLlamaCppInstructions(invocation, reasoning), endpoint),
     stream: true,
     stream_options: { include_usage: true },
     reasoning_format: "deepseek",
+    ...reasoning,
   };
   const generation = invocation.profile.generation;
   if (typeof generation.temperature === "number" && Number.isFinite(generation.temperature)) {
@@ -33,18 +37,37 @@ export function buildLlamaCppChatPayload(
   projectResolvedModelParameters(payload, "llamacpp", invocation.parameters);
   const format = projectLlamaCppFormat(resolveModelGatewayFormat(requestBody.format, invocation.format));
   if (format) payload.response_format = format;
+  return payload;
+}
+
+type LlamaCppReasoningControls = {
+  reasoning_effort?: ResolvedModelInvocation["think"];
+  chat_template_kwargs?: { enable_thinking: boolean };
+  reasoning_budget_tokens?: number;
+};
+
+function projectLlamaCppReasoningControls(invocation: ResolvedModelInvocation): LlamaCppReasoningControls {
+  const controls: LlamaCppReasoningControls = {};
   if (invocation.think !== undefined) {
-    payload.reasoning_effort = invocation.think;
-    payload.chat_template_kwargs = { enable_thinking: invocation.think !== "none" };
+    controls.reasoning_effort = invocation.think;
+    controls.chat_template_kwargs = { enable_thinking: invocation.think !== "none" };
   }
   const thinkingIsDisabled = invocation.think === "none";
   if (thinkingIsDisabled) {
-    if (invocation.parameters?.controls.thinking_budget?.mode !== "omit") payload.reasoning_budget_tokens = 0;
-    return payload;
+    if (invocation.parameters?.controls.thinking_budget?.mode !== "omit") controls.reasoning_budget_tokens = 0;
+    return controls;
   }
   if (invocation.reasoningBudget) {
-    payload.reasoning_budget_tokens = nativeReasoningBudgetTokens(invocation.reasoningBudget);
-    payload.chat_template_kwargs = { enable_thinking: true };
+    controls.reasoning_budget_tokens = nativeReasoningBudgetTokens(invocation.reasoningBudget);
+    controls.chat_template_kwargs = { enable_thinking: true };
   }
-  return payload;
+  return controls;
+}
+
+export function projectLlamaCppInstructions(
+  invocation: ResolvedModelInvocation,
+  controls = projectLlamaCppReasoningControls(invocation),
+): string[] {
+  const enabled = controls.chat_template_kwargs?.enable_thinking === true && controls.reasoning_budget_tokens !== 0;
+  return localReasoningInstructions(invocation, enabled);
 }

@@ -1,5 +1,6 @@
 import { projectSessionSnapshot, type SessionSnapshotOptions } from "./snapshot.js";
 import { randomUUID } from "node:crypto";
+import { outputStopReasonFields } from "../shared/completion-disposition.js";
 import {
   AutomationSessionLockedError,
   createAutomationSessionAccess,
@@ -367,6 +368,8 @@ export class SessionService {
       grounding?: SessionMessageGrounding;
       observationMeta?: SessionMessageObservationMeta;
       observationContent?: string;
+      outputStopReason?: SessionMessage["outputStopReason"];
+      executionReceipt?: SessionMessage["executionReceipt"];
       thinkingTrace?: SessionThinkingTraceEntry[];
       source?: SessionMessageSource;
       taskType?: SessionMessageTaskType;
@@ -399,6 +402,8 @@ export class SessionService {
         grounding: options.grounding,
         observationMeta: options.observationMeta,
         observationContent: options.observationContent,
+        ...outputStopReasonFields(role === "assistant" && options.outputStopReason),
+        ...(options.executionReceipt ? { executionReceipt: options.executionReceipt } : {}),
         thinkingTrace: options.thinkingTrace,
       });
       session.messageCount = session.messages.length;

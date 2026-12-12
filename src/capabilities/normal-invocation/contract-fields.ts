@@ -104,6 +104,20 @@ export function boundedInteger(
   return value;
 }
 
+export function parseDirectInvocationOnly(value: unknown, path: string): { directInvocationOnly?: boolean } {
+  if (value === undefined) return {};
+  if (typeof value !== "boolean") throw new Error(`${path} must be a boolean`);
+  return { directInvocationOnly: value };
+}
+
+export function parseOperationPriority(value: unknown, path: string): { priority?: number } {
+  if (value === undefined) return {};
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+    throw new Error(`${path} must be a safe integer`);
+  }
+  return { priority: value };
+}
+
 export function finiteNumber(
   toolName: string,
   path: string,

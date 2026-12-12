@@ -670,6 +670,40 @@ cannot be lifted here. Shared bare-tool rules, wildcards, missing-plugin IDs and
 selectors that affect another plugin remain unchanged; review them under
 **Saved rules** and edit them in the displayed model configuration file.
 
+### Experimental Code Mode
+
+Set `plugins.codeMode` to `true` on an `execution-agent-v1` model profile
+and enable the Runtime command sandbox. In an interactive Full or Full+
+request, the EA searches for the underlying operations. A search with eligible
+reads offers `enter_code_mode` alongside the direct actions. The EA selects the reads it needs.
+Entry runs no tools. The next decision receives `run_code_mode`, script syntax, and those operations' input
+and declared result-data schemas. A later script decision requires fresh entry.
+Ask uses the ordinary approval flow for each plugin call. Full and Full+ use the same
+permission policy as direct calls. If an adapter requires approval for the
+resolved arguments, the chain stops before that operation runs.
+
+Use `call("operation-id", {"control": value})` with the exact identifiers from
+the active catalog. A script can pass one operation's result into the next
+and return only the fields needed for the answer. For example, a library
+plugin offering `catalog.find` and `catalog.details` could be queried like this.
+
+```python
+found = call("catalog.find", {"title": "Middlemarch"})
+book = call("catalog.details", {"book-id": found["data"]["items"][0]["id"]})
+return {"title": book["data"]["title"], "author": book["data"]["author"]}
+```
+
+The fixed interpreter evaluates the script in an empty managed sandbox.
+The Runtime dispatches each eligible read through its request-bound plugin
+implementation. The model receives the selected return value. Intermediate
+results stay out of the model conversation.
+
+One script can make up to eight reads within 90 seconds. A missing field,
+failed read or unavailable sandbox stops the chain. Writes, reads marked
+`directInvocationOnly`, operations requiring a separately authored payload,
+attachment binding or a role-relative path, and scheduled requests use direct
+operations.
+
 For public or multi-model installs, keep each model's detailed calibration in a
 separate model profile file instead of expanding the main runtime config:
 

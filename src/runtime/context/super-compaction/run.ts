@@ -16,8 +16,8 @@ import {
 } from "./continuation.js";
 import { foldSuperCompactionSource } from "./source-fold.js";
 import { prepareSuperSourceInventory } from "./source-inventory.js";
-import { projectCompactionSourceInput } from "../compaction-source-input.js";
 import { repairSuperConsumerEnvelope } from "./consumer-envelope-repair.js";
+import { RETAINED_PREFIX, RETAINED_SUFFIX } from "./checkpoint-excerpts.js";
 
 /** SUPER authors bounded ranges; the shared controller alone projects and commits. */
 export async function generateSuperCompactionCandidate(
@@ -26,7 +26,7 @@ export async function generateSuperCompactionCandidate(
   const steering = resolveRequestSteeringInbox(params.request.requestSteering);
   assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
   const sources = prepareSuperSourceInventory(params);
-  const { budget, sourceCharacterLimits, floor } = await prepareSuperCheckpointBudget(
+  const { budget, sourcePlans, floor } = await prepareSuperCheckpointBudget(
     params,
     sources,
   );
@@ -35,29 +35,26 @@ export async function generateSuperCompactionCandidate(
     ? projectSuperContinuation(params.previous.continuation).text
     : undefined;
   let lastHandoffInput: string | undefined;
-  for (const [index, source] of sources.entries()) {
+  for (const [index, plan] of sourcePlans.entries()) {
     params.request.abortSignal.throwIfAborted();
     params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index, totalUnits: sources.length });
-    const maxCharacters = sourceCharacterLimits[index]!;
+    const { source, modelInput, maxCharacters } = plan;
     const existing = params.previous?.sourceDigests[index];
     if (existing) {
       sourceDigests.push(existing);
       params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index + 1, totalUnits: sources.length });
       continue;
     }
-    const inputSource = projectCompactionSourceInput(source);
     lastHandoffInput = handoff;
-    const retainedText =
-      `Retained source (verbatim):\n${source.content}\nEnd of retained source.`;
-    if (hasBoundedSourceText(retainedText, maxCharacters)) {
+    if (plan.writingCharacters + RETAINED_PREFIX.length + RETAINED_SUFFIX.length <= maxCharacters) {
       sourceDigests.push(
         Object.freeze({
           sourceRef: source.sourceRef,
           sourceFingerprint: source.sourceFingerprint,
-          digest: `Retained source (verbatim):\n${inputSource.content}\nEnd of retained source.`,
+          digest: RETAINED_PREFIX + modelInput.content + RETAINED_SUFFIX,
         }),
       );
-      handoff = await continueSuperRetainedSource(params, inputSource, handoff);
+      handoff = await continueSuperRetainedSource(params, modelInput, handoff);
       params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index + 1, totalUnits: sources.length });
       continue;
     }
@@ -71,7 +68,7 @@ export async function generateSuperCompactionCandidate(
         ...params.binding,
         preservationObjective: params.preservationObjective,
       },
-      source: inputSource,
+      source: modelInput,
       maxCharacters,
       allowIntermediateJoins: true,
       boundSteeringVersion: params.boundSteeringVersion,
@@ -101,15 +98,9 @@ export async function generateSuperCompactionCandidate(
   });
   assertValidSemanticCompactionCheckpoint(candidate);
   const repaired = await repairSuperConsumerEnvelope({
-    params, candidate, sources, sourceCharacterLimits, budget, floor, lastHandoffInput,
+    params, candidate, sourcePlans, budget, floor, lastHandoffInput,
   });
-  const fitted = repaired ?? await fitSuperRetainedDigests(params, candidate, sources, sourceCharacterLimits, budget);
+  const fitted = repaired ?? await fitSuperRetainedDigests(params, candidate, sourcePlans, budget);
   assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
   return fitted;
-}
-
-function hasBoundedSourceText(text: string, maxCharacters: number): boolean {
-  if (!text.trim()) return false;
-  if (text !== text.trim()) return false;
-  return text.length <= maxCharacters;
 }

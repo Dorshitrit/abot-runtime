@@ -64,6 +64,7 @@ export const EXECUTION_AGENT_ROOT_CONTRACT: RequestRootContractAdapter =
         ...("interaction" in outcome.decision && outcome.decision.interaction
           ? { interaction: outcome.decision.interaction }
           : {}),
+        ...(outcome.nestedOperationAdmission ? { nestedOperationAdmission: outcome.nestedOperationAdmission } : {}),
         steeringVersion: outcome.steeringVersion,
       });
     },
@@ -107,26 +108,16 @@ function projectKernelDecision(
         selection: decision.selection,
         cause: decision.cause,
       });
-    case "open_capability_scope":
-      return Object.freeze({
-        action: "update_capability_scope" as const,
-        mode: "open" as const,
-        catalogGroupIds: decision.catalogGroupIds,
-        ...presentation,
-      });
-    case "extend_capability_scope":
-      return Object.freeze({
-        action: "update_capability_scope" as const,
-        mode: "extend" as const,
-        catalogGroupIds: decision.catalogGroupIds,
-        ...presentation,
-      });
+    case "discover_capabilities":
+      return { action: "update_capability_scope", mode: "discover", discovery: decision.discovery,
+        catalogGroupIds: decision.catalogGroupIds, ...presentation };
     case "invoke_capability":
       if (!decision.controls) {
         throw new Error("execution_agent_capability_controls_missing");
       }
       return Object.freeze({
         action: "invoke_capability" as const,
+        ...(decision.keepToolIds ? { keepToolIds: decision.keepToolIds } : {}),
         capabilityId: decision.capabilityId,
         ...(decision.authoringObjective ? { authoringObjective: decision.authoringObjective } : {}),
         controls: decision.controls,
@@ -141,6 +132,7 @@ function projectKernelDecision(
       }
       return Object.freeze({
         action: "invoke_capabilities" as const,
+        ...(decision.keepToolIds ? { keepToolIds: decision.keepToolIds } : {}),
         invocations: Object.freeze(
           decision.invocations.map((invocation) =>
             Object.freeze({

@@ -3,6 +3,7 @@ import { readConversationFiles, type SandboxConversationFile } from "../../runti
 import { readExecutionToolObservation } from "../../sessions/memory/execution-observation.js";
 import type { SessionRecord } from "../../sessions/types.js";
 import type { SandboxProjectIdentity } from "../../runtime/command-sandbox/request-authority.js";
+import { isAgentWorkSource } from "../../runtime/command-sandbox/agent-work-source.js";
 
 export type ConversationSandboxReceipt = {
   executionId: string; source: "local" | "companion"; changeSetId?: string;
@@ -32,8 +33,25 @@ function historicalResults(session: SessionRecord, requestId: string) {
   return results;
 }
 
+type SessionSource = Readonly<{session: SessionRecord; agentWorkDirectory?: string}>;
+
+/** A selected project saves its files. A projectless session saves into the agent work folder or keeps temporary files. */
+function receiptMatchesSessionSource(source: SessionSource, temporary: boolean): boolean {
+  if (source.session.project) return !temporary;
+  if (temporary) return true;
+  return Boolean(source.agentWorkDirectory);
+}
+
+/** A projectless manifest that names its source must name this environment's agent work folder. */
+function manifestSourceMatchesSession(source: SessionSource, identity: SandboxProjectIdentity | undefined): boolean {
+  if (!identity || source.session.project) return true;
+  return isAgentWorkSource(identity) && identity.directory === source.agentWorkDirectory;
+}
+
 /** Read the host event for this execution. Old sessions retained the same receipt in structured tool observations. */
-export async function conversationSandboxReceipts(session: SessionRecord, requestId: string, stateDir: string): Promise<ConversationSandboxReceipt[]> {
+export async function conversationSandboxReceipts(session: SessionRecord, requestId: string, stateDir: string,
+  agentWorkDirectory?: string): Promise<ConversationSandboxReceipt[]> {
+  const source: SessionSource = {session, agentWorkDirectory};
   const request = session.requests?.find(item => item.requestId === requestId && item.sessionId === session.id);
   if (!request) return [];
   let history: ReturnType<typeof historicalResults> | undefined;
@@ -59,7 +77,9 @@ export async function conversationSandboxReceipts(session: SessionRecord, reques
       if (current.source !== (companion ? "companion" : "local")) continue;
       if (!companion && reference(current.fileReceiptId)) {
         const manifest = await readConversationFiles(stateDir, session.id, requestId, current.fileReceiptId).catch(() => undefined);
-        if (manifest && temporary === !session.project && manifest.temporary === temporary && manifest.changeSetId === changeSetId) {
+        const manifestBelongsToSession = manifest !== undefined && receiptMatchesSessionSource(source, temporary) &&
+          manifestSourceMatchesSession(source, manifest.projectIdentity);
+        if (manifest && manifestBelongsToSession && manifest.temporary === temporary && manifest.changeSetId === changeSetId) {
           receipts.push({executionId, source: "local", temporary, changeSetId: manifest.changeSetId, files: manifest.files,
             ...(manifest.projectIdentity ? {projectIdentity: manifest.projectIdentity} : {})});
           continue;
@@ -81,7 +101,7 @@ export async function conversationSandboxReceipts(session: SessionRecord, reques
       if (current && (!isHostIdentifier(hostId) || !isHostIdentifier(connectionId))) continue;
       receipts.push({executionId, source: "companion", temporary: false, changeSetId,
         ...(isHostIdentifier(hostId) && isHostIdentifier(connectionId) ? {hostId, connectionId} : {})});
-    } else if (temporary === !session.project) {
+    } else if (receiptMatchesSessionSource(source, temporary)) {
       receipts.push({executionId, source: "local", temporary, changeSetId});
     }
   }

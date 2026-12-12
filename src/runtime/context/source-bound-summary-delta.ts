@@ -11,6 +11,63 @@ type SummaryChange = Readonly<{
   summaryText: string;
 }>;
 
+/** Find a nearby equal run after a small edit. All offsets address the original strings. */
+function nextInlineAnchor(output: string, summary: string, from: number, to: number, outputEnd: number, summaryEnd: number) {
+  const anchorSize = 8;
+  const lookahead = 16;
+  const target = summary.slice(to, Math.min(summaryEnd, to + lookahead + anchorSize));
+  let best = { from: outputEnd, to: summaryEnd };
+  let shortest = Infinity;
+  for (let offset = 0; offset <= lookahead && from + offset + anchorSize <= outputEnd; offset++) {
+    const match = target.indexOf(output.slice(from + offset, from + offset + anchorSize));
+    if (match < 0 || offset + match >= shortest) continue;
+    shortest = offset + match;
+    best = { from: from + offset, to: to + match };
+  }
+  return best;
+}
+
+/** Encode small changes against the output presented in the same receipt. */
+export function projectInlineOutputSummaryDelta(output: string, summary: string): string | undefined {
+  const maxChanges = Math.ceil(Math.min(output.length, summary.length) / 8);
+  if (Math.abs(output.length - summary.length) > maxChanges) return undefined;
+  if (output === summary) return undefined;
+  // Use whole code points for the model-facing literals; malformed strings stay verbatim.
+  if (/[\uD800-\uDFFF]/u.test(output) || /[\uD800-\uDFFF]/u.test(summary)) return undefined;
+
+  let from = 0;
+  let to = 0;
+  let outputEnd = output.length;
+  let summaryEnd = summary.length;
+  while (outputEnd && summaryEnd && output[outputEnd - 1] === summary[summaryEnd - 1]) {
+    outputEnd--;
+    summaryEnd--;
+  }
+  const changes = [];
+  let changedUnits = 0;
+  while (from < outputEnd || to < summaryEnd) {
+    if (from < outputEnd && to < summaryEnd && output[from] === summary[to]) {
+      from++;
+      to++;
+      continue;
+    }
+    const next = nextInlineAnchor(output, summary, from, to, outputEnd, summaryEnd);
+    const remove = next.from - from;
+    const insert = summary.slice(to, next.to);
+    changedUnits += Math.max(remove, insert.length);
+    if (changedUnits > maxChanges || changes.length >= MAX_CHANGES) return undefined;
+    // Move an edit boundary outside a surrogate pair while retaining the source's UTF-16 offsets.
+    const lead = from > 0 && /[\uD800-\uDBFF]/u.test(output[from - 1]!) ? 1 : 0;
+    const tail = /[\uDC00-\uDFFF]/u.test(output.charAt(next.from)) ? 1 : 0;
+    changes.push({ atUtf16Offset: from - lead, removeUtf16Units: lead + remove + tail,
+      insertText: summary.slice(to - lead, next.to + tail) });
+    from = next.from + tail;
+    to = next.to + tail;
+  }
+  const delta = JSON.stringify({ basis: "adapterResult.result.output", replacements: changes });
+  return Buffer.byteLength(JSON.stringify(delta)) < Buffer.byteLength(JSON.stringify(summary)) ? delta : undefined;
+}
+
 /** Split after a complete line terminator and preserve it verbatim, including the final one. */
 function contentLines(text: string): string[] {
   return text ? text.split(/(?<=\n)|(?<=\r)(?!\n)/u) : [];

@@ -8,6 +8,7 @@ export const RUNTIME_FILESYSTEM_SCOPE_KIND =
 export type RuntimeFilesystemScope = Readonly<{
   agentWorkRoot: string;
   hostPathSyntax: "posix" | "win32";
+  relativeModelPaths?: boolean;
 }>;
 
 type RuntimePathCapability = Readonly<{
@@ -18,6 +19,7 @@ type RuntimePathCapability = Readonly<{
 /** Uses the same frozen root supplied to the request-bound tool registry. */
 export function captureRuntimeFilesystemScope(
   requestWorkingDirectory?: string,
+  relativeModelPaths = false,
 ): RuntimeFilesystemScope | undefined {
   if (requestWorkingDirectory === undefined) return undefined;
   if (!isAbsolute(requestWorkingDirectory)) {
@@ -26,6 +28,7 @@ export function captureRuntimeFilesystemScope(
   return Object.freeze({
     agentWorkRoot: requestWorkingDirectory,
     hostPathSyntax: process.platform === "win32" ? "win32" : "posix",
+    ...(relativeModelPaths ? { relativeModelPaths: true } : {}),
   });
 }
 
@@ -82,11 +85,13 @@ export function buildRuntimeFilesystemScopeMessage(
       provenance: "request_bound_agent_work_directory",
       purpose: "interpret_runtime_filesystem_paths",
       hostPathSyntax: input.scope.hostPathSyntax,
-      agentWorkRoot: input.scope.agentWorkRoot,
+      ...(input.scope.relativeModelPaths ? { relativeRoot: "." } : { agentWorkRoot: input.scope.agentWorkRoot }),
       workingDirectory: input.workingDirectory ?? null,
       applicability: {
         canSelectWorkingDirectory: input.canSelectWorkingDirectory === true,
-        relativePathBase: "agentWorkRoot_plus_canonical_workingDirectory",
+        relativePathBase: input.scope.relativeModelPaths
+          ? "relativeRoot_plus_canonical_workingDirectory"
+          : "agentWorkRoot_plus_canonical_workingDirectory",
         absolutePathSyntax: "runtime_host",
         allowedLocations: "defined_and_validated_by_each_operation",
         pathControls: projectRuntimePathControls(input.capabilities ?? []),

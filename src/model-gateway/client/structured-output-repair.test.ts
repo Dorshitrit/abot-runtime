@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { CONCISE_LOCAL_REASONING } from "../policy/local-reasoning-instructions.js";
 import { createModelGatewayClient } from "../client.js";
 import { resolveModelInvocation } from "../policy/invocation-policy.js";
 import { buildLlamaCppChatPayload } from "../providers/llamacpp/payload.js";
@@ -84,7 +85,8 @@ test("carries format repair over JSON transport without persisting it on later i
   expect(bodies[2]).toEqual(bodies[0]);
   expect(payloads.map((payload) => payload.think)).toEqual(["high", false, "high"]);
   for (const payload of payloads) {
-    expect(payload.messages).toEqual(messages);
+    const expected = payload.think ? [{ role: "system", content: CONCISE_LOCAL_REASONING }, ...messages] : messages;
+    expect(payload.messages).toEqual(expected);
     expect(payload.format).toEqual(format.schema);
     expect(payload).not.toHaveProperty("structuredOutputRepair");
   }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { projectAnthropicFormat } from "./anthropic-format.js";
+import { inlineSchemaDefinition } from "./inline-schema-definition.js";
 
 const closed = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
   ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties, ...extra });
@@ -58,6 +59,47 @@ describe("anthropic format projection", () => {
     expect(projection.schema).toBe(schema);
   });
 
+  test("only writes out the designated definition when that restores enforcement", () => {
+    const shared = { type: "string" };
+    const ref = { $ref: "#/$defs/shared" };
+    const schema = { ...closed({ field: ref }), $defs: { shared } };
+    const format = { ...wrap(schema), strict: true, inlineableDefinition: "shared" };
+    expect(projectAnthropicFormat(format)).toMatchObject({ transport: "tool", schema: closed({ field: shared }),
+      enforcement: { strict: true } });
+    expect(projectAnthropicFormat(format, { strictTools: false })).toMatchObject({
+      transport: "tool", schema, enforcement: { strict: false, reason: "withheld" },
+    });
+    expect(projectAnthropicFormat({ ...wrap(schema), strict: true })).toMatchObject({
+      transport: "tool", schema, enforcement: { strict: false },
+    });
+    const otherReference = { ...closed({ field: ref, other: { $ref: "#/$defs/other" } }), $defs: { shared, other: shared } };
+    const blocked = projectAnthropicFormat({ ...format, schema: otherReference });
+    expect(blocked).toMatchObject({ transport: "tool", enforcement: { strict: false } });
+    if (blocked.transport !== "tool") throw new Error("expected tool transport");
+    expect(blocked.schema).toBe(otherReference);
+  });
+
+  test("only substitutes schema nodes, including properties whose names are schema keywords", () => {
+    const ref = { $ref: "#/$defs/shared" };
+    const target = { type: "string" };
+    const other = { $ref: "#/$defs/other" };
+    const body = closed({ $ref: ref, enum: { enum: [ref], default: ref }, list: { items: ref }, other });
+    const schema = { ...body, $defs: { shared: target, other: { type: "integer" } } };
+    expect(inlineSchemaDefinition(schema, "shared")).toEqual({
+      ...closed({ $ref: target, enum: { enum: [ref], default: ref }, list: { items: target }, other }),
+      $defs: { other: { type: "integer" } },
+    });
+    expect(body.properties.$ref).toBe(ref);
+  });
+
+  test("preserves the original schema when a reference has siblings or the chosen definition is recursive", () => {
+    const ref = { $ref: "#/$defs/shared" };
+    const sibling = { ...closed({ simple: ref, qualified: { ...ref, minLength: 2 } }), $defs: { shared: { type: "string" } } };
+    const recursive = { ...closed({ simple: ref }), $defs: { shared: closed({ next: ref }) } };
+    expect(inlineSchemaDefinition(sibling, "shared")).toBe(sibling);
+    expect(inlineSchemaDefinition(recursive, "shared")).toBe(recursive);
+  });
+
   test("uses a provider-safe tool name when the schema name is not one", () => {
     expect(projectAnthropicFormat(wrap(closed({ a: { type: "string" } }), "not a tool name")))
       .toMatchObject({ transport: "tool", toolName: "runtime_structured_output" });
@@ -85,6 +127,8 @@ describe("anthropic format projection", () => {
 
   test("rejects misplaced projection metadata on a bare schema", () => {
     expect(() => projectAnthropicFormat({ ...closed({ a: { type: "string" } }), postValidatedSchemaConstraints: [] }))
+      .toThrow("Provider projection metadata requires a valid json_schema format wrapper.");
+    expect(() => projectAnthropicFormat({ ...closed({}), inlineableDefinition: "shared" }))
       .toThrow("Provider projection metadata requires a valid json_schema format wrapper.");
   });
 });

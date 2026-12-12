@@ -36,8 +36,16 @@ test("remove and reinstall in one process loads new entry and transitive helper 
   const neighbor = f.path + "-neighbor";
   await mkdir(neighbor);
   const neighborFile = join(neighbor, "index.cjs");
-  await writeFile(neighborFile, "module.exports = { retained: true };");
+  const settingsFile = join(neighbor, "settings.json");
+  await writeFile(settingsFile, '{"retained":true}');
+  // The native CJS loader runs this ESM import, even under the test runner.
+  await writeFile(
+    neighborFile,
+    `module.exports = { load: require, settings: import('./settings.json', { with: { type: 'json' } }) };`,
+  );
   const shared = require(neighborFile);
+  const settings = (await shared.settings).default;
+  expect(require(settingsFile)).toBe(settings);
   const config = await createPluginSelectionFixture({
     allow: [f.input.pluginId],
   });
@@ -54,10 +62,15 @@ test("remove and reinstall in one process loads new entry and transitive helper 
   const entry = join(f.path, "src/index.cjs");
   const helper = join(f.path, "src/helper.cjs");
   expect(require.cache[entry]).toBeDefined();
-  expect(require.cache[helper]).toBeDefined();
+  const oldHelper = require.cache[helper];
+  expect(oldHelper).toBeDefined();
+  expect(shared.load(helper)).toBe("helper-1");
+  expect(require.cache[neighborFile]!.children).toContain(oldHelper);
   await removeRuntimePlugin(f, f.input);
   expect(require.cache[entry]).toBeUndefined();
   expect(require.cache[helper]).toBeUndefined();
+  expect(require.cache[neighborFile]!.children).not.toContain(oldHelper);
+  expect(require(settingsFile)).toBe(settings);
   expect(require(neighborFile)).toBe(shared);
   const download = sourceFetcher(await archive(2));
   const review = await inspectPluginPackage(f.rootDir, pluginSource, download);

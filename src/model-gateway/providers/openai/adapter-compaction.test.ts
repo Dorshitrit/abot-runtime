@@ -83,11 +83,13 @@ test("compaction keeps its input and real schema, then validates only terminal f
   expect(fixture.fetchImpl).toHaveBeenCalledOnce();
   const request = fixture.requests[0]!;
   const format = request.format as ModelGatewayJsonSchemaFormat;
-  const realFormat = createSemanticCompactionFormat([fixture.source], 1024);
+  const realFormat = createSemanticCompactionFormat(
+    [fixture.source], 1024, undefined, 0, fixture.params.binding.allowedConsumers,
+  );
   expect(request.modelStep).toBe("context.compact");
   expect(format.schema.properties).toEqual(realFormat.schema.properties);
   expect(format.postValidatedSchemaConstraints).toEqual(realFormat.postValidatedSchemaConstraints);
-  expect(format.postValidatedSchemaConstraints).toHaveLength(10);
+  expect(format.postValidatedSchemaConstraints).toHaveLength(9);
   const messages = request.messages;
   if (!Array.isArray(messages)) throw new Error("Expected compaction message array");
   if (!messages.every(isTextChatMessage)) throw new Error("Expected compaction text messages");

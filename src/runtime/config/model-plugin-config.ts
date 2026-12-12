@@ -1,31 +1,36 @@
-import { readNestedConfigStringArray } from "./utils.js";
+import { readNestedConfigStringArray, readOptionalBoolean } from "./utils.js";
 import {
+  validateOptionalBoolean,
   validateOptionalObject,
   validateOptionalStringArray,
 } from "./validation/runtime-config-field-validation.js";
 
-/** Runtime-only restrictions for the canonical request model profile. */
+/** Runtime-only tool settings for the canonical request model profile. */
 export type RuntimeModelPluginConfig = Readonly<{
   deny?: readonly string[];
+  codeMode?: boolean;
 }>;
 
 export function captureModelPluginConfig(
   config: RuntimeModelPluginConfig | undefined,
 ): RuntimeModelPluginConfig | undefined {
-  const deny = readNestedConfigStringArray(config, "deny");
-  if (!deny) return undefined;
-  return Object.freeze({ deny: Object.freeze(deny.sort()) });
+  return buildModelPluginConfig(config);
 }
 
 export function buildModelPluginConfig(
   value: unknown,
 ): RuntimeModelPluginConfig | undefined {
   const deny = readNestedConfigStringArray(value, "deny");
-  return captureModelPluginConfig(deny ? { deny } : undefined);
+  const codeMode = readOptionalBoolean(value, "codeMode") === true;
+  if (!deny && !codeMode) return undefined;
+  return Object.freeze({
+    ...(deny ? { deny: Object.freeze(deny.sort()) } : {}),
+    ...(codeMode ? { codeMode: true } : {}),
+  });
 }
 
 function isSupportedModelPluginField(key: string): boolean {
-  return key === "deny";
+  return key === "deny" || key === "codeMode";
 }
 
 export function validateModelPluginConfig(
@@ -52,14 +57,20 @@ export function validateModelPluginConfig(
     "deny",
     `${displayKey}.plugins.deny`,
   );
+  validateOptionalBoolean(issues, plugins, "codeMode", `${displayKey}.plugins.codeMode`);
 }
 
 export function modelPluginConfigSchema(): Record<string, unknown> {
   return {
     type: "object",
     description:
-      "Runtime-only restrictions applied to the entire request selected by this model profile. Global plugin restrictions still apply.",
+      "Runtime-only tool settings for requests selected by this model profile. Global plugin restrictions still apply.",
     properties: {
+      codeMode: {
+        type: "boolean",
+        default: false,
+        description: "Allow eligible Execution Agent requests to chain plugin reads in a sandboxed script.",
+      },
       deny: {
         type: "array",
         items: { type: "string" },

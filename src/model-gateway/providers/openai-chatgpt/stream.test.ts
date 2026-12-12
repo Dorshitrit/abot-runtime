@@ -48,6 +48,38 @@ describe.each(["raw", "chat"] as const)("ChatGPT %s completion", (endpoint) => {
   });
 });
 
+test.each(["raw", "chat"] as const)("a final answer cut off by the provider retains only its answer text on %s", async (endpoint) => {
+  const commentary = { type: "message", id: "progress", phase: "commentary" };
+  const cutoff = { type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } };
+  const result = await invoke(async () => response([
+    { type: "response.output_item.added", output_index: 0, item: commentary },
+    { ...delta, item_id: "progress", delta: "private progress" },
+    { type: "response.output_item.added", output_index: 1, item: finalMessage },
+    { ...delta, output_index: 1 }, cutoff,
+  ]), { ...request, modelStep: "supervisor.response" }, endpoint);
+  if (result.kind === "raw") {
+    expect(result.body).toMatchObject({ text: "answer", providerCompletionReason: "max_output_tokens" });
+  } else if (result.kind === "chat") {
+    const events: ModelGatewayEvent[] = [];
+    await result.stream({ emit: (event) => events.push(event) });
+    expect(events).toEqual([{ type: "content", text: "answer" }, { type: "done", done: true, doneReason: "max_output_tokens" }]);
+  } else throw new Error("expected inference result");
+});
+
+test("a commentary-only cutoff preserves the reason and usage and requires an incomplete status", async () => {
+  const events = [
+    { type: "response.output_item.added", output_index: 0, item: { type: "message", id: "progress", phase: "commentary" } },
+    { ...delta, item_id: "progress", delta: "draft" },
+  ];
+  const invokeFinal = (status?: string) => invoke(async () => response([...events, {
+    type: "response.incomplete", response: { status, usage: { input_tokens: 16, output_tokens: 8 }, incomplete_details: { reason: "max_output_tokens" } },
+  }]), { ...request, modelStep: "execution.response" });
+  await expect(invokeFinal("incomplete")).resolves.toMatchObject({
+    kind: "raw", body: { text: "", providerCompletionReason: "max_output_tokens", usage: { outputTokens: 8 } },
+  });
+  await expect(invokeFinal()).rejects.toThrow("response incomplete");
+});
+
 test("an EA file cutoff remains a typed stream failure without delivering file bytes", async () => {
   const cutoff = { type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } } };
   const result = await invoke(async () => response([delta, cutoff]), { ...request, modelStep: "execution.file_payload.raw" }, "chat");

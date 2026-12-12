@@ -3,14 +3,17 @@ import { createStructuredDecisionEnvelopeSchema } from "../../model/structured-d
 import { canOfferCapabilityBatchSelection, type CapabilityDescriptor } from "../../orchestration/capability-adapters/index.js";
 import { createMemoryRecallDecisionSchema } from "../memory-recall-decision.js";
 import { addExecutionInteractionSchemas } from "./interaction-decision.js";
-import { LOAD_CAPABILITIES_ACTION, loadCapabilitiesVariantProperties } from "./capability-load-contract.js";
-import { prepareExecutionAgentDecisionContract } from "./format.js";
+import {
+  SEARCH_RESULT_TEXT_ACTION, READ_RESULT_LINES_ACTION, resultTextSearchProperties, resultLineSelectionProperties,
+} from "./result-range-contract.js";
+import { codeModeEntryProperties, prepareExecutionAgentDecisionContract, toolRetentionProperties } from "./format.js";
 import { directResponseVariants, EXECUTION_AGENT_DIRECT_RESPONSE_MAX_LENGTH } from "./direct-response-contract.js";
+import { toolSearchProperties } from "../../orchestration/capability-adapters/tool-search.js";
 import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema.js";
 import {
   EXECUTION_AGENT_ACKNOWLEDGEMENT_MAX_LENGTH, EXECUTION_AGENT_TITLE_MAX_LENGTH,
   EXECUTION_AGENT_AUDIT_CRITERION_COUNT_MAX, EXECUTION_AGENT_AUDIT_CRITERION_ID_MAX_LENGTH,
-  EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX, EXECUTION_AGENT_CAPABILITY_SCOPE_GROUP_COUNT_MAX,
+  EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX,
   EXECUTION_AGENT_OBJECTIVE_MAX_LENGTH, EXECUTION_AGENT_RESPONSE_MAX_LENGTH,
   type ExecutionAgentDecisionContractOptions,
 } from "./contracts.js";
@@ -22,10 +25,13 @@ import {
 
 /** Structural offers follow the live contract; numeric limits and evidence remain runtime-validated. */
 export type StableExecutionAgentDecisionFormatOptions = Readonly<{
+  allowToolSearch?: boolean;
+  codeModeEntryOperationIds?: readonly string[];
+  codeModeOperationIds?: readonly string[];
+  selectToolsToKeep?: boolean;
+  retainableToolIds?: readonly string[];
   capabilities: readonly CapabilityDescriptor[];
-  loadableCapabilityIds?: readonly string[];
-  capabilityCatalogGroupIds: readonly string[];
-  activeCapabilityCatalogGroupIds: readonly string[] | null;
+  allowResultRange?: boolean;
   includeAcknowledgement: boolean;
   includeTitle: boolean;
   includeWorkingDirectory: boolean;
@@ -44,10 +50,13 @@ export function projectStableExecutionDecisionFormat(
   scopedCapabilities: readonly CapabilityDescriptor[],
 ): ModelGatewayJsonSchemaFormat {
   return createStableExecutionAgentDecisionFormat({
+    allowToolSearch: contract.allowToolSearch === true,
+    codeModeEntryOperationIds: contract.codeModeEntryOperationIds,
+    codeModeOperationIds: contract.codeModeOperationIds,
     capabilities: scopedCapabilities,
-    loadableCapabilityIds: contract.loadableCapabilityIds ?? [],
-    capabilityCatalogGroupIds: contract.capabilityCatalogGroupIds ?? [],
-    activeCapabilityCatalogGroupIds: contract.activeCapabilityCatalogGroupIds ?? null,
+    selectToolsToKeep: contract.selectToolsToKeep,
+    retainableToolIds: contract.retainableToolIds,
+    allowResultRange: contract.allowResultRange === true,
     includeAcknowledgement: contract.includeAcknowledgement === true,
     includeTitle: contract.includeTitle === true,
     includeWorkingDirectory: contract.includeWorkingDirectory === true,
@@ -67,8 +76,7 @@ export function createStableExecutionAgentDecisionFormat(
 ): ModelGatewayJsonSchemaFormat {
   const descriptors = options.capabilities.map((capability) => canonicalizeDecisionSchema(capability) as CapabilityDescriptor)
     .sort((left, right) => left.capabilityId < right.capabilityId ? -1 : Number(left.capabilityId > right.capabilityId));
-  const groupIds = [...options.capabilityCatalogGroupIds].sort();
-  const prepared = prepareExecutionAgentDecisionContract({ capabilities: descriptors, capabilityCatalogGroupIds: groupIds });
+  const prepared = prepareExecutionAgentDecisionContract({ capabilities: descriptors });
   const definitions = stableDecisionDefinitions();
   const capabilityGroups = stableCapabilitySelectionGroups(prepared.capabilities, definitions);
   const observationIds = new Set(prepared.observationCapabilities.map(({ capabilityId }) => capabilityId));
@@ -76,6 +84,7 @@ export function createStableExecutionAgentDecisionFormat(
     const ids = (group.capabilityId as { enum: string[] }).enum.filter((id) => observationIds.has(id));
     return ids.length === 0 ? [] : [{ ...group, capabilityId: { type: "string", enum: ids } }];
   });
+  const retention = toolRetentionProperties({ ...options, capabilities: descriptors });
   const presentation = stableDecisionPresentation(options);
   const workingDirectory = options.includeWorkingDirectory
     ? { workingDirectory: stableDecisionWorkingDirectory() } : {};
@@ -90,14 +99,7 @@ export function createStableExecutionAgentDecisionFormat(
     });
     variants.push(stableDecisionObject({ ...(recall.properties as ExecutionDecisionSchema), ...presentation }));
   }
-  const scopeTransition = projectStableCapabilityScopeTransition(groupIds, options.activeCapabilityCatalogGroupIds);
-  if (scopeTransition) {
-    const catalogGroupIds = {
-      type: "array", minItems: 1, maxItems: EXECUTION_AGENT_CAPABILITY_SCOPE_GROUP_COUNT_MAX,
-      items: { type: "string", enum: scopeTransition.catalogGroupIds },
-    };
-    add(scopeTransition.action, { catalogGroupIds });
-  }
+  if (options.allowToolSearch) add("search_tools", toolSearchProperties);
   add("respond");
   if (options.allowDirectResponse) {
     variants.push(...directResponseVariants(
@@ -106,11 +108,12 @@ export function createStableExecutionAgentDecisionFormat(
   }
   add("blocked", { response: stableDecisionText(EXECUTION_AGENT_RESPONSE_MAX_LENGTH) });
   for (const group of capabilityGroups)
-    add("invoke_capability", { ...group, ...workingDirectory });
+    add("invoke_capability", { ...group, ...retention, ...workingDirectory });
   if (canOfferCapabilityBatchSelection(prepared.observationCapabilities.map(({ capabilityId, partition }) => ({
     capabilityId, selectionSchema: partition.selectionSchema,
   })))) {
     add("invoke_capabilities", {
+      ...retention,
       invocations: {
         type: "array", minItems: 2, maxItems: EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX,
         items: observationGroups.length === 1 ? stableDecisionObject(observationGroups[0]!)
@@ -124,37 +127,29 @@ export function createStableExecutionAgentDecisionFormat(
     criterionIds: { type: "array", minItems: 1, maxItems: EXECUTION_AGENT_AUDIT_CRITERION_COUNT_MAX,
       items: stableDecisionText(EXECUTION_AGENT_AUDIT_CRITERION_ID_MAX_LENGTH) },
   });
-  const interactive = addExecutionInteractionSchemas(variants, options.allowUserInteraction);
+  const interactive = addExecutionInteractionSchemas(variants, options.allowUserInteraction, definitions);
   const projected = options.allowWorkPlan ? interactive.map((variant) => stableDecisionObject({
     ...(variant.properties as ExecutionDecisionSchema),
     workPlan: nullableDecisionField({ $ref: "#/$defs/workPlan" }),
-  })) : interactive;
-  // A load never reaches the kernel, so it carries neither an interaction nor a work-plan report.
-  const loadableCapabilityIds = [...(options.loadableCapabilityIds ?? [])].sort();
-  const offered = loadableCapabilityIds.length === 0 ? projected : [...projected, stableDecisionObject({
-    action: { type: "string", enum: [LOAD_CAPABILITIES_ACTION] },
-    ...loadCapabilitiesVariantProperties(loadableCapabilityIds) as ExecutionDecisionSchema,
-    ...presentation,
-  })];
+  })) : [...interactive];
+  // Input-only actions stay inside the EA and cannot carry a kernel interaction or work-plan report.
+  const codeModeEntry = codeModeEntryProperties(options);
+  if (codeModeEntry) projected.push(stableDecisionObject({ ...codeModeEntry, ...presentation }));
+  if (options.allowResultRange) projected.push(
+    stableDecisionObject({
+      action: { type: "string", enum: [READ_RESULT_LINES_ACTION] }, ...resultLineSelectionProperties(), ...presentation,
+    }),
+    stableDecisionObject({
+      action: { type: "string", enum: [SEARCH_RESULT_TEXT_ACTION] }, ...resultTextSearchProperties(), ...presentation,
+    }),
+  );
   if (!options.allowWorkPlan) delete definitions.workPlan;
   if (!options.includeWorkingDirectory) delete definitions.workingDirectory;
   const schema = canonicalizeDecisionSchema({
-    ...createStructuredDecisionEnvelopeSchema(offered),
+    ...createStructuredDecisionEnvelopeSchema(projected),
     ...(Object.keys(definitions).length > 0 ? { $defs: definitions } : {}),
   }) as ExecutionDecisionSchema;
   return { type: "json_schema", name: "execution_agent_decision", strict: true,
+    ...(definitions.interaction ? { inlineableDefinition: "interaction" } : {}),
     postValidatedSchemaConstraints: collectDecisionMaxLengthConstraints(schema), schema };
-}
-
-/** Only canonical scope transitions change this structural offer, never remaining limits. */
-function projectStableCapabilityScopeTransition(
-  knownGroupIds: readonly string[],
-  activeGroupIds: readonly string[] | null,
-) {
-  if (knownGroupIds.length === 0) return undefined;
-  if (activeGroupIds === null)
-    return { action: "open_capability_scope", catalogGroupIds: knownGroupIds };
-  const inactiveGroupIds = knownGroupIds.filter((groupId) => !activeGroupIds.includes(groupId));
-  if (inactiveGroupIds.length === 0) return undefined;
-  return { action: "extend_capability_scope", catalogGroupIds: inactiveGroupIds };
 }

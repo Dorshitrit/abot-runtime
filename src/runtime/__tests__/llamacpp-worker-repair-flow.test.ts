@@ -18,8 +18,8 @@ test.each(["first-system-only", "all-roles"] as const)(
     const base = await createSuperCompactionSourceFixture("worker-repair-with-evidence", "catalog.txt");
     const rejectedSummary = "Rejected candidate which must never become evidence.";
     const evidenceRefs = ["capability-execution-1"];
-    const invalid = { requiresExecution: true, remaining: "", established: rejectedSummary, evidenceRefs };
-    const corrected = { requiresExecution: false, remaining: "", established: "Catalog observed.", evidenceRefs };
+    const invalid = { remaining: "Read the missing range.", established: rejectedSummary, evidenceRefs };
+    const corrected = { remaining: "", established: "Catalog observed.", evidenceRefs };
     const gateway = createGateway(template, [
       JSON.stringify({ decision: { assessment: invalid, selection: { action: "return_result" } } }),
       JSON.stringify({ decision: { assessment: corrected, selection: { action: "return_result" } } }),
@@ -38,7 +38,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     expect(decision.action).toBe("return_result");
     if (decision.action !== "return_result") throw new Error("Expected returned execution evidence");
     expect(JSON.parse(decision.result)).toMatchObject({ kind: "runtime_worker_execution_report_v1",
-      assessment: { ...corrected, authority: "accepted_model_judgment" },
+      assessment: { ...corrected, requiresExecution: false, authority: "accepted_model_judgment" },
       executionOutcomes: [{ executionId: "capability-execution-1", outcome: "succeeded" }] });
     expect(decision.result).toContain("Complete catalog evidence.");
     expect(base.ledger.current()).toBe(base.head);
@@ -49,7 +49,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     const evidence = first!.request.messages.filter(message => message.role !== "system");
     expect(JSON.stringify(evidence)).toContain("Complete catalog evidence.");
     expect(repair!.request.messages.filter(message => message.role !== "system")).toEqual(evidence);
-    const validatorCode = "worker_evidence_assessment_invalid";
+    const validatorCode = "worker_fused_decision_inconsistent";
     for (const exchange of [first!, repair!]) {
       const counted = gateway.exchanges.find(candidate =>
         candidate.path === "/input-tokens" && isDeepStrictEqual(candidate.request.messages, exchange.request.messages)

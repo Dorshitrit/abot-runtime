@@ -9,7 +9,7 @@ import type {
 } from "./contracts.js";
 
 const INTERACTION_ACTIONS = new Set([
-  "open_capability_scope", "extend_capability_scope", "recall_memory",
+  "search_tools", "recall_memory",
   "invoke_capability", "invoke_capabilities", "invoke_planner", "invoke_auditor",
 ]);
 
@@ -17,40 +17,44 @@ function canAttachExecutionInteraction(action: unknown): boolean {
   return typeof action === "string" && INTERACTION_ACTIONS.has(action);
 }
 
-/** One nullable property keeps native strict schemas bounded without more variants. */
+function nullableInteractionSchema(): Record<string, unknown> {
+  return {
+    anyOf: [
+      { type: "null" },
+      {
+        type: "object", additionalProperties: false,
+        properties: {
+          kind: { type: "string", enum: ["message"] },
+          text: { type: "string", minLength: 1, maxLength: USER_INTERACTION_TEXT_MAX_LENGTH },
+        },
+        required: ["kind", "text"],
+      },
+    ],
+  };
+}
+
+/** Stable formats can share the message schema when several actions offer it. */
 export function addExecutionInteractionSchemas(
   variants: readonly Record<string, unknown>[],
   enabled: boolean,
+  definitions?: Record<string, unknown>,
 ): readonly Record<string, unknown>[] {
   if (!enabled) return variants;
-  return variants.map((variant) => {
-    const properties = variant.properties as Record<string, unknown>;
-    const action = properties.action as { enum: readonly unknown[] };
-    if (!canAttachExecutionInteraction(action.enum[0])) return variant;
-    return {
-      ...variant,
-      properties: {
-        ...properties,
-        interaction: {
-          anyOf: [
-            { type: "null" },
-            {
-              type: "object", additionalProperties: false,
-              properties: {
-                kind: { type: "string", enum: ["message"] },
-                text: {
-                  type: "string", minLength: 1,
-                  maxLength: USER_INTERACTION_TEXT_MAX_LENGTH,
-                },
-              },
-              required: ["kind", "text"],
-            },
-          ],
-        },
-      },
-      required: [...(variant.required as readonly string[]), "interaction"],
-    };
-  });
+  const carriers = new Set(variants.filter((variant) => {
+    const { action } = variant.properties as { action: { enum: readonly unknown[] } };
+    return canAttachExecutionInteraction(action.enum[0]);
+  }));
+  if (!carriers.size) return variants;
+  let interaction = nullableInteractionSchema();
+  if (definitions && carriers.size > 1) {
+    definitions.interaction = interaction;
+    interaction = { $ref: "#/$defs/interaction" };
+  }
+  return variants.map((variant) => carriers.has(variant) ? {
+    ...variant,
+    properties: { ...(variant.properties as Record<string, unknown>), interaction },
+    required: [...(variant.required as readonly string[]), "interaction"],
+  } : variant);
 }
 
 export function parseDecisionWithInteraction(

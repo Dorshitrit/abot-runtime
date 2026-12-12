@@ -82,7 +82,7 @@ describe("Planner return events across saved approval continuation", () => {
       });
       expect(resumed).toEqual({
         kind: "completed",
-        result: { output: "The delegated action settled." },
+        result: { output: "The delegated action settled.", executionReceipt: expect.any(Object) },
       });
       expect(fixture.events("role.returned")).toEqual([
         {

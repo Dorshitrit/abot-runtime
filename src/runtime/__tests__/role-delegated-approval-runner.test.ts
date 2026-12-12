@@ -214,7 +214,7 @@ describe("SUPER delegation events across saved approval continuation", () => {
       });
       expect(resumed).toEqual({
         kind: "completed",
-        result: { output: "The delegated action settled." },
+        result: { output: "The delegated action settled.", executionReceipt: expect.any(Object) },
       });
       expect(fixture.delegations()).toEqual(admittedDelegations);
       expect(fixture.selectSkills).toHaveBeenCalledTimes(2);
@@ -258,7 +258,7 @@ test("steering during approval artifact persistence resumes the caller without a
     }
   });
   const outcome = await runRequestRunner(fixture.makeRequest(), { durableApproval: true, persistArtifactPaths });
-  expect(outcome).toEqual({ kind: "completed", result: { output: "The delegated action settled." } });
+  expect(outcome).toEqual({ kind: "completed", result: { output: "The delegated action settled.", executionReceipt: expect.any(Object) } });
   expect(fixture.performed).not.toHaveBeenCalled();
   expect(fixture.executed).not.toHaveBeenCalled();
   expect(fixture.appliedDecisions).not.toHaveBeenCalled();

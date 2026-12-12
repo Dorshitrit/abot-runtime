@@ -1,4 +1,4 @@
-import type { RuntimeToolPathResolver } from "./tool-types.js";
+import type { ResolvedRuntimeToolPath, RuntimeToolPathResolver } from "./tool-types.js";
 import type { ToolRequestDisposer } from "./tool-media.js";
 
 /** Request-local effects that remain active after a tool returned. */
@@ -25,6 +25,8 @@ export type ToolRequestPreparationContext = Readonly<{
   runtimePathResolver?: RuntimeToolPathResolver;
   /** Host-scoped command directory authority. Only sandboxed command adapters consume it. */
   sandboxPathResolver?: RuntimeToolPathResolver;
+  /** Host-owned precondition for changing an existing selected-project file. */
+  backupBeforeFileMutation?: (target: ResolvedRuntimeToolPath, expectedSha256: string) => Promise<void>;
   requestState?: ToolRequestState;
   onRequestDispose?: ToolRequestDisposer;
 }>;

@@ -166,15 +166,15 @@ export function executionControlsLifecycleFixture(options: {
       rootTurns += 1;
       if (rootTurns === 1)
         return encode({
-          action: "open_capability_scope",
-          catalogGroupIds: ["files"],
+          action: "search_tools",
+          query: "read_source apply_selected",
         });
       if (steering.snapshot().version > 0 || selected)
         return encode({ action: "respond" });
       if (needsSource && rootTurns === 2)
         return encode({
           action: "invoke_capability",
-          capabilityId: "read_source",
+          capabilityId: "read_source", keepToolIds: [descriptor.capabilityId],
           workingDirectory: ".",
         });
       selected = true;

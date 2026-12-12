@@ -12,6 +12,8 @@ export type RequestHistoryMessage = Readonly<{
   createdAt: string;
   requestId?: string;
   grounding?: SessionMessageGrounding;
+  /** Validated receipt of the producing request; projected only for Supervisor steps. */
+  executionReceipt?: import("../../sessions/memory/turn-execution-receipt.js").TurnExecutionReceipt;
   /** Trusted persisted assistant-origin turn; never supplied as current user intent. */
   assistantInitiativeId?: string;
 }>;

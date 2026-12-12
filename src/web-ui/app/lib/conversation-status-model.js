@@ -106,9 +106,7 @@ export function buildConversationStatus({
   }
   if (hasToolStatus(tools, "running")) return activeStatus("Running tool");
   if (hasPendingRequestCompaction(contextWindow, activeRequestId)) {
-    const progress = contextWindow.pendingCompaction.progress;
-    if (!progress) return activeStatus("Compacting context");
-    return { ...activeStatus(progress.status), progressAt: progress.progressAt };
+    return activeStatus("Compacting context");
   }
   if (hasToolStatus(tools, "preparing")) return activeStatus("Working");
   if (!hasAcceptedRequestSnapshot(contextWindow, activeRequestId)) {

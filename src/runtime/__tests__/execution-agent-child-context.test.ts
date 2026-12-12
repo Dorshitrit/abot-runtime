@@ -4,6 +4,7 @@ import type { ChatMessage } from "../../model-gateway/types.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import type { RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
+import { EXECUTION_LOOKUP_GUIDANCE } from "../steps/execution-agent/evidence-reuse-instructions.js";
 import { buildExecutionAgentResponseInput } from "../steps/execution-agent/response-input.js";
 import { buildExecutionContinuationMessages } from "../steps/execution-agent/state-context.js";
 import { projectExecutionChildContinuations } from "../steps/execution-agent/child-continuation.js";
@@ -104,7 +105,8 @@ test("unrelated capability-only continuations keep exactly their existing native
   const children = projectExecutionChildContinuations(head, call);
   expect(children).toEqual([]);
   expect(buildExecutionContinuationMessages(head, call, [], children)).toEqual(original);
-  expect(inputs(fixture).decision.messages.slice(-original.length)).toEqual(original);
+  const tail = [...original, { role: "system", content: EXECUTION_LOOKUP_GUIDANCE }];
+  expect(inputs(fixture).decision.messages.slice(-tail.length)).toEqual(tail);
 });
 
 test("recall continuations remain ordered between role and capability interactions", async () => {

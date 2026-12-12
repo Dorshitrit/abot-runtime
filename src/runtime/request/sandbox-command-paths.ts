@@ -16,10 +16,12 @@ export async function prepareSandboxCommandPaths(input: {
   const session = resume ? await input.store.getSessionById?.(sessionId) ?? null : input.opened ?? null;
   return bindSandboxRequestPaths({runtimeDirectory: input.config.paths.runtimeDir, sessionId, session, requestId: input.requestId,
     requestWorkingDirectory: resume?.requestWorkingDirectory ?? input.workingDirectory,
+    agentWorkDirectory: input.config.paths.agentWorkDir,
     onDispose: input.onDispose,
     ...(input.store.getSessionById ? {assertSessionLive: async () => {
       const current = await input.store.getSessionById!(sessionId);
-      if (!current || current.id !== sessionId || current.project) throw new Error("sandbox_session_unavailable");
+      if (!current || current.id !== sessionId || current.project?.id !== session?.project?.id ||
+          current.project?.directory !== session?.project?.directory) throw new Error("sandbox_session_unavailable");
     }} : {}),
     ...(resume ? {resume: {project: resume.sandboxProject}} : {})});
 }

@@ -59,6 +59,10 @@ export function wslShellFor(user: "root" | "abot" | "nobody"): HostInvocation {
   return { file: systemTool("wsl.exe"), env: hostEnvironment("win32"), args: ["--distribution", wslName, "--user", user, "--cd", "/", "--exec"] };
 }
 
+// A stopped guest that WSL enters as nobody waits about ten seconds for a systemd user session
+// that account never gets. Root only starts the read-only check, which runs after the drop to nobody.
+const asNobody = ["/usr/bin/setpriv", "--reuid=65534", "--regid=65534", "--clear-groups", "--no-new-privs"];
+
 export async function wslShell(identity: string, signal?: AbortSignal, runningOnly = false): Promise<HostInvocation & {registrationId?: string}> {
   await assertWindowsWslVersion(signal);
   const receipt = await installedWsl(hostHome(), identity);
@@ -70,8 +74,8 @@ export async function wslShell(identity: string, signal?: AbortSignal, runningOn
     if (!output.replace(/\0/g, "").split(/\r?\n/).some(s => s.trim().toLowerCase() === wslName.toLowerCase()))
       throw new Error("wsl_guest_stopped");
   }
-  const inspection = wslShellFor("nobody");
-  await runHost({ ...inspection, args: [...inspection.args, "/bin/sh", "-s"] },
+  const inspection = wslShellFor("root");
+  await runHost({ ...inspection, args: [...inspection.args, ...asNobody, "/bin/sh", "-s"] },
     { input: Buffer.from("set -eu\nexport PATH=/usr/sbin:/usr/bin:/sbin:/bin\n" + wslAccountReadOnlyCheck),
       signal, stage: "wsl_account_prelogin" });
   return {...cmd, registrationId: receipt.id};

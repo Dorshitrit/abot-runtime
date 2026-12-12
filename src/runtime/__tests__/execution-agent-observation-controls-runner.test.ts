@@ -9,6 +9,28 @@ import {
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
+test.each([false, true])("EA discovers only matching tools before invocation, stable prefix=%s", async stablePrefix => {
+  const unrelated = { ...observationDescriptor, capabilityId: "calendar.upcoming", summary: "List future events." };
+  const fixture = createObservationControlsFixture({
+    stablePrefix, searchQuery: "locator", additionalDescriptors: [unrelated], batches: [[observedRange(1, 4)]],
+  });
+  await runRequestRunner(fixture.request);
+  const decisions = fixture.calls.filter(call => call.step === "execution.decision");
+  expect(decisions).toHaveLength(3);
+  const [initial, afterSearch, afterInvocation] = decisions;
+  expect(observationCapsule(afterInvocation!.messages, "runtime_tool_search_results_v1"))
+    .toEqual(observationCapsule(afterSearch!.messages, "runtime_tool_search_results_v1"));
+  expect(!!observationCapsule(initial!.messages, "runtime_execution_decision_contract_v1")).toBe(stablePrefix);
+  expect(JSON.stringify(initial!.format)).toContain("search_tools");
+  expect(JSON.stringify(initial)).not.toMatch(/open_capability_scope|Tool groups:|invoke_capability"|source\.observe_window|calendar\.upcoming/);
+  expect(observationCapsule(afterSearch!.messages, "runtime_tool_search_results_v1")).toMatchObject({
+    query: "locator", matches: [{ capabilityId: observationDescriptor.capabilityId }],
+  });
+  expect(JSON.stringify(afterSearch!.format)).toContain(observationDescriptor.capabilityId);
+  expect(JSON.stringify(afterSearch)).not.toContain(unrelated.capabilityId);
+  expect(fixture.adapterControls).toEqual([{ path: "project/styles.css", start_line: 1, end_line: 4 }]);
+});
+
 test.each([false, true])("the root's next range reaches the adapter after prior evidence, compacted=%s", async (compacted) => {
   const fixture = createObservationControlsFixture({ compactFirstRead: compacted });
   await expect(runRequestRunner(fixture.request)).resolves.toMatchObject({

@@ -331,6 +331,7 @@ export async function saveConfigDashboardFile(params: {
   config: unknown;
   expectedRevision?: string;
   transaction?: ConfigFileTransaction;
+  beforeWrite?: () => void;
 }): Promise<{
   ok: true;
   file: ConfigFileDescriptor;
@@ -395,6 +396,7 @@ export async function saveConfigDashboardFile(params: {
           candidate,
           filePath,
         );
+        params.beforeWrite?.();
         const result = await transaction.write(candidate, {
           expectedRevision: params.expectedRevision,
           backup: shouldPreserveMalformedConfigBackup(transaction.snapshot),

@@ -184,6 +184,7 @@ export function createRoleCallTransactions(
             invocationAttempt: input.invocationAttempt,
             mode: input.mode,
             catalogGroupIds: input.catalogGroupIds,
+            ...(input.discovery ? { discovery: input.discovery } : {}),
           },
         }),
         "capability_scope_updated",

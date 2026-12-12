@@ -36,6 +36,7 @@ export function createPreparedWorkerInvocation(
     intent?: string;
     controls: Readonly<Record<string, unknown>>;
     executionFreshness?: WorkerCapabilityExecutionFreshness;
+    admittedOperationIds?: readonly string[];
   },
   normalPreparation: RegisteredToolPreparedNormalInvocation,
   selectedTargetReferences: ReturnType<typeof projectSelectedTargetReferences>,
@@ -101,6 +102,7 @@ export function createPreparedWorkerInvocation(
           selectedTargetReferences,
           input.executionFreshness?.token.kind === "worker_steering_v1"
             ? input.executionFreshness : undefined,
+          input.admittedOperationIds,
         );
         if (
           input.executionFreshness?.token.kind === "worker_steering_v1" &&

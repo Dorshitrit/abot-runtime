@@ -4,9 +4,10 @@ import { type GmailDecision, GmailDecisionError, GmailInputRequired, parseGmailC
 import { projectThreadRead, projectThreadSearch, SEARCH_PAGE_SIZE } from "./gmail-mail-evidence.js";
 import { readGmailResponse, readGmailToolData } from "./gmail-mcp-response.js";
 import { GmailMcpError, isRecord } from "./gmail-read-errors.js";
+import { morningQuery, validateSearchDates, type GmailMorning } from "./morning-search.js";
 
 export { GmailMcpError };
-export type GmailReadInput = { operation: "search_threads" | "get_thread"; query?: string; threadId?: string; pageToken?: string };
+export type GmailReadInput = { operation: "search_threads" | "get_thread"; query?: string; threadId?: string; pageToken?: string; morning?: GmailMorning };
 
 const PROTOCOL_VERSION = "2026-07-28";
 
@@ -24,16 +25,20 @@ export function gmailReadArguments(input: GmailReadInput, accessToken?: string) 
     return { threadId: input.threadId, messageFormat: "PLAIN_TEXT" };
   }
   if (input.operation !== "search_threads") throw new GmailMcpError("invalid_input");
-  if (Object.keys(input).some((key) => !["operation", "query", "pageToken"].includes(key))) throw new GmailMcpError("invalid_input");
-  if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 512 || /[\p{Cc}\p{Cf}]/u.test(input.query)) {
+  if (Object.keys(input).some((key) => !["operation", "query", "pageToken", "morning"].includes(key))) throw new GmailMcpError("invalid_input");
+  if (input.morning && input.query !== undefined) throw new GmailMcpError("invalid_input");
+  const query = input.morning ? morningQuery(input.morning) : input.query;
+  if (typeof query !== "string" || !query.trim() || query.length > 512 || /[\p{Cc}\p{Cf}]/u.test(query)) {
     throw new GmailMcpError("invalid_input");
   }
-  if (accessToken) screenGmailText(input.query, accessToken);
+  validateSearchDates(query);
+  if (accessToken) screenGmailText(query, accessToken);
   if (input.pageToken !== undefined) {
     if (!hasGmailPageToken(input.pageToken)) throw new GmailMcpError("invalid_input");
     if (accessToken) screenGmailText(input.pageToken, accessToken);
   }
-  return { query: input.query, ...(input.pageToken ? { pageToken: input.pageToken } : {}), pageSize: SEARCH_PAGE_SIZE, view: "THREAD_VIEW_SUMMARY" };
+  return { query, ...(input.pageToken ? { pageToken: input.pageToken } : {}), pageSize: SEARCH_PAGE_SIZE,
+    view: input.morning ? "THREAD_VIEW_MINIMAL" : "THREAD_VIEW_SUMMARY" };
 }
 
 export async function callGmailRead(
@@ -48,7 +53,7 @@ export async function callGmailRead(
   const args = gmailReadArguments(input, accessToken);
   const data = await requestGmailRead(input.operation, args, accessToken, signal, fetchImpl, assertCurrent, decision);
   if (input.operation === "get_thread" && args.threadId) return projectThreadRead(data, args.threadId, accessToken);
-  return projectThreadSearch(data, accessToken);
+  return projectThreadSearch(data, accessToken, input.morning);
 }
 
 export async function requestGmailRead(

@@ -2,6 +2,8 @@ import {
   ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH,
   composeRoleCallPlanChildObjective,
   type RoleCallPlanBinding,
+  type RoleCallPlanProposedItems,
+  type RoleCallWorkerCapabilityScope,
 } from "../../orchestration/role-calls/index.js";
 import {
   PLANNER_DISPATCH_ITEM_COUNT,
@@ -9,16 +11,22 @@ import {
   type PlannerDecisionPlanContext,
   type PlannerDecisionValidationIssue,
 } from "./contracts.js";
+import {
+  parseWorkerCapabilityScopeDecision,
+  type WorkerCapabilityScopeDecisionContract,
+} from "../worker-capability-scope-decision.js";
 
 export type PlannerPlanInvocation = Readonly<{
   objective: string;
   plannerPlan: RoleCallPlanBinding;
+  workerCapabilityScope?: RoleCallWorkerCapabilityScope;
 }>;
 
 export function parsePlannerPlanInvocation(
   record: Record<string, unknown>,
   planContext: PlannerDecisionPlanContext,
   issues: PlannerDecisionValidationIssue[],
+  itemScopes?: WorkerCapabilityScopeDecisionContract,
 ): PlannerPlanInvocation | undefined {
   const dispatchItemCount =
     record.roleId === "worker" ? PLANNER_DISPATCH_ITEM_COUNT : undefined;
@@ -28,6 +36,7 @@ export function parsePlannerPlanInvocation(
       planContext.maxItems,
       dispatchItemCount,
       issues,
+      itemScopes,
     );
   }
   if (planContext.mode === "extend") {
@@ -36,6 +45,7 @@ export function parsePlannerPlanInvocation(
       planContext.maxItems,
       dispatchItemCount,
       issues,
+      itemScopes,
     );
   }
   const selectedItems = parseSelectedPlanItems(
@@ -67,6 +77,7 @@ function parseDeclaration(
   maxItems: number,
   dispatchItemCount: number | undefined,
   issues: PlannerDecisionValidationIssue[],
+  itemScopes?: WorkerCapabilityScopeDecisionContract,
 ): PlannerPlanInvocation | undefined {
   const plan = asRecord(record.plan);
   if (!plan) {
@@ -81,10 +92,10 @@ function parseDeclaration(
     "decision.plan.summary",
     issues,
   );
-  const items = parseItems(plan.items, maxItems, "decision.plan.items", issues);
+  const items = parseItems(plan.items, maxItems, "decision.plan.items", issues, itemScopes);
   const selectedItemIndexes = items
     ? parseSelectedItemIndexes(
-        record.selectedItemIndexes,
+        itemScopes ? [0] : record.selectedItemIndexes,
         items.length,
         dispatchItemCount,
       )
@@ -115,6 +126,7 @@ function parseDeclaration(
   }
   return {
     objective,
+    ...(selectedItems?.[0]?.workerCapabilityScope ? { workerCapabilityScope: selectedItems[0].workerCapabilityScope } : {}),
     plannerPlan: Object.freeze({
       mode: "declare",
       plan: Object.freeze({
@@ -131,6 +143,7 @@ function parseExtension(
   maxItems: number,
   dispatchItemCount: number | undefined,
   issues: PlannerDecisionValidationIssue[],
+  itemScopes?: WorkerCapabilityScopeDecisionContract,
 ): PlannerPlanInvocation | undefined {
   const extension = asRecord(record.extension);
   if (!extension) {
@@ -143,10 +156,11 @@ function parseExtension(
     maxItems,
     "decision.extension.items",
     issues,
+    itemScopes,
   );
   const selectedItemIndexes = items
     ? parseSelectedItemIndexes(
-        record.selectedItemIndexes,
+        itemScopes ? [0] : record.selectedItemIndexes,
         items.length,
         dispatchItemCount,
       )
@@ -171,6 +185,7 @@ function parseExtension(
   }
   return {
     objective,
+    ...(selectedItems?.[0]?.workerCapabilityScope ? { workerCapabilityScope: selectedItems[0].workerCapabilityScope } : {}),
     plannerPlan: Object.freeze({
       mode: "extend",
       extension: Object.freeze({ items }),
@@ -235,12 +250,13 @@ function parseItems(
   maxItems: number,
   pathPrefix: string,
   issues: PlannerDecisionValidationIssue[],
-): readonly Readonly<{ title: string; objective: string }>[] | undefined {
+  itemScopes?: WorkerCapabilityScopeDecisionContract,
+): RoleCallPlanProposedItems | undefined {
   if (!Array.isArray(value) || value.length < 1 || value.length > maxItems) {
     issues.push(issue("planner_plan_items_invalid", pathPrefix));
     return undefined;
   }
-  const items: Array<{ title: string; objective: string }> = [];
+  const items: RoleCallPlanProposedItems[number][] = [];
   for (const [index, valueItem] of value.entries()) {
     const item = asRecord(valueItem);
     const path = `${pathPrefix}.${index}`;
@@ -248,7 +264,12 @@ function parseItems(
       issues.push(issue("planner_plan_item_invalid", path));
       continue;
     }
-    exactKeys(item, ["title", "objective"], issues, path);
+    const fields = itemScopes?.required ? ["title", "objective", "workerCapabilityScope"] : ["title", "objective"];
+    exactKeys(item, fields, issues, path);
+    const scope = itemScopes && parseWorkerCapabilityScopeDecision(item.workerCapabilityScope, itemScopes);
+    if (itemScopes?.required && !scope) {
+      issues.push(issue("planner_worker_capability_scope_invalid", `${path}.workerCapabilityScope.catalogGroupIds`));
+    }
     validateBoundedText(
       item.title,
       ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH,
@@ -274,6 +295,7 @@ function parseItems(
       items.push({
         title: item.title.trim(),
         objective: item.objective.trim(),
+        ...(itemScopes ? { workerCapabilityScope: scope ?? null } : {}),
       });
     }
   }

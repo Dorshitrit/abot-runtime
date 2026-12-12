@@ -1,4 +1,5 @@
 import { resetRoleCapabilitySelectionSupervisionState } from "../capability-selection-supervision.js";
+import { applyToolSearchResult } from "../capability-discovery.js";
 import type {
   EstablishRoleCallWorkingDirectoryCommand,
   RoleCallFrame,
@@ -57,18 +58,25 @@ export function updateCapabilityScope(
     return reject(state, "capability_invocation_mismatch");
   }
 
-  const requestedScope = parseRoleCallWorkerCapabilityScope({
-    catalogGroupIds,
-  });
-  if (!requestedScope) {
-    return reject(state, "invalid_command");
+  if (mode === "retain") {
+    const offer = call.capabilityDiscovery;
+    const selection = command.discovery;
+    if (!offer?.selectionPending || !selection || selection.query !== offer.query ||
+        selection.capabilityIds.some(id => !offer.capabilityIds.includes(id))) {
+      return reject(state, "capability_scope_update_invalid");
+    }
+    return commit({
+      ...state,
+      calls: replaceCall(state.calls, { ...call, capabilityDiscovery: selection }),
+    }, { type: "capability_scope_updated", mode, callId, catalogGroupIds: call.workerCapabilityScope?.catalogGroupIds ?? [] });
   }
-  const nextScope = resolveCapabilityScopeUpdate(
-    mode,
-    call.workerCapabilityScope,
-    requestedScope,
-  );
-  if (!nextScope) {
+  if (mode === "discover" && call.parentCallId !== null) {
+    return reject(state, "capability_scope_update_invalid");
+  }
+  const nextScope = mode === "discover"
+    ? mergeDiscoveredGroups(call.workerCapabilityScope, catalogGroupIds)
+    : resolveCapabilityScopeUpdate(mode, call.workerCapabilityScope, catalogGroupIds);
+  if (!nextScope && (mode !== "discover" || catalogGroupIds.length > 0)) {
     return reject(state, "capability_scope_update_invalid");
   }
 
@@ -79,7 +87,10 @@ export function updateCapabilityScope(
         resetRoleCapabilitySelectionSupervisionState(),
       calls: replaceCall(state.calls, {
         ...call,
-        workerCapabilityScope: nextScope,
+        ...(nextScope ? { workerCapabilityScope: nextScope } : {}),
+        ...(command.discovery ? { capabilityDiscovery: applyToolSearchResult(
+          call.capabilityDiscovery, command.discovery, call.activationCount + 1,
+        ) } : {}),
         activationCount: call.activationCount + 1,
       }),
     },
@@ -87,7 +98,7 @@ export function updateCapabilityScope(
       type: "capability_scope_updated",
       callId,
       mode,
-      catalogGroupIds: nextScope.catalogGroupIds,
+      catalogGroupIds: nextScope?.catalogGroupIds ?? [],
     },
   );
 }
@@ -102,10 +113,12 @@ function canEstablishWorkingDirectory(
 }
 
 function resolveCapabilityScopeUpdate(
-  mode: UpdateRoleCapabilityScopeCommand["mode"],
+  mode: "open" | "extend",
   currentScope: RoleCallWorkerCapabilityScope | undefined,
-  requestedScope: RoleCallWorkerCapabilityScope,
+  groups: readonly string[],
 ): RoleCallWorkerCapabilityScope | undefined {
+  const requestedScope = parseRoleCallWorkerCapabilityScope({ catalogGroupIds: groups });
+  if (!requestedScope) return undefined;
   if (mode === "open" && currentScope !== undefined) return undefined;
   if (mode === "open") return requestedScope;
   if (!currentScope) return undefined;
@@ -127,4 +140,11 @@ function hasOverlappingCapabilityCatalogGroups(
   return requestedScope.catalogGroupIds.some((groupId) =>
     currentScope.catalogGroupIds.includes(groupId),
   );
+}
+
+function mergeDiscoveredGroups(scope: RoleCallWorkerCapabilityScope | undefined, groups: readonly string[]) {
+  if (!groups.length) return scope;
+  return parseRoleCallWorkerCapabilityScope({
+    catalogGroupIds: [...new Set([...(scope?.catalogGroupIds ?? []), ...groups])],
+  });
 }

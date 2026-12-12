@@ -1,5 +1,5 @@
 import { workerFusedReply } from "./worker-evidence-script.js";
-import { semanticCompactionDigestSlots } from "./semantic-compaction-model-fixture.js";
+import { semanticCompactionReplacementSlots } from "./semantic-compaction-replacement-fixture.js";
 import { vi } from "vitest";
 import { withSupervisorPreparation } from "./supervisor-model-phases.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
@@ -150,10 +150,8 @@ export function supervisionStagedFixture(
           roleId: "worker",
           plan: {
             summary: prompt,
-            items: [{ title: "Inspect target", objective: prompt }],
+            items: [{ workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Inspect target", objective: prompt }],
           },
-          selectedItemIndexes: [0],
-          workerCapabilityScope: { catalogGroupIds: ["other"] },
         });
       return decision({ action: "return_result", result: STAGED_FACT });
     }
@@ -170,8 +168,8 @@ export function supervisionStagedFixture(
       executionTurns += 1;
       if (executionTurns === 1)
         return decision({
-          action: "open_capability_scope",
-          catalogGroupIds: ["other"],
+          action: "search_tools",
+          query: descriptor.capabilityId,
         });
       if (executionTurns <= 4)
         return decision({
@@ -219,9 +217,7 @@ export function supervisionStagedFixture(
                   ({ sourceRef }) => sourceRef,
                 ),
               }),
-          sourceDigests: semanticCompactionDigestSlots(
-            envelope.newSources!.map(() => STAGED_FACT),
-          ),
+          sourceDigests: semanticCompactionReplacementSlots(envelope, () => STAGED_FACT),
         }),
         meta: {},
       };

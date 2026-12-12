@@ -43,6 +43,10 @@ test.each([
     expect(syscall(clone, 0x10000000)).toBe(seccompVerdict.unavailable);
     expect(syscall(prctl, 1)).toBe(seccompVerdict.unavailable);
     expect(syscall(prctl, 15)).toBe(seccompVerdict.allow);
+    const ioctl = (request: number) => evaluate(program, { 0: arch === "x64" ? 16 : 29, 4: abi, 24: request });
+    // Close-on-exec flag requests are allowed. Injecting terminal input (TIOCSTI) is not.
+    for (const request of [0x5450, 0x5451]) expect(ioctl(request)).toBe(seccompVerdict.allow);
+    expect(ioctl(0x5412)).toBe(seccompVerdict.unavailable);
     const getType = arch === "x64" ? 55 : 209;
     const metadata = (fd: number, option: number) => evaluate(program, { 0: getType, 4: abi, 16: fd, 24: 1, 32: option });
     const shutdown = (fd: number, how: number) => evaluate(program, { 0: arch === "x64" ? 48 : 210, 4: abi, 16: fd, 24: how });

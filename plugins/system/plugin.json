@@ -445,6 +445,7 @@
           ],
           "operations": {
             "observe_computer_desktop": {
+              "directInvocationOnly": true,
               "summary": "Capture the desktop and accessibility content. Returns a new observation, replacing previous references. Coordinates start at (0,0) in this image; the plugin maps them to the OS.",
               "input": {
                 "type": "object",
@@ -456,14 +457,13 @@
                     "maxLength": 128
                   }
                 },
-                "required": [
-                  "desktop_ref"
-                ]
+                "required": ["desktop_ref"]
               },
               "effect": "read_only",
               "approval": "always"
             },
             "observe_computer_region": {
+              "directInvocationOnly": true,
               "summary": "Observe a smaller region inside the current image at greater detail. Returns a new image and references replacing the old ones; subsequent coordinates use the new image.",
               "input": {
                 "type": "object",

@@ -4,7 +4,7 @@ With command isolation off, EXEC runs trusted, non-interactive commands on the R
 
 The existing `exec`, `exec_wait`, and `exec_cancel` operations retain their exact-action approvals, request/session ownership, output cursors, retained output and time limits. Relative directories use the same agent-work root as filesystem; `workspace/...` uses the workspace, and absolute directories keep their explicit meaning. Commands run with the Runtime user's permissions; the directory is not a sandbox.
 
-When the user enables command isolation in onboarding or Settings, EXEC runs Linux Bash. With a selected project, it runs on a filtered copy. After the command is approved, `appliedFiles` counts confirmed writes to that project. A `changeSetId` identifies remaining changes for review. With no selected project, `workspace.temporary` identifies a session workspace. Later commands in the session can continue there. Its `changeSetId` identifies a snapshot whose files can be downloaded from the conversation. A missing or unverified environment blocks the command. The caller can choose an existing working directory within the authorized workspace.
+With command isolation enabled, EXEC runs Linux Bash on a filtered copy of the selected project or the configured `agentWorkDir`. The caller can choose a directory within that workspace. A missing or unverified sandbox blocks execution. `appliedFiles` counts file operations synced to the source folder. Empty directories sync too. Changes can overwrite concurrent edits and persist after a nonzero exit. If a general conversation needs a temporary workspace, `workspace.temporary` is true and `changeSetId` identifies a downloadable snapshot.
 
 ## Windows process lifetime with isolation off
 

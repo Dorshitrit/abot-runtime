@@ -1,4 +1,5 @@
-import type { RoleCallPlanBinding } from "./contracts.js";
+import type { RoleCallPlanBinding, RoleCallPlanProposedItems } from "./contracts.js";
+import { parseRoleCallWorkerCapabilityScope } from "./worker-capability-scope.js";
 
 export function parseRoleCallPlanBinding(
   input: unknown,
@@ -77,20 +78,25 @@ function parseUniqueIndexes(input: unknown): readonly number[] | undefined {
 
 function parseProposedItems(
   input: unknown,
-): readonly Readonly<{ title: string; objective: string }>[] | undefined {
+): RoleCallPlanProposedItems | undefined {
   if (!Array.isArray(input)) return undefined;
-  const items: Array<{ title: string; objective: string }> = [];
+  const items: RoleCallPlanProposedItems[number][] = [];
   for (const inputItem of input) {
     const item = asRecord(inputItem);
     if (
       !item ||
-      !exactKeys(item, ["title", "objective"]) ||
+      !exactKeys(item, Object.hasOwn(item, "workerCapabilityScope")
+        ? ["title", "objective", "workerCapabilityScope"] : ["title", "objective"]) ||
       typeof item.title !== "string" ||
       typeof item.objective !== "string"
     ) {
       return undefined;
     }
-    items.push({ title: item.title, objective: item.objective });
+    const scope = item.workerCapabilityScope === null
+      ? null : parseRoleCallWorkerCapabilityScope(item.workerCapabilityScope);
+    if (Object.hasOwn(item, "workerCapabilityScope") && scope === undefined) return undefined;
+    items.push({ title: item.title, objective: item.objective,
+      ...(scope !== undefined ? { workerCapabilityScope: scope } : {}) });
   }
   return Object.freeze(items.map((item) => Object.freeze(item)));
 }

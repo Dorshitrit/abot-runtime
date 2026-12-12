@@ -60,6 +60,11 @@ function isAbsentFile(error: unknown): boolean {
   return isHostRecord(error) && error.code === "ENOENT";
 }
 
+function absentFileOrThrow(error: unknown): undefined {
+  if (isAbsentFile(error)) return undefined;
+  throw error;
+}
+
 export function createNativeHostState(
   directory: string,
   access: NativePrivateAccess,
@@ -68,14 +73,17 @@ export function createNativeHostState(
   const statusPath = join(directory, "status.json");
   async function inspectPrivate(path: string): Promise<Stats | undefined> {
     await access.ensureDirectory(directory);
-    const stat = await lstat(path).catch((error) => {
-      if (isAbsentFile(error)) return undefined;
-      throw error;
-    });
+    const stat = await lstat(path).catch(absentFileOrThrow);
     if (!stat) return undefined;
     if (!stat.isFile() || stat.isSymbolicLink())
       throw new Error("Host companion state must be a private regular file.");
-    await access.assertFile(path, stat);
+    try {
+      await access.assertFile(path, stat);
+    } catch (error) {
+      // Windows reports a failed ACL check if revocation removes the file mid-check.
+      if (!(await lstat(path).catch(absentFileOrThrow))) return undefined;
+      throw error;
+    }
     return stat;
   }
   async function readPrivate(path: string): Promise<unknown | undefined> {
@@ -83,7 +91,8 @@ export function createNativeHostState(
     if (!stat) return undefined;
     if (stat.size > 16_384)
       throw new Error("Host companion state exceeds its size limit.");
-    return JSON.parse(await readFile(path, "utf8"));
+    const contents = await readFile(path, "utf8").catch(absentFileOrThrow);
+    return contents === undefined ? undefined : JSON.parse(contents);
   }
   async function writePrivate(path: string, value: unknown): Promise<void> {
     await access.ensureDirectory(directory);

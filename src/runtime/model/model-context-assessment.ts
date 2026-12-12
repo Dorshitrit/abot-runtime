@@ -1,3 +1,4 @@
+import { projectProviderEstimateMessages } from "./provider-estimate-messages.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { assessOptionalProviderProjection } from "./optional-provider-assessment.js";
 import { assessRequestMessagesBudget, type RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
@@ -19,9 +20,6 @@ export function createModelContextAssessment(input: {
   onEvent?: (name: string, extra?: Record<string, unknown>) => void;
 }) {
   const { request, params, admission, assertCurrent } = input;
-  const calibrationInstructions = (admission.invocation.instructions ?? [])
-    .map((instruction) => instruction.trim())
-    .filter((instruction) => instruction.length > 0);
   const effectiveFormat = admission.effectiveFormat;
   const controller = isModelStepCompactionEligible(params) ? params.contextCompaction : undefined;
   const measuredViews = new WeakMap<RequestMessagesBudgetAssessment, ChatMessage[]>();
@@ -53,16 +51,10 @@ export function createModelContextAssessment(input: {
     assertCurrent();
     abortSignal.throwIfAborted();
     return assessRequestMessagesBudget({
-      messages:
-        calibrationInstructions.length > 0
-          ? [
-              {
-                role: "system" as const,
-                content: calibrationInstructions.join("\n"),
-              },
-              ...projected,
-            ]
-          : projected,
+      messages: projectProviderEstimateMessages({
+        messages: projected, modelStep: params.modelStep, modelPolicy: request.modelPolicy,
+        format: params.format, structuredOutputRepair: params.structuredOutputRepair,
+      }, admission.invocation),
       ...(isSchemaFormat(effectiveFormat)
         ? { format: { schema: effectiveFormat.schema } }
         : {}),

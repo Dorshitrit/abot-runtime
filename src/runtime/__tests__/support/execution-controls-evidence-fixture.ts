@@ -1,3 +1,4 @@
+import { commitToolSearch } from "./execution-tool-search.js";
 import { vi } from "vitest";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { validateModelGatewayMessages } from "../../../model-gateway/message-contract.js";
@@ -13,8 +14,6 @@ import { createRoleCapabilityBinding } from "../../orchestration/worker-capabili
 import type { ModelGatewayClient } from "../../ports.js";
 import { EXECUTION_AGENT_V1_EXECUTION_POLICY } from "../../request/role-executor-composition.js";
 import { createRequestSteeringInbox } from "../../request/request-steering.js";
-import { resolveCapabilityIdsOfGroups } from "../../steps/execution-agent/capability-scope-budget.js";
-import { recordCapabilityWorkingSet } from "../../steps/execution-agent/capability-working-set.js";
 import {
   createTestRequestExecutionScope,
   type TestRequestSeed,
@@ -168,21 +167,7 @@ export async function createControlsEvidenceFixture(
     return result.head;
   }
   await commit({ authority: "runtime", type: "create_root" });
-  const call = activeEvidenceCall(ledger.current());
-  await commit({
-    authority: "active_role",
-    type: "update_capability_scope",
-    callId: call.callId,
-    invocationAttempt: call.activationCount,
-    mode: "open",
-    catalogGroupIds: ["evidence"],
-  });
-  // As when an Execution Agent decision opened the scope in this request: the whole group carries full detail.
-  recordCapabilityWorkingSet(request, {
-    callId: call.callId, evaluatedCatalogGroupIds: ["evidence"],
-    loadedCapabilityIds: resolveCapabilityIdsOfGroups(request, ["evidence"]),
-    unfitCapabilityIds: [], loadedByPreviousDecision: false,
-  });
+  await commitToolSearch(request, ledger, "evidence");
   async function addResult(
     body: string,
     options: { failed?: boolean; target?: string } = {},

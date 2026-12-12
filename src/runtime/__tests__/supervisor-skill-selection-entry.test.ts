@@ -113,7 +113,6 @@ test("each direct Worker, Planner and Reviewer return opens one selection, while
         if (++plannerCalls === 1) return {
           action: "invoke_role", roleId: "worker",
           plan: { summary: objective, items: [{ title: "Explain verification", objective }] },
-          selectedItemIndexes: [0],
         };
         expect(selections).toBe(2);
         return { action: "return_result", result: "The requested verification was explained." };

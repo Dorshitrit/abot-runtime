@@ -4,7 +4,7 @@ import { resolveMemoryRecallSteeringVersion } from "../../long-term-memory/recal
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
 import {
-  invokeRepairableRawModelStep,
+  invokeRawFinalResponse,
   type RawModelValidationResult,
 } from "../../model/invoke-raw-step.js";
 import type { RequestToolResultsView } from "../../context/request-tool-results.js";
@@ -168,7 +168,7 @@ export async function runSupervisorAuthoredResponse(
   });
 
   try {
-    const finalResponse = await invokeRepairableRawModelStep({
+    const { text: finalResponse, ...completion } = await invokeRawFinalResponse({
       request,
       modelStep: input.modelStep,
       messages: input.context.messages,
@@ -191,6 +191,7 @@ export async function runSupervisorAuthoredResponse(
     const authored: RootAuthoredResponse = Object.freeze({
       finalResponse,
       memoryCandidates,
+      ...completion,
     });
     traceSupervisorResponseModelCompleted({
       diagnostic,

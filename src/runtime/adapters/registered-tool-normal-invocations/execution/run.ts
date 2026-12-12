@@ -90,6 +90,12 @@ export async function prepareNormalInvocation(params: {
     normalizedCall.call,
   );
   if (!target.ok) return target.rejection;
+  if (params.input.requireSelectedOperation && target.binding.operation !== source.operation) {
+    return rejectNormalInvocation(
+      "normal_invocation_target_changed",
+      "The normalized target is outside the selected operation.",
+    );
+  }
   if (
     !permitsRequiredToolMode(
       executor.toolPermissionMode,

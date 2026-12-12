@@ -90,19 +90,18 @@ describe("complete automation authoring through the ordinary request handler", (
       expect(input.modelStep).toBe("execution.decision");
       activation += 1;
       if (activation === 1) return { text: JSON.stringify({ decision: {
-        action: "open_capability_scope", catalogGroupIds: ["automations"],
+        action: "search_tools", query: "browse_catalog",
       } }), meta: {} };
-      const catalogMessage = messages.find((message) => message.content.startsWith('{"kind":"runtime_execution_capability_catalog_v1"'));
-      const capabilities = JSON.parse(catalogMessage!.content).capabilities as { capabilityId: string }[];
-      expect(capabilities.map(({ capabilityId }) => capabilityId).sort()).toEqual([
-        "add_saved_agent", "apply_automation_draft_changes", "browse_catalog", "create_automation_draft",
-        "list_drafts", "prepare_draft", "read_draft", "save_agent", "validate_draft",
-      ]);
+      const matches = messages.find(message => message.content.startsWith('{"kind":"runtime_tool_search_results_v1"'));
+      const nextTool = ({ 2: "browse_catalog", 4: "prepare_draft", 6: "create_automation_draft", 8: "validate_draft" } as Record<number, string>)[activation];
+      if (nextTool) expect(JSON.parse(matches!.content).matches.map((tool: { capabilityId: string }) => tool.capabilityId)).toEqual([nextTool]);
+      const query = ({ 3: "prepare_draft", 5: "create_automation_draft", 7: "validate_draft" } as Record<number, string>)[activation];
+      if (query) return { text: JSON.stringify({ decision: { action: "search_tools", query } }), meta: {} };
       if (activation === 2) return { text: JSON.stringify({ decision: {
         action: "invoke_capability", capabilityId: "browse_catalog",
         selectionControls: { offset: 0 }, workingDirectory: ".",
       } }), meta: {} };
-      if (activation === 3) {
+      if (activation === 4) {
         discovery = exactReceipt<Catalog>(messages, "browse_catalog");
         expect(discovery.catalogScope).toEqual({ kind: "pre_draft" });
         expect(discovery.permissions).toEqual(AUTOMATION_AUTHORING_REFERENCE.permissions);
@@ -116,7 +115,7 @@ describe("complete automation authoring through the ordinary request handler", (
           selectionControls: { operationRefs: chosen.map(({ ref }) => ref) },
         } }), meta: {} };
       }
-      if (activation === 4) {
+      if (activation === 6) {
         prepared = exactReceipt<Prepared>(messages, "prepare_draft");
         expect(prepared).toMatchObject({ kind: "automation_authoring_preparation_v1", authority: "runtime_registry",
           catalogScope: { kind: "pre_draft" },
@@ -137,7 +136,7 @@ describe("complete automation authoring through the ordinary request handler", (
           selectionControls: { title: "Daily technology editorial" },
         } }), meta: {} };
       }
-      if (activation === 5) {
+      if (activation === 8) {
         created = exactReceipt<Receipt>(messages, "create_automation_draft");
         expect(created.revision).toBe(1);
         expect(Object.keys(created.aliases).sort()).toEqual(["article", "inventory", "queries", "root", "save", "search"]);
@@ -146,7 +145,7 @@ describe("complete automation authoring through the ordinary request handler", (
           selectionControls: { automationId: created.automationId },
         } }), meta: {} };
       }
-      expect(activation).toBe(6);
+      expect(activation).toBe(9);
       expect(exactReceipt(messages, "validate_draft")).toEqual({ issues: [] });
       return { text: JSON.stringify({ decision: { action: "respond" } }), meta: {} };
     });
@@ -155,7 +154,7 @@ describe("complete automation authoring through the ordinary request handler", (
     expect(events.at(-1), JSON.stringify(events.at(-1))).not.toMatchObject({ type: "failed" });
     expect(created, JSON.stringify({ phases, terminal: events.at(-1) })).toBeDefined();
     expect(phases).toEqual(["execution.decision", "execution.decision", "execution.decision", "execution.decision",
-      "tool_payload.raw", "execution.decision", "execution.decision", "execution.response"]);
+      "execution.decision", "execution.decision", "tool_payload.raw", "execution.decision", "execution.decision", "execution.decision", "execution.response"]);
     expect(fixture.execute.mock.calls.map(([call]) => call.params.action)).toEqual([
       "browse_catalog", "prepare_draft", "create_automation_draft", "validate_draft",
     ]);

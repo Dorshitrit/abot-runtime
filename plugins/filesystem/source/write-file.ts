@@ -112,6 +112,7 @@ export function createWriteFileHandler(
       assertPreparedMutationResult(result);
       await atomicWriteText({
         target,
+        backupBeforeFileMutation: context?.backupBeforeFileMutation,
         content: prepared.content,
         expectedVersion: snapshot.version,
         onCommitted: (root) =>

@@ -1,4 +1,4 @@
-import { blockedCompletionFields } from "../../shared/completion-disposition.js";
+import { completionDisplayFields, outputStopReasonFields } from "../../shared/completion-disposition.js";
 import { isSourceIssueId } from "../../shared/source-issue.js";
 import type {
   SessionCancelWaitCommand,
@@ -26,10 +26,13 @@ function appendTerminalResponse(
   context: LifecycleMutationContext,
   request: LifecycleRequest,
   message: SessionTerminalMessage,
-): void {
-  const { lastAgentMode, ...metadata } = message;
+  disposition?: "blocked",
+) {
+  const { lastAgentMode, outputStopReason, ...metadata } = message;
+  const display = completionDisplayFields(disposition, request.status === "completed" ? outputStopReason : undefined);
   appendLifecycleMessage(context, {
     ...metadata,
+    ...outputStopReasonFields(display.outputStopReason),
     role: "assistant",
     kind: "terminal",
     requestId: request.requestId,
@@ -37,6 +40,7 @@ function appendTerminalResponse(
     grounding: message.grounding ?? "conversation",
   });
   if (lastAgentMode) context.session.lastAgentMode = lastAgentMode;
+  return display;
 }
 
 function hasTerminalCommandReceipt(
@@ -87,13 +91,13 @@ export function commitSessionTerminal(
       : undefined;
   delete request.lifecycle.wait;
   touchLifecycle(context, request);
-  appendTerminalResponse(context, request, command.message);
+  const display = appendTerminalResponse(context, request, command.message, command.disposition);
   const payload =
     command.status === "completed"
       ? {
           type: "completed",
           output: command.message.content,
-          ...blockedCompletionFields(command.disposition),
+          ...display,
         }
       : {
           type: "failed",

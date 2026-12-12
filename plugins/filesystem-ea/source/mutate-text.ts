@@ -59,6 +59,7 @@ export function createMutationHandler(paths: FilesystemPathService, references: 
         if (changed) {
           context?.abortSignal?.throwIfAborted();
           await atomicWriteText({ target: bound.target, content, expectedVersion: snapshot.version,
+            backupBeforeFileMutation: context?.backupBeforeFileMutation,
             onCommitted: (root) => reportCommittedFileOutput(context, bound.target,
               snapshot.content === null ? "created" : "updated", root) });
         }

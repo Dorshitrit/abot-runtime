@@ -1,4 +1,5 @@
 import type { ModelGatewayFormat } from "../types.js";
+import { inlineSchemaDefinition } from "./inline-schema-definition.js";
 import {
   projectAnthropicStrictSchema,
   type AnthropicRemovedConstraint,
@@ -77,22 +78,23 @@ function canCarrySchemaAsToolInput(schema: Record<string, unknown>): boolean {
 }
 
 function resolveToolEnforcement(
-  schema: Record<string, unknown>, strictRequest: StrictRequest,
+  schema: Record<string, unknown>, strictRequest: StrictRequest, inlineableDefinition?: string,
 ): Readonly<{ schema: Record<string, unknown>; enforcement: AnthropicToolEnforcement }> {
   if (strictRequest !== "requested") return { schema, enforcement: { strict: false, reason: strictRequest } };
-  const projection = projectAnthropicStrictSchema(schema);
+  const projection = projectAnthropicStrictSchema(inlineSchemaDefinition(schema, inlineableDefinition));
   if (!projection.enforceable) return { schema, enforcement: { strict: false, reason: projection.obstacle } };
   return { schema: projection.schema, enforcement: { strict: true, removedConstraints: projection.removedConstraints } };
 }
 
 function projectSchema(
-  requestedName: string, schema: Record<string, unknown>, strictRequest: StrictRequest, description?: string,
+  requestedName: string, schema: Record<string, unknown>, strictRequest: StrictRequest,
+  description?: string, inlineableDefinition?: string,
 ): AnthropicFormatProjection {
   if (!canCarrySchemaAsToolInput(schema)) {
     return { transport: "instruction", instructions: Object.freeze([schemaInstruction(requestedName, schema)]) };
   }
   const toolName = ANTHROPIC_TOOL_NAME_PATTERN.test(requestedName) ? requestedName : ANTHROPIC_GENERIC_SCHEMA_NAME;
-  return { transport: "tool", toolName, ...resolveToolEnforcement(schema, strictRequest),
+  return { transport: "tool", toolName, ...resolveToolEnforcement(schema, strictRequest, inlineableDefinition),
     ...(description === undefined ? {} : { description }),
     instructions: Object.freeze([toolInstruction(toolName)]) };
 }
@@ -132,7 +134,8 @@ export function projectAnthropicFormat(
   if (!isPlainObject(format)) return { transport: "text" };
   if (isModelGatewayJsonSchemaFormat(format)) {
     return projectEnforcedJsonOutput(format.enforceableSubsets, options)
-      ?? projectSchema(format.name, format.schema, resolveStrictRequest(format.strict, options), format.description);
+      ?? projectSchema(format.name, format.schema, resolveStrictRequest(format.strict, options),
+        format.description, format.inlineableDefinition);
   }
   rejectMisplacedProjectionMetadata(format);
   if (format.type === "text") return { transport: "text" };

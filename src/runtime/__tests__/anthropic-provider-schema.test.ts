@@ -16,7 +16,7 @@ import { loadFullExecutionCatalog } from "./support/execution-full-catalog-fixtu
 
 function executionDecisionFormat(): ModelGatewayJsonSchemaFormat {
   return createStableExecutionAgentDecisionFormat({
-    capabilities: loadFullExecutionCatalog().descriptors, capabilityCatalogGroupIds: [], activeCapabilityCatalogGroupIds: null,
+    capabilities: loadFullExecutionCatalog().descriptors, allowToolSearch: true,
     includeAcknowledgement: true, includeTitle: true, includeWorkingDirectory: true, allowWorkPlan: true,
     allowUserInteraction: true, allowMemoryRecall: true, allowPlanner: true, allowAuditor: false,
     allowDirectResponse: true, allowMemoryAuthoring: true,

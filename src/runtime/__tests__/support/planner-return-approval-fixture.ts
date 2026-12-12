@@ -69,10 +69,8 @@ export function createPlannerReturnApprovalFixture(approved: boolean) {
                   roleId: "worker",
                   plan: {
                     summary: plannerObjective,
-                    items: [{ title: "Observe", objective: workerObjective }],
+                    items: [{ workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Observe", objective: workerObjective }],
                   },
-                  selectedItemIndexes: [0],
-                  workerCapabilityScope: { catalogGroupIds: ["other"] },
                 }
               : terminal,
           ),

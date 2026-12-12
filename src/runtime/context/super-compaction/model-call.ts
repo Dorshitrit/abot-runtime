@@ -1,6 +1,7 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { MODEL_STEPS, type ModelStep } from "../../../shared/model-steps.js";
 import { projectConfiguredStepMessages } from "../../config/runner/step-instructions.js";
+import { projectProviderEstimateMessages } from "../../model/provider-estimate-messages.js";
 import { countModelInputTokens } from "../../model/input-token-count.js";
 import { RawModelValidationError } from "../../model/invoke-raw-step.js";
 import { resolveModelContextAdmission } from "../../model/model-context-budget.js";
@@ -148,16 +149,10 @@ export async function doesSuperCompactionStageFit(
     format: TEXT_FORMAT,
     invocation: admission.invocation,
   });
-  const calibration = admission.invocation.instructions ?? [];
-  const fallbackMessages =
-    calibration.length === 0
-      ? projected
-      : [
-          { role: "system" as const, content: calibration.join("\n") },
-          ...projected,
-        ];
   const assessment = assessRequestMessagesBudget({
-    messages: fallbackMessages,
+    messages: projectProviderEstimateMessages({
+      messages: projected, modelStep, modelPolicy: request.modelPolicy, format: TEXT_FORMAT,
+    }, admission.invocation),
     budget: admission.budget,
     ...(measured === undefined ? {} : { measuredInputTokens: measured }),
   });

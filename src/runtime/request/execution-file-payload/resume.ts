@@ -23,9 +23,9 @@ export async function resumeFilePayloadAuthoring(request: RequestExecutionScope,
   });
   if (!pending) return undefined;
   if (!pending.observationToolsOnly) throw new Error("execution_file_handoff_incompatible");
-  // The payload author chose among the scope's authorized tools, whatever detail the decision input carried.
+  // Revalidate the accepted handoff against current authority; older checkpoints carry the group scope alone.
   const scope = resolveExecutionCapabilityScope(request, options);
-  const capabilities = scope.authorizedCapabilities;
+  const capabilities = options.call.capabilityDiscovery ? scope.capabilities : scope.authorizedCapabilities;
   if (!canResumeFilePayloadWriter(capabilities, pending.pending.capabilityId)) return undefined;
   if (pending.phase === "write") return {
     decision: { action: "invoke_capability", ...pending.pending },
@@ -34,7 +34,7 @@ export async function resumeFilePayloadAuthoring(request: RequestExecutionScope,
   let selected;
   try {
     selected = parseFilePayloadToolSelection(pending.toolDecision, {
-      capabilities, activeCapabilityCatalogGroupIds: scope.activeCapabilityCatalogGroupIds,
+      capabilities,
       eligibleControlsEvidenceExecutionIds: projectEligibleControlsEvidenceExecutionIds(options.head, options.call),
       maxBatchCapabilityExecutions: Math.min(EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX, Math.max(0, scope.remainingExecutions)),
       allowRespond: false,

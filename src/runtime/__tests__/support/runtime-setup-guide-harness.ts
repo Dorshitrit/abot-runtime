@@ -245,8 +245,10 @@ export function createGuideHarness(
       dispatch("click", { runtimeSetupAction: "skip-embedding" });
       await ready();
       listeners.get("submit")?.({ preventDefault: vi.fn() });
+      listeners.get("submit")?.({ preventDefault: vi.fn() });
     },
-    click: (value: string) => dispatch("click", { runtimeSetupAction: value }),
+    click: (value: string, pluginId?: string) =>
+      dispatch("click", { runtimeSetupAction: value, ...(pluginId ? { pluginId } : {}) }),
     submit: () => listeners.get("submit")?.({ preventDefault: vi.fn() }),
   };
 }

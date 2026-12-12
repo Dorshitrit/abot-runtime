@@ -15,7 +15,8 @@ export function evictPluginModules(pluginRoot: string): void {
     delete require.cache[path];
   }
   for (const module of Object.values(require.cache)) {
-    if (module)
+    // JSON loaded by native ESM shares its exports with require.cache, but has no CommonJS graph.
+    if (Array.isArray(module?.children))
       module.children = module.children.filter((child) => !removed.has(child));
   }
 }

@@ -28,6 +28,21 @@ or the global configuration. Existing conversations are not migrated automatical
 Project deletion, renaming, and moving existing conversations are outside this
 initial feature.
 
+### Restoring a project file
+
+Before ABot's file tools overwrite an existing file in the selected project,
+the Runtime saves its current bytes in a private restore point. If the file
+cannot be backed up, the change to that file stays unapplied. Repeated edits
+save separate versions. Shell commands, including sandboxed commands, do
+not create these per-file restore points.
+
+Open **Restore points** in the project header in the local Web UI, choose a
+saved version and a file, preview the change, and confirm. The restore changes
+the working copy and preserves Git staging. Git projects also have restore
+points from the start of a turn. Restore points share a per-environment limit
+of 32 points and 128 MiB, expire after 30 days, and are removed when the
+conversation is deleted. The maximum size of a backed-up file is 1 MiB.
+
 ## Permission modes
 
 - **Ask** requests approval before each sensitive action, including EXEC and SYSTEM, using the existing tool-approval flow.
@@ -79,7 +94,21 @@ file-tool boundaries do not sandbox shell code. Existing file-tool path contract
 remain unchanged. Execution retains non-interactive I/O, process ownership,
 cancellation, timeout, output and resource limits.
 
-With command isolation enabled, EXEC runs Linux Bash. After command approval, ABot saves eligible creations and updates from the filtered copy to the selected project. A positive `appliedFiles` count confirms project writes. A returned `changeSetId` identifies remaining proposed changes. When there is no selected project, the session works in a temporary workspace and its snapshot ID identifies downloadable files.
+With command isolation enabled, local commands run in Linux Bash on a fresh,
+filtered copy of the selected project or, for a general conversation, the
+configured `agentWorkDir`. If that work folder is unavailable or ineligible,
+the session uses a temporary workspace with downloadable files.
+
+After each command returns its changes, ABot syncs supported text files
+and empty directories back to that folder. The next command can start in
+a directory just created. A rename writes the destination before removing
+the source. A new destination may have different permissions and metadata.
+
+An edit can overwrite concurrent changes. There is no automatic merge,
+review queue or rollback. A nonzero exit can still leave changes. If a
+command times out or is cancelled before it returns its changes, there is
+nothing to sync. An error during sync may leave earlier changes in place.
+`appliedFiles` counts confirmed file operations and excludes directories.
 
 ## Operating-system targets
 

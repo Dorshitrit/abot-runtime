@@ -13,6 +13,7 @@ import {
   type RoleCallState,
   type RoleCallValidationIssue,
 } from "./contracts.js";
+import { isRoleCallWorkerCapabilityScope } from "./worker-capability-scope.js";
 import {
   composeRoleCallPlanChildObjective,
   selectProposedPlanItems,
@@ -200,6 +201,7 @@ export function validateRoleCallPlans(
           ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH,
         ) ||
         !isBoundedText(definition.objective, policy.limits.maxObjectiveChars) ||
+        (definition.workerCapabilityScope != null && !isRoleCallWorkerCapabilityScope(definition.workerCapabilityScope)) ||
         itemState?.itemId !== definition.itemId ||
         !hasValidPlanSteeringRetirement(state, planner, itemState) ||
         !["pending", "in_progress", "done", "blocked", "retired"].includes(

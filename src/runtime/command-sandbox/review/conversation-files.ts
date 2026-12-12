@@ -11,6 +11,7 @@ import { createPrivateFile, lockReviews, privateText, reviewRoot } from "./persi
 
 export type SandboxConversationFile = {
   path: string; operation: "created" | "modified" | "deleted"; state: "applied" | "temporary" | "pending";
+  rename?: {from: string; to: string};
   fileOutput?: ToolFileOutputReceipt; sha256?: string; fileVersion?: string;
 };
 export type SandboxFileManifest = {sessionId: string; requestId: string; files: SandboxConversationFile[]; changeSetId?: string;
@@ -38,6 +39,13 @@ export async function saveConversationFiles(stateDir: string, sessionId: string,
     try { rootId = captureFileOutputRootId("agent_work", project.directory, project); }
     catch { /* File was committed; opening the current host file requires verified root identity. */ }
   }
+  const renames = new Map<string, {from: string; to: string}>();
+  for (const change of changes) {
+    if (!change.renamedFrom) continue;
+    const rename = {from: change.renamedFrom, to: change.path};
+    renames.set(rename.from, rename);
+    renames.set(rename.to, rename);
+  }
   const files = changes.map((change): SandboxConversationFile => {
     const operation = change.after === null ? "deleted" : previous.has(change.path) ? "modified" : "created";
     const applied = appliedPaths?.has(change.path) === true;
@@ -46,6 +54,7 @@ export async function saveConversationFiles(stateDir: string, sessionId: string,
       operation: operation === "created" ? "created" as const : "updated" as const,
     } : undefined;
     return {path: change.path, operation, state: applied ? "applied" : temporary ? "temporary" : "pending",
+      ...(renames.has(change.path) ? {rename: renames.get(change.path)} : {}),
       ...(fileOutput ? {fileOutput} : {}), ...(change.after !== null && (applied || temporary) ? {sha256: digest(change.after)} : {}),
       ...(fileVersions?.has(change.path) ? {fileVersion: fileVersions.get(change.path)} : {})};
   });

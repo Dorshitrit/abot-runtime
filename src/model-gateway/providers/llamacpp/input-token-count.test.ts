@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../../../runtime/observability/debug-logger.js";
+import { CONCISE_LOCAL_REASONING } from "../../policy/local-reasoning-instructions.js";
 import { resolveModelInvocation } from "../../policy/invocation-policy.js";
 import type { ModelGatewayRequest } from "../../types.js";
 import { createProviderEnvelopeFingerprint } from "../envelope-budget.js";
@@ -80,7 +81,7 @@ describe("llama.cpp native input token counting", () => {
     expect(expected).toMatchObject({ reasoning_effort: "high", reasoning_budget_tokens: 321,
       chat_template_kwargs: { enable_thinking: true }, response_format: { type: "json_schema" } });
     expect(expected.messages).toEqual([
-      { role: "system", content: "Stage calibration." },
+      { role: "system", content: ["Stage calibration.", CONCISE_LOCAL_REASONING].join("\n") },
       { role: "system", content: "Caller instruction." },
       { role: "user", content: "שלום 🧪" },
       { role: "assistant", content: "", tool_calls: [{ id: "a", type: "function", function: { name: "read", arguments: '{ "path": "é" }' } }] },

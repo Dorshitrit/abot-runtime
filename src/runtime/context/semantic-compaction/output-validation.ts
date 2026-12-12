@@ -1,8 +1,9 @@
+import { projectProviderEstimateMessages } from "../../model/provider-estimate-messages.js";
 import { countModelInputTokens } from "../../model/input-token-count.js";
 import type { StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import { estimateMessagesTokens } from "../token-estimator.js";
-import { buildCheckpointMessage } from "./checkpoint-message.js";
+import { buildCheckpointMessage, type CheckpointProjectionOptions } from "./checkpoint-message.js";
 import {
   CONTEXT_COMPACTION_MODEL_STEP,
   type SemanticCompactionCandidate,
@@ -33,17 +34,22 @@ export async function measureSemanticCheckpoint(
   candidate: SemanticCompactionCandidate,
   consumerBudget: CheckpointBudget["consumers"][number],
   abortSignal: AbortSignal,
+  projection?: Pick<CheckpointProjectionOptions, "projectContinuation">,
 ) {
-  const messages = [buildCheckpointMessage(candidate)];
+  const messages = [buildCheckpointMessage(candidate, projection)];
+  const format = { type: "text" };
   const measured = await countModelInputTokens({
     request: params.request, abortSignal, invocation: consumerBudget.admission.invocation,
-    modelStep: consumerBudget.consumer, messages, format: { type: "text" },
+    modelStep: consumerBudget.consumer, messages, format,
   });
   abortSignal.throwIfAborted();
-  return {
-    inputTokens: measured ?? estimateMessagesTokens(messages, consumerBudget.admission.budget.tokenEstimation),
-    estimated: measured === undefined,
-  };
+  if (measured !== undefined) return { inputTokens: measured, estimated: false };
+  const { invocation, budget } = consumerBudget.admission;
+  const localProvider = invocation.profile.provider === "llamacpp" || invocation.profile.provider === "ollama";
+  const estimatedMessages = localProvider ? projectProviderEstimateMessages({
+    messages, format, modelStep: consumerBudget.consumer, modelPolicy: params.request.modelPolicy,
+  }, invocation) : messages;
+  return { inputTokens: estimateMessagesTokens(estimatedMessages, budget.tokenEstimation), estimated: true };
 }
 
 /** Parse source identities first, then measure exactly the projected checkpoint. */
@@ -57,7 +63,7 @@ export async function validateSemanticCompactionOutput(
   recordRejection?: (rejection: MeasuredCheckpointRejection) => void,
 ): Promise<StructuredModelParseResult<CheckpointContent>> {
   abortSignal.throwIfAborted();
-  const parsed = parseOutput(text, budget.expectedSources);
+  const parsed = parseOutput(text, budget.expectedSources, 0, params.binding.allowedConsumers);
   if (!parsed.ok)
     return reject(parsed.issueCode, validation.message, params, validation);
   const candidate: SemanticCompactionCandidate = Object.freeze({

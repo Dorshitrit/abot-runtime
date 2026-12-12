@@ -42,6 +42,6 @@ export function sameWorkspaceIdentity(a: WorkspaceIdentity, b: WorkspaceIdentity
 }
 
 export function sameDirectoryIdentity(a: WorkspaceIdentity, b: WorkspaceIdentity): boolean {
-  return a.device === b.device && a.inode === b.inode && a.birthtimeNs === b.birthtimeNs &&
-    a.ctimeNs === b.ctimeNs && a.mtimeNs === b.mtimeNs;
+  // Adding a sibling changes directory timestamps without replacing the directory.
+  return a.device === b.device && a.inode === b.inode && a.birthtimeNs === b.birthtimeNs;
 }

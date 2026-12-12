@@ -55,7 +55,7 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
   const fact = (i: number) => `${i % 2 ? "Observation recorded" : "Read requested"} for observation-${Math.floor(i / 2)}.txt.`;
   const held = priorSources.map(({ sourceRef, sourceFingerprint }, i) => ({ sourceRef, sourceFingerprint, digest: fact(i) }));
   const priorContinuation = compactContinuation({ currentState: "Sixteen prior sources covered." });
-  const continuation = compactContinuation({ currentState: "A further read was requested.", blockers: ["The returned observation is pending."] });
+  const continuation = compactContinuation({ currentState: "Continuing the observation review." });
   const prior: SemanticCompactionCheckpoint = { kind: "runtime_semantic_compaction_checkpoint_v2", scopeId,
     requestId: request.requestId, roleId: options().call.roleId, callId: options().call.callId,
     currentRequestFingerprint: hash(request.prompt), objectiveFingerprint: hash(request.prompt), sourceRevision: options().head.revision,
@@ -64,9 +64,17 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
   const store = request.contextCompactionStore!;
   store.registerSources(priorSources);
   store.commit(prior);
-  await f.addResult("Observed value 8.", { target: "observation-8.txt" });
-  const inventory = sources();
+  const firstResultId = await f.addResult("Observed value 8.", { target: "observation-8.txt" });
+  const lastResultId = await f.addResult("Observed value 9.", { target: "observation-9.txt" });
+  const allSources = sources();
+  const resultRefs = [`tool-result:${firstResultId}`, `tool-result:${lastResultId}`];
+  const newResults = allSources.filter(source => resultRefs.includes(source.sourceRef));
+  expect(newResults.map(source => source.sourceRef)).toEqual(resultRefs);
+  const inventory = [...priorSources, ...newResults];
   expect(inventory).toHaveLength(18);
+  const expectedDigests = [...held, ...newResults.map(source => ({
+    sourceRef: source.sourceRef, sourceFingerprint: source.sourceFingerprint, digest: fact(allSources.indexOf(source)),
+  }))];
   const standalone: number[] = [];
   const fullDecision: number[] = [];
   const responseCounts: (number | undefined)[] = [];
@@ -106,7 +114,8 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
       } else inputTokens = rows.length === 16 ? 9263 : 8500;
     } else if (input.modelStep === "execution.decision") {
       const roles = messages.map(message => message.role);
-      inputTokens = checkpoint?.coveredSources.length === 18 ? 25_000 : roles.includes("tool") ? 31_000 : 8000;
+      const coversLastResult = checkpoint?.coveredSources.some(source => source.sourceRef === resultRefs[1]);
+      inputTokens = coversLastResult ? 25_000 : roles.includes("tool") ? 31_000 : 8000;
       fullDecision.push(inputTokens);
     }
     const profileId = responseProfile ? "response" : "test";
@@ -128,8 +137,8 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
       return { text: JSON.stringify({ [fresh[0]!.sourceKey]: fact(slot) }), meta: {} };
     }
     folds.push(fresh.map(source => source.sourceRef));
-    if (fresh.length === 2) return { text: "", meta: { providerCompletionReason: "max_tokens" } };
-    const replacement = { ...semanticCompactionReplacementSlots(e, ref => fact(inventory.findIndex(s => s.sourceRef === ref))) };
+    expect(fresh).toHaveLength(1);
+    const replacement = { ...semanticCompactionReplacementSlots(e, ref => fact(allSources.findIndex(s => s.sourceRef === ref))) };
     if (e.previousSourceDigests?.length === 16) {
       const tokens = initialCounts[attempts++]!;
       replacement.source_6 = fact(6).padEnd(tokens - 8000, " Repeated observation.");
@@ -141,7 +150,7 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
     }
     return { text: JSON.stringify({ sourceDigests: replacement, continuation }), meta: {} };
   });
-  return { run: () => runExecutionAgentDecision(request, options()), prior, store, scopeId, inventory, fact,
+  return { run: () => runExecutionAgentDecision(request, options()), prior, store, scopeId, inventory, expectedDigests, fact,
     cancelled, folds, rescues, standalone, fullDecision, responseCounts, continuation, invoke: f.invoke, survivor: () => survivor, lostMeasurement: () => lostMeasurement,
     decisionCheckpoint: () => checkpointOnWire(f.invoke.mock.calls.find(([call]) => call.modelStep === "execution.decision")![0].messages as readonly ChatMessage[]) };
 }

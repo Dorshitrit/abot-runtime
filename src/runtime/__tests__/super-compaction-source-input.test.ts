@@ -321,6 +321,36 @@ test("retained small sources use one copy in digest and continuation without cha
   });
 });
 
+test.each([1, 700])("the owner's source view is measured and sent while original bytes survive restore (%i facts)", async repeat => {
+  const source = sourceFor("ORIGINAL_RECEIPT_BODY ".repeat(1_500));
+  const fixture = generationFixture(source, true);
+  const content = "Bound report evidence: verified identifier 42. ".repeat(repeat);
+  const modelInput = { sourceRef: source.sourceRef, sourceFingerprint: hash(content), content };
+  const projectSourceInput = vi.fn(() => modelInput);
+  const candidate = await generateSuperCompactionCandidate({ ...fixture.params, projectSourceInput });
+  expect(projectSourceInput.mock.calls).toEqual([[source]]);
+  const slices = fixture.sent.flatMap(({ slice }) => slice ? [slice] : []);
+  expect(slices.length).toBeGreaterThan(0);
+  for (const slice of slices) {
+    expect(slice.sourceFingerprint).toBe(modelInput.sourceFingerprint);
+    expect(modelInput.content).toContain(slice.content);
+  }
+  if (repeat === 1) {
+    expect(fixture.sent.map(({ step }) => step)).toEqual(["super.compact.continuation"]);
+    expect(candidate.sourceDigests[0]!.digest).toContain(content);
+  } else {
+    const coverage = fixture.sent.filter(call => call.step === "super.compact.coverage");
+    expect(coverage.length).toBeGreaterThan(1);
+    expect(coverage.map(call => call.slice!.content).join("")).toBe(content);
+  }
+  expect(candidate.sourceDigests[0]!.sourceFingerprint).toBe(source.sourceFingerprint);
+  const store = fixture.request.contextCompactionStore!;
+  store.commit(candidate);
+  const restored = restoreRequestContextCompaction(captureRequestContextCompaction(store));
+  expect(restored.materializeSource(source.sourceRef, source.sourceFingerprint)).toEqual(source);
+  expect(restored.materializeSource(source.sourceRef, modelInput.sourceFingerprint)).toBeUndefined();
+});
+
 test("deduplication does not select the verbatim retention path using a smaller view", async () => {
   const source = sourceFor(" " + "source evidence ".repeat(90) + "\n");
   const input = projectCompactionSourceInput(source);

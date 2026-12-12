@@ -415,6 +415,7 @@ jobs:
           src/runtime/__tests__/windows-system-probe-native.test.ts
           src/runtime/__tests__/exec-shell-platform.test.ts
           src/runtime/__tests__/windows-exec-native.test.ts
+          src/runtime/__tests__/sandbox-windows-staging-worker.test.ts
           src/runtime/__tests__/windows-exec-bootstrap.test.ts
           src/runtime/__tests__/windows-exec-observer.test.ts
           src/runtime/__tests__/exec-output-store.test.ts
@@ -484,6 +485,8 @@ jobs:
           src/runtime/__tests__/host-companion-broker-lifecycle.test.ts
           src/runtime/__tests__/host-passive-observation-transport.test.ts
           src/runtime/__tests__/host-companion-native-process-owner.test.ts
+          src/runtime/__tests__/sandbox-macos-metadata-writeback.test.ts
+          src/shared/directory-authority/macos-document-metadata.test.ts
           src/runtime/__tests__/web-system-host-startup-retry.test.ts
           src/runtime/__tests__/web-system-host-owner-revocation.test.ts
           src/runtime/__tests__/web-system-host-macos-setup.test.ts

@@ -47,8 +47,8 @@ function isUsableModelIdentifier(model: string): boolean {
   return !/[\u0000-\u0020\u007f]/u.test(model);
 }
 
-function isSetupConnectionRevision(value: string): boolean {
-  return /^[a-f0-9-]{36}$/u.test(value);
+export function isSetupConnectionRevision(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9-]{36}$/u.test(value);
 }
 
 function isSafeCredential(value: string): boolean {

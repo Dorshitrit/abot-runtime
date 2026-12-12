@@ -113,8 +113,8 @@ function createCase(mode: "all" | "expand" | "limited") {
       rootDecisions += 1;
       if (rootDecisions === 1)
         return {
-          action: "open_capability_scope",
-          catalogGroupIds: ["files"],
+          action: "search_tools",
+          query: "fixture.write",
         };
       if (rootDecisions === 2)
         return {

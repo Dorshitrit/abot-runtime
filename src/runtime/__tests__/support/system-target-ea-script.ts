@@ -21,9 +21,9 @@ export function targetEaSeed(invoke: ModelGatewayClient["invoke"], mode: ToolPer
 
 export function createTargetEaScript(assertApplicationEvidence: (input: HandoffModelInput) => void = () => {}): HandoffScriptCall[] {
   return [
-    { step: "execution.decision", output: decision({ action: "open_capability_scope", catalogGroupIds: ["system"] }) },
+    { step: "execution.decision", output: decision({ action: "search_tools", query: "system application discover launch" }) },
     { step: "execution.decision", output: decision({
-      action: "invoke_capability", capabilityId: "discover_system_applications", workingDirectory: ".",
+      action: "invoke_capability", capabilityId: "discover_system_applications", keepToolIds: ["launch_system_application"], workingDirectory: ".",
       selectionControls: { target: "windows", query: "Fixture", limit: 50 },
     }) },
     { step: "execution.decision", output: (input) => {

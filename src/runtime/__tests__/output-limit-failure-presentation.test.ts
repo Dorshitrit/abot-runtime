@@ -50,6 +50,29 @@ function readProblem(input: Parameters<ModelGatewayClient["invoke"]>[0]) {
 }
 
 describe.each(ROOT_OUTPUT_POLICIES)("$policyId failure delivery", (policy) => {
+  test.each(["stop", "length", "max_tokens", "max_output_tokens"])(
+    "persists and delivers one visible final answer for %s", async (reason) => {
+      const harness = await createFailureHarness(policy.policyId);
+      const answer = "Here is the requested text, including the last visible word";
+      const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
+        if (input.modelStep === policy.decisionStep) return { text: rootRespondOutput(policy.policyId), meta: {} };
+        expect(input.modelStep).toBe(policy.responseStep);
+        return { text: answer, meta: { providerCompletionReason: reason } };
+      }));
+      await harness.run(invoke);
+      expect(rootWorkCalls(invoke).map(([input]) => input.modelStep)).toEqual([policy.decisionStep, policy.responseStep]);
+      const terminal = harness.events.filter(({ type }) => type === "completed" || type === "failed");
+      expect(terminal).toEqual([expect.objectContaining({ type: "completed", output: answer })]);
+      expect(terminal[0]?.disposition).not.toBe("blocked");
+      const session = await harness.sessionStore.getSessionById("failure-session");
+      const replies = session?.messages.filter(({ role }) => role === "assistant");
+      expect(replies).toEqual([expect.objectContaining({ content: answer })]);
+      const expectedReason = reason === "stop" ? undefined : "max_output_tokens";
+      expect(terminal[0]?.outputStopReason).toBe(expectedReason);
+      expect(replies?.[0]?.outputStopReason).toBe(expectedReason);
+    },
+  );
+
   test.each(["decision", "response"] as const)(
     "carries only canonical output-budget facts from %s to the persisted answer",
     async (phase) => {

@@ -1,5 +1,6 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { projectCanonicalRequestToolResult } from "../../context/canonical-capability-result.js";
+import { projectInlineOutputSummaryDelta, projectSourceBoundSummaryDelta } from "../../context/source-bound-summary-delta.js";
 import {
   createSemanticCompactionSha256Fingerprint,
   type SemanticCompactionSource,
@@ -14,6 +15,7 @@ import {
 } from "./capability-result-budget.js";
 import {
   buildExecutionResultWindowNotice,
+  omitRepresentedExecutionOutputPreview,
   projectWindowedAdapterResult,
   type ExecutionResultWindow,
 } from "../../context/execution-result-window.js";
@@ -23,22 +25,23 @@ export const EXECUTION_CAPABILITY_RESULT_MESSAGE_KIND =
 export const EXECUTION_CAPABILITY_TOOL_NAME = "runtime_capability" as const;
 
 /**
- * Canonical bytes stay stable; only the model view may omit an exact duplicate
- * or show the window that the result budget left for this result.
+ * The ledger and saved sources keep the original receipt. The model sees shared text once.
  */
 export function buildExecutionCapabilityResultMessage(
   head: RoleCallLedgerHead,
   execution: RoleCapabilityExecution,
-  projection: "canonical" | "model" = "canonical",
+  projection: "canonical" | "model" | "compactor" = "canonical",
   window?: ExecutionResultWindow,
 ): ChatMessage {
   if (execution.status !== "settled" || execution.exactResult === undefined) {
     throw new Error("execution_agent_continuation_result_invalid");
   }
-  if (window && projection !== "model") {
+  if (window && projection === "canonical") {
     throw new Error("execution_agent_result_window_projection_invalid");
   }
   const canonical = projectCanonicalRequestToolResult(head, execution);
+  const shown = window ? projectWindowedAdapterResult(execution.exactResult, window) : execution.exactResult;
+  const summary = projection === "canonical" ? canonical.summary : projectModelSummary(canonical, shown, projection);
   return Object.freeze({
     role: "tool" as const,
     content: JSON.stringify({
@@ -51,13 +54,9 @@ export function buildExecutionCapabilityResultMessage(
         capabilityId: execution.capabilityId,
         outcome: canonical.outcome,
         observedEffect: canonical.observedEffect,
-        ...(canOmitDuplicateSummary(projection, canonical)
-          ? {}
-          : { summary: canonical.summary }),
-        adapterResult: window
-          ? projectWindowedAdapterResult(execution.exactResult, window)
-          : execution.exactResult,
-        ...(window ? { presentation: buildExecutionResultWindowNotice(window) } : {}),
+        ...(summary === undefined ? {} : { summary }),
+        adapterResult: projection === "canonical" ? shown : omitRepresentedExecutionOutputPreview(shown),
+        ...(window ? { presentation: buildExecutionResultWindowNotice(window, execution.exactResult) } : {}),
       },
     }),
     toolCallId: execution.executionId,
@@ -66,41 +65,37 @@ export function buildExecutionCapabilityResultMessage(
 }
 
 /**
- * The compactor reads a windowed result exactly as the agent saw it, so text that was never
- * shown is never summarized. The stored source identity stays canonical.
+ * Project only the requested tool source. Other source kinds and stored fingerprints stay canonical.
  */
 export function createExecutionResultSourceInputProjection(
   head: RoleCallLedgerHead,
   callId: string,
   budget: ExecutionResultBudget,
 ): (source: SemanticCompactionSource) => SemanticCompactionSource {
-  let windowedInputs: ReadonlyMap<string, SemanticCompactionSource> | undefined;
-  return (source) => {
-    windowedInputs ??= projectWindowedResultSourceInputs(head, callId, budget);
-    return windowedInputs.get(source.sourceRef) ?? source;
-  };
-}
-
-function projectWindowedResultSourceInputs(
-  head: RoleCallLedgerHead,
-  callId: string,
-  budget: ExecutionResultBudget,
-): ReadonlyMap<string, SemanticCompactionSource> {
-  const inputs = new Map<string, SemanticCompactionSource>();
   const executions = head.state.capabilityExecutions.filter(function isSettledExecutionOfCall(execution) {
     if (execution.callId !== callId) return false;
     return execution.status === "settled";
   });
-  for (const execution of executions) {
+  const bySourceRef = new Map<string, RoleCapabilityExecution>(
+    executions.map(execution => [`tool-result:${execution.executionId}`, execution]),
+  );
+  const inputs = new WeakMap<SemanticCompactionSource, SemanticCompactionSource>();
+  return (source) => {
+    const cached = inputs.get(source);
+    if (cached) return cached;
+    const execution = bySourceRef.get(source.sourceRef);
+    if (!execution) return source;
+    // Only the canonical source from this execution may be replaced by its model view.
+    const original = buildExecutionCapabilityResultSource(head, execution);
+    if (source.sourceFingerprint !== original.sourceFingerprint || source.content !== original.content) return source;
     const window = allocateExecutionResultWindow(execution, budget);
-    if (!window) continue;
-    const content = JSON.stringify(buildExecutionCapabilityResultMessage(head, execution, "model", window));
-    const sourceRef = `tool-result:${execution.executionId}`;
-    inputs.set(sourceRef, Object.freeze({
-      sourceRef, sourceFingerprint: createSemanticCompactionSha256Fingerprint(content), content,
-    }));
-  }
-  return inputs;
+    const content = JSON.stringify(buildExecutionCapabilityResultMessage(head, execution, "compactor", window));
+    const projected = content === source.content ? source : Object.freeze({
+      sourceRef: source.sourceRef, sourceFingerprint: createSemanticCompactionSha256Fingerprint(content), content,
+    });
+    inputs.set(source, projected);
+    return projected;
+  };
 }
 
 /** Reuse the original native-message identity for compaction and approval resume. */
@@ -118,12 +113,19 @@ export function buildExecutionCapabilityResultSource(
   });
 }
 
-function canOmitDuplicateSummary(
-  projection: "canonical" | "model",
+function projectModelSummary(
   result: ReturnType<typeof projectCanonicalRequestToolResult>,
-): boolean {
-  if (projection !== "model") return false;
-  if (result.adapterResult?.kind !== "registered_tool_execution_result_v1")
-    return false;
-  return result.summary === result.adapterResult.result.output;
+  shown: NonNullable<RoleCapabilityExecution["exactResult"]>,
+  recipient: "model" | "compactor",
+): string | undefined {
+  if (result.adapterResult?.kind !== "registered_tool_execution_result_v1") return result.summary;
+  if (shown.kind !== "registered_tool_execution_result_v1") return result.summary;
+  const output = shown.result.output;
+  if (result.summary === result.adapterResult.result.output || result.summary === output) return undefined;
+  // A compaction finding can outlive this receipt. Supply the original text as evidence.
+  if (recipient === "compactor") return result.summary;
+  // Both delta formats must be reconstructable from the text in this message.
+  return projectInlineOutputSummaryDelta(output, result.summary)
+    ?? projectSourceBoundSummaryDelta(output, result.summary)
+    ?? result.summary;
 }

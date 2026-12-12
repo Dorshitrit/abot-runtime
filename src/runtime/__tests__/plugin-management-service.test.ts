@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { discoverAgentPluginManifests } from "../plugins/manifest-discovery.js";
+import { projectPluginSnapshot } from "../../web-ui/plugin-management-catalog.js";
+import { onboardingPluginSource } from "../../web-ui/plugin-onboarding-source.js";
 import { ABOT_RUNTIME_EXTENSION } from "../../plugin-contract/manifest.js";
 import {
   getRuntimePluginSnapshot,
@@ -24,7 +27,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture(plugins?: unknown) {
+async function fixture(plugins?: unknown, id = "managed-example") {
   const rootDir = await mkdtemp(join(tmpdir(), "plugin-management-"));
   roots.push(rootDir);
   const configPath = join(rootDir, "runtime.config.json");
@@ -40,7 +43,7 @@ async function fixture(plugins?: unknown) {
       "utf8",
     ),
   );
-  manifest.name = "managed-example";
+  manifest.name = id;
   manifest.description = "Example management fixture";
   const extension = manifest.extensions[ABOT_RUNTIME_EXTENSION];
   const capability = Object.values(extension.capabilities)[0];
@@ -71,18 +74,37 @@ describe("plugin configuration management", () => {
     await rm(options.configPath);
     const snapshot = getRuntimePluginSnapshot(options);
     expect(managed(snapshot)).toMatchObject({
+      onboardingAvailable: false,
       capabilityCount: 2,
       selectedCapabilityCount: 2,
       state: "enabled",
     });
     expect(
-      snapshot.plugins.some((plugin) => plugin.id === "system-probe"),
+      snapshot.plugins.find((plugin) => plugin.id === "system-probe")?.onboardingAvailable,
     ).toBe(true);
     expect(snapshot.application).toBe("restart_required");
     expect(JSON.stringify(snapshot)).not.toContain(
       "UNAVAILABLE_PLUGIN_MANAGEMENT_TEST_SECRET",
     );
     expect(await readdir(options.rootDir)).toEqual(["plugins"]);
+  });
+
+  test("a consumer copy with a public ID is unavailable in onboarding", async () => {
+    const { rootDir } = await fixture(undefined, "system-probe");
+    const local = discoverAgentPluginManifests(rootDir);
+    const snapshot = projectPluginSnapshot(local, {});
+    expect(snapshot.plugins).toMatchObject([{ id: "system-probe", onboardingAvailable: false }]);
+  });
+
+  test("only exact published plugin directories from the Runtime package qualify", async () => {
+    const { rootDir } = await fixture();
+    const [plugin] = discoverAgentPluginManifests(rootDir);
+    expect(onboardingPluginSource(rootDir)(plugin!)).toBe(false);
+    const packagePath = join(rootDir, "package.json");
+    await writeFile(packagePath, JSON.stringify({ files: ["plugins/", "plugins/*/", "plugins/other/"] }));
+    expect(onboardingPluginSource(rootDir)(plugin!)).toBe(false);
+    await writeFile(packagePath, JSON.stringify({ files: ["plugins/managed-example/"] }));
+    expect(onboardingPluginSource(rootDir)(plugin!)).toBe(true);
   });
 
   test("disable and re-enable preserve a partial allow list and unrelated root values", async () => {
@@ -97,7 +119,8 @@ describe("plugin configuration management", () => {
       pluginId: "managed-example",
       enabled: false,
     });
-    expect(managed(disabled)?.selectedCapabilityCount).toBe(0);
+    expect(managed(disabled)).toMatchObject({ selectedCapabilityCount: 0, onboardingAvailable: false });
+    expect(disabled.plugins.find((plugin) => plugin.id === "system-probe")?.onboardingAvailable).toBe(true);
     expect(disabled.restartRequired).toBe(true);
     expect(disabled).not.toHaveProperty("backupPath");
 

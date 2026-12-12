@@ -1,4 +1,5 @@
 import type { SessionProject } from "./project-binding.js";
+import type { OutputStopReason } from "../shared/completion-disposition.js";
 import type { AgentMode } from "../shared/types.js";
 
 import type { RuntimeAttachmentReference } from "../shared/attachments.js";
@@ -101,6 +102,7 @@ export type SessionRequestFinalState =
   | {
       status: "completed";
       output: unknown;
+      outputStopReason?: OutputStopReason;
       disposition?: "blocked";
       completedAt: number;
     }
@@ -139,6 +141,7 @@ export type SessionListResult = {
 };
 
 export type SessionSnapshotMessage = {
+  outputStopReason?: OutputStopReason;
   kind?: "tool_approval_request" | "terminal";
   approvalRequest?: SessionApprovalPresentation;
   initiative?: import("./assistant-initiative.js").AssistantInitiative;
@@ -206,6 +209,7 @@ export type SessionMessageDeleteResult = {
 };
 
 export type SessionMessage = {
+  outputStopReason?: OutputStopReason;
   kind?: "tool_approval_request" | "terminal";
   approvalRequest?: SessionApprovalPresentation;
   initiative?: import("./assistant-initiative.js").AssistantInitiative;
@@ -223,6 +227,7 @@ export type SessionMessage = {
   grounding?: SessionMessageGrounding;
   observationMeta?: SessionMessageObservationMeta;
   observationContent?: string;
+  executionReceipt?: import("./memory/turn-execution-receipt.js").TurnExecutionReceipt;
   thinkingTrace?: SessionThinkingTraceEntry[];
   attachments?: RuntimeAttachmentReference[];
 };

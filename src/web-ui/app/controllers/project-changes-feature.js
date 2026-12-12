@@ -1,3 +1,5 @@
+import { createProjectRestoreController } from "./project-restore-controller.js";
+import { createProjectRestoreDialog } from "../components/project-restore-dialog.js";
 import { createProjectChangesController } from "./project-changes-controller.js";
 import { createProjectFileChangesFeature } from "./project-file-changes-feature.js";
 import { createProjectChangesPreview } from "../components/project-changes-preview.js";
@@ -9,6 +11,15 @@ function latestAnswerIdentity(messages, getActivityForMessage) {
     hasCompletedConversationAnswer(message, getActivityForMessage?.(message)?.events ?? []));
   return answer ? JSON.stringify([answer.requestId || "", String(answer.id)]) : "";
 }
+function latestTurnCheckpointFailed(input, scope) {
+  if (!input?.isLatestWindow || !scope?.sessionId) return false;
+  const latest = input.messages.findLast(message => message.requestId);
+  if (!latest) return false;
+  const events = input.getActivityForMessage?.(latest)?.events ?? [];
+  return events.some(event => event.requestId === latest.requestId && (!event.sessionId || event.sessionId === scope.sessionId)
+    && (event.eventName || event.name || event.rawType || event.type) === "project.checkpoint.unavailable");
+}
+
 function hasProjectChangesDependencies(options) {
   if (typeof options.client?.loadProjectChanges !== "function") return false;
   if (typeof options.client?.loadProjectChangeDiff !== "function") return false;
@@ -27,8 +38,28 @@ export function createProjectChangesFeature(options) {
   let lastInput = null;
   let owner = "";
   let autoSuppressed = false;
+  const host = scrollRoot.parentElement;
+  let recovery;
+  let restoreEntry;
+  function openRecovery() {
+    if (activeWorkspace && client.supportsProjectChanges()) return recovery?.open();
+  }
+  if (options.projectContext && typeof client.loadRestorePoints === "function") {
+    const dialog = createProjectRestoreDialog({ host, documentRoot, actions: {
+      close: () => recovery.close(), choosePoint: id => recovery.choosePoint(id),
+      toggleFile: (id, checked) => recovery.toggleFile(id, checked),
+      preview: () => recovery.preview(), confirm: () => recovery.confirm(),
+    } });
+    recovery = createProjectRestoreController({ client, getScope, render: dialog.render,
+      getCaptureFailure: () => latestTurnCheckpointFailed(lastInput, getScope()), onApplied: () => controller.refresh() });
+    restoreEntry = documentRoot.createElement("button");
+    restoreEntry.className = "project-restore-entry"; restoreEntry.type = "button"; restoreEntry.textContent = "Restore points";
+    restoreEntry.hidden = !client.supportsProjectChanges();
+    restoreEntry.addEventListener("click", openRecovery);
+    options.projectContext.parentElement?.appendChild(restoreEntry);
+  }
   const preview = createProjectChangesPreview({
-    host: scrollRoot.parentElement, documentRoot, viewport,
+    host, documentRoot, viewport, onRestore: recovery ? openRecovery : undefined,
     onClose: () => { autoSuppressed = true; controller.close(); },
     onRefresh: () => controller.refresh(), onSelect: (id) => controller.selectFile(id),
   });
@@ -55,6 +86,11 @@ export function createProjectChangesFeature(options) {
   }
   function sync(input) {
     lastInput = input;
+    if (restoreEntry) {
+      restoreEntry.hidden = !client.supportsProjectChanges();
+      if (restoreEntry.hidden) recovery.close();
+      else recovery.syncScope();
+    }
     inline.beginRender();
     syncPanel(input);
   }
@@ -62,6 +98,7 @@ export function createProjectChangesFeature(options) {
     lastInput = null;
     owner = "";
     autoSuppressed = false;
+    recovery?.close();
     inline.reset();
     controller.reset();
   }
@@ -80,7 +117,7 @@ export function createProjectChangesFeature(options) {
     setWorkspace(workspace) {
       activeWorkspace = workspace === "chat";
       inline.setActive(activeWorkspace);
-      if (!activeWorkspace) { controller.reset(); return; }
+      if (!activeWorkspace) { recovery?.close(); controller.reset(); return; }
       if (lastInput) syncPanel(lastInput);
     },
   };

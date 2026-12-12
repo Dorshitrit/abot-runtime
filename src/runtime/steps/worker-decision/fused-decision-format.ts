@@ -44,21 +44,31 @@ function createFusedVariant(
   return {
     type: "object",
     properties: {
-      assessment: {
-        ...assessment,
-        properties: {
-          ...assessment.properties,
-          requiresExecution: { type: "boolean", enum: [requiresExecution] },
-          remaining: {
-            ...assessment.properties?.remaining,
-            ...(requiresExecution ? { minLength: 1 } : { enum: [""] }),
-          },
-        },
-      },
       selection: selections.length === 1 ? selections[0]! : { anyOf: selections },
+      assessment: authoredAssessmentSchema(assessment, {
+        ...assessment.properties?.remaining,
+        ...(requiresExecution ? { minLength: 1 } : { enum: [""] }),
+      }),
     },
-    required: ["assessment", "selection"],
+    required: ["selection", "assessment"],
     additionalProperties: false,
+  };
+}
+
+/**
+ * The model authors the action itself first; no earlier field decides it. Readiness is that
+ * action, so it is derived from the selection, and remaining follows the action already chosen.
+ */
+export function authoredAssessmentSchema(
+  assessment: DecisionSchema,
+  remaining: Record<string, unknown> | undefined = assessment.properties?.remaining,
+): DecisionSchema {
+  const { requiresExecution: _derived, remaining: _remaining, ...authored } = assessment.properties ?? {};
+  const { established, ...rest } = authored;
+  return {
+    ...assessment,
+    properties: { ...(established ? { established } : {}), ...(remaining ? { remaining } : {}), ...rest },
+    required: (Array.isArray(assessment.required) ? assessment.required : []).filter((key) => key !== "requiresExecution"),
   };
 }
 
@@ -76,8 +86,14 @@ export function parseWorkerFusedDecision(
   try { record = readStructuredDecisionEnvelope(JSON.parse(text)); } catch { /* Rejected below. */ }
   if (!record || Object.keys(record).length !== 2 || !("assessment" in record) || !("selection" in record))
     return rejectWorkerFusedDecision("Return exactly decision.assessment and decision.selection.");
-  const assessment = parseWorkerEvidenceAssessmentOutput(JSON.stringify({ decision: record.assessment }), evidenceRefs);
-  if (!assessment.ok) return assessment;
+  const requiresExecution = readSelectionAction(record.selection) !== "return_result";
+  const authored = record.assessment;
+  if (!isAuthoredAssessment(authored)) return rejectWorkerFusedDecision(ASSESSMENT_SHAPE_MESSAGE);
+  if (authored.requiresExecution !== undefined && authored.requiresExecution !== requiresExecution)
+    return rejectWorkerFusedDecision(READINESS_MESSAGE);
+  const assessment = parseWorkerEvidenceAssessmentOutput(
+    JSON.stringify({ decision: { ...authored, requiresExecution } }), evidenceRefs);
+  if (!assessment.ok) return rejectWorkerFusedDecision(ASSESSMENT_SHAPE_MESSAGE);
   const selection = parseWorkerDecisionOutput(JSON.stringify({ decision: record.selection }), input.diagnostic, {
     availableCapabilities: input.availableCapabilities,
     maxBatchCapabilityExecutions: input.maxBatchCapabilityExecutions,
@@ -85,16 +101,21 @@ export function parseWorkerFusedDecision(
     allowedActions: input.allowedActions,
   });
   if (!selection.ok) return selection;
-  if (!hasConsistentWorkerEvidenceSelection(assessment.decision, selection.decision))
-    return rejectWorkerFusedDecision("Use return_result exactly when no external execution remains; its assessment requiresExecution is false and remaining is empty. Other actions requireExecution=true.");
   return { ok: true, decision: Object.freeze({ assessment: assessment.decision, selection: selection.decision }) };
 }
 
-function hasConsistentWorkerEvidenceSelection(
-  assessment: WorkerEvidenceAssessmentDecision,
-  selection: WorkerControlDecision,
-): boolean {
-  return assessment.requiresExecution === (selection.action !== "return_result");
+const READINESS_MESSAGE =
+  "Use return_result exactly when the objective needs nothing further from this call and assessment.remaining is empty. Every other action states the unmet work in assessment.remaining.";
+const ASSESSMENT_SHAPE_MESSAGE =
+  "assessment has established (at most 2000 characters), remaining (at most 1000 characters) and distinct supplied evidenceRefs. remaining states what the objective still needs from this call; it is empty only with return_result.";
+
+function readSelectionAction(selection: unknown): unknown {
+  return selection !== null && typeof selection === "object" && !Array.isArray(selection)
+    ? (selection as Record<string, unknown>).action : undefined;
+}
+
+function isAuthoredAssessment(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function decisionSchema(format: ModelGatewayJsonSchemaFormat): DecisionSchema {

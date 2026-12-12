@@ -1,3 +1,4 @@
+import type { CapabilityDiscovery } from "./capability-discovery.js";
 import type { WorkerReportBinding } from "./worker-report-binding.js";
 import type {
   CanonicalStateHead,
@@ -144,6 +145,7 @@ export type RoleCallFrame = Readonly<{
   depth: number;
   objective: string | null;
   workerCapabilityScope?: RoleCallWorkerCapabilityScope;
+  capabilityDiscovery?: CapabilityDiscovery;
   workerSteeringVersion?: number;
   workingDirectory?: string;
   dependencyResultRefs: readonly string[];
@@ -182,6 +184,8 @@ export type RoleCallPlanProposal = Readonly<{
 export type RoleCallPlanProposedItems = readonly Readonly<{
   title: string;
   objective: string;
+  /** A planned dispatch without a capability catalog has an explicit null scope. */
+  workerCapabilityScope?: RoleCallWorkerCapabilityScope | null;
 }>[];
 
 export type RoleCallPlanExtensionProposal = Readonly<{
@@ -209,11 +213,7 @@ export type RoleCallPlanDefinition = Readonly<{
   plannerCallId: string;
   version: number;
   summary: string;
-  items: readonly Readonly<{
-    itemId: string;
-    title: string;
-    objective: string;
-  }>[];
+  items: readonly (RoleCallPlanProposedItems[number] & Readonly<{ itemId: string }>)[];
 }>;
 
 export type RoleCallPlanItemState = Readonly<{
@@ -394,7 +394,8 @@ export type UpdateRoleCapabilityScopeCommand = Readonly<{
   type: "update_capability_scope";
   callId: string;
   invocationAttempt: number;
-  mode: "open" | "extend";
+  mode: "open" | "extend" | "discover" | "retain";
+  discovery?: CapabilityDiscovery;
   catalogGroupIds: readonly string[];
 }>;
 
@@ -489,7 +490,7 @@ export type RoleCallCommitEffect =
   | Readonly<{
       type: "capability_scope_updated";
       callId: string;
-      mode: "open" | "extend";
+      mode: "open" | "extend" | "discover" | "retain";
       catalogGroupIds: readonly string[];
     }>
   | Readonly<{

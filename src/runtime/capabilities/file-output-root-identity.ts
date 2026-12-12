@@ -19,7 +19,7 @@ import {
 } from "../../capabilities/file-output-presentation.js";
 import { initializeFileOutputRootMarker } from "./file-output-root-marker-creation.js";
 
-const markerName = ".abot-file-output-root";
+export const fileOutputRootMarkerName = ".abot-file-output-root";
 const markerPrefix = "abot-file-output-root-v1\n";
 const markerSize = Buffer.byteLength(markerPrefix) + 64 + 1;
 
@@ -146,7 +146,7 @@ function rootBoundIdentity(
     const current = canonicalRootIdentity(canonicalRoot);
     if (!sameRootInstance(before, current)) rootIdentityUnavailable();
     const token = readMarker(
-      join(canonicalRoot, markerName),
+      join(canonicalRoot, fileOutputRootMarkerName),
       canonicalRoot,
       handle,
     );
@@ -180,7 +180,7 @@ export function readFileOutputRootId(
 ): string {
   if (forReveal && process.platform === "win32") {
     const root = canonicalRootIdentity(canonicalRoot);
-    const token = readRootMarker(join(canonicalRoot, markerName), true);
+    const token = readRootMarker(join(canonicalRoot, fileOutputRootMarkerName), true);
     if (!sameRootInstance(root, canonicalRootIdentity(canonicalRoot))) rootIdentityUnavailable();
     return createFileOutputRootId(location, canonicalRoot, root, token);
   }

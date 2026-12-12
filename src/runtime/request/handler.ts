@@ -1,6 +1,6 @@
 import { sourceIssueDetails } from "../../shared/source-issue.js";
 import { hasSuperContextContract } from "../context/super-context-policy.js";
-import { blockedCompletionFields } from "../../shared/completion-disposition.js";
+import { completionDisplayFields } from "../../shared/completion-disposition.js";
 import { readModelGatewayUserMessage } from "../../model-gateway/client.js";
 import { TerminalResponseAppend } from "../session/terminal-response.js";
 import { boundedSuperFailureCode } from "../steps/degraded-finalization/super.js";
@@ -252,6 +252,7 @@ class RequestHandlingSession {
       throw new Error(this.lifecycle.timedOutReason);
     await finalizeRequest({
       rawOutput: result.output,
+      outputStopReason: result.outputStopReason,
       disposition: result.disposition,
       outputTextMode: result.outputTextMode,
       events: this.events,
@@ -263,6 +264,7 @@ class RequestHandlingSession {
       agentMode: prepared.seed.agentMode,
       thinkingTrace: prepared.callbacks.getThinkingTrace(),
       finalObservation: result.finalObservation,
+      executionReceipt: result.executionReceipt,
       memoryCandidates: result.memoryCandidates,
       longTermMemory: this.dependencies.longTermMemory,
       ...this.terminalResponsePersister(result.disposition),
@@ -372,7 +374,7 @@ class RequestHandlingSession {
         expected,
         commandId: randomUUID(),
         status,
-        ...blockedCompletionFields(disposition),
+        ...completionDisplayFields(disposition),
         message,
       }),
     );

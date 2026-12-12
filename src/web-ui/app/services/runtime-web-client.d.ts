@@ -9,6 +9,7 @@ import type { NotificationRequests } from "./runtime-web-client/notifications.js
 import type { SparkChatRequests } from "./runtime-web-client/spark-chat.js";
 import type { SandboxHostPreparation, SandboxHostStatus, SandboxObservation } from "../../../runtime/command-sandbox/host/readiness.js";
 import type { SparkHomeRequests } from "./runtime-web-client/spark-home.js";
+import type { ProjectRestoreClient } from "./runtime-web-client/project-restore.js";
 import type { ProjectChangesClient } from "./runtime-web-client/project-changes.js";
 import type { ProjectRequests } from "./runtime-web-client/projects.js";
 import type { ToolApprovalRequests } from "./runtime-web-client/tool-approvals.js";
@@ -140,6 +141,10 @@ export declare function createRuntimeWebClient(options: {
   disconnectChatgptAccount: ChatgptAccountRequests["disconnectChatgptAccount"];
   acknowledgeChatgptPlan: ChatgptAccountRequests["acknowledgeChatgptPlan"];
   listChatgptModels: ChatgptAccountRequests["listChatgptModels"];
+  loadRestorePoints: ProjectRestoreClient["loadRestorePoints"];
+  loadRestoreFiles: ProjectRestoreClient["loadRestoreFiles"];
+  previewRestoreFiles: ProjectRestoreClient["previewRestoreFiles"];
+  applyRestoreFiles: ProjectRestoreClient["applyRestoreFiles"];
   supportsProjectChanges: ProjectChangesClient["supportsProjectChanges"];
   loadProjectOperationChanges: ProjectChangesClient["loadProjectOperationChanges"];
   loadProjectChanges: ProjectChangesClient["loadProjectChanges"];
@@ -176,6 +181,7 @@ export declare function createRuntimeWebClient(options: {
   setRuntimePlugin(
     input: { pluginId: string; capabilityId?: string; enabled: boolean },
     environmentId?: string,
+    setupRevision?: string,
   ): Promise<Record<string, unknown>>;
   applyRuntimeConfiguration(
     environmentId?: string,

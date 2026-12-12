@@ -33,16 +33,10 @@ export type RecordedProjectChange = {
   revision: string | null;
   message?: string;
 };
-export class ProjectChangesError extends Error {
-  constructor(readonly code: string, message: string, readonly statusCode = 400) {
-    super(message);
-    this.name = "ProjectChangesError";
-  }
-}
+export { ProjectChangesError, PROJECT_GIT_BYTES } from "../../shared/project-files/git-read-error.js";
 export const PROJECT_CHANGE_LIMIT = 200;
 export const PROJECT_IDENTITY_BYTES = 4 * 1024 * 1024;
 export const PROJECT_FILE_BYTES = 256 * 1024;
-export const PROJECT_GIT_BYTES = 2 * 1024 * 1024;
 export function unavailableProjectChanges(status: Exclude<ProjectChanges["status"], "available">, message: string): ProjectChanges {
   return { status, files: [], totalFiles: 0, additions: null, deletions: null, truncated: false, base: null, revision: null, message };
 }

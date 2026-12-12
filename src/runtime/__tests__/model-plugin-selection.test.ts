@@ -84,11 +84,12 @@ describe("request model plugin restrictions", () => {
       modelPolicy,
       modelExecutionPolicies: {
         primary: modelExecutionPolicies.primary,
-        preferred: { policy: "execution-agent-v1", plugins: { deny } },
+        preferred: { policy: "execution-agent-v1", plugins: { codeMode: true, deny } },
       },
     });
     deny.push("*");
     expect(execution.plugins?.deny).toEqual(["exec", "memory"]);
+    expect(execution.plugins?.codeMode).toBe(true);
     expect(execution.source).toBe("model_profile");
     expect(execution.policy).toBe("execution-agent-v1");
     expect(Object.isFrozen(execution)).toBe(true);

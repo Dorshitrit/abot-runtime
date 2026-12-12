@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { execFileSync } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -6,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SessionRecord } from "../../sessions/types.js";
-import { digest } from "../../runtime/command-sandbox/review/contracts.js";
+import { digest, type ReviewedFile } from "../../runtime/command-sandbox/review/contracts.js";
 import { saveConversationFiles } from "../../runtime/command-sandbox/review/conversation-files.js";
 import { reviewRoot, withSavedProposal } from "../../runtime/command-sandbox/review/persistence.js";
 import { capturedIdentity } from "../../runtime/command-sandbox/workspace/contracts.js";
@@ -97,6 +98,28 @@ beforeEach(() => {
   session.mockResolvedValue(recorded("gen1"));
 });
 
+test("an unconfirmed write has no apply action", async () => {
+  read.mockResolvedValue({...review, files: [{...file, status: "applying"}]});
+  const listing = await fetchFiles(list, shellRead());
+  expect(listing.statusCode).toBe(200);
+  const [row] = JSON.parse(listing.body).files;
+  expect(row).toMatchObject({path: file.path, state: "unavailable", writeOutcomeUnconfirmed: true});
+  expect(row).not.toHaveProperty("applyUrl");
+  expect(row).not.toHaveProperty("applyToken");
+});
+
+test("a projectless session reads only reviews saved from its configured agent work folder", async () => {
+  session.mockResolvedValue(recorded("gen1", false));
+  read.mockResolvedValue({...review, sourceRoot: "/example", projectId: undefined});
+  const listing = await fetchFiles(list, shellRead());
+  expect(JSON.parse(listing.body).files).toEqual([expect.objectContaining({path: file.path, state: "pending"})]);
+  expect(receipts).toHaveBeenLastCalledWith(expect.anything(), "turn", "/demo/command-sandbox", "/example");
+  for (const foreign of [{sourceRoot: "/desktop", projectId: undefined}, {sourceRoot: "/example", projectId: "project"}]) {
+    read.mockResolvedValue({...review, ...foreign});
+    expect((await fetchFiles(list, shellRead())).statusCode).toBe(404);
+  }
+});
+
 test("the card returns metadata, previews the recorded file and applies the selected immutable change once", async () => {
   const listing = await fetchFiles(list, shellRead());
   expect(listing.statusCode).toBe(200);
@@ -107,7 +130,7 @@ test("the card returns metadata, previews the recorded file and applies the sele
   const preview = await fetchFiles(item.previewUrl, shellRead());
   expect(JSON.parse(preview.body)).toMatchObject({before: null, after: "file content"});
   expect((await fetchFiles(item.applyUrl, form(item.applyToken))).body).toContain('content="ok"');
-  expect(store.applySandboxReviewFile).toHaveBeenCalledExactlyOnceWith("/demo/command-sandbox", id, 0);
+  expect(store.applySandboxReviewFile).toHaveBeenCalledExactlyOnceWith("/demo/command-sandbox", id, 0, expect.any(Object));
   expect((await fetchFiles(item.applyUrl, form(item.applyToken))).statusCode).toBe(403);
   expect(store.applySandboxReviewFile).toHaveBeenCalledTimes(1);
 });
@@ -196,23 +219,18 @@ test("an activated, one-use reveal form exports only the exact temporary file an
   expect(launch).toHaveBeenCalledTimes(2);
 });
 
-test("a previously retained project change reveals the actual sibling files after applying them", async () => {
-  runtimeDir = await temp();
-  const stateDir = join(runtimeDir, "command-sandbox"), directory = join(runtimeDir, "project");
-  await mkdir(directory);
+async function bindLegacyProposal(directory: string, files: ReviewedFile[], automatic = false) {
+  const stateDir = join(runtimeDir, "command-sandbox");
   const rootIdentity = capturedIdentity(await lstat(directory, {bigint: true}));
   const projectIdentity = {...project, directory, ...rootIdentity};
-  const files = [
-    {path: "App/page.html", after: "<title>שלום</title>\n", before: null, executable: false, parent: null, original: null},
-    {path: "App/styles.css", after: "main { display: grid }\n", before: null, executable: false, parent: null, original: null},
-  ];
   // Older proposals retain the project root identity and the ignore rules, but no selectedProject field.
   const {stamp: ignoreFingerprint} = await workspaceIgnoreContext(directory, false);
   const changeSetId = await withSavedProposal(await reviewRoot(stateDir, true), {
     version: 1, nonce: "fixture", createdAt: new Date().toISOString(), sourceRoot: directory, rootIdentity, ignoreFingerprint, files,
+    ...(automatic ? {automatic: true} : {}),
   }, async key => key);
   const fileReceiptId = await saveConversationFiles(stateDir, "chat", "turn", files,
-    new Map(), false, projectIdentity, changeSetId);
+    new Map(files.filter(f => f.before !== null).map(f => [f.path, f.before])), false, projectIdentity, changeSetId);
   const source = {...recorded("gen1"), project: {...project, directory}};
   source.requests![0].events = [{requestId: "turn", seqNo: 1, timestamp: new Date().toISOString(), type: "event",
     payload: {name: "tool.completed", sessionId: "chat", requestId: "turn", generation: "gen1", tool: "exec", executionId: "execution",
@@ -222,7 +240,19 @@ test("a previously retained project change reveals the actual sibling files afte
   const actualStore = await vi.importActual<typeof store>("../../runtime/command-sandbox/review/store.js");
   read.mockImplementation(actualStore.readSandboxReview);
   vi.mocked(store.applySandboxReviewFile).mockImplementation(actualStore.applySandboxReviewFile);
-  const items = async () => JSON.parse((await fetchFiles(list, shellRead())).body).files;
+  vi.mocked(store.downloadSandboxPatch).mockImplementation(actualStore.downloadSandboxPatch);
+  return {source, items: async () => JSON.parse((await fetchFiles(list, shellRead())).body).files};
+}
+
+test("a previously retained project change reveals the actual sibling files after applying them", async () => {
+  runtimeDir = await temp();
+  const directory = join(runtimeDir, "project");
+  await mkdir(directory);
+  const files = [
+    {path: "App/page.html", after: "<title>שלום</title>\n", before: null, executable: false, parent: null, original: null},
+    {path: "App/styles.css", after: "main { display: grid }\n", before: null, executable: false, parent: null, original: null},
+  ];
+  const {source, items} = await bindLegacyProposal(directory, files);
   const proposed = await items();
   expect(proposed).toHaveLength(2);
   expect(await readdir(directory)).toEqual([]);
@@ -244,6 +274,41 @@ test("a previously retained project change reveals the actual sibling files afte
   source.requests![0].events = [];
   expect((await fetchFiles(fresh.revealUrl, form(fresh.revealToken))).statusCode).toBe(404);
   expect(launch).toHaveBeenCalledTimes(2);
+});
+
+test.runIf(process.platform === "darwin")("a legacy proposal keeps an xattr-protected edit in the patch and offers Apply for its ordinary sibling", async () => {
+  runtimeDir = await temp();
+  const directory = join(runtimeDir, "project");
+  await mkdir(directory);
+  const protectedPath = join(directory, "protected.txt"), ordinaryPath = join(directory, "ordinary.txt");
+  const attribute = "org.abot.review-fixture", value = "preserve-this-value";
+  const before = "original\n", after = "edited\n";
+  await Promise.all([writeFile(protectedPath, before), writeFile(ordinaryPath, before)]);
+  execFileSync("/usr/bin/xattr", ["-w", attribute, value, protectedPath]);
+  const parent = capturedIdentity(await lstat(directory, {bigint: true}));
+  const files = await Promise.all([protectedPath, ordinaryPath].map(async path => ({
+    path: basename(path), before, after, executable: false, parent,
+    original: {...capturedIdentity(await lstat(path, {bigint: true})), sha256: digest(before)},
+  })));
+  const {items} = await bindLegacyProposal(directory, files, true);
+  const [protectedRow, ordinaryRow] = await items();
+  expect(protectedRow).toMatchObject({path: "protected.txt", state: "patch-only",
+    downloadOnlyReason: expect.stringMatching(/metadata|attributes/i), patchUrl: expect.any(String)});
+  expect(protectedRow.applyUrl).toBeUndefined();
+  expect(protectedRow.applyToken).toBeUndefined();
+  expect(ordinaryRow).toMatchObject({path: "ordinary.txt", state: "pending", applyUrl: expect.any(String)});
+  expect(ordinaryRow.downloadOnlyReason).toBeUndefined();
+  expect((await fetchFiles(ordinaryRow.applyUrl, form(ordinaryRow.applyToken))).statusCode).toBe(200);
+  const [protectedAgain, applied] = await items();
+  expect(applied.state).toBe("applied");
+  const patch = await fetchFiles(protectedAgain.patchUrl, shellRead());
+  expect(patch.statusCode).toBe(200);
+  expect(patch.body).toContain("b/protected.txt");
+  expect(patch.body).toContain("+edited");
+  expect(patch.body).not.toContain("ordinary.txt");
+  expect(await readFile(ordinaryPath, "utf8")).toBe(after);
+  expect(await readFile(protectedPath, "utf8")).toBe(before);
+  expect(execFileSync("/usr/bin/xattr", ["-p", attribute, protectedPath], {encoding: "utf8"}).trimEnd()).toBe(value);
 });
 
 test.each(["manifest", "applied review", "output receipt"])("reveals an applied %s only while the saved project file matches", async source => {
@@ -278,6 +343,7 @@ test("paired patches use the receipt's original peer even when the UI has switch
   receipts.mockResolvedValue([{executionId: "execution", source: "companion", temporary: false, changeSetId: id, hostId, connectionId}]);
   const [item] = JSON.parse((await fetchFiles(list, shellRead())).body).files;
   expect(item).toMatchObject({state: "patch-only"});
+  expect(item.downloadOnlyReason).toBeUndefined();
   expect(item.previewUrl).toBeUndefined();
   expect(item.revealUrl).toBeUndefined();
   expect(item.applyUrl).toBeUndefined();

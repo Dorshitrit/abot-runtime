@@ -30,6 +30,8 @@ export type StructuredModelParseResult<T> =
       ok: false;
       /** A failed correction for this validation ends this invocation. */
       finalRepairOnly?: true;
+      /** Passive, parser-projected data for the next correction only. */
+      repairReference?: string;
       stage: string;
       issues: readonly StructuredModelValidationIssue[];
     }>;
@@ -200,6 +202,7 @@ export async function invokeStructuredModelStep<T>(params: {
         return Object.freeze({
           ok: false as const,
           error,
+          repairReference: parsed.repairReference,
           rejectedOutput: text,
         });
       },
@@ -248,7 +251,7 @@ export async function invokeStructuredModelStep<T>(params: {
     });
     previousRejectedOutput = attempt.rejectedOutput;
     messages = buildModelRepairAttemptMessages(
-      params.messages, repairHint, params.promptCacheBoundaryBeforeMessage,
+      params.messages, repairHint, params.promptCacheBoundaryBeforeMessage, attempt.repairReference,
     );
   }
 
@@ -260,6 +263,7 @@ type StructuredModelAttempt<T> =
   | Readonly<{
       ok: false;
       error: StructuredModelInvalidOutputError;
+      repairReference?: string;
       rejectedOutput: string;
     }>;
 

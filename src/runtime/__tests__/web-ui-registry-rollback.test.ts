@@ -157,6 +157,8 @@ test.each(["throw", "pending"] as const)(
       return pending;
     });
     const apply = state.registry.applyConfiguration();
+    expect(() => state.registry.requirePluginMutationIdle(false, true))
+      .toThrow(expect.objectContaining({ code: "plugin_runtime_busy" }));
     if (failureKind === "throw") await expect(apply).rejects.toBe(failure);
     else expect(await apply).toBe(pending);
     for (const [index, id] of ["prod", "dev"].entries()) {
@@ -250,6 +252,11 @@ test("failed restoration keeps catalog unavailable until a later explicit Apply 
   expect(failure).toBeInstanceOf(AggregateError);
   expect(failure.errors).toContain(originalFailure);
   expect(failure.errors).toContain(restorationFailure);
+  expect(() => state.registry.requirePluginMutationIdle(false, true))
+    .toThrow(expect.objectContaining({ code: "plugin_mutation_unavailable" }));
+  state.registry.configure(join(rootDir, "runtime.config.json"));
+  expect(() => state.registry.requirePluginMutationIdle(false, true))
+    .toThrow(expect.objectContaining({ code: "plugin_mutation_unavailable" }));
   expect(state.registry.modelCatalog("prod")).toMatchObject({
     availability: { status: "setup_required" },
     profiles: [],

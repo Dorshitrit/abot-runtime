@@ -22,6 +22,7 @@ type ToolExecutorOptions = {
   modelInvoker?: ToolExecutionContext["modelInvoker"];
   runtimePathResolver?: ToolExecutionContext["runtimePathResolver"];
   reportFileOutput?: ToolExecutionContext["reportFileOutput"];
+  backupBeforeFileMutation?: ToolExecutionContext["backupBeforeFileMutation"];
   onUnderlyingSettlement?: (settled: Promise<ToolUnderlyingSettlement>) => void;
 };
 
@@ -153,6 +154,7 @@ export async function executeToolCall(
       modelInvoker: options.modelInvoker,
       runtimePathResolver: options.runtimePathResolver,
       reportFileOutput: options.reportFileOutput,
+      backupBeforeFileMutation: options.backupBeforeFileMutation,
     });
     // The public result may win the abort race while the implementation still
     // owns a live external effect. Automation admission tracks that promise.

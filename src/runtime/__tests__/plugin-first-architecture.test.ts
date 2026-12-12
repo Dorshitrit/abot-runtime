@@ -10,6 +10,8 @@ const capabilitySourceRoots = [
   join(repositoryRoot, "src", "runtime", "capabilities"),
 ];
 
+const legacySandboxAlias = /(?:^|[^\w.-])sandbox\//u;
+
 function readJsonRecord(path: string): Record<string, unknown> {
   const value: unknown = JSON.parse(readFileSync(path, "utf8"));
   expect(value).toBeTypeOf("object");
@@ -159,12 +161,15 @@ describe("plugin-first architecture", () => {
   });
 
   test("does not hard-code the legacy sandbox alias", () => {
+    expect("sandbox/file").toMatch(legacySandboxAlias);
+    expect('const file = "./sandbox/file"').toMatch(legacySandboxAlias);
+    expect("../../command-sandbox/configured.js").not.toMatch(legacySandboxAlias);
     const checkedFiles = [
       ...collectFiles(pluginsRoot),
       ...capabilitySourceRoots.flatMap(collectFiles),
     ];
     const offenders = checkedFiles
-      .filter((path) => readFileSync(path, "utf8").includes("sandbox/"))
+      .filter((path) => legacySandboxAlias.test(readFileSync(path, "utf8")))
       .map((path) => relative(repositoryRoot, path));
 
     expect(offenders).toEqual([]);

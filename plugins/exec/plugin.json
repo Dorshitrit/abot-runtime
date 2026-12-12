@@ -20,7 +20,7 @@
       "capabilities": {
         "exec": {
           "catalogGroups": ["read", "write", "exec"],
-          "description": "Execute one non-interactive shell command with an explicit existing directory. With the tool sandbox enabled, Bash runs offline in the selected project copy or the private session workspace. With the sandbox disabled, Linux/macOS use Bash and native Windows uses PowerShell with the runtime user's permissions; relative paths start in agent-work, workspace/... selects the configured workspace, and absolute host paths are accepted. Ask/Full require exact-action approval and Full+ runs automatically. Long-running commands return a process ID and cursor for exec_wait.",
+          "description": "Execute one non-interactive shell command with an explicit existing directory. With the tool sandbox enabled, Bash runs offline in a copy of the selected project, or of the agent work folder when no project is selected. With the sandbox disabled, Linux/macOS use Bash and native Windows uses PowerShell with the runtime user's permissions; relative paths start in agent-work, workspace/... selects the configured workspace, and absolute host paths are accepted. Ask/Full require exact-action approval and Full+ runs automatically. Long-running commands return a process ID and cursor for exec_wait.",
           "routingCapability": "filesystem_inspection",
           "developmentRoles": ["inspect", "establish", "mutate", "verify", "auxiliary"],
           "eventPresentation": {
@@ -42,6 +42,7 @@
           "skills": ["exec_skill"],
           "operations": {
             "execute_command": {
+              "priority": 1,
               "summary": "Execute one trusted non-interactive command in an explicit existing directory: Bash on Linux/macOS, Windows PowerShell on native Windows. This sensitive operation requires exact-action approval in Ask/Full and runs automatically in FULL+. The OS user permissions still apply; the selected folder is not a sandbox.",
               "outputChannels": {"text": "metadata", "data": "metadata"},
               "input": {
@@ -76,6 +77,7 @@
           "skills": ["exec_process_skill"],
           "operations": {
             "wait_for_process": {
+              "directInvocationOnly": true,
               "summary": "Wait for the next bounded observation from one running exec process without restarting it.",
               "outputChannels": {"text": "metadata", "data": "metadata"},
               "input": {

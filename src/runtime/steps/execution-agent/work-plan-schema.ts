@@ -3,11 +3,11 @@ import {
   MODEL_WORK_PLAN_ITEM_LIMIT,
   MODEL_WORK_PLAN_STATUSES,
 } from "../../orchestration/role-calls/work-plan-contracts.js";
-import type {
-  ExecutionWorkPlanOptions,
-  ExecutionWorkPlanSource,
+import {
+  canCarryWorkPlanReport,
+  type ExecutionWorkPlanOptions,
+  type ExecutionWorkPlanSource,
 } from "./work-plan-contract.js";
-import { canCarryWorkPlanReport } from "./capability-load-contract.js";
 
 const WORK_PLAN_REPORT_DEFINITION = "executionWorkPlanReport";
 

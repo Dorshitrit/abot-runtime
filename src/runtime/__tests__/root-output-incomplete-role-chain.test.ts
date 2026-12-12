@@ -55,7 +55,6 @@ function createReviewedWorkScript(): Entry[] {
             },
           ],
         },
-        selectedItemIndexes: [0],
       }),
     },
     { step: "worker.decision", output: (input) => workerFusedReply(input, { action: "return_result" }).text },
@@ -128,7 +127,7 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 test.each(["decision", "response"] as const)(
-  "retains reviewed canonical work when final root %s is incomplete",
+  "retains reviewed canonical work when final root %s yields no usable answer",
   async (phase) => {
     const script = createReviewedWorkScript();
     script.push({
@@ -147,7 +146,7 @@ test.each(["decision", "response"] as const)(
     if (phase === "response") {
       script.push({
         step: "supervisor.response",
-        output: "INCOMPLETE_FINAL_ANSWER",
+        output: "",
         incomplete: true,
       });
     }

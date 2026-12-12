@@ -199,13 +199,6 @@ export async function admitCompactedContext(
             candidate, stageInput, params.providerOverflowRepair?.targetInputTokens,
           );
         },
-        async canAdmitProjection(messages) {
-          params.assertNotAborted();
-          const candidate = await params.assess(messages);
-          params.assertNotAborted();
-          const recoveryTarget = params.providerOverflowRepair?.targetInputTokens;
-          return isCompactedEnvelopeAdmissible(candidate, params.assessment, recoveryTarget);
-        },
         ...(params.providerOverflowRepair ? {
           projectionRepair: params.providerOverflowRepair,
           recompactFromSources: true as const,

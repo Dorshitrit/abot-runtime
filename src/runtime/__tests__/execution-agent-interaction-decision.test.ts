@@ -3,12 +3,16 @@ import {
   createExecutionAgentDecisionFormat,
   parseExecutionAgentDecisionOutput,
 } from "../steps/execution-agent/index.js";
+import { resolveExecutionDecisionRepairFormat } from "../steps/execution-agent/decision-repair-format.js";
+import { resolveStructuredOutputRepair } from "../model/structured-output-repair.js";
+import { projectStableExecutionDecisionFormat } from "../steps/execution-agent/stable-decision-format.js";
+import { parseStableExecutionAgentDecisionOutput } from "../steps/execution-agent/stable-decision-wire.js";
 import { USER_INTERACTION_TEXT_MAX_LENGTH } from "../user-interactions/contracts.js";
 
 const options = {
   allowPlanner: true,
   allowMemoryRecall: true,
-  capabilityCatalogGroupIds: ["files"],
+  allowToolSearch: true,
   allowUserInteraction: true,
 };
 const message = { kind: "message", text: "מצאתי את נקודת החיבור; אבדוק את החוזה." };
@@ -56,9 +60,45 @@ describe("EA optional user interaction decision", () => {
     expect(JSON.stringify(disabled.schema)).not.toContain('"interaction"');
   });
 
+  test("a single carrier stays inline and an unavailable interaction adds no definition", () => {
+    const single = projectStableExecutionDecisionFormat({ allowToolSearch: true, allowUserInteraction: true }, []);
+    const disabled = projectStableExecutionDecisionFormat({ ...options, allowUserInteraction: false }, []);
+    for (const format of [single, disabled]) {
+      expect(format.schema.$defs).toBeUndefined();
+      expect(format.inlineableDefinition).toBeUndefined();
+    }
+    const carriers = decisionVariants(single.schema).filter(variant => "interaction" in variant.properties);
+    expect(carriers).toHaveLength(1);
+    expect(carriers[0]!.properties.interaction).toHaveProperty("anyOf");
+    expect(decisionVariants(disabled.schema).every(variant => !("interaction" in variant.properties))).toBe(true);
+  });
+
+  test("missing kind triggers schema repair for inline and shared interactions", () => {
+    const stable = projectStableExecutionDecisionFormat(options, []);
+    const invalid = envelope({ ...planner, interaction: { text: "Checking." } });
+    expect(parseStableExecutionAgentDecisionOutput(invalid, options, stable)).toMatchObject({
+      ok: false, issues: [{ code: "execution_agent_interaction_invalid" }],
+    });
+    for (const format of [createExecutionAgentDecisionFormat(options), stable]) {
+      expect(resolveStructuredOutputRepair(invalid, format)).toBe("json_schema_violation");
+      for (const interaction of [message, null])
+        expect(resolveStructuredOutputRepair(envelope({ ...planner, interaction }), format)).toBeUndefined();
+    }
+    const repair = resolveExecutionDecisionRepairFormat(invalid, stable);
+    expect(repair?.subsets).toHaveLength(1);
+    expect(repair!.subsets[0]).toMatchObject({
+      $defs: { interaction: (stable.schema.$defs as Record<string, unknown>).interaction },
+      properties: { decision: { properties: {
+        action: { enum: ["invoke_planner"] }, interaction: { $ref: "#/$defs/interaction" },
+      } } },
+    });
+    expect(parseStableExecutionAgentDecisionOutput(envelope({ ...planner, interaction: JSON.stringify(message) }), options, stable))
+      .toEqual({ ok: true, decision: { ...planner, interaction: message } });
+  });
+
   test.each([
     planner,
-    { action: "open_capability_scope", catalogGroupIds: ["files"] },
+    { action: "search_tools", query: "files" },
     { action: "recall_memory", query: "Find prior project conventions." },
   ])("preserves a valid message with $action", (action) => {
     expect(parseExecutionAgentDecisionOutput(envelope({ ...action, interaction: message }), options))

@@ -1,3 +1,4 @@
+import { commitToolSearch } from "./support/execution-tool-search.js";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { buildOpenAIResponsesPayload } from "../../model-gateway/providers/openai/payload.js";
 import type { CapabilityDescriptor } from "../orchestration/capability-adapters/index.js";
@@ -5,7 +6,6 @@ import { createRoleCallLedger, type RoleCallLedger } from "../orchestration/role
 import { captureRoleCallLedgerCheckpoint, restoreRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import type { RequestExecutionScope } from "../request/execution-scope.js";
-import { validateJsonSchemaValue } from "../model/json-schema-value.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
 import { createExecutionAgentDecisionFormat } from "../steps/execution-agent/format.js";
 import { parseExecutionAgentDecisionOutput } from "../steps/execution-agent/decision-parsing.js";
@@ -89,45 +89,19 @@ function readSelection(path = "source.txt") {
   return { capabilityId: "evidence.read", selectionControls: { path, query: "Read the exact selected source." } };
 }
 
-function scopeSchemaIssue(value: Input, action: string, catalogGroupIds: string[]) {
-  return validateJsonSchemaValue(value.format.schema, { decision: {
-    action, catalogGroupIds,
-  } });
-}
-
-test("discovery, explicit scope opening and extension change only the corresponding schema membership", async () => {
+test("only the latest search matches enter the provider wire and the live parser", async () => {
   const f = await fixture(), ledger = await freshLedger(f);
-  const closed = input(f, ledger), original = JSON.stringify(ledger.current());
-  expect(closed.stableDecisionWire).toBe(true);
+  const closed = input(f, ledger);
   expect(schemaCapabilityIds(closed)).toEqual([]);
-  expect(scopeSchemaIssue(closed, "open_capability_scope", ["evidence"])).toBeUndefined();
-  expect(scopeSchemaIssue(closed, "extend_capability_scope", ["extra"])).toBeDefined();
-  expect(parse(closed, { action: "open_capability_scope", catalogGroupIds: ["evidence"] })).toMatchObject({ ok: true });
-  expect(parse(closed, { action: "open_capability_scope", catalogGroupIds: ["foreign"] })).toMatchObject({ ok: false });
+  expect(parse(closed, { action: "search_tools", query: "extra" })).toMatchObject({ ok: true });
   expect(parse(closed, { action: "invoke_capability", ...readSelection(), workingDirectory: null })).toMatchObject({ ok: false });
-  expect(JSON.stringify(ledger.current())).toBe(original);
-
-  await changeScope(ledger, "open", ["evidence"]);
+  await commitToolSearch(f.request, ledger, "evidence");
   const opened = input(f, ledger);
   expect(schemaCapabilityIds(opened)).toEqual(["evidence.apply", "evidence.read"]);
-  expect(input(f, ledger).format).toEqual(opened.format);
-  expect(scopeSchemaIssue(opened, "open_capability_scope", ["extra"])).toBeDefined();
-  expect(scopeSchemaIssue(opened, "extend_capability_scope", ["evidence"])).toBeDefined();
-  expect(scopeSchemaIssue(opened, "extend_capability_scope", ["evidence", "extra"])).toBeDefined();
-  expect(scopeSchemaIssue(opened, "extend_capability_scope", ["extra"])).toBeUndefined();
-  expect(parse(opened, { action: "open_capability_scope", catalogGroupIds: ["extra"] })).toMatchObject({ ok: false });
-  expect(parse(opened, { action: "extend_capability_scope", catalogGroupIds: ["extra"] })).toMatchObject({ ok: true });
-  expect(parse(opened, { action: "extend_capability_scope", catalogGroupIds: ["evidence"] })).toMatchObject({ ok: false });
-  expect(parse(opened, { action: "invoke_capability", capabilityId: "extra.inspect", workingDirectory: null })).toMatchObject({ ok: false });
-
-  await changeScope(ledger, "extend", ["extra"]);
+  await commitToolSearch(f.request, ledger, "extra.inspect");
   const extended = input(f, ledger);
-  expect(schemaCapabilityIds(extended)).toEqual(["evidence.apply", "evidence.read", "extra.inspect"]);
-  expect(input(f, ledger).format).toEqual(extended.format);
-  expect(scopeSchemaIssue(extended, "open_capability_scope", ["evidence"])).toBeDefined();
-  expect(scopeSchemaIssue(extended, "extend_capability_scope", ["extra"])).toBeDefined();
-  expect(parse(extended, { action: "invoke_capability", capabilityId: "extra.inspect", workingDirectory: null })).toMatchObject({ ok: true });
-  expect(parse(extended, { action: "extend_capability_scope", catalogGroupIds: ["extra"] })).toMatchObject({ ok: false });
+  expect(schemaCapabilityIds(extended)).toEqual(["extra.inspect"]);
+  expect(parse(extended, { action: "invoke_capability", ...readSelection(), workingDirectory: null })).toMatchObject({ ok: false });
   const wires = [closed, opened, extended].map((value) => payload(value, f.request));
   expect(wires[0]!.tools).not.toEqual(wires[1]!.tools);
   expect(wires[1]!.tools).not.toEqual(wires[2]!.tools);
@@ -147,6 +121,8 @@ test("scope and registry order plus serialized canonical-scope restoration prese
   const f = await fixture(), reversed = await fixture(3, [...descriptors].reverse());
   const first = await freshLedger(f, ["evidence", "extra"]);
   const otherOrder = await freshLedger(reversed, ["extra", "evidence"]);
+  await commitToolSearch(f.request, first, "evidence");
+  await commitToolSearch(reversed.request, otherOrder, "evidence");
   const beforeParking = input(f, first), call = activeEvidenceCall(first.current());
   expect(payload(input(reversed, otherOrder), reversed.request).tools)
     .toEqual(payload(beforeParking, f.request).tools);
@@ -174,12 +150,12 @@ test("scope and registry order plus serialized canonical-scope restoration prese
   const tools = values.map((value) => JSON.stringify(payload(value, f.request).tools));
   expect(new Set(tools).size).toBe(1);
   expect(values[1]!.contract).toEqual(values[0]!.contract);
-  expect(values.map(schemaCapabilityIds)).toEqual(Array(2).fill(["evidence.apply", "evidence.read", "extra.inspect"]));
+  expect(values.map(schemaCapabilityIds)).toEqual(Array(2).fill(["evidence.apply", "evidence.read"]));
   expect(JSON.stringify(checkpoint)).toBe(before);
   expect(activeEvidenceCall(restored.current()).workerCapabilityScope).toEqual(call.workerCapabilityScope);
 });
 
-test("budget 2 to 1 to 0 preserves the schema at unchanged field availability and retains exact live acceptance", async () => {
+test("a falling budget preserves live validation and withdraws all invocations at zero", async () => {
   const f = await fixture(3);
   await f.addResult("Initial settled evidence establishes post-execution field availability.");
   const first = input(f);
@@ -204,15 +180,15 @@ test("budget 2 to 1 to 0 preserves the schema at unchanged field availability an
     expect(value.contract.includeWorkingDirectory).toBe(true);
   }
   expect(exhausted.contract.capabilities).toEqual([]);
-  expect(schemaCapabilityIds(exhausted)).toEqual(["evidence.apply", "evidence.read"]);
+  expect(schemaCapabilityIds(exhausted)).toEqual([]);
   const wires = [first, oneLeft, exhausted].map((value) => payload(value, f.request));
-  expect(new Set(wires.map((wire) => JSON.stringify(wire.tools))).size).toBe(1);
+  expect(wires[0]!.tools).toEqual(wires[1]!.tools);
+  expect(wires[2]!.tools).not.toEqual(wires[1]!.tools);
   expect(wires[2]!.prompt_cache_key).toBe(wires[0]!.prompt_cache_key);
   const before = JSON.stringify(f.ledger.current());
   expect(parse(exhausted, write)).toMatchObject({ ok: false });
   expect(parse(exhausted, batch)).toMatchObject({ ok: false });
-  expect(scopeSchemaIssue(exhausted, "extend_capability_scope", ["extra"])).toBeUndefined();
-  expect(parse(exhausted, { action: "extend_capability_scope", catalogGroupIds: ["extra"] })).toMatchObject({ ok: true });
+  expect(parse(exhausted, { action: "search_tools", query: "extra" })).toMatchObject({ ok: false });
   expect(JSON.stringify(f.ledger.current())).toBe(before);
   expect(f.invoke).not.toHaveBeenCalled();
 });
@@ -235,10 +211,9 @@ test("cache-disabled OpenAI retains the legacy format and removes exhausted capa
   expect(exhausted.contract.maxBatchCapabilityExecutions).toBe(0);
   expect(exhausted.contract.capabilities).toEqual([]);
   expect(schemaCapabilityIds(exhausted)).toEqual([]);
-  expect(scopeSchemaIssue(exhausted, "extend_capability_scope", ["extra"])).toBeUndefined();
   expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision: {
-    action: "extend_capability_scope", catalogGroupIds: ["extra"],
-  } }), exhausted.contract)).toMatchObject({ ok: true });
+    action: "search_tools", query: "extra",
+  } }), exhausted.contract)).toMatchObject({ ok: false });
   expect(f.invoke).not.toHaveBeenCalled();
 });
 
@@ -255,6 +230,7 @@ test("the same explicit scope across user turns preserves tools without rewritin
     temporalContext: { currentDateTime: "2026-11-22 08:01:00 GMT", timeZone: "UTC" },
   });
   const ledger = await freshLedger(f, ["evidence"], request.requestId);
+  await commitToolSearch(request, ledger, "evidence");
   const second = input(f, ledger, request);
   const before = JSON.stringify(ledger.current());
   const a = payload(first, f.request), b = payload(second, request);

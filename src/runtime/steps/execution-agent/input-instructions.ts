@@ -1,7 +1,7 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { buildSparkConversationInstructions, buildSparkProgressInteractionInstructions } from "../../context/spark-conversation-policy.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
-import { informationBasketModelInstructions } from "../../information-basket/model-guidance.js";
+import { hasInformationBasketCapabilities, informationBasketModelInstructions } from "../../information-basket/model-guidance.js";
 import { buildConversationMemoryAvailabilityInstructions } from "../../long-term-memory/conversation-authoring/prompt.js";
 import type { CapabilityDescriptor } from "../../orchestration/capability-adapters/index.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
@@ -18,7 +18,6 @@ export function buildExecutionInputInstructions(params: Readonly<{
   observationGuidance: readonly ExecutionObservationGuidance[];
   directResponseMaxLength?: number;
   directMemoryAuthoring: boolean;
-  remainingExecutions: number;
   stablePrefix: boolean;
   resultBudgetCharacters?: number;
 }>): Readonly<{ instructions: string; referenceMessages: readonly ChatMessage[] }> {
@@ -39,7 +38,7 @@ export function buildExecutionInputInstructions(params: Readonly<{
   );
   const instructions = appendExecutionEvidenceReuseInstructions({
     instructions: [scheduled.instructions,
-      ...informationBasketModelInstructions(params.remainingExecutions > 0 && request.informationBasket !== undefined),
+      ...informationBasketModelInstructions(request.informationBasket !== undefined && hasInformationBasketCapabilities(params.capabilities)),
     ].join("\n"),
     hasCapabilities: params.capabilities.length > 0,
     resultBudgetReference: resolveResultBudgetReference(params.stablePrefix, params.resultBudgetCharacters),

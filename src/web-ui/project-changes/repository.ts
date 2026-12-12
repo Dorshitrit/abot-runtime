@@ -1,15 +1,12 @@
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
+import { isProjectRelativePath } from "../../shared/project-files/relative-path.js";
 import { ProjectChangesError } from "./contracts.js";
 import { createProjectGitRead, projectGitExecutable, requireGitRead, type GitRead } from "./git-process.js";
 import type { ProjectChangesAuthority } from "./access.js";
 
 export type ProjectGitRepository = { git: GitRead; head: string | null; prefix: string; root: string; indexVersion: string; indexMtimeNs: bigint | null; fileMode: boolean; autocrlf: "false" | "true" | "input"; eol: string };
-export function isProjectRelativePath(path: string): boolean {
-  if (!path || isAbsolute(path) || path.includes("\0") || path.includes("\\")) return false;
-  if (path.split("/").some((part) => part === ".." || part === "." || !part)) return false;
-  return !/^[A-Za-z]:/u.test(path);
-}
+export { isProjectRelativePath } from "../../shared/project-files/relative-path.js";
 function gitLine(value: Buffer): string { return value.toString("utf8").replace(/\r?\n$/u, ""); }
 
 export async function requireSafeGitConfiguration(git: GitRead): Promise<void> {

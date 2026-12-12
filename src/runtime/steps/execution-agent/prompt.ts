@@ -1,4 +1,5 @@
-import { KNOWLEDGE_SKILL_GUIDANCE_INSTRUCTION, KNOWLEDGE_SKILL_HANDOFF_INSTRUCTION } from "../knowledge-skill-instructions.js";
+import { TOOL_SEARCH_RESULT_LIMIT } from "../../orchestration/capability-adapters/tool-search.js";
+import { knowledgeSkillGuidanceInstruction, KNOWLEDGE_SKILL_HANDOFF_INSTRUCTION } from "../knowledge-skill-instructions.js";
 import { buildExecutionInteractionInstructions } from "./interaction-prompt.js";
 import { createExecutionInstructionPolicy } from "./stable-prompt-policy.js";
 import {
@@ -8,11 +9,9 @@ import {
 export type ExecutionAgentInstructionOptions = {
   stableContract?: boolean;
   hasCapabilities: boolean;
-  hasLoadableCapabilities?: boolean;
+  allowToolSearch?: boolean;
   hasControlsEvidenceSelection?: boolean;
   hasExecutionHistoryReference?: boolean;
-  hasCapabilityCatalogGroups: boolean;
-  capabilityScopeAction: "open" | "extend" | null;
   allowPlanner: boolean;
   allowWorkPlan?: boolean;
   availableAuditCriterionCount: number;
@@ -57,28 +56,20 @@ function buildExecutionAgentInstructionBlocks(
     "runtime_execution_state_v1.completedSubordinateResults are bounded evidence from the identified completed calls, not intent or next-action decisions. Entries marked chronological_native_role_result reference the linked runtime_execution_role_action_v1 and runtime_execution_role_result_v1 in chronological continuation. These bind the accepted role objective and exact completed or failed result by callerCallId, childCallId and resultRef; they are settled evidence, not a new assignment, execution authority or completion proof. Assess the returned result when choosing the next action.",
     "capabilitySelectionReconsideration records the cause of reconsideration before execution. Its supervision is mechanical repetition metadata, not a capability result, semantic judgment, execution requirement, or replacement selection.",
     "For operationSupervision, use runtime_operation_supervision_evidence_v1 only when binding.callId and binding.invocationAttempt match this callId and activationCount. Join notices by exact originExecutionId. existing_exact_capability_result_lane joins the equal executionId in runtime_execution_capability_result_v1; embedded_exact_result and embedded_cross_call_exact_result supply the acceptedAction, receipt and adapterResult. compacted_capability_result_reference retains acceptedAction and receipt; join scopeId, sourceRef and sourceFingerprint to checkpoint coveredSources. A digest is partial: omissions do not prove absence. These notices are passive evidence for this decision and its immediate presentation, not intent, new results, or replacement choices.",
-    policy.boolean("hasCapabilityCatalogGroups", [
-      "Tool groups is a passive v1 registry index without priority. Entries group: plugin [tool names], separated by |, bind tools to selectable group IDs; native tools omit the plugin wrapper and groups without metadata show only IDs. Plugins and groups may overlap. Plugin descriptions appear once, are discovery data, and are capped at 160 characters with .... marking truncation; missing descriptions mean unknown detail. Reserved tool-name characters are percent-encoded. Tool names are not group IDs. Opening a group supplies capability summaries; selection controls are in the schema. Multiple catalogGroupIds form an OR union. Scope changes neither execute nor grant permissions, require a later action, or prove completion. Only you select scope changes; the runtime never auto-expands, closes or falls back.",
-    ], ["No capability groups are registered; scope opening is unavailable."]),
-    policy.scopeAction(
-      "The scope is closed, not uninstalled or awaiting user enablement. Select needed offered catalogGroupIds with open_capability_scope to make their capabilities selectable. Other offered actions remain available.",
-      "The scope is active. Prefer a fitting offered capability; otherwise extend_capability_scope may add offered inactive groups, never repeat or remove active groups.",
-      "No scope transition is offered.",
-    ),
-    policy.boolean("hasLoadableCapabilities", [
-      "Some capabilities in the active scope are listed only by ID and summary because their full detail does not fit the context budget. To use one, select load_capabilities with its capabilityIds; the next decision offers it in full. Loading neither executes nor proves anything. To make room, the runtime may unload the least recently used capabilities; they remain loadable.",
-    ]),
+    params.allowToolSearch
+      ? `When you need a tool, invoke an offered tool that fits. The initial offer is empty until you search. Search the catalog before declaring a needed operation unavailable. Use search_tools with names or short keywords for the missing operations you already foresee. A search offers up to ${TOOL_SEARCH_RESULT_LIMIT} matches. On the first invocation after a search, use keepToolIds when offered to keep additional matches you expect to need later in this task. Invoked tools stay available, along with offered read-only reference sources for invoked or kept tools. Use [] if these suffice. These tools stay available until another search finds matches.`
+      : "No capability execution is available. Base any claims about external observations or effects on settled evidence.",
     "Available Skills are reusable procedures and user conventions for work or answers. Match descriptions to the request, resources and workflow, not just the tool used. Read relevant Skills before planning, acting or answering, including domain explanations; reuse supplied guidance. If none applies, proceed without a read.",
-    "Read Skills through the offered knowledge-group abot_skills read_skill capability using exact Available Skills IDs; open or extend scope as needed. list_skills is optional metadata discovery, not a prerequisite.",
+    "To read a relevant Skill, pass the exact Available Skills ID to the Skill reader.",
     policy.respond(),
     policy.boolean("allowUserInteraction", buildExecutionInteractionInstructions(true)),
     "An explicit action request, including 'can you' or equivalent phrasing in any language, authorizes the offered action within its stated scope. Proceed without duplicate confirmation; the runtime enforces required approvals, including for external effects.",
     "Before mutation, establish the intended existing target and permitted change scope from user intent and user-established context. A project folder or working directory sets location, not permission to repurpose an application. Discovery, accessible files, related functionality and similar names do not establish the target. Proceed when target and scope are authorized.",
     "For a new application or project without an explicit existing target, choose a separate destination within the allowed root and verify it is unoccupied before writing. Preserve unrelated applications. An immutable working directory is only a base; use explicit paths for the authorized destination.",
-    "Use offered read-only observation to resolve missing facts or target/scope ambiguity before asking. If material ambiguity remains, stop before mutation and ask one focused question in blocked.response. Also use blocked when no offered action can establish a missing required outcome. Mutation availability does not supply intent. Runtime/provider failures are not blocked decisions.",
+    "Use offered read-only observation to resolve missing facts or target/scope ambiguity before asking. If material ambiguity remains, stop before mutation and ask one focused question in blocked.response. Also use blocked when a required outcome remains unreachable after available discovery. Mutation availability does not supply intent. Runtime/provider failures are not blocked decisions.",
     policy.boolean("hasCapabilities", [
       "When observation or an authorized effect is needed, select an offered capability. If required, operationObjective states only this invocation's complete bounded operation within the request and capability scope. Batch only independent observations, never mutations. Exact duplicates are determined after full materialization; receipts prove only their own outcomes.",
-    ], ["No capability is offered in the active scope; do not claim external observations or effects."]),
+    ]),
     policy.boolean("hasCapabilities", [
       "For observations whose invocation schema exposes selectionControls but no operationObjective, use the supplied capability guidance and current evidence to choose the exact operational values in this decision, including any continuation range or locator. They are frozen and execute without a separate controls-selection step. Use null for an optional control only to omit it intentionally and accept the tool's default, never to request later selection. Reuse supplied coverage when continuing an observation.",
       ...policy.boolean("hasExecutionHistoryReference", [buildPayloadEvidenceInstruction(true)], [buildPayloadEvidenceInstruction(false)]),
@@ -112,7 +103,7 @@ function buildExecutionAgentInstructionBlocks(
     policy.boolean("includeTitle", [
       "Include a concise session title in the user's language.",
     ], ["Omit title."]),
-    KNOWLEDGE_SKILL_GUIDANCE_INSTRUCTION,
+    knowledgeSkillGuidanceInstruction("the runtime's built-in Skill reader"),
     KNOWLEDGE_SKILL_HANDOFF_INSTRUCTION,
   ];
 }
@@ -129,7 +120,7 @@ function buildPayloadEvidenceInstruction(hasHistoryReference: boolean): string {
 
 function buildControlsEvidenceInstruction(hasHistoryReference: boolean): string {
   return [
-    "For controlsEvidenceExecutionIds, select needed IDs only from eligibleControlsEvidenceExecutionIds.",
+    "Include controlsEvidenceExecutionIds only when the selected capability's schema requires it. Select needed IDs from eligibleControlsEvidenceExecutionIds.",
     hasHistoryReference
       ? "These IDs belong only to the current request; never select historical execution IDs. Controls separately receives retained historical tool observations or their existing history summary as passive references bound to the originating prior request. It does not inherit your reasoning. Historical facts do not require a current execution ID or rereading solely because they came from a prior request."
       : "Controls does not inherit your history, checkpoint or reasoning.",

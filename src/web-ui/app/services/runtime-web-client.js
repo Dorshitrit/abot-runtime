@@ -8,6 +8,7 @@ import { createModelParameterRequests } from "./runtime-web-client/model-paramet
 import { createNotificationRequests } from "./runtime-web-client/notifications.js";
 import { createSparkChatRequests } from "./runtime-web-client/spark-chat.js";
 import { createSparkHomeRequests } from "./runtime-web-client/spark-home.js";
+import { createProjectRestoreRequests } from "./runtime-web-client/project-restore.js";
 import { createProjectChangesRequests } from "./runtime-web-client/project-changes.js";
 import { createProjectRequests } from "./runtime-web-client/projects.js";
 import { createSystemHostRequests } from "./runtime-web-client/system-host.js";
@@ -400,6 +401,7 @@ export function createRuntimeWebClient({
     ...createScheduleRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createAgentRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createAutomationRequests({ requestApi, getEnvironmentId, getConfig }),
+    ...createProjectRestoreRequests({ requestApi }),
     ...createProjectChangesRequests({ requestApi, getConfig }),
     ...createProjectRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createToolApprovalRequests({ requestApi, getEnvironmentId, getConfig }),

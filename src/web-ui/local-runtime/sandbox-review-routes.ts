@@ -4,10 +4,13 @@ import { applySandboxReviewFile, discardSandboxReview, downloadSandboxPatch,
   listSandboxReviews, readSandboxReview } from "../../runtime/command-sandbox/review/store.js";
 import { acceptReviewNavigation, consumeConfirmation, denySandboxReview, issueConfirmation } from "./sandbox-review-authority.js";
 import { detailPage, listPage, page, reviewUrl } from "./sandbox-review-pages.js";
+import { sandboxReviewBackupAccess } from "./sandbox-review-backup.js";
+import type { RuntimeEnvironment } from "./contracts.js";
 
 export async function handleSandboxReviews(
   route: string, req: IncomingMessage, res: ServerResponse, url: URL, environment: string,
   runtimeDirectory: (environment: string) => string,
+  services?: (environment: string) => RuntimeEnvironment["services"],
 ): Promise<boolean> {
   if (route !== "runtime/sandbox-reviews") return false;
   const address = await acceptReviewNavigation(req, res, url, JSON.stringify(["local", environment]), reviewUrl(environment));
@@ -45,7 +48,7 @@ export async function handleSandboxReviews(
     } else if (req.method === "POST" && id && (action === "apply" || action === "discard") &&
         (action === "apply" ? index !== undefined : index === undefined)) {
       if (!await consumeConfirmation(req, binding(action, index))) { denySandboxReview(res); return true; }
-      if (action === "apply") await applySandboxReviewFile(state, id, index!);
+      if (action === "apply") await applySandboxReviewFile(state, id, index!, services && sandboxReviewBackupAccess(services(environment)));
       else await discardSandboxReview(state, id);
       res.setHeader("referrer-policy", "no-referrer");
       res.writeHead(303, {location: address(reviewUrl(environment, action === "apply" ? id : undefined, index))});

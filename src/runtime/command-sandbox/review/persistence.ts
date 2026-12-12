@@ -34,7 +34,7 @@ export async function reviewRoot(stateDir: string, create = false): Promise<stri
   return root;
 }
 
-async function syncDir(directory: string) {
+export async function syncDir(directory: string) {
   if (process.platform === "win32") return;
   const handle = await open(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try { await handle.sync(); } finally { await handle.close(); }
@@ -158,6 +158,14 @@ export async function markFile(root: string, id: string, index: number, status: 
     try { await createPrivateFile(next, status); await rename(next, marker); }
     finally { await rm(next, {force: true}); }
   }
+  await syncDir(directory);
+}
+
+/** Only called while the review lock is held and the native rename confirmed no mutation. */
+export async function clearUncommittedRename(root: string, id: string, index: number) {
+  if (await fileStatus(root, id, index) !== "applying") throw new Error("sandbox_review_result_unknown");
+  const directory = directoryOf(root, id);
+  await rm(join(directory, "file-" + index));
   await syncDir(directory);
 }
 

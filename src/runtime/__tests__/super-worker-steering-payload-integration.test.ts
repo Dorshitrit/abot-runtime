@@ -117,9 +117,8 @@ test.each([
     if (input.modelStep === "planner.decision") {
       plannerDecisions += 1;
       if (plannerDecisions === 1) return reply({
-        action: "invoke_role", roleId: "worker", workerCapabilityScope: { catalogGroupIds: ["read"] },
-        plan: { summary: "Find articles.", items: [{ title: "Search", objective: originalObjective }] },
-        selectedItemIndexes: [0],
+        action: "invoke_role", roleId: "worker",
+        plan: { summary: "Find articles.", items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Search", objective: originalObjective }] },
       });
       if (plannerDecisions === 2) {
         expect(capsules(input, "runtime_child_result")).toEqual([
@@ -129,8 +128,8 @@ test.each([
           expect.objectContaining({ version: 1, updates: [{ sequence: 1, text: update }] }),
         ]);
         return reply({
-          action: "invoke_role", roleId: "worker", workerCapabilityScope: { catalogGroupIds: ["read"] },
-          extension: { items: [{ title: "Updated search", objective: updatedObjective }] }, selectedItemIndexes: [0],
+          action: "invoke_role", roleId: "worker",
+          extension: { items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Updated search", objective: updatedObjective }] },
         });
       }
       expect(capsules(input, "runtime_child_result").map((child) => child.outcome)).toEqual(["yielded", "completed"]);
@@ -180,7 +179,7 @@ test.each([
     request: view, executionPolicyAuthority: policy.authority, toolRegistryOverride: registry,
   }), { executionPolicy: policy });
 
-  await expect(runRequestRunner(request)).resolves.toEqual({ output: finalOutput });
+  await expect(runRequestRunner(request)).resolves.toEqual({ output: finalOutput, executionReceipt: expect.any(Object) });
   expect(workerDecisions).toBe(2);
   expect(invoke.mock.calls.some(([input]) => input.modelStep === "worker.result")).toBe(false);
   expect(plannerDecisions).toBe(caller === "planner" ? 3 : 0);

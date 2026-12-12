@@ -31,6 +31,7 @@ function snapshot(): RuntimePluginSnapshot {
         pluginEnabled: true,
         removable: true,
         configurable: false,
+        onboardingAvailable: false,
         capabilities: [
           {
             id: "read",
@@ -60,6 +61,7 @@ function snapshot(): RuntimePluginSnapshot {
         pluginEnabled: true,
         removable: true,
         configurable: false,
+        onboardingAvailable: false,
         capabilities: ["one", "two", "three"].map((id) => ({
           id,
           description: id,
@@ -81,6 +83,7 @@ function snapshot(): RuntimePluginSnapshot {
         pluginEnabled: false,
         removable: true,
         configurable: false,
+        onboardingAvailable: false,
         capabilities: [
           {
             id: "read",

@@ -138,7 +138,7 @@ test("each mutation still requires live user activation and its own single-use n
   expect(store.applySandboxReviewFile).not.toHaveBeenCalled();
   const applied = await visit(action, {method: "POST", body});
   expect(applied.statusCode).toBe(303);
-  expect(store.applySandboxReviewFile).toHaveBeenCalledExactlyOnceWith(join("/fixture", "command-sandbox"), id, 0);
+  expect(store.applySandboxReviewFile).toHaveBeenCalledExactlyOnceWith(join("/fixture", "command-sandbox"), id, 0, undefined);
   expect((await visit(applied.headers.location)).statusCode).toBe(200);
   expect((await visit(action, {method: "POST", body})).statusCode).toBe(403);
 });

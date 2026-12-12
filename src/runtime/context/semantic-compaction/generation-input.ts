@@ -6,7 +6,7 @@ import type {
 import type { SemanticCompactionSourceSlice } from "./chunking.js";
 import type { SemanticCompactionGenerationParams } from "./generation-contracts.js";
 import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./evidence-scope.js";
-import { resolveSemanticCompactionInstructions } from "./execution-evidence-instructions.js";
+import { executionObservationCoverageInstructions, resolveSemanticCompactionInstructions } from "./execution-evidence-instructions.js";
 import { buildMinimalSemanticCompactionInstructions, MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS } from "./minimal-instructions.js";
 import { bindSemanticCompactionSourceSlots } from "./source-slots.js";
 import { resolvePriorCompactionSourceDigests } from "./inherited-source-digests.js";
@@ -119,6 +119,7 @@ export function buildSemanticCompactionSliceUpdateMessages(
       role: "system",
       content: [
         ...MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS,
+        ...executionObservationCoverageInstructions(params.binding.allowedConsumers),
         "Return continuation and a sourceDigests object containing only sourceSlice.sourceKey. Write a cumulative digest of this source's earlier supplied ranges and its new contiguous range. The runtime retains every other source digest.",
         "The range and its hash cover the supplied UTF-8 bytes. The runtime binds the key to its canonical source. Preserve source-specific requirements, identifiers and their task-relevant relationships in the digest.",
         "Update the rolling continuation from previousContinuation and the supplied evidence. Preserve settled facts relevant to the assignment, reconcile changes supported by this range, and record coverage limits. Fill open work or next step only from recorded unresolved work.",
@@ -158,6 +159,9 @@ function projectActiveAssignment(params: SemanticCompactionGenerationParams) {
 }
 
 function resolveGenerationInstructions(params: SemanticCompactionGenerationParams): string {
-  if (params.projectionRepair) return buildMinimalSemanticCompactionInstructions(params.projectionRepair);
+  if (params.projectionRepair) return [
+    buildMinimalSemanticCompactionInstructions(params.projectionRepair),
+    ...executionObservationCoverageInstructions(params.binding.allowedConsumers),
+  ].join("\n");
   return resolveSemanticCompactionInstructions(params.binding.allowedConsumers);
 }

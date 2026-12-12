@@ -1,7 +1,8 @@
 import { workerFusedReply } from "./support/worker-evidence-script.js";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
 import { RUNTIME_FILESYSTEM_SCOPE_KIND } from "../context/runtime-filesystem-scope.js";
 import {
   configureDebugLogger,
@@ -18,9 +19,17 @@ import {
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
-test("SUPER carries one captured filesystem root through cwd, Planner, Worker, payload, review and the physical artifact", async () => {
-  const fixture = await filesystemScopeFixture("supervisor-worker-v1");
+test.each([false, true])("SUPER preserves the physical target through cwd, Worker and payload (sandbox %s)", async (sandbox) => {
+  // The default fixture is under .codex, which cannot be a shared agent work folder.
+  let sandboxRoot: string | undefined;
+  if (sandbox) {
+    const dir = await mkdtemp(join(process.platform === "win32" ? homedir() : tmpdir(), "abot-scope-"));
+    onTestFinished(() => rm(dir, { recursive: true, force: true }));
+    sandboxRoot = await realpath(dir);
+  }
+  const fixture = await filesystemScopeFixture("supervisor-worker-v1", 32_000, ["filesystem.write_file"], sandboxRoot);
   const root = fixture.config.paths.agentWorkDir;
+  const modelRoot = sandbox ? { relativeRoot: "." as const } : root;
   const body =
     "<!doctype html><title>LUNA</title><main>Exact requested artifact</main>\n";
   await mkdir(join(root, "LUNA"));
@@ -43,10 +52,8 @@ test("SUPER carries one captured filesystem root through cwd, Planner, Worker, p
         roleId: "worker",
         plan: {
           summary: "Create LUNA.",
-          items: [{ title: "Write", objective: "Write the exact LUNA file." }],
+          items: [{ workerCapabilityScope: { catalogGroupIds: ["write"] }, title: "Write", objective: "Write the exact LUNA file." }],
         },
-        selectedItemIndexes: [0],
-        workerCapabilityScope: { catalogGroupIds: ["write"] },
       }),
     },
     {
@@ -153,13 +160,13 @@ test("SUPER carries one captured filesystem root through cwd, Planner, Worker, p
       typeof input.format === "object" &&
       input.format?.name === "supervisor_fused_routing"
     ) {
-      assertFilesystemScope(input, root, null, true, {});
+      assertFilesystemScope(input, modelRoot, null, true, {});
     } else if (
       ["worker.decision", "capability.controls", "tool_payload.raw"].includes(
         input.modelStep!,
       )
     ) {
-      assertFilesystemScope(input, root, "LUNA", false, {
+      assertFilesystemScope(input, modelRoot, "LUNA", false, {
         write_complete_file: ["path"],
       });
     } else {

@@ -1,3 +1,4 @@
+import { resolveToolSearch } from "../steps/execution-agent/tool-search.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ToolModuleDeclaration } from "../../capabilities/tool-types.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
@@ -306,7 +307,7 @@ test("larger catalogs do not raise the Execution Agent batch contract above 64",
   ).toMatchObject({ ok: true });
 });
 
-test("production Execution Agent input keeps a 130-item active catalog and the existing batch64 bound", async () => {
+test("EA searches a 130-item catalog and offers ten matches with the existing batch limit", async () => {
   const request = requestWithCatalog(capabilities(130));
   const ledger = createRoleCallLedger({
     requestId: request.requestId,
@@ -328,6 +329,7 @@ test("production Execution Agent input keeps a 130-item active catalog and the e
   });
   expect(created.ok).toBe(true);
   const call = ledger.current().state.calls[0]!;
+  const discovery = resolveToolSearch(request, { action: "search_tools", query: "observe" });
   const scoped = await ledger.apply({
     expectedHead: ledger.current(),
     command: {
@@ -335,8 +337,8 @@ test("production Execution Agent input keeps a 130-item active catalog and the e
       type: "update_capability_scope",
       callId: call.callId,
       invocationAttempt: call.activationCount,
-      mode: "open",
-      catalogGroupIds: ["read"],
+      mode: "discover", discovery: discovery.discovery,
+      catalogGroupIds: discovery.catalogGroupIds,
     },
   });
   expect(scoped.ok).toBe(true);
@@ -352,7 +354,9 @@ test("production Execution Agent input keeps a 130-item active catalog and the e
     allowPlanner: false,
     allowAuditor: false,
   });
-  expect(input.capabilities).toHaveLength(130);
+  expect(input.capabilities.map(tool => tool.capabilityId)).toEqual(Array.from({ length: 10 }, (_, i) => `observe_${i}`));
+  expect(JSON.stringify(input.format)).not.toContain('"observe_10"');
+  expect(JSON.stringify(input.format)).not.toContain('"observe_129"');
   expect(input.contract.maxBatchCapabilityExecutions).toBe(64);
   expect(request.modelGatewayClient.invoke).not.toHaveBeenCalled();
 });

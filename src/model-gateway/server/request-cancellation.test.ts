@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createModelGatewayServer } from "../server.js";
 import { resetDebugLoggerConfig } from "../../runtime/observability/debug-logger.js";
 import { resetModelIoTraceConfig } from "../model-io-trace.js";
+import { frame } from "../providers/openai/__tests__/native-function-fixture.js";
 
 async function listen(server: Server): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -28,13 +29,14 @@ afterEach(() => {
 });
 
 test.each([
-  ["ollama", "chat"],
-  ["ollama", "raw"],
-  ["openai", "chat"],
-  ["openai", "raw"],
+  ["ollama", "chat", "after answer text"],
+  ["ollama", "raw", "before answer text"],
+  ["openai", "chat", "before answer text"],
+  ["openai", "chat", "after answer text"],
+  ["openai", "raw", "before answer text"],
 ] as const)(
-  "%s %s disconnect closes an active provider stream",
-  async (type, endpoint) => {
+  "%s %s disconnect %s closes an active provider stream",
+  async (type, endpoint, cancelAt) => {
     const rootDir = await mkdtemp(join(tmpdir(), "abot-stop-provider-"));
     vi.stubEnv("ABOT_STOP_TEST_KEY", "local-fake-provider-only");
     let receivedPath = "";
@@ -55,11 +57,19 @@ test.each([
             type === "openai" ? "text/event-stream" : "application/x-ndjson",
         });
         res.on("close", markClosed);
-        const chunk =
-          type === "openai"
-            ? `data: ${JSON.stringify({ type: "response.output_text.delta", delta: "partial" })}\n\n`
-            : `${JSON.stringify({ message: { role: "assistant", content: "partial" }, response: "partial", done: false })}\n`;
-        res.write(chunk);
+        if (type === "ollama") {
+          res.write(`${JSON.stringify({ message: { role: "assistant", content: "partial" }, response: "partial", done: false })}\n`);
+        } else if (cancelAt === "after answer text") {
+          res.write(frame({
+            type: "response.output_item.added", output_index: 0,
+            item: { type: "message", id: "answer", phase: "final_answer" },
+          }));
+          res.write(frame({
+            type: "response.output_text.delta", output_index: 0, item_id: "answer", delta: "partial",
+          }));
+        } else {
+          res.write(frame({ type: "response.output_text.delta", delta: "partial" }));
+        }
         markStarted();
         // Intentionally remain open until the user cancels the downstream request.
       });
@@ -116,10 +126,9 @@ test.each([
         }),
         signal: clientAbort.signal,
       });
-      if (endpoint === "raw") {
-        const aborted = expect(responsePromise).rejects.toMatchObject({
-          name: "AbortError",
-        });
+      if (cancelAt === "before answer text") {
+        const body = responsePromise.then((response) => response.text());
+        const aborted = expect(body).rejects.toMatchObject({ name: "AbortError" });
         await providerStarted;
         clientAbort.abort();
         await aborted;
@@ -129,7 +138,14 @@ test.each([
       const response = await responsePromise;
       expect(response.status).toBe(200);
       const reader = response.body!.getReader();
-      await reader.read();
+      const decoder = new TextDecoder();
+      let line = "";
+      while (!line.includes("\n")) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("Gateway stream ended before delivering answer text");
+        line += decoder.decode(value, { stream: true });
+      }
+      expect(JSON.parse(line)).toMatchObject({ type: "content", text: "partial" });
       clientAbort.abort();
       await providerClosed;
       expect(receivedPath).toBe(type === "openai" ? "/responses" : "/api/chat");

@@ -53,6 +53,7 @@ export function publicApproval({ sessionId, request, wait }: LocalPendingToolApp
 export function publicSessionMessage(message: SessionSnapshotMessage) {
   const { id, sessionId, role, text, source, createdAt, kind, requestId, cronJobId, cronTitle, triggerType, schedule, initiative, approvalRequest } = message;
   return { id, sessionId, role, text, source, createdAt, kind, requestId, cronJobId, cronTitle, triggerType, schedule,
+    ...(message.outputStopReason && { outputStopReason: message.outputStopReason }),
     ...(initiative && { initiative: { kind: initiative.kind, proposalId: initiative.proposalId, reason: initiative.reason } }),
     ...(message.attachments && { attachments: message.attachments.map(({ id, kind, mimeType, name, size }) => ({ id, kind, mimeType, name, size })) }),
     ...(approvalRequest && { approvalRequest: { kind: approvalRequest.kind, waitId: approvalRequest.waitId, state: approvalRequest.state,

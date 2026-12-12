@@ -31,7 +31,6 @@ import { MemoryEmbeddingConnectionService } from "./memory-embedding-connection-
 import { RuntimeSetupRoutes } from "./runtime-setup-routes.js";
 import { RuntimeSetupService } from "./runtime-setup-service.js";
 import {
-  applyAndCompleteRuntimeSetup,
   pendingRuntimeSetupCatalog,
 } from "./runtime-setup-completion.js";
 import { PluginManagementRoutes } from "./plugin-management-routes.js";
@@ -214,6 +213,9 @@ export class LocalRuntimeApiRouter {
     this.plugins = new PluginManagementRoutes({
       rootDir: options.rootDir ?? process.cwd(),
       requireMutationIdle: () => this.environments.requirePluginMutationIdle(this.requests.healthDetails().length > 0),
+      requireSetupSelectionIdle: () => this.environments.requirePluginMutationIdle(
+        this.setup.isApplying || this.requests.healthDetails().length > 0, true,
+      ),
       removalRuntime: {
         applyConfiguration: (revision) => this.applyWhenRequestsIdle(revision),
         requireInactive: (pluginId, capabilities) => this.environments.requirePluginInactive(pluginId, capabilities),
@@ -323,7 +325,7 @@ export class LocalRuntimeApiRouter {
       return;
     }
     if (route === "runtime/sandbox-reviews" && await handleSandboxReviews(route, req, res, url,
-      requestEnvironmentId(url, null, this.options.defaultEnvironmentId), id => this.environments.get(id).services.config.paths.runtimeDir)) return;
+      requestEnvironmentId(url, null, this.options.defaultEnvironmentId), id => this.environments.get(id).services.config.paths.runtimeDir, id => this.environments.get(id).services)) return;
     if (await handleModelParameterPreviewRoute({ method, route, request: req, response: res,
       rootDir: this.options.rootDir ?? process.cwd(),
       configPath: this.options.configPath ?? process.env.LLM_RUNTIME_CONFIG_FILE,
@@ -362,7 +364,7 @@ export class LocalRuntimeApiRouter {
       if (!acceptConfigMutationRequest(req, res)) return;
       sendJson(res, 200, {
         ok: true,
-        activation: await applyAndCompleteRuntimeSetup(this.setup, () =>
+        activation: await this.setup.applyAndComplete(() =>
           this.applyWhenRequestsIdle(),
         ),
       });

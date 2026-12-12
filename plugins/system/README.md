@@ -9,7 +9,7 @@ configuration. Ask and Full retain exact-action approvals; Full+ retains its nor
 approval policy. OS accessibility, screen-recording and portal permissions still
 apply. An available shell or connected companion does not prove desktop readiness.
 
-With command isolation enabled, `system_command` runs Linux Bash on an isolated copy. A local result can report `appliedFiles` for confirmed writes to the selected project and a `changeSetId` for changes awaiting review. With no project selected, `workspace.temporary` marks the session workspace and its `changeSetId` identifies files for download on the conversation. A Companion runs the command in its own empty workspace.
+With command isolation enabled, local `system_command` runs Linux Bash on a copy of the selected project or `agentWorkDir`. `appliedFiles` counts confirmed writes and `changeSetId` identifies remaining changes. When `workspace.temporary` is true, the ID identifies a downloadable snapshot. A Companion runs the command in its own empty workspace.
 
 ## Model guidance
 

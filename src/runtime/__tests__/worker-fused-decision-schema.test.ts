@@ -34,9 +34,9 @@ beforeAll(async () => {
 });
 afterAll(() => resetDebugLoggerConfig());
 
-function envelope(requiresExecution: boolean, remaining: string, selection: unknown) {
+function envelope(remaining: string, selection: unknown) {
   return { decision: { assessment: {
-    requiresExecution, remaining, evidenceRefs: refs,
+    remaining, evidenceRefs: refs,
     established: "The requested tool supplied the source evidence.",
   }, selection } };
 }
@@ -52,24 +52,24 @@ test.each([
   "The next step is to summarize the top stories briefly, as per the user's original request.",
   "The results need to be processed to select suitable articles for addition to news.txt.",
 ])("provider schema rejects the recorded ready-result contradiction: %s", (remaining) => {
-  expectAccepted(envelope(false, remaining, { action: "return_result" }), false);
+  expectAccepted(envelope(remaining, { action: "return_result" }), false);
 });
 
 test("provider schema and parser preserve valid completion, execution and failure", () => {
-  expectAccepted(envelope(false, "", { action: "return_result" }), true);
-  expectAccepted(envelope(true, "Observe the missing range.", {
+  expectAccepted(envelope("", { action: "return_result" }), true);
+  expectAccepted(envelope("Observe the missing range.", {
     action: "invoke_capability", capabilityId: capabilities[0]!.capabilityId,
     intent: "Observe the missing range.",
   }), true);
-  expectAccepted(envelope(true, "An unavailable source remains.", {
+  expectAccepted(envelope("An unavailable source remains.", {
     action: "return_failure", reason: "The required source is unavailable.",
   }), true);
 });
 
 test("provider schema and unchanged parser reject mismatched action and assessment", () => {
-  expectAccepted(envelope(true, "Observe the missing range.", { action: "return_result" }), false);
-  expectAccepted(envelope(false, "", { action: "return_failure", reason: "Missing source." }), false);
-  expectAccepted(envelope(true, "", {
+  expectAccepted(envelope("Observe the missing range.", { action: "return_result" }), false);
+  expectAccepted(envelope("", { action: "return_failure", reason: "Missing source." }), false);
+  expectAccepted(envelope("", {
     action: "invoke_capability", capabilityId: capabilities[0]!.capabilityId,
     intent: "Observe the missing range.",
   }), false);

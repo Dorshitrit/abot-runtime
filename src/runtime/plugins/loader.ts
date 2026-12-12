@@ -13,7 +13,7 @@ import type {
   RuntimePluginLoadContext,
 } from "../../plugin-contract/entrypoint.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
-import { createCommandSandbox } from "../command-sandbox/service.js";
+import { createConfiguredCommandSandbox } from "../command-sandbox/configured.js";
 import type {
   CompiledPluginCapability,
   CompiledRuntimePlugin,
@@ -216,17 +216,7 @@ export function loadConfiguredRuntimePlugins(
     runtimeId: config.runtimeId,
     agentBridgeUrl: config.agentBridgeUrl,
     runtimePaths: config.paths,
-    ...(config.toolSandboxEnabled === true ? {
-      commandSandbox: createCommandSandbox({
-        agentWorkDir: config.paths.agentWorkDir,
-        workspaceDir: config.paths.workspaceDir,
-        stateDir: join(config.paths.runtimeDir, "command-sandbox"),
-        runtimeStateRoot: config.paths.runtimeDir,
-        protectedPaths: [config.paths.sessionsDir, config.paths.attachmentsDir, config.paths.compiledDir,
-          config.paths.sharedDir, config.paths.traceFile, config.requestRunner.configPath,
-          ...(config.sandboxProtectedConfigPaths ?? [])],
-      }),
-    } : {}),
+    commandSandbox: createConfiguredCommandSandbox(config),
   };
   const manifestPlugins = selectedPlugins.map(
     ({ plugin, selectedCapabilityIds }) =>

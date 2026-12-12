@@ -20,6 +20,7 @@ export type OpenAIResponsesStreamOptions = Readonly<{
   reasoningSummary?: boolean;
   structuredOutput?: boolean;
   requireCompletedResponse?: boolean;
+  finalAnswerText?: boolean;
   reportOutputLimit?: boolean;
   assembleCompletedFunctionItems?: boolean;
   contextOverflow?: ProviderContextOverflow;
@@ -188,6 +189,14 @@ export class OpenAIResponsesStreamNormalizer {
     data: unknown,
   ): NormalizedOpenAIStreamEvent[] {
     const reason = readOpenAIIncompleteReason(data);
+    const response = readRecord(readRecord(data).response);
+    const incompleteStatus = response.status === "incomplete" ||
+      (!this.options.requireCompletedResponse && response.status === undefined);
+    if (this.options.finalAnswerText && incompleteStatus && reason === "max_output_tokens") {
+      this.terminal = true;
+      const text = this.finishStructuredOutput(response, "output_limit");
+      return text.some(isStreamError) ? text : [...text, doneEvent(readOpenAIUsage(data), reason)];
+    }
     if (this.options.reportOutputLimit && reason === "max_output_tokens") {
       this.terminal = true;
       if (this.options.requireCompletedResponse) {
@@ -217,10 +226,13 @@ export class OpenAIResponsesStreamNormalizer {
     return this.fail("openai response not completed");
   }
 
-  private finishStructuredOutput(response?: unknown): NormalizedOpenAIStreamEvent[] {
+  private finishStructuredOutput(
+    response: unknown,
+    terminal: "completed" | "output_limit" = "completed",
+  ): NormalizedOpenAIStreamEvent[] {
     if (!this.options.structuredOutput) return [];
     const pending = this.structuredOutput.observeResponse(response);
-    const result = this.structuredOutput.finish();
+    const result = this.structuredOutput.finish(terminal);
     if (result.error) return [{ type: "error", error: result.error }];
     const diagnostic = this.structuredOutput.diagnostic();
     if (diagnostic) this.options.onMessageOutputDiagnostic?.(diagnostic);

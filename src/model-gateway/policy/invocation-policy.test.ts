@@ -4,6 +4,7 @@ import {
   resolveConfiguredInvocationProfile,
   resolveEffectiveInvocationProfile,
 } from "./invocation-profile-policy.js";
+import { CONCISE_LOCAL_REASONING } from "./local-reasoning-instructions.js";
 import { listModelProfiles } from "./model-registry.js";
 import {
   ModelInvocationResolutionError,
@@ -234,11 +235,8 @@ describe("model gateway invocation policy", () => {
     });
 
     expect(payload.messages).toEqual([
-      {
-        role: "user",
-        content: "describe",
-        images: [data],
-      },
+      { role: "system", content: CONCISE_LOCAL_REASONING },
+      { role: "user", content: "describe", images: [data] },
     ]);
   });
 
@@ -263,10 +261,8 @@ describe("model gateway invocation policy", () => {
     });
 
     expect(payload.messages).toEqual([
-      {
-        role: "user",
-        content: "describe",
-      },
+      { role: "system", content: CONCISE_LOCAL_REASONING },
+      { role: "user", content: "describe" },
     ]);
   });
 

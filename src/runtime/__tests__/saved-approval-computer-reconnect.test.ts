@@ -26,14 +26,13 @@ function includeSystemScope(
   model: ReturnType<typeof createExecApprovalScript>,
 ) {
   const invoke = model.invoke.getMockImplementation()!;
-  model.invoke.mockImplementation(async (input) => {
-    const result = await invoke(input);
-    if (!input.modelStep?.endsWith(".decision")) return result;
-    const parsed = JSON.parse(result.text);
-    const scope = parsed.decision?.workerCapabilityScope ?? parsed.decision;
-    if (!Array.isArray(scope?.catalogGroupIds)) return result;
-    scope.catalogGroupIds.push("system");
-    return { ...result, text: JSON.stringify(parsed) };
+  let searchedSystem = false;
+  model.invoke.mockImplementation(async input => {
+    if (!searchedSystem && input.modelStep === "execution.decision") {
+      searchedSystem = true;
+      return { text: JSON.stringify({ decision: { action: "search_tools", query: "system_targets" } }), meta: {} };
+    }
+    return invoke(input);
   });
 }
 

@@ -8,8 +8,10 @@ import {
   getRuntimePluginSnapshot,
   PluginManagementError,
   setRuntimePluginEnabled,
+  setSetupPluginEnabled,
 } from "../plugin-management-service.js";
 import { sendJson } from "./http.js";
+import { isSetupConnectionRevision, RuntimeSetupError } from "./runtime-setup-input.js";
 
 export class PluginManagementRoutes {
   private readonly configuration: PluginConfigurationRoutes;
@@ -19,6 +21,7 @@ export class PluginManagementRoutes {
     private readonly options: {
       rootDir: string;
       requireMutationIdle?: () => void;
+      requireSetupSelectionIdle?: () => void;
       removalRuntime?: PluginRemovalRuntime;
       getConfigPath?: () => string | undefined;
     },
@@ -53,8 +56,18 @@ export class PluginManagementRoutes {
         return true;
       }
       if (params.method === "PUT") {
-        this.options.requireMutationIdle?.();
-        const result = await setRuntimePluginEnabled(options, params.body);
+        const revision = params.request?.headers["x-abot-setup-revision"];
+        let result;
+        if (revision === undefined) {
+          this.options.requireMutationIdle?.();
+          result = await setRuntimePluginEnabled(options, params.body);
+        } else {
+          if (!isSetupConnectionRevision(revision))
+            throw new RuntimeSetupError("invalid_setup_revision", "Refresh setup before changing plugins.");
+          const requireMutationIdle = this.options.requireSetupSelectionIdle ?? this.options.requireMutationIdle;
+          requireMutationIdle?.();
+          result = await setSetupPluginEnabled({ ...options, requireMutationIdle }, params.body, revision);
+        }
         sendJson(params.response, 200, { ok: true, ...result });
         return true;
       }
@@ -63,7 +76,7 @@ export class PluginManagementRoutes {
         error: "method_not_allowed",
       });
     } catch (error) {
-      if (error instanceof PluginManagementError) {
+      if (error instanceof PluginManagementError || error instanceof RuntimeSetupError) {
         sendJson(params.response, error.statusCode, {
           ok: false,
           error: error.code,

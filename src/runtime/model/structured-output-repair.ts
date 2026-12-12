@@ -3,6 +3,7 @@ import type {
   ModelStructuredOutputRepair,
 } from "../../model-gateway/types.js";
 import { validateJsonSchemaValue } from "./json-schema-value.js";
+import { inlineSchemaDefinition } from "../../model-gateway/structured-output/inline-schema-definition.js";
 
 /**
  * Classifies an already rejected, complete output. This is not acceptance:
@@ -18,7 +19,7 @@ export function resolveStructuredOutputRepair(
   } catch {
     return "json_schema_violation";
   }
-  if (validateJsonSchemaValue(format.schema, decoded)) {
+  if (validateJsonSchemaValue(inlineSchemaDefinition(format.schema, format.inlineableDefinition), decoded)) {
     return "json_schema_violation";
   }
   return undefined;

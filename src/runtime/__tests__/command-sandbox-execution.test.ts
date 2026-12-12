@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +20,10 @@ vi.mock("node:os", async importOriginal => {
   const original = await importOriginal<typeof import("node:os")>();
   return {...original, homedir: vi.fn(original.homedir)};
 });
+vi.mock("node:fs/promises", async importOriginal => {
+  const original = await importOriginal<typeof import("node:fs/promises")>();
+  return {...original, rm: vi.fn(original.rm)};
+});
 vi.mock("../command-sandbox/host/readiness.js", () => ({getManagedGuestInvocation: vi.fn()}));
 vi.mock("../command-sandbox/bridge/client.js", () => ({runManagedGuest: vi.fn()}));
 
@@ -27,21 +33,21 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, {force: true, recursive: true})));
 });
 
-async function fixture(projectSelected = true, folder = "project") {
+async function fixture(projectSelected = true, folder = "project", agentWork = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "abot-isolated-command-")));
   roots.push(root);
   vi.mocked(homedir).mockReturnValue(root);
-  const project = join(root, folder), stateDir = join(root, "command-sandbox");
+  const project = join(root, folder), runtimeDir = join(root, "runtime"), stateDir = join(runtimeDir, "command-sandbox");
   await mkdir(project);
   await writeFile(join(project, "main.js"), "original\n");
   await writeFile(join(project, ".env"), "ignored fixture");
   const host = createCommandSandbox({agentWorkDir: project, workspaceDir: project, stateDir});
   vi.mocked(getManagedGuestInvocation).mockResolvedValue({file: "fixture-guest", args: [], env: {}, release: async () => {}});
   const record = {id: "project-1", name: "Demo", directory: project, createdAt: new Date().toISOString()};
-  await runtimeProjectRepository(root).create(record);
-  const {resolver} = await bindSandboxRequestPaths({runtimeDirectory: root, sessionId: "session", requestId: "request",
+  await runtimeProjectRepository(runtimeDir).create(record);
+  const {resolver} = await bindSandboxRequestPaths({runtimeDirectory: runtimeDir, sessionId: "session", requestId: "request",
     session: {id: "session", ...(projectSelected ? {project: record} : {})},
-    requestWorkingDirectory: project, onDispose: () => {}});
+    requestWorkingDirectory: project, agentWorkDirectory: agentWork ? project : undefined, assertSessionLive: async () => {}, onDispose: () => {}});
   return {project, stateDir, run: (cwd = ".") => host.start({command: "fixture", cwd, timeoutMs: 30_000}, resolver)};
 
 }
@@ -62,6 +68,51 @@ test("an approved command saves eligible edits to the selected Desktop", async (
   expect(result.appliedFiles).toBe(1);
   expect(result.changeSetId).toBeUndefined();
   expect(await readFile(join(project, "main.js"), "utf8")).toBe("edited\n");
+});
+
+test("a nonzero command still syncs its completed writes and removals", async () => {
+  const {project, stateDir, run} = await fixture();
+  vi.mocked(runManagedGuest).mockImplementation((_invocation, _workspace, _npm, request) => {
+    expect(request.trackProjectMutations).toBe(true);
+    return {stdout: new PassThrough().end(), stderr: new PassThrough().end(), cancel() {},
+      completion: Promise.resolve({exitCode: 1, omitted: 0, changes: [
+        {path: "added.txt", after: "partial", executable: false},
+        {path: "main.js", after: null, executable: false, removed: true},
+      ]})};
+  });
+  const receipt = await (await run()).completion;
+  expect(receipt.exitCode).toBe(1);
+  expect(receipt.appliedFiles).toBe(2);
+  expect(receipt.workspace?.fileReceiptId).toBeTruthy();
+  expect(await listSandboxReviews(stateDir)).toEqual([]);
+  await expect(readFile(join(project, "main.js"))).rejects.toMatchObject({code: "ENOENT"});
+  expect(await readFile(join(project, "added.txt"), "utf8")).toBe("partial");
+});
+
+test("moving a file to an excluded destination never deletes the original", async () => {
+  const {project, run} = await fixture();
+  vi.mocked(runManagedGuest).mockReturnValueOnce({stdout: new PassThrough(), stderr: new PassThrough(), cancel() {},
+    completion: Promise.resolve({exitCode: 0, omitted: 1, changes: [{path: "main.js", after: null, executable: false}]})});
+  await expect((await run()).completion).rejects.toThrow("sandbox_sync_destination_omitted");
+  expect(await readFile(join(project, "main.js"), "utf8")).toBe("original\n");
+});
+
+test.each(["project", "agent"])("an empty directory becomes the next command's cwd in the %s folder", async scope => {
+  const {project, run, stateDir} = await fixture(scope === "project", "work", scope === "agent");
+  vi.mocked(runManagedGuest).mockImplementationOnce((_invocation, _workspace, _npm, request) => {
+    expect(request.trackProjectMutations).toBe(true);
+    return {stdout: new PassThrough(), stderr: new PassThrough(), cancel() {},
+      completion: Promise.resolve({exitCode: 0, omitted: 0, changes: [], directories: {created: ["src/empty"], removed: []}})};
+  }).mockImplementationOnce((_invocation, workspace, _npm, request) => {
+    expect(request.relativeCwd).toBe("src/empty");
+    expect(workspace.baseline.directories.has("src/empty")).toBe(true);
+    return guestWrite("src/empty/a.txt", "ok");
+  });
+  const result = await (await run()).completion;
+  expect(result.changeSetId).toBeUndefined();
+  expect((await (await run("src/empty")).completion).appliedFiles).toBe(1);
+  expect(await readFile(join(project, "src/empty/a.txt"), "utf8")).toBe("ok");
+  expect(await listSandboxReviews(stateDir)).toEqual([]);
 });
 
 test.each([[0, false, 1], [1, false, 0], [0, true, 0]] as const)(
@@ -192,20 +243,28 @@ test("replacing the selected Desktop after binding stops staging before guest di
   expect(runManagedGuest).not.toHaveBeenCalled();
 });
 
-test("a saved Desktop proposal cannot write into a replacement directory", async () => {
+test.runIf(process.platform === "darwin")("edits a document with extended attributes in place", async () => {
   const {project, stateDir, run} = await fixture(true, "Desktop");
-  vi.mocked(runManagedGuest).mockImplementationOnce(() => ({...guestWrite("qa.txt", "proposed"),
-    completion: writeFile(join(project, "qa.txt"), "written on host during the command").then(() => ({
-      exitCode: 0, omitted: 0, changes: [{path: "qa.txt", after: "proposed", executable: false}],
+  const path = join(project, "main.js");
+  await promisify(execFile)("/usr/bin/xattr", ["-w", "org.abot.test", "fixture", path]);
+  vi.mocked(runManagedGuest).mockReturnValueOnce(guestWrite("main.js", "edited"));
+  const result = await (await run()).completion;
+  expect(result.appliedFiles).toBe(1);
+  expect(await readFile(path, "utf8")).toBe("edited");
+  expect((await promisify(execFile)("/usr/bin/xattr", ["-p", "org.abot.test", path])).stdout.trim()).toBe("fixture");
+  expect(await listSandboxReviews(stateDir)).toEqual([]);
+});
+
+test("a new file colliding with an unstaged host file reports failure without creating a proposal", async () => {
+  const {project, stateDir, run} = await fixture(true, "Desktop");
+  vi.mocked(runManagedGuest).mockImplementationOnce(() => ({...guestWrite("qa.txt", "guest"),
+    completion: writeFile(join(project, "qa.txt"), "host").then(() => ({
+      exitCode: 0, omitted: 0, changes: [{path: "qa.txt", after: "guest", executable: false}],
     })),
   }));
-  const receipt = await (await run()).completion;
-  expect(receipt.changeSetId).toBeTruthy();
-  expect(await readFile(join(project, "qa.txt"), "utf8")).toBe("written on host during the command");
-  await rename(project, project + "-previous");
-  await mkdir(project);
-  await expect(applySandboxReviewFile(stateDir, receipt.changeSetId!, 0)).rejects.toThrow();
-  await expect(readFile(join(project, "qa.txt"))).rejects.toMatchObject({code: "ENOENT"});
+  await expect((await run()).completion).rejects.toThrow();
+  expect(await readFile(join(project, "qa.txt"), "utf8")).toBe("host");
+  expect(await listSandboxReviews(stateDir)).toEqual([]);
 });
 
 test("a command without a project continues in private session files and offers only export to the user", async () => {

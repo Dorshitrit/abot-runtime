@@ -4,6 +4,7 @@ import type { RequestToolResultsView } from "../../context/request-tool-results.
 import { createPolicyModelStepCompactionController } from "../../context/super-compaction/routing.js";
 import { superCompactionFailureOwner } from "../../context/super-compaction-failure-owner.js";
 import { createSessionMemoryAwareCompactionController } from "../../context/session-memory/index.js";
+import { withSupervisorDecisionHistory } from "../../context/supervisor-executed-turn-history.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import {
   resolveRequestSteeringInbox,
@@ -114,36 +115,37 @@ export async function runSupervisorDecision(
     callId: options.call.callId,
     toolResults: options.toolResults,
   });
-  const contextCompaction = createSessionMemoryAwareCompactionController(
-    request,
-    createPolicyModelStepCompactionController(request, {
-      consumer: SUPERVISOR_DECISION_MODEL_STEP,
-      ...(supervisorToolEvidence ? { supervisorToolEvidence } : {}),
-      superFailureOwner: superCompactionFailureOwner(
-        request.executionPolicy.authority,
-        {
-          requestId: request.requestId,
-          callId: options.call.callId,
-          parentCallId: options.call.parentCallId,
-          contractId: "supervisor",
-          invocationAttempt: options.call.invocationAttempt,
-          sourceRevision: options.toolResults.sourceRevision,
-          modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-          phase: "compaction",
-          scopeId: `role:supervisor:${options.call.callId}:continuation`,
-        },
-      ),
-      call: {
-        roleId: "supervisor",
+  const activeRequestCompaction = createPolicyModelStepCompactionController(request, {
+    consumer: SUPERVISOR_DECISION_MODEL_STEP,
+    ...(supervisorToolEvidence ? { supervisorToolEvidence } : {}),
+    superFailureOwner: superCompactionFailureOwner(
+      request.executionPolicy.authority,
+      {
+        requestId: request.requestId,
         callId: options.call.callId,
-        objective: request.prompt,
+        parentCallId: options.call.parentCallId,
+        contractId: "supervisor",
+        invocationAttempt: options.call.invocationAttempt,
+        sourceRevision: options.toolResults.sourceRevision,
+        modelStep: SUPERVISOR_DECISION_MODEL_STEP,
+        phase: "compaction",
+        scopeId: `role:supervisor:${options.call.callId}:continuation`,
       },
-      sourceRevision: options.toolResults.sourceRevision,
-      allowedConsumers: Object.freeze([
-        SUPERVISOR_DECISION_MODEL_STEP,
-        SUPERVISOR_RESPONSE_MODEL_STEP,
-      ]),
-    }, request.executionPolicy.authority),
+    ),
+    call: {
+      roleId: "supervisor",
+      callId: options.call.callId,
+      objective: request.prompt,
+    },
+    sourceRevision: options.toolResults.sourceRevision,
+    allowedConsumers: Object.freeze([
+      SUPERVISOR_DECISION_MODEL_STEP,
+      SUPERVISOR_RESPONSE_MODEL_STEP,
+    ]),
+  }, request.executionPolicy.authority);
+  const decisionCompaction = createSessionMemoryAwareCompactionController(
+    { ...request, sessionMemory: withSupervisorDecisionHistory(request.sessionMemory) },
+    activeRequestCompaction,
   );
 
   let resumeSkillFusionDeferred = false;
@@ -194,19 +196,19 @@ export async function runSupervisorDecision(
     });
     if (resumeSkillRouting) {
       input = extendSupervisorResumeSkillRoutingInput(input, resumeSkillRouting);
-      if (!canAdmitSupervisorResumeSkillRouting(request, input, contextCompaction)) {
+      if (!canAdmitSupervisorResumeSkillRouting(request, input, decisionCompaction)) {
         resumeSkillFusionDeferred = true;
         continue;
       }
     }
     const memoryRouting = await prepareSupervisorMemoryRouting(request, {
-      input, resume: options.resume, steeringVersion: preparation.steeringVersion, contextCompaction,
+      input, resume: options.resume, steeringVersion: preparation.steeringVersion, contextCompaction: decisionCompaction,
     });
     const createRoutingCompaction = (format: ModelGatewayJsonSchemaFormat) =>
       createSupervisorArtifactPathsReadmissionController(request, {
         projection: input.artifactPathsProjection, format, includeInstructions: true,
         controller: createSupervisorCapabilityBriefReadmissionController(request, {
-          input: { ...input, format }, controller: contextCompaction,
+          input: { ...input, format }, controller: decisionCompaction,
         }),
       });
     let routing: Awaited<ReturnType<typeof runRoutingPhase>>;
@@ -258,7 +260,8 @@ export async function runSupervisorDecision(
     if (routing.decision.action === "author_skill") {
       const authored = await runSupervisorSkillAuthoring(request, {
         ...options, diagnostic: baseDiagnostic,
-        boundSteeringVersion: routing.steeringVersion, contextCompaction,
+        boundSteeringVersion: routing.steeringVersion,
+        contextCompaction: createSessionMemoryAwareCompactionController(request, activeRequestCompaction),
       });
       return createDecisionOutcome({ ...authored.decision, ...preparation.presentation }, authored.steeringVersion);
     }
@@ -313,7 +316,7 @@ export async function runSupervisorDecision(
           projection: input.artifactPathsProjection,
           format: workingDirectoryInput.format,
           includeInstructions: false,
-          controller: contextCompaction,
+          controller: decisionCompaction,
         },
       ),
     });

@@ -22,7 +22,8 @@ import {
   buildSemanticCompactionSliceUpdateMessages,
   type SemanticCompactionFoldState,
 } from "./generation-input.js";
-import { hasExclusiveExecutionCompactionConsumers, resolvePriorCompactionSourceDigests } from "./inherited-source-digests.js";
+import { hasExclusiveExecutionCompactionConsumers } from "./continuation-contract.js";
+import { resolvePriorCompactionSourceDigests } from "./inherited-source-digests.js";
 import {
   resolveCutSourceRetryEndBoundary,
   resolveOutputIncompleteRetryEndBoundary,
@@ -152,6 +153,7 @@ async function prepareSemanticCompactionSliceInputForAdmission(
     checkpointTokenAllowance,
     params.projectionRepair ? "omit" : undefined,
     retained?.length,
+    params.binding.allowedConsumers,
   );
   const messages = retained
     ? buildSemanticCompactionSliceUpdateMessages(params, slice, state, retained.length)
@@ -186,7 +188,7 @@ async function invokeSemanticCompactionSlice(
   const retained = prepared.retained;
   const parseOutput: typeof parseSemanticCompactionOutput = retained
     ? (output, expected) => {
-        const parsed = parseSemanticCompactionOutput(output, expected.slice(retained.length), retained.length);
+        const parsed = parseSemanticCompactionOutput(output, expected.slice(retained.length), retained.length, params.binding.allowedConsumers);
         if (!parsed.ok) return parsed;
         return { ...parsed, sourceDigests: Object.freeze([...retained, ...parsed.sourceDigests]) };
       }

@@ -4,8 +4,11 @@ import type { SemanticCompactionCheckpoint, SemanticCompactionSource } from "../
 import type { OptionalProviderContextProjection } from "../../model/context-compaction-contracts.js";
 import type { CapabilityJsonObject } from "../../orchestration/capability-adapters/result.js";
 import type { RoleCallLedgerHead, RoleCapabilityExecution } from "../../orchestration/role-calls/index.js";
+import { planRetainedIndexRows } from "./result-range-manifest.js";
 import { projectOperationInputCheckpointExcerpts } from "./operation-input-checkpoint-excerpts.js";
+import { bindRetainedCheckpointIndex, type RetainedResultIndex } from "./retained-checkpoint-index.js";
 import { EXECUTION_CAPABILITY_TOOL_NAME } from "./capability-result-context.js";
+import type { createRequestedSourceExcerpts } from "./requested-source-excerpts.js";
 
 const MAX_SCOPE_BYTES = 1_024;
 const MAX_SCOPE_STRING_BYTES = 256;
@@ -32,6 +35,8 @@ function projectOriginControls(controls: CapabilityJsonObject) {
 /** Bind passive, exact inputs to checkpoint messages minted by this request's compaction owner. */
 export function createExecutionOperationInputProjection(
   head: RoleCallLedgerHead, callId: string, executions: readonly RoleCapabilityExecution[], sources: readonly SemanticCompactionSource[],
+  retainedIndex?: RetainedResultIndex,
+  requestedExcerpts?: ReturnType<typeof createRequestedSourceExcerpts>,
 ) {
   const origins = executions.flatMap((execution, index) => {
     const result = execution.exactResult;
@@ -46,41 +51,75 @@ export function createExecutionOperationInputProjection(
       references: result.operationInputReferences,
     }) }];
   });
-  if (!origins.length) return undefined;
+  if (!origins.length && !retainedIndex && !requestedExcerpts) return undefined;
   const sourceFingerprints = new Map(sources.map(row => [row.sourceRef, row.sourceFingerprint]));
   const bound = new WeakMap<ChatMessage, SemanticCompactionCheckpoint>();
+  function project(messages: readonly ChatMessage[], fixedBudget = false): OptionalProviderContextProjection | undefined {
+    const index = messages.findIndex(message => bound.has(message));
+    const catalogPosition = retainedIndex && !retainedIndex.passive ? messages.indexOf(retainedIndex.message) : -1;
+    const catalog = catalogPosition >= 0 ? messages[catalogPosition] : undefined;
+    // Raw records also compete for the window before the first compaction.
+    if (index === -1) {
+      const raw = catalog && planRetainedIndexRows(catalog);
+      if (!raw) return;
+      return { rowCount: raw.rowCount, render(count) {
+        const view = [...messages];
+        view[catalogPosition] = raw.render(count);
+        return view;
+      } };
+    }
+    const checkpoint = bound.get(messages[index]!)!;
+    const covered = new Map(checkpoint.sourceDigests.map(row => [row.sourceRef, row.sourceFingerprint]));
+    const visible = new Set(messages.flatMap(message =>
+      message.role === "tool" && message.toolName === EXECUTION_CAPABILITY_TOOL_NAME ? [message.toolCallId] : []));
+    const rows = origins.filter(origin => !visible.has(origin.row.executionId) &&
+      covered.get(origin.sourceRef) === origin.sourceFingerprint).map(origin => origin.row);
+    const summaryIndex = retainedIndex && bindRetainedCheckpointIndex(retainedIndex, checkpoint, sourceFingerprints, messages);
+    const catalogRows = catalog && planRetainedIndexRows(catalog, summaryIndex?.message);
+    const excerpts = requestedExcerpts?.(checkpoint, visible) ?? [];
+    if (!rows.length && !summaryIndex && !catalogRows && !excerpts.length) return;
+    const evidence = rows.length ? projectOperationInputCheckpointExcerpts(messages[index]!, checkpoint, sourceFingerprints) : undefined;
+    const referenceRowCount = rows.length + (catalogRows?.rowCount ?? 0);
+    return {
+      rowCount: referenceRowCount + excerpts.length, maximumEvidenceCharacters: evidence?.maximumCharacters,
+      render(admitted, maximumEvidenceCharacters) {
+        const retainedRows = Math.min(admitted, rows.length);
+        const excerptCount = Math.max(0, admitted - referenceRowCount);
+        const original = messages[index]!;
+        let carrier = maximumEvidenceCharacters === undefined || !evidence ? original : evidence.render(maximumEvidenceCharacters);
+        // Fixed-cost measurement removes this exact carrier by identity and counts the displayed index.
+        if (summaryIndex && !fixedBudget) carrier = summaryIndex.projectCarrier(carrier);
+        if (!summaryIndex && !catalogRows && !retainedRows && !excerptCount && carrier === original) return messages;
+        const view = [...messages];
+        view[index] = carrier;
+        if (catalogRows) view[catalogPosition] = catalogRows.render(Math.min(admitted - retainedRows, catalogRows.rowCount));
+        if (summaryIndex && retainedIndex?.passive) view.push(summaryIndex.message);
+        if (excerptCount) view.splice(index + 1, 0, { role: "user", content: JSON.stringify({
+          kind: "runtime_requested_source_excerpts_v1", authority: "settled_tool_results",
+          purpose: "Verbatim excerpts from covered results matching labels in the active request. Other details may be omitted.",
+          presenceEffect: "passive_tool_evidence_not_user_intent", excerpts: excerpts.slice(0, excerptCount),
+        }) });
+        if (!retainedRows) return view;
+        const omitted = rows.length - retainedRows;
+        const receipt: ChatMessage = { role: "user", content: JSON.stringify({
+          kind: "runtime_operation_input_references_v1", authority: "registered_plugin_result",
+          presenceEffect: "passive_operation_inputs_not_user_intent_or_execution_permission",
+          requestId: head.state.requestId, callId, scopeId: checkpoint.scopeId,
+          ...(omitted ? { omittedOriginCount: omitted } : {}), operationInputReferences: rows.slice(omitted),
+        }) };
+        view.splice(index + 1, 0, receipt);
+        return view;
+      },
+    };
+  }
   return {
     bindProviderCheckpoint(message: ChatMessage, checkpoint: SemanticCompactionCheckpoint) {
       if (checkpoint.requestId === head.state.requestId && checkpoint.callId === callId) bound.set(message, checkpoint);
     },
-    projectOptionalProviderContext(messages: readonly ChatMessage[]): OptionalProviderContextProjection | undefined {
-      const index = messages.findIndex(message => bound.has(message));
-      if (index === -1) return;
-      const checkpoint = bound.get(messages[index]!)!;
-      const covered = new Map(checkpoint.sourceDigests.map(row => [row.sourceRef, row.sourceFingerprint]));
-      const visible = new Set(messages.flatMap(message =>
-        message.role === "tool" && message.toolName === EXECUTION_CAPABILITY_TOOL_NAME ? [message.toolCallId] : []));
-      const rows = origins.filter(origin => !visible.has(origin.row.executionId) &&
-        covered.get(origin.sourceRef) === origin.sourceFingerprint).map(origin => origin.row);
-      if (!rows.length) return;
-      const evidence = projectOperationInputCheckpointExcerpts(messages[index]!, checkpoint, sourceFingerprints);
-      return {
-        rowCount: rows.length, maximumEvidenceCharacters: evidence?.maximumCharacters,
-        render(retainedRows, maximumEvidenceCharacters) {
-          const original = messages[index]!;
-          const carrier = maximumEvidenceCharacters === undefined || !evidence ? original : evidence.render(maximumEvidenceCharacters);
-          if (!retainedRows) return carrier === original ? messages : [...messages.slice(0, index), carrier, ...messages.slice(index + 1)];
-
-          const omitted = rows.length - retainedRows;
-          const receipt: ChatMessage = { role: "user", content: JSON.stringify({
-            kind: "runtime_operation_input_references_v1", authority: "registered_plugin_result",
-            presenceEffect: "passive_operation_inputs_not_user_intent_or_execution_permission",
-            requestId: head.state.requestId, callId, scopeId: checkpoint.scopeId,
-            ...(omitted ? { omittedOriginCount: omitted } : {}), operationInputReferences: rows.slice(omitted),
-          }) };
-          return [...messages.slice(0, index), carrier, receipt, ...messages.slice(index + 1)];
-        },
-      };
+    projectOptionalProviderContext: (messages: readonly ChatMessage[]) => project(messages),
+    projectFixedCheckpointEvidence(messages: readonly ChatMessage[]) {
+      const projection = project(messages, true);
+      return projection?.render(projection.rowCount) ?? messages;
     },
   };
 }

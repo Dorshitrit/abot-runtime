@@ -1643,17 +1643,16 @@ describe("generic Planner decision contract", () => {
         text: decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           plan: {
             summary: "Create the requested bounded project artifact.",
             items: [
               {
+                workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
                 title: "Create bounded artifact",
                 objective: delegatedObjective,
               },
             ],
           },
-          selectedItemIndexes: [0],
         }),
         meta: {},
       };
@@ -1682,6 +1681,7 @@ describe("generic Planner decision contract", () => {
           summary: "Create the requested bounded project artifact.",
           items: [
             {
+              workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
               title: "Create bounded artifact",
               objective: delegatedObjective,
             },
@@ -1726,17 +1726,16 @@ describe("generic Planner decision contract", () => {
         action: "invoke_role",
         roleId: "worker",
         workingDirectory: WORKING_DIRECTORY,
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         plan: {
           summary: "Create and verify the requested bounded artifact.",
           items: [
             {
+              workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
               title: "Create bounded artifact",
               objective: delegatedObjective,
             },
           ],
         },
-        selectedItemIndexes: [0],
       }),
       meta: {},
     }));
@@ -1763,6 +1762,7 @@ describe("generic Planner decision contract", () => {
           summary: "Create and verify the requested bounded artifact.",
           items: [
             {
+              workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
               title: "Create bounded artifact",
               objective: delegatedObjective,
             },
@@ -1988,16 +1988,15 @@ describe("generic Planner decision contract", () => {
           action: "invoke_role",
           roleId: "worker",
           workingDirectory: WORKING_DIRECTORY,
-          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           extension: {
             items: [
               {
+                workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
                 title: "Resolve completion gap",
                 objective: extensionObjective,
               },
             ],
           },
-          selectedItemIndexes: [0],
         }),
         meta: {},
       };
@@ -2025,6 +2024,7 @@ describe("generic Planner decision contract", () => {
         extension: {
           items: [
             {
+              workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
               title: "Resolve completion gap",
               objective: extensionObjective,
             },

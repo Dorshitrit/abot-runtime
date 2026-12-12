@@ -1,6 +1,7 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { projectConfiguredStepMessages, type ConfiguredStepInstructionPolicy } from "../../config/runner/step-instructions.js";
 import { assessRequestMessagesBudget } from "../request-context-budget.js";
+import { projectProviderEstimateMessages } from "../../model/provider-estimate-messages.js";
 import { countModelInputTokens } from "../../model/input-token-count.js";
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
@@ -21,7 +22,7 @@ export function assessSemanticCompactionMessages(
     configuredInstructionPolicy,
   );
   return assessSemanticCompactionMessagesWithAdmission({
-    admission: resolveSemanticCompactionAdmission(request, format),
+    request, format, admission: resolveSemanticCompactionAdmission(request, format),
     messages: projectedMessages,
   });
 }
@@ -50,7 +51,7 @@ export async function assessSemanticCompactionMessagesForAdmission(
   });
   assertBoundModelStepSteeringCurrent(requestSteering, boundSteeringVersion);
   const assessment = assessSemanticCompactionMessagesWithAdmission({
-    admission,
+    request, format, admission,
     messages: projectedMessages,
     ...(measuredInputTokens !== undefined ? { measuredInputTokens } : {}),
   });
@@ -84,6 +85,7 @@ function resolveSemanticCompactionAdmission(
     agentMode: request.agentMode,
     modelStep: CONTEXT_COMPACTION_MODEL_STEP,
     requestFormat: format,
+    reasoningPreference: request.reasoningPreference,
     ...(request.modelPreference
       ? { modelPreference: request.modelPreference }
       : {}),
@@ -92,27 +94,18 @@ function resolveSemanticCompactionAdmission(
 }
 
 function assessSemanticCompactionMessagesWithAdmission(params: {
+  request: SemanticCompactionRequest;
+  format: ReturnType<typeof createSemanticCompactionFormat>;
   admission: ReturnType<typeof resolveModelContextAdmission>;
   messages: readonly ChatMessage[];
   measuredInputTokens?: number;
 }) {
-  const calibrationInstructions = (
-    params.admission.invocation.instructions ?? []
-  )
-    .map((instruction) => instruction.trim())
-    .filter((instruction) => instruction.length > 0);
   const effectiveFormat = params.admission.effectiveFormat;
   return assessRequestMessagesBudget({
-    messages:
-      calibrationInstructions.length > 0
-        ? [
-            Object.freeze({
-              role: "system" as const,
-              content: calibrationInstructions.join("\n"),
-            }),
-            ...params.messages,
-          ]
-        : params.messages,
+    messages: projectProviderEstimateMessages({
+      messages: params.messages, modelStep: CONTEXT_COMPACTION_MODEL_STEP,
+      modelPolicy: params.request.modelPolicy, format: params.format,
+    }, params.admission.invocation),
     ...(isSchemaFormat(effectiveFormat)
       ? { format: { schema: effectiveFormat.schema } }
       : {}),

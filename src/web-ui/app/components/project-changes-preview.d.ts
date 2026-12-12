@@ -3,5 +3,5 @@ import type { ProjectChangesViewState } from "../controllers/project-changes-con
 export declare function projectChangesCountLabel(changes: ProjectChanges): string;
 export declare function createProjectChangesPreview(options: {
   host: HTMLElement; documentRoot?: Document; viewport?: Window;
-  onClose(): void; onRefresh(): void | Promise<void>; onSelect(id: string): void | Promise<void>;
+  onRestore?(): void | Promise<void>; onClose(): void; onRefresh(): void | Promise<void>; onSelect(id: string): void | Promise<void>;
 }): { render(state: ProjectChangesViewState): void; panel: HTMLElement };

@@ -566,7 +566,7 @@ describe("Supervisor terminal response", () => {
     },
   );
 
-  test("surfaces an output-limited terminal response without repair", async () => {
+  test("retains an output-limited final answer without repair", async () => {
     const invoke = vi.fn<ModelGatewayClient["invoke"]>().mockResolvedValueOnce({
       text: "A response that stopped mid-sentence",
       meta: { providerCompletionReason: "max_output_tokens" },
@@ -574,16 +574,15 @@ describe("Supervisor terminal response", () => {
     const request = createRequest(invoke);
 
     await expect(
-      runSupervisorResponse(request, {
+      runSupervisorAuthoredResponse(request, {
         call,
         toolResults: EMPTY_REQUEST_TOOL_RESULTS,
         resume,
       }),
-    ).rejects.toMatchObject({
-      name: "ModelOutputIncompleteError",
-      code: "output_incomplete",
-      stage: "provider_completion",
-      providerCompletionReason: "max_output_tokens",
+    ).resolves.toEqual({
+      finalResponse: "A response that stopped mid-sentence",
+      outputStopReason: "max_output_tokens",
+      memoryCandidates: [],
     });
 
     expect(invoke).toHaveBeenCalledTimes(1);

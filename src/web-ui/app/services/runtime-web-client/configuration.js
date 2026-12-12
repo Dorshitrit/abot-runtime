@@ -98,10 +98,11 @@ export function createConfigurationRequests({ requestApi, environmentQuery, getC
     getRuntimePlugins(environmentId) {
       return requestApi(scoped("/runtime/plugins", environmentId));
     },
-    setRuntimePlugin(input, environmentId) {
+    setRuntimePlugin(input, environmentId, setupRevision) {
       return requestApi(scoped("/runtime/plugins", environmentId), {
         method: "PUT",
         body: JSON.stringify(input),
+        ...(setupRevision ? { headers: { "x-abot-setup-revision": setupRevision } } : {}),
       });
     },
     inspectRuntimePlugin(input, environmentId) {

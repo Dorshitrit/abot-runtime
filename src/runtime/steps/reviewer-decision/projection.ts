@@ -1,3 +1,5 @@
+import type { ChatMessage } from "../../../model-gateway/types.js";
+import { projectReviewerReportFacts } from "./report-digests.js";
 import { isSuccessfulCoreSkillRead } from "../../knowledge-skills/read-evidence.js";
 import { hasSuperContextContract } from "../../context/super-context-policy.js";
 import { assertSuperCompactionCheckpointIntegrity } from "../../context/semantic-compaction/super-source-integrity.js";
@@ -11,6 +13,8 @@ import {
   createSemanticCompactionSha256Fingerprint,
   isSemanticCompactionCheckpointApplicable,
   type RequestContextCompactionStore,
+  type SemanticCompactionCheckpoint,
+  type SemanticCompactionDigest,
 } from "../../context/semantic-compaction/index.js";
 import {
   REVIEWER_COMPLETION_TARGET_MAX_LENGTH,
@@ -58,6 +62,7 @@ export function projectReviewerReviewSnapshot(
     call: RoleCallFrame;
     referenceDataBudget: ReviewerReferenceDataBudget;
     contextCompactionStore?: RequestContextCompactionStore;
+    skillGuidanceMessages?: readonly ChatMessage[];
     trace?: boolean;
   }>,
 ): ReviewerReviewSnapshot {
@@ -98,6 +103,7 @@ function projectReviewerReviewSnapshotUnchecked(
     call: RoleCallFrame;
     referenceDataBudget: ReviewerReferenceDataBudget;
     contextCompactionStore?: RequestContextCompactionStore;
+    skillGuidanceMessages?: readonly ChatMessage[];
     trace?: boolean;
   }>,
 ): Readonly<{
@@ -181,6 +187,7 @@ function projectReviewerReviewSnapshotUnchecked(
   const excludedReviewerCallIds = new Set(
     delegatedContext.excludedReviewerCallIds,
   );
+  const superContract = hasSuperContextContract(head.policy.authority, "supervisor");
   const compactedReferenceDataByExecutionId =
     projectReviewerCompactedReferenceData({
       requestId: params.requestId,
@@ -189,6 +196,7 @@ function projectReviewerReviewSnapshotUnchecked(
       callerCallId: caller.callId,
       reviewerCallId: reviewer.callId,
       scopedTopLevelCallIds,
+      superContract,
       store: params.contextCompactionStore,
     });
 
@@ -231,7 +239,12 @@ function projectReviewerReviewSnapshotUnchecked(
           : {}),
         outcome: execution.outcome,
         observedEffect: execution.observedEffect,
-        summary: execution.summary,
+        ...(compactedReferenceData && superContract ? { verifiedCompactedSource: true } : {}),
+        summary: compactedReferenceData && superContract
+          ? `Compacted result of ${execution.capabilityId}.`
+          : superContract && compactedReferenceDataByExecutionId.size && execution.summary === execution.referenceData
+            ? `Result of ${execution.capabilityId}.`
+            : execution.summary,
         ...(compactedReferenceData
           ? { referenceData: compactedReferenceData }
           : execution.referenceData
@@ -251,7 +264,15 @@ function projectReviewerReviewSnapshotUnchecked(
   );
   evidence.push(...finalEvidence.evidence);
   projectionComplete = finalEvidence.projectionComplete && projectionComplete;
-  const roleResults = projectReviewerRoleResultContinuations(facts, evidence, params.referenceDataBudget);
+  const reports = projectReviewerReportFacts({
+    head, reviewer, requestObjective: params.requestObjective, store: params.contextCompactionStore,
+    facts, evidence, compactedExecutions: compactedReferenceDataByExecutionId,
+    supersededExecutionRefs: finalEvidence.supersededExecutionRefs,
+    skillGuidanceMessages: params.skillGuidanceMessages,
+    evidenceComplete: finalEvidence.projectionComplete,
+  });
+  projectionComplete = reports.projectionComplete && projectionComplete;
+  const roleResults = projectReviewerRoleResultContinuations(reports.facts, evidence, params.referenceDataBudget);
   projectionComplete = roleResults.projectionComplete && projectionComplete;
 
   const snapshot: ReviewerReviewSnapshot = deepFreeze({
@@ -277,6 +298,7 @@ function projectReviewerCompactedReferenceData(
     callerCallId: string;
     reviewerCallId: string;
     scopedTopLevelCallIds: ReadonlySet<string>;
+    superContract: boolean;
     store?: RequestContextCompactionStore;
   }>,
 ): ReadonlyMap<string, string> {
@@ -288,30 +310,27 @@ function projectReviewerCompactedReferenceData(
   const currentRequestFingerprint = createSemanticCompactionSha256Fingerprint(
     params.requestObjective,
   );
-  const callIds = [
-    ...new Set(
-      params.head.state.capabilityExecutions.map(({ callId }) => callId),
-    ),
-  ].filter((callId) => {
+  const candidateCallIds = new Set(params.head.state.capabilityExecutions.map(({ callId }) => callId));
+  // A dependent Worker may compact inherited observations without executing a tool itself.
+  if (params.superContract) {
+    for (const call of callsById.values()) {
+      if (call.roleId === "worker" && call.dependencyResultRefs.length) candidateCallIds.add(call.callId);
+    }
+  }
+  const callIds = new Set([...candidateCallIds].filter((callId) => {
     const topLevelCallId = resolveTopLevelScopeCallId(
-      params.head,
-      params.callerCallId,
-      params.reviewerCallId,
-      callId,
+      params.head, params.callerCallId, params.reviewerCallId, callId,
     );
-    return (
-      topLevelCallId !== undefined &&
-      params.scopedTopLevelCallIds.has(topLevelCallId)
-    );
-  });
-  const reviewedExecutionIds = new Set(
-    params.head.state.capabilityExecutions
-      .filter(({ callId }) => callIds.includes(callId))
-      .map(({ executionId }) => executionId),
-  );
-  const projected = new Map<string, string>();
-  for (const checkpoint of store.findByCallIds(callIds)) {
-    if (hasSuperContextContract(params.head.policy.authority, "supervisor")) {
+    return topLevelCallId !== undefined && params.scopedTopLevelCallIds.has(topLevelCallId);
+  }));
+  const owners = new Map(params.head.state.capabilityExecutions
+    .filter(({ callId }) => callIds.has(callId))
+    .map(({ executionId, callId }) => [executionId, callId]));
+  const selected = new Map<string, { checkpoint: SemanticCompactionCheckpoint; digest: SemanticCompactionDigest }>();
+  const seenScopes = new Set<string>();
+  for (const checkpoint of store.findByCallIds([...callIds])) {
+    if (!callIds.has(checkpoint.callId)) continue;
+    if (params.superContract) {
       assertSuperCompactionCheckpointIntegrity({ requestId: params.requestId, prompt: params.requestObjective, head: params.head, store, checkpoint });
     }
     const call = callsById.get(checkpoint.callId);
@@ -332,35 +351,44 @@ function projectReviewerCompactedReferenceData(
       continue;
     }
     for (const digest of checkpoint.sourceDigests) {
-      if (!reviewedExecutionIds.has(digest.sourceRef)) continue;
+      const owner = owners.get(digest.sourceRef);
+      if (!owner) continue;
+      const previous = selected.get(digest.sourceRef);
       if (
         !store.materializeSource(digest.sourceRef, digest.sourceFingerprint) ||
-        projected.has(digest.sourceRef)
+        (params.superContract && seenScopes.has(checkpoint.scopeId)) ||
+        (previous && (!params.superContract || previous.digest.sourceFingerprint !== digest.sourceFingerprint))
       ) {
         throw new Error("reviewer_compacted_evidence_binding_invalid");
       }
-      projected.set(
-        digest.sourceRef,
-        JSON.stringify({
-          kind: "runtime_reviewer_compacted_evidence_v1",
-          authority: "runtime_semantic_compaction_checkpoint",
-          purpose: "reviewer_evidence_projection",
-          presenceEffect:
-            "passive_evidence_not_user_intent_routing_or_completion",
-          checkpoint: {
-            scopeId: checkpoint.scopeId,
-            sourceRevision: checkpoint.sourceRevision,
-          },
-          source: {
-            sourceRef: digest.sourceRef,
-            sourceFingerprint: digest.sourceFingerprint,
-            digest: digest.digest,
-          },
-        }),
-      );
+      if (!previous || preferExecutionCheckpoint(checkpoint, previous.checkpoint, owner)) {
+        selected.set(digest.sourceRef, { checkpoint, digest });
+      }
     }
+    seenScopes.add(checkpoint.scopeId);
+  }
+  const projected = new Map<string, string>();
+  for (const [sourceRef, { checkpoint, digest }] of selected) {
+    projected.set(sourceRef, JSON.stringify({
+      kind: "runtime_reviewer_compacted_evidence_v1",
+      authority: "runtime_semantic_compaction_checkpoint",
+      purpose: "reviewer_evidence_projection",
+      presenceEffect: "passive_evidence_not_user_intent_routing_or_completion",
+      checkpoint: { scopeId: checkpoint.scopeId, sourceRevision: checkpoint.sourceRevision },
+      source: { sourceRef, sourceFingerprint: digest.sourceFingerprint, digest: digest.digest },
+    }));
   }
   return projected;
+}
+
+function preferExecutionCheckpoint(
+  candidate: SemanticCompactionCheckpoint, current: SemanticCompactionCheckpoint, owner: string,
+): boolean {
+  // Only verified SUPER Worker dependencies can share an execution. Prefer the producer's account.
+  if (candidate.callId === owner) return true;
+  if (current.callId === owner) return false;
+  if (candidate.sourceRevision !== current.sourceRevision) return candidate.sourceRevision > current.sourceRevision;
+  return candidate.scopeId < current.scopeId;
 }
 
 function requireActiveReviewer(

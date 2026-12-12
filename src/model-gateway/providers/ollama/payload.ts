@@ -1,3 +1,4 @@
+import { localReasoningInstructions } from "../../policy/local-reasoning-instructions.js";
 import { validateModelGatewayMessages } from "../../protocol/message-contract.js";
 import { resolveModelInvocation } from "../../policy/invocation-policy.js";
 import {
@@ -50,122 +51,82 @@ export function resolveFormatProjection(
   );
 }
 
-function applyFormatProjection(params: {
-  payload: Record<string, unknown>;
-  projection: OllamaFormatProjection;
-  payloadOptions: OllamaPayloadBuildOptions;
-}): void {
-  if (params.projection.diagnostics.length > 0) {
-    params.payloadOptions.onFormatProjection?.(params.projection.diagnostics);
+type OllamaEndpoint = "chat" | "raw";
+
+/** Resolve late parameter dependencies using the same projected messages that determine num_predict. */
+function prepareOllamaPayload(
+  requestBody: ModelGatewayRequest, invocation: ResolvedModelInvocation, endpoint: OllamaEndpoint,
+) {
+  if (endpoint === "chat") validateModelGatewayMessages(requestBody.messages);
+  const baseMessages = endpoint === "raw"
+    ? [{ role: "user", content: resolveOllamaRawUserContent(requestBody) }]
+    : projectOllamaChatMessages(requestBody);
+  const format = resolveFormatProjection(requestBody, invocation.format);
+  const requestedThinking = endpoint === "raw" ? resolveOllamaRawThinking(invocation) : resolveOllamaChatThinking({
+    requestedThinking: invocation.think,
+    structuredOutputRepair: requestBody.structuredOutputRepair,
+    projectedFormat: format.format,
+    canDisableThinking: invocation.parameters?.canDisableThinking ?? (invocation.parameters?.controls.reasoning_effort ? false : undefined),
+  });
+
+  function candidate(guidance: boolean) {
+    const instructions = localReasoningInstructions(invocation, guidance);
+    const payload: Record<string, unknown> = {
+      model: invocation.model,
+      messages: prependInstructionMessages({ messages: baseMessages, instructions }),
+      stream: true, keep_alive: resolveOllamaKeepAlive(invocation),
+      ...(format.format === undefined ? {} : { format: format.format }),
+    };
+    const derivedNumPredict = deriveOllamaNumPredict({ payload, invocation });
+    const parameters = resolveOllamaComputedParameters(requestBody, invocation, derivedNumPredict);
+    const effort = parameters?.fields.reasoning_effort;
+    const thinking = effort?.omitted && effort.warnings.length ? undefined : requestedThinking;
+    if (thinking !== undefined) payload.think = thinking;
+    return { payload, parameters, derivedNumPredict, thinking, instructions, format };
   }
-  if (params.projection.format !== undefined) {
-    params.payload.format = params.projection.format;
-  }
+
+  const original = candidate(false);
+  if (!original.thinking || original.thinking === "none") return original;
+  const guided = candidate(true);
+  // Preserve the original native mode if extra prompt tokens invalidate its configured output-cap dependency.
+  return guided.thinking === original.thinking ? guided : original;
 }
 
-function applyGenerationOptions(params: {
-  payload: Record<string, unknown>;
-  invocation: ResolvedModelInvocation;
-  requestBody: ModelGatewayRequest;
-  payloadOptions: OllamaPayloadBuildOptions;
-}): void {
-  const derivedNumPredict = deriveOllamaNumPredict({ payload: params.payload, invocation: params.invocation });
-  const parameters = resolveOllamaComputedParameters(params.requestBody, params.invocation, derivedNumPredict);
-  const effort = parameters?.fields.reasoning_effort;
-  // A late output allowance can invalidate an already projected thinking dependency.
-  if (effort?.omitted && effort.warnings.length > 0) delete params.payload.think;
-  if (parameters) params.payloadOptions.onParameterResolution?.(parameters);
-  params.payload.options = buildOllamaOptions({
-    baseOptions: params.invocation.profile.options,
-    generation: params.invocation.profile.generation,
-    contextWindowTokens: params.invocation.profile.contextWindowTokens,
-    derivedNumPredict,
-    parameters,
+function projectOllamaChatMessages(requestBody: ModelGatewayRequest): unknown[] {
+  if (Array.isArray(requestBody.messages) && requestBody.messages.length > 0)
+    return requestBody.messages.map(toOllamaMessage);
+  return [{ role: "user", content: requestBody.text || "" }];
+}
+
+export function projectOllamaEstimateInstructions(
+  requestBody: ModelGatewayRequest, invocation: ResolvedModelInvocation,
+): string[] {
+  if (invocation.think === undefined || invocation.think === "none") return localReasoningInstructions(invocation, false);
+  return prepareOllamaPayload(requestBody, invocation, "chat").instructions;
+}
+
+function buildOllamaEndpointPayload(
+  requestBody: ModelGatewayRequest, endpoint: OllamaEndpoint, options: OllamaPayloadBuildOptions,
+): Record<string, unknown> {
+  const invocation = resolveModelInvocation(requestBody);
+  const { payload, parameters, derivedNumPredict, format } = prepareOllamaPayload(requestBody, invocation, endpoint);
+  if (format.diagnostics.length > 0) options.onFormatProjection?.(format.diagnostics);
+  if (parameters) options.onParameterResolution?.(parameters);
+  payload.options = buildOllamaOptions({
+    baseOptions: invocation.profile.options, generation: invocation.profile.generation,
+    contextWindowTokens: invocation.profile.contextWindowTokens, derivedNumPredict, parameters,
   });
+  return payload;
 }
 
 export function buildOllamaPayload(
-  requestBody: ModelGatewayRequest,
-  payloadOptions: OllamaPayloadBuildOptions = {},
+  requestBody: ModelGatewayRequest, payloadOptions: OllamaPayloadBuildOptions = {},
 ): Record<string, unknown> {
-  validateModelGatewayMessages(requestBody.messages);
-  const invocation = resolveModelInvocation(requestBody);
-  const baseMessages =
-    Array.isArray(requestBody.messages) && requestBody.messages.length > 0
-      ? requestBody.messages.map(toOllamaMessage)
-      : [{ role: "user", content: requestBody.text || "" }];
-  const messages = prependInstructionMessages({
-    messages: baseMessages,
-    instructions: invocation.instructions,
-  });
-  const effectiveFormat = resolveModelGatewayFormat(
-    requestBody.format,
-    invocation.format,
-  );
-  const formatProjection = projectOllamaFormat(effectiveFormat);
-  const payload: Record<string, unknown> = {
-    model: invocation.model,
-    messages,
-    stream: true,
-    keep_alive: resolveOllamaKeepAlive(invocation),
-  };
-  applyFormatProjection({
-    payload,
-    projection: formatProjection,
-    payloadOptions,
-  });
-
-  const thinking = resolveOllamaChatThinking({
-    requestedThinking: invocation.think,
-    structuredOutputRepair: requestBody.structuredOutputRepair,
-    projectedFormat: formatProjection.format,
-    canDisableThinking: invocation.parameters?.canDisableThinking ?? (invocation.parameters?.controls.reasoning_effort ? false : undefined),
-  });
-  if (thinking !== undefined) {
-    payload.think = thinking;
-  }
-  applyGenerationOptions({
-    payload,
-    invocation,
-    requestBody,
-    payloadOptions,
-  });
-  return payload;
+  return buildOllamaEndpointPayload(requestBody, "chat", payloadOptions);
 }
 
 export function buildOllamaRawPayload(
-  requestBody: ModelGatewayRequest,
-  payloadOptions: OllamaPayloadBuildOptions = {},
+  requestBody: ModelGatewayRequest, payloadOptions: OllamaPayloadBuildOptions = {},
 ): Record<string, unknown> {
-  const invocation = resolveModelInvocation(requestBody);
-  const messages = prependInstructionMessages({
-    messages: [
-      { role: "user", content: resolveOllamaRawUserContent(requestBody) },
-    ],
-    instructions: invocation.instructions,
-  });
-  const effectiveFormat = resolveModelGatewayFormat(
-    requestBody.format,
-    invocation.format,
-  );
-  const formatProjection = projectOllamaFormat(effectiveFormat);
-  const payload: Record<string, unknown> = {
-    model: invocation.model,
-    messages,
-    stream: true,
-    ...(resolveOllamaRawThinking(invocation) !== undefined ? { think: resolveOllamaRawThinking(invocation) } : {}),
-    keep_alive: resolveOllamaKeepAlive(invocation),
-  };
-  applyFormatProjection({
-    payload,
-    projection: formatProjection,
-    payloadOptions,
-  });
-  applyGenerationOptions({
-    payload,
-    invocation,
-    requestBody,
-    payloadOptions,
-  });
-  return payload;
+  return buildOllamaEndpointPayload(requestBody, "raw", payloadOptions);
 }

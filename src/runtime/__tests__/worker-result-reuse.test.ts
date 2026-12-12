@@ -53,7 +53,7 @@ async function fixture() {
 
 function readyOutput(evidenceRefs: readonly string[]) {
   return JSON.stringify({ decision: {
-    assessment: { requiresExecution: false, established: "The catalog was read.", remaining: "", evidenceRefs },
+    assessment: { established: "The catalog was read.", remaining: "", evidenceRefs },
     selection: { action: "return_result" },
   } });
 }
@@ -67,7 +67,7 @@ test("ready evidence automatically produces a factual report after one Worker de
     const value = JSON.parse(text);
     const wire = projectLlamaCppFormat(input.format) as { json_schema: { schema: Record<string, unknown> } };
     expect(validateJsonSchemaValue(wire.json_schema.schema, value)).toBeUndefined();
-    const executingAssessment = { ...value.decision.assessment, requiresExecution: true, remaining: "Read the missing range." };
+    const executingAssessment = { ...value.decision.assessment, remaining: "Read the missing range." };
     expect(validateJsonSchemaValue(wire.json_schema.schema, {
       decision: { assessment: executingAssessment, selection: value.decision.selection },
     })).toBeDefined();

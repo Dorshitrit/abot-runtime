@@ -42,6 +42,18 @@ test.each<ModelStepCalibrationConfig>([
   expect(hasCompatibleSupervisorMemoryConfiguration(request(response))).toBe(false);
 });
 
+test("a routing timeout that covers the configured memory timeout still qualifies", () => {
+  const base = request();
+  const withTimeouts = (decisionTimeoutMs: number, responseTimeoutMs: number) =>
+    deriveTestRequestExecutionScope(base, { runnerConfig: { ...base.runnerConfig, steps: {
+      ...base.runnerConfig.steps,
+      "supervisor.decision": { timeoutMs: decisionTimeoutMs },
+      "supervisor.response": { timeoutMs: responseTimeoutMs },
+    } } });
+  expect(hasCompatibleSupervisorMemoryConfiguration(withTimeouts(40_000, 20_000))).toBe(true);
+  expect(hasCompatibleSupervisorMemoryConfiguration(withTimeouts(20_000, 40_000))).toBe(false);
+});
+
 test("different runner guidance qualifies while exact response guidance stays scoped", () => {
   const base = request();
   const responseContent = "Preserve durable preferences.\nPresentation remains presentation only.";

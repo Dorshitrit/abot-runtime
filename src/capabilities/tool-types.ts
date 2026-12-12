@@ -40,6 +40,7 @@ export type {
   ToolNormalInvocationOperation,
   ToolOperationResultReference,
   ToolNormalInvocationOutputChannels,
+  ToolResultDataSchema,
   ToolNormalInvocationOutputChannelRole,
   ToolNormalInvocationPayload,
   ToolNormalInvocationPropertyInput,
@@ -234,8 +235,11 @@ export type ToolAvailabilityEntry = Readonly<{
   pluginDescription?: string;
   operationId: string;
   summary: string;
+  priority?: number;
   catalogGroups: readonly ToolCatalogGroup[];
   effect: ToolExecutionEffect;
+  /** Same-owner reads whose declared result can supply an input for this operation. */
+  referenceSourceOperationIds?: readonly string[];
 }>;
 
 export type ToolExecutionSharedState = {
@@ -326,6 +330,7 @@ export type ToolExecutionContext = {
   runtimePathResolver?: RuntimeToolPathResolver;
   /** Optional host presentation channel; never add its data to tool results. */
   reportFileOutput?: ToolFileOutputReporter;
+  backupBeforeFileMutation?: ToolRequestPreparationContext["backupBeforeFileMutation"];
   /** Trusted request-bound service for tools whose own implementation uses a model. */
   modelInvoker?: ToolModelInvoker;
 };

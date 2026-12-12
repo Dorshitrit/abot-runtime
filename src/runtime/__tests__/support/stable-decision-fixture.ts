@@ -13,8 +13,7 @@ export const stableWriteCapability: CapabilityDescriptor = {
     properties: { path: { type: "string", minLength: 1 }, content: { type: "string", minLength: 1 } }, required: ["path", "content"] },
 };
 export const stableFormatOptions: StableExecutionAgentDecisionFormatOptions = {
-  capabilities: [stableReadCapability, stableWriteCapability], capabilityCatalogGroupIds: ["read", "write"],
-  activeCapabilityCatalogGroupIds: ["read", "write"],
+  capabilities: [stableReadCapability, stableWriteCapability], allowToolSearch: true,
   includeAcknowledgement: false, includeTitle: false, includeWorkingDirectory: true, allowWorkPlan: true,
   allowUserInteraction: true, allowMemoryRecall: true, allowPlanner: true, allowAuditor: true,
   allowDirectResponse: true, allowMemoryAuthoring: true,

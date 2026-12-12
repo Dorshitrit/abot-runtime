@@ -116,7 +116,6 @@ function createLongResultScript(plannerFailed: boolean): ModelEntry[] {
             { title: "Assessment", objective: "Assess the returned source detail." },
           ],
         },
-        selectedItemIndexes: [0],
       }),
     },
     { step: "worker.decision", output: (input) => workerFusedReply(input, { action: "return_result" }).text },
@@ -127,29 +126,6 @@ function createLongResultScript(plannerFailed: boolean): ModelEntry[] {
         expect(assignment).toMatchObject({ callId: "call-3", parentCallId: "call-2" });
         expect(assignment).not.toHaveProperty("dependencyResults");
         return WORKER_RESULT;
-      },
-    },
-    {
-      step: "planner.decision",
-      output(input) {
-        expect(returnedChild(input)).toMatchObject({
-          callerCallId: "call-2",
-          childCallId: "call-3",
-          resultRef: "result-1",
-          roleId: "worker",
-          outcome: "completed",
-          summary: WORKER_RESULT,
-          workReceipt: {
-            kind: "work_result_v1",
-            producerCallId: "call-3",
-            callerCallId: "call-2",
-          },
-        });
-        return decision({
-          action: "invoke_role",
-          roleId: "worker",
-          planItemIds: ["plan-call-2-item-2"],
-        });
       },
     },
     {

@@ -1,3 +1,5 @@
+import type { ChatMessage } from "../../../model-gateway/types.js";
+import { assessRequestMessagesBudget } from "../../context/request-context-budget.js";
 import { resolveExecutionEvidenceCheckpoint } from "../../context/execution-compaction-checkpoint-selection.js";
 import {
   executionCompactionScopeId,
@@ -6,16 +8,25 @@ import {
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
 import type { ModelStep } from "../../../shared/model-steps.js";
 import { createModelStepCompactionController } from "../../context/model-step-compaction.js";
+import type { RetainedResultIndex } from "./retained-checkpoint-index.js";
 import type {
   RoleCallFrame, RoleCallLedgerHead,
 } from "../../orchestration/role-calls/index.js";
-import { resolveExecutionResultBudget } from "./capability-result-budget.js";
+import { buildMemoryRecallMessagePair } from "../../long-term-memory/recall-continuation.js";
+import { projectExecutionChildContinuations } from "./child-continuation.js";
+import { buildAcceptedActionMessage } from "./state-context.js";
+import { groupExecutionsByDecision, resolveExecutionDecisionContextBudget, resolveExecutionResultBudget } from "./capability-result-budget.js";
 import {
   buildExecutionCapabilityResultSource,
   createExecutionResultSourceInputProjection,
 } from "./capability-result-context.js";
 import { createExecutionOperationInputProjection } from "./operation-input-reference-projection.js";
+import { createRequestedSourceExcerpts } from "./requested-source-excerpts.js";
+import { projectLookupEvidence } from "./result-range-context.js";
+import { includeEarlierLookupEvidence } from "./retained-lookup-projection.js";
+import { createRetainedResponseProjection } from "./retained-response-projection.js";
 import { EXECUTION_AGENT_DECISION_MODEL_STEP } from "./contracts.js";
+import { generateExecutionFifoSummary, projectDecisionFifoSummary, projectExecutionFifoSummary } from "./fifo-summary.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 
 const EXECUTION_DECISION_NEXT_STEP_RESERVE_TOKENS = 2_048;
@@ -25,6 +36,7 @@ type ExecutionAgentCompactionOptions = Readonly<{
   steeringSnapshot: RequestSteeringSnapshot;
   head: RoleCallLedgerHead;
   consumer?: ModelStep;
+  retainedIndex?: RetainedResultIndex;
   allowedConsumers: readonly ModelStep[];
   scopeSuffix?: string;
 }>;
@@ -58,45 +70,53 @@ export function createExecutionAgentCompactionController(
   const executions = options.head.state.capabilityExecutions.filter(execution =>
     execution.callId === call.callId && execution.status === "settled");
   const resultSourceOverrides = executions.map(execution => buildExecutionCapabilityResultSource(options.head, execution));
+  const resultBudget = resolveExecutionResultBudget(request);
   const issued = options.consumer === EXECUTION_AGENT_DECISION_MODEL_STEP
-    ? createExecutionOperationInputProjection(options.head, call.callId, executions, resultSourceOverrides) : undefined;
+    ? createExecutionOperationInputProjection(options.head, call.callId, executions, resultSourceOverrides, options.retainedIndex,
+      createRequestedSourceExcerpts(objective, scopeId, executions, resultSourceOverrides, resultBudget)) : undefined;
+  const writer = options.consumer === "execution.response"
+    ? createRetainedResponseProjection(request, options.head, options.call, options.steeringSnapshot.version, resultSourceOverrides)
+    : undefined;
+  const earlier = options.consumer === EXECUTION_AGENT_DECISION_MODEL_STEP
+    ? projectLookupEvidence(request, options.head, options.call, options.steeringSnapshot.version, "decision").earlier : [];
+  const providerView = issued ?? writer;
   const controller = createModelStepCompactionController(request, {
     call,
     supportsProjectionRepair: true,
     nextStepReserveTokens: options.consumer === "execution.decision" ? EXECUTION_DECISION_NEXT_STEP_RESERVE_TOKENS : undefined,
     sourceRevision: options.head.revision,
     resultSourceOverrides,
-    bindProviderCheckpoint: issued?.bindProviderCheckpoint,
-    projectFixedCheckpointEvidence: issued ? messages => {
-      const evidence = issued.projectOptionalProviderContext(messages);
-      return evidence ? evidence.render(evidence.rowCount) : messages;
-    } : undefined,
+    bindProviderCheckpoint: providerView?.bindProviderCheckpoint,
+    projectFixedCheckpointEvidence: issued?.projectFixedCheckpointEvidence,
     allowedConsumers: options.allowedConsumers,
     consumer: options.consumer,
     scopeId,
-    retainedToolCallIds: resolveUnreadResultToolCallIds(options),
+    projectCheckpointMessages: options.consumer === EXECUTION_AGENT_DECISION_MODEL_STEP
+      ? projectDecisionFifoSummary : projectExecutionFifoSummary,
     projectSourceInput: createExecutionResultSourceInputProjection(
-      options.head, call.callId, resolveExecutionResultBudget(request),
+      options.head, call.callId, resultBudget,
     ),
     ...(checkpoint && checkpoint.scopeId !== scopeId
       ? { inheritedCheckpoint: checkpoint }
       : {}),
-  });
-  return issued ? { ...controller, projectOptionalProviderContext: issued.projectOptionalProviderContext } : controller;
-}
-
-/**
- * The decision reads the results of the previous activation for the first time, so they stay raw
- * while older sources are compacted. Other consumers only author from evidence the agent has read.
- */
-function resolveUnreadResultToolCallIds(options: ExecutionAgentCompactionOptions): readonly string[] {
-  if (options.consumer !== EXECUTION_AGENT_DECISION_MODEL_STEP) return [];
-  const previousActivation = options.call.activationCount - 1;
-  return options.head.state.capabilityExecutions
-    .filter(function isUnreadResultOfCall(execution) {
-      if (execution.callId !== options.call.callId) return false;
-      if (execution.status !== "settled") return false;
-      return execution.invocationAttempt === previousActivation;
-    })
-    .map(({ executionId }) => executionId);
+  }, params => generateExecutionFifoSummary(params, () => [
+    ...groupExecutionsByDecision(executions).map(buildAcceptedActionMessage),
+    ...options.head.state.memoryRecalls
+      .filter(recall => recall.callId === call.callId && recall.status === "settled")
+      .map(recall => buildMemoryRecallMessagePair(recall, "")[0]),
+    ...projectExecutionChildContinuations(options.head, options.call)
+      .flatMap(child => child.messages.filter(message => message.role === "assistant")),
+  ]));
+  if (earlier.length) {
+    const decisionBudget = resolveExecutionDecisionContextBudget(request);
+    const { availableInputTokens } = assessRequestMessagesBudget({ messages: [], budget: decisionBudget }).budget;
+    return {
+      ...controller,
+      projectOptionalProviderContext: (messages: readonly ChatMessage[]) => includeEarlierLookupEvidence(
+        messages, earlier, issued?.projectOptionalProviderContext(messages),
+        { availableInputTokens, tokenEstimation: decisionBudget.tokenEstimation },
+      ),
+    };
+  }
+  return providerView ? { ...controller, projectOptionalProviderContext: providerView.projectOptionalProviderContext } : controller;
 }

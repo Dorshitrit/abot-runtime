@@ -88,6 +88,72 @@ test.each([
   expect(parse(observationDecision(controls))).toMatchObject({ ok: false });
 });
 
+test("only unused null observations and inactive null objectives are equivalent to omission", () => {
+  const base = observationDecision(observedRange(10, 12));
+  expect(parse({ ...base, operationObjective: null })).toEqual(parse(base));
+  expect(parse({ ...base, operationObjective: "Read only the range requested." }).ok).toBe(false);
+  expect(parse(observationDecision({ ...base.selectionControls, extra: null }))).toEqual(parse(base));
+  expect(parse(observationDecision({ extra: null })).ok).toBe(false);
+  const mutator = { ...observationDescriptor, effect: "mutation" as const };
+  const change = { ...observationDecision({ path: "project/styles.css" }),
+    operationObjective: "Apply the change.", controlsEvidenceExecutionIds: [] };
+  expect(parse(change, mutator).ok).toBe(true);
+  expect(parse({ ...change, operationObjective: null }, mutator).ok).toBe(false);
+  expect(parse({ ...change, selectionControls: { ...change.selectionControls, extra: null } }, mutator).ok).toBe(false);
+});
+
+test("a field misspelled at decision scope gets the offered controls without accepting a broader read", () => {
+  const result = parse({ ...observationDecision({ path: "project/styles.css" }), startLine: 10 });
+  expect(result).toMatchObject({ ok: false, issues: [expect.objectContaining({
+    path: "decision", message: expect.stringContaining("startLine"),
+  })] });
+  if (result.ok) throw new Error("expected_rejection");
+  expect(result.issues[0]!.message).toContain("start_line");
+});
+
+test("an empty control name with a value produces repair guidance before any read", () => {
+  const rejected = parse(observationDecision({ path: "project/styles.css", "": 10 }));
+  expect(rejected).toMatchObject({ ok: false, issues: [expect.objectContaining({
+    code: "execution_agent_capability_controls_unknown", path: "decision.selectionControls",
+    message: expect.stringContaining('""'),
+  })] });
+  if (rejected.ok) throw new Error("expected_rejection");
+  expect(rejected.issues[0]!.message).toContain("start_line");
+});
+
+test("a malformed field list stays out of repair instructions", () => {
+  const longName = "x".repeat(2049);
+  for (const decision of [
+    { ...observationDecision({ path: "project/styles.css" }), [longName]: 1 },
+    observationDecision({ path: "project/styles.css", [longName]: 1 }),
+    { ...observationDecision({ path: "project/styles.css" }),
+      ...Object.fromEntries(Array.from({ length: 1000 }, (_, index) => ["extra" + index, 1])) },
+  ]) {
+    const result = parse(decision);
+    if (result.ok) throw new Error("expected_rejection");
+    expect(JSON.stringify(result.issues).length).toBeLessThan(512);
+    expect(result.repairReference).toBeUndefined();
+  }
+});
+
+test("a batch-level selector can belong only to an entry that offers it", () => {
+  const other: CapabilityDescriptor = {
+    ...observationDescriptor, capabilityId: "source.other", selectionControlIds: ["key"],
+    controls: { type: "object", additionalProperties: false, properties: { key: { type: "string", minLength: 1, maxLength: 50 } }, required: ["key"] },
+  };
+  const batch = { action: "invoke_capabilities", invocations: [
+    { capabilityId: other.capabilityId, selectionControls: { key: "a" } },
+    { capabilityId: observationDescriptor.capabilityId, selectionControls: { path: "project/styles.css" } },
+  ], start_line: 10 };
+  const result = parseExecutionAgentDecisionOutput(JSON.stringify({ decision: batch }), {
+    capabilities: [other, observationDescriptor], maxBatchCapabilityExecutions: 2,
+  });
+  if (result.ok) throw new Error("expected_rejection");
+  const correction = result.issues.find(issue => issue.path === "decision.start_line");
+  expect(correction?.message).toContain("decision.invocations.1.selectionControls");
+  expect(correction?.message).not.toContain("decision.invocations.0.selectionControls");
+});
+
 test.each([
   { effect: "mutation" as const },
   { effect: "mixed" as const },

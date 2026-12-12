@@ -14,19 +14,20 @@ import {
   EXECUTION_AGENT_TITLE_MAX_LENGTH,
   EXECUTION_AGENT_AUDIT_CRITERION_COUNT_MAX,
   EXECUTION_AGENT_AUDIT_CRITERION_ID_MAX_LENGTH,
-  EXECUTION_AGENT_DECISION_ACTIONS,
   EXECUTION_AGENT_RESPONSE_MAX_LENGTH,
   type ExecutionAgentDecision,
   type ExecutionAgentDecisionContractOptions,
   type ExecutionAgentDecisionParseResult,
   type ExecutionAgentDecisionValidationIssue,
-  type ExecutionAgentExtendCapabilityScopeDecision,
-  type ExecutionAgentOpenCapabilityScopeDecision,
 } from "./contracts.js";
-import { prepareExecutionAgentDecisionContract } from "./format.js";
-import { parseLoadCapabilitiesDecision } from "./capability-load-contract.js";
+import { offeredCodeModeEntryIds, offeredToolRetentionIds, prepareExecutionAgentDecisionContract } from "./format.js";
+import { TOOL_QUERY_MAX_LENGTH } from "../../orchestration/capability-adapters/tool-search.js";
 import {
-  parseCapabilityCatalogGroupIds,
+  READ_RESULT_LINES_ACTION, SEARCH_RESULT_TEXT_ACTION, parseResultLookupDecision,
+} from "./result-range-contract.js";
+import {
+  buildCapabilitySelectionRepairReference,
+  checkCapabilityDecisionKeys,
   parseCapabilityBatch,
   parseCapabilityInvocation,
   parseWorkingDirectory,
@@ -34,7 +35,6 @@ import {
 import {
   parsePresentation,
   presentationKeys,
-  exactPresentationKeys,
   validateObjective,
   parseBoundedTextArray,
   validateBoundedText,
@@ -107,49 +107,55 @@ function parseExecutionAgentActionOutput(
   }
 
   const issues: ExecutionAgentDecisionValidationIssue[] = [];
-  const selectedAction = readAction(record.action);
+  const entryIds = offeredCodeModeEntryIds(options);
+  const action = readAction(record.action);
+  const selectedAction = action === "enter_code_mode" && !entryIds.length ? undefined : action;
   if (!selectedAction) {
     issues.push(
       issue(
         "execution_agent_action_invalid",
         "decision.action",
-        `Action must be one of: ${EXECUTION_AGENT_DECISION_ACTIONS.join(", ")}.`,
+        "Choose an action offered in the current decision schema.",
       ),
     );
   }
   const presentation = parsePresentation(record, contract, issues);
   let decision: ExecutionAgentDecision | undefined;
-
-  if (selectedAction === "open_capability_scope") {
-    exactKeys(
-      record,
-      ["action", "catalogGroupIds", ...presentationKeys(contract)],
-      issues,
-      "decision",
-    );
-    const catalogGroupIds = parseCapabilityCatalogGroupIds(
-      record.catalogGroupIds,
-      contract.capabilityCatalogGroupIds,
-      issues,
-    );
-    if (
-      contract.activeCapabilityCatalogGroupIds !== null ||
-      contract.capabilityCatalogGroupIds.length === 0
-    ) {
-      issues.push(
-        issue(
-          "execution_agent_capability_scope_open_unavailable",
-          "decision.action",
-          "open_capability_scope is available only while the canonical capability scope is closed.",
-        ),
-      );
+  const retainableIds = offeredToolRetentionIds(options);
+  const selectsTools = retainableIds !== undefined &&
+    (selectedAction === "invoke_capability" || selectedAction === "invoke_capabilities");
+  const retentionKeys = selectsTools && Object.hasOwn(record, "keepToolIds") ? ["keepToolIds"] : [];
+  let keepToolIds: readonly string[] | undefined;
+  if (selectsTools) {
+    const offered = new Set(retainableIds);
+    // In unstructured provider output, omission keeps just the invoked tools.
+    const ids = Object.hasOwn(record, "keepToolIds") ? record.keepToolIds : [];
+    if (Array.isArray(ids) && ids.length <= offered.size && ids.every(id => offered.has(id)) && new Set(ids).size === ids.length) {
+      keepToolIds = ids;
+    } else {
+      issues.push(issue("execution_agent_tool_retention_invalid", "decision.keepToolIds",
+        "Choose distinct additional tools from the current offer, or use an empty array."));
     }
-    if (catalogGroupIds) {
-      decision = {
-        action: "open_capability_scope",
-        catalogGroupIds,
-        ...presentation,
-      } satisfies ExecutionAgentOpenCapabilityScopeDecision;
+  }
+
+  if (selectedAction === "search_tools") {
+    if (!options.allowToolSearch) {
+      issues.push(issue("execution_agent_tool_search_unavailable", "decision.action", "Tool search is unavailable in this decision."));
+    }
+    exactKeys(record, ["action", "query", ...presentationKeys(contract)], issues, "decision");
+    const query = validateBoundedText({
+      value: record.query, maximumLength: TOOL_QUERY_MAX_LENGTH, label: "Tool search query",
+      code: "execution_agent_tool_query_invalid", path: "decision.query", issues,
+    });
+    if (query) decision = { action: "search_tools", query, ...presentation };
+  } else if (selectedAction === "enter_code_mode") {
+    exactKeys(record, ["action", "operationIds", ...presentationKeys(contract)], issues, "decision");
+    const ids: unknown = record.operationIds;
+    if (isOfferedCodeModeSelection(ids, new Set(entryIds))) {
+      decision = { action: "enter_code_mode", operationIds: ids, ...presentation };
+    } else {
+      issues.push(issue("execution_agent_code_mode_selection_invalid", "decision.operationIds",
+        "Select one or more distinct operation IDs from the current Code Mode offer."));
     }
   } else if (selectedAction === "respond") {
     const response = parseDirectResponse(record, options.directResponseMaxLength, issues);
@@ -215,35 +221,39 @@ function parseExecutionAgentActionOutput(
       includesAction: true,
       issues,
     });
-    exactPresentationKeys(
-      record,
-      contract,
-      [
-        ...invocation.expectedKeys,
-        ...(contract.includeWorkingDirectory ? ["workingDirectory"] : []),
-      ],
-      issues,
-    );
+    const expectedKeys = [
+      ...invocation.expectedKeys,
+      ...retentionKeys,
+      ...(contract.includeWorkingDirectory ? ["workingDirectory"] : []),
+      ...presentationKeys(contract),
+    ];
+    checkCapabilityDecisionKeys(record, expectedKeys, issues, "decision", contract.capabilities);
     const workingDirectory = parseWorkingDirectory(record, contract, issues);
+    if (issues.length) {
+      const repairReference = buildCapabilitySelectionRepairReference(record, expectedKeys, invocation.value, issues);
+      return { ok: false, stage: "domain_parser", issues: Object.freeze(issues), ...(repairReference && { repairReference }) };
+    }
     if (invocation.value) {
       decision = {
         action: "invoke_capability",
         ...invocation.value,
         ...(workingDirectory ? { workingDirectory } : {}),
+        ...(keepToolIds ? { keepToolIds } : {}),
         ...presentation,
       };
     }
   } else if (selectedAction === "invoke_capabilities") {
-    exactKeys(
+    checkCapabilityDecisionKeys(
       record,
       [
         "action",
         "invocations",
+        ...retentionKeys,
         ...(contract.includeWorkingDirectory ? ["workingDirectory"] : []),
         ...presentationKeys(contract),
       ],
       issues,
-      "decision",
+      "decision", contract.observationCapabilities, contract.maxBatchCapabilityExecutions,
     );
     const invocations = parseCapabilityBatch(
       record.invocations,
@@ -256,43 +266,13 @@ function parseExecutionAgentActionOutput(
         action: "invoke_capabilities",
         invocations,
         ...(workingDirectory ? { workingDirectory } : {}),
+        ...(keepToolIds ? { keepToolIds } : {}),
         ...presentation,
       };
     }
-  } else if (selectedAction === "extend_capability_scope") {
-    exactKeys(
-      record,
-      ["action", "catalogGroupIds", ...presentationKeys(contract)],
-      issues,
-      "decision",
-    );
-    const catalogGroupIds = parseCapabilityCatalogGroupIds(
-      record.catalogGroupIds,
-      contract.inactiveCapabilityCatalogGroupIds,
-      issues,
-    );
-    if (
-      contract.activeCapabilityCatalogGroupIds === null ||
-      contract.inactiveCapabilityCatalogGroupIds.length === 0
-    ) {
-      issues.push(
-        issue(
-          "execution_agent_capability_scope_extend_unavailable",
-          "decision.action",
-          "extend_capability_scope is available only while a canonical capability scope is active and at least one inactive group is offered.",
-        ),
-      );
-    }
-    if (catalogGroupIds) {
-      decision = {
-        action: "extend_capability_scope",
-        catalogGroupIds,
-        ...presentation,
-      } satisfies ExecutionAgentExtendCapabilityScopeDecision;
-    }
-  } else if (selectedAction === "load_capabilities") {
-    exactKeys(record, ["action", "capabilityIds", ...presentationKeys(contract)], issues, "decision");
-    decision = parseLoadCapabilitiesDecision(record, contract.loadableCapabilityIds, presentation, issues);
+  } else if (selectedAction === READ_RESULT_LINES_ACTION || selectedAction === SEARCH_RESULT_TEXT_ACTION) {
+    const lookup = parseResultLookupDecision(selectedAction, record, contract.allowResultRange, presentationKeys(contract), issues);
+    if (lookup) decision = { ...lookup, ...presentation };
   } else if (selectedAction === "invoke_planner") {
     exactKeys(
       record,
@@ -379,4 +359,10 @@ function parseExecutionAgentActionOutput(
     ok: true,
     decision: deepFreeze(structuredClone(decision)),
   };
+}
+
+function isOfferedCodeModeSelection(value: unknown, offered: ReadonlySet<string>): value is readonly string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > offered.size) return false;
+  if (new Set(value).size !== value.length) return false;
+  return value.every(id => offered.has(id));
 }

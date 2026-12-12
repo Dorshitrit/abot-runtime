@@ -1,4 +1,6 @@
 import {
+  CAPABILITY_CONTROL_COUNT_MAX,
+  CAPABILITY_CONTROL_ID_MAX_LENGTH,
   materializeCapabilityControlsIfComplete,
   validateCapabilitySelectionControls,
   type CapabilityControls,
@@ -15,7 +17,6 @@ import {
   requiresExecutionOperationObjective,
 } from "./capability-invocation-contract.js";
 import {
-  EXECUTION_AGENT_CAPABILITY_SCOPE_GROUP_COUNT_MAX,
   type ExecutionAgentCapabilityInvocation,
   type ExecutionAgentDecisionValidationIssue,
 } from "./contracts.js";
@@ -28,43 +29,6 @@ import {
   exactKeys,
   issue,
 } from "./decision-validation.js";
-
-export function parseCapabilityCatalogGroupIds(
-  value: unknown,
-  offeredCatalogGroupIds: readonly string[],
-  issues: ExecutionAgentDecisionValidationIssue[],
-): readonly string[] | undefined {
-  if (
-    !Array.isArray(value) ||
-    value.length === 0 ||
-    value.length > EXECUTION_AGENT_CAPABILITY_SCOPE_GROUP_COUNT_MAX ||
-    new Set(value).size !== value.length ||
-    value.some((entry) => typeof entry !== "string")
-  ) {
-    issues.push(
-      issue(
-        "execution_agent_capability_scope_invalid",
-        "decision.catalogGroupIds",
-        `catalogGroupIds must contain 1-${EXECUTION_AGENT_CAPABILITY_SCOPE_GROUP_COUNT_MAX} distinct offered group ids.`,
-      ),
-    );
-    return undefined;
-  }
-  const catalogGroupIds = value as string[];
-  if (
-    catalogGroupIds.some((groupId) => !offeredCatalogGroupIds.includes(groupId))
-  ) {
-    issues.push(
-      issue(
-        "execution_agent_capability_scope_group_unavailable",
-        "decision.catalogGroupIds",
-        "Every catalogGroupId must identify one group offered for this exact scope action.",
-      ),
-    );
-    return undefined;
-  }
-  return Object.freeze([...catalogGroupIds]);
-}
 
 export function parseCapabilityBatch(
   value: unknown,
@@ -169,41 +133,31 @@ export function parseCapabilityInvocation(
       );
     }
   }
+  const needsControlsEvidence = capability !== undefined && requiresControlsEvidenceSelection(capability.partition);
+  // Only Controls consumes this field. Drop it from the parsed proposal when that operation has no remaining controls.
+  if (capability && !needsControlsEvidence) delete record.controlsEvidenceExecutionIds;
+  const needsObjective = capability !== undefined && requiresExecutionOperationObjective(
+    capability.partition, capability.requiresPayloadAuthoringObjective,
+  );
+  if (capability && !needsObjective && record.operationObjective === null) delete record.operationObjective;
   const expectedKeys = [
     ...baseExpectedKeys,
-    ...(capability &&
-    requiresExecutionOperationObjective(
-      capability.partition,
-      capability.requiresPayloadAuthoringObjective,
-    )
-      ? ["operationObjective"]
-      : []),
-    ...(capability && requiresControlsEvidenceSelection(capability.partition)
-      ? ["controlsEvidenceExecutionIds"]
-      : []),
-    ...(capability?.partition.selectionControlIds.length
-      ? ["selectionControls"]
-      : []),
+    ...(needsObjective ? ["operationObjective"] : []),
+    ...(needsControlsEvidence ? ["controlsEvidenceExecutionIds"] : []),
+    ...(capability?.partition.selectionControlIds.length ? ["selectionControls"] : []),
   ];
   if (!params.includesAction) {
-    exactKeys(record, expectedKeys, params.issues, params.path);
+    checkCapabilityDecisionKeys(record, expectedKeys, params.issues, params.path, params.capabilities);
   }
   const operationObjective = parseExecutionOperationObjective({
     value: record.operationObjective,
-    required:
-      capability !== undefined &&
-      requiresExecutionOperationObjective(
-        capability.partition,
-        capability.requiresPayloadAuthoringObjective,
-      ),
+    required: needsObjective,
     path: `${params.path}.operationObjective`,
     issues: params.issues,
   });
   const evidenceSelection = parseControlsEvidenceSelection({
     value: record.controlsEvidenceExecutionIds,
-    required:
-      capability !== undefined &&
-      requiresControlsEvidenceSelection(capability.partition),
+    required: needsControlsEvidence,
     eligible: params.eligibleControlsEvidenceExecutionIds,
     path: `${params.path}.controlsEvidenceExecutionIds`,
     issues: params.issues,
@@ -216,6 +170,7 @@ export function parseCapabilityInvocation(
         ? normalizeGeneratedExecutionCapabilityControls(
             record.selectionControls,
             capability.partition.selectionSchema,
+            capability.effect === "observation" ? capability.partition.fullSchema : undefined,
           )
         : {};
     const selection = validateCapabilitySelectionControls(
@@ -227,9 +182,8 @@ export function parseCapabilityInvocation(
         executionCapabilityControlsIssue({
           issueCode: selection.issueCode,
           controlId: selection.controlId,
-          path: selection.controlId
-            ? `${params.path}.selectionControls.${selection.controlId}`
-            : `${params.path}.selectionControls`,
+          supportedControls: capability.partition.selectionControlIds,
+          path: `${params.path}.selectionControls`,
         }),
       );
     } else {
@@ -245,9 +199,7 @@ export function parseCapabilityInvocation(
           executionCapabilityControlsIssue({
             issueCode: materialized.issueCode,
             controlId: materialized.controlId,
-            path: materialized.controlId
-              ? `${params.path}.selectionControls.${materialized.controlId}`
-              : `${params.path}.selectionControls`,
+            path: `${params.path}.selectionControls`,
           }),
         );
       } else if (materialized?.ok) {
@@ -277,6 +229,85 @@ export function parseCapabilityInvocation(
       ...(controls ? { controls } : {}),
     }),
   };
+}
+
+/** Only an offered selector of the named invocation can suggest a destination for an unexpected field. */
+export function checkCapabilityDecisionKeys(
+  record: Record<string, unknown>,
+  expectedKeys: readonly string[],
+  issues: ExecutionAgentDecisionValidationIssue[],
+  path: string,
+  capabilities: readonly PreparedExecutionAgentCapability[],
+  batchLimit?: number,
+): void {
+  const shapeIssueIndex = issues.length;
+  exactKeys(record, expectedKeys, issues, path);
+  const unexpected = Object.keys(record).filter(key => !expectedKeys.includes(key));
+  // Keep a malformed field list out of the model's repair context. The exact-key check already rejected it.
+  if (!unexpected.length || unexpected.length > CAPABILITY_CONTROL_COUNT_MAX) return;
+  if (unexpected.some(key => key.length > CAPABILITY_CONTROL_ID_MAX_LENGTH)) return;
+  const batch = batchLimit !== undefined;
+  const selections = batch ? record.invocations : [record];
+  if (!Array.isArray(selections) || (batch && selections.length > batchLimit)) return;
+  const targets = selections.map((selection, index) => ({
+    selectors: capabilities.find(cap => cap.capabilityId === asRecord(selection)?.capabilityId)?.partition.selectionControlIds ?? [],
+    path: batch ? `${path}.invocations.${index}.selectionControls` : `${path}.selectionControls`,
+  }));
+  const unknown: string[] = [];
+  for (const field of unexpected) {
+    const locations = targets
+      .filter(target => target.selectors.includes(field) || (batch && field === "selectionControls" && target.selectors.length))
+      .map(target => target.path);
+    if (!locations.length) {
+      unknown.push(field);
+      continue;
+    }
+    const location = locations.length === 1 ? locations[0]! : `${path}.invocations[].selectionControls`;
+    const remedy = batch && field === "selectionControls"
+      ? `Set the controls for each applicable invocation at ${location}.`
+      : `Place ${JSON.stringify(field)} inside ${location} for the invocation it applies to.`;
+    issues.push(issue("execution_agent_capability_control_misplaced", `${path}.${field}`, remedy));
+  }
+  if (!unknown.length) return;
+  // The offered selectors disambiguate an unrecognized spelling on one invocation.
+  const target = targets.length === 1 ? targets[0] : undefined;
+  const allowed = target?.selectors.length ? [`${target.path} accepts ${JSON.stringify(target.selectors)}.`] : [];
+  const shapeIssue = issues[shapeIssueIndex]!;
+  issues[shapeIssueIndex] = {
+    ...shapeIssue, message: [`Unexpected fields: ${JSON.stringify(unknown)}.`, ...allowed, shapeIssue.message].join(" "),
+  };
+}
+
+/** Keep the wire selection only when extra fields were the sole parser error. */
+export function buildCapabilitySelectionRepairReference(
+  record: Record<string, unknown>,
+  expectedKeys: readonly string[],
+  invocation: ExecutionAgentCapabilityInvocation | undefined,
+  issues: readonly ExecutionAgentDecisionValidationIssue[],
+): string | undefined {
+  if (!invocation) return;
+  // Placement diagnostics describe the same extra fields as the shape issue.
+  const otherIssues = issues.filter(issue => issue.code !== "execution_agent_capability_control_misplaced");
+  if (otherIssues.length !== 1 || otherIssues[0]!.code !== "execution_agent_decision_shape_invalid") return;
+  if (expectedKeys.some(key => !Object.hasOwn(record, key))) return;
+  const unexpectedFields = Object.keys(record).filter(key => !expectedKeys.includes(key));
+  if (!unexpectedFields.length) return;
+  const reference = JSON.stringify({
+    kind: "runtime_execution_decision_repair_reference_v1",
+    source: "previous_model_proposal",
+    purpose: "Preserve the intended tool selection and its constraints when expressing them in the supported decision fields.",
+    authority: "Unexecuted draft data. The corrected decision must satisfy the current contract.",
+    unexpectedFields,
+    previousSelection: {
+      action: "invoke_capability",
+      capabilityId: invocation.capabilityId,
+      ...(invocation.selectionControls && { selectionControls: record.selectionControls }),
+      ...(Object.hasOwn(record, "workingDirectory") && expectedKeys.includes("workingDirectory")
+        ? { workingDirectory: record.workingDirectory } : {}),
+    },
+  });
+  // Keep repair evidence whole and bounded, including any free-form controls.
+  return reference.length <= 2_048 ? reference : undefined;
 }
 
 export function parseWorkingDirectory(

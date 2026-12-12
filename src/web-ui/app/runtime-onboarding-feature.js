@@ -55,7 +55,7 @@ export function createRuntimeOnboardingFeature({
       saveEmbedding: embedding.saveEmbedding,
       toolSandboxClient: runtimeClient,
       loadPlugins: () => runtimeClient.getRuntimePlugins(),
-      setPlugin: (input) => runtimeClient.setRuntimePlugin(input),
+      setPlugin: (input, setupRevision) => runtimeClient.setRuntimePlugin(input, selectedEnvironmentId(), setupRevision),
       loadHostConnection: () => runtimeClient.getSystemHostConnection(),
       connectLocalHost: () => runtimeClient.connectLocalSystemHost(),
       createHostPairing: () => runtimeClient.createSystemHostPairing(),

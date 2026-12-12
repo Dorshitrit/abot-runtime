@@ -5,6 +5,8 @@ import { readRecordedProjectChange } from "./recorded-file.js";
 import { sendJson } from "../local-runtime/http.js";
 import { readProjectChangesIdentifier, type ProjectChangesEnvironments } from "./access.js";
 import { ProjectChangesError } from "./contracts.js";
+import { ProjectRestoreRoutes } from "./restore-routes.js";
+import { ProjectRestoreService } from "./restore-service.js";
 import { ProjectChangesService } from "./service.js";
 
 function isSameOriginProjectRequest(request: IncomingMessage): boolean {
@@ -18,11 +20,14 @@ function isSameOriginProjectRequest(request: IncomingMessage): boolean {
 }
 
 export class ProjectChangesRoutes {
+  private readonly restore: ProjectRestoreRoutes;
   private readonly service: ProjectChangesService;
   constructor(private readonly environments: ProjectChangesEnvironments, private readonly defaultEnvironment: () => string, private readonly fileAccess?: ConversationFileAccess) {
+    this.restore = new ProjectRestoreRoutes(new ProjectRestoreService(environments, defaultEnvironment));
     this.service = new ProjectChangesService(environments, defaultEnvironment);
   }
   async handle(route: string, request: IncomingMessage, response: ServerResponse): Promise<boolean> {
+    if (await this.restore.handle(route, request, response)) return true;
     if (!["chat/project-changes", "chat/project-changes/file", "chat/project-changes/operation"].includes(route)) return false;
     response.setHeader("cache-control", "private, no-store");
     response.setHeader("x-content-type-options", "nosniff");

@@ -13,7 +13,7 @@ export function projectReviewerRoleResultContinuations(
   evidence: readonly ReviewerEvidence[],
   budget: ReviewerReferenceDataBudget,
 ): Readonly<{ facts: readonly ReviewerFact[]; projectionComplete: boolean }> {
-  let remaining = Math.max(0, budget.maxTokens - reviewerReferenceDataTokenCount(evidence, [], budget));
+  let remaining = budget.verifiedSourcesOnly ? 0 : Math.max(0, budget.maxTokens - reviewerReferenceDataTokenCount(evidence, [], budget));
   let projectionComplete = true;
   const projected = facts.map((fact) => {
     const continuation = fact.summaryContinuation;

@@ -13,11 +13,13 @@ import {
 
 export type ReviewerReferenceDataBudget = Readonly<{
   maxTokens: number;
+  verifiedSourcesOnly?: true;
   tokenEstimation?: ModelTokenEstimationConfig;
 }>;
 
 export type ReviewerEvidenceCandidate = Readonly<{
   executionId: string;
+  verifiedCompactedSource?: true;
   skillGuidance?: boolean;
   outcome: "succeeded" | "failed";
   observedEffect: RoleCapabilityObservedEffect;
@@ -32,6 +34,7 @@ export type ReviewerFinalEvidenceProjection = Readonly<{
   projectionComplete: boolean;
   sourceExecutionCount: number;
   supersededExecutionCount: number;
+  supersededExecutionRefs: ReadonlyMap<string, readonly string[]>;
   retainedFailedExecutionCount: number;
   retainedUntargetedExecutionCount: number;
   sourceReferenceDataCount: number;
@@ -133,7 +136,7 @@ export function projectReviewerFinalEvidence(
 
   const evidence: ReviewerEvidence[] = [];
   let projectionComplete = true;
-  let supersededExecutionCount = 0;
+  const supersededExecutionRefs = new Map<string, readonly string[]>();
   let retainedFailedExecutionCount = 0;
   let retainedUntargetedExecutionCount = 0;
   let sourceReferenceDataCount = 0;
@@ -162,7 +165,17 @@ export function projectReviewerFinalEvidence(
     const isCore = targets.length === 0 || coreIndexSet.has(index);
     const isWitness = !isCore && preconditionWitnessIndexes.has(index);
     if (!isCore && !isWitness) {
-      supersededExecutionCount += 1;
+      // A later verification does not itself replace a mutation. Prefer the
+      // current successful mutation, then the current transition for each target.
+      const currentRefs = targets.map(target => {
+        const mutationIndex = latestSuccessfulMutationIndexByTarget.get(target);
+        if (mutationIndex !== undefined && mutationIndex > index) return candidates[mutationIndex]!.executionId;
+        const transitionIndex = latestStateChangingIndexByTarget.get(target);
+        if (transitionIndex !== undefined && transitionIndex > index) return candidates[transitionIndex]!.executionId;
+        // A superseded execution cannot be the latest execution on any of its targets.
+        return candidates[latestIndexByTarget.get(target)!]!.executionId;
+      });
+      supersededExecutionRefs.set(candidate.executionId, [...new Set(currentRefs)]);
       continue;
     }
     if (candidate.outcome === "failed") retainedFailedExecutionCount += 1;
@@ -197,7 +210,7 @@ export function projectReviewerFinalEvidence(
   const projectedReferenceData = allocateReferenceDataFairly(
     projectedIndexes.flatMap((index) => {
       const referenceData = sourceReferenceDataByIndex.get(index);
-      return referenceData ? [{ index, referenceData }] : [];
+      return referenceData ? [{ index, referenceData, verified: candidates[index]!.verifiedCompactedSource === true }] : [];
     }),
     referenceDataBudget,
   );
@@ -251,7 +264,8 @@ export function projectReviewerFinalEvidence(
     evidence: Object.freeze(evidence),
     projectionComplete,
     sourceExecutionCount: candidates.length,
-    supersededExecutionCount,
+    supersededExecutionCount: supersededExecutionRefs.size,
+    supersededExecutionRefs,
     retainedFailedExecutionCount,
     retainedUntargetedExecutionCount,
     sourceReferenceDataCount,
@@ -292,12 +306,22 @@ type ReferenceDataProjection = Readonly<{
 }>;
 
 function allocateReferenceDataFairly(
-  sources: readonly Readonly<{ index: number; referenceData: string }>[],
+  sources: readonly Readonly<{ index: number; referenceData: string; verified: boolean }>[],
   budget: ReviewerReferenceDataBudget,
 ): ReadonlyMap<number, ReferenceDataProjection> {
   const allocations = new Map<number, ReferenceDataProjection>();
   let remainingTokens = Math.max(0, Math.floor(budget.maxTokens));
-  let pending = [...sources];
+  // A verified checkpoint digest is already the compact view. Truncating its JSON can
+  // leave a source identifier without the actual evidence, or produce malformed JSON.
+  for (const { index, referenceData, verified } of sources) {
+    if (!verified || referenceData.length > REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH) continue;
+    const cost = estimateReferenceDataTokens(referenceData, budget.tokenEstimation);
+    if (cost > remainingTokens) continue;
+    allocations.set(index, { value: referenceData, retainedSourceChars: referenceData.length, omittedSourceChars: 0 });
+    remainingTokens -= cost;
+  }
+  if (budget.verifiedSourcesOnly) return allocations;
+  let pending = sources.filter(source => !source.verified);
 
   while (pending.length > 0 && remainingTokens > 0) {
     const equalShare = Math.floor(remainingTokens / pending.length);

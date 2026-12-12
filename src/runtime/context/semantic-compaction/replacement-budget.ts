@@ -36,7 +36,13 @@ export function prepareReplacementCompactionBudget(
   const distinctAdmissions = new Map<string, (typeof admissions)[number]>();
   for (const entry of admissions) {
     const { invocation, budget } = entry.admission;
-    // Calibration instructions affect provider input counting even for one profile.
+    // Local thinking can change transport instructions even when two steps share a profile.
+    const localReasoning = invocation.profile.provider === "ollama" || invocation.profile.provider === "llamacpp"
+      ? {
+          think: invocation.think, budget: invocation.reasoningBudget, source: invocation.reasoningControlSource,
+          parameters: invocation.parameters, generation: invocation.profile.generation, options: invocation.profile.options,
+        }
+      : undefined;
     const measurementIdentity = JSON.stringify({
       profileId: invocation.profile.id,
       provider: invocation.profile.provider,
@@ -44,6 +50,7 @@ export function prepareReplacementCompactionBudget(
       contextWindowTokens: budget.contextWindowTokens,
       tokenEstimation: budget.tokenEstimation,
       instructions: invocation.instructions ?? [],
+      localReasoning,
     });
     if (!distinctAdmissions.has(measurementIdentity))
       distinctAdmissions.set(measurementIdentity, entry);
@@ -73,6 +80,8 @@ function resolveConsumerBudget(
     runnerConfig: params.request.runnerConfig,
     agentMode: params.request.agentMode,
     modelStep: consumer,
+    requestFormat: { type: "text" },
+    reasoningPreference: params.request.reasoningPreference,
     ...(params.request.modelPreference
       ? { modelPreference: params.request.modelPreference }
       : {}),

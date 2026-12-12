@@ -4,6 +4,7 @@ import { buildRequestTemporalContextMessage } from "../../../runtime/context/req
 import { configureDebugLogger, resetDebugLoggerConfig } from "../../../runtime/observability/debug-logger.js";
 import { createModelGatewayClient } from "../../client.js";
 import { configureModelIoTrace, resetModelIoTraceConfig } from "../../model-io-trace.js";
+import { CONCISE_LOCAL_REASONING } from "../../policy/local-reasoning-instructions.js";
 import { resolveModelInvocation } from "../../policy/invocation-policy.js";
 import { createChatHandler } from "../../server/chat-handler.js";
 import type { GatewayResponse } from "../../server/contracts.js";
@@ -13,6 +14,9 @@ import type { ModelGatewayPolicyConfig, ModelGatewayRequest } from "../../types.
 import { estimateProviderEnvelopeInputTokens } from "../envelope-budget.js";
 import { buildLlamaCppChatPayload } from "./payload.js";
 import { renderLlamaCppTemplate, type TemplateMode } from "./__tests__/render-template-fixture.js";
+
+const guidance = { role: "system", content: CONCISE_LOCAL_REASONING };
+const calibratedGuidance = { role: "system", content: ["Stage calibration.", CONCISE_LOCAL_REASONING].join("\n") };
 
 function response(): GatewayResponse & { body: string } {
   return { body: "", setHeader: vi.fn(), write(chunk) { this.body += chunk; },
@@ -136,7 +140,7 @@ describe("llama.cpp counted admission and final dispatch", () => {
     ]);
     const [counted, dispatched] = inferenceWire;
     expect(counted!.payload.messages).toEqual([
-      { role: "system", content: "Stage calibration." }, policy, reference, ...flow.params.messages,
+      calibratedGuidance, policy, reference, ...flow.params.messages,
       { role: "assistant", content: "", tool_calls: [
         { id: call.callId, type: "function", function: { name: call.name, arguments: call.arguments } },
       ] },
@@ -144,7 +148,7 @@ describe("llama.cpp counted admission and final dispatch", () => {
     ]);
     expect(dispatched!.payload).toEqual(counted!.payload);
     expect(renderedFrames(dispatched!.payload.messages)).toEqual([
-      ...expectedTextFrames([{ role: "system", content: "Stage calibration." }, policy, reference, ...flow.params.messages]),
+      ...expectedTextFrames([calibratedGuidance, policy, reference, ...flow.params.messages]),
       { author: "assistant to=functions.read_file", content: call.arguments },
       { author: "functions.read_file to=assistant", content: receipt },
       { author: "developer", content: repair.content },
@@ -193,7 +197,7 @@ describe("llama.cpp counted admission and final dispatch", () => {
       ]);
       expect(generated[1]?.payload).toEqual(counted?.payload);
       const expectedSystem = template === "first-system-only"
-        ? [{ role: "system", content: instructions.join("\n\n") }] : system;
+        ? [{ role: "system", content: [guidance.content, ...instructions].join("\n\n") }] : [guidance, ...system];
       expect(counted?.payload.messages).toEqual([...expectedSystem, ...users]);
       const recheckedRoles = (generated[0]!.payload.messages as { role: string }[]).map(({ role }) => role);
       expect(recheckedRoles).toEqual([...expectedSystem, ...users].map(({ role }) => role));
@@ -266,7 +270,7 @@ describe("llama.cpp counted admission and final dispatch", () => {
         const fresh = flow.wire.at(-1)!;
         expect(fresh.url).toBe("http://provider.test/v1/chat/completions/input_tokens");
         const expectedHeader = template === "all-roles"
-          ? [{ role: "system", content: [first.content, second.content].join("\n\n") }] : [first, second];
+          ? [{ role: "system", content: [guidance.content, first.content, second.content].join("\n\n") }] : [guidance, first, second];
         expect(fresh.payload.messages).toEqual([...expectedHeader, user]);
         const output = response();
         await flow.chatHandler(leading, output);
@@ -337,9 +341,10 @@ describe("llama.cpp counted admission and final dispatch", () => {
         "http://provider.test/v1/chat/completions/input_tokens",
         "http://provider.test/v1/chat/completions",
       ]);
-      expect(providerCalls[0]?.payload.messages).toEqual(request.messages);
+      const expectedMessages = [guidance, ...request.messages];
+      expect(providerCalls[0]?.payload.messages).toEqual(expectedMessages);
       expect(providerCalls[1]?.payload).toEqual(providerCalls[0]?.payload);
-      expect(renderedFrames(providerCalls[1]!.payload.messages)).toEqual(expectedTextFrames(request.messages));
+      expect(renderedFrames(providerCalls[1]!.payload.messages)).toEqual(expectedTextFrames(expectedMessages));
       expect(chat.body).toContain('"type":"done"');
     });
 
@@ -390,7 +395,7 @@ describe("llama.cpp counted admission and final dispatch", () => {
     expect((await flow.client.countInputTokens({ ...flow.params, messages: compactedMessages }))?.inputTokens).toBe(7);
     expect(flow.wire[0]?.payload.messages).not.toEqual(flow.wire[1]?.payload.messages);
     expect(flow.wire[1]?.payload.messages).toEqual([
-      { role: "system", content: "Stage calibration." }, ...compactedMessages,
+      calibratedGuidance, ...compactedMessages,
     ]);
     const invocation = resolveModelInvocation(flow.request);
     expect(flow.measurements.resolve({ requestBody: flow.request, invocation })?.inputTokens).toBe(7);

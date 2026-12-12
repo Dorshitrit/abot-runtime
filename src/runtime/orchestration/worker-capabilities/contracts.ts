@@ -199,6 +199,8 @@ export type WorkerCapabilityAdapterResult =
 export type WorkerCapabilityAdapterExecutionInput<TContext> = Readonly<{
   context: TContext;
   call: RoleCallFrame;
+  /** Captured by the root policy for a capability that executes nested operations. */
+  admittedOperationIds?: readonly string[];
   /** Runtime-only proof of the exact request source allowed for this payload. */
   assignmentProvenance?: WorkerCapabilityPayloadSourceProvenance;
   executionId: string;

@@ -35,7 +35,7 @@ test("model dashboard save persists deny in its linked profile and runtime reloa
     contextWindowTokens: 32768,
     generation: { temperature: 0.2 },
     execution: { policy: "execution-agent-v1" },
-    plugins: { deny: ["filesystem.read_file", "missing-plugin"] },
+    plugins: { codeMode: true, deny: ["filesystem.read_file", "missing-plugin"] },
   };
   const runtime = {
     requestRunner: { configRef: "./runner.json" },
@@ -100,6 +100,7 @@ test("model dashboard save persists deny in its linked profile and runtime reloa
   expect(JSON.parse(await readFile(profilePath, "utf8"))).toEqual({
     ...profile,
     plugins: {
+      codeMode: true,
       deny: ["filesystem.read_file", "missing-plugin", "filesystem.write_file"],
     },
   });
@@ -112,6 +113,7 @@ test("model dashboard save persists deny in its linked profile and runtime reloa
   expect(loadedRuntime.modelExecutionPolicies?.selected).toEqual({
     policy: "execution-agent-v1",
     plugins: {
+      codeMode: true,
       deny: ["filesystem.read_file", "filesystem.write_file", "missing-plugin"],
     },
   });

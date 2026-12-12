@@ -228,7 +228,6 @@ test("hands the read snapshot to Planner and its Worker without objective copies
         if (++planner === 1) return {
           action: "invoke_role", roleId: "worker",
           plan: { summary: objective, items: [{ title: "Explain the distinction", objective }] },
-          selectedItemIndexes: [0],
         };
         return { action: "return_result", result: "The requested distinction was explained." };
       }

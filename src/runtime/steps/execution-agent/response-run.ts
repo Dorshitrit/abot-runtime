@@ -2,7 +2,7 @@ import { projectExecutionAgentMemory } from "../../long-term-memory/initial-cont
 import { resolveMemoryRecallSteeringVersion } from "../../long-term-memory/recall-binding.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import {
-  invokeRepairableRawModelStep,
+  invokeRawFinalResponse,
   type RawModelValidationResult,
 } from "../../model/invoke-raw-step.js";
 import type {
@@ -21,7 +21,6 @@ import { createSessionMemoryAwareCompactionController } from "../../context/sess
 import { buildExecutionAgentResponseInput } from "./response-input.js";
 import { buildExecutionAgentResponseRepairHint } from "./response-prompt.js";
 import type { RootAuthoredResponse } from "../../long-term-memory/contracts.js";
-import { createPlainRootAuthoredResponse } from "../../orchestration/final-response/authoring-contract.js";
 import { invokeRootAuthoredResponse } from "../../orchestration/final-response/invoke.js";
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
@@ -112,7 +111,7 @@ export async function runExecutionAgentAuthoredResponse(
       ...(memoryAuthoringContext ? { memoryAuthoringContext } : {}),
     });
   }
-  const output = await invokeRepairableRawModelStep({
+  const { text: finalResponse, ...completion } = await invokeRawFinalResponse({
     request,
     boundSteeringVersion,
     modelStep: input.modelStep,
@@ -132,7 +131,11 @@ export async function runExecutionAgentAuthoredResponse(
           "Return one JSON object matching the requested schema, with no surrounding text."
       : buildExecutionAgentResponseRepairHint,
   });
-  return createPlainRootAuthoredResponse(output);
+  return Object.freeze({
+    finalResponse,
+    memoryCandidates: Object.freeze([]),
+    ...completion,
+  });
 }
 
 function validateExecutionAgentResponseText(

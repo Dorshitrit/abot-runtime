@@ -737,20 +737,22 @@ public static partial class AbotFilesystem {
     NativeFailure(error);
   }
   static void PublishLinkRelative(SafeFileHandle file, SafeFileHandle parent, string name, bool replace) {
+    // FileLinkInformationEx publishes the prepared file without disturbing its temporary name.
+    SetRelativeName(file, parent, name, replace ? 3 : 0, 72);
+  }
+  static void SetRelativeName(SafeFileHandle file, SafeFileHandle parent, string name, int flags, int informationClass) {
     byte[] bytes=Encoding.Unicode.GetBytes(name);
     int rootOffset=IntPtr.Size == 8 ? 8 : 4;
     int lengthOffset=rootOffset+IntPtr.Size, nameOffset=lengthOffset+4;
     IntPtr buffer=Marshal.AllocHGlobal(nameOffset+bytes.Length);
     try {
       for (int i=0;i<nameOffset;i++) Marshal.WriteByte(buffer, i, 0);
-      // FileLinkInformationEx: replace the destination atomically, retaining
-      // existing observations. Closing this handle deletes only its temporary name.
-      Marshal.WriteInt32(buffer, 0, replace ? 3 : 0);
+      Marshal.WriteInt32(buffer, 0, flags);
       Marshal.WriteIntPtr(buffer, rootOffset, parent.DangerousGetHandle());
       Marshal.WriteInt32(buffer, lengthOffset, bytes.Length);
       Marshal.Copy(bytes, 0, IntPtr.Add(buffer, nameOffset), bytes.Length);
       IoStatus status;
-      CheckLinkPublication(NtSetInformationFile(file, out status, buffer, (uint)(nameOffset+bytes.Length), 72));
+      CheckLinkPublication(NtSetInformationFile(file, out status, buffer, (uint)(nameOffset+bytes.Length), informationClass));
     } finally { Marshal.FreeHGlobal(buffer); }
   }
 }
@@ -2501,7 +2503,7 @@ async function commitDirectoryWrite(input) {
   const segments = input.relativePath.split("/");
   if (!segments.every(isSingleComponent)) failWrite("filesystem_path_changed");
   const targetName = segments.pop();
-  if (Buffer.byteLength(input.content, "utf8") > 1048576) {
+  if (Buffer.byteLength(input.content, input.contentEncoding ?? "utf8") > 1048576) {
     failWrite("filesystem_file_too_large");
   }
   async function enterChildDirectory(name) {
@@ -2541,6 +2543,31 @@ async function commitDirectoryWrite(input) {
     if (String(info.mtimeNs) !== expected.modifiedNs) return false;
     return String(info.ctimeNs) === expected.changedNs;
   }
+  let keepsTargetObject = false;
+  let originalBytes;
+  function overwriteTargetContent() {
+    const sync = require("node:fs");
+    if (!originalBytes) return failWrite("sandbox_review_metadata");
+    const replacement = Buffer.from(input.content, input.contentEncoding ?? "utf8");
+    const target = sync.openSync(targetName, constants3.O_WRONLY | constants3.O_NOFOLLOW);
+    const put = (bytes) => {
+      let offset = 0;
+      while (offset < bytes.length) offset += sync.writeSync(target, bytes, offset, bytes.length - offset, offset);
+      sync.ftruncateSync(target, bytes.length);
+      sync.fsyncSync(target);
+    };
+    try {
+      if (!hasExpectedMetadata(sync.fstatSync(target, { bigint: true }))) failWrite("filesystem_target_changed");
+      try {
+        put(replacement);
+      } catch (error) {
+        put(originalBytes);
+        throw error;
+      }
+    } finally {
+      sync.closeSync(target);
+    }
+  }
   async function protectedMetadata(name, handle, includeValue) {
     const { execFileSync } = require("node:child_process");
     function observe(executable, args) {
@@ -2552,6 +2579,15 @@ async function commitDirectoryWrite(input) {
         timeout: 2500,
         killSignal: "SIGKILL"
       });
+    }
+    function inodeFlags(path) {
+      try {
+        return observe("/usr/bin/lsattr", ["-d", path]).trimStart().split(/\s+/u)[0];
+      } catch (error) {
+        const refusal = String(error?.stderr ?? "");
+        if (/^\/usr\/bin\/lsattr: (?:Operation not supported|Inappropriate ioctl for device) While reading flags on \.\//u.test(refusal)) return void 0;
+        throw error;
+      }
     }
     try {
       const path = "./" + name;
@@ -2568,12 +2604,32 @@ async function commitDirectoryWrite(input) {
       if (Number(stat3.gid) !== group) failWrite("sandbox_review_metadata");
       let attribute = "";
       if (darwin) {
-        const listing = observe("/bin/ls", ["-ldneO", path]).trimEnd().split("\n");
+        async function refuseMetadata(confirmed) {
+          if (confirmed && input.reviewMetadata === "inspect" && hasExpectedMetadata(stat3) && await bound2())
+            failWrite("sandbox_review_metadata_protected");
+          return failWrite("sandbox_review_metadata");
+        }
+        const listing = observe("/bin/ls", ["-ldBneO", path]).trimEnd().split("\n");
         const [permissions, , , , flags] = listing[0].trimStart().split(/\s+/u);
-        if (listing.length !== 1 || !/^-[rwx-]{9}@?$/u.test(permissions) || flags !== "-") failWrite("sandbox_review_metadata");
+        const documentEdit = input.inspectMacDocument === true && input.reviewMetadata === "inspect";
+        const visibleTracking = documentEdit && flags === "tracked";
+        if (listing.length !== 1 || !/^-[rwx-]{9}@?$/u.test(permissions) || flags !== "-" && !visibleTracking) {
+          const acl = /^-[rwx-]{9}[+@]$/u.test(permissions) && listing.slice(1).some((line) => /^\s*\d+:\s+.+\s(?:allow|deny)\s+\S/u.test(line));
+          const flagged = /^-[rwx-]{9}[+@]?$/u.test(permissions) && /^[a-z][a-z0-9]*(?:,[a-z][a-z0-9]*)*$/u.test(flags ?? "");
+          return await refuseMetadata(acl || flagged);
+        }
+        const rawFlags = observe("/usr/bin/stat", ["-f", "%f", path]).trim();
+        const trackedDocument = documentEdit && rawFlags === "64";
+        if (rawFlags !== "0" && !trackedDocument) return await refuseMetadata(/^[1-9][0-9]*$/u.test(rawFlags));
+        if (visibleTracking && !trackedDocument) return await refuseMetadata(false);
         const names = observe("/usr/bin/xattr", ["-s", path]);
+        if (trackedDocument || names && names !== "com.apple.provenance\n") {
+          const attributes = names ? names.endsWith("\n") ? names.slice(0, -1).split("\n") : void 0 : [];
+          const supported = attributes?.every((value) => ["com.apple.TextEncoding", "com.apple.lastuseddate#PS", "com.apple.macl", "com.apple.provenance"].includes(value));
+          if (documentEdit && supported && hasExpectedMetadata(stat3) && await bound2()) failWrite("sandbox_review_mac_document");
+          return await refuseMetadata(attributes?.some((value) => value !== "com.apple.provenance" && /^[^\x00-\x1f\x7f]+$/u.test(value)) === true);
+        }
         if (names) {
-          if (names !== "com.apple.provenance\n") failWrite("sandbox_review_metadata");
           attribute = "com.apple.provenance";
           if (includeValue) {
             const hex = observe("/usr/bin/xattr", ["-psx", "com.apple.provenance", path]).replace(/\s+/gu, "");
@@ -2595,13 +2651,15 @@ async function commitDirectoryWrite(input) {
           ]);
         }
         const permissions = observe("/bin/ls", ["-ldn", path]).trimStart().split(/\s+/u)[0];
-        const flags = observe("/usr/bin/lsattr", ["-d", path]).trimStart().split(/\s+/u)[0];
-        if (!/^-[rwx-]{9}$/u.test(permissions) || !/^[-e]+$/u.test(flags)) failWrite("sandbox_review_metadata");
-        attribute = flags;
+        const flags = inodeFlags(path);
+        if (!/^-[rwx-]{9}$/u.test(permissions) || flags !== void 0 && !/^[-e]+$/u.test(flags)) failWrite("sandbox_review_metadata");
+        attribute = flags ?? "";
+        if (flags === void 0) keepsTargetObject = true;
       } else failWrite("sandbox_review_metadata");
       if (!await bound2()) failWrite("sandbox_review_metadata");
       return [String(stat3.uid), String(stat3.gid), String(stat3.mode), attribute].join("/");
-    } catch {
+    } catch (error) {
+      if (hasNodeCode(error, "sandbox_review_metadata_protected") || hasNodeCode(error, "sandbox_review_mac_document")) throw error;
       failWrite("sandbox_review_metadata");
     }
   }
@@ -2640,6 +2698,7 @@ async function commitDirectoryWrite(input) {
       if (!hasExpectedMetadata(after)) failWrite("filesystem_target_changed");
       const digest3 = createHash4("sha256").update(bytes).digest("hex");
       if (digest3 !== expected.digest) failWrite("filesystem_target_changed");
+      originalBytes = bytes;
       if (input.reviewMetadata === "preserve") {
         if (!temporary || !temporaryName2) failWrite("sandbox_review_metadata");
         const original = await protectedMetadata(targetName, target, true);
@@ -2672,12 +2731,14 @@ async function commitDirectoryWrite(input) {
     const temporary = await fs.open(temporaryName, "wx", input.privateTemporary ? 384 : void 0);
     temporaryCreated = true;
     try {
-      await temporary.writeFile(input.content, "utf8");
+      await temporary.writeFile(input.content, input.contentEncoding ?? "utf8");
+      if (expected.kind === "absent" && input.createExecutable) await temporary.chmod(448);
       if (expected.kind === "file") await temporary.chmod(expected.mode);
       await temporary.sync();
       await assertExpectedTarget(temporary, temporaryName);
       verifyReviewLocation();
-      if (expected.kind === "file") {
+      if (expected.kind === "file" && keepsTargetObject) overwriteTargetContent();
+      else if (expected.kind === "file") {
         if (input.reviewLocation) {
           const sync = require("node:fs");
           if (!hasExpectedMetadata(sync.lstatSync(targetName, { bigint: true }))) failWrite("filesystem_target_changed");
@@ -2754,6 +2815,13 @@ async function writeWithDirectoryAuthority(input) {
 // plugins/filesystem/source/atomic-write.ts
 async function atomicWriteText(input) {
   assertMutationContentSize(input.content);
+  if (input.expectedVersion.kind === "file" && input.backupBeforeFileMutation) {
+    try {
+      await input.backupBeforeFileMutation(input.target, input.expectedVersion.digest);
+    } catch {
+      fail("project_backup_failed", "ABot could not back up the original file. The change was not applied.");
+    }
+  }
   if (process.platform === "win32") return writeWindowsFile(input);
   if (requiresIsolatedDirectoryAuthority()) {
     await writeWithDirectoryAuthority(input);
@@ -3084,6 +3152,7 @@ Bytes: ${byteCount}`,
             target: bound2.target,
             content,
             expectedVersion: snapshot.version,
+            backupBeforeFileMutation: context?.backupBeforeFileMutation,
             onCommitted: (root) => reportCommittedFileOutput(
               context,
               bound2.target,

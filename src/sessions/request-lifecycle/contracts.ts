@@ -158,6 +158,8 @@ export type SessionTerminalMessage = Readonly<{
       | "grounding"
       | "observationMeta"
       | "observationContent"
+      | "outputStopReason"
+      | "executionReceipt"
       | "attachments"
       | "taskType"
     >

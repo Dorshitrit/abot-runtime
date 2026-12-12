@@ -5,11 +5,15 @@ import { loadRuntimeConfig } from "../config.js";
 import { createLocalRuntimeApplication } from "../local-application.js";
 import { loadRuntimeModelCatalog } from "../model/model-catalog.js";
 import { loadRequestRunnerConfig } from "../config/runner/loader.js";
+import { RuntimeSetupRoutes } from "../../web-ui/local-runtime/runtime-setup-routes.js";
+import { RuntimeSetupService } from "../../web-ui/local-runtime/runtime-setup-service.js";
+import { setSetupPluginEnabled } from "../../web-ui/plugin-management-service.js";
 import {
   getConfigDashboardSnapshot,
   saveConfigDashboardFile,
 } from "../../web-ui/config-dashboard-backend.js";
 import {
+  applyBarrier,
   createApplyFixture,
   type ApplyFixture,
 } from "./support/web-ui-apply-fixture.js";
@@ -23,6 +27,43 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await fixture.cleanup();
+});
+
+test("setup selections wait for Apply to finish, then a newer editable connection can save its selection", async () => {
+  const setup = new RuntimeSetupService({
+    rootDir: fixture.rootDir, getConfigPath: () => fixture.configPath,
+    configure: path => fixture.registry.configure(path), activate: () => fixture.registry.applyConfiguration(),
+  });
+  const routes = new RuntimeSetupRoutes(setup);
+  const revision = (await routes.status()).editableConnection!.revision;
+  const config = await fixture.readConfig();
+  const finalizing = applyBarrier(), resume = applyBarrier();
+  const finalize = routes.finalize.bind(routes);
+  vi.spyOn(routes, "finalize").mockImplementation(async selected => {
+    finalizing.release();
+    await resume.waiting;
+    return finalize(selected);
+  });
+  const requireMutationIdle = () => fixture.registry.requirePluginMutationIdle(routes.isApplying, true);
+  const select = (selected: string) => setSetupPluginEnabled({ ...fixture, requireMutationIdle },
+    { pluginId: "json-inspector", enabled: false }, selected);
+  const completion = routes.applyAndComplete(() => fixture.registry.applyConfiguration());
+  let newer: string;
+  try {
+    await finalizing.waiting;
+    expect((await routes.status()).editableConnection?.revision).toBe(revision);
+    expect(() => fixture.registry.requirePluginMutationIdle()).not.toThrow();
+    await expect(select(revision)).rejects.toMatchObject({ code: "plugin_runtime_busy" });
+    expect((await fixture.readConfig()).plugins).toEqual(config.plugins);
+    const edited = await setup.save({ provider: "ollama", model: "new-connection", deferActivation: true, connectionRevision: revision });
+    newer = edited.setup.editableConnection!.revision;
+  } finally {
+    resume.release();
+  }
+  expect(await completion).toMatchObject({ status: "restart_required" });
+  expect(newer).not.toBe(revision);
+  await expect(select(newer)).resolves.toMatchObject({ restartRequired: true });
+  expect((await fixture.readConfig()).plugins.disabledPluginIds).toContain("json-inspector");
 });
 
 async function saveRunner(profileId: string, timeoutMs = 12345) {

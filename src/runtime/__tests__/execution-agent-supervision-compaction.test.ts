@@ -1,3 +1,4 @@
+import { readCompactionEnvelope } from "./support/semantic-compaction-contract-fixture.js";
 import { expectCompactedSupervisionReference } from "./support/compacted-supervision-assertions.js";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { validateModelGatewayMessages } from "../../model-gateway/message-contract.js";
@@ -24,7 +25,10 @@ test.each([undefined, "aliased-summary", "independent-summary"] as const)(
     const compactCalls = f.calls.filter(
       ({ step }) => step === "context.compact",
     );
-    expect(compactCalls).toHaveLength(1);
+    expect(compactCalls.map(call => readCompactionEnvelope(call.messages).newSources?.map(source => source.sourceRef))).toEqual([
+      ["tool-result:capability-execution-1"],
+      ["tool-result:capability-execution-2"],
+    ]);
     // Protected notices never enter the compactor, even when their native results do.
     expect(JSON.stringify(compactCalls)).not.toContain(
       "runtime_operation_supervision_evidence_v1",

@@ -43,3 +43,19 @@ test("a new manifest binds precisely the changed files to this session and reque
   const swapped=await saveConversationFiles(state,"other","request",[change],new Map(),true,undefined,id);
   expect(await conversationSandboxReceipts(session({sandboxFiles:{...event,fileReceiptId:swapped}}),"request",state)).toEqual([]);
 });
+test("a projectless session lists files saved into its configured agent work folder", async () => {
+  const base=await realpath(await mkdtemp(join(tmpdir(),"abot-conversation-files-"))); temporary.push(base);
+  const state=join(base,"command-sandbox"), agentWork=join(base,"agent-work"), change={path:"result.txt",after:"result",executable:false};
+  // A directory that cannot be captured as an output root keeps the source identity in the manifest.
+  const source=(directory:string)=>({id:"agent-work",directory,device:"1",inode:"2",birthtimeNs:"3",source:"agent_work" as const});
+  const save=(directory:string)=>saveConversationFiles(state,"session","request",[change],new Map(),false,source(directory),undefined,new Set([change.path]));
+  const event=async(directory:string)=>session({sandboxFiles:{source:"local",temporary:false,fileReceiptId:await save(directory)}});
+  const saved=await event(agentWork);
+  expect(await conversationSandboxReceipts(saved,"request",state,agentWork)).toMatchObject([{temporary:false,files:[{path:"result.txt",state:"applied"}]}]);
+  expect(await conversationSandboxReceipts(saved,"request",state)).toEqual([]);
+  expect(await conversationSandboxReceipts(await event(join(base,"elsewhere")),"request",state,agentWork)).toEqual([]);
+  const selected={...saved,project:{id:"project",name:"Project",directory:agentWork}} as SessionRecord;
+  expect(await conversationSandboxReceipts(selected,"request",state,agentWork)).toHaveLength(1);
+  const temporaryInProject=session({sandboxFiles:{source:"local",temporary:true,changeSetId:id}});
+  expect(await conversationSandboxReceipts({...temporaryInProject,project:selected.project},"request",state,agentWork)).toEqual([]);
+});

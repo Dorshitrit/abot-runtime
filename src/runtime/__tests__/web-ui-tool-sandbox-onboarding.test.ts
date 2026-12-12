@@ -17,6 +17,7 @@ async function openSettings(
   await harness.open();
   harness.click("skip-embedding");
   await harness.ready();
+  harness.submit();
   const input = () => harness.container.querySelectorAll("[data-setup-tool-sandbox]")[0]!;
   function toggle(enabled: boolean) {
     input().checked = enabled;
@@ -55,7 +56,7 @@ describe("local onboarding sandbox preference", () => {
     expect(h.client.saveConfigFile).not.toHaveBeenCalled();
     expect(h.container.innerHTML).toContain("Reload the selection");
     h.submit();
-    expect(h.container.innerHTML).toContain("Choose your plugins");
+    expect(h.container.innerHTML).toContain("data-setup-plugins-review");
     h.click("plugins-reload");
     await h.ready();
     expect(h.input().checked).toBe(true);
@@ -76,7 +77,7 @@ describe("local onboarding sandbox preference", () => {
     h.click("plugins-reload");
     await h.ready();
     h.submit();
-    expect(h.container.innerHTML).toContain("Choose your plugins");
+    expect(h.container.innerHTML).toContain("data-setup-plugins-review");
     expect(h.input().disabled).toBe(true);
     load.mockResolvedValueOnce(dashboard("two", { toolSandboxEnabled: true }));
     h.click("plugins-reload");
