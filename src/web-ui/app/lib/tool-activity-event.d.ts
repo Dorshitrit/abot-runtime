@@ -1,7 +1,8 @@
 import type { ConversationFileReference } from "./conversation-file-reference.js";
-import type { ToolActivityField } from "./tool-activity-model.js";
+import type { ConversationToolAction, ToolActivityField } from "./tool-activity-model.js";
 
 export interface ToolActivityEvent {
+  command?: ConversationToolAction["command"];
   fileReference?: ConversationFileReference;
   skillRead?: true;
   sandboxCommand?: true;

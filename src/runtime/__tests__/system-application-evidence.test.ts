@@ -231,6 +231,80 @@ describe("scoped application discovery evidence", () => {
 });
 
 describe("catalog-bound launch dispatch receipts", () => {
+  test.each([
+    "https://www.youtube.com/",
+    "http://127.0.0.1:8123/view?a=1&next=%2Fdocs%3Fq%3D2#section",
+    "HTTPS://Example.org:443/Path?q=one+two",
+  ])(
+    "macOS opens a standalone web URL unchanged in the selected app: %s",
+    async (url) => {
+      const launch = await dispatchMacApplication([url]);
+      expect(launch).toEqual(["-a", "/Applications/Observed.app", url]);
+    },
+  );
+
+  test.each([
+    { args: ["--profile", "My Profile"] },
+    { args: ["--new-window", "https://example.org/"] },
+    { args: ["https://example.org/", "http://localhost/"] },
+    { args: ["file:///tmp/report.html"] },
+    { args: ["https:/example.org"] },
+    { args: ["https:///example.org"] },
+    { args: ["https://example.org:invalid/"] },
+    { args: ["https://example.org/with space"] },
+    { args: ["https://example.org/\n--flag"] },
+    { args: ["https://example.org\\path"] },
+  ])("macOS preserves raw startup arguments $args", async ({ args }) => {
+    const launch = await dispatchMacApplication(args);
+    expect(launch).toEqual([
+      "-a",
+      "/Applications/Observed.app",
+      "--args",
+      ...args,
+    ]);
+  });
+
+  test("opening a URL still requires a current macOS catalog identity", async () => {
+    const run = vi.fn(async () => completed());
+    const receipt = await createSystemHandlers(run).system_launch!(
+      {
+        target: "macos",
+        application_id: "/Applications/Missing.app",
+        arguments: ["https://example.org/"],
+      },
+      authority,
+    );
+    expect(receipt).toMatchObject({
+      ok: false,
+      errorCode: "system_application_not_found",
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  async function dispatchMacApplication(args: string[]) {
+    filesystem.readdir.mockResolvedValueOnce([entry("Observed.app")]);
+    const run = vi.fn(async (_input: SystemProcessInput) => completed());
+    const receipt = await createSystemHandlers(run).system_launch!(
+      {
+        target: "macos",
+        application_id: "/Applications/Observed.app",
+        arguments: args,
+      },
+      authority,
+    );
+    expect(receipt).toMatchObject({
+      ok: true,
+      data: {
+        evidenceScope: "launch_request_dispatch",
+        independentOutcomeCheck: "not_performed",
+      },
+    });
+    expect(run).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ executable: "/usr/bin/open" }),
+    );
+    return run.mock.calls[0]![0].args;
+  }
+
   test.each(["linux", "macos", "windows"] as const)(
     "%s binds revalidated identity without converting a helper PID into application success",
     async (targetId) => {

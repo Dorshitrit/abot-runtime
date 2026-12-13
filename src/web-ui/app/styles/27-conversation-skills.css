@@ -86,11 +86,3 @@
 .conversation-tool.is-skill-read .conversation-tool-target {
   color: var(--text);
 }
-
-.conversation-tool.is-skill-read.is-completed .conversation-tool-status {
-  color: var(--green);
-}
-
-.conversation-tool.is-skill-read.is-failed .conversation-tool-status {
-  color: var(--danger);
-}

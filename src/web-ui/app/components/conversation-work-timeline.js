@@ -1,4 +1,5 @@
 import { isGenericDelegatedProgressEvent } from "../lib/delegated-progress-presentation.js";
+import { isBlockedCompletion } from "../lib/completion-presentation.js";
 import { buildConversationActivityModel } from "./conversation-activity.js";
 import { buildConversationWorkTimeline } from "../lib/conversation-work-timeline-model.js";
 import { summarizeConversationTools } from "../lib/tool-activity-model.js";
@@ -11,12 +12,6 @@ import { createConversationBasketActivity } from "./conversation-basket-activity
 import { createConversationSkillActivity } from "./conversation-skill-activity.js";
 import { createConversationRoleDelegations } from "./conversation-role-delegations.js";
 import { createConversationRoleReturns } from "./conversation-role-returns.js";
-
-function hasTimelineContent(model, entries) {
-  if (entries.length > 0) return true;
-  if (model.sources.length > 0) return true;
-  return model.hasContent;
-}
 
 function timelineFacts(model) {
   const facts = [];
@@ -33,15 +28,15 @@ function timelineFacts(model) {
   return facts.join(" · ");
 }
 
-function timelineRole(entry, model) {
-  if (entry.role === "context") return { title: "Context management", responsibility: "" };
-  if (entry.role === "memory") return { title: "Memory", responsibility: "" };
+function timelineRoleTitle(entry, model) {
+  if (entry.role === "context") return "Context management";
+  if (entry.role === "memory") return "Memory";
   const role = entry.role === "root" ? "supervisor" : entry.role;
   const card = model.roleCards.find((candidate) => candidate.role === role);
-  if (card) return { title: card.title, responsibility: card.responsibility };
-  if (entry.role === "root") return { title: "Root agent", responsibility: "Coordinates the request" };
-  if (entry.role === "unknown") return { title: "Unattributed actions", responsibility: "Executor not recorded" };
-  return { title: titleCaseEventValue(role), responsibility: "" };
+  if (card) return card.title;
+  if (entry.role === "root") return "Root agent";
+  if (entry.role === "unknown") return "Unattributed actions";
+  return titleCaseEventValue(role);
 }
 
 function indexDisclosureRows(list, selector, identityKey) {
@@ -54,7 +49,9 @@ function indexDisclosureRows(list, selector, identityKey) {
 }
 
 /** Render existing evidence in one chronology; disclosure state never owns Runtime state. */
-export function createConversationWorkTimeline({ documentRoot = document, onOpenFile, canOpenFile, createFileChanges, onVisibilityChange } = {}) {
+export function createConversationWorkTimeline({
+  documentRoot = document, onOpenFile, canOpenFile, createFileChanges, loadCommandResults, onVisibilityChange,
+} = {}) {
   const requests = new Map();
   const tools = createConversationTools({ documentRoot, onOpenFile, canOpenFile, createFileChanges, onVisibilityChange });
   const sources = createConversationSources({ documentRoot });
@@ -143,19 +140,16 @@ export function createConversationWorkTimeline({ documentRoot = document, onOpen
     const rows = renderDisclosureRows(requestId, entries);
     let previousRole = "";
     for (const entry of entries) {
-      const roleOnly = entry.kind === "event" && isGenericDelegatedProgressEvent(entry.event);
-      const row = roleOnly ? null : entryRow(entry, rows);
-      if (!row && !roleOnly) continue;
-      const role = timelineRole(entry, model);
-      if (role.title !== previousRole) {
-        const label = element("li", "conversation-work-role");
-        label.dataset.role = entry.role;
-        label.appendChild(element("span", "conversation-work-role-title", role.title));
-        if (role.responsibility) label.appendChild(element("span", "conversation-work-role-description", `· ${role.responsibility}`));
-        list.appendChild(label);
-        previousRole = role.title;
-      }
+      const row = entryRow(entry, rows);
       if (!row) continue;
+      const title = timelineRoleTitle(entry, model);
+      if (title !== previousRole) {
+        const section = entry.role === "context" || entry.role === "memory" || entry.role === "unknown";
+        const label = element("li", section ? "conversation-work-section" : "conversation-work-attribution sr-only", title);
+        label.dataset.role = entry.role;
+        list.appendChild(label);
+        previousRole = title;
+      }
       row.classList.add("conversation-work-entry");
       row.dataset.entryId = entry.id;
       row.dataset.kind = entry.kind;
@@ -171,11 +165,39 @@ export function createConversationWorkTimeline({ documentRoot = document, onOpen
     return state.toggle === toggle;
   }
 
+  async function showCommandResults(requestId, state, toggle, entries, input) {
+    const actions = entries.filter(entry => entry.kind === "tool").map(entry => entry.action)
+      .filter(action => action.command?.executionId && !action.command.notStarted);
+    const generation = actions[0]?.command.generation;
+    if (!generation || actions.some(action => action.command.generation !== generation)) return;
+    // A blocked request is terminal even though its timeline stays expanded.
+    if (!input.hasFinalAnswer && !input.events?.some(event => event.requestId === requestId &&
+      isBlockedCompletion(event) && (!event.generation || event.generation === generation))) return;
+    if (state.results?.generation !== generation)
+      state.results = { generation, pending: loadCommandResults(requestId, generation) };
+    const current = state.results;
+    let results;
+    try {
+      results = await current.pending;
+    } catch {
+      // Keep event facts visible and let the next opening retry this request.
+      if (state.results === current) state.results = undefined;
+      return;
+    }
+    if (requests.get(requestId) !== state || state.toggle !== toggle) return;
+    const byId = new Map(results.map(result => [result.executionId, result]));
+    for (const action of actions) {
+      const result = byId.get(action.command.executionId);
+      if (result) tools.showCommandResult(requestId, action, result);
+    }
+  }
+
   function createNode(input = {}) {
     const model = input.summaryModel || buildConversationActivityModel(input);
     if (!model.requestId) return null;
-    const entries = buildConversationWorkTimeline({ ...input, requestId: model.requestId });
-    if (!hasTimelineContent(model, entries)) return null;
+    const entries = buildConversationWorkTimeline({ ...input, requestId: model.requestId })
+      .filter(entry => entry.kind !== "event" || !isGenericDelegatedProgressEvent(entry.event));
+    if (!entries.length && !model.sources.length) return null;
     const hasFinalAnswer = input.hasFinalAnswer === true;
     const state = requestState(model.requestId, hasFinalAnswer);
     const section = element("section", "conversation-work-timeline");
@@ -196,11 +218,16 @@ export function createConversationWorkTimeline({ documentRoot = document, onOpen
     const sourceCards = sources.createNode(model.sources);
     if (sourceCards) panel.appendChild(sourceCards);
     section.append(header, panel);
+    let requested = false;
     function updateVisibility() {
       const expanded = !hasFinalAnswer || state.expanded;
       panel.hidden = !expanded;
       toggle.textContent = expanded ? "Hide timeline" : "Show timeline";
       toggle.setAttribute("aria-expanded", String(expanded));
+      if (expanded && !input.streaming && loadCommandResults && (!requested || !state.results)) {
+        requested = true;
+        void showCommandResults(model.requestId, state, toggle, entries, input);
+      }
     }
     toggle.addEventListener("click", () => {
       if (!isCurrentCompletedToggle(model.requestId, state, toggle, hasFinalAnswer)) return;

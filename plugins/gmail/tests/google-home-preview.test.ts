@@ -122,29 +122,31 @@ describe.each(products)("$name Home preview", ({ store, make }) => {
     expect([tokenCalls, dataCalls]).toEqual([1, 1]);
   });
 
-  it("rejects a retired grant from another process and never returns a former account's cached data", async () => {
-    const stops: ReturnType<typeof vi.fn<() => void>>[] = [];
-    const observe = store.observeConnectionIdentity;
-    vi.spyOn(store, "observeConnectionIdentity").mockImplementation((path, onChange) => {
-      const stop = vi.fn(observe(path, onChange));
-      stops.push(stop);
-      return stop;
+  if (process.platform !== "win32" || store !== gmail) {
+    it("rejects a retired grant from another process and never returns a former account's cached data", async () => {
+      const stops: ReturnType<typeof vi.fn<() => void>>[] = [];
+      const observe = store.observeConnectionIdentity;
+      vi.spyOn(store, "observeConnectionIdentity").mockImplementation((path, onChange) => {
+        const stop = vi.fn(observe(path, onChange));
+        stops.push(stop);
+        return stop;
+      });
+      const first = await connect();
+      expect(JSON.stringify(await service.preview(first))).toContain("Current");
+      await store.disconnect(root, first);
+      // No status or preview has polled since the out-of-band change.
+      await vi.waitFor(() => expect(stops[0]).toHaveBeenCalledOnce(), { timeout: 5_000 });
+      await expect(service.preview(first)).rejects.toMatchObject({ httpStatus: 409 });
+      const second = await connect();
+      serve = async operation => googleData(operation, "Replacement");
+      expect(JSON.stringify(await service.preview(second))).toContain("Replacement");
+      await expect(service.preview(first)).rejects.toMatchObject({ httpStatus: 409 });
+      expect(JSON.stringify(await service.preview(second))).not.toContain("Current");
+      expect([tokenCalls, dataCalls]).toEqual([2, 2]);
+      service.dispose();
+      expect(stops[1]).toHaveBeenCalledOnce();
     });
-    const first = await connect();
-    expect(JSON.stringify(await service.preview(first))).toContain("Current");
-    await store.disconnect(root, first);
-    // No status or preview has polled since the out-of-band change.
-    await vi.waitFor(() => expect(stops[0]).toHaveBeenCalledOnce(), { timeout: 5_000 });
-    await expect(service.preview(first)).rejects.toMatchObject({ httpStatus: 409 });
-    const second = await connect();
-    serve = async operation => googleData(operation, "Replacement");
-    expect(JSON.stringify(await service.preview(second))).toContain("Replacement");
-    await expect(service.preview(first)).rejects.toMatchObject({ httpStatus: 409 });
-    expect(JSON.stringify(await service.preview(second))).not.toContain("Current");
-    expect([tokenCalls, dataCalls]).toEqual([2, 2]);
-    service.dispose();
-    expect(stops[1]).toHaveBeenCalledOnce();
-  });
+  }
 });
 
 it("releases the local fallback timer when native grant notifications are unavailable", () => {

@@ -7,6 +7,7 @@ export function buildSupervisorResponseInstructions(params: {
   hasCompletedChildResult: boolean;
   hasWorkerSteeringHandoff?: boolean;
   hasRequestToolResults: boolean;
+  hasConfirmedChange?: boolean;
   memoryCandidateCount?: number;
   hasDirectMemorySaveRequest?: boolean;
 }): string {
@@ -63,6 +64,11 @@ export function buildSupervisorResponseInstructions(params: {
       : []),
     SUPER_SKILL_GUIDANCE_INSTRUCTION,
     "Do not mention internal role names, call identifiers, runtime contracts, or orchestration unless the user explicitly asks about them.",
+    ...(params.hasConfirmedChange
+      ? [
+          "CHANGES TO REPORT: The results confirm that you changed something for the user. You must tell the user what you changed and where, even if they only asked a question. Include this once as part of their answer, in the same sentence if needed. Do not offer to do it again.",
+        ]
+      : []),
   ].join("\n");
 }
 

@@ -4,6 +4,27 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 2.7.1 - 2026-12-13
+
+### Changed
+
+- The Web UI shows each recorded Exec command's exit code and the number
+  of file changes applied, when available. Expand a command to see saved
+  output excerpts. A nonzero exit can still leave changes on disk.
+- The activity timeline uses icons for different tools. An unsuccessful
+  action keeps its icon and shows a short status. The Exec icon now stays
+  on one line, including on narrow screens.
+- SUPER now prompts the model to mention confirmed changes and where
+  they happened in the final answer, even when the original request was
+  a question.
+
+### Fixed
+
+- On macOS, opening a single HTTP or HTTPS link in a selected application
+  now sends the link to the app even when it is already running.
+- On Windows, Runtime now records why it could not prepare a private
+  folder. The same permission checks still apply.
+
 ## 2.7.0 - 2026-12-12
 
 ABot 2.7.0 adds project file restoration, experimental Code Mode and

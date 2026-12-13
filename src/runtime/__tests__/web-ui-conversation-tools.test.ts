@@ -53,6 +53,55 @@ function action(
 }
 
 describe("conversation tool activity", () => {
+  test.each([
+    ["read_file", "file"], ["read_text", "file"], ["create_text", "create"],
+    ["edit_file", "edit"], ["list_directory", "folder"], ["local_search", "search"],
+    ["memory_get", "memory"], ["web_fetch", "web"], ["calendar_list_events", "calendar"],
+    ["plugin.search-records", "search"], ["research", "tool"], ["unknown", "tool"],
+  ])("keeps the %s icon across outcomes regardless of the title and target", (tool, icon) => {
+    const renderer = createConversationTools({ documentRoot: toolDom() });
+    const render = (status: ConversationToolAction["status"]) => {
+      const node = renderer.createNode({
+        requestId: "same-request",
+        actions: [action({ tool, status, title: "Exec", target: "read_file" })],
+      })!;
+      const symbol = child(node, ".conversation-tool-symbol");
+      expect(symbol.dataset.icon).toBe(icon);
+      expect(symbol.textContent).toBe("");
+      return (symbol as unknown as HTMLElement).innerHTML;
+    };
+    const completed = render("completed");
+    expect(completed).toContain("<svg");
+    expect(render("running")).toBe(completed);
+    expect(render("failed")).toBe(completed);
+  });
+
+  test.each(["exec", "exec_wait", "exec_cancel"])("draws %s as a single terminal SVG with no wrapping text", tool => {
+    const node = createConversationTools({ documentRoot: toolDom() }).createNode({
+      requestId: "request-1",
+      actions: [action({ tool, status: "recorded", statusLabel: "3 file changes applied · Exit code 1" })],
+    })!;
+    const symbol = child(node, ".conversation-tool-symbol");
+    expect(symbol.dataset.icon).toBe("terminal");
+    expect(symbol.textContent).toBe("");
+    expect((symbol as unknown as HTMLElement).innerHTML).toMatch(/^<svg [^>]+><path [^>]+><\/svg>$/);
+    expect(child(node, ".conversation-tool-status").textContent).toBe("3 file changes applied · Exit code 1");
+  });
+
+  test("never inserts a plugin identifier or raw error into the summary markup", () => {
+    const untrusted = '<img src=x onerror="alert(1)">';
+    const node = createConversationTools({ documentRoot: toolDom() }).createNode({
+      requestId: "request-1",
+      actions: [action({ tool: untrusted, status: "failed", statusLabel: "Not completed",
+        received: [{ label: "Error", value: untrusted }] })],
+    })!;
+    const symbol = child(node, ".conversation-tool-symbol");
+    expect(symbol.dataset.icon).toBe("tool");
+    expect((symbol as unknown as HTMLElement).innerHTML).not.toContain(untrusted);
+    expect(child(node, ".conversation-tool-summary").textContent).not.toContain(untrusted);
+    expect(child(node, ".conversation-tool-status").textContent).toBe("Not completed");
+  });
+
   test("renders one native disclosure with compact status and recorded sent/received evidence", () => {
     const renderer = createConversationTools({ documentRoot: toolDom() });
     const node = renderer.createNode({

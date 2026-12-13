@@ -794,7 +794,7 @@ const totalSize = pack.files.reduce((sum, file) => sum + file.size, 0);
 // The EA decision repair format adds one module/declaration pair.
 // Includes checkpoint recovery, shared Worker controls and reply startup replay; Docker sandbox setup availability adds one module/declaration pair.
 // macOS document writeback and shared write outcomes add six module/declaration pairs.
-const maxFileCount = 6_420; // The executable-bit probe adds one module/declaration pair.
+const maxFileCount = 6_423; // Web UI command activity and the local command results route bring the inventory to 6,421.
 // Onboarding plugin pages and bundled-source identification add three files and 9,085 unpacked bytes.
 // Request-scoped sandbox writeback adds three module/declaration pairs.
 // The Windows staging reader and its bundled Companion code add 6,534 unpacked bytes.

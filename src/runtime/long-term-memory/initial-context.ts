@@ -59,17 +59,19 @@ export function projectExecutionAgentMemory(
   request: RequestExecutionScope,
   initial: RoleInitialMemory | undefined,
   steering: RequestSteeringSnapshot,
+  memoryRecallMessage?: ChatMessage,
 ) {
   if (!usesInitialExecutionMemory(request)) return { memoryMessage: undefined, authoringContext: undefined, authoringEnabled: false } as const;
+  const memoryMessage = memoryRecallMessage ? undefined : projectInitialMemoryMessage(initial);
   const authoringContext = initial?.knowledge
     ? buildConversationMemoryAuthoringContext(request, steering, {
         ...initial.knowledge, referenceTime: new Date().toISOString(),
-      })
+      }, memoryMessage)
     : undefined;
   // The final response uses the authoring targets from this initial snapshot.
   if (authoringContext) markInvocationContextMessage(authoringContext.message);
   return Object.freeze({
-    memoryMessage: projectInitialMemoryMessage(initial),
+    memoryMessage,
     authoringContext,
     authoringEnabled: canAuthorConversationMemory(request, authoringContext),
   });

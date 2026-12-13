@@ -115,7 +115,7 @@ describe("unified work timeline chronology", () => {
       .toEqual(["planner", "unknown", "unknown", "reviewer"]);
   });
 
-  test.each(["stage", "delegation", "return"])("attributes canonical plan diagnostics using explicit Planner %s evidence", (source) => {
+  test.each(["stage", "delegation", "return"])("omits plan reports only with explicit Planner %s evidence", (source) => {
     const binding = { callerRole: "supervisor", callerCallId: "root-1", childRole: "planner", childCallId: "planner-1", objective: "Plan the work" };
     const evidence: Record<string, Event> = {
       stage: event("runtime.stage", 1, { stage: "planner" }),
@@ -127,11 +127,38 @@ describe("unified work timeline chronology", () => {
       event("planner.plan.item.started", 3, { item: { id: "item-1", title: "Do work", status: "in_progress" } }),
       event("Plan 1/2", 4, { stage: "development_plan", payload: { plan: { summary: "Exact plan" } } }),
     ];
-    const entries = build([evidence[source]!, ...plans]);
-    const diagnostics = entries.filter((entry) => entry.kind === "event").filter((entry) => plans.includes(entry.event));
-    expect(diagnostics).toHaveLength(plans.length);
-    expect(diagnostics.map((entry) => entry.role)).toEqual(["planner", "planner", "planner"]);
-    expect(diagnostics.map((entry) => entry.event)).toEqual(plans);
+    const events = [evidence[source]!, ...plans, event("Displayed item", 5, { eventName: "planner.plan.item.completed" })];
+    expect(build(events)).toEqual(build([evidence[source]!]));
+  });
+
+  test("keeps Planner actions, failures, handoffs and unrelated notices in their original order", () => {
+    const binding = { callerRole: "supervisor", callerCallId: "root", childRole: "planner", childCallId: "plan", objective: "Check files" };
+    const actions = [
+      event("role.delegated", 1, binding),
+      tool("tool.started", 3, { executorRole: "planner", intent: "Read file" }),
+      tool("tool.failed", 4, { executorRole: "planner", ok: false }),
+      event("custom.notice", 5, { stage: "planner", summary: "Planner plan updated" }),
+      event("plan error", 6, { stage: "development_plan", tone: "failed", summary: "Invalid plan" }),
+      event("role.returned", 8, { ...binding, outcome: "failed", summary: "Could not verify" }),
+    ];
+    const events = [...actions, event("planner.plan.updated", 2), event("planner.plan.item.started", 7)];
+    const before = structuredClone(events);
+    const entries = build(events);
+    expect(entries.map(entry => entry.kind)).toEqual(["delegation", "message", "tool", "event", "event", "return"]);
+    expect(entries[2]).toMatchObject({ role: "planner", action: { status: "failed" } });
+    expect(entries.at(-1)).toMatchObject({ receipt: { outcome: "failed", summary: "Could not verify" } });
+    expect(events).toEqual(before);
+  });
+
+  test("keeps a blocked step in history after the Planner replaces the current plan", () => {
+    const item = { id: "read", title: "Read unavailable file", status: "blocked" };
+    const blocked = [
+      event("planner.plan.item.blocked", 2),
+      event("Blocked step", 3, { stage: "development_plan", item }),
+      event("Blocked step", 4, { stage: "development_plan", payload: { item } }),
+    ];
+    const entries = build([event("runtime.stage", 1, { stage: "planner" }), ...blocked, event("planner.plan.updated", 5)]);
+    expect(entries.slice(1).map(entry => entry.kind === "event" && entry.event)).toEqual(blocked);
   });
 
   test("keeps EA plan reports with the root and never infers actual tool ownership from plan display", () => {

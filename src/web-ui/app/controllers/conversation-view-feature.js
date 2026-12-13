@@ -37,5 +37,14 @@ export function createConversationViewFeature({
     canAutoOpen: () => !filePreview.isOpen(),
   });
   const files = createConversationFilesFeature({ client: filePreviewClient, getScope, filePreview, documentRoot, recoveryUrl:fileRecoveryUrl });
-  return createConversationView({ ...viewOptions, filePreview, projectChanges, files, sparkActions });
+  async function loadCommandResults(requestId, generation) {
+    const { environmentId, sessionId } = getScope();
+    if (!environmentId || !sessionId) return [];
+    const results = await filePreviewClient.loadCommandResults({ environmentId, sessionId, requestId, generation });
+    const current = getScope();
+    if (current.environmentId !== environmentId || current.sessionId !== sessionId) return [];
+    return results;
+  }
+  return createConversationView({ ...viewOptions, filePreview, projectChanges, files, sparkActions,
+    loadCommandResults: filePreviewClient?.loadCommandResults ? loadCommandResults : undefined });
 }

@@ -24,9 +24,13 @@ export class WindowsAccessWorker {
   }
 
   close(): void {
+    this.stop(transportError());
+  }
+
+  private stop(error: Error): void {
     if (this.closed) return;
     this.closed = true;
-    this.pending?.reject(transportError());
+    this.pending?.reject(error);
     this.pending = undefined;
     const child = this.child;
     if (!child) return;
@@ -39,7 +43,9 @@ export class WindowsAccessWorker {
   private send(path: string, create: boolean): Promise<void> {
     if (this.closed) return Promise.reject(transportError());
     this.stderrBytes = 0;
-    const timer = setTimeout(() => this.close(), 10_000);
+    const timer = setTimeout(() => {
+      this.stop(new Error("windows_access_worker_failed", { cause: "windows_access_timeout" }));
+    }, 10_000);
     return new Promise<void>((resolve, reject) => {
       this.pending = {resolve, reject};
       try {

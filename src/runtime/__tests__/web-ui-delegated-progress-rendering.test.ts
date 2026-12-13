@@ -66,45 +66,70 @@ function expectNoGenericRows(root: ContextElement) {
   }
 }
 
-describe("generic status text without hiding recorded agent chips", () => {
+describe("timeline actions without decorative agent labels", () => {
   test.each(statuses.flatMap((status) => modes.map((mode) => ({ ...status, mode }))))(
-    "renders the $role chip with no other evidence ($mode)", async (status) => {
+    "keeps a standalone $role status out of the timeline ($mode)", async (status) => {
       const input = [progress(status)]; const before = structuredClone(input);
       const harness = await ingress(input, status.mode);
       const { messagesList } = viewFor(harness.state);
-      const chips = nodes(messagesList, ".conversation-work-role");
-      expect(chips.map((chip) => chip.dataset.role)).toEqual([status.role]);
-      expect(chips[0]?.querySelector(".conversation-work-role-title")?.textContent).toBe(status.title);
-      expect(nodes(messagesList, ".conversation-work-entry")).toHaveLength(0);
+      expect(messagesList.querySelector(".conversation-work-timeline")).toBeNull();
       expectNoGenericRows(messagesList);
-      const panel = messagesList.querySelector(".conversation-work-panel")!;
-      expect(panel).not.toBeNull();
-      expect(panel.contains(chips[0]!)).toBe(true);
-      expect(panel.hidden).toBe(status.mode === "restored-completed");
-      if (status.mode === "restored-completed") {
-        messagesList.querySelector(".conversation-work-toggle")!.dispatch("click");
-        expect(panel.hidden).toBe(false);
-        expect(messagesList.textContent).toContain("Saved final answer");
-      }
+      if (status.mode === "restored-completed") expect(messagesList.textContent).toContain("Saved final answer");
       expect(harness.state.events).toHaveLength(1);
       expect(input).toEqual(before);
     },
   );
 
-  test.each(modes)("keeps role chronology and deduplicates adjacent same-role headers (%s)", async (mode) => {
-    const input = [progress(statuses[0]!, 1), progress(statuses[1]!, 2), progress(statuses[1]!, 3),
-      progress(statuses[2]!, 4), progress(statuses[3]!, 5), progress(statuses[1]!, 6)];
+  test.each(modes)("keeps action owners accessible across role changes without visible chips (%s)", async (mode) => {
+    const input = statuses.flatMap((status, index) => [
+      progress(status, 2 * index + 1), { ...progress(status, 2 * index + 2), message: "Checking " + status.role },
+    ]);
     const harness = await ingress(input, mode);
     const { view, messagesList } = viewFor(harness.state);
-    const expected = ["planner", "worker", "reviewer", "supervisor", "worker"];
-    expect(nodes(messagesList, ".conversation-work-role").map((chip) => chip.dataset.role)).toEqual(expected);
-    expectNoGenericRows(messagesList);
+    function checkRows() {
+      const labels = nodes(messagesList, ".conversation-work-attribution");
+      expect(labels.map(node => node.textContent)).toEqual(statuses.map(status => status.title));
+      expect(labels.every(node => node.classList.contains("sr-only"))).toBe(true);
+      expect(nodes(messagesList, ".conversation-work-entry").map(row => row.dataset.role)).toEqual(statuses.map(s => s.role));
+      expect(messagesList.querySelector(".conversation-work-role")).toBeNull();
+      expect(messagesList.textContent).not.toContain("Performs assigned tasks");
+    }
+    checkRows();
     view.render();
-    expect(nodes(messagesList, ".conversation-work-role").map((chip) => chip.dataset.role)).toEqual(expected);
-    expectNoGenericRows(messagesList);
+    checkRows();
   });
 
-  test("retains actual errors, authored text and tool details beside the chips", async () => {
+  test.each(modes)("keeps successive Worker actions together and the full plan above the composer (%s)", async (mode) => {
+    const item = { id: "read", title: "Check files", order: 1 };
+    const plan = { summary: "Check both files", items: [{ ...item, status: "in_progress" }], completed: 0, total: 1 };
+    const report = (sequence: number) => ({ ...progress(statuses[0]!, sequence), stage: "development_plan", phase: "updated",
+      name: "Planner plan: 0/1 complete", message: undefined, plan });
+    const read = (sequence: number, path: string) => ({ ...progress(statuses[1]!, sequence), name: "tool.completed",
+      message: undefined, tool: "read_file", executorRole: "worker", executionId: path, ok: true, meta: { path } });
+    const input = [progress(statuses[0]!), report(2), progress(statuses[1]!, 3), read(4, "first.css"),
+      progress(statuses[0]!, 5), report(6), progress(statuses[1]!, 7), read(8, "second.js"),
+      { ...report(9), name: "Planner completed: Check files", plan: undefined, item: { ...item, status: "done" },
+        planTotal: 1, planCompleted: 1 }];
+    const harness = await ingress(input, mode);
+    const { messagesList } = viewFor(harness.state);
+    expect(nodes(messagesList, ".conversation-work-attribution").map(label => label.dataset.role)).toEqual(["worker"]);
+    expect(nodes(messagesList, ".conversation-work-entry").map(row => row.dataset.kind)).toEqual(["tool", "tool"]);
+    const tools = nodes(messagesList, ".conversation-tool");
+    expect(tools[0]?.textContent).toContain("first.css");
+    expect(tools[1]?.textContent).toContain("second.js");
+    expect(harness.plan()).toMatchObject({ completed: 1, total: 1, items: [{ id: "read", status: "done" }] });
+  });
+
+  test("does not offer an empty timeline while only the composer has progress", async () => {
+    const harness = await ingress([progress(statuses[0]!), {
+      ...progress(statuses[0]!, 2), name: "planner.plan.created", stage: "development_plan",
+      phase: "created", message: undefined, plan: { items: [{ title: "Check files", status: "pending" }] },
+    }], "live");
+    expect(harness.plan()?.items).toHaveLength(1);
+    expect(viewFor(harness.state).messagesList.querySelector(".conversation-work-timeline")).toBeNull();
+  });
+
+  test("retains actual errors, authored text and tool details without chips", async () => {
     const input = [progress(statuses[1]!, 1), {
       ...progress(statuses[1]!, 2), name: "tool.completed", message: undefined,
       tool: "read_file", executionId: "read-1", executorRole: "worker", ok: true,
@@ -115,7 +140,7 @@ describe("generic status text without hiding recorded agent chips", () => {
     harness.state.messages.push({ id: "authored-update", role: "assistant", kind: "user_interaction", requestId,
       text: statuses[2]!.message, streaming: false, eventSequence: 6 });
     const { messagesList } = viewFor(harness.state);
-    expect(nodes(messagesList, ".conversation-work-role").map((chip) => chip.dataset.role))
+    expect(nodes(messagesList, ".conversation-work-attribution").map(label => label.dataset.role))
       .toEqual(["worker", "reviewer", "supervisor"]);
     expect(messagesList.textContent).toContain("Checking the requested report");
     expect(messagesList.textContent).toContain("Report unavailable");

@@ -6,10 +6,12 @@ import type { LearningKnowledgeEntry, LearningKnowledgeContext } from "../matura
 import type { ConversationMemoryEvidence } from "../maturation/evidence-contracts.js";
 import { buildMemoryRetrievalQuery } from "../response-context.js";
 import { traceDebug } from "../../observability/debug-logger.js";
+import { projectAuthoringEntries, type AuthoringDisplayEntry } from "./display-entries.js";
 
 export type ConversationMemoryAuthoringContext = Readonly<{
   evidence: ConversationMemoryEvidence;
   targets: ReadonlyMap<string, LearningKnowledgeEntry>;
+  displayEntries: readonly AuthoringDisplayEntry[];
   omitted: number;
   userMessages: readonly string[];
   message: ChatMessage;
@@ -28,9 +30,10 @@ export function canAuthorConversationMemory(
 export async function prepareConversationMemoryAuthoring(
   request: Pick<RequestExecutionScope, "longTermMemory" | "requestId" | "sessionId" | "prompt" | "abortSignal">,
   steering: RequestSteeringSnapshot,
+  passiveMessage?: ChatMessage,
 ): Promise<ConversationMemoryAuthoringContext | undefined> {
   const context = await prepareConversationMemoryKnowledge(request, steering);
-  return context ? buildConversationMemoryAuthoringContext(request, steering, context) : undefined;
+  return context ? buildConversationMemoryAuthoringContext(request, steering, context, passiveMessage) : undefined;
 }
 
 export async function prepareConversationMemoryKnowledge(
@@ -60,6 +63,7 @@ export function buildConversationMemoryAuthoringContext(
   request: Pick<RequestExecutionScope, "requestId" | "sessionId" | "prompt">,
   steering: RequestSteeringSnapshot,
   context: Pick<LearningKnowledgeContext, "entries" | "omitted" | "referenceTime">,
+  passiveMessage?: ChatMessage,
 ): ConversationMemoryAuthoringContext {
   const evidence = Object.freeze({
     sourceSessionId: request.sessionId,
@@ -72,8 +76,9 @@ export function buildConversationMemoryAuthoringContext(
   // Project only contract fields, including when entries come from a saved checkpoint.
   const entries = context.entries.map(projectConversationMemoryKnowledgeEntry);
   const targets = new Map(entries.map((entry, index) => [`k${index + 1}`, Object.freeze(entry)]));
+  const displayEntries = projectAuthoringEntries(targets, passiveMessage);
   return Object.freeze({
-    evidence, targets, omitted: context.omitted,
+    evidence, targets, displayEntries, omitted: context.omitted,
     userMessages: Object.freeze([request.prompt, ...steering.updates.map(({ text }) => text)]),
     message: Object.freeze({ role: "system" as const, content: JSON.stringify({
       kind: "conversation_memory_authoring_reference_v1",
@@ -84,7 +89,7 @@ export function buildConversationMemoryAuthoringContext(
       targetPolicy: "null_creates_candidate_only_use_supplied_mutable_refs_for_updates",
       omitted: context.omitted,
       omissionMeaning: "unlisted_knowledge_is_unknown_and_cannot_be_targeted",
-      entries: [...targets].map(([ref, { id: _id, version: _version, ...entry }]) => ({ ref, ...entry })),
+      entries: displayEntries,
     }) }),
   });
 }

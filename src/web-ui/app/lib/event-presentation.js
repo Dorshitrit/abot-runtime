@@ -5,6 +5,7 @@ import { isDiscardedCompaction } from "./context-compaction-state.js";
 import { basketActivitySummary, basketStatusLabel } from "./tool-basket-activity-fields.js";
 import { textOf } from "./text-format.js";
 import { isStopResult } from "./request-stop-state.js";
+import { commandActivity, commandLabel } from "./command-activity.js";
 import { FILE_PAYLOAD_TOOL_REQUEST_LABEL, isFilePayloadToolRequest } from "./file-payload-handoff.js";
 import {
   isRoleDelegationEvent,
@@ -205,6 +206,8 @@ export function formatEventLabel(message) {
     return status || textOf(message.output) || "Runtime state";
   }
   if (name === "tool.intent") return "Next action";
+  const command = commandActivity(message);
+  if (command) return `${titleCaseEventValue(message.tool || message.toolActivity.tool)} · ${commandLabel(command)}`;
   if (isUncompletedToolEvent(message))
     return uncompletedToolLabel(message, name);
   if (name.startsWith("tool.")) {
@@ -228,6 +231,7 @@ function uncompletedToolLabel(message, name) {
 
 export function formatEventDetail(message) {
   if (isFilePayloadToolRequest(message)) return "";
+  if (commandActivity(message)) return textOf(message.error || message.reason || message.intent);
   if (basketStatusLabel(message) !== undefined) return "";
   const basketSummary = basketActivitySummary(message);
   if (basketSummary !== undefined) return basketSummary;
@@ -266,6 +270,7 @@ export function formatEventDetail(message) {
 }
 
 export function eventTone(message) {
+  if (commandActivity(message)) return "neutral";
   if (isDiscardedCompaction(message)) return "neutral";
   if (isFilePayloadToolRequest(message)) return "neutral";
   if (isRoleReturnEvent(message)) return "neutral";

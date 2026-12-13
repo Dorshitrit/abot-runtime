@@ -65,7 +65,7 @@ export async function runExecutionAgentAuthoredResponse(
   );
   assertBoundModelStepSteeringCurrent(requestSteering, boundSteeringVersion);
   const memoryContext = projectExecutionAgentMemory(
-    request, options.head.state.initialMemory, options.steeringSnapshot,
+    request, options.head.state.initialMemory, options.steeringSnapshot, options.memoryRecallMessage,
   );
   const memoryMessage = options.memoryRecallMessage ?? memoryContext.memoryMessage;
   const maxResponseChars = Math.min(

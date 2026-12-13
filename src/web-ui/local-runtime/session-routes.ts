@@ -1,15 +1,17 @@
 import { assertOrdinaryWebSession } from "../../runtime/agents/session-association.js";
 import { historyPageOptions, publicHistorySnapshot } from "./history-pagination.js";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RuntimeEnvironment, JsonObject } from "./contracts.js";
 import { deleteSessionWithAttachments } from "../../runtime/session/session-attachment-deletion.js";
 import { deleteSessionAttachmentsIfSupported } from "./attachment-routes.js";
 import { WebSessionReadStates } from "../session-read-state/service.js";
 import { sendJson } from "./http.js";
+import { sendCommandResults } from "./command-results.js";
 import type { WorkspaceChangeNotifier } from "./workspace-notifications.js";
 import { isSparkSession, SPARK_SESSION_ID } from "../../sessions/spark-session.js";
 
 type SessionRouteRequest = {
+  request?: IncomingMessage;
   url?: URL;
   method: string;
   segments: string[];
@@ -63,6 +65,10 @@ export class WebSessionRoutes {
       return true;
     }
     const sessions = environment.services.sessions;
+    if (method === "GET" && action === "command-results") {
+      await sendCommandResults(request.request, response, request.url, environmentId, environment, sessionId);
+      return true;
+    }
     if (method === "GET" && action === "messages") {
       let snapshot;
       try { snapshot = await sessions.getSessionSnapshot(sessionId, historyPageOptions(request.url, environment.services.config)); }

@@ -1,4 +1,5 @@
 import { recordedPresentationRole } from "./role-presentation.js";
+import { commandActivity } from "./command-activity.js";
 import { getRecord, titleCaseEventValue } from "./event-presentation.js";
 import { projectConversationFileReference } from "./conversation-file-reference.js";
 import { computerInputFields } from "./tool-computer-activity-fields.js";
@@ -195,6 +196,7 @@ export function projectToolActivityEvent(message) {
   const completed = name === "tool.completed";
   const presentationRole = recordedPresentationRole(message.executorRole, message.presentationRole);
   const terminal = isTerminalToolExecutionEvent(name);
+  const command = commandActivity(message);
   const params = getRecord(meta.params);
   const inputMeta = { ...meta, params };
   const fileReference = projectConversationFileReference(message);
@@ -202,6 +204,7 @@ export function projectToolActivityEvent(message) {
   const basket = basketActivityFields(meta, tool, terminal, message.ok);
   const activity = basket ?? skill ?? automationActivityFields(meta, tool) ?? scheduleActivityFields(meta, tool);
   return {
+    ...(command ? { command } : {}),
     ...(fileReference ? { fileReference } : {}),
     ...(terminal && (meta.commandSandbox === true || meta.sandboxRequired === true || meta.sandboxFiles)
       ? { sandboxCommand: true } : {}),

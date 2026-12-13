@@ -79,9 +79,9 @@ describe("tool activity timeline availability", () => {
     };
     const node = render([event], "request-1", false);
     expect(child(node, ".conversation-tool-status").textContent).toBe(
-      "Not completed",
+      "File not found",
     );
-    expect(child(node, ".conversation-tool-symbol").textContent).toBe("−");
+    expect(child(node, ".conversation-tool-symbol").dataset.icon).toBe("file");
     expect(
       child(node, ".conversation-activity-facts").textContent,
     ).not.toContain("failed");

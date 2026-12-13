@@ -64,7 +64,9 @@ test("each check gets a fresh ten-second deadline when its turn starts", async (
   child.stdout.write("4\n");
   await denied;
   const thirdSent = once(child.stdin, "data");
-  const timedOut = expect(worker.verify("unanswered", false)).rejects.toThrow("windows_access_worker_failed");
+  const timedOut = expect(worker.verify("unanswered", false)).rejects.toMatchObject({
+    message: "windows_access_worker_failed", cause: "windows_access_timeout",
+  });
   await thirdSent;
   await vi.advanceTimersByTimeAsync(10_000);
   await timedOut;

@@ -116,10 +116,18 @@
 
 .conversation-tool-symbol,
 .conversation-tool-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  width: 12px;
+  width: 15px;
+  height: 15px;
   color: var(--muted);
-  text-align: center;
+}
+
+.conversation-tool-symbol svg {
+  width: 100%;
+  height: 100%;
 }
 
 .conversation-tool-status,
@@ -128,13 +136,16 @@
   color: var(--muted);
 }
 
-.conversation-tool.is-completed .conversation-tool-symbol {
-  color: var(--green);
+.conversation-tool-status {
+  max-width: 45%;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 
 .conversation-tool.is-failed .conversation-tool-symbol,
+.conversation-tool.is-failed .conversation-skill-icon,
 .conversation-tool.is-failed .conversation-tool-status {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--amber) 75%, var(--muted));
 }
 
 .conversation-tool.is-awaiting_approval .conversation-tool-status,
@@ -150,7 +161,7 @@
 
 .conversation-tool-body {
   padding: 1px 4px 6px;
-  padding-inline-start: 22px;
+  padding-inline-start: 25px;
 }
 
 .conversation-tool-intent,

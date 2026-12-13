@@ -5,6 +5,7 @@ export interface ToolActivityField {
 }
 
 export interface ConversationToolAction {
+  command?: { generation: string; executionId: string; exitCode?: number; processStatus?: string; notStarted?: true };
   fileReference?: ConversationFileReference;
   skillRead?: true;
   id: string;
@@ -19,6 +20,7 @@ export interface ConversationToolAction {
     | "running"
     | "awaiting_approval"
     | "tool_requested"
+    | "recorded"
     | "completed"
     | "failed"
     | "empty"

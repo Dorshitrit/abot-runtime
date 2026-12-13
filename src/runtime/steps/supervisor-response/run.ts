@@ -115,7 +115,8 @@ export async function runSupervisorAuthoredResponse(
     initialMemoryMessage: memoryEnabled ? options.initialMemoryMessage : undefined,
   };
   const memoryAuthoringContext = memoryEnabled && options.memoryCandidates === undefined
-    ? await prepareConversationMemoryAuthoring(request, steeringSnapshot)
+    ? await prepareConversationMemoryAuthoring(request, steeringSnapshot,
+        inputOptions.memoryRecallMessage ? undefined : inputOptions.initialMemoryMessage)
     : undefined;
   assertBoundModelStepSteeringCurrent(requestSteering, boundSteeringVersion);
   let memoryCandidates = memoryEnabled ? options.memoryCandidates ?? Object.freeze([]) : Object.freeze([]);

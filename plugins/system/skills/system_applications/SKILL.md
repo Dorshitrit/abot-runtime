@@ -6,6 +6,6 @@ Launch with the catalog id, not an executable path. executableResolution only re
 
 For native resolution or a specific evidenced location, use bounded system_command inspection, and inspect an ambiguous wrapper, script or link. Avoid full-disk searches and repeated audits without a concrete missing fact.
 
-system_launch accepts raw arguments on macOS only. On Windows/Linux, pass arguments through the application's own command interface via system_command.
+On macOS, pass a complete HTTP or HTTPS URL as the only argument to system_launch to open it in the selected app. Encode spaces in the URL. Other argument lists are passed as raw startup arguments. On Windows/Linux, pass arguments through the application's own command interface via system_command.
 
 A launch receipt proves dispatch only, not a window or the requested effect. A running application's command line does not list its open documents or tabs, so absence there does not prove a URL failed. Do not relaunch only because verification is unavailable.

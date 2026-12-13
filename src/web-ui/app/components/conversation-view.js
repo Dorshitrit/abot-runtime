@@ -38,6 +38,7 @@ export function createConversationView({
   canOpenSchedule = () => true,
   filePreview = { reset() {}, syncScope() {}, setWorkspace() {} },
   projectChanges, files,
+  loadCommandResults,
   sparkActions = { createNode: () => null },
   scrollBehavior = null,
   preserveMessageHistory = false,
@@ -62,6 +63,7 @@ export function createConversationView({
     onOpenFile: filePreview.open,
     canOpenFile: filePreview.canOpen,
     createFileChanges: projectChanges?.createFileNode,
+    loadCommandResults,
     onVisibilityChange: projectChanges?.activateVisible,
   });
   const conversationReasoning = createConversationReasoning({ documentRoot });

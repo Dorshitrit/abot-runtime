@@ -194,6 +194,13 @@ function isCanonicalPlanDiagnostic(event) {
   return eventName(event).startsWith("planner.plan.");
 }
 
+// A later plan may replace a blocked item in the composer. Keep the original issue in history.
+function isPlanIssue(event) {
+  if (eventName(event) === "planner.plan.item.blocked") return true;
+  if ((event.item ?? event.payload?.item)?.status === "blocked") return true;
+  return Boolean(event.error) || event.tone === "failed" || eventTone(event) === "failed";
+}
+
 function hasRecordedPlannerRole({ event, update }) {
   if (update) return false;
   if (event.toolActivity || eventName(event).startsWith("tool.")) return false;
@@ -229,8 +236,10 @@ function projectNonToolEntry(record, memoryActivities, memorySeen, planRole) {
   if (!isTimelineDiagnosticEvent(event)) return null;
   if (isContextManagementDiagnostic(event)) return { ...base, kind: "event", role: "context", event };
   if (isMemorySaveDiagnostic(event)) return { ...base, kind: "event", role: "memory", event };
-  const role = isCanonicalPlanDiagnostic(event) ? planRole : base.role;
-  return { ...base, kind: "event", role, event };
+  if (!isCanonicalPlanDiagnostic(event)) return { ...base, kind: "event", event };
+  // EA shares these events. Only delegated Planner progress belongs exclusively in the composer.
+  if (planRole === "planner" && !isPlanIssue(event)) return null;
+  return { ...base, kind: "event", role: planRole, event };
 }
 
 /** Pure UI projection: recorded chronology, existing tool outcomes, no execution decisions. */

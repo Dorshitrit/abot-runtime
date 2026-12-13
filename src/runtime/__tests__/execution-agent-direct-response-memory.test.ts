@@ -122,7 +122,13 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario, pressu
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     preparationOrder.push(String(input.modelStep));
     if (enabled) {
-      expect(JSON.stringify(input.messages)).toContain(INITIAL_MEMORY);
+      const sent = JSON.stringify(input.messages);
+      if (pressureWire && decisions >= 2) {
+        expect(sent).toContain(INITIAL_MEMORY);
+        expect(sent).not.toContain("memories[0]");
+      } else {
+        expect(sent.split(INITIAL_MEMORY)).toHaveLength(2);
+      }
       expect(memory.retrieve).toHaveBeenCalledTimes(pressureWire && decisions >= 2 ? 2 : 1);
       expect(prepare).toHaveBeenCalledOnce();
       expect(preparationOrder.slice(0, 2)).toEqual(["retrieve", "prepare"]);

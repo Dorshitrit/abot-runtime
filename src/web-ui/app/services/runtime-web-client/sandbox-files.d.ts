@@ -22,7 +22,19 @@ export interface ConversationSandboxFile {
   discardToken?: string;
   patchUrl?: string;
 }
+export interface CommandResult {
+  executionId: string;
+  tool: "exec" | "exec_wait" | "exec_cancel";
+  exitCode?: number;
+  appliedFiles?: number;
+  processStatus?: string;
+  stdout?: string;
+  stderr?: string;
+  stdoutTruncated?: boolean;
+  stderrTruncated?: boolean;
+}
 export interface ConversationSandboxFileClient {
+  loadCommandResults(scope: ConversationSandboxScope & { generation: string }, signal?: AbortSignal): Promise<CommandResult[]>;
   listSandboxFiles(scope: ConversationSandboxScope, signal?: AbortSignal): Promise<ConversationSandboxFile[]>;
   readSandboxFile(scope: ConversationSandboxScope, address: string, signal?: AbortSignal): Promise<{
     content: string; before?: string | null; after?: string | null;
@@ -30,6 +42,7 @@ export interface ConversationSandboxFileClient {
   downloadSandboxFile(scope: ConversationSandboxScope, address: string, signal?: AbortSignal): Promise<Blob>;
 }
 export declare function createSandboxFileRequests(options: {
+  getConfig?: () => Record<string, unknown> | null;
   requestApi: (path: string, options: RequestInit) => Promise<unknown>;
   resolveApiPath: (path: string) => string;
   origin: string;

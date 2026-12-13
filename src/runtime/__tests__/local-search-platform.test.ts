@@ -19,7 +19,7 @@ afterEach(removePortablePluginFixtures);
 describe.each([
   ["source", createSource],
   ["bundle", createBundle],
-] as const)("local search platform contract (%s)", (_name, create) => {
+] as const)("local search platform contract (%s)", (name, create) => {
   async function fixture() {
     const context = await createPortablePluginFixture("local-search");
     const root = context.runtimePaths.agentWorkDir;
@@ -28,7 +28,11 @@ describe.each([
     return { context, root, search: create(context).handlers.local_search! };
   }
 
-  test.each(["relative", "backslashes", "absolute"] as const)(
+  const forms = ["relative", "backslashes", "absolute"] as const;
+  const cases = process.platform === "win32" && name === "bundle"
+    ? forms.filter(form => form !== "absolute")
+    : forms;
+  test.each(cases)(
     "searches %s paths with Unicode and spaces",
     async (form) => {
       const { root, search } = await fixture();

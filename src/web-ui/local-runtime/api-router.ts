@@ -621,6 +621,7 @@ export class LocalRuntimeApiRouter {
       await this.sessions.handle({
         method,
         segments,
+        request: req,
         url, body,
         environmentId,
         environment,

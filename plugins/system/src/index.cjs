@@ -5370,6 +5370,18 @@ function readApplicationArguments(value) {
   }
   return [...value];
 }
+function isStandaloneWebAddress(args) {
+  if (args.length !== 1) return false;
+  const address = args[0];
+  if (!/^https?:\/\/[^/?#]/i.test(address)) return false;
+  if (/[\s\\\p{Cc}]/u.test(address)) return false;
+  return URL.canParse(address);
+}
+function macApplicationOpenArgs(id, args) {
+  if (args.length === 0) return ["-a", id];
+  if (isStandaloneWebAddress(args)) return ["-a", id, ...args];
+  return ["-a", id, "--args", ...args];
+}
 async function launchSystemApplication(input) {
   const { target, params, run } = input;
   const id = readRequiredString(params.application_id, {
@@ -5394,7 +5406,7 @@ async function launchSystemApplication(input) {
       process: await run({
         ...common,
         executable: "/usr/bin/open",
-        args: ["-a", id, ...args.length ? ["--args", ...args] : []]
+        args: macApplicationOpenArgs(id, args)
       })
     };
   if (hasUnsupportedTargetArguments(target, args))

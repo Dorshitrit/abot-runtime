@@ -1,6 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import { createConversationWorkTimeline, type ConversationWorkTimelineInput } from "../../web-ui/app/components/conversation-work-timeline.js";
 import { buildConversationActivityModel } from "../../web-ui/app/components/conversation-activity.js";
+import { projectToolActivityEvent } from "../../web-ui/app/lib/tool-activity-event.js";
+import { eventTone, formatEventDetail, formatEventLabel } from "../../web-ui/app/lib/event-presentation.js";
+import type { CommandResult } from "../../web-ui/app/services/runtime-web-client.js";
 import { ContextElement } from "./support/composer-context-window-dom.js";
 
 class TimelineElement extends ContextElement {
@@ -33,10 +36,10 @@ const update = (text = "Progress", sequence = 1) => ({
   id: `update-${sequence}`, role: "assistant", kind: "user_interaction", requestId,
   text, eventSequence: sequence, streaming: false,
 });
-function setup() {
+function setup(loadCommandResults?: (requestId: string, generation: string) => Promise<CommandResult[]>) {
   const documentRoot = { createElement: (tag: string) => new TimelineElement(tag) } as unknown as Document;
   const onOpenFile = vi.fn();
-  const renderer = createConversationWorkTimeline({ documentRoot, onOpenFile, canOpenFile: () => true });
+  const renderer = createConversationWorkTimeline({ documentRoot, onOpenFile, canOpenFile: () => true, loadCommandResults });
   const render = (input: ConversationWorkTimelineInput = {}) => renderer.createNode({
     requestId, updates: [update()], streaming: true, ...input,
   }) as unknown as TimelineElement;
@@ -58,6 +61,133 @@ function tools() {
 }
 
 describe("unified work timeline rendering", () => {
+  const commands = [1, 0].map((exitCode, index) => event("tool.completed", index + 1, {
+    tool: "exec", generation: "current", executionId: "attempt-" + index, ok: exitCode === 0,
+    status: exitCode ? "Exec: failed" : "Exec: complete", message: exitCode ? "Exec failed" : "Exec complete",
+    meta: { command: "check", displayTarget: "Sandbox", exitCode, ...(exitCode ? { errorCode: "non_zero_exit" } : {}) },
+  }));
+  const first: CommandResult = { tool: "exec", executionId: "attempt-0", appliedFiles: 4, exitCode: 1,
+    processStatus: "completed", stderr: "<script>AssertionError</script>", stderrTruncated: true };
+  const resultLabels = (node: ContextElement) => descendants(node, ".conversation-tool-status").map(row => row.textContent);
+
+  test("shows the files and exit code for each attempt when opening the timeline, including after replay", async () => {
+    const read = vi.fn(async (): Promise<CommandResult[]> => [
+      { tool: "exec", executionId: "attempt-1", appliedFiles: 1, exitCode: 0, stdout: "checked" }, first,
+    ]);
+    const f = setup(read);
+    const events = commands.map(raw => ({ requestId, eventName: raw.name, toolActivity: projectToolActivityEvent(raw) }));
+    const input = { events, hasFinalAnswer: true, streaming: false };
+    const node = f.render(input);
+    expect(read).not.toHaveBeenCalled();
+    expect(resultLabels(node)).toEqual(["Exit code 1", "Exit code 0"]);
+    const toggle = child(node, ".conversation-work-toggle");
+    toggle.dispatch("click");
+    await vi.waitFor(() => expect(resultLabels(node)).toEqual(["4 file changes applied · Exit code 1", "1 file change applied · Exit code 0"]));
+    expect(read).toHaveBeenCalledWith(requestId, "current");
+    const [one, two] = descendants(node, ".conversation-tool");
+    expect(one!.textContent).toContain("Standard error excerpt");
+    expect(one!.textContent).toContain(first.stderr);
+    expect(one!.querySelector("script")).toBeNull();
+    expect(one!.textContent).not.toContain("checked");
+    expect(two!.textContent).toContain("Standard output");
+    expect(two!.textContent).toContain("checked");
+    expect(node.textContent).not.toMatch(/non_zero_exit|not completed|✓|failed/i);
+    toggle.dispatch("click");
+    toggle.dispatch("click");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(descendants(node, ".conversation-tool-preview")).toHaveLength(4);
+    for (const command of commands) {
+      expect(eventTone(command)).toBe("neutral");
+      expect(formatEventLabel(command)).toContain("Exit code");
+      expect(formatEventDetail(command)).not.toMatch(/failed|complete/i);
+    }
+  });
+
+  test.each([{ type: "completed" }, { type: "event", eventName: "request.completed" }])(
+    "loads command details on a blocked terminal event without collapsing the timeline (%s)", async terminal => {
+      const read = vi.fn(async () => [first]);
+      const f = setup(read);
+      const events = [...commands, { ...terminal, requestId, generation: "current", disposition: "blocked" }];
+      const node = f.render({ events, hasFinalAnswer: false, streaming: false });
+      expect(child(node, ".conversation-work-panel").hidden).toBe(false);
+      expect(child(node, ".conversation-work-toggle").hidden).toBe(true);
+      expect(read).toHaveBeenCalledWith(requestId, "current");
+      await vi.waitFor(() => expect(node.textContent).toContain(first.stderr));
+      expect(resultLabels(node)).toEqual(["4 file changes applied · Exit code 1", "Exit code 0"]);
+    },
+  );
+
+  test("never reads terminal results while streaming, awaiting approval or on an unrelated block", () => {
+    const read = vi.fn(async () => [first]);
+    const f = setup(read);
+    const blocked = { type: "completed", requestId, generation: "current", disposition: "blocked" };
+    f.render({ events: [...commands, blocked], streaming: true });
+    for (const other of [event("tool.approval.required", 3), { ...blocked, requestId: "other" }, { ...blocked, generation: "old" }]) {
+      f.render({ events: [...commands, other], streaming: false });
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test("retries a rejected receipt fetch on reopen and reuses the successful result", async () => {
+    const read = vi.fn(async () => [first]).mockRejectedValueOnce(new Error("offline"));
+    const node = setup(read).render({ events: commands, hasFinalAnswer: true, streaming: false });
+    const toggle = child(node, ".conversation-work-toggle");
+    toggle.dispatch("click");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(resultLabels(node)).toEqual(["Exit code 1", "Exit code 0"]);
+    expect(read).toHaveBeenCalledTimes(1);
+    toggle.dispatch("click");
+    toggle.dispatch("click");
+    expect(read).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(node.textContent).toContain(first.stderr));
+    toggle.dispatch("click");
+    toggle.dispatch("click");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(resultLabels(node)).toEqual(["4 file changes applied · Exit code 1", "Exit code 0"]);
+  });
+
+  test("keeps a recorded start error, without inferring file counts or an exit code", () => {
+    const node = setup().render({ events: [
+      event("tool.completed", 1, { tool: "exec", ok: false, executionId: "x",
+        meta: { command: "check", errorCode: "exec_sandbox_start_failed" } }),
+      event("tool.completed", 2, { tool: "read_file", ok: true, executionId: "y" }),
+    ] });
+    expect(resultLabels(node)).toEqual(["Not started", "Completed"]);
+    expect(node.textContent).toContain("exec_sandbox_start_failed");
+    expect(node.textContent).not.toMatch(/file changes applied|Exit code|Sent command/);
+  });
+
+  test("ignores late or mismatched command data and keeps the recorded exit code when details are unavailable", async () => {
+    const late = async () => [first];
+    for (const read of [async () => [{ ...first, tool: "exec_wait" as const }], async () => [{ ...first, exitCode: 0 }],
+      async () => { throw new Error("unavailable"); }, late]) {
+      const f = setup(read);
+      const node = f.render({ events: commands, hasFinalAnswer: true, streaming: false });
+      child(node, ".conversation-work-toggle").dispatch("click");
+      if (read === late) f.renderer.reset();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(resultLabels(node)).toEqual(["Exit code 1", "Exit code 0"]);
+      expect(node.textContent).not.toContain(first.stderr);
+    }
+  });
+
+  test("reports a running process, a real zero count and distinct bounded output streams", async () => {
+    const f = setup(async () => [
+      { executionId: "begin", tool: "exec", processStatus: "running" },
+      { executionId: "wait", tool: "exec_wait", appliedFiles: 0, stdout: "x".repeat(1500), stderr: "warning", exitCode: 0 },
+    ]);
+    const events = [
+      event("tool.completed", 1, { tool: "exec", executionId: "begin", generation: "g" }),
+      event("tool.completed", 2, { tool: "exec_wait", executionId: "wait", generation: "g" }),
+    ];
+    const node = f.render({ events, hasFinalAnswer: true, streaming: false });
+    child(node, ".conversation-work-toggle").dispatch("click");
+    await vi.waitFor(() => expect(resultLabels(node)).toEqual(["Process running", "0 file changes applied · Exit code 0"]));
+    const previews = descendants(node, ".conversation-tool-preview");
+    expect(previews.map(x => x.textContent)).toEqual(["x".repeat(1200), "warning"]);
+    expect(previews[0]!.getAttribute("aria-label")).toBe("Standard output excerpt");
+  });
+
   test("stays open before a final answer, including waiting, failure and stopped non-streaming states", () => {
     const f = setup();
     for (const name of ["tool.approval.required", "request.failed", "request.cancelled"]) {
@@ -112,7 +242,10 @@ describe("unified work timeline rendering", () => {
     let node = f.render(input);
     const entries = descendants(node, ".conversation-work-entry");
     expect(entries.map((row) => row.dataset.kind)).toEqual(["tool", "message", "tool"]);
-    expect(descendants(node, ".conversation-work-role-title").map((row) => row.textContent)).toEqual(["Worker", "Root agent", "Reviewer"]);
+    const labels = descendants(node, ".conversation-work-attribution");
+    expect(labels.map(row => row.textContent)).toEqual(["Worker", "Root agent", "Reviewer"]);
+    expect(labels.every(row => row.classList.contains("sr-only"))).toBe(true);
+    expect(entries.map(row => row.dataset.role)).toEqual(["worker", "root", "reviewer"]);
     const original = descendants(node, ".conversation-tool");
     expect(original).toHaveLength(2);
     for (const disclosure of original) { disclosure.open = true; disclosure.dispatch("toggle"); }
@@ -182,7 +315,8 @@ describe("unified work timeline rendering", () => {
     const f = setup();
     const events = [event("tool.completed", 2, { tool: "read_file", executionId: "read-1", executorRole: "supervisor", ok: true })];
     const node = f.render({ events, updates: [update("Starting", 1), update("Finished", 3)] });
-    expect(descendants(node, ".conversation-work-role-title").map((row) => row.textContent)).toEqual(["Root agent"]);
+    expect(descendants(node, ".conversation-work-attribution").map(row => row.textContent)).toEqual(["Root agent"]);
+    expect(node.querySelector(".conversation-work-section")).toBeNull();
     expect(f.renderer.createNode({ requestId, events: [], updates: [] })).toBeNull();
   });
 
@@ -191,10 +325,10 @@ describe("unified work timeline rendering", () => {
     const events = [event("tool.completed", 2, { tool: "read_file", executionId: "read-1", executorRole: "supervisor", ok: true }),
       event("memory.save.queued", 3, { stage: "long_term_memory" })];
     const node = f.render({ events, updates: [update("Starting", 1)] });
-    expect(descendants(node, ".conversation-work-role-title").map((row) => row.textContent)).toEqual(["Root agent", "Memory"]);
-    const memoryHeading = descendants(node, ".conversation-work-role").at(-1)!;
+    const memoryHeading = child(node, ".conversation-work-section");
     expect(memoryHeading.dataset.role).toBe("memory");
-    expect(memoryHeading.querySelector(".conversation-work-role-description")).toBeNull();
+    expect(memoryHeading.textContent).toBe("Memory");
+    expect(memoryHeading.classList.contains("sr-only")).toBe(false);
     expect(node.textContent).toContain("Memory Save Queued");
     expect(node.textContent).not.toContain("Unattributed actions");
     expect(node.textContent).not.toContain("Executor not recorded");

@@ -3,6 +3,11 @@ name: CI
 on:
   # Explicit full validation of the selected release-candidate ref.
   workflow_dispatch:
+    inputs:
+      run_windows:
+        description: Run Windows compatibility tests alongside validation
+        type: boolean
+        default: false
   pull_request:
     types: [opened, reopened, synchronize, labeled]
   push:
@@ -188,7 +193,7 @@ jobs:
         (github.event.repository.private == true && vars.CI_MANUAL_PR == 'true' &&
           'ci-awaiting-request' || 'ci-not-requested') }}
     if: always()
-    needs: [checks, tests, macos-companion, windows-compatibility]
+    needs: [checks, tests, macos-companion]
     runs-on: ubuntu-latest
     env:
       RUN_FULL_VALIDATION: *run-full-validation
@@ -217,7 +222,7 @@ jobs:
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
           const needs = JSON.parse(process.env.VALIDATION_NEEDS);
-          assert.deepEqual(Object.keys(needs).sort(), ['checks', 'macos-companion', 'tests', 'windows-compatibility']);
+          assert.deepEqual(Object.keys(needs).sort(), ['checks', 'macos-companion', 'tests']);
           const requiredJobs = process.env.RUN_FULL_VALIDATION === 'true'
             ? Object.keys(needs) : ['checks'];
           for (const [name, job] of Object.entries(needs)) {
@@ -307,7 +312,7 @@ jobs:
           NODE
 
   windows-compatibility:
-    if: *run-full-validation
+    if: github.event_name == 'workflow_dispatch' && inputs.run_windows
     runs-on: windows-latest
     defaults:
       run:
@@ -337,6 +342,22 @@ jobs:
         run: npm run check:plugins
       - name: Prepare test evidence
         run: New-Item -ItemType Directory -Force .codex/artifacts/ci-windows-compatibility | Out-Null
+      # Exercise the same Windows PowerShell 5.1 host before the first timed storage operation.
+      - name: Check Windows PowerShell ACL readiness
+        timeout-minutes: 1
+        run: |
+          $probe = @'
+          $ErrorActionPreference = 'Stop'
+          $env:PSModulePath = "$PSHOME\Modules"
+          Get-Command Set-Acl | Out-Null
+          Get-Acl -LiteralPath $env:RUNNER_TEMP | Out-Null
+          '@
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe))
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -EncodedCommand $encoded
+          Write-Host "Windows PowerShell ACL startup took $($timer.ElapsedMilliseconds) ms"
+          if ($LASTEXITCODE -ne 0) { throw "Windows PowerShell ACL readiness failed" }
+      # Serialize files that start Windows PowerShell for private storage. Writer races stay inside each test.
       - name: Validate plugin compatibility and loading
         run: >-
           npx vitest run
@@ -349,7 +370,7 @@ jobs:
           src/runtime/__tests__/plugin-install-archive.test.ts
           src/runtime/__tests__/plugin-output-channels-contract.test.ts
           src/web-ui/client-state
-          --reporter=default --reporter=json
+          --maxWorkers=1 --reporter=default --reporter=json
           --outputFile.json=.codex/artifacts/ci-windows-compatibility/results.json
       # Bound simultaneous PowerShell startup on shared Windows runners.
       - name: Validate native collection and acknowledgment

@@ -14,6 +14,7 @@ import type { ProjectChangesClient } from "./runtime-web-client/project-changes.
 import type { ProjectRequests } from "./runtime-web-client/projects.js";
 import type { ToolApprovalRequests } from "./runtime-web-client/tool-approvals.js";
 import type { ConversationSandboxFileClient } from "./runtime-web-client/sandbox-files.js";
+export type { CommandResult } from "./runtime-web-client/sandbox-files.js";
 import type { ConversationFileClient } from "./runtime-web-client/conversation-files.js";
 import type { AutomationRequests } from "./runtime-web-client/automations.js";
 import type { ModelRemovalInput } from "../../local-runtime/model-removal.js";
@@ -231,6 +232,7 @@ export declare function createRuntimeWebClient(options: {
     action: "pause" | "resume" | "cancel" | "run-now",
     environmentId?: string,
   ): Promise<Record<string, unknown>>;
+  loadCommandResults: ConversationSandboxFileClient["loadCommandResults"];
   listSandboxFiles: ConversationSandboxFileClient["listSandboxFiles"];
   readSandboxFile: ConversationSandboxFileClient["readSandboxFile"];
   downloadSandboxFile: ConversationSandboxFileClient["downloadSandboxFile"];

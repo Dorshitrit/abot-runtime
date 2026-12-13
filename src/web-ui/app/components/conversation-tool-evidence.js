@@ -43,6 +43,29 @@ function inputBlockLabel(field, executed) {
   return "Prepared content excerpt";
 }
 
+function commandOutput(result) {
+  const blocks = [];
+  for (const [stream, title] of [["stdout", "Standard output"], ["stderr", "Standard error"]]) {
+    const value = text(result?.[stream]);
+    if (!value) continue;
+    const clipped = result[stream + "Truncated"] || value.length > 1200;
+    blocks.push({ label: clipped ? title + " excerpt" : title, value: value.slice(0, 1200) });
+  }
+  return blocks;
+}
+
+function displayedResultFields(action) {
+  if (!action.command) return action.received;
+  const fields = action.received.filter(({ label, value }) => {
+    if (label === "Exit code") return false;
+    return !(label === "Error" && value === "non_zero_exit" && action.command.exitCode != null);
+  });
+  const status = action.commandResult?.processStatus;
+  if (status && !fields.some(field => field.label === "Process status"))
+    fields.push({ label: "Process status", value: status });
+  return fields;
+}
+
 /** Render recorded evidence consistently in approval and activity surfaces. */
 export function createConversationToolEvidence(
   action,
@@ -121,7 +144,7 @@ export function createConversationToolEvidence(
     ),
     evidencePanel(
       labels[1],
-      action.received,
+      displayedResultFields(action),
       preview
         ? [
             {
@@ -129,7 +152,7 @@ export function createConversationToolEvidence(
               value: preview,
             },
           ]
-        : [],
+        : commandOutput(action.commandResult),
       true,
     ),
   ].filter(Boolean);

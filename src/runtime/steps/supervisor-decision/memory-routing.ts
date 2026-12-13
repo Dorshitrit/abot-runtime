@@ -33,6 +33,7 @@ export async function prepareSupervisorMemoryRouting(
   request: RequestExecutionScope,
   options: Readonly<{
     input: ReturnType<typeof buildSupervisorDecisionInput>;
+    initialMemoryMessage?: ChatMessage;
     resume?: SupervisorResumeContext;
     steeringVersion: number;
     contextCompaction: ModelStepContextCompactionController;
@@ -48,7 +49,9 @@ export async function prepareSupervisorMemoryRouting(
   assertBoundModelStepSteeringCurrent(steering, options.steeringVersion);
   request.abortSignal.throwIfAborted();
   const snapshot = steering.snapshot();
-  const context = await prepareConversationMemoryAuthoring(request, snapshot);
+  const passive = options.initialMemoryMessage;
+  const context = await prepareConversationMemoryAuthoring(request, snapshot,
+    passive && options.input.context.messages.includes(passive) ? passive : undefined);
   request.abortSignal.throwIfAborted();
   assertBoundModelStepSteeringCurrent(steering, options.steeringVersion);
   if (!canAuthorConversationMemory(request, context)) return undefined;

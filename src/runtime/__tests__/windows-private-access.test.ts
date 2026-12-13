@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, expect, test } from "vitest";
+import { ensurePrivateRuntimeDirectory } from "../local-host/private-directory.js";
 
 const executeFile = promisify(execFile);
 const fixtures: string[] = [];
@@ -81,6 +82,9 @@ test.skipIf(process.platform !== "win32")("private ACL validation still rejects 
   });
   await expect(runPrivateAccess(f.target, f.env, false))
     .rejects.toMatchObject({ stderr: expect.stringContaining("HELPER_FAILURE:4") });
+  await expect(ensurePrivateRuntimeDirectory(f.target)).rejects.toMatchObject({
+    message: "local_runtime_directory_not_private", cause: "windows_acl_denied",
+  });
 }, 30_000);
 
 test.skipIf(process.platform !== "win32")("private directory setup still rejects an existing file", async () => {

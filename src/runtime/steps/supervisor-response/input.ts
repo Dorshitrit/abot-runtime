@@ -34,6 +34,7 @@ import {
 } from "./prompt.js";
 import { automationResponseFormat } from "../../request/automation-output-contract.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
+import { isSuccessfulObservedMutation } from "../../orchestration/role-calls/operation-supervision.js";
 import { buildCoreSkillReadContextMessages } from "../../context/core-skill-read-context.js";
 
 export type SupervisorResponseInputRequest = Pick<
@@ -73,6 +74,7 @@ export function buildSupervisorResponseInput(
           currentInvocationAttempt: options.call.invocationAttempt,
         }),
       hasRequestToolResults: options.toolResults.results.length > 0,
+      hasConfirmedChange: options.toolResults.results.some(isSuccessfulObservedMutation),
       ...(options.memoryCandidateCount !== undefined ? { memoryCandidateCount: options.memoryCandidateCount } : {}),
       ...(options.hasDirectMemorySaveRequest !== undefined ? { hasDirectMemorySaveRequest: options.hasDirectMemorySaveRequest } : {}),
     }), ...buildSparkConversationInstructions(request.sessionKind), ...(request.automationOutputContract

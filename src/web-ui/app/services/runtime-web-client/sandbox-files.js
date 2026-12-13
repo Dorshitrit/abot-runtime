@@ -6,7 +6,7 @@ const query = ({ environmentId, sessionId, requestId }) =>
   new URLSearchParams({ environment: environmentId, sessionId, requestId });
 
 /** Only the local shell can read file proposals or confirm a scoped mutation. */
-export function createSandboxFileRequests({ requestApi, resolveApiPath, origin, fetchImpl }) {
+export function createSandboxFileRequests({ requestApi, resolveApiPath, origin, fetchImpl, getConfig }) {
   function urlForScope(value, scope) {
     if (typeof value !== "string" || !value.startsWith("/")) throw new Error("Invalid file action.");
     const url = new URL(value, origin);
@@ -20,6 +20,20 @@ export function createSandboxFileRequests({ requestApi, resolveApiPath, origin, 
   function options(signal) {
     const shell = globalThis.document?.querySelector('meta[name="abot-review-shell"]')?.content;
     return { headers: shell ? { "x-abot-review-shell": shell } : {}, cache: "no-store", redirect: "error", signal };
+  }
+
+  async function loadCommandResults({ environmentId, sessionId, requestId, generation }, signal) {
+    if (getConfig?.()?.backend !== "runtime") return [];
+    if (!environmentId || !requestId || !generation || !sessionId || sessionId === "." || sessionId === "..") return [];
+    const query = new URLSearchParams({ environment: environmentId, requestId, generation });
+    const path = `/chat/sessions/${encodeURIComponent(sessionId)}/command-results?${query}`;
+    const url = new URL(resolveApiPath(path), origin);
+    if (url.origin !== new URL(origin).origin || !["http:", "https:"].includes(url.protocol)) return [];
+    const request = options(signal);
+    if (!request.headers["x-abot-review-shell"]) return [];
+    const payload = await requestApi(path, { ...request, mode: "same-origin" });
+    if (payload?.ok !== true || !Array.isArray(payload.results)) throw new Error("Invalid command results.");
+    return payload.results;
   }
 
   async function listSandboxFiles(scope, signal) {
@@ -51,5 +65,5 @@ export function createSandboxFileRequests({ requestApi, resolveApiPath, origin, 
       throw new Error("The file is unavailable. Refresh its actions and try again.");
     return response.blob();
   }
-  return { listSandboxFiles, readSandboxFile, downloadSandboxFile };
+  return { loadCommandResults, listSandboxFiles, readSandboxFile, downloadSandboxFile };
 }

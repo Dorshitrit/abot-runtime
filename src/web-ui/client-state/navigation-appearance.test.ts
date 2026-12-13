@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebClientStateStore } from "./store.js";
+import { testPersistence } from "../../runtime/__tests__/support/windows-persistence.js";
 import { decodePreference, updatePreference } from "./preferences.js";
 import { PALETTE_PREFERENCE_KEY } from "../app/lib/color-palettes.js";
 import { DEFAULT_NAVIGATION_MODE, NAVIGATION_PREFERENCE_KEY, savedNavigationMode } from "../app/lib/navigation-display.js";
@@ -34,7 +35,7 @@ function setup(initial: Record<string, string> = {}) {
   return { controller, storage, preferences, listeners, notify, acknowledge, applyPalette, applyNavigationMode };
 }
 
-test("navigation preference survives a new durable store without changing other preferences", async () => {
+testPersistence("navigation preference survives a new durable store without changing other preferences", async () => {
   const root = await mkdtemp(join(tmpdir(), "abot-navigation-")); roots.push(root);
   const store = new WebClientStateStore(root);
   const before = (await store.transaction((state) => ({ ...state.preferences }))).result;

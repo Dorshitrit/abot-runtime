@@ -1,4 +1,5 @@
 import { titleCaseEventValue } from "./event-presentation.js";
+import { commandLabel } from "./command-activity.js";
 import { projectToolActivityEvent } from "./tool-activity-event.js";
 import { correlateToolApprovalActivity } from "./tool-approval-activity.js";
 import { FILE_PAYLOAD_TOOL_REQUEST_LABEL, isFilePayloadToolRequest } from "./file-payload-handoff.js";
@@ -87,6 +88,13 @@ function applyPhase(action, evidence) {
   if (isFilePayloadToolRequest(evidence)) {
     action.status = "tool_requested";
     action.statusLabel = FILE_PAYLOAD_TOOL_REQUEST_LABEL;
+    return;
+  }
+  if (evidence.command) {
+    action.status = "recorded";
+    action.command = evidence.command;
+    action.statusLabel = commandLabel(evidence.command);
+    if (evidence.command.notStarted) action.executed = false;
     return;
   }
   const [, status, label] = PHASES[evidence.name];

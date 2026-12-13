@@ -203,6 +203,7 @@ export async function runSupervisorDecision(
     }
     const memoryRouting = await prepareSupervisorMemoryRouting(request, {
       input, resume: options.resume, steeringVersion: preparation.steeringVersion, contextCompaction: decisionCompaction,
+      initialMemoryMessage: memoryRecallMessage ? undefined : initialMemoryMessage,
     });
     const createRoutingCompaction = (format: ModelGatewayJsonSchemaFormat) =>
       createSupervisorArtifactPathsReadmissionController(request, {

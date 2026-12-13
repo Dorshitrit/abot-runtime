@@ -42,31 +42,12 @@
 }
 
 .conversation-work-entry { min-width: 0; margin-block: 5px; }
-.conversation-work-role {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  margin-block: 16px 9px;
+.conversation-work-section {
+  margin-block: 12px 5px;
   color: var(--muted);
   font-size: var(--font-size-xs);
 }
-.conversation-work-role:first-child { margin-block-start: 0; }
-/* One label carries both the role name and its original accent. */
-.conversation-work-role-title {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  padding: 3px 10px;
-  border: 1px solid color-mix(in srgb, var(--role-accent) 18%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--role-accent) 8%, var(--panel));
-  color: var(--role-accent);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  line-height: 1.5;
-}
-.conversation-work-role-description { color: var(--muted-2); }
+.conversation-work-section:first-child { margin-block-start: 0; }
 
 .conversation-work-message {
   margin-block: 10px;
@@ -82,7 +63,7 @@
 
 .conversation-work-timeline .conversation-tool-row + .conversation-tool-row { border: 0; }
 .conversation-work-timeline .conversation-tool-summary { padding-inline: 0; }
-.conversation-work-timeline .conversation-tool-status {
+.conversation-work-timeline .conversation-tool.is-completed .conversation-tool-status {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -93,7 +74,12 @@
   white-space: nowrap;
   border: 0;
 }
-.conversation-work-timeline .conversation-tool-chevron { display: none; }
+.conversation-tool.is-recorded .conversation-tool-status {
+  max-width: 55%;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
 .conversation-work-timeline .conversation-sources { margin-block-start: 16px; }
 
 @media (max-width: 600px) {

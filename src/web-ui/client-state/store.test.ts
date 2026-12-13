@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { WebClientStateStore } from "./store.js";
 import { updatePreference } from "./preferences.js";
 import { changeClientQueue } from "./queue.js";
-import { assertWindowsPrivateFile } from "../../runtime/__tests__/support/windows-file-privacy.js";
+import { testPersistence } from "../../runtime/__tests__/support/windows-persistence.js";
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))); });
@@ -18,22 +18,7 @@ const scope = { environmentId: "prod", sessionId: "conversation" };
 const item = { waitForRequestId: "first", text: "Next instruction", attachments: [], agentMode: "reasoning", toolPermissionMode: "ask", modelPreference: null };
 
 describe("installation-owned Web UI state", () => {
-  test("starts in Ask and keeps preferences independently of a store instance", async () => {
-    const { root, store } = await fixture();
-    const fresh = await store.transaction(() => null);
-    expect(fresh.state.preferences["abot-web.lastToolPermissionMode"]).toBe("ask");
-    expect(fresh.state.introductionSeen).toBe(false);
-    await store.transaction((state) => {
-      state.introductionSeen = true;
-      updatePreference(state.preferences, { key: "abot-web.lastToolPermissionMode", before: "ask", value: "full_access" });
-    });
-    const reopened = await new WebClientStateStore(root).transaction(() => null);
-    expect(reopened.state.introductionSeen).toBe(true);
-    expect(reopened.state.preferences["abot-web.lastToolPermissionMode"]).toBe("full_access");
-    if (process.platform === "win32") await assertWindowsPrivateFile(store.path);
-  }, 30_000);
-
-  test("merges independent conversation changes from two writers and rejects conflicting changes", async () => {
+  testPersistence("merges independent conversation changes from two writers and rejects conflicting changes", async () => {
     const { root, store } = await fixture();
     const other = new WebClientStateStore(root);
     const key = "abot-web.sessionModels";

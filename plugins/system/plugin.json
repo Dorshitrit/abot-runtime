@@ -280,7 +280,7 @@
           }
         },
         "system_launch": {
-          "description": "Dispatch a launch request for an observed OS catalog identity. Raw arguments are supported only on macOS; use system_command for Linux/Windows invocations requiring arguments. Dispatch does not prove GUI visibility.",
+          "description": "Launch an observed catalog app. On macOS a single HTTP or HTTPS URL argument opens in that app. Other arguments are startup arguments. Use system_command for Linux/Windows arguments. Dispatch does not prove GUI visibility.",
           "routingCapability": "filesystem_inspection",
           "catalogGroups": [
             "system"

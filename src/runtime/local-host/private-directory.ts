@@ -1,7 +1,6 @@
 import { lstat, mkdir, mkdtemp, rename, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { assertPrivateRuntimeAccess } from "./private-access.js";
-import { verifyWindowsPrivateAccess } from "./windows-private-access.js";
+import { assertPrivateRuntimeAccess, assertWindowsRuntimeAccess } from "./private-access.js";
 
 export async function ensurePrivateRuntimeDirectory(
   directory: string,
@@ -29,19 +28,26 @@ async function installWindowsPrivateDirectory(
     join(parent, `.${basename(directory)}.private-`),
   );
   try {
-    await verifyWindowsPrivateAccess(temporary, true);
-    try {
-      await rename(temporary, directory);
-    } catch (error) {
-      if (!(await hasExistingPath(directory))) throw error;
-      // A concurrent creator won; the caller verifies its installed ACL below.
-    }
+    await assertWindowsRuntimeAccess(temporary, "local_runtime_directory_not_private", true);
+    await publishPrivateDirectory(temporary, directory);
+  } catch (error) {
+    // A secondary cleanup failure must not replace a verifier or publication failure.
+    await rmdir(temporary).catch(() => {});
+    throw error;
+  }
+  await rmdir(temporary).catch((error) => {
+    if (isMissingPath(error)) return;
+    throw new Error("local_runtime_directory_not_private", { cause: "windows_directory_cleanup_failed" });
+  });
+}
+
+async function publishPrivateDirectory(temporary: string, directory: string): Promise<void> {
+  try {
+    await rename(temporary, directory);
   } catch {
-    throw new Error("local_runtime_directory_not_private");
-  } finally {
-    await rmdir(temporary).catch((error) => {
-      if (!isMissingPath(error)) throw error;
-    });
+    // A concurrent creator may win. Always verify the installed directory independently.
+    if (await hasExistingPath(directory).catch(() => false)) return;
+    throw new Error("local_runtime_directory_not_private", { cause: "windows_directory_rename_failed" });
   }
 }
 

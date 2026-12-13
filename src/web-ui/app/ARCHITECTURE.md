@@ -42,9 +42,11 @@ Tool activity is presented as one evolving action per `(requestId, executionId)`
 `tool-activity-event.js` retains only bounded display fields; `tool-activity-model.js`
 combines payload, approval, execution, and outcome events without guessing from
 tool names or event adjacency. `conversation-tools.js` renders compact disclosures
-in the ordered work timeline, preserving action expansion across updates. The
-timeline reuses complete tool disclosures; status icons stay visible while status
-text remains accessible without a visible trailing label or chevron.
+in the ordered work timeline, preserving action expansion across updates. It
+selects decorative icons from a local set using the recorded tool identifier,
+with a generic fallback. The icon never determines the outcome. Each disclosure
+keeps its chevron and accessible status. The timeline visually hides only the
+ordinary completion label. Recorded commands keep their factual result labels.
 The canonical role call supplies `executorRole` and `roleCallId`; explicit identity
 takes precedence over the currently active role, including late completions.
 Older events use the recorded role-stage association when available. Actions

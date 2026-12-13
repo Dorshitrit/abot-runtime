@@ -75,7 +75,7 @@ export async function runExecutionAgentDecision(
     message: "Processing the request...",
   });
   const memoryContext = projectExecutionAgentMemory(
-    request, options.head.state.initialMemory, options.steeringSnapshot,
+    request, options.head.state.initialMemory, options.steeringSnapshot, options.memoryRecallMessage,
   );
   const deferPassiveMemoryAuthoring = isExecutionMemoryAuthoringDeferred(request, options.call.callId);
   const scopeOptions = { ...options, memoryContext, deferPassiveMemoryAuthoring };

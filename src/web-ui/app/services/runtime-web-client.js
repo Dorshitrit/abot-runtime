@@ -379,7 +379,7 @@ export function createRuntimeWebClient({
       });
     },
 
-    ...createSandboxFileRequests({ requestApi, resolveApiPath, origin, fetchImpl }),
+    ...createSandboxFileRequests({ requestApi, resolveApiPath, origin, fetchImpl, getConfig }),
     ...createConversationFileRequests({
       requestApi,
       resolveApiPath,

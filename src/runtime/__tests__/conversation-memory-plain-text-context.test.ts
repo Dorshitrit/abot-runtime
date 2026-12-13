@@ -48,23 +48,27 @@ function contextFrom(knowledge = KNOWLEDGE) {
 function readEntryData(text: string) {
   const lines = text.split("\n");
   return lines.flatMap((line, index) => {
-    const header = /^Entry (k\d+): (candidate|memory); mutable=(true|false); certainty=(observed|inferred|unspecified); score=(.+)$/.exec(line);
+    const header = /^Entry (k\d+): (candidate|memory); mutable=(true|false); certainty=(observed|inferred|unspecified)$/.exec(line);
     if (!header) return [];
     const read = (offset: number) => JSON.parse(lines[index + offset]!.split(": ").slice(1).join(": ")) as unknown;
     return [{ ref: header[1], kind: header[2], mutable: header[3] === "true",
-      certainty: header[4], score: JSON.parse(header[5]!), content: read(1), tags: read(2),
-      reason: read(3), lastReinforcedAt: read(4), reconsiderAt: read(5) }];
+      certainty: header[4], content: read(1), tags: read(2) }];
   });
 }
 
-test("plain text retains every data value and ordering without exposing canonical identities", () => {
+test("both views retain ordered matching data while assessments and identities stay on the targets", () => {
   const context = contextFrom();
   const originalMessage = context.message;
   const originalTargets = [...context.targets];
   const message = buildConversationMemoryAuthoringPlainTextMessage(context);
   expect(message.role).toBe("system");
   expect(() => JSON.parse(message.content)).toThrow();
-  expect(readEntryData(message.content)).toEqual(KNOWLEDGE.entries.map(({ id: _id, version: _version, ...entry }, index) => ({ ref: `k${index + 1}`, ...entry })));
+  const expected = KNOWLEDGE.entries.map(({ kind, mutable, certainty, content, tags }, index) =>
+    ({ ref: "k" + (index + 1), kind, mutable, certainty, content, tags }));
+  expect(readEntryData(message.content)).toEqual(expected);
+  expect(JSON.parse(context.message.content).entries).toEqual(expected);
+  expect([...context.targets.values()]).toEqual(KNOWLEDGE.entries);
+  expect(message.content).not.toContain(KNOWLEDGE.entries[0]!.lastReinforcedAt!);
   expect(message.content).not.toContain("canonical-private-id");
   expect(message.content).not.toContain("private-version");
   expect(message.content.match(/^Entry /gm)).toHaveLength(2);

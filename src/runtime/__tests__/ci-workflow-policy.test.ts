@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
-import { data } from "@actions/expressions";
+import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
@@ -15,16 +15,35 @@ type WorkflowJob = Readonly<{
   name?: string;
   needs?: readonly string[];
   env?: Readonly<Record<string, string>>;
-  steps: readonly Readonly<{ name?: string; run?: string; if?: string }>[];
+  steps: readonly Readonly<{ name?: string; run?: string; if?: string; "timeout-minutes"?: number }>[];
 }>;
 const workflow = parse(
   readFileSync(resolve(".github/workflows/ci.yml"), "utf8"),
 ) as {
-  on: { workflow_dispatch: null; pull_request: { types: string[] }; push: { branches: string[] } };
+  on: {
+    workflow_dispatch: { inputs: { run_windows: { type: string; default: boolean } } };
+    pull_request: { types: string[] };
+    push: { branches: string[] };
+  };
   concurrency: { group: string; "cancel-in-progress": string };
   jobs: Record<string, WorkflowJob>;
 };
-const heavyJobs = ["checks", "tests", "macos-companion", "windows-compatibility"];
+const heavyJobs = ["checks", "tests", "macos-companion"];
+
+it("checks Windows PowerShell ACL readiness before serial client-state persistence tests", () => {
+  const steps = workflow.jobs["windows-compatibility"].steps;
+  const group = steps.find(step => step.run?.includes("src/web-ui/client-state"));
+  const readiness = steps.find(step => step.name === "Check Windows PowerShell ACL readiness");
+  expect(readiness).toMatchObject({ "timeout-minutes": 1 });
+  expect(steps.indexOf(readiness!)).toBeLessThan(steps.indexOf(group!));
+  expect(readiness?.run).toContain("WindowsPowerShell\\v1.0\\powershell.exe");
+  expect(readiness?.run).toContain("Get-Acl -LiteralPath $env:RUNNER_TEMP");
+  expect(readiness?.run).toContain("if ($LASTEXITCODE -ne 0) { throw");
+  const args = group?.run?.trim().split(/\s+/);
+  expect(args).toContain("--maxWorkers=1");
+  expect(args).not.toContain("--retry");
+  expect(args?.some(arg => arg.startsWith("--testTimeout"))).toBe(false);
+});
 
 function expressionBoolean(
   expression: string,
@@ -112,7 +131,24 @@ describe("CI workflow execution policy", () => {
     expect(workflow.on.pull_request.types).toEqual(["opened", "reopened", "synchronize", "labeled"]);
     expect(workflow.on.push.branches).toEqual(["main"]);
     expect([...workflow.jobs.validate.needs!].sort()).toEqual([...heavyJobs].sort());
-    expect(Object.keys(workflow.jobs).sort()).toEqual([...heavyJobs, "validate"].sort());
+    expect(Object.keys(workflow.jobs).sort()).toEqual([...heavyJobs, "validate", "windows-compatibility"].sort());
+  });
+
+  it("only starts Windows when explicitly selected in Run workflow", () => {
+    const input = workflow.on.workflow_dispatch.inputs.run_windows;
+    expect(input).toMatchObject({ type: "boolean", default: false });
+    const tokens = new Lexer(workflow.jobs["windows-compatibility"].if).lex().tokens;
+    const condition = new Parser(tokens, ["github", "inputs"], []).parse();
+    for (const event of ["pull_request", "push", "workflow_dispatch"]) {
+      for (const enabled of [input.default, true]) {
+        const context = JSON.parse(JSON.stringify({
+          github: { event_name: event },
+          inputs: { run_windows: enabled },
+        }), data.reviver);
+        const result = new Evaluator(condition, context).evaluate();
+        expect(result.coerceString()).toBe(String(event === "workflow_dispatch" && enabled));
+      }
+    }
   });
 
   it.each(["opened", "reopened", "synchronize"])(

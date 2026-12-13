@@ -30,6 +30,21 @@ function readApplicationArguments(value: unknown): string[] {
   return [...value] as string[];
 }
 
+function isStandaloneWebAddress(args: readonly string[]): boolean {
+  if (args.length !== 1) return false;
+  const address = args[0]!;
+  if (!/^https?:\/\/[^/?#]/i.test(address)) return false;
+  if (/[\s\\\p{Cc}]/u.test(address)) return false;
+  return URL.canParse(address);
+}
+
+function macApplicationOpenArgs(id: string, args: readonly string[]): string[] {
+  if (args.length === 0) return ["-a", id];
+  // Launch Services delivers URL operands even when the app is already running.
+  if (isStandaloneWebAddress(args)) return ["-a", id, ...args];
+  return ["-a", id, "--args", ...args];
+}
+
 export async function launchSystemApplication(input: {
   target: SystemTarget;
   params: Record<string, unknown>;
@@ -59,7 +74,7 @@ export async function launchSystemApplication(input: {
       process: await run({
         ...common,
         executable: "/usr/bin/open",
-        args: ["-a", id, ...(args.length ? ["--args", ...args] : [])],
+        args: macApplicationOpenArgs(id, args),
       }),
     };
   if (hasUnsupportedTargetArguments(target, args))

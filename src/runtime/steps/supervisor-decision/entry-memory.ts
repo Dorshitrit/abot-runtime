@@ -86,7 +86,7 @@ async function prepareSupervisorEntryMemory(request: RequestExecutionScope, opti
   assertBoundModelStepSteeringCurrent(steering, options.boundSteeringVersion);
   request.abortSignal.throwIfAborted();
   const snapshot = steering.snapshot();
-  const context = await prepareConversationMemoryAuthoring(request, snapshot);
+  const context = await prepareConversationMemoryAuthoring(request, snapshot, options.source.initialMemoryMessage);
   request.abortSignal.throwIfAborted();
   assertBoundModelStepSteeringCurrent(steering, options.boundSteeringVersion);
   if (!canAuthorConversationMemory(request, context)) return undefined;

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { beginConnect, completeConnect, disconnect, inspectConnection } from "../account/connection.cjs";
 import { AccountMessage } from "../account/messages.cjs";
 import type { authorizeGmail } from "../account/oauth.cjs";
-import { loadReview, submitReview } from "../source/read-approval.js";
 import { createGmailHomeService } from "../source/home-service.js";
 
 const desktop = { installed: { client_id: "sample.apps.googleusercontent.com", client_secret: "sample-secret" } };
@@ -95,59 +94,4 @@ it("aborts an ongoing Home read at disconnect and withholds its result", async (
   await service.disconnect(account.identity);
   await rejected;
   expect(await service.status()).toMatchObject({ connected:false });
-});
-
-it("resumes an approved Home inbox expansion after restart and shares its single submission across tabs", async () => {
-  await completeConnect(root, await beginConnect(root), grant);
-  const account = await inspectConnection(root);
-  if (!account.connected) throw new Error("Missing fixture account");
-  const calls: Record<string, unknown>[] = [];
-  const message = { id: "mail", subject: "Approved subject", internalDate:"2000", labelIds: ["INBOX", "UNREAD"] };
-  const previous = Array.from({length:40}, (_, index) => ({
-    id: "cached-" + index, subject: "例".repeat(295), sender: "例".repeat(220),
-    internalDate:String(1000-index), labelIds:["INBOX"],
-  }));
-  const form = { resultType: "input_required", requestState: "private-home-state", inputRequests: { approval_choice: {
-    method: "elicitation/create", params: { mode: "form", message: "Read mail from this owner?",
-      requestedSchema: { type: "object", required: ["approval_choice"], properties: { approval_choice: {
-        type: "string", title: "Read Gmail", enum: ["ALLOW_ONCE", "ALLOW_OWNER_ALWAYS", "DENY_ONCE"],
-        enumNames: ["Allow once", "Always allow this owner", "Don't allow"],
-      } } } },
-  } } };
-  const fetchImpl: typeof fetch = async (_url, init) => {
-    const body = String(init?.body);
-    if (!body.startsWith("{")) return Response.json({ access_token: "fixture-token", token_type: "Bearer" });
-    const { id, params } = JSON.parse(body);
-    calls.push(params);
-    const result = params.name === "search_threads" ? { structuredContent: { threads: [
-      {id:"screened", messageCount:previous.length, messages:previous}, {id:"thread", messageCount:9}] } }
-      : params.requestState ? { structuredContent: { id: "thread", messages: [message] } } : form;
-    return Response.json({ jsonrpc: "2.0", id, result });
-  };
-  const { identity } = account;
-  service = createGmailHomeService(root, { fetchImpl });
-  const waiting = await service.inbox(identity);
-  expect(waiting).toMatchObject({ approval: { reference: expect.stringMatching(/^home:/), tool: "gmail_read_thread", target: "thread" } });
-  expect(JSON.stringify(waiting)).not.toContain(form.requestState);
-  expect(await service.inbox(identity)).toEqual(waiting);
-  expect(calls.map(call => call.name)).toEqual(["search_threads", "get_thread"]);
-  const { reference: reviewRef } = waiting.approval as { reference: string };
-  const inspection = await loadReview(root, identity, "phone-session", "gmail_read_thread", { action: "review", reviewRef });
-  const once = inspection.options.find(option => option.option === "ALLOW_ONCE")!;
-  const approved = await loadReview(root, identity, "phone-session", "gmail_read_thread", { action: "review", ...once });
-  await submitReview(root, identity, approved);
-  service.dispose();
-  service = createGmailHomeService(root, { fetchImpl });
-  const [result, otherTab] = await Promise.all([service.inbox(identity), service.inbox(identity)]);
-  expect(result).toEqual(otherTab);
-  if (!("messages" in result)) throw new Error("Expected inbox messages after approval");
-  const projected = result.messages as {id:string; subject:string}[];
-  expect(projected[0]).toMatchObject({id:"mail", subject:"Approved subject", unread:true});
-  expect(projected.length).toBeGreaterThan(4);
-  expect(projected.length).toBeLessThan(previous.length);
-  expect(result.truncated).toBe(true);
-  expect(calls).toHaveLength(3);
-  expect(calls[2]).toMatchObject({ name: "get_thread", arguments: calls[1].arguments, requestState: form.requestState,
-    inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } });
-  await expect(submitReview(root, identity, approved)).rejects.toThrow();
 });

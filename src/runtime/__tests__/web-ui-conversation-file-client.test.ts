@@ -1,5 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
+import { ContextElement } from "./support/composer-context-window-dom.js";
+// @ts-expect-error Browser-only feature.
+import { createConversationViewFeature } from "../../web-ui/app/controllers/conversation-view-feature.js";
 
 const input = {
   environmentId: "prod",
@@ -102,6 +105,56 @@ describe("conversation file client", () => {
     await expect(client.loadConversationFile(input)).rejects.toThrow(
       "Invalid file preview",
     );
+  });
+});
+
+describe("conversation command results", () => {
+  const scope = { ...input, generation: "gen &1" };
+  const results = [{ executionId: "run", tool: "exec", exitCode: 1, appliedFiles: 4, stderr: "AssertionError" }];
+  function shell() {
+    vi.stubGlobal("document", { querySelector: () => ({ content: "local-proof" }) });
+  }
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  test("requests a specific generation on the local shell with no redirects or caching", async () => {
+    shell();
+    const { client, calls } = setup({ ok: true, results });
+    await expect(client.loadCommandResults(scope)).resolves.toEqual(results);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("/web-api/chat/sessions/s%20%2F%3F/command-results?environment=prod&requestId=r%261&generation=gen+%261");
+    expect(calls[0].options).toMatchObject({ mode: "same-origin", redirect: "error", cache: "no-store",
+      headers: { "x-abot-review-shell": "local-proof" } });
+  });
+
+  test("does not fetch without a local proof, across origins, or on a bridge", async () => {
+    vi.stubGlobal("document", undefined);
+    const local = setup();
+    await expect(local.client.loadCommandResults(scope)).resolves.toEqual([]);
+    shell();
+    await expect(local.client.loadCommandResults({ ...scope, generation: "" })).resolves.toEqual([]);
+    expect(local.calls).toHaveLength(0);
+    for (const { client, calls } of [setup(payload, "//other.example/web-api"), setup(payload, "/web-api", "bridge")]) {
+      await expect(client.loadCommandResults(scope)).resolves.toEqual([]);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  test.each(["environmentId", "sessionId"] as const)("discards results after switching %s", async (field) => {
+    const current = { environmentId: "dev", sessionId: "chat" };
+    const read = vi.fn(async () => results);
+    const activity = vi.fn((options: { loadCommandResults: (id: string, generation: string) => Promise<unknown> }) => options);
+    createConversationViewFeature({
+      filePreviewClient: { loadCommandResults: read }, getFileEnvironmentId: () => current.environmentId,
+      getFileSessionId: () => current.sessionId, createActivityView: activity,
+      dom: { messagesList: new ContextElement("div") }, viewport: {}, showContextWindow: false,
+      documentRoot: { createElement: (tag: string) => new ContextElement(tag) },
+    });
+    const load = activity.mock.calls[0][0].loadCommandResults;
+    await expect(load("req", "g")).resolves.toEqual(results);
+    expect(read).toHaveBeenCalledWith({ ...current, requestId: "req", generation: "g" });
+    const pending = load("req", "g");
+    current[field] = "other";
+    await expect(pending).resolves.toEqual([]);
   });
 });
 
