@@ -262,6 +262,8 @@ async function executePreparedNormalInvocation(params: {
       options: {
         executionAuthority: Object.freeze({
           toolPermissionMode: params.executor.toolPermissionMode,
+          ...(params.executionId && params.target.registration.definition.requiresRequestBinding &&
+            !params.target.registration.definition.pluginName ? { executionId: params.executionId } : {}),
           ...(params.admittedOperationIds ? { admittedOperationIds: params.admittedOperationIds } : {}),
           ...(params.executionIdentity
             ? { executionIdentity: params.executionIdentity }

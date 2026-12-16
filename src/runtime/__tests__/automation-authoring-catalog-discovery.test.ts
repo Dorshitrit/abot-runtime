@@ -190,17 +190,17 @@ describe("automation authoring catalog discovery", () => {
     const index = await f.registry.execute({ tool: "automations",
       params: { action: "browse_catalog", view: "index", automationId: "draft-id", offset: 0 } });
     expect(index.ok).toBe(true);
-    expect(JSON.parse(index.output).operations.items).toHaveLength(2);
+    expect(JSON.parse(index.content).operations.items).toHaveLength(2);
     const detail = await f.registry.execute({ tool: "automations", params: {
       action: "browse_catalog", view: "operation", automationId: "draft-id", toolName: "reader_001",
       operationId: "read", contractVersion: 2,
     } });
     expect(detail.ok).toBe(true);
-    expect(JSON.parse(detail.output).operation.input).toEqual(f.source.grantableOperations[1]!.input);
+    expect(JSON.parse(detail.content).operation.input).toEqual(f.source.grantableOperations[1]!.input);
     const legacy = await f.registry.execute({ tool: "automations",
       params: { action: "catalog", automationId: "draft-id" } });
     expect(legacy.ok).toBe(true);
-    expect(JSON.parse(legacy.output)).toMatchObject({ kind: "automation_authoring_catalog_v1",
+    expect(JSON.parse(legacy.content)).toMatchObject({ kind: "automation_authoring_catalog_v1",
       grantsPermissions: false, operations: [{ input: expect.any(Object) }, { input: expect.any(Object) }] });
   });
 
@@ -212,16 +212,16 @@ describe("automation authoring catalog discovery", () => {
     const result = await f.registry.execute({ tool: "automations",
       params: { ...selected.fixedParams, automationId: "draft-id" } });
     expect(result.ok).toBe(true);
-    expect(JSON.parse(result.output)).toMatchObject({
+    expect(JSON.parse(result.content)).toMatchObject({
       kind: "automation_authoring_catalog_index_v1", grantsPermissions: false,
       offset: 0, nextOffset: 50, operations: { totalCount: 54, omittedCount: 4 },
     });
-    expect(JSON.parse(result.output).operations.items[0]).not.toHaveProperty("input");
+    expect(JSON.parse(result.content).operations.items[0]).not.toHaveProperty("input");
     expect(result.data).toMatchObject({ mutationEvidence: false });
     const legacy = await f.registry.execute({ tool: "automations",
       params: { action: "catalog", automationId: "draft-id" } });
     expect(legacy.ok).toBe(true);
-    expect(JSON.parse(legacy.output)).toEqual({
+    expect(JSON.parse(legacy.content)).toEqual({
       kind: "automation_authoring_catalog_v1", grantsPermissions: false,
       catalogScope: { kind: "automation", automationId: "draft-id" },
       permissions: AUTOMATION_AUTHORING_REFERENCE.permissions,
@@ -260,8 +260,8 @@ describe("automation authoring catalog discovery", () => {
       params: { action: "browse_catalog", view: "index" } });
     expect(result.ok).toBe(true);
     expect(f.catalog).toHaveBeenCalledExactlyOnceWith("");
-    expect(JSON.parse(result.output).catalogScope).toEqual({ kind: "pre_draft" });
-    expect(JSON.parse(result.output).operations.items.map((entry: { ref: string }) => entry.ref))
+    expect(JSON.parse(result.content).catalogScope).toEqual({ kind: "pre_draft" });
+    expect(JSON.parse(result.content).operations.items.map((entry: { ref: string }) => entry.ref))
       .toEqual(["reader_000/read@2", "reader_001/read@2"]);
     expect(result.data).toMatchObject({ mutationEvidence: false });
   });

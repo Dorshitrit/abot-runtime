@@ -9,7 +9,7 @@ export type SearchEntry =
   | Readonly<{ kind: "content"; value: ContentMatch }>;
 
 export type BudgetedSearchOutput = Readonly<{
-  output: string;
+  content: string;
   entries: readonly SearchEntry[];
   metadata: Readonly<{
     truncated: boolean;
@@ -67,7 +67,7 @@ export function budgetSearchOutput(
   const build = (entries: readonly SearchEntry[]): BudgetedSearchOutput => {
     const truncated = sourceTruncated || entries.length < candidates.length;
     return Object.freeze({
-      output: render({ query, mode, entries, truncated }),
+      content: render({ query, mode, entries, truncated }),
       entries: Object.freeze([...entries]),
       metadata: Object.freeze({
         truncated,
@@ -84,7 +84,7 @@ export function budgetSearchOutput(
     const tentative = [...entries, candidate];
     const budgeted = build(tentative);
     if (
-      budgeted.output.length > MAX_OUTPUT_CHARS ||
+      budgeted.content.length > MAX_OUTPUT_CHARS ||
       !fitsSerializedResult(budgeted)
     ) {
       break;

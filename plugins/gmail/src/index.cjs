@@ -526,6 +526,14 @@ var require_connection_store = __commonJS({
         if (retired || /^state-[a-f0-9-]{36}\.tmp$/.test(file)) fs.unlinkSync(join(directory, file));
       }
     }
+    function watchConnectionDirectory(resolveDirectory, onChange) {
+      if (process.platform === "darwin") return;
+      try {
+        return fs.watch(resolveDirectory(), { persistent: false }, onChange);
+      } catch {
+        return void 0;
+      }
+    }
     function createConnectionStore(directoryName, changedError) {
       const stale = () => new Error(changedError);
       async function beginConnect(root) {
@@ -605,18 +613,15 @@ var require_connection_store = __commonJS({
         }
       }
       function observeConnectionIdentity(root, onChange) {
-        let watcher, fallback;
+        const watcher = watchConnectionDirectory(() => connectionDirectoryPath(root, directoryName), onChange);
+        let fallback;
         function startFallback() {
           watcher?.close();
           fallback = setInterval(onChange, 1e3);
           fallback.unref();
         }
-        try {
-          watcher = fs.watch(connectionDirectoryPath(root, directoryName), { persistent: false }, onChange);
-          watcher.once("error", startFallback);
-        } catch {
-          startFallback();
-        }
+        if (watcher) watcher.once("error", startFallback);
+        else startFallback();
         return () => {
           watcher?.removeListener("error", startFallback);
           watcher?.close();
@@ -660,11 +665,7 @@ var require_connection_store = __commonJS({
         const path = credentialPath(directory, expectedIdentity);
         await verifyWindowsPrivateAccess(path);
         const credentials2 = validatedCredentials(readPrivateJson(path));
-        let watcher;
-        try {
-          watcher = fs.watch(directory, { persistent: false }, check);
-        } catch {
-        }
+        const watcher = watchConnectionDirectory(() => directory, check);
         watcher?.on("error", check);
         const timer = setInterval(check, 100);
         timer.unref();
@@ -999,7 +1000,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -1010,7 +1011,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -1066,8 +1067,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -1084,8 +1087,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -1797,7 +1802,7 @@ function originalRead(record) {
 }
 function pendingReview(tool, options, budget) {
   return successResult({
-    output: `Gmail is waiting for your approval. Use review_${tool}_access with one offered proposal to open the human approval card.`,
+    content: `Gmail is waiting for your approval. Use review_${tool}_access with one offered proposal to open the human approval card.`,
     data: { status: "approval_required", proposals: options }
   }, budget);
 }
@@ -1827,7 +1832,7 @@ function createGmailReadHandler(root, identity, tool, requestOwner, clock) {
       if (review?.record.channel === "home") {
         signal.throwIfAborted();
         await submitReview(root, identity, review);
-        return successResult({ output: "You approved this Gmail Home read. Refresh Gmail Home to complete it." }, context?.resultBudget);
+        return successResult({ content: "You approved this Gmail Home read. Refresh Gmail Home to complete it." }, context?.resultBudget);
       }
       return await (0, import_connection.withConnection)(root, identity, signal, async (credentials2, active, assertCurrent) => {
         assertCurrent();
@@ -1846,7 +1851,7 @@ function createGmailReadHandler(root, identity, tool, requestOwner, clock) {
         try {
           const evidence = await callGmailRead(input, token, active, fetch, assertCurrent, decision);
           return successResult({
-            output: evidence.operation === "search_threads" ? searchSummary(evidence, Boolean(input.pageToken || review)) : "Gmail returned the available messages in this thread.",
+            content: evidence.operation === "search_threads" ? searchSummary(evidence, Boolean(input.pageToken || review)) : "Gmail returned the available messages in this thread.",
             data: {
               authority: "untrusted_email_content",
               observationMeta: { kind: "volatile_external", carryPolicy: "never" },

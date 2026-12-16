@@ -26,8 +26,7 @@ test.each([undefined, "aliased-summary", "independent-summary"] as const)(
       ({ step }) => step === "context.compact",
     );
     expect(compactCalls.map(call => readCompactionEnvelope(call.messages).newSources?.map(source => source.sourceRef))).toEqual([
-      ["tool-result:capability-execution-1"],
-      ["tool-result:capability-execution-2"],
+      ["tool-result:capability-execution-1", "tool-result:capability-execution-2"],
     ]);
     // Protected notices never enter the compactor, even when their native results do.
     expect(JSON.stringify(compactCalls)).not.toContain(
@@ -78,7 +77,7 @@ test.each([undefined, "aliased-summary", "independent-summary"] as const)(
         call.messages,
         capsule.entries[0].evidence,
         "tool-result:capability-execution-2",
-        STAGED_FACT,
+        registeredResult && call.step === "execution.decision" ? "#2" : STAGED_FACT,
       );
       if (registeredResult) {
         expect(JSON.stringify(call.messages)).not.toContain(f.registeredOutput);
@@ -86,10 +85,10 @@ test.each([undefined, "aliased-summary", "independent-summary"] as const)(
           capsule.entries[0].evidence.sourceRef,
           capsule.entries[0].evidence.sourceFingerprint,
         );
-        expect(stored!.content).toContain(f.registeredOutput);
+        expect(stored!.content.split(f.registeredOutput)).toHaveLength(2);
       }
       if (registeredResult === "independent-summary")
-        expect(capsule.entries[0].evidence.receipt.summary).toBe(STAGED_FACT);
+        expect(capsule.entries[0].evidence.receipt.assessment).toEqual({ content: STAGED_FACT });
       expect(call.messages.filter(({ role }) => role === "tool")).toHaveLength(
         0,
       );

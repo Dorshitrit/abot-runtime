@@ -5,6 +5,8 @@ import type { RoleCallLedger, RoleCallLedgerCommand } from "../orchestration/rol
 import { captureRoleCallLedgerCheckpoint, restoreRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { captureRequestContextCompaction, restoreRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
+import { createSemanticCompactionSha256Fingerprint } from "../context/semantic-compaction/contracts.js";
+import { readBoundRequestToolResultsView } from "../context/request-tool-results-message-binding.js";
 import { createRequestRoleCallPolicy } from "../request/role-call-policy.js";
 import { buildPlannerGraphInput } from "../steps/planner-graph/input.js";
 import { EXECUTION_AGENT_PLANNER_EXECUTOR, runPlannerGraph } from "../steps/planner-graph/run.js";
@@ -46,11 +48,12 @@ async function openPlanner(ledger: RoleCallLedger) {
   return activeSkillCall(ledger);
 }
 
+const skillOutput = JSON.stringify({ skillId: "fixture-skill", name: "Fixture Skill", content: "Respect the user's QA limits." });
+
 function registeredResult(tool = "abot_skills", ok = true): CapabilityAdapterResult {
   return {
     kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { tool, ok, producedNewInformation: ok,
-      output: JSON.stringify({ skillId: "fixture-skill", name: "Fixture Skill", content: "Respect the user's QA limits." }) },
+    result: { tool, ok, producedNewInformation: ok, content: skillOutput },
   };
 }
 
@@ -59,6 +62,7 @@ async function appendResult(
   capabilityId: string,
   exactResult = registeredResult(),
   outcome: "succeeded" | "failed" = "succeeded",
+  summary = "Captured the record.",
 ) {
   const call = activeSkillCall(ledger);
   const started = await commit(ledger, {
@@ -71,7 +75,7 @@ async function appendResult(
     authority: "runtime", type: "settle_capability_execution", callId: call.callId,
     executionId: started.effect.executionId, outcome,
     observedEffect: outcome === "succeeded" ? "observation" : "none",
-    summary: "Captured the record.", exactResult,
+    summary, exactResult,
   });
   return started.effect.executionId;
 }
@@ -159,11 +163,45 @@ test("the real EA Planner executor forwards guidance without a Store read or ano
   expect(f.execute).toHaveBeenCalledOnce();
 });
 
+test("Planner counts and receives one copy of identical output while preserving distinct summaries and source bytes", async () => {
+  const f = await createKnowledgeSkillsCompactionFixture("execution-agent-v1");
+  await appendResult(f.ledger, "read_skill", registeredResult(), "succeeded", skillOutput);
+  const distinct = skillOutput + " Additional context.";
+  await appendResult(f.ledger, "read_skills", registeredResult(), "succeeded", distinct);
+  const call = await openPlanner(f.ledger);
+  const request = plannerRequest(f);
+  const head = f.ledger.current();
+  const { messages } = buildPlannerGraphInput(request, call, head).context;
+  const source = messages.find(message => readBoundRequestToolResultsView(message))!;
+  const view = readBoundRequestToolResultsView(source);
+  expect(view!.results[0]).not.toHaveProperty("summary");
+  expect(view!.results[0]).not.toHaveProperty("assessment");
+  expect(capsule([source], RESULTS).results[0]).toEqual(view!.results[0]);
+
+  await runPlannerGraph(request, call, head);
+  const counted = vi.mocked(request.modelGatewayClient.countInputTokens!).mock.calls;
+  expect(counted.length).toBeGreaterThan(0);
+  expect(f.invoke).toHaveBeenCalledOnce();
+  for (const [input] of [...counted, ...f.invoke.mock.calls]) {
+    const projected = (input.messages as ChatMessage[]).find(message => readBoundRequestToolResultsView(message))!;
+    expect(readBoundRequestToolResultsView(projected)).toEqual(view);
+    const guidance = capsule([projected], RESULTS);
+    expect(guidance.results[0]).not.toHaveProperty("summary");
+    expect(guidance.results[0].adapterResult.result.content).toBe(skillOutput);
+    expect(guidance.results[1]).toMatchObject({ assessment: { content: distinct }, adapterResult: registeredResult() });
+  }
+});
+
 test("fresh Skill evidence uses the existing Planner compaction lifecycle and reuses its checkpoint", async () => {
   const f = await createKnowledgeSkillsCompactionFixture("execution-agent-v1");
   await f.readSkill();
+  const duplicate = await appendResult(f.ledger, "read_skills", registeredResult(), "succeeded", skillOutput);
   const call = await openPlanner(f.ledger);
   const request = plannerRequest(f);
+  const original = capsule(buildPlannerGraphInput(request, call, f.ledger.current()).context.messages, RESULTS);
+  const source = JSON.stringify(original.results[1]);
+  expect(original.results[1]).not.toHaveProperty("summary");
+  expect(original.results[1].adapterResult.result.content).toBe(skillOutput);
   f.forceCompaction();
   const before = JSON.stringify(f.ledger.current());
   await runPlannerGraph(request, call, f.ledger.current());
@@ -175,6 +213,15 @@ test("fresh Skill evidence uses the existing Planner compaction lifecycle and re
   expect(capsule(finalInput.messages as ChatMessage[], ASSIGNMENT).objective).toBe(objective);
   const checkpoint = request.contextCompactionStore!.findByCallIds([call.callId])[0]!;
   expect(checkpoint).toMatchObject({ callId: call.callId, roleId: "planner" });
+  const fingerprint = createSemanticCompactionSha256Fingerprint(source);
+  expect(checkpoint.sourceDigests).toContainEqual(expect.objectContaining({ sourceRef: duplicate, sourceFingerprint: fingerprint }));
+  expect(request.contextCompactionStore!.materializeSource(duplicate, fingerprint)!.content).toBe(source);
+  const compacted = capsule(finalInput.messages as ChatMessage[], RESULTS);
+  expect(compacted.semanticCheckpoint.coveredResults).toContainEqual(expect.objectContaining({
+    executionId: duplicate, sourceFingerprint: fingerprint,
+  }));
+  expect(compacted.results).toEqual([]);
+  expect(JSON.stringify(compacted)).not.toContain("Respect the user's QA limits.");
   expect(request.contextCompactionStore!.materializeSource(checkpoint.sourceDigests[0]!.sourceRef,
     checkpoint.sourceDigests[0]!.sourceFingerprint)!.content).toContain(SKILL_COMPACTION_PADDING);
   await runPlannerGraph(request, call, f.ledger.current());

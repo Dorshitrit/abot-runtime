@@ -55,7 +55,7 @@ function outputFailure(target: SystemTarget, result: SystemProcessResult, contex
   return failureResult({
     errorCode: captureFailure ? failureCode : "system_output_delivery_pending",
     message,
-    ...(writes.summary ? { output: message + "\n" + writes.summary } : {}),
+    ...(writes.change ? { change: writes.change } : {}),
     ...(result.exitCode !== null ? { exitCode: result.exitCode } : {}),
     data: { target: target.id, transport: target.transport, processStatus: result.status, ...(result.workspace ? {workspace: result.workspace} : {}),
       ...writes.data,

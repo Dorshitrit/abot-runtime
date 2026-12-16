@@ -38,11 +38,11 @@ test.each([
   expect(f.ledger.current().policy.authority?.capabilityAuthorities).toEqual(["root"]);
   const observed = observeExternalResult({
     status: "executed", effect, completionActions: [],
-    result: { ok: true, tool: "evidence.read", output, producedNewInformation: true },
-  }, effect, call.parentCallId === null).result;
+    result: { ok: true, tool: "evidence.read", content: output, producedNewInformation: true },
+  }, effect).result;
   expect(observed.outcome).toBe("succeeded");
-  expect(observed).not.toHaveProperty("referenceData");
-  expect(observed.exactResult).toMatchObject({ result: { output } });
+  expect(observed).not.toHaveProperty("content");
+  expect(observed.exactResult).toMatchObject({ result: { content: output } });
   await f.commit({
     authority: "active_role", type: "begin_capability_execution",
     callId: call.callId, invocationAttempt: call.activationCount,
@@ -58,6 +58,7 @@ test.each([
   const head = f.ledger.current();
   const originalHead = JSON.stringify(head);
   const execution = head.state.capabilityExecutions.at(-1)!;
+  expect(execution).not.toHaveProperty("assessment");
   const result = projectCanonicalRequestToolResult(head, execution);
   const native = buildExecutionContinuationMessages(head);
   const controls = [buildExecutionControlsEvidenceMessage({
@@ -94,8 +95,9 @@ test.each([
     const receipt = lane === "native"
       ? JSON.parse(JSON.parse(source.content).content).result
       : JSON.parse(source.content);
-    expect(receipt).not.toHaveProperty("referenceData");
-    expect(receipt.adapterResult.result.output).toBe(output);
+    expect(receipt).not.toHaveProperty("content");
+    expect(receipt).not.toHaveProperty("summary");
+    expect(receipt.adapterResult.result.content).toBe(output);
   }
   expect(compact.captured.flatMap((input) => readCompactionEnvelope(input).newSources ?? []))
     .toContainEqual(expect.objectContaining({ sourceRef: original.sourceRef, content: original.content }));

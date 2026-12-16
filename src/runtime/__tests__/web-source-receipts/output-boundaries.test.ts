@@ -64,7 +64,7 @@ describe("source receipt boundaries", () => {
       projectSourceReceipts([block.occurrence], bounded.visibleChars)[0]
         ?.presentation,
     ).toBe("reference");
-    expect(Buffer.byteLength(bounded.output, "utf8")).toBeLessThanOrEqual(
+    expect(Buffer.byteLength(bounded.content, "utf8")).toBeLessThanOrEqual(
       maxBytes,
     );
     const allMarker = boundSourceOutput(block.text, {

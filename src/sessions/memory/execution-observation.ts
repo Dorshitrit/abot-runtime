@@ -29,7 +29,10 @@ export function readExecutionToolObservation(
   });
 }
 
-export function projectExecutionHistoryContent(message: SessionMessage): string {
+export function projectExecutionHistoryContent(
+  message: SessionMessage,
+  projectResult?: (result: unknown) => unknown,
+): string {
   if (message.role !== "assistant") return message.content;
   const observation = readExecutionToolObservation(message);
   if (!observation) return message.content;
@@ -39,7 +42,9 @@ export function projectExecutionHistoryContent(message: SessionMessage): string 
     purpose: "reuse_previously_collected_tool_results_for_follow_up",
     requestId: observation.requestId,
     assistantResponse: message.content,
-    toolObservation: observation,
+    toolObservation: projectResult
+      ? { ...observation, results: observation.results.map(projectResult) }
+      : observation,
     presenceEffect:
       "passive_history_not_current_intent_work_authorization_or_current_completion_evidence",
   });

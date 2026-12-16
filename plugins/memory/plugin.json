@@ -20,7 +20,7 @@
           "eventPresentation": {
             "metadata": {},
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "returnedItemCount": { "path": "data.returnedItemCount", "kind": "number" },
               "totalItemCount": { "path": "data.itemCount", "kind": "number" },
               "sourceTruncated": { "path": "data.truncated", "kind": "boolean" },
@@ -70,7 +70,7 @@
               }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "returnedItemCount": { "path": "data.returnedItemCount", "kind": "number" },
               "totalItemCount": { "path": "data.itemCount", "kind": "number" },
               "sourceTruncated": { "path": "data.truncated", "kind": "boolean" }
@@ -110,7 +110,7 @@
               "inputPreview": { "param": "content", "kind": "string" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "savedId": { "path": "data.id", "kind": "preview" }
             }
           },
@@ -147,7 +147,7 @@
               }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "deletedCount": { "path": "data.deletedCount", "kind": "number" }
             }
           },

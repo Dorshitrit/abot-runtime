@@ -9,7 +9,6 @@ import {
 } from "../orchestration/role-calls/worker-report-binding.js";
 import { projectCanonicalRequestToolResult } from "../context/canonical-capability-result.js";
 import { createCapabilityResultCompactionSource } from "../context/capability-result-compaction-source.js";
-import { projectSingleCopyOutputSummary } from "../context/capability-result-output-summary.js";
 import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "../context/semantic-compaction/evidence-scope.js";
 import { createRequestRoleCallPolicy } from "../request/role-call-policy.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
@@ -77,7 +76,7 @@ test("restored ledger validates report pointers before continuing a parked capab
   const settlement = { authority: "runtime", type: "settle_capability_execution", callId: pending,
     executionId: "capability-execution-1", outcome: "succeeded", observedEffect: "mutation", summary: "Approved write settled.",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: true, tool: "source.write", output: "Approved write settled.", progress: true, producedNewInformation: true } } };
+      result: { ok: true, tool: "source.write", content: "Approved write settled.", progress: true, producedNewInformation: true } } };
   await commitDependencyCommand(restored, settlement);
   expect((await restored.apply({ expectedHead: restored.current(), command: settlement })).ok).toBe(false);
   expect(restored.current().state.capabilityExecutions.map(execution => execution.status)).toEqual(["settled"]);
@@ -112,8 +111,8 @@ async function openWorkerWithSettledObservation() {
   const output = "Exact observation";
   const head = await commitDependencyCommand(ledger, { authority: "runtime", type: "settle_capability_execution",
     callId: producer, executionId: "capability-execution-1", outcome: "succeeded", observedEffect: "observation",
-    summary: output, exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
-      status: "executed", result: { ok: true, tool: "source.read", output, progress: true, producedNewInformation: true } } });
+    exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
+      status: "executed", result: { ok: true, tool: "source.read", content: output, progress: true, producedNewInformation: true } } });
   const row = projectCanonicalRequestToolResult(head, head.state.capabilityExecutions[0]!);
   return { ledger, head, producer, row };
 }
@@ -124,7 +123,7 @@ test("only an exact admitted own observation matches across ledger capture and r
     invocationAttempt: head.state.calls.find(call => call.callId === producer)!.activationCount,
     sourceRevision: head.revision, evidence: { dependencyResults: [],
       requestToolResults: { kind: "runtime_request_tool_results_v1", authority: "reference_data",
-        sourceRevision: head.revision, results: [projectSingleCopyOutputSummary(row)] } } });
+        sourceRevision: head.revision, results: [row] } } });
   const binding = issueWorkerReportBinding(summary, requestId);
   expect(binding?.dependencies).toEqual([]);
   await commitDependencyCommand(ledger, { ...childReturn(producer, summary), workerReportBinding: binding });
@@ -137,7 +136,7 @@ test("only an exact admitted own observation matches across ledger capture and r
   for (const active of [ledger, restored]) {
     const result = active.current().state.results[0]!;
     expect(workerReportContainsObservation(result, row)).toBe(true);
-    expect(workerReportContainsObservation(result, { ...row, summary: "Almost the same" })).toBe(false);
+    expect(workerReportContainsObservation(result, { ...row, assessment: { content: "Almost the same" } })).toBe(false);
     expect(workerReportContainsObservation(result, { ...row, outcome: "failed" })).toBe(false);
     expect(workerReportContainsObservation(result, { ...row, summaryProjection: "superseded_target_evidence" })).toBe(false);
     expect(workerReportContainsObservation({ ...result, workerReportBinding: undefined }, row)).toBe(false);

@@ -157,7 +157,7 @@ test("missing native registration and native rejection remain failures with no r
   ).toBe("notification_setup_required");
   const ready = createNotificationSession("windows", origin, true, renderer);
   expect(
-    (await ready.handlers().desktop_notification!(notification)).output,
+    (await ready.handlers().desktop_notification!(notification)).content,
   ).toContain("permission_denied");
   expect(renderer.send).toHaveBeenCalledOnce();
   ready.close();

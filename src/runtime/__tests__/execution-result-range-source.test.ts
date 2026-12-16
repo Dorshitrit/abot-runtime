@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { estimateTextTokens } from "../context/token-estimator.js";
 import { createRetainedResultFixture } from "./support/retained-result-fixture.js";
 import { captureRoleCallLedgerCheckpoint, restoreRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { listRetainedResultRanges, readRetainedResultLines, searchRetainedResultText } from "../steps/execution-agent/result-range-source.js";
@@ -6,7 +7,7 @@ import { activeEvidenceCall } from "./support/execution-controls-evidence-fixtur
 
 test("a failed tool offers only retained channels whose actual text was clipped, including a wholly omitted channel", async () => {
   const { head, call, executionId } = await createRetainedResultFixture({
-    ok: false, exitCode: 42, output: "done", stdout: "a".repeat(5000), stderr: "א🙂 diagnostic",
+    ok: false, exitCode: 42, content: "done", stdout: "a".repeat(5000), stderr: "א🙂 diagnostic",
   });
   const budget = { tokens: 1400 };
   const [source] = listRetainedResultRanges(head, call, budget);
@@ -18,10 +19,35 @@ test("a failed tool offers only retained channels whose actual text was clipped,
     status: "read", executionId, capabilityId: "evidence.read", field: "stderr",
     text: "א🙂 diagnostic", startLine: 0, endLine: 0, totalLines: 1, truncated: false,
   });
-  expect(readRetainedResultLines(head, call, budget, { ...selection, field: "output" })).toMatchObject({
+  expect(readRetainedResultLines(head, call, budget, { ...selection, field: "content" })).toMatchObject({
     status: "read", text: "done",
   });
   expect(listRetainedResultRanges(head, call, { tokens: 5_000 })).toEqual([]);
+});
+
+test("one receipt exposes its primary content and change as separately searchable and readable channels", async () => {
+  const { head, call, executionId } = await createRetainedResultFixture({ content: "seed" });
+  const execution = head.state.capabilityExecutions[0]!;
+  const exactResult = {
+    kind: "registered_tool_execution_result_v1" as const, status: "executed" as const, authority: "registered_plugin" as const,
+    result: { tool: "example", ok: true, producedNewInformation: true, content: "shared finding",
+      change: { content: "shared finding in change\r\nsecond line", summary: "Description only" } },
+  };
+  const current = { ...head, state: { ...head.state, capabilityExecutions: [{ ...execution, exactResult }] } };
+  const compacted = new Set([executionId]);
+  const budget = { tokens: 4096 };
+  const [source] = listRetainedResultRanges(current, call, budget, compacted);
+  const resultRef = source!.resultRef;
+  expect(source!.channels).toMatchObject([{ field: "content", lineCount: 1 }, { field: "change", lineCount: 2 }]);
+  expect(searchRetainedResultText(current, call, budget, { query: ["shared finding", "Description only"] }, compacted))
+    .toMatchObject({ outputCoverage: ["complete", "none"], matches: [
+      { resultRef, field: "content", lines: [{ text: "shared finding" }] },
+      { resultRef, field: "change", lines: [{ text: "shared finding in change" }] },
+    ] });
+  const read = (field: "change" | "content") => readRetainedResultLines(current, call, budget,
+    { resultRef, field, startLine: 0, endLine: 0 }, compacted);
+  expect(read("content")).toMatchObject({ status: "read", text: "shared finding" });
+  expect(read("change")).toMatchObject({ status: "read", text: "shared finding in change\r\n" });
 });
 
 test("a zero-based inclusive range preserves CRLF, internal empty lines, Unicode and the final unterminated line", async () => {
@@ -76,22 +102,93 @@ test("a match that cannot be displayed within the budget is explicitly omitted",
   expect(result).toMatchObject({ status: "searched", matches: [], truncated: true });
 });
 
+test("one search covers four retained sources and attributes overlapping literals without duplicating evidence", async () => {
+  const { head, call } = await createRetainedResultFixture({ content: "seed" });
+  const capabilityExecutions = Array.from({ length: 4 }, (_, i) => ({
+    ...head.state.capabilityExecutions[0]!, executionId: "obs-" + i,
+    references: [{ kind: "tool_target" as const, target: "reports/report-" + i }],
+    exactResult: {
+      kind: "registered_tool_execution_result_v1" as const, status: "executed" as const, authority: "registered_plugin" as const,
+      result: { tool: "example", ok: true, producedNewInformation: true, content: "phase code " + i + "\ncontext\nfinal " + i },
+    },
+  }));
+  const current = { ...head, state: { ...head.state, capabilityExecutions } };
+  const result = searchRetainedResultText(current, call, { tokens: 16_000 },
+    { query: ["phase", "final", "phase code", "absent"] }, new Set(capabilityExecutions.map(row => row.executionId)));
+  if (result.status !== "searched") throw new Error(result.status);
+  expect(result.truncated).toBe(false);
+  expect(result.outputCoverage).toEqual(["complete", "complete", "complete", "none"]);
+  expect(result.matches).toHaveLength(4);
+  for (let i = 0; i < 4; i++) {
+    const group = result.matches[i]!;
+    expect(group).toMatchObject({ source: "report-" + i, field: "content", lines: [
+      { line: 0, text: "phase code " + i, queryIndexes: [0, 2] },
+      { line: 2, text: "final " + i, queryIndexes: [1] },
+    ] });
+    expect(JSON.stringify(group).match(/"context"/g)).toHaveLength(1);
+    expect(readRetainedResultLines(current, call, { tokens: 16_000 },
+      { resultRef: group.resultRef, field: group.field, startLine: 0, endLine: 0 },
+      new Set(capabilityExecutions.map(row => row.executionId)))).toMatchObject({ text: "phase code " + i + "\n" });
+  }
+  expect(estimateTextTokens(JSON.stringify(result))).toBeLessThanOrEqual(840);
+});
+
+test("neighbors are optional, distinct from hits, and never attributed as matching text", async () => {
+  const { head, call, executionId } = await createRetainedResultFixture({
+    content: "before🙂\r\nalpha\r\nbeta\r\nshared\r\nalpha\r\nafter",
+    actions: [{ type: "inspect_target", target: "folder/item" }],
+  });
+  const result = searchRetainedResultText(head, call, { tokens: 2000 },
+    { query: ["alpha", "beta", "alpha"] }, new Set([executionId]));
+  expect(result).toMatchObject({ matches: [{ source: "item", lines: [
+    { line: 1, before: "before🙂", text: "alpha", queryIndexes: [0, 2] },
+    { line: 2, text: "beta", queryIndexes: [1] },
+    { line: 4, text: "alpha", after: "after", queryIndexes: [0, 2] },
+  ] }] });
+  expect(JSON.stringify(result).match(/"shared"/g)).toHaveLength(1);
+  expect(JSON.stringify(result).match(/"beta"/g)).toHaveLength(1);
+});
+
+test("a frequent query cannot crowd out a rare hit or turn an omitted result into a negative", async () => {
+  const huge = "\u0000".repeat(256);
+  const { head, call } = await createRetainedResultFixture({ stdout: "common\n".repeat(3000) + "rare\n" + huge });
+  const result = searchRetainedResultText(head, call, { tokens: 512 }, { query: ["common", huge, "rare", "absent"] });
+  if (result.status !== "searched") throw new Error(result.status);
+  expect(result.outputCoverage).toEqual(["partial", "partial", "complete", "none"]);
+  expect(result.matches).toMatchObject([{ field: "stdout", lines: expect.arrayContaining([
+    expect.objectContaining({ line: 3000, text: "rare", queryIndexes: [2] }),
+  ]) }]);
+  expect(result.truncated).toBe(true);
+  expect(estimateTextTokens(JSON.stringify(result))).toBeLessThanOrEqual(512);
+});
+
+test("grouped search merges overlapping excerpts but keeps distant literals on the same long line", async () => {
+  const output = "🙂".repeat(1000) + "alpha" + ".".repeat(110) + "beta" + ".".repeat(8000) + "gamma";
+  const { head, call } = await createRetainedResultFixture({ content: output });
+  const result = searchRetainedResultText(head, call, { tokens: 2000 }, { query: ["alpha", "gamma", "beta"] });
+  expect(result).toMatchObject({ truncated: false, outputCoverage: ["complete", "complete", "complete"],
+    matches: [{ field: "content", lines: [
+      { line: 0, queryIndexes: [0, 2], truncated: true, text: expect.stringContaining("alpha" + ".".repeat(110) + "beta") },
+      { line: 0, queryIndexes: [1], truncated: true, text: expect.stringContaining("gamma") },
+    ] }] });
+});
+
 test("a common literal stays bounded across many matching lines and reports omitted matches", async () => {
-  const { head, call } = await createRetainedResultFixture({ output: "note".repeat(6) + "\n", stdout: "note\n".repeat(3000) });
+  const { head, call } = await createRetainedResultFixture({ content: "note".repeat(6) + "\n", stdout: "note\n".repeat(3000) });
   const budget = { tokens: 512 };
   const result = searchRetainedResultText(head, call, budget, { query: "note" });
   expect(result).toMatchObject({ status: "searched", truncated: true });
   if (result.status !== "searched") throw new Error(result.status);
   expect(result.matches.length).toBeGreaterThan(1);
   expect(result.matches.length).toBeLessThanOrEqual(8);
-  expect(result.matches[0]).toMatchObject({ field: "output", line: 0 });
+  expect(result.matches[0]).toMatchObject({ field: "content", line: 0 });
 });
 
 test("approval-ledger restoration resolves the same handle, while missing and foreign sources cannot resolve it", async () => {
-  const { ledger, head, call } = await createRetainedResultFixture({ output: "z".repeat(8000) });
+  const { ledger, head, call } = await createRetainedResultFixture({ content: "z".repeat(8000) });
   const budget = { tokens: 1400 };
   const [source] = listRetainedResultRanges(head, call, budget);
-  const selection = { resultRef: source!.resultRef, field: "output", startLine: 0, endLine: 0 } as const;
+  const selection = { resultRef: source!.resultRef, field: "content", startLine: 0, endLine: 0 } as const;
   const parked = await ledger.apply({ expectedHead: head, command: { authority: "active_role",
     type: "begin_capability_execution", callId: call.callId, invocationAttempt: call.activationCount,
     capabilityId: "evidence.read", intent: "An independent read.", declaredEffect: "observation", controlsJson: "{}" } });
@@ -103,7 +200,7 @@ test("approval-ledger restoration resolves the same handle, while missing and fo
     type: "settle_capability_execution", callId: call.callId, executionId: parked.head.state.capabilityExecutions.at(-1)!.executionId,
     outcome: "succeeded", observedEffect: "observation", summary: "Read.", exactResult: {
       kind: "registered_tool_execution_result_v1", status: "executed", authority: "registered_plugin",
-      result: { tool: "arbitrary_plugin_tool", ok: true, output: "Read.", producedNewInformation: true },
+      result: { tool: "arbitrary_plugin_tool", ok: true, content: "Read.", producedNewInformation: true },
     } } });
   if (!resumed.ok) throw new Error(resumed.code);
   expect(readRetainedResultLines(resumed.head, call, budget, selection)).toEqual({ status: "unavailable" });

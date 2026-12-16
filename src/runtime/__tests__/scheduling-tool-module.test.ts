@@ -273,7 +273,7 @@ describe("native scheduling tool binding", () => {
     expect(service.list).toHaveBeenCalledExactlyOnceWith({
       sessionId: "current-session",
     });
-    const output = JSON.parse(result.output);
+    const output = JSON.parse(result.content);
     expect(output.jobs).toHaveLength(100);
     expect(output.omittedCount).toBe(3);
     expect(output.jobs[0]).not.toHaveProperty("prompt");
@@ -300,7 +300,7 @@ describe("native scheduling tool binding", () => {
       { action: "get", jobId: "job" },
       context,
     );
-    expect(JSON.parse(result.output)).toEqual({ job, runs: [older, run] });
+    expect(JSON.parse(result.content)).toEqual({ job, runs: [older, run] });
     expect(newestFirst).toEqual([run, older]);
     expect(service.listRuns).toHaveBeenCalledExactlyOnceWith("job", {
       limit: 20,

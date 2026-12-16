@@ -155,7 +155,7 @@ export function projectReviewerModelContext(
       : [],
   );
   const referenceMessages = [...buildReviewerRoleResultContinuationMessages(snapshot.facts), ...snapshot.evidence.flatMap((item) =>
-    item.referenceData
+    item.content
       ? [
           Object.freeze({
             role: "user" as const,
@@ -169,7 +169,7 @@ export function projectReviewerModelContext(
                 ...(item.references ? { references: item.references } : {}),
               }),
               "BEGIN BOUNDED EVIDENCE CONTENT",
-              item.referenceData,
+              item.content,
               "END BOUNDED EVIDENCE CONTENT",
             ].join("\n"),
           }),
@@ -197,7 +197,7 @@ export function projectReviewerModelContext(
     subjectRefs: item.subjectRefs,
     ...(item.kind === "skill_guidance" ? REVIEWER_SKILL_GUIDANCE_MARKER : {}),
     ...(item.references ? { references: item.references } : {}),
-    referenceDataSupplied: item.referenceData !== undefined,
+    contentSupplied: item.content !== undefined,
   }));
   const prompt = JSON.stringify({
     kind: REVIEWER_AUDIT_CONTEXT_KIND,

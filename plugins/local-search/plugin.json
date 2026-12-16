@@ -21,7 +21,7 @@
               "searchMode": { "param": "mode", "kind": "string" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "returnedItemCount": { "path": "data.itemCount", "kind": "number" },
               "sourceTruncated": { "path": "data.truncation.truncated", "kind": "boolean" }
             }

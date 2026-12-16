@@ -26,7 +26,7 @@ function authoringModule(fixture: Fixture) {
 async function invoke(module: ReturnType<typeof authoringModule>, params: Record<string, unknown>) {
   const result = await module.implementation(params);
   expect(result.ok).toBe(true);
-  return { value: JSON.parse(result.output) as Record<string, unknown>,
+  return { value: JSON.parse(result.content) as Record<string, unknown>,
     mutationEvidence: result.data?.mutationEvidence };
 }
 

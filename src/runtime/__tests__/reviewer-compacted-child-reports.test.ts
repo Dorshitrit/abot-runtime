@@ -59,7 +59,7 @@ async function reviewerOfChild(selectDependency: boolean, forgeSource = false) {
     roleId: "reviewer", objective: f.request.prompt, dependencyResultRefs: selected});
   const call = f.ledger.current().state.calls.at(-1)!;
   const snapshot = projectReviewerReviewSnapshot({requestId: f.request.requestId, requestObjective: f.request.prompt, ledger: f.ledger, call,
-    referenceDataBudget: {maxTokens: 10_000}, contextCompactionStore: store, trace: false});
+    contentBudget: {maxTokens: 10_000}, contextCompactionStore: store, trace: false});
   const model = projectReviewerModelContext(snapshot, call);
   return {content: [...model.referenceMessages.map(item => item.content), model.prompt].join("\n"),
     selected, audit: JSON.parse(model.prompt) as {dependencySubjects: Array<{resultRef: string; summary: string}>}};
@@ -91,7 +91,7 @@ test("a bound Worker report sends its assessment while the exact observations ar
     objective: f.prompt, dependencyResultRefs: [f.selected.resultRef, followUp.resultRef]});
   const call = f.ledger.current().state.calls.at(-1)!;
   const snapshot = projectReviewerReviewSnapshot({requestId: f.requestId, requestObjective: f.prompt, ledger: f.ledger, call,
-    contextCompactionStore: f.store, referenceDataBudget: {maxTokens: 32_000}, trace: false});
+    contextCompactionStore: f.store, contentBudget: {maxTokens: 32_000}, trace: false});
   const context = projectReviewerModelContext(snapshot, call);
   const wire = [...context.referenceMessages.map(message => message.content), context.prompt].join("\n");
   expect(wire.split("The assigned source was observed.").length - 1).toBe(1);
@@ -138,7 +138,7 @@ test("a scoped result can use only a matching inherited-report digest from a sel
   }
   function project(current = store) {
     const snapshot = projectReviewerReviewSnapshot({requestId: f.request.requestId, requestObjective: f.request.prompt,
-      ledger: f.ledger, call, referenceDataBudget: {maxTokens: 32_000}, contextCompactionStore: current, trace: false});
+      ledger: f.ledger, call, contentBudget: {maxTokens: 32_000}, contextCompactionStore: current, trace: false});
     const context = projectReviewerModelContext(snapshot, call);
     return [...context.referenceMessages.map(message => message.content), context.prompt].join("\n");
   }

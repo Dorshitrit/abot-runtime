@@ -24,7 +24,7 @@ import {
 const require = createRequire(import.meta.url);
 function archive(version: number) {
   return communityArchive({
-    code: `const helper = require('./helper.cjs'); module.exports = () => ({ handlers: { community_ping: async () => ({ ok: true, output: 'entry-${version}:' + helper, producedNewInformation: true }) } });`,
+    code: `const helper = require('./helper.cjs'); module.exports = () => ({ handlers: { community_ping: async () => ({ ok: true, content: 'entry-${version}:' + helper, producedNewInformation: true }) } });`,
     extra: {
       "repository-commit/src/helper.cjs": `module.exports = 'helper-${version}';`,
     },
@@ -58,7 +58,7 @@ test("remove and reinstall in one process loads new entry and transitive helper 
   const first = load();
   const invoke = (plugin: typeof first) =>
     plugin.capabilities[0]!.execute({} as never);
-  expect(await invoke(first)).toMatchObject({ output: "entry-1:helper-1" });
+  expect(await invoke(first)).toMatchObject({ content: "entry-1:helper-1" });
   const entry = join(f.path, "src/index.cjs");
   const helper = join(f.path, "src/helper.cjs");
   expect(require.cache[entry]).toBeDefined();
@@ -81,6 +81,6 @@ test("remove and reinstall in one process loads new entry and transitive helper 
     saveSelection: (pluginId, transaction) =>
       setRuntimePluginEnabled(f, { pluginId, enabled: true }, transaction),
   });
-  expect(await invoke(load())).toMatchObject({ output: "entry-2:helper-2" });
+  expect(await invoke(load())).toMatchObject({ content: "entry-2:helper-2" });
   expect(require(neighborFile)).toBe(shared);
 });

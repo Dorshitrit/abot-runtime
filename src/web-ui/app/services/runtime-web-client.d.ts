@@ -1,5 +1,6 @@
 import type { SocketConnectionPreview, SocketConnectionStatus, SocketConnectionChange, SocketConnectionImport } from "../../../runtime/socket-connection/contracts.js";
 import type { AgentRequests } from "./runtime-web-client/agents.js";
+import type { TableRequests } from "./runtime-web-client/tables.js";
 import type { RuntimeMaintenanceClient } from "./runtime-web-client/runtime-maintenance.js";
 import type { ChatgptAccountRequests } from "./runtime-web-client/chatgpt-accounts.js";
 import type { MemoryEmbeddingConnectionInput } from "../../local-runtime/memory-embedding-connection-input.js";
@@ -98,7 +99,7 @@ export declare function createRuntimeWebClient(options: {
   fetchImpl?: typeof fetch;
   origin?: string;
   onMemoryDeleted?: (environmentId: string, id: string) => Promise<unknown> | void;
-}): SparkHomeRequests & AgentRequests & {
+}): SparkHomeRequests & AgentRequests & TableRequests & {
   supportsSparkChat: SparkChatRequests["supportsSparkChat"];
   loadSparkChat: SparkChatRequests["loadSparkChat"];
   configureSparkChat: SparkChatRequests["configureSparkChat"];

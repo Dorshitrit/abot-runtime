@@ -19,7 +19,7 @@ export async function inspectGguf(path: string): Promise<{ path: string; metadat
     function bounded(size: number): void {
       check(Number.isSafeInteger(size) && size >= 0 && size <= limit - position);
     }
-    async function read(size: number): Promise<Buffer> {
+    async function peek(size: number): Promise<Buffer> {
       bounded(size);
       const bytes = Buffer.alloc(size);
       let offset = 0;
@@ -28,10 +28,29 @@ export async function inspectGguf(path: string): Promise<{ path: string; metadat
         check(result.bytesRead > 0);
         offset += result.bytesRead;
       }
+      return bytes;
+    }
+    async function read(size: number): Promise<Buffer> {
+      const bytes = await peek(size);
       position += size;
       return bytes;
     }
     function skip(size: number) { bounded(size); position += size; }
+    async function skipStrings(remaining: number): Promise<void> {
+      const prefixBytes = 8;
+      while (remaining > 0) {
+        const start = position;
+        // Even empty strings have a length prefix. Read at most that guaranteed
+        // span so we never prefetch beyond the array into tensor data.
+        const block = await peek(Math.min(64 * 1024, remaining * prefixBytes));
+        while (remaining > 0 && position - start + prefixBytes <= block.length) {
+          const length = Number(block.readBigUInt64LE(position - start));
+          position += prefixBytes;
+          skip(length);
+          remaining--;
+        }
+      }
+    }
     async function uint(bytes: 4 | 8): Promise<number> {
       const data = await read(bytes);
       const value = bytes === 4 ? data.readUInt32LE() : Number(data.readBigUInt64LE());
@@ -65,7 +84,8 @@ export async function inspectGguf(path: string): Promise<{ path: string; metadat
       check(count <= 2_000_000);
       const width = scalarBytes.get(element);
       if (width !== undefined) { skip(width * count); return; }
-      check(element === 8 || element === 9);
+      if (element === 8) { await skipStrings(count); return; }
+      check(element === 9);
       for (let index = 0; index < count; index++) await value(element, false, depth + 1);
     }
     check((await read(4)).toString("ascii") === "GGUF");

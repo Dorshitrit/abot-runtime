@@ -5,6 +5,7 @@ import type {
 } from "./contracts.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import { hasSuperContextContract } from "../../context/super-context-policy.js";
+import { isBoundDependencyProducer } from "./dependency-scope.js";
 import { projectInheritedWorkerReportEvidence, type WorkerReportEvidence } from "./worker-report-evidence.js";
 
 const ROLE_DEPENDENCY_LOG_SCOPE = "runtime.role_dependencies";
@@ -27,7 +28,7 @@ export type RoleCallDependencyResult = Readonly<
 >;
 
 /**
- * Resolves only the canonical direct-sibling results attached to this call.
+ * Resolves only the canonical result references attached to this call.
  * The role-executor boundary selects them mechanically; this projection
  * transports the already settled data without interpreting it.
  */
@@ -107,7 +108,7 @@ function projectRoleCallDependencyResultsUnchecked(
     if (
       !result ||
       !producer ||
-      producer.parentCallId !== call.parentCallId ||
+      !isBoundDependencyProducer(head, call, producer) ||
       producer.status !== "completed" ||
       producer.resultRef !== result.resultRef ||
       producer.roleId !== result.roleId

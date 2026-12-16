@@ -30,7 +30,7 @@ test("multiple reads preserve order and use one result without LIST", async () =
   const f = registry();
   const result = await f.tools.execute({ tool: "abot_skills", params: { action: "read_skills", skillIds } });
   expect(result.ok).toBe(true);
-  expect(JSON.parse(result.output)).toEqual(expected);
+  expect(JSON.parse(result.content)).toEqual(expected);
   expect(result.data).toMatchObject({ itemCount: 2, mutationEvidence: false });
   expect(f.store.list).not.toHaveBeenCalled();
   expect(f.store.read.mock.calls).toEqual(skillIds.map((id) => [id]));
@@ -51,7 +51,7 @@ test("an unknown ID cannot produce an apparently complete partial read", async (
     action: "read_skills", skillIds: [skillIds[0], "missing"],
   } });
   expect(result).toMatchObject({ ok: false, errorCode: "knowledge_skill_not_found" });
-  expect(result.output).not.toContain(docs[0]!.content);
+  expect(result.content).not.toContain(docs[0]!.content);
 });
 
 test.each([

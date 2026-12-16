@@ -9,6 +9,7 @@ export const READ_RESULT_LINES_ACTION = "read_result_lines";
 export const SEARCH_RESULT_TEXT_ACTION = "search_result_text";
 const RESULT_REF_MAX_LENGTH = 128;
 const QUERY_MAX_LENGTH = 256;
+const MAX_SEARCH_TERMS = 4;
 
 export type ExecutionResultLineSelection = Readonly<{
   resultRef: string;
@@ -17,7 +18,14 @@ export type ExecutionResultLineSelection = Readonly<{
   endLine: number;
 }>;
 
-export type ExecutionResultSearchSelection = Readonly<{ query: string }>;
+export type ExecutionResultSearchSelection = Readonly<{ query: string | readonly string[] }>;
+
+/** Only the requested evidence identifies a selection, independent of presentation fields. */
+export function resultSelection(value: ExecutionResultLineSelection | ExecutionResultSearchSelection) {
+  if ("query" in value) return { query: value.query };
+  const { resultRef, field, startLine, endLine } = value;
+  return { resultRef, field, startLine, endLine };
+}
 
 export function resultLineSelectionProperties() {
   return {
@@ -32,17 +40,24 @@ export function resultLineSelectionProperties() {
 }
 
 export function resultTextSearchProperties() {
+  const literal = { type: "string", minLength: 1, maxLength: QUERY_MAX_LENGTH, pattern: "^[^\\r\\n]+$" };
   return {
     query: {
-      type: "string", minLength: 1, maxLength: QUERY_MAX_LENGTH, pattern: "^[^\\r\\n]+$",
-      description: "Case-sensitive literal text to find within a line of saved output.",
+      anyOf: [literal, { type: "array", items: literal, minItems: 1, maxItems: MAX_SEARCH_TERMS }],
+      description: `Search all saved outputs for case-sensitive literals. Send up to ${MAX_SEARCH_TERMS} independent terms together (OR). queryIndexes start at zero. outputCoverage follows query order.`,
     },
   };
 }
 
-export function isRetainedTextSearchQuery(value: unknown): value is string {
+function isLiteral(value: unknown): value is string {
   if (typeof value !== "string" || !value.length || value.length > 2 * QUERY_MAX_LENGTH) return false;
   return !/[\r\n]/u.test(value) && [...value].length <= QUERY_MAX_LENGTH;
+}
+
+export function isRetainedTextSearchQuery(value: unknown): value is ExecutionResultSearchSelection["query"] {
+  return Array.isArray(value)
+    ? value.length > 0 && value.length <= MAX_SEARCH_TERMS && value.every(isLiteral)
+    : isLiteral(value);
 }
 
 function isLineNumber(value: unknown): value is number {
@@ -66,7 +81,8 @@ export function parseResultLookupDecision(
   }
   exactKeys(record, ["action", "query", ...presentationKeys], issues, "decision");
   if (isRetainedTextSearchQuery(record.query)) return { action, query: record.query };
-  issues.push(issue("execution_result_query_invalid", "decision.query", `Supply 1–${QUERY_MAX_LENGTH} literal characters from one line.`));
+  issues.push(issue("execution_result_query_invalid", "decision.query",
+    `Supply one literal or an array of up to ${MAX_SEARCH_TERMS}. Each must be 1–${QUERY_MAX_LENGTH} characters on one line.`));
   return undefined;
 }
 

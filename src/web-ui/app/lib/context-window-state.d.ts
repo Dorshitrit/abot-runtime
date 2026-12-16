@@ -39,6 +39,7 @@ export type ContextWindowDisplay = ContextSnapshotIdentity &
   };
 export type ContextWindowState = Record<string, unknown> &
   ContextEvidenceScope & {
+    decisionActivity: Record<string, unknown> | null;
     latestSnapshotObservation: ContextSnapshotObservation | null;
     lastValidSnapshot: ContextSnapshotObservation | null;
     snapshot:

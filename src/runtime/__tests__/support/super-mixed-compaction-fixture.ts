@@ -1,3 +1,4 @@
+import { createCapabilityResultCompactionSource } from "../../context/capability-result-compaction-source.js";
 import {
   createRoleCallLedger,
   composeRoleCallPlanChildObjective,
@@ -21,7 +22,7 @@ export async function commit(ledger: RoleCallLedger, command: unknown) {
 
 export async function mixedWorkerFixture(
   throughPlanner = false,
-  referenceData?: string,
+  content?: string,
 ) {
   const ledger = createRoleCallLedger({
     requestId: "mixed-handoff",
@@ -90,7 +91,7 @@ export async function mixedWorkerFixture(
       observedEffect: "observation",
       summary: "Read target.",
       outcomeFingerprint: "succeeded",
-      ...(referenceData ? { referenceData } : {}),
+      ...(content ? { content } : {}),
       exactResult: {
         kind: "generic_capability_result_v1",
         authority: "capability_adapter",
@@ -114,10 +115,7 @@ export async function mixedWorkerFixture(
       sourceRef: `operation-supervision-evidence:${hash(notice.content).slice(7)}`,
       content: JSON.stringify(notice),
     },
-    ...view.results.map((result) => ({
-      sourceRef: result.executionId,
-      content: JSON.stringify(result),
-    })),
+    ...view.results.map(createCapabilityResultCompactionSource),
   ].map((source) => ({ ...source, sourceFingerprint: hash(source.content) }));
   const store = createRequestContextCompactionStore();
   store.registerSources(sources);

@@ -88,7 +88,11 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
     const checkpoint = checkpointOnWire(messages);
     let inputTokens = 1500;
     const responseProfile = secondary && input.modelStep === "execution.response";
-    if (responseProfile && checkpoint && isSemanticCheckpointMeasurement(messages)) {
+    if (input.modelStep === "context.compact") {
+      // Exercise intermediate recovery even when the queue is offered as one batch.
+      const batch = readCompactionEnvelope(messages).newSources ?? [];
+      if (batch.length > 1) inputTokens = 31_000;
+    } else if (responseProfile && checkpoint && isSemanticCheckpointMeasurement(messages)) {
       if (mode === "estimated_response" || (mode === "gained_measurement" && !rescues.length)) {
         responseCounts.push(undefined);
         return undefined; // This consumer uses its own tokenizer estimate.

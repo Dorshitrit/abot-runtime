@@ -40,7 +40,7 @@ export class CompanionSandboxReviewSession {
       this.check(hostId, context?.abortSignal);
       const data = await this.execute(request, hostId, context?.abortSignal);
       this.check(hostId, context?.abortSignal);
-      return successResult({output: "Companion sandbox review.", data});
+      return successResult({content: "Companion sandbox review.", data});
     } catch (error) {
       const busy = error instanceof Error && error.message === "companion_review_busy";
       return failureResult({message: busy ? "A Companion patch download is in progress." : "The Companion proposal is unavailable.",

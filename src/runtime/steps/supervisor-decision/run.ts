@@ -117,6 +117,7 @@ export async function runSupervisorDecision(
   });
   const activeRequestCompaction = createPolicyModelStepCompactionController(request, {
     consumer: SUPERVISOR_DECISION_MODEL_STEP,
+    supervisorReportHead: options.skillReadHead,
     ...(supervisorToolEvidence ? { supervisorToolEvidence } : {}),
     superFailureOwner: superCompactionFailureOwner(
       request.executionPolicy.authority,

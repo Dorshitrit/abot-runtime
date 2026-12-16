@@ -32,9 +32,9 @@ function parsePlanPayload(params: Record<string, unknown>): unknown {
   catch { throw new AutomationDraftBatchError("automation_batch_invalid", "plan"); }
 }
 
-function requireAcceptedDraftReceipt(output: ReturnType<typeof prepareAutomationDraftReceipt> | undefined) {
-  if (!output) throw new Error("automation_draft_plan_acceptance_missing");
-  return output;
+function requireAcceptedDraftReceipt(receipt: ReturnType<typeof prepareAutomationDraftReceipt> | undefined) {
+  if (!receipt) throw new Error("automation_draft_plan_acceptance_missing");
+  return receipt;
 }
 
 async function execute(service: AutomationService, params: Record<string, unknown>) {
@@ -99,7 +99,7 @@ export function createAutomationBuilderToolModule(
         return await execute(getService(), params);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return { ok: false, output: JSON.stringify(failureDetails(error)), error: message,
+        return { ok: false, content: JSON.stringify(failureDetails(error)), error: message,
           producedNewInformation: false, data: { mutationEvidence: false } };
       }
     },

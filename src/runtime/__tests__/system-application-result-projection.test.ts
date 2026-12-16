@@ -22,14 +22,14 @@ function budget(maxBytes = 1_500): ToolResultBudget {
 
 test("reprojects data and canonical summary together while preserving exact host provenance", () => {
   const original = attachHostEvidence(result(), "private-host", { os: "windows", name: "Host", user: "test", homeDir: "C:\\Users\\test" });
-  const summary = result().output;
-  const prefix = original.output.slice(0, original.output.length - summary.length);
+  const summary = result().content;
+  const prefix = original.content.slice(0, original.content.length - summary.length);
   const delivered = projectSystemApplicationResultForBudget(original, budget(2_000));
   expect(delivered).not.toBe(original);
   expect(delivered.data).toMatchObject({ transport: "host_companion", nativeTransport: "native", observedMatches: 3, omittedMatches: 2,
     applications: [{ id: "Exact.App", name: "Observed", executableResolution: { status: "unresolved", reason: "output_budget_exceeded" } }] });
-  expect(delivered.output.startsWith(prefix)).toBe(true);
-  const projectedSummary = JSON.parse(delivered.output.slice(prefix.length));
+  expect(delivered.content.startsWith(prefix)).toBe(true);
+  const projectedSummary = JSON.parse(delivered.content.slice(prefix.length));
   expect(projectedSummary.transport).toBe("native");
   expect(projectedSummary.applications).toEqual(delivered.data!.applications);
   expect(original.data!.applications).not.toEqual(delivered.data!.applications);
@@ -42,7 +42,7 @@ test.each(["fits", "failed", "malformed", "unbound_summary", "legacy", "baseline
     if (caseName === "fits") limit = 20_000;
     if (caseName === "failed") original = { ...original, ok: false };
     if (caseName === "malformed") original = { ...original, data: { ...original.data, observedMatches: "three" } };
-    if (caseName === "unbound_summary") original = { ...original, output: original.output + "different observation" };
+    if (caseName === "unbound_summary") original = { ...original, content: original.content + "different observation" };
     if (caseName === "legacy") {
       const applications = (original.data!.applications as Array<Record<string, unknown>>).map(({ executableResolution: _resolution, ...identity }) => identity);
       original = { ...original, data: { ...original.data, applications } };
@@ -53,7 +53,7 @@ test.each(["fits", "failed", "malformed", "unbound_summary", "legacy", "baseline
 );
 
 test("a declared budget failure cannot promote a malformed summary to structured evidence", () => {
-  const original = { ...result(), output: "unrelated result" };
+  const original = { ...result(), content: "unrelated result" };
   expect(projectSystemApplicationResultForBudget(original, budget(1))).toBe(original);
 });
 
@@ -62,6 +62,6 @@ test("a coercible but non-string executable source is not a canonical observatio
   const applications = (original.data!.applications as Array<Record<string, unknown>>).map((application) => ({
     ...application, executableResolution: { ...(application.executableResolution as Record<string, unknown>), source: ["windows_apps_folder_target"] },
   }));
-  const malformed = { ...original, data: { ...original.data, applications }, output: JSON.stringify({ ...JSON.parse(original.output), applications }) };
+  const malformed = { ...original, data: { ...original.data, applications }, content: JSON.stringify({ ...JSON.parse(original.content), applications }) };
   expect(projectSystemApplicationResultForBudget(malformed, budget())).toBe(malformed);
 });

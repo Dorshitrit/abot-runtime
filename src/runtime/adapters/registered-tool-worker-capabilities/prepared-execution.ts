@@ -94,7 +94,7 @@ export function createPreparedWorkerInvocation(
           return rejectBeforeExecution(
             executionId,
             rejectedExecution.sourceIssueCode,
-            rejectedExecution.result.summary,
+            rejectedExecution.exactResult.message,
           );
         const externalResult = await normalPreparation.execute(
           executionId,
@@ -114,7 +114,6 @@ export function createPreparedWorkerInvocation(
         const observed = observeExternalResult(
           externalResult,
           params.projection.operation.effect,
-          input.call.parentCallId === null,
           selectedTargetReferences,
         );
         const observedResult = observed.result;
@@ -129,14 +128,6 @@ export function createPreparedWorkerInvocation(
             ...(observed.sourceIssueCode
               ? { sourceIssueCode: observed.sourceIssueCode }
               : {}),
-            summaryProjection:
-              externalResult.status === "executed" &&
-              observedResult.outcome === "succeeded" &&
-              observedResult.observedEffect === "mutation"
-                ? externalResult.completionActions.length > 0
-                  ? "logical_completion_actions"
-                  : "mutation_evidence_only"
-                : "bounded_external_result",
             completionActions:
               externalResult.status === "executed"
                 ? externalResult.completionActions

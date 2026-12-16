@@ -7,6 +7,7 @@ import type {
   RoleCallLedgerHead,
 } from "../../role-calls/index.js";
 import { normalizeRoleCallWorkingDirectory } from "../../role-calls/index.js";
+import { delegatedResultRefs } from "../../role-calls/dependency-scope.js";
 import type { RuntimeDelegateRoleId } from "../../roles.js";
 import type { RoleChildInvocationInput } from "../contracts.js";
 import {
@@ -86,9 +87,10 @@ export function isValidResumeProjection(
   );
 }
 
-export function projectPriorDirectSiblingResultRefs(
+export function projectChildDependencyRefs(
   head: RoleCallLedgerHead,
   callerCall: RoleCallFrame,
+  childRole: RuntimeDelegateRoleId,
 ): readonly string[] {
   const resultRefs = callerCall.childCallIds.flatMap((childCallId) => {
     const child = head.state.calls.find(
@@ -100,7 +102,7 @@ export function projectPriorDirectSiblingResultRefs(
       ? [child.resultRef]
       : [];
   });
-  return Object.freeze(resultRefs);
+  return Object.freeze([...delegatedResultRefs(head.policy.authority, callerCall, childRole), ...resultRefs]);
 }
 
 export function resolveActiveCaller(

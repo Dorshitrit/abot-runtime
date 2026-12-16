@@ -19,7 +19,7 @@ export function lightSearchFailureResult(error: unknown) {
   return failureResult({
     errorCode: error.code,
     message: error.message,
-    output: [
+    content: [
       `web_search failed: ${error.message}`,
       ...renderLightSearchMetadata(error.metadata),
     ].join("\n"),

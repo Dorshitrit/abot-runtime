@@ -13,7 +13,7 @@ export function confirmsMutation(result: ToolExecutionResult): boolean {
 }
 
 export function successfulObservationOutput(result: ToolExecutionResult): string | undefined {
-  return result.ok ? nonEmpty(result.output) : undefined;
+  return result.ok ? nonEmpty(result.content) : undefined;
 }
 
 export function confirmsMixedObservation(result: ToolExecutionResult): boolean {

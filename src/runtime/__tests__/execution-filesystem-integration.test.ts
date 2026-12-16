@@ -180,7 +180,7 @@ function settledRead(result: WorkerCapabilityAdapterResult,
   if (result.outcome !== "succeeded" || !result.exactResult) throw new Error("expected_successful_read");
   return { executionId, callId: "call-1", invocationAttempt: 1, capabilityId: "read_text",
     declaredEffect: "observation", outcome: result.outcome, observedEffect: result.observedEffect,
-    summary: result.summary, referenceData: result.referenceData, references: result.references,
+    references: result.references,
     adapterResult: result.exactResult };
 }
 
@@ -212,8 +212,9 @@ test.each(["decline", "truncated_control", "mixed"])(
     expect(result).toMatchObject({ outcome: "failed", observedEffect: "none", exactResult: {
       kind: "runtime_capability_rejection_v1", stage: "before_external_execution",
       code: kind === "decline" ? "payload_author_declined" : "payload_model_output_invalid",
+      ...(kind === "decline" ? { message: expect.stringContaining(reason) } : {}),
     } });
-    if (kind === "decline") expect(result.summary).toContain(reason);
+    expect(result).not.toHaveProperty("summary");
     expect(await readFile(join(f.root, "target.txt"), "utf8")).toBe(original);
     expect(f.invoke).toHaveBeenCalledOnce();
     expect(f.events.filter(({ name }) => name === "tool.payload.failed")).toHaveLength(1);

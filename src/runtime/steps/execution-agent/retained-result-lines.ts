@@ -71,9 +71,10 @@ export function readResultLines(text: string, startLine: number, endLine: number
 }
 
 export type ResultLineMatch = Readonly<{ line: number; text: string; truncated: boolean }>;
+export type LocatedLineMatch = ResultLineMatch & Readonly<{ start: number; lineStart: number; contentEnd: number }>;
 
 /** One literal hit per matching line. Keep even a match deep inside a single very long line reachable. */
-export function* findResultLines(text: string, query: string, budget: ExecutionResultBudget): Generator<ResultLineMatch> {
+export function* findResultLines(text: string, query: string, budget: ExecutionResultBudget): Generator<LocatedLineMatch> {
   let lineStart = 0;
   let line = 0;
   while (lineStart < text.length) {
@@ -98,8 +99,24 @@ export function* findResultLines(text: string, query: string, budget: ExecutionR
       start = hit;
       cut = boundedEnd(text, start, Math.min(contentEnd, start + characters), budget);
     }
-    yield { line, text: text.slice(start, cut), truncated: start > lineStart || cut < contentEnd };
+    yield { line, text: text.slice(start, cut), truncated: start > lineStart || cut < contentEnd, start, lineStart, contentEnd };
     line++;
     lineStart = end;
   }
+}
+
+/** Adjacent lines are optional hints. Never copy an unbounded line to produce one. */
+export function neighboringLine(text: string, hit: LocatedLineMatch, side: "before" | "after") {
+  const limit = 48;
+  if (side === "before") {
+    if (!hit.lineStart) return "";
+    let end = hit.lineStart - 1;
+    if (text[end - 1] === "\r") end--;
+    const start = text.lastIndexOf("\n", end - 1) + 1;
+    return end - start <= limit ? text.slice(start, end) : "…" + text.slice(safeLineTextBoundary(text, end - limit), end);
+  }
+  const start = endOfLine(text, hit.contentEnd);
+  const end = endOfLine(text, start);
+  return end - start <= limit + 2 ? text.slice(start, end).replace(/\r?\n$/u, "")
+    : text.slice(start, safeLineTextBoundary(text, start + limit)) + "…";
 }

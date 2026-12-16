@@ -1,3 +1,4 @@
+import type { ChatMessage } from "../../../model-gateway/types.js";
 import { MODEL_STEPS, type ModelStep } from "../../../shared/model-steps.js";
 import type { ModelStepContextCompactionController } from "../../model/model-step-port.js";
 import type { ExecutionPolicyAuthoritySnapshot, RoleCallLedgerHead } from "../../orchestration/role-calls/contracts.js";
@@ -5,6 +6,7 @@ import { createModelStepCompactionController } from "../model-step-compaction.js
 import type { SemanticCompactionRequest } from "../semantic-compaction/generation-contracts.js";
 import { hasSuperContextContract } from "../super-context-policy.js";
 import { createSuperResultHandoffProjection } from "../super-result-handoff-projection.js";
+import { projectWorkerDecisionEvidence } from "../super-worker-decision-evidence.js";
 import { createSuperResultHandoffDigestLookup } from "../super-result-handoff-digests.js";
 import { projectSuperContinuation } from "./continuation-projection.js";
 import { generateSuperCompactionCandidate } from "./run.js";
@@ -12,7 +14,7 @@ import { createPlannerDependencySelection } from "../semantic-compaction/super-d
 
 type CompactionOptions = Parameters<
   typeof createModelStepCompactionController
->[1] & Readonly<{ plannerReportHead?: RoleCallLedgerHead }>;
+>[1] & Readonly<{ plannerReportHead?: RoleCallLedgerHead; supervisorReportHead?: RoleCallLedgerHead }>;
 
 const workerReportConsumers = new Set<ModelStep>([
   MODEL_STEPS.WORKER_DECISION, MODEL_STEPS.WORKER_EVIDENCE, MODEL_STEPS.WORKER_RESULT,
@@ -20,6 +22,9 @@ const workerReportConsumers = new Set<ModelStep>([
 ]);
 
 function reportProjectionHead(options: CompactionOptions): RoleCallLedgerHead | undefined {
+  if (options.call.roleId === "supervisor" &&
+      (options.consumer === MODEL_STEPS.SUPERVISOR_DECISION || options.consumer === MODEL_STEPS.SUPERVISOR_RESPONSE))
+    return options.supervisorReportHead;
   if (options.call.roleId === "planner" && options.consumer === MODEL_STEPS.PLANNER_DECISION)
     return options.plannerReportHead;
   const sidecar = options.superWorkerCompaction;
@@ -45,10 +50,15 @@ export function createPolicyModelStepCompactionController(
     hasSuperContextContract(matchingHead.policy.authority, "delegated.planner")
     ? matchingHead.state.calls.find(frame => frame === options.call && frame.status === "active" && frame.dependencyResultRefs.length) : undefined;
   const plannerDependencies = activePlanner && matchingHead ? createPlannerDependencySelection(matchingHead, activePlanner) : undefined;
-  const recipient = matchingHead?.state.calls.find(frame => frame.callId === matchingHead.state.activeCallId &&
-    frame.callId === options.call.callId && frame.roleId === options.call.roleId && frame.objective === options.call.objective &&
-    (frame === options.call || frame.roleId === "worker" && options.superWorkerCompaction?.invocationAttempt === frame.activationCount &&
-      (options.call.activationCount === undefined || options.call.activationCount === frame.activationCount)));
+  const recipient = matchingHead?.state.calls.find(frame => {
+    if (frame.callId !== matchingHead.state.activeCallId || frame.callId !== options.call.callId ||
+        frame.roleId !== options.call.roleId || frame.status !== "active") return false;
+    if (frame.roleId === "supervisor") return frame.callId === matchingHead.state.rootCallId;
+    if (frame.objective !== options.call.objective) return false;
+    return frame === options.call || (frame.roleId === "worker" &&
+      options.superWorkerCompaction?.invocationAttempt === frame.activationCount &&
+      (options.call.activationCount === undefined || options.call.activationCount === frame.activationCount));
+  });
   const handoff = matchingHead && recipient && createSuperResultHandoffProjection(
     matchingHead, recipient, plannerDependencies,
     createSuperResultHandoffDigestLookup(matchingHead, recipient, request.contextCompactionStore, request.prompt),
@@ -58,13 +68,18 @@ export function createPolicyModelStepCompactionController(
     {
       ...options, projectContinuation: projectSuperContinuation,
       superPlannerDependencies: plannerDependencies,
-      ...(handoff ? { projectSourceInput: handoff.projectSourceInput } : {}),
     },
-    generateSuperCompactionCandidate,
+    handoff ? params => generateSuperCompactionCandidate({
+      ...params, projectSourceInput: handoff.forCompaction(params.sources),
+    }) : generateSuperCompactionCandidate,
   );
   if (!handoff) return controller;
   return Object.freeze({
     ...controller,
-    projectProviderMessages: handoff.projectProviderMessages,
+    projectProviderMessages(messages: readonly ChatMessage[]) {
+      const projected = handoff.projectProviderMessages(messages);
+      if (options.consumer !== MODEL_STEPS.WORKER_DECISION) return projected;
+      return projectWorkerDecisionEvidence(projected, recipient);
+    },
   });
 }

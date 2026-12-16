@@ -1,3 +1,4 @@
+import { agentTablesContract, isRequestOnlyTableResult } from "./agent-tables/tool-contract.js";
 import { codeModeContract } from "./code-mode/tool-contract.js";
 import { informationBasketToolContract } from "./information-basket/tool-contract.js";
 import type { ToolNormalInvocationContract, ToolNormalInvocationOperation } from "../../capabilities/tool-types.js";
@@ -10,14 +11,16 @@ type CoreToolContract = Readonly<{
   name: string;
   normalInvocation: ToolNormalInvocationContract;
   readApproval: "request_policy" | "automatic";
+  requestOnlyResult?(controls: Readonly<Record<string, unknown>>): boolean;
 }>;
 
 function coreToolContract(
   name: string,
   normalInvocation: ToolNormalInvocationContract,
   readApproval: CoreToolContract["readApproval"] = "request_policy",
+  requestOnlyResult?: CoreToolContract["requestOnlyResult"],
 ): CoreToolContract {
-  return Object.freeze({ name, normalInvocation, readApproval });
+  return Object.freeze({ name, normalInvocation, readApproval, requestOnlyResult });
 }
 
 /** One source for native definitions and their reserved plugin identities. */
@@ -25,6 +28,7 @@ export const CORE_TOOL_CONTRACTS = Object.freeze({
   codeMode: coreToolContract("code_mode", codeModeContract),
   informationBasket: coreToolContract("information_basket", informationBasketToolContract, "automatic"),
   skills: coreToolContract("abot_skills", knowledgeSkillsToolContract, "automatic"),
+  agentTables: coreToolContract("agent_tables", agentTablesContract, "request_policy", isRequestOnlyTableResult),
   scheduling: coreToolContract("schedules", schedulingToolContract),
   automations: coreToolContract("automations", automationModelToolContract),
   automationBuilder: coreToolContract("automation_builder", automationBuilderToolContract),
@@ -32,9 +36,14 @@ export const CORE_TOOL_CONTRACTS = Object.freeze({
 
 const coreTools = Object.values(CORE_TOOL_CONTRACTS);
 const coreToolNames: ReadonlySet<string> = new Set(coreTools.map(({ name }) => name));
-const coreOperationIds: ReadonlySet<string> = new Set(coreTools.flatMap(
-  ({ normalInvocation }) => normalInvocation.operations.map(({ operationId }) => operationId),
+const coreByOperation: ReadonlyMap<string, CoreToolContract> = new Map(coreTools.flatMap(
+  core => core.normalInvocation.operations.map(({ operationId }) => [operationId, core] as const),
 ));
+
+/** A settled execution retains its policy even if approval resume no longer grants this tool. */
+export function isRequestOnlyToolResult(operationId: string, controlsJson: string): boolean {
+  return coreByOperation.get(operationId)?.requestOnlyResult?.(JSON.parse(controlsJson)) ?? false;
+}
 
 /** Core policy only; public plugins cannot opt out of request approval. */
 export function isCoreToolAutomaticRead(
@@ -58,7 +67,7 @@ export function hasCoreToolContractCollision(
     const hasReservedToolName = coreToolNames.has(name);
     if (hasReservedToolName) return true;
     const hasReservedOperationId = Object.keys(capability.operations)
-      .some((operationId) => coreOperationIds.has(operationId));
+      .some((operationId) => coreByOperation.has(operationId));
     if (hasReservedOperationId) return true;
   }
   return false;

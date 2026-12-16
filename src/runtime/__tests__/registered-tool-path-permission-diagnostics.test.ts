@@ -1,3 +1,4 @@
+import { projectResultSummary } from "../orchestration/capability-adapters/result-content.js";
 import * as fs from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -63,11 +64,12 @@ test.each(["EACCES", "EPERM", "EIO"] as const)(
     const summary = errno === "EIO"
       ? "The target path could not be resolved safely. No external execution occurred."
       : "The target path could not be resolved because filesystem access was denied. No external execution occurred.";
-    expect(receipt).toMatchObject({ outcome: "failed", observedEffect: "none", summary,
+    expect(receipt).toMatchObject({ outcome: "failed", observedEffect: "none",
       exactResult: { kind: "runtime_capability_rejection_v1", authority: "runtime",
         stage: "before_external_execution", code: "runtime_tool_path_canonicalization_failed", message: summary } });
     const capsule = JSON.parse(buildExecutionCapabilityResultMessage(head, receipt, "model").content);
-    expect(capsule.result).toMatchObject({ summary, observedEffect: "none", adapterResult: receipt.exactResult });
+    expect(JSON.stringify(capsule.result).split(summary)).toHaveLength(2);
+    expect(capsule.result).toMatchObject({ observedEffect: "none", adapterResult: receipt.exactResult });
     expect(JSON.stringify(capsule)).not.toContain(root);
     expect(JSON.stringify(capsule)).not.toContain("PRIVATE_FS_DETAIL");
     expect(f.onEvent.mock.calls.map(([name]) => name)).toEqual(["tool.failed"]);
@@ -138,9 +140,9 @@ test.each(["EACCES", "EPERM", "EIO"] as const)(
     expect(receipt).toMatchObject({ outcome: "failed", observedEffect: "none", exactResult: {
       kind: "runtime_capability_rejection_v1", stage: "before_external_execution", code,
     } });
-    expect(receipt.summary).toContain('"target.txt"');
-    expect(receipt.summary).toContain(errno === "EIO" ? "could not be read" : "Access to the selected payload target was denied");
-    if (errno === "EIO") expect(receipt.summary).not.toContain("denied");
+    expect(projectResultSummary(receipt)).toContain('"target.txt"');
+    expect(projectResultSummary(receipt)).toContain(errno === "EIO" ? "could not be read" : "Access to the selected payload target was denied");
+    if (errno === "EIO") expect(projectResultSummary(receipt)).not.toContain("denied");
     const call = head.state.calls.find(({ callId }) => callId === f.call.callId)!;
     const binding = createWorkerCapabilityBinding({ requestId: f.requestId, ledger: f.ledger, call,
       context: {}, adapters: f.provider.getAdapters() });

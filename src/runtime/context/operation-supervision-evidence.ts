@@ -1,4 +1,3 @@
-import { projectSingleCopyCapabilityResult } from "./capability-result-compaction-source.js";
 import { projectCanonicalRequestToolResult } from "./canonical-capability-result.js";
 import { bindOperationSupervisionEvidenceMessage } from "./operation-supervision-evidence-binding.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
@@ -9,30 +8,16 @@ import {
   type RoleCapabilityExecution,
   type RoleOperationSupervisionNotice,
 } from "../orchestration/role-calls/index.js";
-import {
-  normalizeCapabilityAdapterResult,
-  type CapabilityAdapterResult,
-} from "../orchestration/capability-adapters/result.js";
-import {
-  projectAcceptedCapabilityAction,
-  type AcceptedCapabilityAction,
-} from "./accepted-capability-action.js";
+import type { CapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
+import type { AcceptedCapabilityAction } from "./accepted-capability-action.js";
 
 export const OPERATION_SUPERVISION_EVIDENCE_MESSAGE_KIND =
   "runtime_operation_supervision_evidence_v1" as const;
 
-export type OperationSupervisionEvidenceReceipt = Readonly<{
-  executionId: string;
-  callId: string;
-  invocationAttempt: number;
-  capabilityId: string;
-  declaredEffect: RoleCapabilityExecution["declaredEffect"];
-  outcome: Exclude<RoleCapabilityExecution["outcome"], null>;
-  observedEffect: Exclude<RoleCapabilityExecution["observedEffect"], null>;
-  summary: string;
-  referenceData?: string;
-  references?: RoleCapabilityExecution["references"];
-}>;
+export type OperationSupervisionEvidenceReceipt = Omit<
+  ReturnType<typeof projectCanonicalRequestToolResult>,
+  "acceptedAction" | "adapterResult"
+>;
 
 export type OperationSupervisionEvidenceAcceptedAction =
   AcceptedCapabilityAction;
@@ -115,8 +100,9 @@ export function projectOperationSupervisionLinkedEvidence(
   if (!isLinkedSettledExecution(execution, notice)) {
     throw new Error("operation_supervision_evidence_origin_invalid");
   }
-  const exactResult = normalizeCapabilityAdapterResult(execution.exactResult);
-  if (!exactResult.ok) {
+  const { acceptedAction, adapterResult, ...receipt } =
+    projectCanonicalRequestToolResult(head, execution);
+  if (!acceptedAction || !adapterResult) {
     throw new Error("operation_supervision_evidence_result_invalid");
   }
 
@@ -133,16 +119,6 @@ export function projectOperationSupervisionLinkedEvidence(
       }),
     });
   }
-  const canonical = projectCanonicalRequestToolResult(head, execution);
-  const projected =
-    execution.callId === call.callId
-      ? projectSingleCopyCapabilityResult(canonical)
-      : canonical;
-  const {
-    acceptedAction: _action,
-    adapterResult: _result,
-    ...receipt
-  } = projected;
   return Object.freeze({
     ...entry,
     evidence: Object.freeze({
@@ -150,9 +126,9 @@ export function projectOperationSupervisionLinkedEvidence(
         execution.callId === call.callId
           ? ("embedded_exact_result" as const)
           : ("embedded_cross_call_exact_result" as const),
-      acceptedAction: projectAcceptedCapabilityAction(head, execution),
+      acceptedAction,
       receipt: Object.freeze(receipt),
-      adapterResult: exactResult.value,
+      adapterResult,
     }),
   });
 }
@@ -165,7 +141,6 @@ function isLinkedSettledExecution(
     status: "settled";
     outcome: Exclude<RoleCapabilityExecution["outcome"], null>;
     observedEffect: Exclude<RoleCapabilityExecution["observedEffect"], null>;
-    summary: string;
   }> {
   return (
     execution !== undefined &&
@@ -175,6 +150,6 @@ function isLinkedSettledExecution(
     execution.outcome === notice.priorOutcome &&
     execution.outcomeFingerprint === notice.outcomeFingerprint &&
     execution.observedEffect !== null &&
-    execution.summary !== null
+    execution.exactResult !== undefined
   );
 }

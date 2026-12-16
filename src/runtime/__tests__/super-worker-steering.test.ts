@@ -66,7 +66,8 @@ describe("SUPER Worker yields to its exact caller", () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(1);
     expect(fixture.ledger.current().state.capabilityExecutions[0]).toMatchObject({
-      outcome: "succeeded", summary: "Observation retained.",
+      outcome: "succeeded", assessment: { content: "Observation retained." },
+      exactResult: { payload: { observed: "retained" } },
     });
   });
 

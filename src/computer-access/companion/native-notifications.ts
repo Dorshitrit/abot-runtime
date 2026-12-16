@@ -69,7 +69,7 @@ export function createNotificationSession(
           context?.abortSignal?.throwIfAborted();
           await renderer.send(notification, context?.abortSignal);
           return successResult({
-            output:
+            content:
               "Notification submitted to the desktop notification service.",
             data: {
               notificationId: notification.notificationId,

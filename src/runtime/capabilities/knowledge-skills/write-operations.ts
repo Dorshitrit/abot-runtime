@@ -19,7 +19,7 @@ export async function executeKnowledgeSkillWrite(
     : await update();
   const { skillId, name, description, source, revision } = skill;
   return {
-    ok: true, output: JSON.stringify({ skillId, name, description, source, revision }),
+    ok: true, content: JSON.stringify({ skillId, name, description, source, revision }),
     producedNewInformation: true,
     data: { mutationEvidence: true, skillTitle: name, savedSkillId: skillId },
   };

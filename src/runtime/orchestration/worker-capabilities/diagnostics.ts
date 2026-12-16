@@ -1,3 +1,4 @@
+import { resultTextCounts } from "../capability-adapters/result-content.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import { classifyRuntimeErrorType } from "../../observability/error-type.js";
 import type { RoleCallFrame } from "../role-calls/index.js";
@@ -75,6 +76,17 @@ export function traceWorkerCapabilitySelectionRejected(
   });
 }
 
+export function settledCapabilityCounts(results: readonly WorkerSettledCapabilityResult[]) {
+  let settledCapabilitySummaryLength = 0;
+  let settledCapabilityContentLength = 0;
+  for (const result of results) {
+    const { summaryChars, contentChars } = resultTextCounts(result);
+    settledCapabilitySummaryLength += summaryChars;
+    settledCapabilityContentLength += contentChars;
+  }
+  return { settledCapabilityResultCount: results.length, settledCapabilitySummaryLength, settledCapabilityContentLength };
+}
+
 export function traceWorkerCapabilityContextProjected(
   context: WorkerCapabilityDiagnosticContext,
   descriptor: WorkerCapabilityDescriptor,
@@ -82,19 +94,11 @@ export function traceWorkerCapabilityContextProjected(
 ): void {
   traceDebug(WORKER_CAPABILITY_LOG_SCOPE, "context.projected", {
     ...projectSelection(context, descriptor),
-    settledCapabilityResultCount: settledResults.length,
+    ...settledCapabilityCounts(settledResults),
     settledCapabilityExecutionIds: settledResults.map(
       (result) => result.executionId,
     ),
     settledCapabilityIds: settledResults.map((result) => result.capabilityId),
-    settledCapabilitySummaryLength: settledResults.reduce(
-      (total, result) => total + result.summary.length,
-      0,
-    ),
-    settledCapabilityReferenceDataLength: settledResults.reduce(
-      (total, result) => total + (result.referenceData?.length ?? 0),
-      0,
-    ),
     settledCapabilityReferenceCount: settledResults.reduce(
       (total, result) => total + (result.references?.length ?? 0),
       0,
@@ -139,7 +143,7 @@ export function traceWorkerCapabilityExecutionCompleted(
     executionId,
     outcome: result.outcome,
     observedEffect: result.observedEffect,
-    summaryLength: result.summary.length,
+    summaryLength: result.summary?.length ?? 0,
     resultReferenceCount: result.references?.length ?? 0,
   });
 }

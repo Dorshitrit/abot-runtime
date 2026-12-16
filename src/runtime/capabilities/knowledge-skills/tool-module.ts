@@ -22,7 +22,7 @@ function executeKnowledgeSkillRead(
     const skills = store.list();
     return {
       ok: true,
-      output: JSON.stringify({ skills }),
+      content: JSON.stringify({ skills }),
       producedNewInformation: true,
       data: { mutationEvidence: false, itemCount: skills.length },
     };
@@ -38,7 +38,7 @@ function executeKnowledgeSkillRead(
   const skill = resolved.skills[0]!;
   return {
     ok: true,
-    output: JSON.stringify(knowledgeSkillDocumentOutput(skill)),
+    content: JSON.stringify(knowledgeSkillDocumentOutput(skill)),
     producedNewInformation: true,
     data: { mutationEvidence: false, itemCount: 1, skillTitle: skill.name },
   };

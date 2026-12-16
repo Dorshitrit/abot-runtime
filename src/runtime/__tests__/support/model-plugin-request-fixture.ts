@@ -77,10 +77,10 @@ export async function createModelPluginRequestFixture(
   };
   const effects = {
     allowed: vi.fn(async () =>
-      successResult({ output: "Allowed fixture effect." }),
+      successResult({ content: "Allowed fixture effect." }),
     ),
     blocked: vi.fn(async () =>
-      successResult({ output: "Blocked fixture effect." }),
+      successResult({ content: "Blocked fixture effect." }),
     ),
   };
   const modules: ToolModuleDeclaration[] = (

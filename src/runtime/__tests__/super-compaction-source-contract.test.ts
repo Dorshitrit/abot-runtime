@@ -18,9 +18,9 @@ import {
   SEMANTIC_COMPACTION_CONTEXT_LANE,
 } from "../context/semantic-compaction/contracts.js";
 
-test.each([undefined, "", "different reference", "the output"])(
-  "A4 canonical content preserves optional reference semantics: %s",
-  (referenceData) => {
+test.each([undefined, { content: "different reference" }, { content: "second source", summary: "Observed" }])(
+  "A4 canonical content preserves independent assessment: %j",
+  (assessment) => {
     const result: RequestToolResult = {
       executionId: "execution",
       callId: "worker",
@@ -29,27 +29,25 @@ test.each([undefined, "", "different reference", "the output"])(
       declaredEffect: "observation",
       outcome: "succeeded",
       observedEffect: "observation",
-      summary: "Observed",
-      ...(referenceData === undefined ? {} : { referenceData }),
+      ...(assessment ? { assessment } : {}),
       references: [],
       adapterResult: {
         kind: "generic_capability_result_v1",
         authority: "capability_adapter",
         status: "executed",
         ok: true,
-        payload: { referenceData: "the output", ordered: { z: 1, a: 2 } },
+        payload: { content: "the output", ordered: { z: 1, a: 2 } },
       },
-      summaryProjection: "superseded_target_evidence",
-      supersededByExecutionIds: ["later"],
     };
     const source = createCapabilityResultCompactionSource(result);
-    const content = JSON.parse(source.content);
-    expect(content.referenceData).toBe(
-      referenceData === "different reference" ? referenceData : undefined,
-    );
-    expect(content.references).toEqual([]);
-    expect(content).not.toHaveProperty("summaryProjection");
-    expect(content).not.toHaveProperty("supersededByExecutionIds");
+    const parsed = JSON.parse(source.content);
+    expect(parsed.assessment).toEqual(assessment);
+    expect(parsed.adapterResult.payload.content).toBe("the output");
+    expect(parsed).not.toHaveProperty("summary");
+    expect(parsed).not.toHaveProperty("content");
+    expect(parsed.references).toEqual([]);
+    expect(parsed).not.toHaveProperty("summaryProjection");
+    expect(parsed).not.toHaveProperty("supersededByExecutionIds");
     expect(source.content).toContain('"ordered":{"z":1,"a":2}');
     expect(
       createCapabilityResultCompactionSource(JSON.parse(source.content)),
@@ -57,7 +55,7 @@ test.each([undefined, "", "different reference", "the output"])(
   },
 );
 
-test("A4 registered adapter dedup retains a single exact output and freezes source bytes", () => {
+test("A4 registered adapter retains a single exact output and freezes source bytes", () => {
   const adapter = {
     kind: "registered_tool_execution_result_v1" as const,
     authority: "registered_plugin" as const,
@@ -66,7 +64,8 @@ test("A4 registered adapter dedup retains a single exact output and freezes sour
       ok: true,
       tool: "read",
       producedNewInformation: true,
-      output: "Original body",
+      summary: "Read",
+      content: "Original body",
     },
   };
   const result: RequestToolResult = {
@@ -77,14 +76,15 @@ test("A4 registered adapter dedup retains a single exact output and freezes sour
     declaredEffect: "observation",
     outcome: "succeeded",
     observedEffect: "observation",
-    summary: "Read",
-    referenceData: "Original body",
     adapterResult: adapter,
   };
   const source = createCapabilityResultCompactionSource(result);
-  adapter.result.output = "Mutated later";
+  adapter.result.content = "Mutated later";
   expect(source.content).not.toContain("Mutated later");
-  expect(JSON.parse(source.content)).not.toHaveProperty("referenceData");
+  expect(source.content.split("Original body")).toHaveLength(2);
+  expect(JSON.parse(source.content).adapterResult.result.summary).toBe("Read");
+  expect(JSON.parse(source.content)).not.toHaveProperty("summary");
+  expect(JSON.parse(source.content)).not.toHaveProperty("content");
   expect(Object.isFrozen(source)).toBe(true);
 });
 

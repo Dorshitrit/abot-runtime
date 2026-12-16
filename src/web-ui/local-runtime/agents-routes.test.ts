@@ -7,6 +7,8 @@ import { join } from "node:path";
 import type { SessionRecord } from "../../sessions/types.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, expect, test, vi } from "vitest";
+import { createEmptyAgentState } from "../../runtime/agents/agent-records.js";
+import { AGENT_FOUNDATION_TIME, agentDefinition } from "../../runtime/__tests__/support/agents-foundation-fixture.js";
 import { FileAgentStateStore } from "../../runtime/agents/file-store.js";
 import { createAgentManagementService } from "../../runtime/agents/management-service.js";
 import { projectAgentDetail } from "../../runtime/agents/application-view.js";
@@ -346,10 +348,16 @@ test("the catalogue retains public history while its current-mission bubble disa
 test("an unread greeting appears in its Agent catalogue entry, and the scoped read route verifies its source", async () => {
   const notices: AgentReplyNotification[] = [];
   const inbox = { forgetAgentReplies: vi.fn(), recordAgentReply: vi.fn(), unreadAgentReplies: vi.fn(async () => notices), readAgentReplies: vi.fn(async () => { notices.splice(0); }) };
-  const f = await fixture(inbox), a = (await f.create("Scout")).payload.agent.id, b = (await f.create("Writer")).payload.agent.id;
-  const before = await f.application.detail(a);
-  const message = { id: "hello-reply", missionId: "turn", role: "assistant" as const, agentId: a, source: null, createdAt: new Date().toISOString(), text: "היי!" };
-  vi.spyOn(f.application, "detail").mockImplementation(async (id) => ({ ...before, agent: { ...before.agent, id }, messages: id === a ? [message] : [] }));
+  const f = await fixture(inbox), a = "scout", b = "writer";
+  const at = AGENT_FOUNDATION_TIME;
+  const message = { id: "hello-reply", missionId: "turn", role: "assistant" as const, agentId: a, source: null, createdAt: at, text: "היי!" };
+  // Both the catalogue and the read route must project the same per-agent messages.
+  vi.spyOn(f.store, "read").mockResolvedValue({
+    ...createEmptyAgentState(), revision: 2, messages: [message],
+    agents: [a, b].map(id => ({
+      id, status: "active" as const, revision: 1, definition: agentDefinition(id), createdAt: at, updatedAt: at,
+    })),
+  });
   notices.push({ id: agentReplyId("dev", a, message.id), kind: "reply", title: "Scout replied", body: message.text,
     environmentId: "dev", createdAt: Date.parse(message.createdAt), readAt: null, delivery: { status: "disabled" },
     agentSource: { agentId: a, missionId: "turn", messageId: message.id }, sourceUrl: `/agents?environment=dev&agent=${a}` });

@@ -38,7 +38,7 @@ function failure(error: unknown, operation: string, signal?: AbortSignal) {
       ...(abortedByCaller ? { interruption: "aborted" as const } : {}),
       errorCode: error.code,
       message: error.message,
-      output: `${operation} failed: ${error.message}`,
+      content: `${operation} failed: ${error.message}`,
     });
   }
   return failureFromError(error, {
@@ -80,7 +80,7 @@ export function createWebPlugin(
         const presentation = buildFetchPresentation(pages);
         return successWithSourceReceipts(
           {
-            output: presentation.output,
+            content: presentation.content,
             progress: true,
             producedNewInformation: true,
             data: {
@@ -113,7 +113,7 @@ export function createWebPlugin(
         );
         return successWithSourceReceipts(
           {
-            output: search.output,
+            content: search.content,
             progress: search.hits.length > 0,
             producedNewInformation: search.hits.length > 0,
             data: {

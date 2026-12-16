@@ -61,7 +61,7 @@ function page(result: ToolImplementationOutput, offset = 0) {
   expect(pagination.nextCursor !== null).toBe(pagination.hasMore);
   for (const entry of entries) {
     expect(entry).not.toContain("…");
-    expect(result.output).not.toContain(entry);
+    expect(result.content).not.toContain(entry);
   }
   return { entries, directories, files: stringList(tree.files), cursor: pagination.nextCursor };
 }

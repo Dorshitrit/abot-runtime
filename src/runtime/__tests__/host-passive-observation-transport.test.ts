@@ -77,7 +77,7 @@ test.each(["linux", "darwin"] as const)("%s authenticated desktop observations t
     handlers: {
       system_targets: async () => ({
         ok: true,
-        output: "fixture target",
+        content: "fixture target",
         producedNewInformation: true,
       }),
     },

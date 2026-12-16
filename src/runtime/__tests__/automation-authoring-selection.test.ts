@@ -119,7 +119,7 @@ describe("automation authoring mechanical selection controls", () => {
     const execution = await f.registry.execute({ tool: "automations",
       params: { action: "read_draft", ...result.invocations[0]!.controls } });
     expect(execution.ok).toBe(true);
-    expect(JSON.parse(execution.output).draft.automationId).toBe(other.automationId);
+    expect(JSON.parse(execution.content).draft.automationId).toBe(other.automationId);
     expect(f.invoke).not.toHaveBeenCalled();
   });
 
@@ -139,7 +139,7 @@ describe("automation authoring mechanical selection controls", () => {
     const saved = await f.registry.execute({ tool: "automations",
       params: { action: "set_trigger_manual", ...current } });
     expect(saved.ok).toBe(true);
-    expect(JSON.parse(saved.output).revision).toBe(newer.revision + 1);
+    expect(JSON.parse(saved.content).revision).toBe(newer.revision + 1);
     expect(f.invoke).not.toHaveBeenCalled();
   });
 

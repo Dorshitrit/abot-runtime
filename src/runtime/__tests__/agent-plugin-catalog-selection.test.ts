@@ -52,8 +52,8 @@ describe("Agent plugin compiled catalog selection", () => {
       },
       entrypointSource: `module.exports = {
         handlers: {
-          selected_lookup: async () => ({ ok: true, output: "selected", producedNewInformation: true }),
-          excluded_lookup: async () => ({ ok: true, output: "excluded", producedNewInformation: true })
+          selected_lookup: async () => ({ ok: true, content: "selected", producedNewInformation: true }),
+          excluded_lookup: async () => ({ ok: true, content: "excluded", producedNewInformation: true })
         }
       };`,
     });
@@ -92,7 +92,7 @@ describe("Agent plugin compiled catalog selection", () => {
           }
           return {
             handlers: {
-              cached_lookup: async () => ({ ok: true, output: "instance:" + factoryCalls, producedNewInformation: true })
+              cached_lookup: async () => ({ ok: true, content: "instance:" + factoryCalls, producedNewInformation: true })
             }
           };
         };`,
@@ -113,7 +113,7 @@ describe("Agent plugin compiled catalog selection", () => {
     ).resolves.toContain("cached-skill guidance");
     await expect(
       registry.execute({ tool: "cached_lookup", params: {} }),
-    ).resolves.toMatchObject({ output: "instance:1" });
+    ).resolves.toMatchObject({ content: "instance:1" });
   });
 
   test("merges bundled plugins with consumer-root plugins", async () => {
@@ -125,7 +125,7 @@ describe("Agent plugin compiled catalog selection", () => {
       },
       entrypointSource: `module.exports = {
         handlers: {
-          consumer_probe: async () => ({ ok: true, output: "consumer", producedNewInformation: true })
+          consumer_probe: async () => ({ ok: true, content: "consumer", producedNewInformation: true })
         }
       };`,
     });
@@ -170,7 +170,7 @@ describe("Agent plugin compiled catalog selection", () => {
       },
       entrypointSource: `module.exports = {
         handlers: {
-          consumer_duplicate_probe: async () => ({ ok: true, output: "duplicate", producedNewInformation: true })
+          consumer_duplicate_probe: async () => ({ ok: true, content: "duplicate", producedNewInformation: true })
         }
       };`,
     });

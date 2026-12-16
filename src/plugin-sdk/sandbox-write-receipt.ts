@@ -91,10 +91,10 @@ export function projectSandboxWriteReceipt(result: WriteReceipt) {
     ...(fileReceiptId ? {fileReceiptId} : {}), ...(changeSetId ? {changeSetId} : {}),
   } : undefined;
   return {
-    summary,
+    ...(summary ? { change: { content: summary } } : {}),
     data: {
       ...(sandboxFiles ? {eventMeta: {sandboxFiles}} : {}),
-      ...(count ? { appliedFiles: count, mutationEvidence: true, mutationGrounding: summary } : {}),
+      ...(count ? { appliedFiles: count, mutationEvidence: true } : {}),
       ...(result.changeSetId ? { changeSetId: result.changeSetId } : {}),
     },
   };

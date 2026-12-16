@@ -24,7 +24,7 @@ describe("tool registry", () => {
     expect(registry.getByName("undeclared_tool")).toBeUndefined();
     await expect(
       registry.getImplementations().custom_lookup?.({ query: "runtime" }),
-    ).resolves.toMatchObject({ output: "result:runtime" });
+    ).resolves.toMatchObject({ content: "result:runtime" });
   });
 
   test("has no implicit central catalog", () => {
@@ -376,7 +376,7 @@ function createLookupModule(
     ...(adapter ? { adapter } : {}),
     implementation: async ({ query }) => ({
       ok: true,
-      output: `result:${String(query ?? "")}`,
+      content: `result:${String(query ?? "")}`,
       producedNewInformation: true,
     }),
   };
@@ -462,7 +462,7 @@ function createStagedLiteralModule(): ToolModuleDeclaration {
     },
     implementation: async () => ({
       ok: true,
-      output: "unused",
+      content: "unused",
       producedNewInformation: false,
     }),
   };

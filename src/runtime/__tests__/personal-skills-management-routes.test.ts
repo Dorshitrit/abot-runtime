@@ -116,6 +116,29 @@ test("manual creation generates identity and uses only the selected environment"
   expect(await (await fetch(`${base}/${skill.skillId}?environment=prod`)).json()).toEqual({ ok: true, skill });
 });
 
+test("duplicate names return a conflict in the owning environment only", async () => {
+  const { base, skill, dev } = await fixture();
+  const input = { name: skill.name, description: "Different description.", content: "Different content." };
+  const duplicate = await fetch(base, json("POST", input));
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toEqual({ ok: false, error: "knowledge_skill_name_duplicate" });
+  expect(dev.read(skill.skillId)).toEqual(skill);
+  expect((await fetch(`${base}?environment=prod`, json("POST", input))).status).toBe(201);
+});
+
+test("archiving frees a name, and restoring the old Skill cannot displace its new owner", async () => {
+  const { base, item, dev, skill } = await fixture();
+  const archived = await dev.personalSkills.archive(skill.skillId, 1);
+  const created = await fetch(base, json("POST", { name: skill.name, description: "Replacement.", content: "New." }));
+  expect(created.status).toBe(201);
+  const replacement = (await created.json()).skill;
+  const conflict = await fetch(`${item}/restore`, json("POST", { expectedRevision: archived.revision }));
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toEqual({ ok: false, error: "knowledge_skill_name_duplicate" });
+  expect(await dev.personalSkills.get(skill.skillId)).toEqual(archived);
+  expect(await dev.personalSkills.get(replacement.skillId)).toEqual(replacement);
+});
+
 test("unavailable and transported failures expose only stable error codes", async () => {
   const absent = await startServer(() => undefined);
   expect((await fetch(absent)).status).toBe(503);

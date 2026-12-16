@@ -27,7 +27,6 @@ export function fenceRestoredApprovalExecution(
       return Object.freeze({
         outcome: "failed" as const,
         observedEffect: "none" as const,
-        summary: STEERING_SUPERSEDED_SUMMARY,
         // This is request control, not evidence of a repeatable tool failure.
         failureOutcomeFingerprint: null,
         exactResult: Object.freeze({

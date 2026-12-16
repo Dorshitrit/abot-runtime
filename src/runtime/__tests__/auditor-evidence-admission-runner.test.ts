@@ -59,10 +59,10 @@ function registeredWrites() {
         result: {
           ok: true,
           tool: "fixture.write",
-          output: `Wrote ${path}.`,
+          content: `Wrote ${path}.`,
           producedNewInformation: true,
           actions: [{ type: "write_file", target: path }],
-          data: { mutationEvidence: true, mutationGrounding: body },
+          change: { content: body }, data: { mutationEvidence: true },
         },
       },
     };
@@ -78,8 +78,6 @@ function createCase(mode: "all" | "expand" | "limited") {
     return {
       outcome: "succeeded",
       observedEffect: "mutation",
-      summary: record.exactResult.result.output,
-      referenceData: record.body,
       references: record.exactResult.references,
       exactResult: record.exactResult,
     };
@@ -184,6 +182,11 @@ function createCase(mode: "all" | "expand" | "limited") {
     expect(proof.evidence.map(({ adapterResult }) => adapterResult)).toEqual(
       selected.map(({ exactResult }) => exactResult),
     );
+    for (const evidence of proof.evidence) {
+      expect(evidence).not.toHaveProperty("summary");
+      expect(evidence).not.toHaveProperty("content");
+      expect(evidence).not.toHaveProperty("assessment");
+    }
     expect(proof.evidenceProjection).toMatchObject({
       complete: true,
       omittedEvidenceCount: 0,

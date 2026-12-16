@@ -41,7 +41,7 @@ export function buildPlannerDecisionInstructions(
       : "No child role is available in this activation.",
     ...(hasDependencyResults
       ? [
-          "dependencyResults comes from settled siblings under your caller. Consume it as input, with no proof beyond its stated outcome; your children do not inherit it.",
+          "Your Workers automatically receive your assigned dependencyResults. Respect the stated outcome and coverage of each result.",
         ]
       : []),
     ...(hasCompletedChildResults
@@ -51,7 +51,7 @@ export function buildPlannerDecisionInstructions(
         ]
       : []),
     ...planContextInstructions(planContext),
-    "Worker receives its objective and bound direct-sibling results, not your assignment, request source, request-wide tool results, or dependencyResults. Copy the exact facts and constraints it needs from those other sources into its objective.",
+    "Each Worker receives its objective and earlier results in this plan. State the exact requirements, constraints and any necessary facts absent from the supplied results. Do not transcribe evidence already provided.",
     "State the requested end state without adding requirements, alternatives, or assumptions. An external outcome requires the actual observation, mutation, or artifact; prose or a completion claim cannot substitute for it.",
     "Delegate one independently completable outcome at a time, preserving dependencies. Do not split a coherent outcome merely because it needs several operations.",
     `Each delegated objective is limited to ${PLANNER_OBJECTIVE_MAX_LENGTH} characters.`,

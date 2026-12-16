@@ -35,6 +35,7 @@ export function supervisionStagedFixture(
     oversized?: boolean;
     estimated?: boolean;
     abortDuringCompaction?: boolean;
+    oneSourcePerCompaction?: boolean;
     registeredResult?: "aliased-summary" | "independent-summary";
   } = {},
 ) {
@@ -90,7 +91,7 @@ export function supervisionStagedFixture(
         options.registeredResult === "aliased-summary"
           ? registeredOutput
           : STAGED_FACT,
-      referenceData: options.estimated
+      content: options.estimated
         ? "Estimator source reference."
         : `${STAGED_RAW_MARKER}:${"source detail ".repeat(700)}${STAGED_FACT}`,
       references: [{ kind: "tool_target" as const, target: "report.txt" }],
@@ -102,7 +103,7 @@ export function supervisionStagedFixture(
             result: {
               ok: true,
               tool: "inspect_record",
-              output: registeredOutput,
+              content: registeredOutput,
               producedNewInformation: true,
             },
           }
@@ -278,13 +279,11 @@ export function supervisionStagedFixture(
     const hasRegisteredBody =
       options.registeredResult !== undefined &&
       JSON.stringify(messages).includes(registeredOutput);
+    const oversizedBatch = options.oneSourcePerCompaction && input.modelStep === "context.compact" &&
+      (readCompactionEnvelope(messages).newSources?.length ?? 0) > 1;
     return {
       inputTokens:
-        notice &&
-        (options.oversized ||
-          hasNativeResults ||
-          hasWorkerResults ||
-          hasRegisteredBody)
+        oversizedBatch || (notice && (options.oversized || hasNativeResults || hasWorkerResults || hasRegisteredBody))
           ? pressuredInputTokens
           : 1000,
       profileId,

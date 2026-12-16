@@ -51,16 +51,16 @@ function fixture(count = 205) {
 describe("scheduling tool pagination", () => {
   it("discovers every Job beyond the oldest 100 through bounded newest-first pages", async () => {
     const f = fixture();
-    const first = JSON.parse((await f.invoke({ action: "list" })).output);
+    const first = JSON.parse((await f.invoke({ action: "list" })).content);
     expect(first.jobs).toHaveLength(100);
     expect(first.jobs[0].id).toBe("job-204");
     expect(first.omittedCount).toBe(105);
     expect(first.nextCursor).toBe("job-105");
     const second = JSON.parse(
-      (await f.invoke({ action: "list", cursor: first.nextCursor })).output,
+      (await f.invoke({ action: "list", cursor: first.nextCursor })).content,
     );
     const third = JSON.parse(
-      (await f.invoke({ action: "list", cursor: second.nextCursor })).output,
+      (await f.invoke({ action: "list", cursor: second.nextCursor })).content,
     );
     expect(second.jobs).toHaveLength(100);
     expect(third.jobs).toHaveLength(5);
@@ -77,7 +77,7 @@ describe("scheduling tool pagination", () => {
   it("keeps exact cursor binding after new Jobs are added and metadata is edited", async () => {
     const f = fixture(5);
     const first = JSON.parse(
-      (await f.invoke({ action: "list", limit: 2 })).output,
+      (await f.invoke({ action: "list", limit: 2 })).content,
     );
     expect(first.jobs.map((job: { id: string }) => job.id)).toEqual([
       "job-004", "job-003",
@@ -90,13 +90,13 @@ describe("scheduling tool pagination", () => {
     f.jobs[3].title = "Renamed cursor Job";
     const second = JSON.parse(
       (await f.invoke({ action: "list", limit: 2, cursor: first.nextCursor }))
-        .output,
+        .content,
     );
     expect(second.jobs.map((job: { id: string }) => job.id)).toEqual([
       "job-002", "job-001",
     ]);
     const direct = JSON.parse(
-      (await f.invoke({ action: "get", jobId: "job-002" })).output,
+      (await f.invoke({ action: "get", jobId: "job-002" })).content,
     );
     expect(direct.job.id).toBe("job-002");
     expect(direct.job.prompt).toBe(f.jobs[2].prompt);
@@ -105,7 +105,7 @@ describe("scheduling tool pagination", () => {
   it("rejects unknown or stale cursors without falling back to another conversation", async () => {
     const f = fixture(5);
     const first = JSON.parse(
-      (await f.invoke({ action: "list", limit: 2 })).output,
+      (await f.invoke({ action: "list", limit: 2 })).content,
     );
     f.jobs.splice(3, 1);
     for (const cursor of [first.nextCursor, "foreign-session-job", ""]) {

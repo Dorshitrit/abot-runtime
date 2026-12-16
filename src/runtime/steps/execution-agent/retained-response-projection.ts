@@ -16,7 +16,7 @@ export function createRetainedResponseProjection(
   request: RequestExecutionScope, head: RoleCallLedgerHead, call: RoleCallFrame, steeringVersion: number,
   sources: readonly SemanticCompactionSource[],
 ) {
-  const offer = projectRetainedResultOffer(request, head, call, steeringVersion, resolveExecutionDecisionContextBudget(request));
+  const offer = projectRetainedResultOffer(request, head, call, steeringVersion, resolveExecutionDecisionContextBudget(request), "response");
   const manifest = offer?.hidesSources ? offer.message : undefined;
   const { latest, earlier, preferredRefs } = projectLookupEvidence(request, head, call, steeringVersion, "response");
   if (!manifest && !latest) return;

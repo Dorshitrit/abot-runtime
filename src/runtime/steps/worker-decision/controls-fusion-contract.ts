@@ -5,6 +5,7 @@ import { readStructuredDecisionEnvelope } from "../../model/structured-decision-
 import type { WorkerCapabilityDescriptor } from "../../orchestration/worker-capabilities/index.js";
 import type { WorkerControlDecision, WorkerInvokeCapabilityDecision } from "./contracts.js";
 import { parseWorkerFusedDecision, type WorkerFusedDecision } from "./fused-decision-format.js";
+import { FUSED_ACTION } from "./fused-selection.js";
 import type { buildWorkerDecisionInput } from "./input.js";
 import { parseWorkerDecisionOutput } from "./parser.js";
 
@@ -81,7 +82,7 @@ export function parseWorkerControlsFusedDecision(
   let record: Record<string, unknown> | undefined;
   try { record = readStructuredDecisionEnvelope(JSON.parse(text)); } catch { /* Original parser rejects below. */ }
   const selection = record && readStructuredDecisionEnvelope({ decision: record.selection });
-  if (!selection || selection.action !== "invoke_capability" ||
+  if (!selection || selection.action !== FUSED_ACTION.invoke_capability ||
     selection.capabilityId !== descriptor.capabilityId) {
     return parseWorkerFusedDecision(text, input, evidenceRefs);
   }

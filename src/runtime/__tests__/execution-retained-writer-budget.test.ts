@@ -35,8 +35,8 @@ test.for([8_192, 32_000])("a %i-token response author admits a line selected by 
     intent: "Inspect the diagnostic.", controlsJson: "{}" });
   const executionId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
   const receipt = observeExternalResult({ status: "executed", effect: "read_only", completionActions: [],
-    result: { tool: "reader", ok: true, output: "Collected.", stdout: "p".repeat(65_536),
-      stderr: "header\n" + line + "footer", producedNewInformation: true } }, "read_only", true).result;
+    result: { tool: "reader", ok: true, content: "Collected.", stdout: "p".repeat(65_536),
+      stderr: "header\n" + line + "footer", producedNewInformation: true } }, "read_only").result;
   const head = await f.commit({ authority: "runtime", type: "settle_capability_execution", callId: initial.callId,
     executionId, outcome: receipt.outcome, observedEffect: receipt.observedEffect, summary: receipt.summary, exactResult: receipt.exactResult });
   const call = activeEvidenceCall(head);

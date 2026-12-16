@@ -16,7 +16,7 @@ export function homeReadTool(name = "web_search"): ToolModuleDeclaration {
     normalInvocation: { version: 1, operations: [{ operationId: "search", summary: "Read current source evidence.", effect: "read_only",
       approval: "request_policy", input: { type: "object", additionalProperties: false,
         properties: { query: { type: "string", minLength: 1, maxLength: 100 } }, required: ["query"] } }] },
-    implementation: vi.fn(async () => ({ ok: true, output: "SOURCE_OBSERVATION_42", producedNewInformation: true })),
+    implementation: vi.fn(async () => ({ ok: true, content: "SOURCE_OBSERVATION_42", producedNewInformation: true })),
   };
 }
 

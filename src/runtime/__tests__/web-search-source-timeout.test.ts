@@ -45,9 +45,9 @@ describe("Brave search source timeout isolation", () => {
         ] },
       },
     } });
-    expect(result.output).toContain("Observed search snippet 1");
-    expect(result.output).toContain("Readable evidence from three.example");
-    expect(result.output).toContain("Source fetch failed: The upstream web request timed out.");
+    expect(result.content).toContain("Observed search snippet 1");
+    expect(result.content).toContain("Readable evidence from three.example");
+    expect(result.content).toContain("Source fetch failed: The upstream web request timed out.");
     expect(fixture.requests.map(({ url }) => url).slice(1)).toEqual(urls);
     expect(fixture.requests).toHaveLength(5);
     expect(fixture.requests.every(({ timeoutMs }) => timeoutMs === WEB_LIMITS.requestTimeoutMs)).toBe(true);
@@ -64,8 +64,8 @@ describe("Brave search source timeout isolation", () => {
         url, retrieval: "failed", presentation: "snippet",
       })) } },
     } });
-    expect(result.output).toContain("Observed search snippet 1");
-    expect(result.output).toContain("Observed search snippet 2");
+    expect(result.content).toContain("Observed search snippet 1");
+    expect(result.content).toContain("Observed search snippet 2");
     expect(fixture.requests).toHaveLength(3);
   });
 
@@ -97,7 +97,7 @@ describe("Brave search source timeout isolation", () => {
     await vi.advanceTimersByTimeAsync(WEB_LIMITS.searchTotalTimeoutMs);
     const result = await pending;
     expect(result).toMatchObject({ ok: false, errorCode: "web_request_timed_out",
-      output: "web_search failed: The web search exceeded its total time limit." });
+      content: "web_search failed: The web search exceeded its total time limit." });
     expect(result).not.toHaveProperty("interruption");
     expect(result.data?.eventMeta).toBeUndefined();
     expect(fixture.requests).toHaveLength(2);

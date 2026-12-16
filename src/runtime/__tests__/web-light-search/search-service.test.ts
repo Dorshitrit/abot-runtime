@@ -67,7 +67,7 @@ describe("Light search service evidence and bounded crawling", () => {
       discoveredUrl,
     ]);
     expect(source.entryUrls).not.toContain(discoveredUrl);
-    expect(result.output).toContain("Astronomy telescope evidence");
+    expect(result.content).toContain("Astronomy telescope evidence");
   });
 
   test.each([256, 4])(
@@ -172,14 +172,14 @@ describe("Light search service evidence and bounded crawling", () => {
         ({ url }) => new URL(url).origin === source.allowedOrigins[0],
       ),
     ).toBe(true);
-    expect(result.output.split("\n")).not.toContain(hostile);
-    expect(Buffer.byteLength(result.output, "utf8")).toBeLessThanOrEqual(
+    expect(result.content.split("\n")).not.toContain(hostile);
+    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(
       48 * 1024,
     );
     expect(
       Buffer.byteLength(JSON.stringify(result), "utf8"),
     ).toBeLessThanOrEqual(128 * 1024);
-    expect(result.output).toContain(hostile);
+    expect(result.content).toContain(hostile);
   });
 
   test("propagates cancellation after an earlier source succeeded", async () => {

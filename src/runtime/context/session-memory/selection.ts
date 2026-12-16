@@ -2,7 +2,7 @@ import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { SessionMemoryCheckpoint } from "../../../sessions/memory/contracts.js";
 import type { SessionMessage } from "../../../sessions/types.js";
 import { isExecutionSessionMemoryScope } from "../../../sessions/memory/checkpoint-scope.js";
-import { projectExecutionHistoryContent } from "../../../sessions/memory/execution-observation.js";
+import { projectVisibleExecutionHistoryContent } from "./visible-execution-history.js";
 import { readTurnExecutionReceipt } from "../../../sessions/memory/turn-execution-receipt.js";
 import type { SessionMemoryScope } from "../../../sessions/memory/contracts.js";
 import { isAssistantInitiativeMessage } from "../../../sessions/assistant-initiative.js";
@@ -69,7 +69,7 @@ function toRequestHistoryMessage(
   return Object.freeze({
     id: message.id,
     role: message.role,
-    content: executionHistory ? projectExecutionHistoryContent(message) : message.content,
+    content: executionHistory ? projectVisibleExecutionHistoryContent(message) : message.content,
     createdAt: message.createdAt,
     ...(message.requestId ? { requestId: message.requestId } : {}),
     ...(executionReceipt ? { executionReceipt } : {}),

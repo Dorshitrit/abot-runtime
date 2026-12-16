@@ -5,7 +5,7 @@ import { createSemanticCompactionSha256Fingerprint as hash, type SemanticCompact
 import { isDependencyResultSource, readWorkerDependencyCarrier } from "./semantic-compaction/super-dependency-result-source.js";
 import { readStoredSourceMessage } from "./semantic-compaction/super-source-message.js";
 import { readPlannerDependencyCarrier, type PlannerDependencySelection } from "./super-planner-dependency-binding.js";
-import { mapHandoffRows, referenceHandoffDigestCopies, type HandoffRow } from "./super-result-handoff-copies.js";
+import { mapHandoffRows, referenceHandoffDigestCopies, referenceReportObservations, type HandoffRow } from "./super-result-handoff-copies.js";
 import { createWorkerReportDigestProjection } from "./super-worker-report-checkpoint-digests.js";
 
 type Carrier = { record: HandoffRow; prefix: string; child?: true };
@@ -19,7 +19,7 @@ export function createSuperResultHandoffProjection(
   const existingProjection = createWorkerReportDigestProjection(head, call.callId);
   const readCarrier = (message: ChatMessage): Carrier | undefined => {
     if (message.role !== "user") return;
-    if (call.roleId === "planner") {
+    if (call.roleId === "planner" || call.roleId === "supervisor") {
       const assigned = planner && readPlannerDependencyCarrier(message, planner);
       if (assigned) return assigned;
       let row: unknown;
@@ -81,38 +81,63 @@ export function createSuperResultHandoffProjection(
       });
       // Run the existing tool-digest deduplication only against the reports still visible in full.
       const rendered = existingProjection(selected);
-      if (!visible.size) return rendered;
+      const sent = new Set<string>();
       return rendered.map((message, index) => {
         const carrier = carriers[index];
-        if (!carrier || message.role !== "user") return message;
+        if (!carrier || message.role !== "user" || (!visible.size && !intactReports[index]!.size)) return message;
         const row = JSON.parse(message.content.slice(carrier.prefix.length)) as HandoffRow;
         let slot = 0;
-        const record = visitRows({ ...carrier, record: row }, entry =>
-          referenceHandoffDigestCopies(entry, visible, intactReports[index]!.has(slot++)));
+        const record = visitRows({ ...carrier, record: row }, (entry, result) => {
+          const intact = intactReports[index]!.has(slot++);
+          const projected = visible.size ? referenceHandoffDigestCopies(entry, visible, intact) : entry;
+          return intact ? separateWorkerEvidence(projected, result.resultRef, sent) : projected;
+        });
         return record === row ? message : { ...message, content: carrier.prefix + JSON.stringify(record) };
       });
     },
 
-    // A compactor processes one canonical source per call. Supply the digest text locally:
-    // references to other documents in the consumer's envelope would be dangling here.
-    projectSourceInput(source: SemanticCompactionSource): SemanticCompactionSource {
-      const child = source.sourceRef.startsWith("child-result:");
-      if (!child && !isDependencyResultSource(source)) return source;
-      const result = results.get(source.sourceRef.slice(source.sourceRef.indexOf(":") + 1));
-      if (!result) return source;
-      const digest = lookup(result);
-      if (!digest) return source;
-      if (hash(source.content) !== source.sourceFingerprint) throw new Error("context_compaction_source_content_mismatch");
-      const message = child ? readStoredSourceMessage(source) : undefined;
-      const row = JSON.parse(message ? message.content : source.content);
-      if (!isRecord(row) || row.resultRef !== result.resultRef || !isFullResult(row, result)) return source;
-      if (child ? row.kind !== "runtime_child_result" || row.callerCallId !== call.callId || row.childCallId !== result.producerCallId
-        : row.kind !== "runtime_dependency_result_v1" || row.producerCallId !== result.producerCallId) return source;
-      const rendered = projectSummary(row, digest, false);
-      const content = JSON.stringify(message ? { ...message, content: JSON.stringify(rendered) } : rendered);
-      return { sourceRef: source.sourceRef, sourceFingerprint: hash(content), content };
+    // Only sources being processed together can replace an observation in a report.
+    // An older checkpoint or an eligible but unselected result is not sufficient.
+    forCompaction(sources: readonly SemanticCompactionSource[]) {
+      const batch = new Map(sources.map(source => [source.sourceRef, source]));
+      return (source: SemanticCompactionSource) => projectSourceInput(source, batch);
     },
   };
+
+  function projectSourceInput(
+    source: SemanticCompactionSource, batch: ReadonlyMap<string, SemanticCompactionSource>,
+  ): SemanticCompactionSource {
+    const child = source.sourceRef.startsWith("child-result:");
+    if (!child && !isDependencyResultSource(source)) return source;
+    const result = results.get(source.sourceRef.slice(source.sourceRef.indexOf(":") + 1));
+    if (!result) return source;
+    const digest = lookup(result);
+    const boundReportInBatch = result.workerReportBinding && batch.get(source.sourceRef) === source;
+    if (!digest && !boundReportInBatch) return source;
+    if (hash(source.content) !== source.sourceFingerprint) throw new Error("context_compaction_source_content_mismatch");
+    const message = child ? readStoredSourceMessage(source) : undefined;
+    const row = JSON.parse(message ? message.content : source.content);
+    if (!isRecord(row) || row.resultRef !== result.resultRef || !isFullResult(row, result)) return source;
+    if (child ? row.kind !== "runtime_child_result" || row.callerCallId !== call.callId || row.childCallId !== result.producerCallId
+      : row.kind !== "runtime_dependency_result_v1" || row.producerCallId !== result.producerCallId) return source;
+    const rendered = digest ? projectSummary(row, digest, false) : referenceReportObservations(row, result, batch);
+    if (rendered === row) return source;
+    const content = JSON.stringify(message ? { ...message, content: JSON.stringify(rendered) } : rendered);
+    return { sourceRef: source.sourceRef, sourceFingerprint: hash(content), content };
+  }
+}
+
+/** Only a complete, ledger-bound report can supply evidence here. Keep the
+ * admitted view (including compaction and omissions) separate from judgment. */
+function separateWorkerEvidence(row: HandoffRow, ref: string, sent: Set<string>): HandoffRow {
+  const { evidence, ...report } = JSON.parse(row.summary as string);
+  if (sent.has(ref)) {
+    const { summary: _summary, ...identity } = row;
+    return { ...identity, summaryReference: { resultRef: ref } };
+  }
+  sent.add(ref);
+  const dependencyResultRefs = evidence.dependencyResults.map((entry: HandoffRow) => entry.resultRef);
+  return { ...row, summary: JSON.stringify({ ...report, dependencyResultRefs }), evidence };
 }
 
 function isFullResult(row: HandoffRow, result: RoleCallResult): boolean {

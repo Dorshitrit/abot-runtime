@@ -27,7 +27,7 @@ test("catalog excludes mutating, filesystem and unavailable model tools while re
 });
 
 test("Resources read materializes its bound before preparation and rejects uncaptured sources", async () => {
-  const implementation = vi.fn(async (controls: Record<string, unknown>) => ({ ok: true, output: `read:${controls.maxChars}`, producedNewInformation: true }));
+  const implementation = vi.fn(async (controls: Record<string, unknown>) => ({ ok: true, content: `read:${controls.maxChars}`, producedNewInformation: true }));
   const module: ToolModuleDeclaration = { definition: { name: "information_basket", routingCapability: "semantic_lookup" },
     normalInvocation: informationBasketToolContract, implementation };
   const reads = await createSparkHomeReadTools({ registry: createConfiguredToolRegistry(undefined, [module]), runId: "resource-run",

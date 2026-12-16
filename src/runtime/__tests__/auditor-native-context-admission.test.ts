@@ -97,7 +97,7 @@ function createBudgetCase(options: BudgetCaseOptions) {
       requestedEvidenceIds: [],
     };
   }, 1);
-  fixture.records[0]!.exactResult.payload.referenceData =
+  fixture.records[0]!.exactResult.payload.content =
     "EXACT_ORIGINAL:" + "x".repeat(options.proofChars ?? 50_000);
   const canonicalProof = structuredClone(fixture.records[0]!.exactResult);
   function assertExactProof(input: AuditRunnerInput) {

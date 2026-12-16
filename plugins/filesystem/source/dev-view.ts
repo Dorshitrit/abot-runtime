@@ -97,7 +97,7 @@ async function viewDirectory(
     marker: "\n[directory output truncated]",
   });
   return successResult({
-    output: bounded.text,
+    content: bounded.text,
     progress: true,
     data: {
       hasData: true,
@@ -156,7 +156,7 @@ async function viewFile(
   });
   if (!selection) {
     return successResult({
-      output: [
+      content: [
         `Path: ${input.target.logicalPath}`,
         "Mode: file",
         `Locator: ${input.locator}`,
@@ -210,7 +210,7 @@ async function viewFile(
     selection.startLine === 1 &&
     endLine === availableLineCount;
   return successResult({
-    output: [
+    content: [
       `Path: ${input.target.logicalPath}`,
       "Mode: file",
       `Range: lines ${selection.startLine}-${endLine}${source.truncated ? " of scanned prefix" : ` of ${availableLineCount}`}`,

@@ -8,7 +8,7 @@ import { parseServerSettings } from "../settings.js";
 import { inspectGguf } from "../gguf-metadata.js";
 import { inspectTemplate, validateServerModels } from "../model-validation.js";
 import { discoverOllamaModels, inspectModelCandidate } from "../catalog.js";
-import { createServerPresets, embeddingArguments } from "../presets.js";
+import { createServerPresets, embeddingArguments, presetId, renderServerPresets, routerArguments } from "../presets.js";
 
 const roots: string[] = [];
 async function setup() { const root = await privateRoot(); roots.push(root); return root; }
@@ -81,6 +81,44 @@ test("presets keep chat instances lazy, isolate cache and propagate sleep to emb
   const argv = embeddingArguments({ ...settings.models[0]!, port: 8081, pooling: "last", batchTokens: 512 }, -1);
   expect(argv.slice(argv.indexOf("--sleep-idle-seconds"), -1)).toEqual(["--sleep-idle-seconds", "-1"]);
   await preset.remove(); expect(await readdir(root)).toEqual([]);
+});
+test("parallel slots preserve per-request context and leave other models on one slot", async () => {
+  const root = await setup(), settings = serverSettings(root), store = new ServerStateStore(root);
+  const model = settings.models[0]!;
+  await writeGguf(model.modelPath);
+  const original = await store.save(settings, null);
+  expect((await store.read())!.settings).toStrictEqual(settings);
+  const small = { ...model, contextTokens: 32768, parallelSlots: 4 };
+  const large = { ...model, alias: "chat:two", modelPath: join(root, "two.gguf"), contextTokens: 120000 };
+  await writeFile(large.modelPath, ggufBytes([["general.architecture", "llama"], ["llama.context_length", 131072],
+    ["tokenizer.chat_template", "{{ messages }}"]]));
+  await store.save({ ...settings, models: [small, large] }, original.revision);
+  const saved = (await new ServerStateStore(root).read())!.settings;
+  const validated = await validateServerModels(saved);
+  expect(validated.models).toStrictEqual([small, large]);
+  const ini = renderServerPresets(validated);
+  const [defaults, rest] = ini.split("[" + presetId(small.alias) + "]");
+  const [first, second] = rest!.split("[" + presetId(large.alias) + "]");
+  expect(defaults).toContain("parallel = 1\n");
+  expect(first).toContain("parallel = 4\n");
+  expect(first).toContain("ctx-size = 131072\n");
+  expect(second).not.toContain("parallel =");
+  expect(second).toContain("ctx-size = 120000\n");
+  const args = routerArguments(validated, "models.ini");
+  expect(args[args.indexOf("--models-max") + 1]).toBe("2");
+  expect(args).not.toContain("--parallel");
+});
+test("only chat models allow an integer slot count between 1 and 8", async () => {
+  const settings = serverSettings(await setup()), model = settings.models[0]!;
+  const withSlots = (parallelSlots: unknown) => ({ ...settings, models: [{ ...model, parallelSlots }] });
+  for (const count of [1, 8]) expect(parseServerSettings(withSlots(count)).models[0]?.parallelSlots).toBe(count);
+  for (const count of [0, -1, 1.5, 9, "2", null]) {
+    expect(() => parseServerSettings(withSlots(count))).toThrow();
+  }
+  const embedding = { ...model, alias: "embed", port: 18081, pooling: "mean" as const, batchTokens: 512 };
+  expect(() => parseServerSettings({ ...settings, embedding: { ...embedding, parallelSlots: 2 } })).toThrow();
+  const args = embeddingArguments(embedding, 60);
+  expect(args[args.indexOf("--parallel") + 1]).toBe("1");
 });
 test.each(["linux", "darwin", "win32"] as const)("Ollama discovery on %s reads supported local blobs and isolates a corrupt manifest", async os => {
   const root = await setup(), dir = join(root, "manifests", "registry.ollama.ai", "library", "test");

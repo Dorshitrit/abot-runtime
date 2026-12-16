@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +65,37 @@ describe.each(products)("$name Home preview", ({ store, make }) => {
     if (!account.connected) throw new Error("Missing fixture account");
     return account.identity;
   }
+
+  it.runIf(process.platform === "darwin")("retires an in-flight preview on account replacement without opening native watchers", async () => {
+    const first = await connect();
+    const watch = vi.spyOn(fs, "watch").mockImplementation(() => { throw new Error("unexpected native watcher"); });
+    const started = deferred();
+    const release = deferred();
+    let active!: AbortSignal;
+    serve = async (operation, signal) => {
+      active = signal;
+      started.resolve();
+      await release.promise;
+      return googleData(operation, "Former");
+    };
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const rejected = expect(service.preview(first)).rejects.toThrow();
+      await started.promise;
+      const second = await connect();
+      expect(second).not.toBe(first);
+      await vi.advanceTimersByTimeAsync(100);
+      await rejected;
+      expect(active.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(900);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(watch).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      service.dispose();
+      vi.useRealTimers();
+    }
+  });
 
   it("shares an in-flight Google read after navigation, and reuses it through the five-minute boundary", async () => {
     const identity = await connect();

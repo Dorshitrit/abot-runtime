@@ -89,7 +89,7 @@ function readSelection(path = "source.txt") {
   return { capabilityId: "evidence.read", selectionControls: { path, query: "Read the exact selected source." } };
 }
 
-test("only the latest search matches enter the provider wire and the live parser", async () => {
+test("current and retained matches enter the provider wire and the live parser together", async () => {
   const f = await fixture(), ledger = await freshLedger(f);
   const closed = input(f, ledger);
   expect(schemaCapabilityIds(closed)).toEqual([]);
@@ -100,8 +100,10 @@ test("only the latest search matches enter the provider wire and the live parser
   expect(schemaCapabilityIds(opened)).toEqual(["evidence.apply", "evidence.read"]);
   await commitToolSearch(f.request, ledger, "extra.inspect");
   const extended = input(f, ledger);
-  expect(schemaCapabilityIds(extended)).toEqual(["extra.inspect"]);
-  expect(parse(extended, { action: "invoke_capability", ...readSelection(), workingDirectory: null })).toMatchObject({ ok: false });
+  expect(schemaCapabilityIds(extended)).toEqual(["evidence.apply", "evidence.read", "extra.inspect"]);
+  expect(parse(extended, { action: "invoke_capability", ...readSelection(), workingDirectory: null })).toMatchObject({ ok: true });
+  expect(parse(extended, { action: "invoke_capability", ...readSelection(), capabilityId: "never.offered", workingDirectory: null }))
+    .toMatchObject({ ok: false });
   const wires = [closed, opened, extended].map((value) => payload(value, f.request));
   expect(wires[0]!.tools).not.toEqual(wires[1]!.tools);
   expect(wires[1]!.tools).not.toEqual(wires[2]!.tools);

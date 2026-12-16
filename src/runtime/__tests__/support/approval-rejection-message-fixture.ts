@@ -28,7 +28,7 @@ export async function createApprovalRejectionMessageFixture(
     "approval_fixture",
   );
   const execute = vi.fn(async () =>
-    successResult({ output: "The approved effect completed." }),
+    successResult({ content: "The approved effect completed." }),
   );
   const module: ToolModuleDeclaration = {
     definition: {

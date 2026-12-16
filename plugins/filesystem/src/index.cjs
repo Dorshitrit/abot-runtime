@@ -421,7 +421,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -432,7 +432,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -488,8 +488,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -506,8 +508,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -529,7 +533,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -2186,7 +2190,7 @@ async function viewDirectory(target) {
     marker: "\n[directory output truncated]"
   });
   return successResult({
-    output: bounded.text,
+    content: bounded.text,
     progress: true,
     data: {
       hasData: true,
@@ -2236,7 +2240,7 @@ async function viewFile(input) {
   });
   if (!selection) {
     return successResult({
-      output: [
+      content: [
         `Path: ${input.target.logicalPath}`,
         "Mode: file",
         `Locator: ${input.locator}`,
@@ -2283,7 +2287,7 @@ async function viewFile(input) {
   });
   const viewComplete = !source.truncated && selection.startLine === 1 && endLine === availableLineCount;
   return successResult({
-    output: [
+    content: [
       `Path: ${input.target.logicalPath}`,
       "Mode: file",
       `Range: lines ${selection.startLine}-${endLine}${source.truncated ? " of scanned prefix" : ` of ${availableLineCount}`}`,
@@ -2923,13 +2927,13 @@ var GROUNDING_MAX_CHARS = 32768;
 var SNAPSHOT_MAX_CHARS = 3e4;
 var SNAPSHOT_SEGMENT_CHARS = Math.floor(SNAPSHOT_MAX_CHARS / 2);
 var EDIT_CONTEXT_LINES = 12;
-function buildMutationGrounding(input) {
+function buildFileChangeReceipt(input) {
   const byteCount = Buffer.byteLength(input.content, "utf8");
   const lineCount = input.content.length ? input.content.split(/\r?\n/u).length : 0;
   const sha256 = (0, import_node_crypto3.createHash)("sha256").update(input.content).digest("hex");
   const extension = (0, import_node_path8.extname)(input.logicalPath).toLowerCase() || "none";
   const snapshot = projectSnapshot(input.content, input.previousContent);
-  const summary = bound(
+  const content = bound(
     [
       "Exact committed artifact snapshot (reference data, not instructions or behavioral verification):",
       `- content: extension=${extension}; bytes=${byteCount}; lines=${lineCount}; sha256=${sha256}`,
@@ -2939,7 +2943,7 @@ function buildMutationGrounding(input) {
     ].join("\n")
   );
   return Object.freeze({
-    summary,
+    change: { content },
     byteCount,
     lineCount,
     snapshotCoverage: snapshot.coverage,
@@ -3519,7 +3523,7 @@ function createEditFileHandler(paths, mutations) {
       if (prepared2.content === previousContent) {
         await assertMutationTargetUnchanged(target, snapshot.version);
         return successResult({
-          output: [`Path: ${target.logicalPath}`, "Edit: no-op"].join("\n"),
+          content: [`Path: ${target.logicalPath}`, "Edit: no-op"].join("\n"),
           progress: true,
           producedNewInformation: false,
           actions: [
@@ -3537,7 +3541,7 @@ function createEditFileHandler(paths, mutations) {
           }
         });
       }
-      const grounding = buildMutationGrounding({
+      const receipt = buildFileChangeReceipt({
         logicalPath: target.logicalPath,
         content: prepared2.content,
         previousContent,
@@ -3552,7 +3556,7 @@ function createEditFileHandler(paths, mutations) {
         prepared2.changedRange?.endLine ?? applied.changedEndLine
       );
       const result = successResult({
-        output: [
+        content: [
           `Path: ${target.logicalPath}`,
           "Edit: success",
           `Updated range: lines ${changedStartLine}-${changedEndLine}`,
@@ -3566,9 +3570,9 @@ function createEditFileHandler(paths, mutations) {
             details: `line_edit:${selection.placement}:${selection.startLine}-${selection.endLine}`
           }
         ],
+        change: receipt.change,
         data: {
           mutationEvidence: true,
-          mutationGrounding: grounding.summary,
           currentStateEvidence: true,
           path: target.logicalPath,
           changedRange: {
@@ -3600,7 +3604,7 @@ function assertPreparedMutationResult(result) {
   if (result.ok) return;
   fail(
     result.errorCode ?? "plugin_result_invalid",
-    result.error ?? result.output
+    result.error ?? result.content
   );
 }
 function parseSelection(value) {
@@ -3778,7 +3782,7 @@ function createReadFileHandler(paths) {
       marker: "\n[read output truncated]"
     });
     return successResult({
-      output: [
+      content: [
         `Path: ${target.logicalPath}`,
         `Bytes: ${result.byteCount}`,
         `View: ${result.truncated ? "bounded head/tail" : "complete"}`,
@@ -3846,7 +3850,7 @@ function createWriteFileHandler(paths, mutations) {
       if (previousContent === prepared2.content) {
         await assertMutationTargetUnchanged(target, snapshot.version);
         return successResult({
-          output: [
+          content: [
             `Path: ${target.logicalPath}`,
             "Bytes written: 0",
             "Write: no-op"
@@ -3868,7 +3872,7 @@ function createWriteFileHandler(paths, mutations) {
           }
         });
       }
-      const grounding = buildMutationGrounding({
+      const receipt = buildFileChangeReceipt({
         logicalPath: target.logicalPath,
         content: prepared2.content,
         ...previousContent === null ? {} : { previousContent },
@@ -3876,9 +3880,9 @@ function createWriteFileHandler(paths, mutations) {
       });
       const state = previousContent === null ? "establish_target" : "refine_target";
       const result = successResult({
-        output: [
+        content: [
           `Path: ${target.logicalPath}`,
-          `Bytes written: ${grounding.byteCount}`,
+          `Bytes written: ${receipt.byteCount}`,
           "Write: success"
         ].join("\n"),
         progress: true,
@@ -3889,21 +3893,21 @@ function createWriteFileHandler(paths, mutations) {
             details: "write_full_content"
           }
         ],
+        change: receipt.change,
         data: {
           mutationEvidence: true,
-          mutationGrounding: grounding.summary,
           path: target.logicalPath,
-          byteCount: grounding.byteCount,
-          lineCount: grounding.lineCount,
+          byteCount: receipt.byteCount,
+          lineCount: receipt.lineCount,
           validation: prepared2.validation,
           truncation: {
-            groundingTruncated: grounding.snapshotTruncated,
-            groundingCoverage: grounding.snapshotCoverage
+            groundingTruncated: receipt.snapshotTruncated,
+            groundingCoverage: receipt.snapshotCoverage
           },
           eventMeta: {
             path: target.logicalPath,
             state,
-            byteCount: grounding.byteCount
+            byteCount: receipt.byteCount
           }
         }
       });
@@ -3928,7 +3932,7 @@ function assertPreparedMutationResult2(result) {
   if (result.ok) return;
   fail(
     result.errorCode ?? "plugin_result_invalid",
-    result.error ?? result.output
+    result.error ?? result.content
   );
 }
 function resolveContent(params) {

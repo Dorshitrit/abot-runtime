@@ -24,8 +24,9 @@ import { deriveTestRequestExecutionScope } from "./support/request-execution-sco
 
 function sourceFor(
   output: string,
-  referenceData = output.trim(),
+  assessment?: string,
   executionId = "execution-1",
+  preview: string | null = output.trim().slice(0, 1400),
 ) {
   const receipt: RequestToolResult = {
     executionId,
@@ -35,8 +36,7 @@ function sourceFor(
     declaredEffect: "observation",
     outcome: "succeeded",
     observedEffect: "observation",
-    summary: "Read the selected source.",
-    referenceData,
+    ...(assessment ? { assessment: { content: assessment } } : {}),
     references: [{ kind: "tool_target", target: "input.txt" }],
     adapterResult: {
       kind: "registered_tool_execution_result_v1",
@@ -46,8 +46,12 @@ function sourceFor(
         ok: true,
         tool: "read",
         producedNewInformation: true,
-        output,
-        data: { sourceLabel: "primary" },
+        content: output,
+        summary: "Read the selected source.",
+        data: {
+          sourceLabel: "primary",
+          ...(preview ? { eventMeta: { outputPreview: preview } } : {}),
+        },
       },
     },
   };
@@ -67,16 +71,17 @@ describe("SUPER compactor source input", () => {
     "\nעברית🙂\n\n",
     " ".repeat(33_000) + "bounded body\n",
   ])(
-    "omits only the known normalized alias while preserving exact output",
+    "omits only a visible event preview while preserving exact output",
     (output) => {
       const source = sourceFor(output);
       const original = JSON.parse(source.content);
       const projected = projectCompactionSourceInput(source);
       const view = JSON.parse(projected.content);
-      expect(view).not.toHaveProperty("referenceData");
-      const { referenceData: _alias, ...remaining } = original;
-      expect(view).toEqual(remaining);
-      expect(view.adapterResult.result.output).toBe(output);
+      expect(view).not.toHaveProperty("content");
+      const expected = structuredClone(original);
+      delete expected.adapterResult.result.data.eventMeta.outputPreview;
+      expect(view).toEqual(expected);
+      expect(view.adapterResult.result.content).toBe(output);
       expect(projected.sourceFingerprint).toBe(hash(projected.content));
       expect(projected.sourceFingerprint).not.toBe(source.sourceFingerprint);
       expect(source.content).toBe(JSON.stringify(original));
@@ -86,14 +91,15 @@ describe("SUPER compactor source input", () => {
 
   test.each(["independent supplementary evidence", "  content", "CONTENT"])(
     "keeps a distinct reference body byte-identical",
-    (referenceData) => {
-      const source = sourceFor("  content\n", referenceData);
+    (content) => {
+      const source = sourceFor("  content\n", content, undefined, null);
+      expect(JSON.parse(source.content).assessment.content).toBe(content);
       expect(projectCompactionSourceInput(source)).toBe(source);
     },
   );
 
   test("keeps an already single-copy source and unknown source shapes unchanged", () => {
-    const source = sourceFor("content");
+    const source = sourceFor("content", undefined, undefined, null);
     expect(projectCompactionSourceInput(source)).toBe(source);
     const receipt = JSON.parse(sourceFor(" content ").content);
     for (const unknown of [
@@ -103,31 +109,31 @@ describe("SUPER compactor source input", () => {
       sourceWith(
         JSON.stringify({ role: "user", content: JSON.stringify(receipt) }),
       ),
-      sourceWith("The referenceData field in this document is an example."),
+      sourceWith("The content field in this document is an example."),
     ])
       expect(projectCompactionSourceInput(unknown)).toBe(unknown);
   });
 
   test.each([
-    { output: "content", referenceData: "content" },
-    { output: "  content\n", referenceData: "content" },
-    { output: "  content\n", referenceData: "  content\n" },
+    { output: "content", preview: "content" },
+    { output: "  content\n", preview: "content" },
+    { output: "  content\n", preview: "  content\n" },
   ])(
-    "payload sources omit exact or normalized output aliases without changing their source reference",
-    ({ output, referenceData }) => {
-      const receipt = JSON.parse(sourceFor(" original ").content);
-      receipt.adapterResult.result.output = output;
-      receipt.referenceData = referenceData;
+    "payload sources omit a visible preview without changing their source reference or assessment",
+    ({ output, preview }) => {
+      const receipt = JSON.parse(sourceFor(output, "Independent evidence.", undefined, preview).content);
       const source = sourceWith(
         JSON.stringify(receipt),
         "payload-result:execution-1",
       );
       const projected = projectCompactionSourceInput(source);
-      const { referenceData: _alias, ...remaining } = receipt;
-      expect(projected.content).toBe(JSON.stringify(remaining));
+      const expected = structuredClone(receipt);
+      delete expected.adapterResult.result.data.eventMeta.outputPreview;
+      expect(projected.content).toBe(JSON.stringify(expected));
+      expect(expected.assessment.content).toBe("Independent evidence.");
       expect(projected.sourceRef).toBe(source.sourceRef);
       expect(projected.sourceFingerprint).toBe(hash(projected.content));
-      expect(JSON.parse(projected.content).adapterResult.result.output).toBe(
+      expect(JSON.parse(projected.content).adapterResult.result.content).toBe(
         output,
       );
       expect(source.content).toBe(JSON.stringify(receipt));
@@ -138,7 +144,7 @@ describe("SUPER compactor source input", () => {
     const receipt = JSON.parse(sourceFor(" content ").content);
     const cases = [
       sourceWith(
-        JSON.stringify({ ...receipt, referenceData: "independent evidence" }),
+        sourceFor(" content ", "independent evidence", undefined, "not in the output").content,
         "payload-result:execution-1",
       ),
       sourceWith(JSON.stringify(receipt), "payload-result:another-execution"),
@@ -155,7 +161,7 @@ describe("SUPER compactor source input", () => {
             authority: "capability_adapter",
             status: "executed",
             ok: true,
-            payload: { referenceData: receipt.referenceData },
+            payload: { content: receipt.adapterResult.result.content },
           },
         }),
         "payload-result:execution-1",
@@ -190,7 +196,7 @@ function generationFixture(source: SemanticCompactionSource, split = false) {
   };
   const store = createRequestContextCompactionStore();
   store.registerSources([source]);
-  // Model an original duplicate source saved before the fix, without rewriting it.
+  // The saved source retains event metadata even when the compactor sees a shorter view.
   const saved = captureRequestContextCompaction(store);
   const restored = restoreRequestContextCompaction(saved);
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {

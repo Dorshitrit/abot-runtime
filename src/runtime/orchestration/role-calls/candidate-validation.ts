@@ -37,7 +37,6 @@ import { isReconsiderationCauseBoundToInvocationCount } from "./reconsideration-
 import {
   isRoleCapabilityId,
   ROLE_CAPABILITY_EXECUTION_LIMIT_MAX,
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
   ROLE_CALL_LEDGER_CONTRACT_VERSION,
   type ExecutionPolicyAuthoritySnapshot,
   type RoleCallFrame,
@@ -64,7 +63,7 @@ import {
   isCanonicalTerminalText,
   isExactJsonObjectString,
   isExactResultValidForCall,
-  isOptionalBoundedText,
+  isValidSettledCapabilityText,
   isRecord,
   isRoleCapabilityDeclaredEffect,
   isSettledObservedEffectCompatible,
@@ -263,6 +262,8 @@ export function validateRoleCallState(
           state,
           parent,
           call.dependencyResultRefs,
+          policy.authority,
+          call.roleId,
           state.calls.indexOf(call),
         )
       ) {
@@ -440,8 +441,7 @@ function validateCapabilityExecutions(
         execution.outcome !== null ||
         execution.outcomeFingerprint !== null ||
         execution.observedEffect !== null ||
-        execution.summary !== null ||
-        execution.referenceData !== undefined ||
+        execution.assessment !== undefined || execution.receiptSource !== undefined ||
         execution.references !== undefined ||
         execution.exactResult !== undefined)
     ) {
@@ -455,11 +455,7 @@ function validateCapabilityExecutions(
     if (
       execution.status === "settled" &&
       (call.activationCount <= execution.invocationAttempt ||
-        !isBoundedText(execution.summary, policy.limits.maxResultChars) ||
-        !isOptionalBoundedText(
-          execution.referenceData,
-          ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
-        ) ||
+        !isValidSettledCapabilityText(execution, policy.limits.maxResultChars) ||
         !isValidCapabilityResultReferences(execution.references) ||
         !isExactResultValidForCall(call, execution.exactResult) ||
         (execution.outcome !== "succeeded" && execution.outcome !== "failed") ||

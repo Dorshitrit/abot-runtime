@@ -76,7 +76,7 @@ function operationFailure(
 ): ToolImplementationOutput {
   return {
     ok: false,
-    output: message,
+    content: message,
     errorCode: code,
     producedNewInformation: false,
   };

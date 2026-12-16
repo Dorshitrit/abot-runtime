@@ -52,7 +52,7 @@ async function create(f: ReturnType<typeof fixture>, plan: unknown = initialPlan
   const result = await f.builder.implementation({ action: "create_automation_draft", title: "QA",
     planJson: JSON.stringify(plan) });
   expect(result.ok).toBe(true);
-  return JSON.parse(result.output) as {
+  return JSON.parse(result.content) as {
     automationId: string; revision: number; aliases: Record<string, string>;
     draft: Awaited<ReturnType<typeof f.drafts.create>>; operationRefs: string[];
     preparation: { operationRefLimit: number; requiresSelection: boolean };
@@ -71,7 +71,7 @@ describe("automation authoring draft receipts", () => {
 
     const read = await f.reader.implementation({ action: "read_draft", automationId: created.automationId });
     expect(read.ok).toBe(true);
-    expect(JSON.parse(read.output)).toEqual({ draft: created.draft, operationRefs: created.operationRefs,
+    expect(JSON.parse(read.content)).toEqual({ draft: created.draft, operationRefs: created.operationRefs,
       preparation: created.preparation });
     const prepared = await readAutomationAuthoringPreparation(f.service, { operationRefs: created.operationRefs });
     expect(prepared.operations.map(({ ref }) => ref)).toEqual(created.operationRefs);
@@ -94,7 +94,7 @@ describe("automation authoring draft receipts", () => {
     expect(created.preparation).toEqual({ operationRefLimit: limit, requiresSelection: count > limit });
     expect(f.catalog).not.toHaveBeenCalled();
     const read = await f.reader.implementation({ action: "read_draft", automationId: created.automationId });
-    expect(JSON.parse(read.output)).toEqual({ draft: created.draft, operationRefs: refs,
+    expect(JSON.parse(read.content)).toEqual({ draft: created.draft, operationRefs: refs,
       preparation: created.preparation });
     const contract = f.reader.normalInvocation!.operations.find(({ operationId }) => operationId === "prepare_draft")!;
     expect(contract.input.properties.operationRefs).toMatchObject({ maxItems: limit });
@@ -110,7 +110,7 @@ describe("automation authoring draft receipts", () => {
       expect(validateToolNormalInvocationInput(contract, { operationRefs: selection }).ok).toBe(true);
       const result = await f.reader.implementation({ action: "prepare_draft", operationRefs: selection });
       expect(result.ok).toBe(true);
-      const prepared = JSON.parse(result.output);
+      const prepared = JSON.parse(result.content);
       expect(prepared).toMatchObject({ grantsPermissions: false, executesWorkflow: false });
       resolved.push(...prepared.operations.map(({ ref }: { ref: string }) => ref));
     }
@@ -137,7 +137,7 @@ describe("automation authoring draft receipts", () => {
         kind: "update_node", nodeId: created.aliases.agent, patch: { prompt: "Updated assignment" },
       } }] }) });
     expect(result.ok).toBe(true);
-    const receipt = JSON.parse(result.output);
+    const receipt = JSON.parse(result.content);
     expect(receipt).toMatchObject({ revision: 2, draft: { revision: 2, definition: { title: "QA" } } });
     expect(JSON.stringify(receipt.draft)).toContain("Updated assignment");
     expect(receipt.operationRefs).toEqual(created.operationRefs);
@@ -158,7 +158,7 @@ describe("automation authoring draft receipts", () => {
         kind: "update_definition", patch: { title: "Rejected" },
       } }] }) });
     expect(result.ok).toBe(false);
-    expect(JSON.parse(result.output)).toEqual({ code: "automation_revision_conflict" });
+    expect(JSON.parse(result.content)).toEqual({ code: "automation_revision_conflict" });
     expect(await f.drafts.get(created.automationId)).toEqual(created.draft);
   });
 });

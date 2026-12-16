@@ -9,6 +9,7 @@ const destinations = [
   ["chat", "chatWorkspaceButton"],
   ["learning", "learningWorkspaceButton"],
   ["memory", "memoryWorkspaceButton"],
+  ["tables", "tablesWorkspaceButton"],
   ["schedules", "schedulesWorkspaceButton"],
   ["models", "modelsWorkspaceButton"],
   ["plugins", "pluginsWorkspaceButton"],
@@ -47,6 +48,8 @@ function expectInitialSetupNavigation(f: ReturnType<typeof fixture>) {
   expect(f.dom.learningWorkspaceButton.hidden).toBe(true);
   expect(f.dom.learningWorkspacePanel.hidden).toBe(true);
   expect(f.dom.learningWorkspacePanel.inert).toBe(true);
+  expect(f.dom.tablesWorkspacePanel.hidden).toBe(true);
+  expect(f.dom.tablesWorkspacePanel.inert).toBe(true);
 }
 
 function routeFixture(path: string) {
@@ -202,7 +205,7 @@ describe("initial onboarding workspace access", () => {
     }
   });
 
-  test.each(["chat", "learning", "models"])("new setup requirement closes %s and returns Home", async (workspace) => {
+  test.each(["chat", "learning", "models", "tables"])("new setup requirement closes %s and returns Home", async (workspace) => {
     const f = fixture();
     f.shell.runtimeAvailabilityChanged({ status: "ready" });
     await f.shell.activateWorkspace(workspace);
@@ -218,7 +221,7 @@ describe("initial onboarding workspace access", () => {
 });
 
 describe("onboarding through real URL restoration", () => {
-  test.each(["/learning", "/chat?session=saved-chat"])("blocked initial URL %s returns Home without loading conversations", async (path) => {
+  test.each(["/learning", "/tables", "/chat?session=saved-chat"])("blocked initial URL %s returns Home without loading conversations", async (path) => {
     const f = routeFixture(path);
     await f.controller.restoreInitial();
     expectInitialSetupNavigation(f);

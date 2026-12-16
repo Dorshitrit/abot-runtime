@@ -93,7 +93,7 @@ describe("scoped application discovery evidence", () => {
         applications: [],
       },
     });
-    const output = String(receipt.output);
+    const output = String(receipt.content);
     expect(output.indexOf("absenceConclusionSupported")).toBeLessThan(
       output.indexOf('"applications"'),
     );
@@ -180,8 +180,8 @@ describe("scoped application discovery evidence", () => {
       "",
       100,
     );
-    const summary = JSON.parse(observation.output);
-    expect(observation.output.length).toBeLessThanOrEqual(7_000);
+    const summary = JSON.parse(observation.content);
+    expect(observation.content.length).toBeLessThanOrEqual(7_000);
     expect(summary.summaryApplicationsOmitted).toBe(
       100 - summary.applications.length,
     );
@@ -212,8 +212,8 @@ describe("scoped application discovery evidence", () => {
       "",
       50,
     );
-    const summary = JSON.parse(observation.output);
-    expect(observation.output.length).toBeLessThanOrEqual(7_000);
+    const summary = JSON.parse(observation.content);
+    expect(observation.content.length).toBeLessThanOrEqual(7_000);
     expect(summary.summaryRootsOmitted).toBe(
       roots.length - summary.catalogScope.roots.length,
     );

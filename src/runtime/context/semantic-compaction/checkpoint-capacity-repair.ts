@@ -11,6 +11,7 @@ import { assertValidSemanticCompactionCheckpoint, CONTEXT_COMPACTION_MODEL_STEP,
   type SemanticCompactionCandidate, type SemanticCompactionSource } from "./contracts.js";
 import type { SemanticCompactionSourceSlice } from "./chunking.js";
 import { assessSemanticCompactionMessagesForAdmission } from "./generation-admission.js";
+import { projectPreservationObjective } from "./generation-input.js";
 import type { SemanticCompactionGenerationParams } from "./generation-contracts.js";
 import { MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS } from "./minimal-instructions.js";
 import { executionObservationCoverageInstructions } from "./execution-evidence-instructions.js";
@@ -149,7 +150,7 @@ async function tightenSourceDigest(
       "Condense the supplied digest using its original evidence. Aim for targetCharacters and return only its source key. Keep the existing digest if it cannot be shortened faithfully.",
     ].join("\n") },
     { role: "user", content: JSON.stringify({ kind: "runtime_semantic_compaction_digest_repair_v1",
-      currentRequest: params.request.prompt, preservationObjective: params.preservationObjective, targetCharacters,
+      currentRequest: params.request.prompt, ...projectPreservationObjective(params), targetCharacters,
       heldDigest: candidate.sourceDigests[index]!.digest, newSources: [
         { sourceKey, sourceRef: source.sourceRef, content },
       ],

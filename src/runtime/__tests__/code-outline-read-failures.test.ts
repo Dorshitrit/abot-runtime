@@ -47,7 +47,7 @@ test.each([
       errorCode,
       producedNewInformation: false,
     });
-    expect(result.output).toContain(message);
+    expect(result.content).toContain(message);
     expect(result.data).toBeUndefined();
     expect(readBoundedRegularFile).toHaveBeenCalledTimes(1);
     expect(readBoundedRegularFile).toHaveBeenCalledWith(expect.any(String), {

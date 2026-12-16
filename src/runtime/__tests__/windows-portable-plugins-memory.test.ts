@@ -35,7 +35,7 @@ describe.each(factories)("portable memory $name", ({ create }) => {
     });
     const found = await reopened.handlers.memory_search!({ query: "UTF-8" });
     expect(found).toMatchObject({ ok: true, data: { itemCount: 1 } });
-    expect(found.output).toContain("Portable memory preference");
+    expect(found.content).toContain("Portable memory preference");
     expect(await reopened.handlers.memory_delete!({ id: "mem-0001" })).toMatchObject({
       ok: true,
       data: { deletedCount: 1 },

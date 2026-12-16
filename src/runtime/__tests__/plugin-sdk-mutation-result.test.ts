@@ -21,7 +21,6 @@ function observePluginResult(
       completionActions: result.actions ?? [],
     },
     effect,
-    true,
   ).result;
 }
 
@@ -34,14 +33,14 @@ describe("SDK mutation success results", () => {
         receipt: Object.freeze({ requestId: "api-request", persisted: true }),
       });
       const input = Object.freeze({
-        output: "The article was published.",
+        content: "The article was published.",
         data,
         actions: [{ type: "publish", target: "entry-123" }],
       });
       const result = mutationSuccessResult(input);
       expect(result).toMatchObject({
         ok: true,
-        output: input.output,
+        content: input.content,
         producedNewInformation: true,
         actions: input.actions,
         data: { ...data, mutationEvidence: true },
@@ -59,7 +58,7 @@ describe("SDK mutation success results", () => {
 
   test("ordinary success remains an observation without inventing mutation evidence", () => {
     const result = successResult({
-      output: "Current article.",
+      content: "Current article.",
       data: { id: "entry-123" },
     });
     expect(result.data).toEqual({ id: "entry-123" });
@@ -88,7 +87,7 @@ describe("SDK mutation success results", () => {
       },
     };
     const result = mutationSuccessResult(
-      { output: "Published.", data: { id: "entry-123" } },
+      { content: "Published.", data: { id: "entry-123" } },
       budget,
     );
     expect(assessed?.data).toEqual({ id: "entry-123", mutationEvidence: true });
@@ -114,7 +113,7 @@ describe("SDK mutation success results", () => {
       { data: cyclic, code: "plugin_result_not_json_safe" },
     ];
     for (const { data, code } of cases) {
-      const result = mutationSuccessResult({ output: "Published.", data });
+      const result = mutationSuccessResult({ content: "Published.", data });
       expect(result).toMatchObject({ ok: false, errorCode: code });
       expect(result.data?.mutationEvidence).not.toBe(true);
     }

@@ -184,7 +184,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -195,7 +195,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -251,8 +251,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -269,8 +271,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -292,7 +296,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -783,7 +787,7 @@ function boundSourceOutput(value, params) {
   }).text.length;
   const bytePrefixChars = byBytes.truncated ? byBytes.text.length - markerChars : byBytes.text.length;
   return Object.freeze({
-    output: byBytes.text,
+    content: byBytes.text,
     truncated: byCharacters.metadata.truncated || byBytes.truncated,
     visibleChars: Math.min(
       value.length - byCharacters.metadata.omittedChars,
@@ -905,7 +909,7 @@ function buildFetchPresentation(pages) {
     marker: "\n[output truncated]\nEND UNTRUSTED WEB CONTENT"
   });
   return Object.freeze({
-    output: bounded.output,
+    content: bounded.content,
     sources: projectSourceReceipts(rendered.occurrences, bounded.visibleChars)
   });
 }
@@ -1866,7 +1870,7 @@ function buildSearchPresentation(params) {
     bounded = boundRendered(rendered.text);
   }
   return Object.freeze({
-    output: bounded.output,
+    content: bounded.content,
     coverage,
     sources: projectSourceReceipts(rendered.occurrences, bounded.visibleChars)
   });
@@ -4330,7 +4334,7 @@ function lightSearchFailureResult(error) {
   return failureResult({
     errorCode: error.code,
     message: error.message,
-    output: [
+    content: [
       `web_search failed: ${error.message}`,
       ...renderLightSearchMetadata(error.metadata)
     ].join("\n"),
@@ -4436,7 +4440,7 @@ function createInitializedLightService(httpClient, rawConfig) {
           queries: Object.freeze([...queries]),
           ...ranked,
           coverage: presentation.coverage,
-          output: presentation.output,
+          content: presentation.content,
           webSources: Object.freeze({
             version: 1,
             operation: "search",
@@ -4753,7 +4757,7 @@ function createBraveSearchService(params) {
           sourceFetches,
           hits,
           coverage: presentation.coverage,
-          output: presentation.output,
+          content: presentation.content,
           webSources: Object.freeze({
             version: 1,
             operation: "search",
@@ -4830,7 +4834,7 @@ function failure(error, operation, signal) {
       ...abortedByCaller ? { interruption: "aborted" } : {},
       errorCode: error.code,
       message: error.message,
-      output: `${operation} failed: ${error.message}`
+      content: `${operation} failed: ${error.message}`
     });
   }
   return failureFromError(error, {
@@ -4867,7 +4871,7 @@ function createWebPlugin(context, dependencies = {}) {
         const presentation = buildFetchPresentation(pages);
         return successWithSourceReceipts(
           {
-            output: presentation.output,
+            content: presentation.content,
             progress: true,
             producedNewInformation: true,
             data: {
@@ -4898,7 +4902,7 @@ function createWebPlugin(context, dependencies = {}) {
         );
         return successWithSourceReceipts(
           {
-            output: search.output,
+            content: search.content,
             progress: search.hits.length > 0,
             producedNewInformation: search.hits.length > 0,
             data: {

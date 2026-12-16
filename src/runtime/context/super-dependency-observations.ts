@@ -3,7 +3,7 @@ import { hasSuperContextContract } from "./super-context-policy.js";
 import type { ExecutionPolicyAuthoritySnapshot, RoleCallFrame, RoleCallLedgerHead } from "../orchestration/role-calls/contracts.js";
 import type { RoleCallDependencyResult } from "../orchestration/role-calls/dependency-results.js";
 import type { SemanticCompactionCheckpoint } from "./semantic-compaction/contracts.js";
-import { createCapabilityResultCompactionSource, projectSingleCopyCapabilityResult } from "./capability-result-compaction-source.js";
+import { createCapabilityResultCompactionSource } from "./capability-result-compaction-source.js";
 import { projectSelectedDependencyObservations } from "./super-dependency-observation-lineage.js";
 import type { RequestToolResult } from "./request-tool-results.js";
 export { projectSelectedDependencyObservations } from "./super-dependency-observation-lineage.js";
@@ -35,7 +35,7 @@ export function projectSuperDependencyObservations<T extends DependencyProjectio
     if (observations.length === 0) return dependency;
     changed = true;
     for (const result of observations) represented.add(result.executionId);
-    return Object.freeze({ ...dependency, observations: Object.freeze(observations.map(projectSingleCopyCapabilityResult)) });
+    return Object.freeze({ ...dependency, observations: Object.freeze(observations) });
   });
   return changed ? Object.freeze(projected) : dependencies;
 }

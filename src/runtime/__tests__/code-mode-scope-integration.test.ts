@@ -43,10 +43,10 @@ afterEach(() => {
 
 it.each(["legacy", "stable"])("defers the reference until entry and binds only selected reads on the %s wire", async wire => {
   const shelfLookup = vi.fn<ToolModuleDeclaration["implementation"]>(async () => ({
-    ok: true, output: intermediate, data: { title: "Atlas", hidden: intermediate }, producedNewInformation: true,
+    ok: true, content: intermediate, data: { title: "Atlas", hidden: intermediate }, producedNewInformation: true,
   }));
   const exhibitLookup = vi.fn<ToolModuleDeclaration["implementation"]>(async params => ({
-    ok: true, output: intermediate, data: { title: params.key + " exhibit" }, producedNewInformation: true,
+    ok: true, content: intermediate, data: { title: params.key + " exhibit" }, producedNewInformation: true,
   }));
   const archiveIds = Array.from({ length: 8 }, (_, index) => `browse_archive_${index}`);
   const browseArchive = vi.fn<ToolModuleDeclaration["implementation"]>();
@@ -92,7 +92,7 @@ it.each(["legacy", "stable"])("defers the reference until entry and binds only s
     { choice: fullSearch, receipt: "Atlas exhibit" },
     { choice: choose([shelf]), direct, entry: eligible },
     { choice: { action: "search_tools", query: archiveIds[0] }, reference: [shelf] },
-    { choice: { action: "respond" }, direct: [archiveIds[0]!] },
+    { choice: { action: "respond" }, direct, entry: eligible },
   ];
   let decision = 0;
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async input => {
@@ -111,7 +111,7 @@ it.each(["legacy", "stable"])("defers the reference until entry and binds only s
       expect(references).toHaveLength(1);
       const ref = references[0]!;
       expect(ref.scriptSyntax).toContain("call(");
-      expect(ref.result).toContain("{output, data}");
+      expect(ref.result).toContain("{content, data}");
       const operations = ref.operations as { operationId: string; input: unknown }[];
       expect(operations.map(op => op.operationId).sort()).toEqual([...step.reference].sort());
       for (const operation of operations) {

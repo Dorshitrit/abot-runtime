@@ -66,7 +66,7 @@ function registeredToolFailure(input: {
     result: Object.freeze({
       ok: false,
       tool: "shell.execute",
-      output: "Command failed.",
+      content: "Command failed.",
       producedNewInformation: false,
       ...(input.errorCode === undefined ? {} : { errorCode: input.errorCode }),
       ...(input.exitCode === undefined ? {} : { exitCode: input.exitCode }),

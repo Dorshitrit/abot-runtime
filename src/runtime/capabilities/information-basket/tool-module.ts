@@ -7,10 +7,10 @@ import {
 } from "../../information-basket/contracts.js";
 
 function failure(code: string): ToolImplementationOutput {
-  return { ok: false, output: code, errorCode: code, producedNewInformation: false, data: { mutationEvidence: false } };
+  return { ok: false, content: code, errorCode: code, producedNewInformation: false, data: { mutationEvidence: false } };
 }
 function result(value: unknown, count: number): ToolImplementationOutput {
-  return { ok: true, output: JSON.stringify(value), producedNewInformation: true,
+  return { ok: true, content: JSON.stringify(value), producedNewInformation: true,
     data: { mutationEvidence: false, itemCount: count } };
 }
 function optionalNumber(value: unknown): number | undefined {

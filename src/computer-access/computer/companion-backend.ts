@@ -38,7 +38,7 @@ export function createCompanionComputerBackend(
     if (!result.ok)
       throw new SystemOperationError(
         result.errorCode ?? "computer_host_failed",
-        result.output,
+        result.content,
       );
     return computerRecord(result.data);
   };

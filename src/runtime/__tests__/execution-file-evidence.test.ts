@@ -29,9 +29,7 @@ test("range edits retain the explicitly supplied source alongside collected cano
   expect(text.split("OBSERVED_FIRST_WINDOW")).toHaveLength(3);
   expect(text.split("OBSERVED_LAST_WINDOW")).toHaveLength(2);
   expect(text).not.toContain("UNREAD_FILE_CONTENT");
-  expect(projection.resultSourceOverrides.map(({ content }) => content))
-    .toEqual(windows.map((result) => JSON.stringify(result)));
-  expect(JSON.stringify(projection.resultSourceOverrides)).not.toContain("UNREAD_FILE_CONTENT");
+  expect(projection.resultSourceOverrides).toEqual([]);
 });
 
 test("current selected source follows conflicting file evidence without losing other documents or changing the assignment", async () => {
@@ -41,7 +39,7 @@ test("current selected source follows conflicting file evidence without losing o
       ...fileWindowResult("old-read", "Coverage: complete file\nOLD_COMPLETE_FILE"),
       adapterResult: {
         kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-        result: { ok: true, tool: "read_text", output: "Coverage: complete file\nOLD_COMPLETE_FILE", producedNewInformation: true,
+        result: { ok: true, tool: "read_text", content: "Coverage: complete file\nOLD_COMPLETE_FILE", producedNewInformation: true,
           data: { path: "selected.txt", complete: true } },
       },
     },
@@ -50,9 +48,8 @@ test("current selected source follows conflicting file evidence without losing o
       declaredEffect: "mutation", observedEffect: "mutation",
       adapterResult: {
         kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-        result: { ok: true, tool: "edit_text", output: "Updated selected.txt.", producedNewInformation: true,
-          data: { path: "selected.txt", mutationGrounding: "BOUNDED_CHANGED_WINDOW",
-            truncation: { groundingTruncated: false, groundingCoverage: "changed_window" } } },
+        result: { ok: true, tool: "edit_text", content: "Updated selected.txt.", producedNewInformation: true,
+          change: { content: "BOUNDED_CHANGED_WINDOW" }, data: { path: "selected.txt", truncation: { groundingTruncated: false, groundingCoverage: "changed_window" } } },
       },
     },
     {
@@ -60,7 +57,7 @@ test("current selected source follows conflicting file evidence without losing o
       references: [{ kind: "tool_target", target: "other.md" }],
       adapterResult: {
         kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-        result: { ok: true, tool: "read_text", output: "OTHER_DOCUMENT_CONNECTION", producedNewInformation: true,
+        result: { ok: true, tool: "read_text", content: "OTHER_DOCUMENT_CONNECTION", producedNewInformation: true,
           data: { path: "other.md", complete: true } },
       },
     },
@@ -69,7 +66,7 @@ test("current selected source follows conflicting file evidence without losing o
       references: [{ kind: "tool_target", target: "technical-work" }],
       adapterResult: {
         kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-        result: { ok: true, tool: "abot_skills", output: "APPLICABLE_SKILL_GUIDANCE", producedNewInformation: true,
+        result: { ok: true, tool: "abot_skills", content: "APPLICABLE_SKILL_GUIDANCE", producedNewInformation: true,
           data: { skillId: "technical-work" } },
       },
     },
@@ -92,7 +89,7 @@ test("current selected source follows conflicting file evidence without losing o
   });
   expect(filePayloadEvidence(projection.messages).settledCapabilityResults.map((result: { adapterResult: unknown }) => result.adapterResult))
     .toEqual(results.map(({ adapterResult }) => adapterResult));
-  expect(projection.resultSourceOverrides.map(({ content }) => content)).toEqual(originalResultBytes);
+  expect(projection.resultSourceOverrides).toEqual([]);
   expect(results.map((result) => JSON.stringify(result))).toEqual(originalResultBytes);
   const text = JSON.stringify(projection.messages);
   for (const fact of ["OLD_COMPLETE_FILE", "BOUNDED_CHANGED_WINDOW", "OTHER_DOCUMENT_CONNECTION", "APPLICABLE_SKILL_GUIDANCE"]) {
@@ -122,23 +119,22 @@ test.each([undefined, "UNREAD_FILE_CONTENT"])("legacy exact edit mode cannot rea
   expect(f.invoke).not.toHaveBeenCalled();
 });
 
-test("same-call canonical evidence is projected once, with immutable original fingerprint overrides", async () => {
+test("same-call canonical evidence is projected once without requiring fingerprint overrides", async () => {
   const f = await filePayloadFixture();
   const original = settledSource();
   const other = { ...settledSource("other", "OTHER_CALL"), callId: "other-call" };
   const projection = buildFilePayloadInput(f.request, filePayloadInput([original, other]));
   const evidence = filePayloadEvidence(projection.messages);
   expect(evidence.settledCapabilityResults).toHaveLength(1);
-  expect(evidence.settledCapabilityResults[0]).not.toHaveProperty("referenceData");
+  expect(evidence.settledCapabilityResults[0]).not.toHaveProperty("content");
   expect(evidence.settledCapabilityResults[0].adapterResult).toEqual(original.adapterResult);
-  expect(projection.resultSourceOverrides).toMatchObject([{
-    sourceRef: "payload-result:execution-1", content: JSON.stringify(original),
-  }]);
+  expect(projection.resultSourceOverrides).toEqual([]);
   expect(JSON.stringify(projection.messages)).not.toContain("OTHER_CALL");
   expect(JSON.stringify(projection.messages)).not.toContain("NOT_PROJECTED");
   expect(JSON.stringify(projection.messages).split(f.request.prompt)).toHaveLength(2);
   expect(filePayloadSource(projection.messages)?.content).toContain("EXACT_TARGET\\r\\n");
-  expect(original.referenceData).toBe("COVERED_BODY");
+  expect(original).toHaveProperty("adapterResult.result.change.content", "COVERED_BODY");
+  expect(JSON.stringify(evidence).split("COVERED_BODY")).toHaveLength(2);
   expect(filePayloadEvidence(buildFilePayloadInput(f.request, filePayloadInput([other])).messages))
     .toEqual(filePayloadEvidence(buildFilePayloadInput(f.request, filePayloadInput()).messages));
 });

@@ -16,7 +16,7 @@ import {
   EXECUTION_AGENT_RESPONSE_MAX_LENGTH,
   EXECUTION_AGENT_RESPONSE_MODEL_STEP,
 } from "./contracts.js";
-import { createExecutionAgentCompactionController } from "./compaction.js";
+import { createExecutionAgentCompactionController, executionReference } from "./compaction.js";
 import { createSessionMemoryAwareCompactionController } from "../../context/session-memory/index.js";
 import { buildExecutionAgentResponseInput } from "./response-input.js";
 import { buildExecutionAgentResponseRepairHint } from "./response-prompt.js";
@@ -85,9 +85,10 @@ export async function runExecutionAgentAuthoredResponse(
       ? { memoryAuthoringMessage: memoryAuthoringContext.message }
       : {}),
   });
-  const contextCompaction = createSessionMemoryAwareCompactionController(
-    request,
-    createExecutionAgentCompactionController(request, {
+  const reference = await request.workerCapabilities.provider.getDecisionReference?.();
+  const contextCompaction = createSessionMemoryAwareCompactionController(request, {
+    optionalReference: executionReference(reference?.optional, input.referenceAnchor, options),
+    ...createExecutionAgentCompactionController(request, {
       consumer: input.modelStep,
       call: options.call,
       steeringSnapshot: options.steeringSnapshot,
@@ -97,7 +98,7 @@ export async function runExecutionAgentAuthoredResponse(
         EXECUTION_AGENT_RESPONSE_MODEL_STEP,
       ]),
     }),
-  );
+  });
   if (memoryAuthoringEnabled) {
     return invokeRootAuthoredResponse({
       request,

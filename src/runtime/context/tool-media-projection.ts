@@ -65,6 +65,8 @@ function readOriginalEvidence(message: ChatMessage, content: Record<string, unkn
   const usesWorkerEvidenceLane = step.startsWith("worker.") || step === "capability.controls";
   if (!usesWorkerEvidenceLane || message.role !== "user") return [];
   if (content.kind !== "runtime_request_tool_results_v1") return [];
+  // A separately displayed dependency still carries only the original references.
+  if (content.source === "previous_worker") return [];
   if (!Array.isArray(content.results)) return [];
   return content.results.flatMap((entry) => {
     const result = record(entry);

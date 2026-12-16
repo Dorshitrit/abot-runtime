@@ -9,14 +9,14 @@ import type {
 } from "../tool-types.js";
 
 const OUTPUT_PROJECTION = {
-  outputPreview: { path: "output", kind: "preview" },
+  outputPreview: { path: "content", kind: "preview" },
 } as const;
 
 function result(output = "Observed content."): ToolExecutionResult {
   return {
     ok: true,
     tool: "lookup",
-    output,
+    content: output,
     progress: true,
     producedNewInformation: true,
     actions: [{ type: "inspect_target", target: "internal/target" }],
@@ -101,9 +101,9 @@ describe("display-only result event projection", () => {
   test("preserves Unicode pairs at the character boundary and enforces the total preview budget", () => {
     const execution = result(`${"x".repeat(1_199)}😀tail`);
     const metadata = projectToolResultEventMetadata(execution, {
-      first: { path: "output", kind: "preview" },
-      second: { path: "output", kind: "preview" },
-      third: { path: "output", kind: "preview" },
+      first: { path: "content", kind: "preview" },
+      second: { path: "content", kind: "preview" },
+      third: { path: "content", kind: "preview" },
     });
     expect(metadata?.first).toBe("x".repeat(1_199));
     expect(metadata?.third).toBe("xx");
@@ -125,7 +125,7 @@ describe("display-only result event projection", () => {
       missing: { path: "data.deletedCount", kind: "number" },
       inherited: { path: "data.inherited", kind: "number" },
       count: { path: "data.count", kind: "number" },
-      wrongType: { path: "output", kind: "boolean" },
+      wrongType: { path: "content", kind: "boolean" },
       flag: { path: "data.falseFlag", kind: "boolean" },
       zero: { path: "data.zero", kind: "number" },
     };

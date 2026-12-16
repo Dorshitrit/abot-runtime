@@ -77,7 +77,7 @@ test.each([
     if (phase === "worker.decision") {
       expect(procedureCapsules(input).find(({ kind }) => kind === "runtime_worker_assignment"))
         .toMatchObject({ objective: scenario.objective, workingDirectory: "." });
-      return result({ assessment: { requiresExecution: true, established: "", remaining: "The assigned outcome still requires execution.", evidenceRefs: [] }, selection: { action: "return_failure", reason: "The fixture deliberately performs no external action." } });
+      return result({ assessment: { requiresExecution: true, established: "", remaining: "The assigned outcome still requires execution.", evidenceRefs: [] }, selection: { action: "blocked", reason: "The fixture deliberately performs no external action." } });
     }
     if (phase === "supervisor_decision") return result({ action: "respond" });
     expect(input.modelStep).toBe("supervisor.response");

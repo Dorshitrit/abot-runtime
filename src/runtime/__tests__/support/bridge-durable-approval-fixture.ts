@@ -33,7 +33,7 @@ export async function createBridgeApprovalFixture(options: {
   await base.application.stop();
   const model = createBridgeApprovalScript(options.grouped === true);
   const execute = vi.fn(async () =>
-    successResult({ output: "The approved fixture effect completed." }),
+    successResult({ content: "The approved fixture effect completed." }),
   );
   const module: ToolModuleDeclaration = {
     definition: {

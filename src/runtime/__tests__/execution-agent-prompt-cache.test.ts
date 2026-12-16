@@ -76,7 +76,8 @@ describe("EA provider prompt cache contract", () => {
         .toEqual(promptItems(payloads[index - 1]!.input).slice(0, prefixEnd));
       const boundary = current.messages.indexOf(current.promptCacheBoundaryBeforeMessage!);
       expect(boundary).toBeGreaterThan(prefixEnd);
-      expect(current.messages.at(-2)?.role).toBe("tool");
+      expect(current.messages.at(-3)?.role).toBe("tool");
+      expect(current.messages.at(-2)).toBe(current.runNotes!.message);
       expect(current.messages.at(-1)).toEqual({ role: "system", content: EXECUTION_LOOKUP_GUIDANCE });
       expect(current.messages.filter(message => message.content.includes(EXECUTION_LOOKUP_GUIDANCE))).toHaveLength(1);
       expect(current.fixedContextMessages()).toContainEqual(current.messages.at(-1));

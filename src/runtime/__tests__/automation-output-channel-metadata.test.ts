@@ -79,7 +79,7 @@ describe("automation plugin output-channel metadata", () => {
       const module = createAutomationDraftToolModule(() => service, async () => undefined);
       const result = await module.implementation({ action: "catalog", automationId: draft.automationId });
       expect(result.ok).toBe(true);
-      const catalog = JSON.parse(result.output);
+      const catalog = JSON.parse(result.content);
       expect(catalog.operations).toHaveLength(2);
       for (const operation of catalog.operations) expect(operation).not.toHaveProperty("outputChannels");
     } finally {

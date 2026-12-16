@@ -33,7 +33,7 @@ describe("search source receipts", () => {
         contentTruncated: false,
       },
     ]);
-    expect(result.output).toContain("Source fetch failed: HTTP 403");
+    expect(result.content).toContain("Source fetch failed: HTTP 403");
   });
 
   test("uses final URL and retains requested URL without rewriting evidence", () => {
@@ -55,8 +55,8 @@ describe("search source receipts", () => {
       title: source.title,
       presentation: "content",
     });
-    expect(result.output).toContain(`url_json: "${source.url}"`);
-    expect(result.output).not.toContain("https://publisher.example/article");
+    expect(result.content).toContain(`url_json: "${source.url}"`);
+    expect(result.content).not.toContain("https://publisher.example/article");
   });
 
   test.each(["", " \n\t"])(
@@ -106,12 +106,12 @@ describe("search source receipts", () => {
     const omitted = result.sources.filter(
       ({ presentation }) => presentation === "omitted",
     );
-    expect(result.output).toHaveLength(16_000);
+    expect(result.content).toHaveLength(16_000);
     expect(result.coverage.outputTruncated).toBe(true);
     expect(content.at(-1)?.contentTruncated).toBe(true);
     expect(omitted.length).toBeGreaterThan(0);
     for (const source of omitted)
-      expect(result.output).not.toContain(`url_json: "${source.url}"`);
+      expect(result.content).not.toContain(`url_json: "${source.url}"`);
   });
 
   test("deduplicates repeated query results and keeps the strongest visible occurrence", () => {
@@ -131,7 +131,7 @@ describe("search source receipts", () => {
     );
     expect(result.sources).toHaveLength(1);
     expect(result.sources[0]?.presentation).toBe("snippet");
-    expect(result.output.match(/url_json:/gu)).toHaveLength(2);
+    expect(result.content.match(/url_json:/gu)).toHaveLength(2);
   });
 
   test("keeps a complete first occurrence when a duplicate is omitted later", () => {

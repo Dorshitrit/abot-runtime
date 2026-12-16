@@ -25,7 +25,7 @@ function declaredEvent(params: Record<string, unknown>, overrides: Record<string
   const meta = overrides.name === "tool.started"
     ? buildToolStartEventMetadata(call, definition)
     : buildToolCompletedEventMetadata(call, { tool: "schedules", ok: overrides.ok !== false,
-      output: '{"prompt":"PRIVATE SAVED TASK","result":"PRIVATE RESULT"}',
+      content: '{"prompt":"PRIVATE SAVED TASK","result":"PRIVATE RESULT"}',
       producedNewInformation: true, progress: false }, definition);
   return event(meta || {}, overrides);
 }

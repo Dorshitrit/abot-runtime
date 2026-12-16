@@ -72,7 +72,7 @@ test.each([
   const callerCallId = caller === "supervisor" ? "call-1" : "call-2";
   const tool = registration(staged);
   const execute = vi.fn<ToolRegistry["execute"]>(async (call) => ({
-    ok: true, tool: call.tool, output: finalOutput, progress: true, producedNewInformation: true,
+    ok: true, tool: call.tool, content: finalOutput, progress: true, producedNewInformation: true,
   }));
   const registry: ToolRegistry = {
     listDefinitions: () => [tool.definition], listNormalInvocations: () => [tool],
@@ -89,10 +89,12 @@ test.each([
     expect(child).toMatchObject({ childCallId: replacementCallId, outcome: "completed" });
     const report = JSON.parse(child.summary as string);
     expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
-      executionOutcomes: [{ callId: replacementCallId, capabilityId: "search_articles", outcome: "succeeded" }],
-      evidence: { dependencyResults: [expect.objectContaining({ producerCallId: firstWorkerCallId, outcome: "yielded" })] } });
-    expect(report.evidence.requestToolResults.results.at(-1).adapterResult.result.output).toBe(finalOutput);
-    expect(JSON.stringify(report)).not.toContain("STALE_QUERY");
+      executionOutcomes: [{ callId: replacementCallId, capabilityId: "search_articles", outcome: "succeeded" }] });
+    expect(child.evidence).toMatchObject({ dependencyResults: [expect.objectContaining({ producerCallId: firstWorkerCallId, outcome: "yielded" })],
+      requestToolResults: { results: [expect.objectContaining({ adapterResult: expect.objectContaining({
+        result: expect.objectContaining({ content: finalOutput }),
+      }) })] } });
+    expect(JSON.stringify(child)).not.toContain("STALE_QUERY");
   }
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     if (input.modelStep === "supervisor.decision") {

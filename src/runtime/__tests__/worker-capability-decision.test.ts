@@ -194,10 +194,8 @@ function withTestCapabilityInvocation(command: unknown): unknown {
         payload: {
           outcome: record.outcome,
           observedEffect: record.observedEffect,
-          summary: record.summary,
-          ...(typeof record.referenceData === "string"
-            ? { referenceData: record.referenceData }
-            : {}),
+          content: record.content ?? record.summary,
+          ...(record.content && record.summary ? { summary: record.summary } : {}),
         },
         ...(Array.isArray(record.references)
           ? { references: record.references }
@@ -206,6 +204,10 @@ function withTestCapabilityInvocation(command: unknown): unknown {
     };
   }
   return command;
+}
+
+function adapterWithContent(content: string) {
+  return expect.objectContaining({ payload: expect.objectContaining({ content }) });
 }
 
 function observationAdapter(
@@ -1613,7 +1615,7 @@ describe("generic Worker capability decision boundary", () => {
       "project",
     );
     const actionFingerprint = `sha256:${"e".repeat(64)}`;
-    const exactReferenceData = "EXACT_CROSS_CALL_RESULT_MUST_SURVIVE";
+    const exactContent = "EXACT_CROSS_CALL_RESULT_MUST_SURVIVE";
     const adapter: WorkerCapabilityAdapter<TestContext> = {
       ...observationAdapter(),
       prepare: vi.fn(async ({ controls }) =>
@@ -1624,7 +1626,7 @@ describe("generic Worker capability decision boundary", () => {
             outcome: "succeeded" as const,
             observedEffect: "observation" as const,
             summary: "Observed the exact cross-call value.",
-            referenceData: exactReferenceData,
+            content: exactContent,
           }),
         }),
       ),
@@ -1691,7 +1693,7 @@ describe("generic Worker capability decision boundary", () => {
     );
     if (!originResult) throw new Error("supervision origin summary missing");
     expect(originResult).not.toHaveProperty("adapterResult");
-    expect(originResult).not.toHaveProperty("referenceData");
+    expect(originResult).not.toHaveProperty("content");
 
     const compactedSource =
       readSuperWorkerCompactionSidecar(results)!.sources[0]!;
@@ -1790,11 +1792,10 @@ describe("generic Worker capability decision boundary", () => {
               receipt: {
                 executionId: "capability-execution-2",
                 callId: firstCall.callId,
-                referenceData: exactReferenceData,
               },
               adapterResult: {
                 kind: "generic_capability_result_v1",
-                payload: { referenceData: exactReferenceData },
+                payload: { content: exactContent },
               },
             },
           },
@@ -1810,7 +1811,7 @@ describe("generic Worker capability decision boundary", () => {
       "runtime_request_tool_results_v1",
     );
     expect(JSON.stringify(compactedProjection)).not.toContain(
-      exactReferenceData,
+      exactContent,
     );
   });
 
@@ -2882,7 +2883,7 @@ describe("generic Worker capability decision boundary", () => {
     );
     expect(JSON.stringify(logs)).not.toContain(descriptorSecret);
 
-    const referenceData = "FULL_REFERENCE_DATA_REMAINS_IN_REFINEMENT";
+    const content = "FULL_CONTENT_REMAINS_IN_REFINEMENT";
     const toolResults = Object.freeze({
       sourceRevision: 7,
       results: Object.freeze([
@@ -2895,7 +2896,7 @@ describe("generic Worker capability decision boundary", () => {
           outcome: "succeeded" as const,
           observedEffect: "observation" as const,
           summary: "The current value is established.",
-          referenceData,
+          content,
           references: Object.freeze([
             Object.freeze({
               kind: "tool_target" as const,
@@ -3122,7 +3123,7 @@ describe("generic Worker capability decision boundary", () => {
         {
           executionId: "capability-execution-1",
           capabilityId: "example.observe",
-          summary: resultSecret,
+          adapterResult: { payload: { content: resultSecret } },
         },
       ],
     });
@@ -3172,7 +3173,6 @@ describe("generic Worker capability decision boundary", () => {
           declaredEffect: "observation",
           outcome: "succeeded",
           observedEffect: "observation",
-          summary: resultSecret,
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -3181,7 +3181,7 @@ describe("generic Worker capability decision boundary", () => {
             payload: {
               outcome: "succeeded",
               observedEffect: "observation",
-              summary: resultSecret,
+              content: resultSecret,
             },
           },
         },
@@ -3222,14 +3222,14 @@ describe("generic Worker capability decision boundary", () => {
           event: "capability_result.projected",
           executionId: "capability-execution-1",
           capabilityId: "example.observe",
-          outcome: "succeeded",
-          observedEffect: "observation",
-          summaryLength: resultSecret.length,
+          outcome: "succeeded", observedEffect: "observation",
+          summaryLength: 0,
           settledCapabilityResultCount: 1,
           settledCapabilityExecutionIds: ["capability-execution-1"],
           referenceMessageCount: 1,
           continuationMessageCount: 1,
         }),
+        expect.objectContaining({ event: "capability.execution_settled", contentLength: resultSecret.length }),
       ]),
     );
     expect(JSON.stringify(logs)).not.toContain(resultSecret);
@@ -3315,12 +3315,12 @@ describe("generic Worker capability decision boundary", () => {
         expect.objectContaining({
           executionId: "capability-execution-1",
           invocationAttempt: 1,
-          summary: "Target index.html was created.",
+          adapterResult: adapterWithContent("Target index.html was created."),
         }),
         expect.objectContaining({
           executionId: "capability-execution-2",
           invocationAttempt: 2,
-          summary: "Target style.css was created.",
+          adapterResult: adapterWithContent("Target style.css was created."),
         }),
       ],
     });
@@ -3379,11 +3379,11 @@ describe("generic Worker capability decision boundary", () => {
       results: [
         expect.objectContaining({
           executionId: "capability-execution-1",
-          summary: "Target index.html was created.",
+          adapterResult: adapterWithContent("Target index.html was created."),
         }),
         expect.objectContaining({
           executionId: "capability-execution-2",
-          summary: "Target style.css was created.",
+          adapterResult: adapterWithContent("Target style.css was created."),
         }),
       ],
     });
@@ -3503,7 +3503,7 @@ describe("generic Worker capability decision boundary", () => {
       expect.objectContaining({
         executionId: "capability-execution-2",
         callId: secondWorker.callId,
-        summary: "Second Worker observed amber.",
+        adapterResult: adapterWithContent("Second Worker observed amber."),
       }),
     ]);
     expect(Object.isFrozen(projection)).toBe(true);
@@ -3587,7 +3587,7 @@ describe("generic Worker capability decision boundary", () => {
     expect(workerFusedSelectionSchemas(selectionInput.format)).toEqual(
       expect.arrayContaining([expect.objectContaining({
         properties: expect.objectContaining({
-          action: { type: "string", enum: ["invoke_capability"] },
+          action: { type: "string", enum: ["continue"] },
           capabilityId: { type: "string", enum: ["example.observe"] },
         }),
       })]),
@@ -4300,8 +4300,8 @@ describe("generic Worker capability decision boundary", () => {
         expect(format).toContain("write.one");
         expect(format).not.toContain("select_capability_group");
         expect(format).not.toContain("reselect_capability_group");
-        expect(format).toContain("return_result");
-        expect(format).toContain("return_failure");
+        expect(format).toContain("task_completed");
+        expect(format).toContain("blocked");
         return {
           text: workerDecisionText({
             action: "invoke_capability",
@@ -4640,7 +4640,7 @@ describe("generic Worker capability decision boundary", () => {
       callId: secondCall.callId,
     });
     expect(runtimeMessageByKind(reentryMessages, "runtime_request_tool_results_v1")).toMatchObject({
-      results: [{ executionId: "capability-execution-1", summary: opaqueObservation }],
+      results: [{ executionId: "capability-execution-1", adapterResult: { payload: { content: opaqueObservation } } }],
     });
     expect(reentryMessages.filter(({ content }) => content.includes(opaqueObservation))).toHaveLength(1);
     expect(secondDecision.action).toBe("return_result");
@@ -4649,7 +4649,7 @@ describe("generic Worker capability decision boundary", () => {
     expect(report).toMatchObject({
       kind: "runtime_worker_execution_report_v1", callId: secondCall.callId,
       parentCallId: secondCall.parentCallId, invocationAttempt: secondCall.activationCount,
-      evidence: { requestToolResults: { results: [{ executionId: "capability-execution-1", summary: opaqueObservation }] } },
+      evidence: { requestToolResults: { results: [{ executionId: "capability-execution-1", adapterResult: { payload: { content: opaqueObservation } } }] } },
     });
     expect(report).not.toHaveProperty("availableCapabilities");
     expect(report.evidence.requestToolResults).toEqual(runtimeMessageByKind(reentryMessages, "runtime_request_tool_results_v1"));
@@ -4672,7 +4672,7 @@ describe("generic Worker capability decision boundary", () => {
         status: "settled",
         outcome: "succeeded",
         observedEffect: "observation",
-        summary: opaqueObservation,
+        exactResult: adapterWithContent(opaqueObservation),
       }),
     ]);
     expect(ledger.current().state.capabilityExecutions[0]).toMatchObject({

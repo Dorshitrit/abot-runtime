@@ -1,7 +1,7 @@
+import { isRequestOnlyToolResult } from "../../capabilities/core-tool-contracts.js";
 import { hasExecutionHistoryAuthority } from "../../context/execution-history-policy.js";
 import { EXECUTION_TOOL_OBSERVATION_KIND } from "../../../sessions/memory/execution-observation.js";
 import { projectCanonicalRequestToolResult } from "../../context/canonical-capability-result.js";
-import { projectSingleCopyCapabilityResult } from "../../context/capability-result-compaction-source.js";
 import { resolveExecutionEvidenceCheckpoint } from "../../context/execution-compaction-checkpoint-selection.js";
 import { projectExecutionCompactionObjective } from "../../context/execution-compaction-objective.js";
 import type { SemanticCompactionDigest } from "../../context/semantic-compaction/contracts.js";
@@ -21,7 +21,8 @@ export function projectExecutionHistoryObservation(
   if (!isBoundExecutionHistorySource(request, head, call))
     throw new Error("execution_history_source_binding_invalid");
   const executions = head.state.capabilityExecutions.filter(function isSettledRootExecution(execution) {
-    return execution.callId === call.callId && execution.status === "settled";
+    return execution.callId === call.callId && execution.status === "settled" &&
+      !isRequestOnlyToolResult(execution.capabilityId, execution.controlsJson);
   });
   if (executions.length === 0) return undefined;
   const updates = resolveRequestSteeringInbox(request.requestSteering).snapshot().updates;
@@ -49,15 +50,15 @@ function projectHistoricalResult(
   execution: RoleCapabilityExecution,
   digests: ReadonlyMap<string, SemanticCompactionDigest>,
 ) {
-  const canonical = projectSingleCopyCapabilityResult(projectCanonicalRequestToolResult(head, execution));
+  const canonical = projectCanonicalRequestToolResult(head, execution);
   const { acceptedAction: _action, ...historical } = canonical;
   const result = omitRequestScopedResultHandles(historical);
   const digest = digests.get(`tool-result:${execution.executionId}`);
-  if (!digest) return projectOriginalHistoricalResult(result);
+  if (!digest) return { ...result, representation: "original" as const };
   const source = buildExecutionCapabilityResultSource(head, execution);
   if (digest.sourceFingerprint !== source.sourceFingerprint)
-    return projectOriginalHistoricalResult(result);
-  const { adapterResult: _adapter, referenceData: _reference, summary: _summary, ...receipt } = result;
+    return { ...result, representation: "original" as const };
+  const { adapterResult: _adapter, assessment: _assessment, ...receipt } = result;
   return { ...receipt, representation: "compacted" as const, summary: digest.digest };
 }
 
@@ -71,22 +72,10 @@ function isBoundExecutionHistorySource(
 }
 
 /** Media and issued operation inputs are scoped to their producing request. Keep the original evidence. */
-function omitRequestScopedResultHandles(result: ReturnType<typeof projectSingleCopyCapabilityResult>) {
+function omitRequestScopedResultHandles(result: ReturnType<typeof projectCanonicalRequestToolResult>) {
   const adapter = result.adapterResult;
   if (adapter?.kind !== "registered_tool_execution_result_v1" || (!adapter.result.media && !adapter.operationInputReferences)) return result;
   const { operationInputReferences: _issued, ...persistentAdapter } = adapter;
   const { media: _media, ...textualResult } = adapter.result;
   return { ...result, adapterResult: { ...persistentAdapter, result: textualResult } };
-}
-
-function projectOriginalHistoricalResult(result: ReturnType<typeof omitRequestScopedResultHandles>) {
-  if (!hasDuplicateHistoricalSummary(result)) return { ...result, representation: "original" as const };
-  const { summary: _summary, ...singleCopy } = result;
-  return { ...singleCopy, representation: "original" as const };
-}
-
-function hasDuplicateHistoricalSummary(result: ReturnType<typeof omitRequestScopedResultHandles>): boolean {
-  const adapter = result.adapterResult;
-  if (adapter?.kind !== "registered_tool_execution_result_v1") return false;
-  return result.summary === adapter.result.output;
 }

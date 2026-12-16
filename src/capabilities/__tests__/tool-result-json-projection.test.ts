@@ -6,10 +6,10 @@ import type { ToolExecutionResult, ToolEventResultMetadataProjection } from "../
 afterEach(() => vi.restoreAllMocks());
 
 function result(output: string): ToolExecutionResult {
-  return Object.freeze({ ok: true, tool: "lookup", output, producedNewInformation: true,
+  return Object.freeze({ ok: true, tool: "lookup", content: output, producedNewInformation: true,
     data: Object.freeze({ itemCount: 3 }) });
 }
-const name = (jsonPath: string): ToolEventResultMetadataProjection => ({ path: "output", jsonPath, kind: "preview" });
+const name = (jsonPath: string): ToolEventResultMetadataProjection => ({ path: "content", jsonPath, kind: "preview" });
 
 test("JSON selectors allow bounded own object keys and canonical array indices only", () => {
   for (const path of ["displayName", "sources.0.displayName", "0.name", "sources.255.name", "a.b.c.d"])
@@ -32,14 +32,14 @@ test("a projector parses JSON lazily once while legacy mappings remain unchanged
   const execution = result('{"displayName":"First","count":0,"complete":false}');
   const parse = vi.spyOn(JSON, "parse");
   expect(projectToolResultEventMetadata(execution, {
-    oldPreview: { path: "output", kind: "preview" },
+    oldPreview: { path: "content", kind: "preview" },
     count: { path: "data.itemCount", kind: "number" },
-  })).toEqual({ oldPreview: execution.output, oldPreviewTruncated: false, count: 3 });
+  })).toEqual({ oldPreview: execution.content, oldPreviewTruncated: false, count: 3 });
   expect(parse).not.toHaveBeenCalled();
   expect(projectToolResultEventMetadata(execution, {
     documentName: name("displayName"),
-    count: { path: "output", jsonPath: "count", kind: "number" },
-    complete: { path: "output", jsonPath: "complete", kind: "boolean" },
+    count: { path: "content", jsonPath: "count", kind: "number" },
+    complete: { path: "content", jsonPath: "complete", kind: "boolean" },
   })).toEqual({ documentName: "First", documentNameTruncated: false, count: 0, complete: false });
   expect(parse).toHaveBeenCalledOnce();
 });
@@ -61,8 +61,8 @@ test("JSON selector misuse and wrong value types fail closed without previewing 
   const execution = result('{"displayName":42,"count":"3","complete":"true","constructor":{"name":"Private"}}');
   expect(projectToolResultEventMetadata(execution, {
     documentName: name("displayName"),
-    count: { path: "output", jsonPath: "count", kind: "number" },
-    complete: { path: "output", jsonPath: "complete", kind: "boolean" },
+    count: { path: "content", jsonPath: "count", kind: "number" },
+    complete: { path: "content", jsonPath: "complete", kind: "boolean" },
     unsafe: name("constructor.name"),
     wrongRoot: { path: "data.itemCount", jsonPath: "displayName", kind: "preview" },
   })).toBeUndefined();

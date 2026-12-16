@@ -80,7 +80,7 @@ function authorityObservationTool(
     },
     implementation: vi.fn(async (_params, context) => ({
       ok: true,
-      output: JSON.stringify(context?.sharedState?.requestContext),
+      content: JSON.stringify(context?.sharedState?.requestContext),
       producedNewInformation: true,
     })),
   };

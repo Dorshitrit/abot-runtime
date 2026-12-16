@@ -1,10 +1,12 @@
+import type { ResultContent } from "../capability-adapters/result-content.js";
+import { settledCapabilityCounts } from "./diagnostics.js";
 import { immutableSnapshot } from "./payload-context-snapshot.js";
 import { workerPayloadFailure as failure, payloadInvocationFailure } from "./payload-author-failure.js";
 import { projectWorkerPayloadCompactionInput } from "./payload-compaction-transport.js";
 import { isWorkerPayloadDependencyContextValid } from "./payload-dependency-validation.js";
 import {
   isRoleCapabilityId,
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
+  isValidSettledCapabilityText,
   ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX,
   ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH,
   ROLE_CAPABILITY_EXECUTION_LIMIT_MAX,
@@ -88,7 +90,7 @@ export function createWorkerCapabilityPayloadAuthor(params: {
           maxBytes: input.contract.maxBytes,
           settledCapabilityResultCount: 0,
           settledCapabilitySummaryLength: 0,
-          settledCapabilityReferenceDataLength: 0,
+          settledCapabilityContentLength: 0,
           payloadContextCharacterCount: 0,
           relatedArtifactContextCount:
             input.relatedArtifactContexts?.length ?? 0,
@@ -153,17 +155,7 @@ export function createWorkerCapabilityPayloadAuthor(params: {
       const diagnostic: WorkerCapabilityPayloadDiagnosticContext =
         Object.freeze({
           ...baseDiagnostic,
-          settledCapabilityResultCount: context.settledCapabilityResults.length,
-          settledCapabilitySummaryLength:
-            context.settledCapabilityResults.reduce(
-              (total, result) => total + result.summary.length,
-              0,
-            ),
-          settledCapabilityReferenceDataLength:
-            context.settledCapabilityResults.reduce(
-              (total, result) => total + (result.referenceData?.length ?? 0),
-              0,
-            ),
+          ...settledCapabilityCounts(context.settledCapabilityResults),
           payloadContextCharacterCount: JSON.stringify(context).length,
         });
       traceWorkerCapabilityPayloadStarted(diagnostic);
@@ -646,8 +638,7 @@ const SETTLED_CAPABILITY_RESULT_KEYS: ReadonlySet<string> = new Set([
   "declaredEffect",
   "outcome",
   "observedEffect",
-  "summary",
-  "referenceData",
+  "assessment",
   "references",
   "adapterResult",
 ]);
@@ -658,7 +649,7 @@ function validSettledCapabilityResultShape(
   const keys = Object.keys(result);
   return (
     keys.length >= 8 &&
-    keys.length <= 11 &&
+    keys.length <= SETTLED_CAPABILITY_RESULT_KEYS.size &&
     keys.every((key) => SETTLED_CAPABILITY_RESULT_KEYS.has(key))
   );
 }
@@ -700,18 +691,13 @@ function validSettledCapabilityOutcome(
 function validSettledCapabilityEvidence(
   result: Record<string, unknown>,
 ): boolean {
-  return (
-    typeof result.summary === "string" &&
-    result.summary.trim().length > 0 &&
-    result.summary.length <= ROLE_CALL_RESULT_MAX_LENGTH &&
-    (result.referenceData === undefined ||
-      (typeof result.referenceData === "string" &&
-        result.referenceData.trim().length > 0 &&
-        result.referenceData.length <=
-          ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH)) &&
+  const exact = normalizeCapabilityAdapterResult(result.adapterResult);
+  return exact.ok &&
     validResultReferences(result.references) &&
-    normalizeCapabilityAdapterResult(result.adapterResult).ok
-  );
+    isValidSettledCapabilityText({
+      exactResult: exact.value,
+      ...(result.assessment !== undefined ? { assessment: result.assessment as Readonly<ResultContent> } : {}),
+    }, ROLE_CALL_RESULT_MAX_LENGTH);
 }
 
 function validResultReferences(input: unknown): boolean {

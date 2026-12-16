@@ -7,7 +7,7 @@ or read a specific file. Increase depth only when deeper structure is needed.
 Preserve the existing project root.
 
 Each result has at most 40 entries and 4,000 serialized characters, including
-manifest metadata. Paths in `data.tree` are complete; `output` is only a short
+manifest metadata. Paths in `data.tree` are complete; `content` is only a short
 summary. When `data.pagination.hasMore` is true, copy `nextCursor` unchanged
 with the same path and depth to continue; maxEntries may change between pages.
 A changed listing makes

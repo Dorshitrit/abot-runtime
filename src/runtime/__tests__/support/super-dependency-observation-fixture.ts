@@ -47,7 +47,7 @@ async function settleFixtureExecution(ledger: RoleCallLedger, stdout: string, op
     summary,
     exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: outcome === "succeeded", tool: "exec", output: summary, stdout,
+      result: { ok: outcome === "succeeded", tool: "exec", content: summary, stdout,
         exitCode: outcome === "succeeded" ? 0 : 1, progress: false, producedNewInformation: true },
     },
   });

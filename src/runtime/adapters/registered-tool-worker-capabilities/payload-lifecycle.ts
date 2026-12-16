@@ -1,7 +1,5 @@
 import type { ToolExecutionSharedState } from "../../../capabilities/tool-types.js";
-import type { CapabilityAdapterResult } from "../../orchestration/capability-adapters/index.js";
 import type {
-  WorkerCapabilityAdapterResult,
   WorkerCapabilityExecutionFreshness,
   WorkerCapabilityPayloadAuthor,
 } from "../../orchestration/worker-capabilities/index.js";
@@ -13,8 +11,6 @@ import {
   executionFreshnessRejection,
   payloadRejection,
   rejectPayloadLifecycle,
-  STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION,
-  STEERING_SUPERSEDED_SUMMARY,
 } from "./payload-rejection.js";
 import { prepareStagedOperationPayload } from "./payload-stages.js";
 import type {
@@ -58,12 +54,7 @@ export async function prepareOperationPayload(
       body?: string;
       materializedParams?: Readonly<Record<string, string>>;
     }>
-  | Readonly<{
-      status: "rejected";
-      result: WorkerCapabilityAdapterResult;
-      sourceIssueCode: string;
-      exactResult: CapabilityAdapterResult;
-    }>
+  | ReturnType<typeof payloadRejection>
 > {
   if (params.projection.stagedPayloadPlan) {
     return prepareStagedOperationPayload({
@@ -177,7 +168,7 @@ export async function prepareOperationPayload(
       executor: params.executor,
       lifecycle,
       code: superseded?.sourceIssueCode ?? "payload_author_failed",
-      message: superseded?.result.summary ??
+      message: superseded?.exactResult.message ??
         "The capability payload could not be prepared.",
       ...(superseded ? { fallback: superseded } : {}),
     });
@@ -187,8 +178,8 @@ export async function prepareOperationPayload(
     return rejectPayloadLifecycle({
       executor: params.executor,
       lifecycle,
-      code: STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION,
-      message: STEERING_SUPERSEDED_SUMMARY,
+      code: superseded.exactResult.code,
+      message: superseded.exactResult.message,
       fallback: superseded,
     });
   }

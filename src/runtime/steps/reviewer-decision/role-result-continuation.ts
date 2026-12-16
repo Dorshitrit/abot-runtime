@@ -1,24 +1,24 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import {
-  REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH,
+  REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH,
   type ReviewerDecisionValidationIssue,
   type ReviewerEvidence,
   type ReviewerFact,
 } from "./contracts.js";
-import { estimateReferenceDataTokens, type ReviewerReferenceDataBudget } from "./final-evidence.js";
+import { estimateContentTokens, type ReviewerContentBudget } from "./final-evidence.js";
 
 /** Role reports remain passive claims, separate from execution evidence. */
 export function projectReviewerRoleResultContinuations(
   facts: readonly ReviewerFact[],
   evidence: readonly ReviewerEvidence[],
-  budget: ReviewerReferenceDataBudget,
+  budget: ReviewerContentBudget,
 ): Readonly<{ facts: readonly ReviewerFact[]; projectionComplete: boolean }> {
-  let remaining = budget.verifiedSourcesOnly ? 0 : Math.max(0, budget.maxTokens - reviewerReferenceDataTokenCount(evidence, [], budget));
+  let remaining = budget.verifiedSourcesOnly ? 0 : Math.max(0, budget.maxTokens - reviewerContentTokenCount(evidence, [], budget));
   let projectionComplete = true;
   const projected = facts.map((fact) => {
     const continuation = fact.summaryContinuation;
     if (continuation === undefined) return fact;
-    const cost = estimateReferenceDataTokens(continuation, budget.tokenEstimation);
+    const cost = estimateContentTokens(continuation, budget.tokenEstimation);
     if (canRetainRoleResultContinuation(continuation, cost, remaining)) {
       remaining -= cost;
       return fact;
@@ -31,18 +31,18 @@ export function projectReviewerRoleResultContinuations(
 }
 
 function canRetainRoleResultContinuation(value: string, cost: number, available: number): boolean {
-  if (value.length > REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH) return false;
+  if (value.length > REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH) return false;
   return cost <= available;
 }
 
-export function reviewerReferenceDataTokenCount(
+export function reviewerContentTokenCount(
   evidence: readonly ReviewerEvidence[],
   facts: readonly ReviewerFact[],
-  budget: ReviewerReferenceDataBudget,
+  budget: ReviewerContentBudget,
 ): number {
-  return [...evidence.map((item) => item.referenceData), ...facts.map((item) => item.summaryContinuation)]
+  return [...evidence.map((item) => item.content), ...facts.map((item) => item.summaryContinuation)]
     .reduce<number>((total, content) => total + (content
-      ? estimateReferenceDataTokens(content, budget.tokenEstimation) : 0), 0);
+      ? estimateContentTokens(content, budget.tokenEstimation) : 0), 0);
 }
 
 export function parseReviewerRoleResultContinuation(
@@ -61,7 +61,7 @@ export function parseReviewerRoleResultContinuation(
 function isRoleResultContinuationValid(value: unknown, kind: string | undefined): value is string {
   if (kind !== "role_result") return false;
   if (typeof value !== "string" || value.trim().length === 0) return false;
-  return value.length <= REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH;
+  return value.length <= REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH;
 }
 
 export function buildReviewerRoleResultContinuationMessages(facts: readonly ReviewerFact[]): readonly ChatMessage[] {

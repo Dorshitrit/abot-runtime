@@ -1,6 +1,5 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { projectCanonicalRequestToolResult } from "../../context/canonical-capability-result.js";
-import { projectInlineOutputSummaryDelta, projectSourceBoundSummaryDelta } from "../../context/source-bound-summary-delta.js";
 import {
   createSemanticCompactionSha256Fingerprint,
   type SemanticCompactionSource,
@@ -41,7 +40,6 @@ export function buildExecutionCapabilityResultMessage(
   }
   const canonical = projectCanonicalRequestToolResult(head, execution);
   const shown = window ? projectWindowedAdapterResult(execution.exactResult, window) : execution.exactResult;
-  const summary = projection === "canonical" ? canonical.summary : projectModelSummary(canonical, shown, projection);
   return Object.freeze({
     role: "tool" as const,
     content: JSON.stringify({
@@ -54,7 +52,7 @@ export function buildExecutionCapabilityResultMessage(
         capabilityId: execution.capabilityId,
         outcome: canonical.outcome,
         observedEffect: canonical.observedEffect,
-        ...(summary === undefined ? {} : { summary }),
+        ...(canonical.assessment ? { assessment: canonical.assessment } : {}),
         adapterResult: projection === "canonical" ? shown : omitRepresentedExecutionOutputPreview(shown),
         ...(window ? { presentation: buildExecutionResultWindowNotice(window, execution.exactResult) } : {}),
       },
@@ -111,21 +109,4 @@ export function buildExecutionCapabilityResultSource(
     sourceFingerprint: createSemanticCompactionSha256Fingerprint(content),
     content,
   });
-}
-
-function projectModelSummary(
-  result: ReturnType<typeof projectCanonicalRequestToolResult>,
-  shown: NonNullable<RoleCapabilityExecution["exactResult"]>,
-  recipient: "model" | "compactor",
-): string | undefined {
-  if (result.adapterResult?.kind !== "registered_tool_execution_result_v1") return result.summary;
-  if (shown.kind !== "registered_tool_execution_result_v1") return result.summary;
-  const output = shown.result.output;
-  if (result.summary === result.adapterResult.result.output || result.summary === output) return undefined;
-  // A compaction finding can outlive this receipt. Supply the original text as evidence.
-  if (recipient === "compactor") return result.summary;
-  // Both delta formats must be reconstructable from the text in this message.
-  return projectInlineOutputSummaryDelta(output, result.summary)
-    ?? projectSourceBoundSummaryDelta(output, result.summary)
-    ?? result.summary;
 }

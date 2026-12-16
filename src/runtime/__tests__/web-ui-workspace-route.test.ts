@@ -5,7 +5,7 @@ import {
 } from "../../web-ui/app/lib/workspace-route.js";
 
 describe("Web UI workspace addresses", () => {
-  test.each(["home", "chat", "schedules", "models", "plugins", "config", "learning", "memory"])(
+  test.each(["home", "chat", "schedules", "models", "plugins", "config", "learning", "memory", "tables"])(
     "round-trips %s with its scoped identifiers",
     (workspace) => {
       const address = workspaceRouteUrl({

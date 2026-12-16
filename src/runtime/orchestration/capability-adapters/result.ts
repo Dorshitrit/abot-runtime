@@ -1,11 +1,12 @@
+import { hasValidResultContent, isValidResultSummary } from "../../../capabilities/result-content.js";
+import type { ToolActionSummary, ToolExecutionResult } from "../../../capabilities/tool-types.js";
 import { PAYLOAD_EVIDENCE_REQUIRED } from "../../capabilities/payload-evidence-required.js";
 import { assessResultEnvelopeBytes, CAPABILITY_RESULT_ENVELOPE_MAX_BYTES } from "../../../capabilities/result-budget.js";
 import {
   hasValidToolContextText,
   measureToolContextTextBytes,
-  type ToolContextTextField,
 } from "../../../capabilities/tool-context-text.js";
-import { isToolResultMedia, type ToolImageEvidence } from "../../../capabilities/tool-media.js";
+import { isToolResultMedia } from "../../../capabilities/tool-media.js";
 import {
   ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX,
   ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH,
@@ -31,32 +32,18 @@ export type CapabilityResultReference = Readonly<{
   target: string;
 }>;
 
-export type CanonicalToolExecutionResult = Readonly<{
-  contextTextFields?: readonly ToolContextTextField[];
-  media?: readonly ToolImageEvidence[];
-  ok: boolean;
-  tool: string;
-  output: string;
-  progress?: boolean;
-  producedNewInformation: boolean;
-  actions?: readonly Readonly<{
-    type: string;
-    target?: string;
-    details?: string;
-  }>[];
-  exitCode?: number;
-  stdout?: string;
-  stderr?: string;
-  data?: CapabilityJsonObject;
-  error?: string;
-  errorCode?: string;
-}>;
+export type CanonicalToolExecutionResult = Readonly<
+  Omit<ToolExecutionResult, "data" | "actions" | "interruption"> & {
+    actions?: readonly Readonly<ToolActionSummary>[];
+    data?: CapabilityJsonObject;
+  }
+>;
 
 export type RegisteredToolCapabilityResult = Readonly<{
   kind: "registered_tool_execution_result_v1";
   authority: "registered_plugin";
   status: "executed";
-  /** Exact JSON-safe ToolExecutionResult returned by the registered plugin. */
+  /** Exact text channels and JSON-safe metadata captured at invocation. */
   result: CanonicalToolExecutionResult;
   references?: readonly CapabilityResultReference[];
   operationInputReferences?: readonly OperationInputResultReference[];
@@ -114,39 +101,36 @@ export function normalizeCapabilityAdapterResult(
   }
 }
 
-/**
- * Compatibility bridge for custom adapters that still implement the legacy
- * Worker result contract. The original adapter payload is captured exactly
- * inside a generic envelope for every authorized principal.
- */
-export function captureLegacyCapabilityAdapterResult(
+/** Capture a custom adapter without an explicit evidence envelope. */
+export function captureGenericCapabilityAdapterResult(
   input: unknown,
 ): CapabilityAdapterResultNormalization {
   try {
-    return captureLegacyCapabilityAdapterResultUnsafe(input);
+    return captureGenericCapabilityAdapterResultUnsafe(input);
   } catch {
     return invalid("result_not_json_safe");
   }
 }
 
-function captureLegacyCapabilityAdapterResultUnsafe(
+function captureGenericCapabilityAdapterResultUnsafe(
   input: unknown,
 ): CapabilityAdapterResultNormalization {
   if (
     !isPlainRecord(input) ||
     !hasExactKeys(
       input,
-      ["outcome", "observedEffect", "summary"],
-      ["referenceData", "references", "exactResult"],
+      ["outcome", "observedEffect"],
+      ["summary", "content", "references", "exactResult"],
     ) ||
     (input.outcome !== "succeeded" && input.outcome !== "failed") ||
     (input.observedEffect !== "none" &&
       input.observedEffect !== "observation" &&
       input.observedEffect !== "mutation" &&
       input.observedEffect !== "indeterminate") ||
-    typeof input.summary !== "string" ||
-    (input.referenceData !== undefined &&
-      typeof input.referenceData !== "string")
+    (input.summary === undefined && input.content === undefined) ||
+    !isValidResultSummary(input.summary) ||
+    (input.content !== undefined &&
+      typeof input.content !== "string")
   ) {
     return invalid("result_invalid");
   }
@@ -154,10 +138,8 @@ function captureLegacyCapabilityAdapterResultUnsafe(
   const payload = captureJsonValue({
     outcome: input.outcome,
     observedEffect: input.observedEffect,
-    summary: input.summary,
-    ...(input.referenceData === undefined
-      ? {}
-      : { referenceData: input.referenceData }),
+    content: input.content ?? input.summary,
+    ...(input.content && input.summary && input.summary !== input.content ? { summary: input.summary } : {}),
   });
   if (references === null || payload === undefined) {
     return invalid("result_not_json_safe");
@@ -289,9 +271,9 @@ function captureToolExecutionResult(
     !isPlainRecord(input) ||
     !hasExactKeys(
       input,
-      ["ok", "tool", "output", "producedNewInformation"],
+      ["ok", "tool", "content", "producedNewInformation"],
       [
-        "progress",
+        "summary", "change", "progress",
         "actions",
         "exitCode",
         "stdout",
@@ -306,7 +288,7 @@ function captureToolExecutionResult(
     typeof input.ok !== "boolean" ||
     typeof input.tool !== "string" ||
     input.tool.trim().length === 0 ||
-    typeof input.output !== "string" ||
+    !hasValidResultContent(input) ||
     typeof input.producedNewInformation !== "boolean" ||
     (input.progress !== undefined && typeof input.progress !== "boolean") ||
     (input.exitCode !== undefined &&
@@ -361,8 +343,6 @@ function validToolData(input: unknown): boolean {
     (input.itemCount !== undefined &&
       (typeof input.itemCount !== "number" ||
         !Number.isFinite(input.itemCount))) ||
-    (input.mutationGrounding !== undefined &&
-      typeof input.mutationGrounding !== "string") ||
     (input.observationMeta !== undefined &&
       !isPlainRecord(input.observationMeta)) ||
     (input.eventMeta !== undefined && !isPlainRecord(input.eventMeta)) ||

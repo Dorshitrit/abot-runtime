@@ -176,8 +176,8 @@ describe.each(testBackends)(
       await expect(
         readFile(path.join(agentWorkDir, "Dockerfile"), "utf8"),
       ).resolves.toBe("FROM node:22\n");
-      expect(writeResult.output).toContain("Path: Dockerfile");
-      expect(writeResult.output).not.toContain(tempRoot);
+      expect(writeResult.content).toContain("Path: Dockerfile");
+      expect(writeResult.content).not.toContain(tempRoot);
       expect(writeResult.actions?.[0]?.target).toBe("Dockerfile");
     });
 
@@ -195,11 +195,11 @@ describe.each(testBackends)(
       const workspaceRead = await plugin.handlers.read_file!({
         path: "workspace/reference.txt",
       });
-      expect(agentRead.output).toContain("Path: notes.txt");
-      expect(agentRead.output).toContain("Content:\nagent text");
-      expect(workspaceRead.output).toContain("Path: workspace/reference.txt");
-      expect(workspaceRead.output).toContain("Content:\nworkspace text");
-      expect(`${agentRead.output}\n${workspaceRead.output}`).not.toContain(
+      expect(agentRead.content).toContain("Path: notes.txt");
+      expect(agentRead.content).toContain("Content:\nagent text");
+      expect(workspaceRead.content).toContain("Path: workspace/reference.txt");
+      expect(workspaceRead.content).toContain("Content:\nworkspace text");
+      expect(`${agentRead.content}\n${workspaceRead.content}`).not.toContain(
         tempRoot,
       );
     });
@@ -224,7 +224,7 @@ describe.each(testBackends)(
         ok: false,
         errorCode: "runtime_tool_path_outside_configured_roots",
       });
-      expect(runtimeRoot.output).not.toContain(tempRoot);
+      expect(runtimeRoot.content).not.toContain(tempRoot);
     });
 
     test("blocks symlink escape with the canonical resolver code", async () => {
@@ -272,14 +272,14 @@ describe.each(testBackends)(
         path: "large.txt",
       });
       const directoryResult = await plugin.handlers.dev_view!({ path: "many" });
-      expect(fileResult.output.length).toBeLessThan(25_000);
+      expect(fileResult.content.length).toBeLessThan(25_000);
       expect(fileResult.data?.truncation).toMatchObject({ truncated: true });
       expect(directoryResult.data?.itemCount).toBe(160);
       expect(directoryResult.data?.truncation).toMatchObject({
         truncated: true,
         returnedItems: 160,
       });
-      expect(directoryResult.output).toContain("More entries: yes");
+      expect(directoryResult.content).toContain("More entries: yes");
     });
 
     test("applies one scoped edit and refuses invalid structured drafts", async () => {
@@ -306,7 +306,7 @@ describe.each(testBackends)(
       await expect(
         readFile(path.join(agentWorkDir, "notes.txt"), "utf8"),
       ).resolves.toBe("alpha\nupdated\ngamma");
-      expect(editResult.output).not.toContain(tempRoot);
+      expect(editResult.content).not.toContain(tempRoot);
 
       const invalidJson = await plugin.handlers.write_file!({
         path: "broken.json",

@@ -40,7 +40,7 @@ export async function eaFixture() {
       prepareSharedState: (sharedState) => ({ ...sharedState, runtimePaths: paths }),
       async execute(call, options) {
         const handler = registry.getImplementations()[call.tool];
-        if (!handler) return { tool: call.tool, ok: false, output: "Unavailable", errorCode: "unavailable", producedNewInformation: false };
+        if (!handler) return { tool: call.tool, ok: false, content: "Unavailable", errorCode: "unavailable", producedNewInformation: false };
         return { tool: call.tool, ...await handler(call.params, { ...options, runtimePathResolver: resolver }) };
       },
     };

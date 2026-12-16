@@ -160,7 +160,7 @@ describe("system manifest to recorded client activity", () => {
   });
 
   test("result previews remain bounded and clipping is separate from source truncation", () => {
-    const execution = { ...observedProcessResult(), output: "x".repeat(2_000) };
+    const execution = { ...observedProcessResult(), content: "x".repeat(2_000) };
     const result = action(systemDisplayEvents({ result: execution }));
     expect(result.preview).toHaveLength(1_200);
     expect(result.previewTruncated).toBe(true);
@@ -170,7 +170,7 @@ describe("system manifest to recorded client activity", () => {
   test("target and application catalog operations expose recorded observations", () => {
     const result = {
       ...observedProcessResult(),
-      output: "Observed target list",
+      content: "Observed target list",
       data: { availabilityScope: "command_execution_only" },
     };
     const targets = action(
@@ -187,7 +187,7 @@ describe("system manifest to recorded client activity", () => {
         params: { target: "windows", query: "Example" },
         result: {
           ...result,
-          output: "Empty declared catalog",
+          content: "Empty declared catalog",
           data: {
             transport: "wsl_interop",
             observedMatches: 0,

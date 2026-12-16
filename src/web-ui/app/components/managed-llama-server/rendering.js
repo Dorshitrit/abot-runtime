@@ -22,6 +22,7 @@ function modelRow(model, index, cpuOnly) {
     <p class="runtime-setup-feedback">${html(model.modelPath)}</p><div class="llama-server-fields">
     ${input(prefix + ":contextTokens", "Context per request (tokens)", model.contextTokens, "number", 'min="512" max="131072"')}
     ${input(prefix + ":gpuLayers", "GPU layers", model.gpuLayers, "text", cpuOnly ? 'disabled title="This installation is CPU only"' : 'placeholder="auto or a number"')}
+    ${index === "embedding" ? "" : input(prefix + ":parallelSlots", "Parallel slots", model.parallelSlots ?? 1, "number", 'min="1" max="8" step="1" required')}
     ${index === "embedding" ? input("embedding:port", "Embedding port", model.port, "number", 'min="1024" max="65535"') + input("embedding:batchTokens", "Embedding batch tokens", model.batchTokens, "number", 'min="1"') : ""}
     </div>${model.templatePath ? `<p class="runtime-setup-feedback">Custom template: ${html(model.templatePath)}</p>` : ""}</article>`;
 }
@@ -49,6 +50,7 @@ export function renderServerDialog(state) {
       ${input("sleepIdleSeconds", "Sleep after idle (seconds)", settings.sleepIdleSeconds, "number", 'min="-1" max="86400"')}
       ${input("maxLoadedModels", "Maximum loaded chat models", settings.maxLoadedModels, "number", 'min="1" max="8"')}
     </div><p class="runtime-setup-feedback">Use −1 to disable automatic sleep. Sleep frees model memory; the next request wakes the model. Stop keeps the server off until you start it, or until the next ABot launch if “Start with ABot” is selected.</p>
+    ${settings.models.length ? '<p class="runtime-setup-feedback">Parallel slots (1–8) control how many requests each model can handle at once. Each extra slot uses memory for a full context window.</p>' : ""}
     <div class="llama-server-models">${settings.models.map((model, index) => modelRow(model, index, server?.cpuOnly)).join("") || '<p class="runtime-setup-feedback">Add at least one chat model.</p>'}</div>
     ${settings.embedding ? `<h3>Embedding server</h3>${modelRow(settings.embedding, "embedding", server?.cpuOnly)}` : ""}
     <details class="llama-server-add" data-llama-section="models"><summary>Add local models</summary>

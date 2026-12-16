@@ -57,7 +57,7 @@ export function createPayloadAdapter(paths: FilesystemPathService, references: R
 function readSelectedRangeReference(operation: "create" | "edit", value: unknown): string | undefined {
   if (operation === "create") return undefined;
   if (typeof value !== "string" || !value.trim())
-    fail("ea_range_required", "edit_text requires a range_ref from read_text or a successful edit_text for this file.");
+    fail("ea_range_required", "Use a current range_ref for this file from a successful read or write.");
   return value;
 }
 

@@ -3,6 +3,7 @@ import { requiresConfigurationRecovery } from "./runtime-setup/configuration-rec
 const navigation = Object.freeze({
   agents: "agentsWorkspaceButton", home: "homeWorkspaceButton", chat: "chatWorkspaceButton", learning: "learningWorkspaceButton",
   resources: "resourcesWorkspaceButton", spaces: "spacesWorkspaceButton",
+  tables: "tablesWorkspaceButton",
   skills: "skillsWorkspaceButton", memory: "memoryWorkspaceButton", schedules: "schedulesWorkspaceButton", automations: "automationsWorkspaceButton", models: "modelsWorkspaceButton",
   plugins: "pluginsWorkspaceButton", notifications: "notificationsWorkspaceButton", config: "configWorkspaceButton",
 });

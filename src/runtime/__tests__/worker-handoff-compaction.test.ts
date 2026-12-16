@@ -61,8 +61,9 @@ test("hands off late canonical evidence below the model threshold without forcin
   const resultEvidence = report.evidence.requestToolResults;
   expect(resultEvidence).toEqual(decisionEvidence);
   expect(resultEvidence.semanticCheckpoint.coveredSources).toEqual(fixture.checkpoint.sourceDigests);
-  expect(resultEvidence.results.find((result: { executionId: string }) => result.executionId === lateExecutionId))
-    .toMatchObject({ referenceData: LATE_HANDOFF_MARKER });
+  const late = resultEvidence.results.find((result: { executionId: string }) => result.executionId === lateExecutionId);
+  expect(late).toMatchObject({ adapterResult: { payload: { content: LATE_HANDOFF_MARKER } } });
+  expect(late).not.toHaveProperty("content");
   expectFinalMeasuredEnvelope(fixture);
 });
 

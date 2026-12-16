@@ -1093,7 +1093,7 @@ describe("neutral Worker capability payload author", () => {
         declaredEffect: "observation" as const,
         outcome: "succeeded" as const,
         observedEffect: "observation" as const,
-        summary: hostileSummary,
+        assessment: { content: hostileSummary },
         adapterResult: testAdapterResult("prior-success"),
       },
       {
@@ -1104,7 +1104,7 @@ describe("neutral Worker capability payload author", () => {
         declaredEffect: "observation" as const,
         outcome: "failed" as const,
         observedEffect: "none" as const,
-        summary: "A second bounded observation failed.",
+        assessment: { content: "A second bounded observation failed." },
         adapterResult: testAdapterResult("prior-failure", false),
       },
     ];
@@ -1122,8 +1122,8 @@ describe("neutral Worker capability payload author", () => {
         expect(
           request.context.settledCapabilityResults.every(Object.isFrozen),
         ).toBe(true);
-        priorResults[0]!.summary = "changed after snapshot";
-        expect(request.context.settledCapabilityResults[0]!.summary).toBe(
+        priorResults[0]!.assessment.content = "changed after snapshot";
+        expect(request.context.settledCapabilityResults[0]!.assessment!.content).toBe(
           hostileSummary,
         );
         return "grounded report\n";
@@ -1156,7 +1156,7 @@ describe("neutral Worker capability payload author", () => {
     configureDebugLogger({ enabled: true });
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const summary = "Observed the exact source value.";
-    const referenceData = "STANDARD_REFERENCE_DATA_SENTINEL";
+    const content = "STANDARD_CONTENT_SENTINEL";
     const call = Object.freeze({ ...WORKER_CALL, activationCount: 2 });
     const priorResult = Object.freeze({
       executionId: "capability-execution-1",
@@ -1166,8 +1166,7 @@ describe("neutral Worker capability payload author", () => {
       declaredEffect: "observation" as const,
       outcome: "succeeded" as const,
       observedEffect: "observation" as const,
-      summary,
-      referenceData,
+      assessment: { summary, content },
       adapterResult: testAdapterResult("standard-reference"),
     });
     const invoke = vi.fn(async (input) => {
@@ -1185,7 +1184,7 @@ describe("neutral Worker capability payload author", () => {
         messages
           .map(({ content }) => content)
           .join("\n")
-          .split(referenceData),
+          .split(content),
       ).toHaveLength(2);
       return { text: "grounded report\n", meta: {} };
     });
@@ -1229,14 +1228,14 @@ describe("neutral Worker capability payload author", () => {
         sourceSummaryChars: summary.length,
         includedSummaryChars: summary.length,
         omittedSummaryChars: 0,
-        sourceReferenceDataCount: 1,
-        includedReferenceDataCount: 1,
-        omittedReferenceDataCount: 0,
-        sourceReferenceDataChars: referenceData.length,
-        includedReferenceDataChars: referenceData.length,
-        omittedReferenceDataChars: 0,
-        deduplicatedReferenceDataCount: 0,
-        deduplicatedReferenceDataChars: 0,
+        sourceContentCount: 1,
+        includedContentCount: 1,
+        omittedContentCount: 0,
+        sourceContentChars: content.length,
+        includedContentChars: content.length,
+        omittedContentChars: 0,
+        deduplicatedContentCount: 0,
+        deduplicatedContentChars: 0,
       }),
     ]);
   });
@@ -1246,9 +1245,9 @@ describe("neutral Worker capability payload author", () => {
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const targetContent = "1 | CURRENT_TARGET_SENTINEL";
     const summaries = ["First settled summary.", "Second settled summary."];
-    const referenceData = [
-      "FIRST_REFERENCE_DATA_SENTINEL",
-      "SECOND_REFERENCE_DATA_SENTINEL",
+    const content = [
+      "FIRST_CONTENT_SENTINEL",
+      "SECOND_CONTENT_SENTINEL",
     ];
     const call = Object.freeze({ ...WORKER_CALL, activationCount: 3 });
     const settledCapabilityResults = summaries.map((summary, index) => ({
@@ -1259,8 +1258,7 @@ describe("neutral Worker capability payload author", () => {
       declaredEffect: "observation" as const,
       outcome: "succeeded" as const,
       observedEffect: "observation" as const,
-      summary,
-      referenceData: referenceData[index]!,
+      assessment: { summary, content: content[index]! },
       adapterResult: testAdapterResult(`target-only-${index + 1}`),
     }));
     const invoke = vi.fn(async (input) => {
@@ -1288,7 +1286,7 @@ describe("neutral Worker capability payload author", () => {
         "runtime_payload_related_artifact_content_v1",
       );
       summaries.forEach((summary) => expect(serialized).not.toContain(summary));
-      referenceData.forEach((body) => expect(serialized).not.toContain(body));
+      content.forEach((body) => expect(serialized).not.toContain(body));
       expect(serialized.split(targetContent)).toHaveLength(2);
       return { text: "selection", meta: {} };
     });
@@ -1329,7 +1327,7 @@ describe("neutral Worker capability payload author", () => {
       (total, summary) => total + summary.length,
       0,
     );
-    const referenceDataChars = referenceData.reduce(
+    const contentChars = content.reduce(
       (total, body) => total + body.length,
       0,
     );
@@ -1352,14 +1350,14 @@ describe("neutral Worker capability payload author", () => {
         sourceSummaryChars: summaryChars,
         includedSummaryChars: 0,
         omittedSummaryChars: summaryChars,
-        sourceReferenceDataCount: 2,
-        includedReferenceDataCount: 0,
-        omittedReferenceDataCount: 2,
-        sourceReferenceDataChars: referenceDataChars,
-        includedReferenceDataChars: 0,
-        omittedReferenceDataChars: referenceDataChars,
-        deduplicatedReferenceDataCount: 0,
-        deduplicatedReferenceDataChars: 0,
+        sourceContentCount: 2,
+        includedContentCount: 0,
+        omittedContentCount: 2,
+        sourceContentChars: contentChars,
+        includedContentChars: 0,
+        omittedContentChars: contentChars,
+        deduplicatedContentCount: 0,
+        deduplicatedContentChars: 0,
         relatedArtifactContextCount: 0,
         sourceRelatedArtifactContextCount: 0,
       }),
@@ -1478,7 +1476,7 @@ describe("neutral Worker capability payload author", () => {
             declaredEffect: "observation",
             outcome: "succeeded",
             observedEffect: "observation",
-            summary: "Observed one value.",
+            assessment: { content: "Observed one value." },
           } as never,
         ],
         contract: {
@@ -1617,7 +1615,7 @@ describe("neutral Worker capability payload author", () => {
           declaredEffect: "observation" as const,
           outcome: "succeeded" as const,
           observedEffect: "observation" as const,
-          summary: settledSecret,
+          assessment: { content: settledSecret },
           adapterResult: testAdapterResult("logging-evidence"),
         },
       ],
@@ -1644,7 +1642,8 @@ describe("neutral Worker capability payload author", () => {
           capabilityId: "write_complete_file",
           controlCount: 1,
           settledCapabilityResultCount: 1,
-          settledCapabilitySummaryLength: settledSecret.length,
+          settledCapabilitySummaryLength: 0,
+          settledCapabilityContentLength: settledSecret.length,
           payloadContextCharacterCount: expect.any(Number),
         }),
         expect.objectContaining({
@@ -2019,8 +2018,8 @@ describe("neutral Worker capability payload author", () => {
     configureDebugLogger({ enabled: true });
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const exactContent = "EXACT_RELATED_BODY_SENTINEL";
-    const snapshotContent = "BODY";
-    const snapshotReferenceData = "snapshot:BODY";
+    const snapshotBody = "BODY";
+    const snapshotContent = "snapshot:BODY";
     const call = Object.freeze({ ...WORKER_CALL, activationCount: 3 });
     const exactResult = Object.freeze({
       executionId: "capability-execution-1",
@@ -2030,8 +2029,7 @@ describe("neutral Worker capability payload author", () => {
       declaredEffect: "mutation" as const,
       outcome: "succeeded" as const,
       observedEffect: "mutation" as const,
-      summary: "Updated sandbox/exact.json.",
-      referenceData: exactContent,
+      assessment: { summary: "Updated sandbox/exact.json.", content: exactContent },
       adapterResult: testAdapterResult("exact-related"),
       references: Object.freeze([
         Object.freeze({
@@ -2048,8 +2046,7 @@ describe("neutral Worker capability payload author", () => {
       declaredEffect: "mutation" as const,
       outcome: "succeeded" as const,
       observedEffect: "mutation" as const,
-      summary: "Updated sandbox/snapshot.txt.",
-      referenceData: snapshotReferenceData,
+      assessment: { summary: "Updated sandbox/snapshot.txt.", content: snapshotContent },
       adapterResult: testAdapterResult("snapshot-related"),
       references: Object.freeze([
         Object.freeze({
@@ -2069,7 +2066,7 @@ describe("neutral Worker capability payload author", () => {
         sourceExecutionId: snapshotResult.executionId,
         targetPath: "sandbox/snapshot.txt",
         presentation: "full" as const,
-        content: snapshotContent,
+        content: snapshotBody,
       }),
     ]);
     const invoke = vi.fn(async (input) => {
@@ -2081,13 +2078,12 @@ describe("neutral Worker capability payload author", () => {
       const canonical = JSON.parse(
         canonicalMessage!.content.replace("Canonical runtime context:\n", ""),
       );
-      const { referenceData: _exactReferenceData, ...exactReceipt } =
-        exactResult;
+      const { content: _exactContent, ...exactReceipt } = exactResult.assessment;
       expect(canonical.contextScope).toBe("target_with_artifacts");
       expect(canonical.settledCapabilityResults).toEqual([
         {
-          ...exactReceipt,
-          referenceDataRef: "runtime_payload_related_artifact_content_v1:1",
+          ...exactResult,
+          assessment: { ...exactReceipt, contentRef: "runtime_payload_related_artifact_content_v1:1" },
         },
         snapshotResult,
       ]);
@@ -2103,7 +2099,7 @@ describe("neutral Worker capability payload author", () => {
       ]);
       const serialized = messages.map(({ content }) => content).join("\n");
       expect(serialized.split(exactContent)).toHaveLength(2);
-      expect(serialized.split(snapshotReferenceData)).toHaveLength(2);
+      expect(serialized.split(snapshotContent)).toHaveLength(2);
       return { text: "replacement", meta: {} };
     });
     const author = createRequestWorkerCapabilityPayloadAuthor(
@@ -2130,9 +2126,9 @@ describe("neutral Worker capability payload author", () => {
     expect(invoke).toHaveBeenCalledOnce();
 
     const summaryChars =
-      exactResult.summary.length + snapshotResult.summary.length;
-    const sourceReferenceDataChars =
-      exactContent.length + snapshotReferenceData.length;
+      exactResult.assessment.summary.length + snapshotResult.assessment.summary.length;
+    const sourceContentChars =
+      exactContent.length + snapshotContent.length;
     const projectionLogs = consoleLog.mock.calls
       .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
       .filter(
@@ -2152,14 +2148,14 @@ describe("neutral Worker capability payload author", () => {
         sourceSummaryChars: summaryChars,
         includedSummaryChars: summaryChars,
         omittedSummaryChars: 0,
-        sourceReferenceDataCount: 2,
-        includedReferenceDataCount: 1,
-        omittedReferenceDataCount: 1,
-        sourceReferenceDataChars,
-        includedReferenceDataChars: snapshotReferenceData.length,
-        omittedReferenceDataChars: exactContent.length,
-        deduplicatedReferenceDataCount: 1,
-        deduplicatedReferenceDataChars: exactContent.length,
+        sourceContentCount: 2,
+        includedContentCount: 1,
+        omittedContentCount: 1,
+        sourceContentChars,
+        includedContentChars: snapshotContent.length,
+        omittedContentChars: exactContent.length,
+        deduplicatedContentCount: 1,
+        deduplicatedContentChars: exactContent.length,
         relatedArtifactContextCount: 2,
         sourceRelatedArtifactContextCount: 2,
       }),
@@ -2178,8 +2174,7 @@ describe("neutral Worker capability payload author", () => {
       declaredEffect: "observation" as const,
       outcome: "succeeded" as const,
       observedEffect: "observation" as const,
-      summary: "Observed the exact current target.",
-      referenceData: targetContent,
+      assessment: { summary: "Observed the exact current target.", content: targetContent },
       adapterResult: testAdapterResult("current-target"),
       references: Object.freeze([
         Object.freeze({ kind: "tool_target" as const, target: targetPath }),
@@ -2194,11 +2189,11 @@ describe("neutral Worker capability payload author", () => {
       const canonical = JSON.parse(
         canonicalMessage!.content.replace("Canonical runtime context:\n", ""),
       );
-      const { referenceData: _referenceData, ...receipt } = priorResult;
+      const { content: _content, ...receipt } = priorResult.assessment;
       expect(canonical.settledCapabilityResults).toEqual([
         {
-          ...receipt,
-          referenceDataRef: "runtime_payload_target_content_v1",
+          ...priorResult,
+          assessment: { ...receipt, contentRef: "runtime_payload_target_content_v1" },
         },
       ]);
       expect(canonical.targetContext.contentRef).toBe(
@@ -2210,7 +2205,7 @@ describe("neutral Worker capability payload author", () => {
       expect(headerEnd).toBeGreaterThan(0);
       const header = JSON.parse(continuation.content.slice(0, headerEnd));
       expect(header.kind).toBe(
-        canonical.settledCapabilityResults[0].referenceDataRef,
+        canonical.settledCapabilityResults[0].assessment.contentRef,
       );
       expect(continuation.content.slice(headerEnd + 1)).toBe(targetContent);
       expect(
@@ -2279,8 +2274,7 @@ describe("neutral Worker capability payload author", () => {
       declaredEffect: "mutation" as const,
       outcome: "succeeded" as const,
       observedEffect: "mutation" as const,
-      summary: "Updated the related target.",
-      referenceData: sharedContent,
+      assessment: { summary: "Updated the related target.", content: sharedContent },
       adapterResult: testAdapterResult("mismatched-provenance"),
       references: Object.freeze([
         Object.freeze({ kind: "tool_target" as const, target: resultTarget }),
@@ -2297,7 +2291,7 @@ describe("neutral Worker capability payload author", () => {
       );
       expect(canonical.settledCapabilityResults).toEqual([priorResult]);
       expect(canonical.settledCapabilityResults[0]).not.toHaveProperty(
-        "referenceDataRef",
+        "contentRef",
       );
       expect(
         messages
@@ -2508,7 +2502,7 @@ describe("neutral Worker capability payload author", () => {
             declaredEffect: "observation",
             outcome: "succeeded",
             observedEffect: "observation",
-            summary: `first:${"a".repeat(2_500)}`,
+            assessment: { content: `first:${"a".repeat(2_500)}` },
             adapterResult: testAdapterResult("budget-first"),
           },
           {
@@ -2519,7 +2513,7 @@ describe("neutral Worker capability payload author", () => {
             declaredEffect: "observation",
             outcome: "succeeded",
             observedEffect: "observation",
-            summary: `second:${"b".repeat(2_500)}`,
+            assessment: { content: `second:${"b".repeat(2_500)}` },
             adapterResult: testAdapterResult("budget-second"),
           },
         ],

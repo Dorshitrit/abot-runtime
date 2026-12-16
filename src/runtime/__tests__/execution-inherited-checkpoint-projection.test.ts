@@ -191,7 +191,7 @@ test.each(["request", "payload"] as const)(
     });
     expect(capsule).not.toHaveProperty("continuation");
     expect(capsule.coveredResults[0]).not.toHaveProperty("adapterResult");
-    expect(capsule.coveredResults[0]).not.toHaveProperty("referenceData");
+    expect(capsule.coveredResults[0]).not.toHaveProperty("content");
     expect(verified).toHaveBeenCalledExactlyOnceWith(inherited[1]);
     const replaced = projectCheckpointMessages(
       inherited,

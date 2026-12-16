@@ -1,6 +1,4 @@
-import type { ToolActionSummary } from "../../../capabilities/tool-types.js";
 import {
-  ROLE_CALL_RESULT_MAX_LENGTH,
   type RoleCapabilityResultReference,
 } from "../../orchestration/role-calls/index.js";
 import {
@@ -17,43 +15,6 @@ export {
 import { projectRegisteredToolResultEnvelope } from "./result-envelope.js";
 import { executionProtocolError } from "./errors.js";
 import { isPlainRecord, nonEmpty } from "./values.js";
-
-const MUTATION_GROUNDING_MAX_LENGTH = 32_768;
-export { projectObservationOutput } from "../../orchestration/capability-adapters/observation-output.js";
-
-export function summarizeCompletedMutation(
-  completionActions: readonly ToolActionSummary[],
-): string {
-  if (completionActions.length === 0) {
-    return boundedSummary(
-      "The mutation capability reported a completed change.",
-    );
-  }
-  return boundedSummary(
-    [
-      "The mutation capability completed these logical effects:",
-      ...completionActions.map((action) =>
-        action.target
-          ? `- ${action.type}: ${action.target}`
-          : `- ${action.type}`,
-      ),
-    ].join("\n"),
-  );
-}
-
-export function projectMutationGrounding(
-  input: unknown,
-  directRoot = false,
-): string | undefined {
-  const normalized = nonEmpty(input);
-  if (!normalized) return undefined;
-  if (directRoot && normalized.length > MUTATION_GROUNDING_MAX_LENGTH) {
-    return undefined;
-  }
-  return normalized.length <= MUTATION_GROUNDING_MAX_LENGTH
-    ? normalized
-    : `${normalized.slice(0, MUTATION_GROUNDING_MAX_LENGTH - 1)}…`;
-}
 
 export function attachTargetReferences(
   result: WorkerCapabilityAdapterResult,
@@ -122,7 +83,7 @@ export function validateToolExecutionResult(input: unknown): void {
     !isPlainRecord(input) ||
     typeof input.ok !== "boolean" ||
     !nonEmpty(input.tool) ||
-    typeof input.output !== "string" ||
+    typeof input.content !== "string" ||
     typeof input.producedNewInformation !== "boolean" ||
     (input.data !== undefined && !isPlainRecord(input.data)) ||
     (isPlainRecord(input.data) &&
@@ -137,14 +98,4 @@ export function validateToolExecutionResult(input: unknown): void {
   ) {
     throw executionProtocolError("tool_result_invalid");
   }
-}
-
-export function boundedSummary(input: string, directRoot = false): string {
-  const normalized = input.trim();
-  if (normalized.length > ROLE_CALL_RESULT_MAX_LENGTH) {
-    return directRoot
-      ? "The capability result is available in the canonical direct execution result."
-      : "The capability result is available in the canonical execution result.";
-  }
-  return normalized;
 }

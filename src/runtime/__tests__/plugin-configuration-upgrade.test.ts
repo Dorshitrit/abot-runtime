@@ -61,11 +61,11 @@ test("changed manifest types block fresh owners while keeping the form available
   expect(
     await replacement[0]!.capabilities[0]!.execute({} as never),
   ).toMatchObject({
-    output: expect.stringContaining('"query":24'),
+    content: expect.stringContaining('"query":24'),
   });
   expect(await initial[0]!.capabilities[0]!.execute({} as never)).toMatchObject(
     {
-      output: expect.stringContaining('"query":"previous query"'),
+      content: expect.stringContaining('"query":"previous query"'),
     },
   );
 });

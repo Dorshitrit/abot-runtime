@@ -164,7 +164,7 @@ test("a signed subscription restores saved-approval events before a local decisi
   const effect = createSchedulerTestGate();
   f.execute.mockImplementationOnce(async () => {
     await effect.waiting;
-    return successResult({ output: "The locally approved fixture effect completed." });
+    return successResult({ content: "The locally approved fixture effect completed." });
   });
   try {
     const [pending] = await parkApprovals(f);
@@ -329,7 +329,7 @@ test("retrying a lost decision reply on a replacement socket restores delivery w
   const effect = createSchedulerTestGate();
   f.execute.mockImplementationOnce(async () => {
     await effect.waiting;
-    return successResult({ output: "The gated fixture effect completed." });
+    return successResult({ content: "The gated fixture effect completed." });
   });
   try {
     const [pending] = await parkApprovals(f);

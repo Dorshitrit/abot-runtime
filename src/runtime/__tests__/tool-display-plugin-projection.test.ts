@@ -31,13 +31,15 @@ function project(
   data: ToolExecutionResult["data"],
   output: string,
   params: Record<string, unknown> = {},
+  change?: ToolExecutionResult["change"],
 ) {
   return buildToolCompletedEventMetadata(
     { tool, params },
     {
       tool,
       ok: true,
-      output,
+      content: output,
+      ...(change ? { change } : {}),
       progress: true,
       producedNewInformation: true,
       data,
@@ -143,7 +145,7 @@ describe("packaged tool display outcomes", () => {
       const execution: ToolExecutionResult = {
         tool,
         ok: true,
-        output: "inspection receipt",
+        content: "inspection receipt",
         progress: true,
         producedNewInformation: true,
         actions: [{ type: "inspect_target", target: "/private/internal/path" }],
@@ -268,12 +270,10 @@ describe("packaged tool display outcomes", () => {
     const metadata = project(
       "filesystem",
       "write_file",
-      {
-        mutationGrounding:
-          "Exact committed artifact snapshot\nBEGIN EXACT COMMITTED HEAD\nnew content",
-        truncation: { groundingTruncated: true },
-      },
+      { truncation: { groundingTruncated: true } },
       "Path: notes.txt\nBytes written: 42\nWrite: success",
+      {},
+      { content: "Exact committed artifact snapshot\nBEGIN EXACT COMMITTED HEAD\nnew content" },
     );
     expect(metadata).toMatchObject({
       outputPreview: "Path: notes.txt\nBytes written: 42\nWrite: success",

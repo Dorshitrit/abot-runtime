@@ -28,7 +28,7 @@ test.each(["payload-first", "worker-first"])(
     expect(snapshot.sources).toHaveLength(1);
     expect(snapshot.sources[0]?.sourceRef).toBe("capability-execution-1");
     expect(JSON.parse(snapshot.sources[0]!.content)).not.toHaveProperty(
-      "referenceData",
+      "content",
     );
   },
 );

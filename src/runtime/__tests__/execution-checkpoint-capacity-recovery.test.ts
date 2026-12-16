@@ -154,7 +154,10 @@ test("distributes a 1,388-token deficit over the 31 recorded Haiku digest length
   const candidate = await f.run();
   const repairMessages = f.author.mock.calls.slice(2).map(([messages]) => {
     const body = messages.find(m => m.role === "user")!;
-    return JSON.parse(body.content) as { targetCharacters: number; heldDigest: string; newSources: { sourceKey: string }[] };
+    const repair = JSON.parse(body.content);
+    expect(repair).toMatchObject({ currentRequest: f.params.request.prompt, preservationObjectiveRef: "currentRequest" });
+    expect(repair).not.toHaveProperty("preservationObjective");
+    return repair as { targetCharacters: number; heldDigest: string; newSources: { sourceKey: string }[] };
   });
   expect(repairMessages.length).toBeGreaterThan(1);
   expect(repairMessages[0]!.newSources[0]!.sourceKey).toBe("source_3");

@@ -682,10 +682,10 @@ Ask uses the ordinary approval flow for each plugin call. Full and Full+ use the
 permission policy as direct calls. If an adapter requires approval for the
 resolved arguments, the chain stops before that operation runs.
 
-Use `call("operation-id", {"control": value})` with the exact identifiers from
-the active catalog. A script can pass one operation's result into the next
-and return only the fields needed for the answer. For example, a library
-plugin offering `catalog.find` and `catalog.details` could be queried like this.
+Use the exact operation and control identifiers from the active catalog.
+Each successful call returns text in `content`, optional distinct `summary` text,
+and `data` (null when absent). A script can pass a field into the next call
+and return just the values it needs, as in this library example.
 
 ```python
 found = call("catalog.find", {"title": "Middlemarch"})

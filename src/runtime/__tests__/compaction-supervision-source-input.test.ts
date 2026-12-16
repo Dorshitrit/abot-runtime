@@ -12,7 +12,7 @@ import {
 
 function fixture(
   kind = "embedded_cross_call_exact_result",
-  referenceData = "observed evidence",
+  outputPreview = "observed evidence",
 ) {
   const output = "  observed evidence\n";
   const receipt = {
@@ -23,8 +23,7 @@ function fixture(
     declaredEffect: "observation",
     outcome: "succeeded",
     observedEffect: "observation",
-    summary: "Read the source.",
-    referenceData,
+    assessment: { content: "Read the source." },
     references: [{ kind: "tool_target", target: "input.txt" }],
   };
   const adapterResult = {
@@ -34,9 +33,9 @@ function fixture(
     result: {
       ok: true,
       tool: "read",
-      output,
+      content: output,
       producedNewInformation: true,
-      data: { label: "keep" },
+      data: { label: "keep", eventMeta: { outputPreview } },
     },
   };
   const entry = {
@@ -78,18 +77,14 @@ function readView(source: SemanticCompactionSource) {
 }
 
 test.each(["embedded_exact_result", "embedded_cross_call_exact_result"])(
-  "%s omits the normalized alias and preserves the exact result and all other evidence",
+  "%s omits a visible event preview and preserves the result and all other evidence",
   (kind) => {
     const f = fixture(kind);
     const view = projectCompactionSourceInput(f.source);
-    const { referenceData: _alias, ...singleCopy } = f.entry.evidence.receipt;
-    expect(readView(view)).toEqual({
-      ...f.record,
-      entries: [
-        { ...f.entry, evidence: { ...f.entry.evidence, receipt: singleCopy } },
-      ],
-    });
-    expect(readView(view).entries[0].evidence.adapterResult.result.output).toBe(
+    const expected = structuredClone(f.record);
+    Reflect.deleteProperty(expected.entries[0]!.evidence.adapterResult.result.data.eventMeta, "outputPreview");
+    expect(readView(view)).toEqual(expected);
+    expect(readView(view).entries[0].evidence.adapterResult.result.content).toBe(
       f.output,
     );
     expect(view.sourceRef).toBe(f.source.sourceRef);
@@ -100,15 +95,16 @@ test.each(["embedded_exact_result", "embedded_cross_call_exact_result"])(
   },
 );
 
-test("an exact alias is removed without touching the original whitespace", () => {
+test("a preview covering the entire result is removed without touching original whitespace", () => {
   const f = fixture(
     "embedded_cross_call_exact_result",
     "  observed evidence\n",
   );
   const evidence = readView(projectCompactionSourceInput(f.source)).entries[0]
     .evidence;
-  expect(evidence.receipt).not.toHaveProperty("referenceData");
-  expect(evidence.adapterResult).toEqual(f.entry.evidence.adapterResult);
+  expect(evidence.receipt).toEqual(f.entry.evidence.receipt);
+  expect(evidence.adapterResult.result.content).toEqual(f.output);
+  expect(evidence.adapterResult.result.data.eventMeta).not.toHaveProperty("outputPreview");
 });
 
 test("supplementary and unknown receipts are unchanged", () => {

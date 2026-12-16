@@ -10,11 +10,13 @@ installed or permitted.
 ## Operations
 
 - `read_text`: path, optional line bounds, an exact locator, or an explicit byte window.
-  Without a selector, reads lines 1–120 or EOF within the 24,000-byte output budget.
+  Without a selector, reads the entire file when it fits the byte budget (default 24,000).
+  Larger files yield up to 120 lines within that budget. When the preview returns
+  text, pass its `next_byte` as `start_byte` to continue at the first unread character.
   Explicit line bounds are one-based and keep their requested range. The body has
   no line prefixes. Coverage, total lines and truncation are explicit. A fully returned
   window carries a request-local `range_ref`; a truncated window does not.
-  `max_bytes` alone caps the default preview (1–24,000 bytes) without selecting a
+  `max_bytes` alone caps the default read (1–24,000 bytes) without selecting a
   byte range. It cannot combine with explicit line or locator controls.
   For a sub-line window, set zero-based `start_byte` and optionally `max_bytes`
   (1–24,000; default 24,000). This mode cannot combine with line/locator controls.
@@ -25,9 +27,12 @@ installed or permitted.
   even when more file content follows. Offset EOF returns an empty range; past EOF fails.
 - `create_text`: create a new UTF-8 file, including missing parent directories.
   Existing files are rejected. EA selects the path and accepted content objective;
-  its dedicated author returns the exact new text once.
-- `edit_text`: select a path and a required `range_ref` returned by `read_text`
-  or a successful `edit_text` or `insert_text_after`.
+  its dedicated author returns the exact new text once. Once the plugin confirms the
+  written version, it returns a request-local `range_ref` covering the whole new file,
+  including an empty file. It records the path, offsets and revision without
+  storing a copy of the body.
+- `edit_text`: select a path and a required `range_ref` returned by `read_text`,
+  `create_text`, `edit_text` or `insert_text_after`.
   The adapter supplies exactly that observed range; the author returns its complete
   replacement as plain text. Content outside the selected range stays unchanged.
   There is no JSON patch mode or implicit last-read selection.

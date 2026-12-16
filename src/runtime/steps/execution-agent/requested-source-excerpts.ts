@@ -15,12 +15,12 @@ function selectLines(requestTerms: string, execution: RoleCapabilityExecution, b
   const receipt = execution.exactResult;
   if (execution.status !== "settled" || execution.outcome !== "succeeded" ||
       receipt?.kind !== "registered_tool_execution_result_v1" || !receipt.result.ok) return [];
-  const output = receipt.result.output;
-  const shown = allocateExecutionResultWindow(execution, budget)?.shownByField.output ?? output.length;
-  const complete = shown < output.length && output[shown] !== "\n"
-    ? output.slice(0, shown).lastIndexOf("\n") + 1 : shown;
+  const { content } = receipt.result;
+  const shown = allocateExecutionResultWindow(execution, budget)?.shownByField.content ?? content.length;
+  const complete = shown < content.length && content[shown] !== "\n"
+    ? content.slice(0, shown).lastIndexOf("\n") + 1 : shown;
   const found = new Set<string>();
-  for (const line of output.slice(0, complete).split(/\r?\n/)) {
+  for (const line of content.slice(0, complete).split(/\r?\n/)) {
     if (line.length > MAX_ROW_CHARACTERS) continue;
     const label = /^\s*([^:=\n]{1,80})\s*[:=]\s*\S/u.exec(line)?.[1];
     if (!label) continue;

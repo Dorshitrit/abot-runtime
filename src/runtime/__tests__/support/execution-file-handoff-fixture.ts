@@ -43,7 +43,7 @@ export async function fileHandoffFixture(permission: ToolPermissionMode = "full_
     if (input.modelStep !== "execution.decision") throw new Error(`unexpected_step:${input.modelStep}`);
     rootCalls++;
     const decision = rootCalls === 1 ? { action: "search_tools", query: "create_text read_text" }
-      : rootCalls === 2 ? { ...createSelection(), keepToolIds: ["read_text"], workingDirectory: null } : { action: "respond" };
+      : rootCalls === 2 ? { ...createSelection(), workingDirectory: null } : { action: "respond" };
     return { text: JSON.stringify({ decision }), meta: {} };
   });
   async function compose(snapshot?: unknown) {

@@ -32,8 +32,7 @@ test("S14: warning compaction then ASK reload resumes exactly one approved prepa
   const compactCalls = () => f.calls.filter(({ step }) => step === "context.compact");
   const beforeApproval = compactCalls();
   expect(beforeApproval.map(call => readCompactionEnvelope(call.messages).newSources?.map(source => source.sourceRef))).toEqual([
-    ["tool-result:capability-execution-1"],
-    ["tool-result:capability-execution-2"],
+    ["tool-result:capability-execution-1", "tool-result:capability-execution-2"],
   ]);
   const warning = f.calls.find(
     ({ step, messages }) =>

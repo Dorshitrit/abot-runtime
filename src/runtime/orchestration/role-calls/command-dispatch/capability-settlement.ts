@@ -1,5 +1,6 @@
+import { independentAssessment } from "../../capability-adapters/result-content.js";
 import {
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
+  ROLE_CAPABILITY_CONTENT_MAX_LENGTH,
   type RoleCallFrame,
   type RoleCallPolicy,
   type RoleCallState,
@@ -8,7 +9,6 @@ import {
 } from "../contracts.js";
 import { advanceRoleOperationSupervisionSettlement } from "../operation-supervision.js";
 import {
-  isBoundedText,
   isExactResultValidForCall,
   isOptionalBoundedText,
   isSettledObservedEffectCompatible,
@@ -23,17 +23,8 @@ export function hasValidCapabilitySettlement(
   execution: RoleCapabilityExecution,
   policy: RoleCallPolicy,
 ): boolean {
-  if (!isBoundedText(settlement.summary, policy.limits.maxResultChars)) {
-    return false;
-  }
-  if (
-    !isOptionalBoundedText(
-      settlement.referenceData,
-      ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
-    )
-  ) {
-    return false;
-  }
+  if (!isOptionalBoundedText(settlement.summary, policy.limits.maxResultChars)) return false;
+  if (!isOptionalBoundedText(settlement.content, ROLE_CAPABILITY_CONTENT_MAX_LENGTH)) return false;
   if (!isValidCapabilityResultReferences(settlement.references)) return false;
   if (!isExactResultValidForCall(call, settlement.exactResult)) return false;
   if (settlement.outcome !== "succeeded" && settlement.outcome !== "failed") {
@@ -50,20 +41,21 @@ export function settleCapabilityExecutionRecord(
   execution: RoleCapabilityExecution,
   settlement: CapabilitySettlement,
 ): RoleCapabilityExecution {
+  const { exactResult } = settlement;
+  const assessment = independentAssessment(exactResult, settlement);
   return {
     ...execution,
     status: "settled",
     outcome: settlement.outcome,
     outcomeFingerprint: settlement.outcomeFingerprint ?? null,
     observedEffect: settlement.observedEffect,
-    summary: settlement.summary.trim(),
-    ...(settlement.referenceData
-      ? { referenceData: settlement.referenceData }
-      : {}),
+    ...(assessment ? { assessment } : {}),
+    ...(assessment && settlement.summary?.trim() === (assessment.summary ?? assessment.content)
+      ? { receiptSource: "assessment" as const } : {}),
     ...(settlement.references && settlement.references.length > 0
       ? { references: Object.freeze([...settlement.references]) }
       : {}),
-    exactResult: settlement.exactResult,
+    exactResult,
   };
 }
 

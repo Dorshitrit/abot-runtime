@@ -266,6 +266,10 @@ function assertInheritedEvidence(f: Fixture, checkpoint: SemanticCompactionCheck
     } catch { return []; }
   });
   expect(covered).toEqual(checkpoint.sourceDigests);
+  if (f.invoke.mock.calls.at(-1)![0].modelStep === "execution.decision") {
+    expect(runtimeCapsule(messages, "runtime_compacted_sources_v1")?.sources).toEqual([]);
+    expect(serialized).toContain(STEERED_FACT);
+  }
   expect(messages.some(({ role, content }) => role === "user" && content.includes(f.request.prompt)))
     .toBe(true);
   const snapshot = f.steering.snapshot();

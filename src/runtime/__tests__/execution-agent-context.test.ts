@@ -535,7 +535,7 @@ describe("Execution Agent bounded context", () => {
         outcome: "succeeded" as const,
         observedEffect: "observation" as const,
         summary: "  Primary file observed exactly.\n",
-        referenceData: "\texact-primary-data  ",
+        content: "\texact-primary-data  ",
       },
     },
     {
@@ -544,7 +544,7 @@ describe("Execution Agent bounded context", () => {
         outcome: "failed" as const,
         observedEffect: "none" as const,
         summary: "\nPrimary file was unavailable.  ",
-        referenceData: "  exact-primary-failure\t",
+        content: "  exact-primary-failure\t",
         failureOutcomeFingerprint: `sha256:${"f".repeat(64)}`,
       },
     },
@@ -633,7 +633,7 @@ describe("Execution Agent bounded context", () => {
               outcome: adapterResult.outcome,
               observedEffect: adapterResult.observedEffect,
               summary: adapterResult.summary,
-              referenceData: adapterResult.referenceData,
+              content: adapterResult.content,
             }
           : adapterResult;
       expect(JSON.parse(resultMessage.content)).toEqual({
@@ -642,7 +642,7 @@ describe("Execution Agent bounded context", () => {
         presenceEffect: "runtime_result_only_not_user_intent", invocationAttempt: 2,
         result: {
           executionId: "capability-execution-1", capabilityId: observePrimary.capabilityId,
-          outcome: adapterResult.outcome, observedEffect: adapterResult.observedEffect, summary: adapterResult.summary.trim(),
+          outcome: adapterResult.outcome, observedEffect: adapterResult.observedEffect,
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -660,13 +660,13 @@ describe("Execution Agent bounded context", () => {
       outcome: "succeeded" as const,
       observedEffect: "observation" as const,
       summary: "Primary observed.",
-      referenceData: "primary-data",
+      content: "primary-data",
     };
     const secondaryEvidence = {
       outcome: "failed" as const,
       observedEffect: "indeterminate" as const,
       summary: "Secondary observation failed.",
-      referenceData: "secondary-failure",
+      content: "secondary-failure",
     };
     const secondaryResult = {
       ...secondaryEvidence,
@@ -759,7 +759,7 @@ describe("Execution Agent bounded context", () => {
         result: {
           executionId: "capability-execution-1",
           capabilityId: observePrimary.capabilityId,
-          outcome: primaryResult.outcome, observedEffect: primaryResult.observedEffect, summary: primaryResult.summary,
+          outcome: primaryResult.outcome, observedEffect: primaryResult.observedEffect,
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -773,7 +773,7 @@ describe("Execution Agent bounded context", () => {
         invocationAttempt: 2,
         result: {
           executionId: "capability-execution-2", capabilityId: observeSecondary.capabilityId,
-          outcome: secondaryEvidence.outcome, observedEffect: secondaryEvidence.observedEffect, summary: secondaryEvidence.summary,
+          outcome: secondaryEvidence.outcome, observedEffect: secondaryEvidence.observedEffect,
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -822,7 +822,7 @@ describe("Execution Agent bounded context", () => {
         result: {
           ok: true,
           tool: "read_file",
-          output: exactOutput,
+          content: exactOutput,
           producedNewInformation: true,
         },
       },
@@ -838,11 +838,11 @@ describe("Execution Agent bounded context", () => {
     );
     if (!toolMessage) throw new Error("exact tool continuation missing");
     const decoded = JSON.parse(toolMessage.content) as {
-      result: { adapterResult: { result: { output: string } } };
+      result: { adapterResult: { result: { content: string } } };
     };
 
-    expect(decoded.result.adapterResult.result.output).toBe(exactOutput);
-    expect(decoded.result.adapterResult.result.output).toHaveLength(
+    expect(decoded.result.adapterResult.result.content).toBe(exactOutput);
+    expect(decoded.result.adapterResult.result.content).toHaveLength(
       exactOutput.length,
     );
   });
@@ -871,7 +871,7 @@ describe("Execution Agent bounded context", () => {
     });
     const worker = activeRootCall(ledger.current());
     const actionFingerprint = `sha256:${"f".repeat(64)}`;
-    const exactReferenceData = "EXACT_PRIOR_WORKER_EVIDENCE";
+    const exactContent = "EXACT_PRIOR_WORKER_EVIDENCE";
     const exactControls = Object.freeze({ path: "primary.txt" });
     const originIntent = "Observe the exact bounded value.";
     const longTermMemoryMessage: ChatMessage = Object.freeze({
@@ -915,14 +915,13 @@ describe("Execution Agent bounded context", () => {
         outcomeFingerprint: "succeeded",
         observedEffect: "observation",
         summary: "Observed the exact prior Worker value.",
-        referenceData: exactReferenceData,
         exactResult: {
           kind: "generic_capability_result_v1",
           authority: "capability_adapter",
           status: "executed",
           ok: true,
           payload: {
-            marker: exactReferenceData,
+            marker: exactContent,
             attempt,
           },
         },
@@ -1024,12 +1023,12 @@ describe("Execution Agent bounded context", () => {
               receipt: {
                 executionId: "capability-execution-2",
                 callId: warnedWorker.callId,
-                referenceData: exactReferenceData,
+                assessment: { content: "Observed the exact prior Worker value." },
               },
               adapterResult: {
                 kind: "generic_capability_result_v1",
                 payload: {
-                  marker: exactReferenceData,
+                  marker: exactContent,
                   attempt: 1,
                 },
               },
@@ -1039,6 +1038,7 @@ describe("Execution Agent bounded context", () => {
       });
       expect(JSON.stringify(supervisionEvidence)).not.toContain('"intent":');
       expect(JSON.stringify(supervisionEvidence)).not.toContain(originIntent);
+      expect(JSON.stringify(supervisionEvidence).split(exactContent)).toHaveLength(2);
     }
     expect(
       parseRuntimeMessage(responseInput.messages, "runtime_execution_state_v1"),

@@ -27,11 +27,11 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       expect(text).not.toContain("[abot-studio]:");
       expect(text).not.toContain("[custom-guide]:");
       const list = await tools.execute({ tool: "abot_skills", params: { action: "list_skills" } });
-      expect(JSON.parse(list.output).skills).toEqual([{
+      expect(JSON.parse(list.content).skills).toEqual([{
         skillId: custom.skillId, name: custom.name, description: custom.description,
       }]);
       const read = await tools.execute({ tool: "abot_skills", params: { action: "read_skill", skillId: custom.skillId } });
-      expect(JSON.parse(read.output).content).toBe(custom.content);
+      expect(JSON.parse(read.content).content).toBe(custom.content);
     } finally { await fixture.dispose(); }
   },
 );
@@ -59,7 +59,7 @@ test("recomposition preserves a known registry/Store pair but never inherits it 
     const read = await rebuilt.tools.execute({
       tool: "abot_skills", params: { action: "read_skill", skillId: custom.skillId },
     });
-    expect(JSON.parse(read.output).content).toBe(custom.content);
+    expect(JSON.parse(read.content).content).toBe(custom.content);
   } finally {
     for (const service of services) await service.stopScheduler?.();
     await fixture.dispose();

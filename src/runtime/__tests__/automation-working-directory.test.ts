@@ -57,7 +57,7 @@ test("accepts the configured default and a runtime-native absolute override", ()
 
 async function fixture() {
   const execute = vi.fn<ToolRegistry["execute"]>(async () => ({
-    ok: true, tool: operation.toolName, output: "Read", producedNewInformation: true,
+    ok: true, tool: operation.toolName, content: "Read", producedNewInformation: true,
   }));
   const registry: ToolRegistry = {
     listDefinitions: () => [registration.definition], listNormalInvocations: () => [registration],

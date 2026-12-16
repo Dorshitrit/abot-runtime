@@ -21,7 +21,7 @@ export function restrictToolRegistryToRequestMode(
     if (catalog.isRequestToolBlockedForRoute(tool)) {
       const message = "This tool does not support the selected request execution route.";
       return {
-        ok: false, tool, output: message, producedNewInformation: false,
+        ok: false, tool, content: message, producedNewInformation: false,
         error: message, errorCode: "tool_execution_policy_denied",
       };
     }
@@ -32,7 +32,7 @@ export function restrictToolRegistryToRequestMode(
     return {
       ok: false,
       tool,
-      output: message,
+      content: message,
       producedNewInformation: false,
       error: message,
       errorCode: blockedForModel

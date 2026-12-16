@@ -150,7 +150,7 @@ export function boundSourceOutput(
     ? byBytes.text.length - markerChars
     : byBytes.text.length;
   return Object.freeze({
-    output: byBytes.text,
+    content: byBytes.text,
     truncated: byCharacters.metadata.truncated || byBytes.truncated,
     visibleChars: Math.min(
       value.length - byCharacters.metadata.omittedChars,

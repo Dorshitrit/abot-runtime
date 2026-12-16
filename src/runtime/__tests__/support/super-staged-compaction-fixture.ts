@@ -64,7 +64,7 @@ export function stagedSuperFixture(
       outcome: "succeeded" as const,
       observedEffect: "observation" as const,
       summary: STAGED_FACT,
-      referenceData: `${STAGED_RAW_MARKER}:${"source detail ".repeat(1_500)}${STAGED_FACT}`,
+      content: `${STAGED_RAW_MARKER}:${"source detail ".repeat(1_500)}${STAGED_FACT}`,
       references: [{ kind: "tool_target" as const, target: "report.txt" }],
       exactResult: {
         kind: "generic_capability_result_v1" as const,

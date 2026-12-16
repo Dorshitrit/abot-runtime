@@ -41,7 +41,7 @@ export function systemApplicationObservation(
     catalogComplete: catalog.complete,
     ...selection,
   };
-  return { output: formatSystemApplicationSummary(data), data };
+  return { content: formatSystemApplicationSummary(data), data };
 }
 
 /** Optional executable detail must not displace the selected catalog identities. */
@@ -53,9 +53,9 @@ export function systemApplicationResult(
   selection: SystemApplicationSelection,
   budget?: ToolResultBudget,
 ) {
-  const { output, data } = systemApplicationObservation(target, catalog, query, limit, selection);
+  const { content, data } = systemApplicationObservation(target, catalog, query, limit, selection);
   const result: ToolImplementationOutput = {
-    ok: true, output, producedNewInformation: true,
+    ok: true, content, producedNewInformation: true,
     data: { ...data, observationMeta: { kind: "volatile_external", carryPolicy: "never" } },
   };
   return enforcePluginResultByteBudget(projectSystemApplicationResultForBudget(result, budget), budget);

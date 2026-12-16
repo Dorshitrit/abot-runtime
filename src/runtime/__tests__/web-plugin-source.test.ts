@@ -198,9 +198,9 @@ describe("web plugin entrypoint", () => {
         },
       },
     });
-    expect(result.output).toContain("BEGIN UNTRUSTED WEB CONTENT");
-    expect(result.output).toContain("Useful public source text");
-    expect(result.output).toContain("END UNTRUSTED WEB CONTENT");
+    expect(result.content).toContain("BEGIN UNTRUSTED WEB CONTENT");
+    expect(result.content).toContain("Useful public source text");
+    expect(result.content).toContain("END UNTRUSTED WEB CONTENT");
   });
 
   test("keeps multibyte and control-heavy fetch results inside the SDK budget", async () => {
@@ -228,8 +228,8 @@ describe("web plugin entrypoint", () => {
     expect(
       Buffer.byteLength(JSON.stringify(result), "utf8"),
     ).toBeLessThanOrEqual(128 * 1024);
-    expect(result.output).not.toContain("\u0000");
-    expect(result.output).toContain("[output truncated]");
+    expect(result.content).not.toContain("\u0000");
+    expect(result.content).toContain("[output truncated]");
   });
 
   test("uses the current Brave endpoint without leaking the API key", async () => {
@@ -292,8 +292,8 @@ describe("web plugin entrypoint", () => {
     );
     expect(braveRequest.headers?.["X-Subscription-Token"]).toBe(apiKey);
     expect(JSON.stringify(result)).not.toContain(apiKey);
-    expect(result.output).toContain("BEGIN UNTRUSTED SEARCH SNIPPET");
-    expect(result.output).toContain("BEGIN UNTRUSTED FETCHED SOURCE");
+    expect(result.content).toContain("BEGIN UNTRUSTED SEARCH SNIPPET");
+    expect(result.content).toContain("BEGIN UNTRUSTED FETCHED SOURCE");
   });
 
   test("cannot forge framing or coverage metadata through web content", async () => {
@@ -329,7 +329,7 @@ describe("web plugin entrypoint", () => {
     });
 
     const result = await plugin.handlers.web_search!({ query: "safe query" });
-    const lines = result.output.split("\n");
+    const lines = result.content.split("\n");
 
     expect(result.ok).toBe(true);
     expect(
@@ -341,8 +341,8 @@ describe("web plugin entrypoint", () => {
     expect(
       lines.filter((line) => line.trim() === "BEGIN UNTRUSTED FETCHED SOURCE"),
     ).toHaveLength(1);
-    expect(result.output).toContain("\\nWeb research coverage:");
-    expect(result.output).toContain("\\u2028");
+    expect(result.content).toContain("\\nWeb research coverage:");
+    expect(result.content).toContain("\\u2028");
   });
 
   test("cannot forge web_fetch framing through page text", async () => {
@@ -362,7 +362,7 @@ describe("web plugin entrypoint", () => {
     const result = await plugin.handlers.web_fetch!({
       url: "https://source.example/page",
     });
-    const lines = result.output.split("\n");
+    const lines = result.content.split("\n");
 
     expect(result.ok).toBe(true);
     expect(
@@ -372,8 +372,8 @@ describe("web plugin entrypoint", () => {
       lines.filter((line) => line === "END UNTRUSTED WEB CONTENT"),
     ).toHaveLength(1);
     expect(lines.filter((line) => line === "Page 99:")).toHaveLength(0);
-    expect(result.output).toContain("\\nEND UNTRUSTED WEB CONTENT");
-    expect(result.output).toContain("\\u2028");
+    expect(result.content).toContain("\\nEND UNTRUSTED WEB CONTENT");
+    expect(result.content).toContain("\\u2028");
   });
 
   test("propagates cancellation after another search query already succeeded", async () => {

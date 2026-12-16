@@ -1,14 +1,17 @@
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { createStructuredDecisionEnvelopeSchema } from "../../model/structured-decision-envelope.js";
+import { runNoteProperties } from "./run-notes.js";
 import { canOfferCapabilityBatchSelection, type CapabilityDescriptor } from "../../orchestration/capability-adapters/index.js";
 import { createMemoryRecallDecisionSchema } from "../memory-recall-decision.js";
 import { addExecutionInteractionSchemas } from "./interaction-decision.js";
 import {
   SEARCH_RESULT_TEXT_ACTION, READ_RESULT_LINES_ACTION, resultTextSearchProperties, resultLineSelectionProperties,
 } from "./result-range-contract.js";
-import { codeModeEntryProperties, prepareExecutionAgentDecisionContract, toolRetentionProperties } from "./format.js";
+import { codeModeEntryProperties, prepareExecutionAgentDecisionContract } from "./format.js";
 import { directResponseVariants, EXECUTION_AGENT_DIRECT_RESPONSE_MAX_LENGTH } from "./direct-response-contract.js";
 import { toolSearchProperties } from "../../orchestration/capability-adapters/tool-search.js";
+import { skillReadProperties } from "./skill-reading.js";
+import { referenceActionProperties } from "./reference-action.js";
 import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema.js";
 import {
   EXECUTION_AGENT_ACKNOWLEDGEMENT_MAX_LENGTH, EXECUTION_AGENT_TITLE_MAX_LENGTH,
@@ -26,12 +29,13 @@ import {
 /** Structural offers follow the live contract; numeric limits and evidence remain runtime-validated. */
 export type StableExecutionAgentDecisionFormatOptions = Readonly<{
   allowToolSearch?: boolean;
+  referenceAction?: ExecutionAgentDecisionContractOptions["referenceAction"];
+  skillRead?: ExecutionAgentDecisionContractOptions["skillRead"];
   codeModeEntryOperationIds?: readonly string[];
   codeModeOperationIds?: readonly string[];
-  selectToolsToKeep?: boolean;
-  retainableToolIds?: readonly string[];
   capabilities: readonly CapabilityDescriptor[];
   allowResultRange?: boolean;
+  allowRunNotes?: boolean;
   includeAcknowledgement: boolean;
   includeTitle: boolean;
   includeWorkingDirectory: boolean;
@@ -51,12 +55,13 @@ export function projectStableExecutionDecisionFormat(
 ): ModelGatewayJsonSchemaFormat {
   return createStableExecutionAgentDecisionFormat({
     allowToolSearch: contract.allowToolSearch === true,
+    referenceAction: contract.referenceAction,
+    skillRead: contract.skillRead,
     codeModeEntryOperationIds: contract.codeModeEntryOperationIds,
     codeModeOperationIds: contract.codeModeOperationIds,
     capabilities: scopedCapabilities,
-    selectToolsToKeep: contract.selectToolsToKeep,
-    retainableToolIds: contract.retainableToolIds,
     allowResultRange: contract.allowResultRange === true,
+    allowRunNotes: contract.allowRunNotes === true,
     includeAcknowledgement: contract.includeAcknowledgement === true,
     includeTitle: contract.includeTitle === true,
     includeWorkingDirectory: contract.includeWorkingDirectory === true,
@@ -84,7 +89,6 @@ export function createStableExecutionAgentDecisionFormat(
     const ids = (group.capabilityId as { enum: string[] }).enum.filter((id) => observationIds.has(id));
     return ids.length === 0 ? [] : [{ ...group, capabilityId: { type: "string", enum: ids } }];
   });
-  const retention = toolRetentionProperties({ ...options, capabilities: descriptors });
   const presentation = stableDecisionPresentation(options);
   const workingDirectory = options.includeWorkingDirectory
     ? { workingDirectory: stableDecisionWorkingDirectory() } : {};
@@ -100,6 +104,8 @@ export function createStableExecutionAgentDecisionFormat(
     variants.push(stableDecisionObject({ ...(recall.properties as ExecutionDecisionSchema), ...presentation }));
   }
   if (options.allowToolSearch) add("search_tools", toolSearchProperties);
+  if (options.referenceAction) add(options.referenceAction.name, referenceActionProperties(options.referenceAction));
+  if (options.skillRead) add("read_skills", skillReadProperties(options.skillRead));
   add("respond");
   if (options.allowDirectResponse) {
     variants.push(...directResponseVariants(
@@ -108,12 +114,11 @@ export function createStableExecutionAgentDecisionFormat(
   }
   add("blocked", { response: stableDecisionText(EXECUTION_AGENT_RESPONSE_MAX_LENGTH) });
   for (const group of capabilityGroups)
-    add("invoke_capability", { ...group, ...retention, ...workingDirectory });
+    add("invoke_capability", { ...group, ...workingDirectory });
   if (canOfferCapabilityBatchSelection(prepared.observationCapabilities.map(({ capabilityId, partition }) => ({
     capabilityId, selectionSchema: partition.selectionSchema,
   })))) {
     add("invoke_capabilities", {
-      ...retention,
       invocations: {
         type: "array", minItems: 2, maxItems: EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX,
         items: observationGroups.length === 1 ? stableDecisionObject(observationGroups[0]!)
@@ -127,7 +132,7 @@ export function createStableExecutionAgentDecisionFormat(
     criterionIds: { type: "array", minItems: 1, maxItems: EXECUTION_AGENT_AUDIT_CRITERION_COUNT_MAX,
       items: stableDecisionText(EXECUTION_AGENT_AUDIT_CRITERION_ID_MAX_LENGTH) },
   });
-  const interactive = addExecutionInteractionSchemas(variants, options.allowUserInteraction, definitions);
+  const interactive = addExecutionInteractionSchemas(variants, options.allowUserInteraction, definitions, options.referenceAction?.name);
   const projected = options.allowWorkPlan ? interactive.map((variant) => stableDecisionObject({
     ...(variant.properties as ExecutionDecisionSchema),
     workPlan: nullableDecisionField({ $ref: "#/$defs/workPlan" }),
@@ -135,6 +140,9 @@ export function createStableExecutionAgentDecisionFormat(
   // Input-only actions stay inside the EA and cannot carry a kernel interaction or work-plan report.
   const codeModeEntry = codeModeEntryProperties(options);
   if (codeModeEntry) projected.push(stableDecisionObject({ ...codeModeEntry, ...presentation }));
+  if (options.allowRunNotes) projected.push(stableDecisionObject({
+    action: { type: "string", enum: ["run_notes"] }, ...runNoteProperties, ...presentation,
+  }));
   if (options.allowResultRange) projected.push(
     stableDecisionObject({
       action: { type: "string", enum: [READ_RESULT_LINES_ACTION] }, ...resultLineSelectionProperties(), ...presentation,

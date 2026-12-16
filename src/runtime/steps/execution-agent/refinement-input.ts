@@ -31,6 +31,7 @@ import { appendRequestSteeringContext } from "../../request/request-steering-con
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
 import type { ExecutionAgentCapabilityInvocation } from "./contracts.js";
 import { projectSelectedControlsEvidence } from "./controls-evidence.js";
+import { withWriterLookups } from "./writer-lookup-evidence.js";
 import { buildExecutionRefinementStateMessage } from "./state-context.js";
 
 export type PendingExecutionRefinement = Readonly<{
@@ -193,22 +194,23 @@ export function buildExecutionControlsRefinementInput(
     onEvent: request.onEvent,
     deferCompactionFailure: true,
   });
+  const controller = createExecutionHistoryReferenceCompactionController(
+    request, historyMemory,
+    createModelStepCompactionController(request, {
+      call: {
+        roleId: options.call.roleId,
+        callId: options.call.callId,
+        objective: evidence.preservationObjective,
+      },
+      sourceRevision: options.head.revision,
+      scopeId: evidence.scopeId,
+      consumer: CAPABILITY_CONTROLS_MODEL_STEP,
+      hasVerifiedCompactedEvidence: evidence.hasVerifiedCompactedEvidence,
+      allowedConsumers: Object.freeze([CAPABILITY_CONTROLS_MODEL_STEP]),
+    }),
+  );
   return Object.freeze({
     messages: context.messages,
-    contextCompaction: createExecutionHistoryReferenceCompactionController(
-      request, historyMemory,
-      createModelStepCompactionController(request, {
-        call: {
-          roleId: options.call.roleId,
-          callId: options.call.callId,
-          objective: evidence.preservationObjective,
-        },
-        sourceRevision: options.head.revision,
-        scopeId: evidence.scopeId,
-        consumer: CAPABILITY_CONTROLS_MODEL_STEP,
-        hasVerifiedCompactedEvidence: evidence.hasVerifiedCompactedEvidence,
-        allowedConsumers: Object.freeze([CAPABILITY_CONTROLS_MODEL_STEP]),
-      }),
-    ),
+    contextCompaction: withWriterLookups(request, options.call, options.steeringSnapshot.version, evidence, controller),
   });
 }

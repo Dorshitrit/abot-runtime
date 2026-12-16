@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { projectSingleCopyOutputSummary } from "../../context/capability-result-output-summary.js";
-import type { RequestToolResult } from "../../context/request-tool-results.js";
 import { isSemanticCompactionSha256Fingerprint, type SemanticCompactionDigest } from "../../context/semantic-compaction/contracts.js";
 import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "../../context/semantic-compaction/evidence-scope.js";
 import { exactKeys, isRecord } from "../../validation/strict-record.js";
@@ -181,10 +179,8 @@ function observationViewFingerprint(row: Record<string, unknown>): string | unde
       row.summaryProjection !== undefined || row.supersededByExecutionIds !== undefined ||
       !isRecord(row.adapterResult)) return undefined;
   if (row.adapterResult.kind === "registered_tool_execution_result_v1" &&
-      (!isRecord(row.adapterResult.result) || typeof row.adapterResult.result.output !== "string")) return undefined;
-  // Both lanes already own their visible fields. Only the exact registered summary/output alias may differ.
-  const view = projectSingleCopyOutputSummary(row as unknown as RequestToolResult);
-  return workerReportSummaryFingerprint(JSON.stringify(view));
+      (!isRecord(row.adapterResult.result) || typeof row.adapterResult.result.content !== "string")) return undefined;
+  return workerReportSummaryFingerprint(JSON.stringify(row));
 }
 
 function readOwnObservations(report: Record<string, unknown>, results: readonly unknown[]): readonly OwnObservationView[] {

@@ -72,7 +72,7 @@ test("snapshot and approval restore retain both execution digests and the unchan
     dependencyResultRefs: f.workers.map(({ resultRef }) => resultRef),
   });
   const resumed = projectReviewerReviewSnapshot({ requestId: f.request.requestId, requestObjective: f.request.prompt,
-    ledger, call: activeCoreSkillCall(ledger), referenceDataBudget: { maxTokens: 100_000 },
+    ledger, call: activeCoreSkillCall(ledger), contentBudget: { maxTokens: 100_000 },
     contextCompactionStore: approval, trace: false });
   expect(resumed.evidence).toEqual(expected.evidence);
 });
@@ -190,8 +190,8 @@ function parse(message: ChatMessage): ReviewerAudit | undefined {
   try { return JSON.parse(message.content); } catch { return undefined; }
 }
 
-function compactedSources(evidence: readonly { referenceData?: string }[]) {
-  return evidence.map((item) => JSON.parse(item.referenceData!).source as {
+function compactedSources(evidence: readonly { content?: string }[]) {
+  return evidence.map((item) => JSON.parse(item.content!).source as {
     sourceRef: string; sourceFingerprint: string; digest: string;
   });
 }
@@ -228,7 +228,7 @@ async function fixture(workerCount = 2) {
     const executionId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
     await commitSkillFixture(f.ledger, { authority: "runtime", type: "settle_capability_execution",
       callId: worker.callId, executionId, outcome: "succeeded", observedEffect: "observation",
-      summary: `Worker ${index + 1} observed the target.`, referenceData: `RAW_WORKER_${index + 1}_EVIDENCE`,
+      summary: `Worker ${index + 1} observed the target.`, content: `RAW_WORKER_${index + 1}_EVIDENCE`,
       exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter",
         status: "executed", ok: true, payload: { observed: `target-${index + 1}` } },
     });
@@ -260,7 +260,7 @@ async function fixture(workerCount = 2) {
   return { ...f, call, workers, skillSource,
     project(store = f.store) {
       return projectReviewerReviewSnapshot({ requestId: f.request.requestId, requestObjective: f.request.prompt,
-        ledger: f.ledger, call, referenceDataBudget: { maxTokens: 100_000 },
+        ledger: f.ledger, call, contentBudget: { maxTokens: 100_000 },
         contextCompactionStore: store, trace: false });
     },
   };

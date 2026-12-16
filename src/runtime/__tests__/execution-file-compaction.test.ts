@@ -5,6 +5,7 @@ import { createFilePayloadCompactionController } from "../request/execution-file
 import { routeFilePayloadAuthor } from "../request/execution-file-payload/author.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { captureRequestContextCompaction, restoreRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
+import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/contracts.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { semanticCompactionReplacementSlots } from "./support/semantic-compaction-replacement-fixture.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
@@ -55,7 +56,11 @@ test.each(["EXACT_TARGET\r\n", ""])("range evidence keeps selected source %j exa
   expect(JSON.stringify(prepared.preparation.messages)).not.toContain("UNREAD_FILE_CONTENT");
   await prepared.preparation.commit();
   const snapshot = captureRequestContextCompaction(f.request.contextCompactionStore!);
-  expect(snapshot.sources).toEqual(projection.resultSourceOverrides);
+  expect(projection.resultSourceOverrides).toEqual([]);
+  const content = JSON.stringify(original);
+  expect(snapshot.sources).toEqual([{
+    sourceRef: "payload-result:execution-1", content, sourceFingerprint: hash(content),
+  }]);
   expect(JSON.stringify(snapshot)).not.toContain("UNREAD_FILE_CONTENT");
 
   const restored = restoreRequestContextCompaction(JSON.parse(JSON.stringify(snapshot)));

@@ -93,8 +93,8 @@ describe.each([
       expect(serialized).not.toContain("SECRET_COMMAND");
       expect(serialized).not.toContain("PRIVATE_MANIFEST_BODY");
       expect(serialized.length).toBeLessThanOrEqual(4_000);
-      expect(result.output).not.toContain("src/index.ts");
-      expect(result.output).not.toContain("Package scripts:");
+      expect(result.content).not.toContain("src/index.ts");
+      expect(result.content).not.toContain("Package scripts:");
       expect(await readFile(packagePath, "utf8")).toBe(original);
     },
     20_000,
@@ -163,14 +163,14 @@ describe.each([
       ok: false,
       errorCode: "runtime_tool_path_symlink_escape",
       error: expect.stringContaining(JSON.stringify(name)),
-      output: refused.error,
+      content: refused.error,
       producedNewInformation: false,
     });
     expect(refused.data).toBeUndefined();
-    expect(refused.output).toContain("within the allowed directory");
-    expect(refused.output).not.toContain(context.rootDir);
-    expect(refused.output).not.toContain("private-target");
-    expect(refused.output).not.toContain("private-name");
+    expect(refused.content).toContain("within the allowed directory");
+    expect(refused.content).not.toContain(context.rootDir);
+    expect(refused.content).not.toContain("private-target");
+    expect(refused.content).not.toContain("private-name");
   });
 
   test("retains oversized and malformed package summary semantics", async () => {

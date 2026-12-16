@@ -95,13 +95,13 @@ export async function createRequestPluginSnapshotFixture(
       },
       implementation: async (params) => {
         executed(selected ?? "fixture-local", params.channel);
-        return successResult({ output: "fixture observation" });
+        return successResult({ content: "fixture observation" });
       },
     }));
   });
   const unrelated = fixtureModule("fixture_basic", async (params) => {
     executed("fixture-basic", params.channel);
-    return successResult({ output: "fixture observation" });
+    return successResult({ content: "fixture observation" });
   });
   const modules = onlyUnrelated
     ? [unrelated]

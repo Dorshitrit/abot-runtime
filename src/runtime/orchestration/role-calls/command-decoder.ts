@@ -227,58 +227,17 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
           }
         : { ok: false, code: "invalid_command" };
     case "settle_capability_execution": {
-      const references = parseCapabilityResultReferences(input.references);
-      const exactResult = parseOptionalCapabilityAdapterResult(
-        input.exactResult,
-      );
-      return exactKeys(
-        input,
-        [
-          "authority",
-          "type",
-          "callId",
-          "executionId",
-          "outcome",
-          "observedEffect",
-          "summary",
-          "exactResult",
-        ],
-        ["outcomeFingerprint", "referenceData", "references"],
-      ) &&
-        input.authority === "runtime" &&
+      const settlement = parseCapabilitySettlement(input, ["authority", "type", "callId"]);
+      return input.authority === "runtime" &&
         typeof input.callId === "string" &&
-        typeof input.executionId === "string" &&
-        (input.outcome === "succeeded" || input.outcome === "failed") &&
-        (input.outcomeFingerprint === undefined ||
-          isRoleOperationOutcomeFingerprintForOutcome(
-            input.outcomeFingerprint,
-            input.outcome,
-          )) &&
-        isRoleCapabilityObservedEffect(input.observedEffect) &&
-        typeof input.summary === "string" &&
-        (input.referenceData === undefined ||
-          typeof input.referenceData === "string") &&
-        references !== null &&
-        exactResult !== null &&
-        exactResult !== undefined
+        settlement
         ? {
             ok: true,
             value: {
               authority: "runtime",
               type: "settle_capability_execution",
               callId: input.callId,
-              executionId: input.executionId,
-              outcome: input.outcome,
-              ...(typeof input.outcomeFingerprint === "string"
-                ? { outcomeFingerprint: input.outcomeFingerprint }
-                : {}),
-              observedEffect: input.observedEffect,
-              summary: input.summary,
-              ...(typeof input.referenceData === "string"
-                ? { referenceData: input.referenceData }
-                : {}),
-              ...(references ? { references } : {}),
-              exactResult,
+              ...settlement,
             },
           }
         : { ok: false, code: "invalid_command" };
@@ -450,54 +409,52 @@ function parseCapabilityBatchSettlements(
 ): readonly RoleCapabilityBatchSettlement[] | undefined {
   if (!Array.isArray(input) || input.length < 2) return undefined;
   const seen = new Set<string>();
-  const settlements = input.map((entry) => {
-    const exactResult = isRecord(entry)
-      ? parseOptionalCapabilityAdapterResult(entry.exactResult)
-      : null;
-    if (
-      !isRecord(entry) ||
-      !exactKeys(
-        entry,
-        ["executionId", "outcome", "observedEffect", "summary", "exactResult"],
-        ["outcomeFingerprint", "referenceData", "references"],
-      ) ||
-      typeof entry.executionId !== "string" ||
-      entry.executionId.length === 0 ||
-      seen.has(entry.executionId) ||
-      (entry.outcome !== "succeeded" && entry.outcome !== "failed") ||
-      (entry.outcomeFingerprint !== undefined &&
-        !isRoleOperationOutcomeFingerprintForOutcome(
-          entry.outcomeFingerprint,
-          entry.outcome,
-        )) ||
-      !isRoleCapabilityObservedEffect(entry.observedEffect) ||
-      typeof entry.summary !== "string" ||
-      (entry.referenceData !== undefined &&
-        typeof entry.referenceData !== "string") ||
-      parseCapabilityResultReferences(entry.references) === null ||
-      exactResult === null ||
-      exactResult === undefined
-    ) {
+  const settlements: RoleCapabilityBatchSettlement[] = [];
+  for (const entry of input) {
+    const settlement = parseCapabilitySettlement(entry);
+    if (!settlement || !settlement.executionId || seen.has(settlement.executionId))
       return undefined;
-    }
-    seen.add(entry.executionId);
-    const references = parseCapabilityResultReferences(entry.references);
-    return Object.freeze({
-      executionId: entry.executionId,
-      outcome: entry.outcome,
-      ...(typeof entry.outcomeFingerprint === "string"
-        ? { outcomeFingerprint: entry.outcomeFingerprint }
-        : {}),
-      observedEffect: entry.observedEffect,
-      summary: entry.summary,
-      ...(typeof entry.referenceData === "string"
-        ? { referenceData: entry.referenceData }
-        : {}),
-      ...(references ? { references } : {}),
-      exactResult,
-    });
+    seen.add(settlement.executionId);
+    settlements.push(settlement);
+  }
+  return Object.freeze(settlements);
+}
+
+function parseCapabilitySettlement(
+  entry: unknown,
+  commandKeys: readonly string[] = [],
+): RoleCapabilityBatchSettlement | undefined {
+  if (
+    !isRecord(entry) ||
+    !exactKeys(
+      entry,
+      [...commandKeys, "executionId", "outcome", "observedEffect", "exactResult"],
+      ["outcomeFingerprint", "summary", "content", "references"],
+    ) ||
+    typeof entry.executionId !== "string" ||
+    (entry.outcome !== "succeeded" && entry.outcome !== "failed") ||
+    (entry.outcomeFingerprint !== undefined &&
+      !isRoleOperationOutcomeFingerprintForOutcome(entry.outcomeFingerprint, entry.outcome)) ||
+    !isRoleCapabilityObservedEffect(entry.observedEffect) ||
+    (entry.summary !== undefined && typeof entry.summary !== "string") ||
+    (entry.content !== undefined && typeof entry.content !== "string")
+  ) {
+    return undefined;
+  }
+  const exactResult = parseOptionalCapabilityAdapterResult(entry.exactResult);
+  const references = parseCapabilityResultReferences(entry.references);
+  if (!exactResult || references === null) return undefined;
+
+  return Object.freeze({
+    executionId: entry.executionId,
+    outcome: entry.outcome,
+    ...(typeof entry.outcomeFingerprint === "string"
+      ? { outcomeFingerprint: entry.outcomeFingerprint }
+      : {}),
+    observedEffect: entry.observedEffect,
+    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+    ...(entry.content !== undefined ? { content: entry.content } : {}),
+    ...(references ? { references } : {}),
+    exactResult,
   });
-  return settlements.some((settlement) => settlement === undefined)
-    ? undefined
-    : Object.freeze(settlements as RoleCapabilityBatchSettlement[]);
 }

@@ -182,10 +182,15 @@ describe("EA selected Controls evidence projection", () => {
       state: {
         ...head.state,
         capabilityExecutions: head.state.capabilityExecutions.map(
-          (execution) => ({
-            ...execution,
-            referenceData: "CHANGED_SOURCE_BYTES",
-          }),
+          (execution) => {
+            const adapter = execution.exactResult;
+            if (adapter?.kind !== "generic_capability_result_v1" || !adapter.payload ||
+              typeof adapter.payload !== "object" || Array.isArray(adapter.payload))
+              throw new Error("fixture_generic_payload_expected");
+            return { ...execution, exactResult: {
+              ...adapter, payload: { ...adapter.payload, content: "CHANGED_SOURCE_BYTES" },
+            } };
+          },
         ),
       },
     };

@@ -18,7 +18,7 @@ import {
 
 type Fixture = Awaited<ReturnType<typeof createCoreSkillContextFixture>>;
 const body = "CAPTURED_PROCEDURE_BODY: perform only the assigned verification.";
-const referenceDataBudget = { maxTokens: 100_000 };
+const contentBudget = { maxTokens: 100_000 };
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
@@ -34,7 +34,7 @@ function coreMessages(messages: readonly ChatMessage[]) {
 }
 function registeredResult(tool = "abot_skills", ok = true): CapabilityAdapterResult {
   return { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { tool, ok, producedNewInformation: ok, output: body } };
+    result: { tool, ok, producedNewInformation: ok, content: body } };
 }
 async function workerResult(f: Fixture, options: {
   capabilityId?: string; result?: CapabilityAdapterResult; failed?: boolean;
@@ -50,7 +50,8 @@ async function workerResult(f: Fixture, options: {
     authority: "runtime", type: "settle_capability_execution", callId: worker.callId,
     executionId: started.effect.executionId, outcome: options.failed ? "failed" : "succeeded",
     observedEffect: options.failed ? "none" : "observation", summary: "Read completed.",
-    referenceData: body, exactResult: options.result ?? registeredResult(),
+    ...(options.result?.kind === "generic_capability_result_v1" ? { content: body } : {}),
+    exactResult: options.result ?? registeredResult(),
   });
   await f.finish();
   return started.effect.executionId;
@@ -69,7 +70,7 @@ async function openReviewer(f: Fixture, includeWorker = true) {
       steps: { "reviewer.decision": "reviewer.decision", "context.compact": "context.compact" } } },
   });
   const snapshot = projectReviewerReviewSnapshot({ requestId: request.requestId,
-    requestObjective: request.prompt, ledger: f.ledger, call, referenceDataBudget });
+    requestObjective: request.prompt, ledger: f.ledger, call, contentBudget });
   return { call, request, snapshot };
 }
 function gapDecision(messages: readonly ChatMessage[]) {
@@ -119,14 +120,14 @@ test.each(["read_skill", "read_skills"])("marks canonical Worker %s in the exist
   const executionId = await workerResult(f, { capabilityId });
   const { call, request, snapshot } = await openReviewer(f);
   expect(snapshot.evidence).toHaveLength(1);
-  expect(snapshot.evidence[0]).toMatchObject({ kind: "skill_guidance", referenceData: body });
+  expect(snapshot.evidence[0]).toMatchObject({ kind: "skill_guidance", content: body });
   expect(snapshot.evidence[0]!.evidenceRef).toContain(executionId);
-  const tagged = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, referenceDataBudget });
+  const tagged = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, contentBudget });
   const neutralSnapshot = { ...snapshot, evidence: snapshot.evidence.map((entry) => ({
     ...entry, kind: "capability_execution",
   })) };
   const neutral = reviewerInput.buildReviewerDecisionInput(request, {
-    call, snapshot: neutralSnapshot, referenceDataBudget,
+    call, snapshot: neutralSnapshot, contentBudget,
   });
   const appendices = (messages: readonly ChatMessage[]) => messages
     .filter(({ content }) => content.includes("BEGIN BOUNDED EVIDENCE CONTENT"));
@@ -160,8 +161,8 @@ test.each([
   const f = await createCoreSkillContextFixture();
   await workerResult(f, options);
   const { call, request, snapshot } = await openReviewer(f);
-  expect(snapshot.evidence[0]).toMatchObject({ kind: "capability_execution", referenceData: body });
-  const input = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, referenceDataBudget });
+  expect(snapshot.evidence[0]).toMatchObject({ kind: "capability_execution", content: body });
+  const input = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, contentBudget });
   expect(input.context.messages[0]!.content).not.toContain(KNOWLEDGE_SKILL_GUIDANCE_INSTRUCTION);
   expect(capsule(input.context.messages, "runtime_reviewer_audit_v4").effects[0]).not.toHaveProperty("purpose");
   const appendix = input.context.messages.find(({ content }) => content.includes("BEGIN BOUNDED EVIDENCE CONTENT"))!;
@@ -173,7 +174,7 @@ test("a Worker Skill outside the Reviewer's explicit dependencies remains out of
   await workerResult(f);
   const { call, request, snapshot } = await openReviewer(f, false);
   expect(snapshot.evidence).toEqual([]);
-  const input = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, referenceDataBudget });
+  const input = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, contentBudget });
   expect(JSON.stringify(input.context.messages)).not.toContain(body);
   expect(input.context.messages[0]!.content).not.toContain(KNOWLEDGE_SKILL_GUIDANCE_INSTRUCTION);
 });
@@ -205,7 +206,7 @@ test("guidance is accounted in assessment and final input while the empty option
   await f.read([{ ...CORE_SKILL_DOCUMENT, content: "BUDGETED_SKILL_DETAIL ".repeat(600) }]);
   const skillGuidanceMessages = buildCoreSkillReadContextMessages(f.ledger.current(), "delegate");
   const { call, request, snapshot } = await openReviewer(f);
-  const options = { call, snapshot, referenceDataBudget };
+  const options = { call, snapshot, contentBudget };
   const plain = reviewerInput.buildReviewerDecisionInput(request, options);
   const empty = reviewerInput.buildReviewerDecisionInput(request, { ...options, skillGuidanceMessages: [] });
   expect(empty.context).toEqual(plain.context);
@@ -248,13 +249,13 @@ test("a verified Worker Skill digest keeps its guidance marker without restoring
   });
   const { call, request } = await openReviewer(f);
   const snapshot = projectReviewerReviewSnapshot({ requestId: request.requestId,
-    requestObjective: request.prompt, ledger: f.ledger, call, referenceDataBudget,
+    requestObjective: request.prompt, ledger: f.ledger, call, contentBudget,
     contextCompactionStore: f.store });
   expect(snapshot.evidence[0]!.kind).toBe("skill_guidance");
-  expect(JSON.parse(snapshot.evidence[0]!.referenceData!)).toMatchObject({
+  expect(JSON.parse(snapshot.evidence[0]!.content!)).toMatchObject({
     kind: "runtime_reviewer_compacted_evidence_v1", source: { sourceRef: executionId, digest },
   });
-  const input = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, referenceDataBudget });
+  const input = reviewerInput.buildReviewerDecisionInput(request, { call, snapshot, contentBudget });
   expect(input.context.messages[0]!.content).toContain(KNOWLEDGE_SKILL_GUIDANCE_INSTRUCTION);
   expect(JSON.stringify(input.context.messages)).toContain(digest);
   expect(JSON.stringify(input.context.messages)).not.toContain(body);

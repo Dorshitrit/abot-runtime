@@ -1,3 +1,4 @@
+import { RESULT_SUMMARY_MAX_LENGTH } from "../../../capabilities/result-content.js";
 import type { CapabilityDiscovery } from "./capability-discovery.js";
 import type { WorkerReportBinding } from "./worker-report-binding.js";
 import type {
@@ -5,6 +6,7 @@ import type {
   CanonicalStateHeadTransactionFailureCode,
 } from "../state-head.js";
 import type { CapabilityAdapterResult } from "../capability-adapters/result.js";
+import type { ResultContent } from "../capability-adapters/result-content.js";
 import type { RuntimeDelegateRoleId, RuntimeRoleId } from "../roles.js";
 import type {
   RoleOperationFingerprint,
@@ -29,14 +31,14 @@ export const ROLE_CALL_LEDGER_HEAD_KIND =
   "runtime_role_call_ledger_v18" as const;
 export const ROLE_CALL_OBJECTIVE_MAX_LENGTH = 8_192;
 /** Bounds structured receipts, capability summaries and diagnostics, not role-result prose. */
-export const ROLE_CALL_RESULT_MAX_LENGTH = 8_192;
+export const ROLE_CALL_RESULT_MAX_LENGTH = RESULT_SUMMARY_MAX_LENGTH;
 export const ROLE_CALL_RESPONSE_MAX_LENGTH = 65_536;
 export const ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH = 256;
 export const ROLE_CAPABILITY_ID_MAX_LENGTH = 128;
 export const ROLE_CAPABILITY_EXECUTION_LIMIT_MAX = 192;
 export const ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX = 64;
 export const ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH = 4_096;
-export const ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH = 32_768;
+export const ROLE_CAPABILITY_CONTENT_MAX_LENGTH = 32_768;
 export const ROLE_CAPABILITY_INVOCATION_INTENT_MAX_LENGTH =
   ROLE_CALL_OBJECTIVE_MAX_LENGTH;
 /**
@@ -255,8 +257,10 @@ export type RoleCapabilityExecution = Readonly<{
   outcome: RoleCapabilityExecutionOutcome | null;
   outcomeFingerprint: RoleOperationOutcomeFingerprint | null;
   observedEffect: RoleCapabilityObservedEffect | null;
-  summary: string | null;
-  referenceData?: string;
+  /** Independent runtime evidence only. Producer text stays on exactResult. */
+  assessment?: Readonly<ResultContent>;
+  /** Only an explicit runtime summary may stand in for the producer in a restricted view. */
+  receiptSource?: "assessment";
   references?: readonly RoleCapabilityResultReference[];
   /** Canonical adapter/plugin envelope; required for every settled execution. */
   exactResult?: CapabilityAdapterResult;
@@ -341,18 +345,10 @@ export type BeginRoleCapabilityExecutionCommand = Readonly<{
   actionFingerprint?: RoleOperationFingerprint;
 }>;
 
-export type SettleRoleCapabilityExecutionCommand = Readonly<{
+export type SettleRoleCapabilityExecutionCommand = RoleCapabilityBatchSettlement & Readonly<{
   authority: "runtime";
   type: "settle_capability_execution";
   callId: string;
-  executionId: string;
-  outcome: RoleCapabilityExecutionOutcome;
-  outcomeFingerprint?: RoleOperationOutcomeFingerprint;
-  observedEffect: RoleCapabilityObservedEffect;
-  summary: string;
-  referenceData?: string;
-  references?: readonly RoleCapabilityResultReference[];
-  exactResult: CapabilityAdapterResult;
 }>;
 
 export type RoleCapabilityObservationBatchEntry = Readonly<{
@@ -371,13 +367,11 @@ export type BeginRoleCapabilityBatchCommand = Readonly<{
   entries: readonly RoleCapabilityObservationBatchEntry[];
 }>;
 
-export type RoleCapabilityBatchSettlement = Readonly<{
+export type RoleCapabilityBatchSettlement = Readonly<Partial<ResultContent> & {
   executionId: string;
   outcome: RoleCapabilityExecutionOutcome;
   outcomeFingerprint?: RoleOperationOutcomeFingerprint;
   observedEffect: RoleCapabilityObservedEffect;
-  summary: string;
-  referenceData?: string;
   references?: readonly RoleCapabilityResultReference[];
   exactResult: CapabilityAdapterResult;
 }>;
@@ -394,7 +388,7 @@ export type UpdateRoleCapabilityScopeCommand = Readonly<{
   type: "update_capability_scope";
   callId: string;
   invocationAttempt: number;
-  mode: "open" | "extend" | "discover" | "retain";
+  mode: "open" | "extend" | "discover";
   discovery?: CapabilityDiscovery;
   catalogGroupIds: readonly string[];
 }>;
@@ -490,7 +484,7 @@ export type RoleCallCommitEffect =
   | Readonly<{
       type: "capability_scope_updated";
       callId: string;
-      mode: "open" | "extend" | "discover" | "retain";
+      mode: "open" | "extend" | "discover";
       catalogGroupIds: readonly string[];
     }>
   | Readonly<{

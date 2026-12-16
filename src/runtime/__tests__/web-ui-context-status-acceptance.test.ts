@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { enrichEventPayload } from "../events/event-status.js";
+import { projectRolePresentationEvent } from "../events/role-presentation.js";
 // @ts-expect-error Browser-only component has no declaration surface.
 import { createConversationStatus } from "../../web-ui/app/components/conversation-status.js";
 import { createComposerContextDom } from "./support/composer-context-window-dom.js";
@@ -33,6 +35,85 @@ function statusHarness() {
     },
   };
 }
+
+function decisionActivity(eventSequence: number, reviewing: boolean) {
+  const payload = projectRolePresentationEvent("execution_agent", "runtime.state", {
+    stage: "supervisor", phase: "working", message: "Processing the request...",
+    ...(reviewing ? { reason: "reviewing_earlier_results" } : {}),
+  });
+  return enrichEventPayload({
+    type: "event", name: "runtime.state", requestId: "request-1", eventSequence, ...payload,
+  });
+}
+
+describe("reviewing earlier results", () => {
+  test("keeps one live label across lookups, provider usage and snapshots without timeline rows", () => {
+    const h = statusHarness();
+    h.send(contextSnapshotEvent());
+    h.status.render();
+    expect(h.node.textContent).toBe("Making a decision");
+    const usage = (eventSequence: number, invocationId: string) => ({
+      type: "event", name: "context.window.provider_usage", requestId: "request-1",
+      eventSequence, invocationId, inputTokens: 500,
+    });
+    h.send(usage(11, "invocation-1"));
+    for (const event of [
+      decisionActivity(12, true),
+      contextSnapshotEvent({ eventSequence: 13, invocationId: "second" }),
+      usage(14, "second"),
+      decisionActivity(15, true),
+      contextSnapshotEvent({ eventSequence: 16, invocationId: "third" }),
+      usage(17, "third"),
+    ]) {
+      h.send(event);
+      h.status.render();
+      expect(h.node.textContent).toBe("Reviewing earlier results");
+    }
+    expect(h.state.events).toHaveLength(0);
+    expect(h.container.children).toEqual([h.node]);
+    h.send(contextSnapshotEvent({ eventSequence: 18, invocationId: "file", modelStep: "execution.file_payload.raw" }));
+    h.status.render();
+    expect(h.node.textContent).toBe("Preparing file content");
+    h.send(contextSnapshotEvent({ eventSequence: 19, invocationId: "answer", modelStep: "execution.response" }));
+    h.status.render();
+    expect(h.node.textContent).toBe("Preparing response");
+  });
+
+  test("a fresh decision clears review and delayed or foreign events cannot restore it", () => {
+    const h = statusHarness();
+    h.send(contextSnapshotEvent());
+    h.send(decisionActivity(11, true));
+    h.send(decisionActivity(14, false));
+    h.send(contextSnapshotEvent({ eventSequence: 15, invocationId: "next" }));
+    h.send(decisionActivity(12, true));
+    h.send({ ...decisionActivity(16, true), generation: "other" });
+    h.send({ ...decisionActivity(17, true), requestId: "other" });
+    h.status.render();
+    expect(h.node.textContent).toBe("Making a decision");
+  });
+
+  test("compaction and active tools take priority over reviewing", () => {
+    const h = statusHarness();
+    h.send(contextSnapshotEvent());
+    h.send(decisionActivity(11, true));
+    h.send(compactionEvent("started", 12));
+    h.status.render();
+    expect(h.node.textContent).toBe("Compacting context");
+    h.send(compactionEvent("completed", 13));
+    h.send(contextSnapshotEvent({ eventSequence: 14, invocationId: "after-compaction" }));
+    h.status.render();
+    expect(h.node.textContent).toBe("Making a decision");
+    h.send(decisionActivity(15, true));
+    h.send({ type: "event", name: "tool.started", requestId: "request-1",
+      eventSequence: 16, executionId: "op", tool: "example" });
+    h.status.render();
+    expect(h.node.textContent).toBe("Running tool");
+    h.send({ type: "event", name: "tool.completed", requestId: "request-1",
+      eventSequence: 17, executionId: "op", tool: "example" });
+    h.status.render();
+    expect(h.node.textContent).toBe("Working");
+  });
+});
 
 describe("context status accessibility acceptance", () => {
   test.each(["completed", "failed"])(

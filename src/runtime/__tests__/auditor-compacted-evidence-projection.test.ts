@@ -4,6 +4,7 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { resolveExecutionCompactedSources } from "../context/execution-compacted-evidence.js";
+import { projectResultSummary } from "../orchestration/capability-adapters/result-content.js";
 import { buildAuditorDecisionInput } from "../steps/auditor-decision/input.js";
 import { projectAuditorEvidenceRepresentation } from "../steps/auditor-decision/evidence-representation.js";
 import { fingerprintAuditorEvidence } from "../steps/auditor-decision/evidence-inventory.js";
@@ -20,8 +21,7 @@ import {
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
-function auditorFixture() {
-  const covered = settledSource("covered");
+function auditorFixture(covered = settledSource("covered")) {
   const unselected = settledSource("unselected");
   const fresh = settledSource("fresh", "NEW_RAW_EVIDENCE");
   const f = compactedSourceFixture([covered, unselected]);
@@ -59,11 +59,7 @@ function auditorFixture() {
       declaredEffect: entry.declaredEffect,
       outcome: entry.outcome,
       observedEffect: entry.observedEffect,
-      summaryPreview: {
-        text: entry.summary,
-        originalChars: entry.summary.length,
-        truncated: false,
-      },
+      summaryPreview: inventoryPreview(entry),
       targetPreviews: [],
       referenceCount: 0,
       omittedReferencePreviewCount: 0,
@@ -75,6 +71,14 @@ function auditorFixture() {
     throw new Error("model_must_not_run");
   });
   return { f, originals, assignment, request };
+}
+
+function inventoryPreview(entry: AuditorCapabilityEvidence) {
+  const summary = projectResultSummary({
+    exactResult: entry.adapterResult,
+    assessment: entry.assessment,
+  });
+  return { text: summary, originalChars: summary.length, truncated: false };
 }
 
 function evidenceCapsule(input: ReturnType<typeof buildAuditorDecisionInput>) {
@@ -108,7 +112,13 @@ test("Auditor receives only selected verified digests and newly gathered exact e
   expect(capsule.evidence[1].adapterResult).toEqual(
     originals[2]!.adapterResult,
   );
-  expect(capsule.evidence[1].referenceData).toBe("NEW_RAW_EVIDENCE");
+  expect(capsule.evidence[1].assessment).toEqual({ content: "NEW_RAW_EVIDENCE" });
+  const { inventory } = JSON.parse(input.context.messages.find(({ content }) =>
+    content.includes('"kind":"runtime_execution_agent_auditor_inventory_v1"'),
+  )!.content);
+  expect(inventory[0].summaryPreview).toEqual(assignment.inventory[0]!.summaryPreview);
+  expect(inventory[1].summaryPreview).toEqual(assignment.inventory[1]!.summaryPreview);
+  expect(inventory[2]).not.toHaveProperty("summaryPreview");
   expect(input.reusedCompactedSourceCount).toBe(1);
   expect(JSON.stringify(input.context.messages)).not.toContain(
     "DIGEST_unselected",
@@ -135,11 +145,11 @@ test("Auditor selection has no source bodies and an unrelated digest cannot repl
   ).toEqual(projectAuditorEvidenceRepresentation(originals[0]!));
 });
 
-test("Auditor compacted projection must not resurrect the same covered mutation body via referenceData", () => {
+test("Auditor compacted projection must not resurrect the same covered mutation body via content", () => {
   const { assignment, request } = auditorFixture();
   const input = buildAuditorDecisionInput(request, assignment, "review");
   const covered = evidenceCapsule(input).evidence[0];
-  expect(covered).not.toHaveProperty("referenceData");
+  expect(covered).not.toHaveProperty("content");
   expect(JSON.stringify(covered)).not.toContain("COVERED_BODY");
 });
 
@@ -147,11 +157,26 @@ test("Auditor compacted projection preserves independent supplement evidence", (
   const { assignment, originals } = auditorFixture();
   const original = {
     ...originals[0]!,
-    referenceData: "INDEPENDENT_SUPPLEMENT",
+    assessment: { content: "INDEPENDENT_SUPPLEMENT" },
   };
   const projected = projectAuditorEvidenceRepresentation(
     original,
     assignment.compactedSourceEvidence!.sources[0],
   );
-  expect(projected.referenceData).toBe("INDEPENDENT_SUPPLEMENT");
+  expect(projected.assessment).toEqual(original.assessment);
+});
+
+test("a retained producer summary appears only in the compacted receipt", () => {
+  const covered = settledSource("covered");
+  const adapter = covered.adapterResult;
+  if (adapter.kind !== "registered_tool_execution_result_v1") throw new Error("expected registered result");
+  const summary = "VERIFIED_PRODUCER_SUMMARY";
+  const { request, assignment } = auditorFixture({
+    ...covered,
+    adapterResult: { ...adapter, result: { ...adapter.result, summary } },
+  });
+  const input = buildAuditorDecisionInput(request, assignment, "review");
+  expect(assignment.inventory[0]!.summaryPreview.text).toBe(summary);
+  expect(evidenceCapsule(input).evidence[0].summary).toBe(summary);
+  expect(JSON.stringify(input.context.messages).split(summary)).toHaveLength(2);
 });

@@ -52,7 +52,7 @@ describe("Reviewer delegated context", () => {
       requestObjective: REQUEST_OBJECTIVE,
       ledger,
       call: reviewer,
-      referenceDataBudget: {
+      contentBudget: {
         maxTokens: 1_000,
         tokenEstimation: { asciiCharactersPerToken: 4 },
       },
@@ -147,7 +147,7 @@ describe("Reviewer delegated context", () => {
         requestObjective: REQUEST_OBJECTIVE,
         ledger,
         call: requireActiveCall(ledger),
-        referenceDataBudget: {
+        contentBudget: {
           maxTokens: 1_000,
           tokenEstimation: { asciiCharactersPerToken: 4 },
         },

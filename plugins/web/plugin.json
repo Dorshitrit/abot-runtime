@@ -110,7 +110,7 @@
               "outputChannels": {"text": "content", "data": "metadata"},
               "resultDataSchema": {
                 "type": "object",
-                "description": "Fetch metadata. The output string contains the source titles, URLs and extracted page text.",
+                "description": "Fetch metadata. The content field contains the source titles, URLs and extracted page text.",
                 "properties": {
                   "hasData": { "type": "boolean" },
                   "itemCount": { "type": "integer" },
@@ -145,7 +145,7 @@
               "outputChannels": {"text": "content", "data": "metadata"},
               "resultDataSchema": {
                 "type": "object",
-                "description": "Fetch metadata. The output string contains the source titles, URLs and extracted page text.",
+                "description": "Fetch metadata. The content field contains the source titles, URLs and extracted page text.",
                 "properties": {
                   "hasData": { "type": "boolean" },
                   "itemCount": { "type": "integer" },

@@ -117,7 +117,6 @@ function projectKernelDecision(
       }
       return Object.freeze({
         action: "invoke_capability" as const,
-        ...(decision.keepToolIds ? { keepToolIds: decision.keepToolIds } : {}),
         capabilityId: decision.capabilityId,
         ...(decision.authoringObjective ? { authoringObjective: decision.authoringObjective } : {}),
         controls: decision.controls,
@@ -132,7 +131,6 @@ function projectKernelDecision(
       }
       return Object.freeze({
         action: "invoke_capabilities" as const,
-        ...(decision.keepToolIds ? { keepToolIds: decision.keepToolIds } : {}),
         invocations: Object.freeze(
           decision.invocations.map((invocation) =>
             Object.freeze({

@@ -41,7 +41,7 @@ const snapshot: ReviewerReviewSnapshot = {
     subjectRefs: ["call:call-planner"],
     summary: `Created ${target}.`,
     references: [{ kind: "tool_target", target }],
-    referenceData: target,
+    content: target,
   })),
 };
 const verifiedSnapshot: ReviewerReviewSnapshot = {

@@ -145,6 +145,9 @@ export function createWorkspaceShellHarness(
     memoryWorkspacePanel: element("memoryWorkspacePanel"),
     skillsWorkspacePanel: element("skillsWorkspacePanel"),
     skillsWorkspaceButton: element("skillsWorkspaceButton"),
+    tablesWorkspacePanel: element("tablesWorkspacePanel"),
+    tablesWorkspaceButton: element("tablesWorkspaceButton"),
+    closeTablesWorkspaceButton: element("closeTablesWorkspaceButton"),
     resourcesWorkspaceButton: element("resourcesWorkspaceButton"),
     resourcesWorkspacePanel: element("resourcesWorkspacePanel"),
     closeResourcesWorkspaceButton: element("closeResourcesWorkspaceButton"),
@@ -184,6 +187,7 @@ export function createWorkspaceShellHarness(
   dom.closeSchedulesWorkspaceButton.parentElement = dom.schedulesWorkspacePanel;
   dom.closeLearningWorkspaceButton.parentElement = dom.learningWorkspacePanel;
   dom.closeMemoryWorkspaceButton.parentElement = dom.memoryWorkspacePanel;
+  dom.closeTablesWorkspaceButton.parentElement = dom.tablesWorkspacePanel;
   dom.closeNotificationsWorkspaceButton.parentElement = dom.notificationsWorkspacePanel;
   dom.openMemoryRestartControlsButton.parentElement = dom.memoryWorkspacePanel;
   for (const child of [...operationsTabButtons, ...operationsTabPages]) {

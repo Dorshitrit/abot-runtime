@@ -27,7 +27,7 @@ test("SUPER excludes basket across registry surfaces and direct tool/Skill acces
   expect((await registry.execute({ tool: "information_basket", params: { action: "search_information_sources", query: "anything" } })).ok).toBe(false);
   const skill = registry.getImplementations().abot_skills!;
   const list = await skill({ action: "list_skills" });
-  expect(JSON.parse(list.output).skills.some((entry: { skillId: string }) => entry.skillId === "information-basket")).toBe(false);
+  expect(JSON.parse(list.content).skills.some((entry: { skillId: string }) => entry.skillId === "information-basket")).toBe(false);
   for (const ref of ["information-basket", "Information Basket"]) {
     expect((await skill({ action: "read_skill", skillId: ref })).ok).toBe(false);
     expect((await skill({ action: "read_skills", skillIds: ["computer-use", ref] })).ok).toBe(false);

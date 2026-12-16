@@ -58,7 +58,7 @@ async function createApprovalFixture(policy: RequestExecutionPolicyId) {
     "approval_fixture",
   );
   const execute = vi.fn(async () =>
-    successResult({ output: "The single approved fixture effect completed." }),
+    successResult({ content: "The single approved fixture effect completed." }),
   );
   const module: ToolModuleDeclaration = {
     definition: {

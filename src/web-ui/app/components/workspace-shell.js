@@ -86,6 +86,7 @@ export function createWorkspaceShell({
     const learningWorkspace = shellState.workspace === "learning";
     const memoryWorkspace = shellState.workspace === "memory";
     const skillsWorkspace = shellState.workspace === "skills";
+    const tablesWorkspace = shellState.workspace === "tables";
     const resourcesWorkspace = shellState.workspace === "resources";
     const notificationsWorkspace = shellState.workspace === "notifications";
     const sessions = sidebarLayout();
@@ -161,6 +162,12 @@ export function createWorkspaceShell({
       dom.skillsWorkspacePanel.setAttribute("aria-hidden", String(!skillsWorkspace));
     }
     setCurrentPage(dom.skillsWorkspaceButton, skillsWorkspace);
+    if (dom.tablesWorkspacePanel) {
+      dom.tablesWorkspacePanel.hidden = !tablesWorkspace;
+      dom.tablesWorkspacePanel.inert = !tablesWorkspace;
+      dom.tablesWorkspacePanel.setAttribute("aria-hidden", String(!tablesWorkspace));
+    }
+    setCurrentPage(dom.tablesWorkspaceButton, tablesWorkspace);
     if (dom.resourcesWorkspacePanel) {
       dom.resourcesWorkspacePanel.hidden = !resourcesWorkspace;
       dom.resourcesWorkspacePanel.inert = !resourcesWorkspace;
@@ -279,6 +286,7 @@ export function createWorkspaceShell({
           learning: dom.closeLearningWorkspaceButton,
           memory: dom.closeMemoryWorkspaceButton,
           skills: dom.closeSkillsWorkspaceButton,
+          tables: dom.closeTablesWorkspaceButton,
           resources: dom.closeResourcesWorkspaceButton,
           config: dom.closeConfigWorkspaceButton,
           models: dom.closeConfigWorkspaceButton,
@@ -366,7 +374,7 @@ export function createWorkspaceShell({
       setSessionsDrawerOpen(false, { restoreFocus: true });
       return true;
     }
-    if (["config", "models", "plugins", "schedules", "automations", "learning", "memory", "skills", "resources", "notifications"].includes(shellState.workspace)) {
+    if (["config", "models", "plugins", "schedules", "automations", "learning", "memory", "skills", "tables", "resources", "notifications"].includes(shellState.workspace)) {
       void activateWorkspace("chat");
       return true;
     }
@@ -381,6 +389,8 @@ export function createWorkspaceShell({
     dom.closeResourcesWorkspaceButton?.addEventListener("click", () => activateWorkspace("chat"));
     dom.skillsWorkspaceButton?.addEventListener("click", () => activateWorkspace("skills"));
     dom.closeSkillsWorkspaceButton?.addEventListener("click", () => activateWorkspace("chat"));
+    dom.tablesWorkspaceButton?.addEventListener("click", () => activateWorkspace("tables"));
+    dom.closeTablesWorkspaceButton?.addEventListener("click", () => activateWorkspace("chat"));
     dom.notificationsWorkspaceButton?.addEventListener("click", () => activateWorkspace("notifications"));
     dom.closeNotificationsWorkspaceButton?.addEventListener("click", () => activateWorkspace("chat"));
     dom.homeWorkspaceButton?.addEventListener("click", () => {

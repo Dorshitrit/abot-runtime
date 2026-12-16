@@ -126,7 +126,7 @@ test("rejects paths, apply actions, malformed byte replies, oversized claims and
     await expect(client.download(id, cancel.signal)).rejects.toThrow();
     expect(session.hasTransfer()).toBe(false);
   }
-  wire.mockResolvedValueOnce({ok: true, output: "", producedNewInformation: false, data: {discarded: "wrong"}});
+  wire.mockResolvedValueOnce({ok: true, content: "", producedNewInformation: false, data: {discarded: "wrong"}});
   await expect(client.discard(id)).rejects.toThrow("companion_review_unavailable");
   expect(await downloadSandboxPatch(stateDir, id)).toContain("sample");
 });

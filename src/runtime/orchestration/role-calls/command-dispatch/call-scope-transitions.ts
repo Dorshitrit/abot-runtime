@@ -58,18 +58,6 @@ export function updateCapabilityScope(
     return reject(state, "capability_invocation_mismatch");
   }
 
-  if (mode === "retain") {
-    const offer = call.capabilityDiscovery;
-    const selection = command.discovery;
-    if (!offer?.selectionPending || !selection || selection.query !== offer.query ||
-        selection.capabilityIds.some(id => !offer.capabilityIds.includes(id))) {
-      return reject(state, "capability_scope_update_invalid");
-    }
-    return commit({
-      ...state,
-      calls: replaceCall(state.calls, { ...call, capabilityDiscovery: selection }),
-    }, { type: "capability_scope_updated", mode, callId, catalogGroupIds: call.workerCapabilityScope?.catalogGroupIds ?? [] });
-  }
   if (mode === "discover" && call.parentCallId !== null) {
     return reject(state, "capability_scope_update_invalid");
   }
@@ -89,7 +77,7 @@ export function updateCapabilityScope(
         ...call,
         ...(nextScope ? { workerCapabilityScope: nextScope } : {}),
         ...(command.discovery ? { capabilityDiscovery: applyToolSearchResult(
-          call.capabilityDiscovery, command.discovery, call.activationCount + 1,
+          call.capabilityDiscovery, command.discovery, call.activationCount + 1, callId, state.capabilityExecutions,
         ) } : {}),
         activationCount: call.activationCount + 1,
       }),

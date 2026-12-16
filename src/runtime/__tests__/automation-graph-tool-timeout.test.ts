@@ -150,7 +150,7 @@ test.each([
   const drain = f.lifetimes.whenSettled("run").then((observed) => { drained = true; return observed; });
   await Promise.resolve();
   expect(drained).toBe(false);
-  f.underlying.resolve({ ok: true, output: "Late operation result", producedNewInformation: true });
+  f.underlying.resolve({ ok: true, content: "Late operation result", producedNewInformation: true });
   expect(await drain).toEqual([{
     invocationId: state.attempts[0]!.invocationId, settlement: { status: "fulfilled", ok: true },
   }]);
@@ -173,7 +173,7 @@ test.each([
   const running = f.run(abort.signal);
   await f.started.promise;
   if (expected.stopped) abort.abort(new Error("automation_run_stopped"));
-  f.underlying.resolve({ ok: false, output: "Bounded adapter failure", producedNewInformation: false,
+  f.underlying.resolve({ ok: false, content: "Bounded adapter failure", producedNewInformation: false,
     errorCode: expected.code, ...(expected.interruption ? { interruption: "aborted" } : {}) });
   const outcome = await running;
   expect(outcome.status).toBe(expected.status);
@@ -223,7 +223,7 @@ test.each([
       receipt: { ok: false, effect: "read_only", errorCode: "request_aborted" },
     });
   }
-  f.underlying.resolve({ ok: true, output: "Late result", producedNewInformation: true });
+  f.underlying.resolve({ ok: true, content: "Late result", producedNewInformation: true });
   await f.lifetimes.whenSettled("run");
   expect(f.implementation).toHaveBeenCalledOnce();
 });

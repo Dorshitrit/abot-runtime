@@ -27,7 +27,7 @@
       },
       "capabilities": {
         "read_text": {
-          "description": "Read exact UTF-8 text without line prefixes. Without a selector, read lines 1-120 or EOF; max_bytes alone caps that preview. Line bounds are one-based. For an explicit UTF-8 byte window, set start_byte and optionally max_bytes; use next_byte to continue. Complete selected windows return range_ref; truncated line/default reads do not. Byte controls cannot combine with explicit line/locator controls.",
+          "description": "Read exact UTF-8 text without line prefixes. By default read the full file if it fits max_bytes (default 24000), otherwise preview up to 120 lines. Set start_byte to the returned next_byte to continue. Line bounds are one-based. Complete selected windows return range_ref. Truncated line/default reads omit it. Byte controls cannot combine with explicit line/locator controls.",
           "catalogGroups": [
             "read"
           ],
@@ -55,7 +55,7 @@
           "skills": [],
           "operations": {
             "read_text": {
-              "summary": "Read exact UTF-8 text without line prefixes. Without a selector, read lines 1-120 or EOF; max_bytes alone caps that preview. Line bounds are one-based. A locator overrides line bounds; omit it for a numeric range. For an explicit UTF-8 byte window, set start_byte and optionally max_bytes; use next_byte to continue. Complete selected windows return range_ref; truncated line/default reads do not. Byte controls cannot combine with explicit line/locator controls.",
+              "summary": "Read exact UTF-8 text without line prefixes. By default read the full file if it fits max_bytes (default 24000), otherwise preview up to 120 lines. Set start_byte to the returned next_byte to continue. Line bounds are one-based. A locator overrides line bounds. Omit it for a numeric range. Complete selected windows return range_ref. Truncated line/default reads omit it. Byte controls cannot combine with explicit line/locator controls.",
               "resultReferences": [
                 { "dataField": "range_ref", "consumerOperationId": "edit_text", "inputParam": "range_ref" },
                 { "dataField": "range_ref", "consumerOperationId": "insert_text_after", "inputParam": "range_ref" }
@@ -83,7 +83,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 24000,
-                    "description": "Maximum UTF-8 bytes, default 24000. Without a selector, caps the default first-120-line preview; with start_byte, caps that byte window. Cannot combine with explicit line/locator controls. Ends back off to character boundaries. Explicit byte windows fail if one character cannot fit; end_byte is exclusive."
+                    "description": "Maximum UTF-8 bytes for a default read or explicit byte window, default 24000. Cannot combine with explicit line/locator controls. Ends back off to character boundaries. Explicit byte windows fail if one character cannot fit. end_byte is exclusive."
                   },
                   "start_line": {
                     "type": "integer",
@@ -161,6 +161,10 @@
           "operations": {
             "create_text": {
               "summary": "Create a new UTF-8 file, including missing parent directories. Select the path and describe the desired content in operationObjective. One isolated raw author produces its content; existing files are never overwritten.",
+              "resultReferences": [
+                { "dataField": "range_ref", "consumerOperationId": "edit_text", "inputParam": "range_ref" },
+                { "dataField": "range_ref", "consumerOperationId": "insert_text_after", "inputParam": "range_ref" }
+              ],
               "outputChannels": {
                 "text": "metadata",
                 "data": "metadata"

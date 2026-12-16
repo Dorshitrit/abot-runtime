@@ -146,8 +146,8 @@ function withTestExactResult(command: unknown): unknown {
         outcome: record.outcome,
         observedEffect: record.observedEffect,
         summary: record.summary,
-        ...(typeof record.referenceData === "string"
-          ? { referenceData: record.referenceData }
+        ...(typeof record.content === "string"
+          ? { content: record.content }
           : {}),
       },
       ...(Array.isArray(record.references)
@@ -685,7 +685,7 @@ describe("call-scoped Worker capability binding", () => {
           status: "settled",
           outcome: "succeeded",
           observedEffect: "observation",
-          summary: "Observation captured.",
+          exactResult: { payload: { content: "  Observation captured.  " } },
         },
       ],
     });
@@ -731,7 +731,6 @@ describe("call-scoped Worker capability binding", () => {
         declaredEffect: "observation",
         outcome: "succeeded",
         observedEffect: "observation",
-        summary: "Observation captured.",
         adapterResult: {
           kind: "generic_capability_result_v1",
           authority: "capability_adapter",
@@ -740,7 +739,7 @@ describe("call-scoped Worker capability binding", () => {
           payload: {
             outcome: "succeeded",
             observedEffect: "observation",
-            summary: "  Observation captured.  ",
+            content: "  Observation captured.  ",
           },
         },
       },
@@ -1486,7 +1485,7 @@ describe("call-scoped Worker capability binding", () => {
         status: "settled",
         outcome: "failed",
         observedEffect: "indeterminate",
-        summary: "The capability returned an invalid result.",
+        exactResult: expect.objectContaining({ payload: expect.objectContaining({ content: "The capability returned an invalid result." }) }),
       }),
     ]);
 
@@ -1522,7 +1521,7 @@ describe("call-scoped Worker capability binding", () => {
           status: "settled",
           outcome: "failed",
           observedEffect: "observation",
-          summary: "The observation occurred before the operation failed.",
+          exactResult: expect.objectContaining({ payload: expect.objectContaining({ content: "The observation occurred before the operation failed." }) }),
         }),
       ],
     );
@@ -1860,8 +1859,9 @@ describe("call-scoped Worker capability binding", () => {
           event: "execution.completed",
           executionId: "capability-execution-1",
           observedEffect: "observation",
-          summaryLength: resultSecret.length,
+          summaryLength: 0,
         }),
+        expect.objectContaining({ event: "capability.execution_settled", contentLength: resultSecret.length }),
         expect.objectContaining({
           scope: "runtime.worker_capabilities",
           event: "selection.rejected",

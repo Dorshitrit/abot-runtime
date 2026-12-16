@@ -59,7 +59,7 @@ test.each(["resolved", "unavailable", "declined"] as const)(
         if (input.modelStep !== "execution.decision") throw new Error(`unexpected model step ${input.modelStep}`);
         decisions++;
         if (decisions === 1) return prompt({ action: "search_tools", query: "read edit text" });
-        if (decisions === 2) return prompt({ ...toolSelection("target.txt"), keepToolIds: ["edit_text"], workingDirectory: null });
+        if (decisions === 2) return prompt({ ...toolSelection("target.txt"), workingDirectory: null });
         if (decisions === 3) {
           selectedRange = nativeResult(input, "read_text").adapterResult.result.data.range_ref;
           return edit();

@@ -20,6 +20,19 @@ import { HostObservationConnection } from "./observation-connection.js";
 import { OBSERVATION_CAPABILITY } from "./observation-protocol.js";
 import { companionReleaseStatus } from "./release-version.js";
 
+// Both generations of Companion speak v1 and can report the same release.
+// Translate only the wire field, before the broker sees the result.
+function decodeCompanionResult(value: unknown): ToolImplementationOutput {
+  if (isHostRecord(value) && Object.hasOwn(value, "output")) {
+    if (Object.hasOwn(value, "content"))
+      throw new Error("operation_result_invalid");
+    const { output, ...fields } = value;
+    value = { ...fields, content: output };
+  }
+  if (!isHostToolResult(value)) throw new Error("operation_result_invalid");
+  return value;
+}
+
 function unavailable(message: string) {
   return failureResult({ errorCode: "system_host_unavailable", message });
 }
@@ -166,9 +179,8 @@ export class HostConnection {
     if (message.type !== "result") throw new Error("unexpected_message");
     if (!isHostIdentifier(message.id))
       throw new Error("operation_identity_invalid");
-    if (!isHostToolResult(message.result))
-      throw new Error("operation_result_invalid");
-    this.pending.get(message.id)?.finish(message.result);
+    const result = decodeCompanionResult(message.result);
+    this.pending.get(message.id)?.finish(result);
   }
   execute(input: {
     hostId: string;

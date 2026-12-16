@@ -4,6 +4,7 @@ import type { StructuredModelParseResult } from "../../model/invoke-structured-s
 import { createStructuredDecisionEnvelopeSchema, readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
 import type { WorkerControlDecision } from "./contracts.js";
 import { createAssessmentFormat, parseWorkerEvidenceAssessmentOutput, type WorkerEvidenceAssessmentDecision } from "./evidence-assessment.js";
+import { FUSED_ACTION, projectFusedSelectionSchema, readFusedSelection } from "./fused-selection.js";
 import type { buildWorkerDecisionInput } from "./input.js";
 import { parseWorkerDecisionOutput } from "./parser.js";
 
@@ -22,7 +23,7 @@ export function createWorkerFusedDecisionFormat(
   evidenceRefs: readonly string[],
 ): ModelGatewayJsonSchemaFormat {
   const assessment = decisionSchema(createAssessmentFormat(evidenceRefs));
-  const selection = decisionSchema(selectionFormat);
+  const selection = projectFusedSelectionSchema(decisionSchema(selectionFormat));
   const selections = selection.anyOf ?? [selection];
   const ready = selections.filter(isResultSelectionSchema);
   const execution = selections.filter((variant) => !isResultSelectionSchema(variant));
@@ -74,7 +75,7 @@ export function authoredAssessmentSchema(
 
 function isResultSelectionSchema(schema: DecisionSchema): boolean {
   const actions = schema.properties?.action?.enum;
-  return Array.isArray(actions) && actions.length === 1 && actions[0] === "return_result";
+  return Array.isArray(actions) && actions.length === 1 && actions[0] === FUSED_ACTION.return_result;
 }
 
 export function parseWorkerFusedDecision(
@@ -86,7 +87,9 @@ export function parseWorkerFusedDecision(
   try { record = readStructuredDecisionEnvelope(JSON.parse(text)); } catch { /* Rejected below. */ }
   if (!record || Object.keys(record).length !== 2 || !("assessment" in record) || !("selection" in record))
     return rejectWorkerFusedDecision("Return exactly decision.assessment and decision.selection.");
-  const requiresExecution = readSelectionAction(record.selection) !== "return_result";
+  const choice = readFusedSelection(record.selection);
+  if (!choice) return rejectWorkerFusedDecision("Choose a selection.action from the supplied Worker contract.");
+  const requiresExecution = choice.action !== "return_result";
   const authored = record.assessment;
   if (!isAuthoredAssessment(authored)) return rejectWorkerFusedDecision(ASSESSMENT_SHAPE_MESSAGE);
   if (authored.requiresExecution !== undefined && authored.requiresExecution !== requiresExecution)
@@ -94,7 +97,7 @@ export function parseWorkerFusedDecision(
   const assessment = parseWorkerEvidenceAssessmentOutput(
     JSON.stringify({ decision: { ...authored, requiresExecution } }), evidenceRefs);
   if (!assessment.ok) return rejectWorkerFusedDecision(ASSESSMENT_SHAPE_MESSAGE);
-  const selection = parseWorkerDecisionOutput(JSON.stringify({ decision: record.selection }), input.diagnostic, {
+  const selection = parseWorkerDecisionOutput(JSON.stringify({ decision: choice }), input.diagnostic, {
     availableCapabilities: input.availableCapabilities,
     maxBatchCapabilityExecutions: input.maxBatchCapabilityExecutions,
     decisionPhase: "capability_selection",
@@ -105,14 +108,9 @@ export function parseWorkerFusedDecision(
 }
 
 const READINESS_MESSAGE =
-  "Use return_result exactly when the objective needs nothing further from this call and assessment.remaining is empty. Every other action states the unmet work in assessment.remaining.";
+  "Use task_completed exactly when the objective needs nothing further from this call and assessment.remaining is empty. Every other action states the unmet work in assessment.remaining.";
 const ASSESSMENT_SHAPE_MESSAGE =
-  "assessment has established (at most 2000 characters), remaining (at most 1000 characters) and distinct supplied evidenceRefs. remaining states what the objective still needs from this call; it is empty only with return_result.";
-
-function readSelectionAction(selection: unknown): unknown {
-  return selection !== null && typeof selection === "object" && !Array.isArray(selection)
-    ? (selection as Record<string, unknown>).action : undefined;
-}
+  "assessment has established (at most 2000 characters), remaining (at most 1000 characters) and distinct supplied evidenceRefs. remaining states what the objective still needs from this call; it is empty only with task_completed.";
 
 function isAuthoredAssessment(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);

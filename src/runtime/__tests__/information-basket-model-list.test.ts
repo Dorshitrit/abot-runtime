@@ -77,7 +77,7 @@ test("registered model listing exposes only ready references while GUI metadata 
   const before = await f.service.list();
   const result = await (await modelList(f.service))();
   expect(result.ok).toBe(true);
-  const page = JSON.parse(result.output) as ListPage;
+  const page = JSON.parse(result.content) as ListPage;
   expect(page).toEqual({ sources: [visible(sources[0]!), visible(sources.at(-1)!)], omittedCount: 0, nextCursor: null });
   expect(result.data).toMatchObject({ itemCount: 2, mutationEvidence: false });
   assertNoHiddenSources(result, sources);
@@ -92,13 +92,13 @@ test("pagination counts and cursors follow the ready subset despite interleaved 
   const f = serviceFixture(sources);
   const list = await modelList(f.service);
   const first = await list();
-  const firstPage = JSON.parse(first.output) as ListPage;
+  const firstPage = JSON.parse(first.content) as ListPage;
   expect(firstPage).toEqual({ sources: ready.slice(0, 20).map(visible), omittedCount: 25, nextCursor: ready[19]!.sourceId });
   const second = await list(firstPage.nextCursor!);
-  const secondPage = JSON.parse(second.output) as ListPage;
+  const secondPage = JSON.parse(second.content) as ListPage;
   expect(secondPage).toEqual({ sources: ready.slice(20, 40).map(visible), omittedCount: 5, nextCursor: ready[39]!.sourceId });
   const third = await list(secondPage.nextCursor!);
-  const thirdPage = JSON.parse(third.output) as ListPage;
+  const thirdPage = JSON.parse(third.content) as ListPage;
   expect(thirdPage).toEqual({ sources: ready.slice(40).map(visible), omittedCount: 0, nextCursor: null });
   expect(first.data).toMatchObject({ itemCount: 20 });
   expect(second.data).toMatchObject({ itemCount: 20 });
@@ -123,7 +123,7 @@ test("a previously ready cursor becomes stale when the source loses readiness", 
   expect((await list(first.sourceId)).ok).toBe(true);
   sources[0] = { ...first, status: "stale", chunkCount: 0 };
   expect(await list(first.sourceId)).toMatchObject({ ok: false, errorCode: "basket_source_cursor_stale" });
-  const page = JSON.parse((await list()).output) as ListPage;
+  const page = JSON.parse((await list()).content) as ListPage;
   expect(page.sources).toEqual([visible(sources[1]!)]);
   expect((await f.service.list()).sources[0]!.status).toBe("stale");
 });
@@ -157,14 +157,14 @@ test("refreshing a real indexed source hides it from an existing model tool whil
   await service.addSources({ paths: [path] });
   const ready = await waitForBasketSource(service);
   const list = await modelList(service);
-  expect(JSON.parse((await list()).output).sources).toEqual([visible(ready)]);
+  expect(JSON.parse((await list()).content).sources).toEqual([visible(ready)]);
 
   holdIndex = true;
   await service.refreshSource({ sourceId: ready.sourceId, expectedRevision: ready.revision });
   const indexing = await waitForBasketSource(service, "indexing");
   const result = await list();
   expect(result.ok).toBe(true);
-  expect(JSON.parse(result.output)).toEqual({ sources: [], omittedCount: 0, nextCursor: null });
+  expect(JSON.parse(result.content)).toEqual({ sources: [], omittedCount: 0, nextCursor: null });
   assertNoHiddenSources(result, [indexing]);
   expect(await list(ready.sourceId)).toMatchObject({ ok: false, errorCode: "basket_source_cursor_stale" });
   expect((await service.list()).sources).toEqual([indexing]);

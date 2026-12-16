@@ -106,7 +106,7 @@ describe("knowledge Skills as an ordinary core tool", () => {
       result: { ok: true, tool: "abot_skills", producedNewInformation: true },
     });
     if (result.status !== "executed") throw new Error("fixture_execution_rejected");
-    expect(JSON.parse(result.result.output)).toEqual({
+    expect(JSON.parse(result.result.content)).toEqual({
       skills: [{ skillId: document.skillId, name: document.name, description: document.description }],
     });
     expect(f.store.list).toHaveBeenCalledOnce();
@@ -122,7 +122,7 @@ describe("knowledge Skills as an ordinary core tool", () => {
       result: { ok: true, tool: "abot_skills", data: { mutationEvidence: false } },
     });
     if (result.status !== "executed") throw new Error("fixture_execution_rejected");
-    expect(JSON.parse(result.result.output)).toEqual({
+    expect(JSON.parse(result.result.content)).toEqual({
       skillId: document.skillId, name: document.name, content: document.content,
     });
     expect(f.store.read).toHaveBeenCalledExactlyOnceWith(document.skillId);

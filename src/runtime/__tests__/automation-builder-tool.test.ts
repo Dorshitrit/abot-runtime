@@ -83,7 +83,7 @@ describe("automation builder tool boundary", () => {
     const result = await f.call("create_automation_draft", { title: "Research" }, researchPlan());
     expect(result.ok, result.error).toBe(true);
     expect(result.data).toMatchObject({ mutationEvidence: true, currentStateEvidence: true });
-    const receipt = JSON.parse(result.output) as Receipt;
+    const receipt = JSON.parse(result.content) as Receipt;
     expect(Object.keys(receipt).sort()).toEqual([
       "aliases", "automationId", "draft", "operationRefs", "preparation", "revision", "rootSequenceId",
     ]);
@@ -108,9 +108,9 @@ describe("automation builder tool boundary", () => {
     }, { version: 1, commands: [{ mutation: { kind: "update_node", nodeId: receipt.aliases.summary,
       patch: { title: "Edited summary" } } }, { mutation: { kind: "update_definition", patch: { objective: "Keep sources" } } }] });
     expect(changed.ok, changed.error).toBe(true);
-    expect(JSON.parse(changed.output)).toMatchObject({ automationId: receipt.automationId,
+    expect(JSON.parse(changed.content)).toMatchObject({ automationId: receipt.automationId,
       revision: 2, rootSequenceId: receipt.rootSequenceId });
-    expect(JSON.parse(changed.output).draft).toEqual(await f.service.getDraft(receipt.automationId));
+    expect(JSON.parse(changed.content).draft).toEqual(await f.service.getDraft(receipt.automationId));
     expect((await f.service.getDraft(receipt.automationId))?.definition.objective).toBe("Keep sources");
   });
 
@@ -125,7 +125,7 @@ describe("automation builder tool boundary", () => {
     const created = await f.call("create_automation_draft", { title: "Recipe" }, recipe);
     expect(created.ok, created.error).toBe(true);
     expect(created.data).toMatchObject({ mutationEvidence: true, currentStateEvidence: true });
-    const receipt = JSON.parse(created.output) as Receipt;
+    const receipt = JSON.parse(created.content) as Receipt;
     expect(receipt.revision).toBe(1);
     expect(receipt.aliases.root).toBe(receipt.rootSequenceId);
     const before = (await f.service.getDraft(receipt.automationId))!;
@@ -138,13 +138,13 @@ describe("automation builder tool boundary", () => {
     });
     expect(rejected.ok).toBe(false);
     expect(rejected.data).toMatchObject({ mutationEvidence: false });
-    expect(JSON.parse(rejected.output)).toMatchObject({ code: "automation_batch_field_unknown", path: "plan.settings" });
+    expect(JSON.parse(rejected.content)).toMatchObject({ code: "automation_batch_field_unknown", path: "plan.settings" });
     expect(await f.service.getDraft(receipt.automationId)).toEqual(before);
     expect(await f.service.list()).toHaveLength(1);
     const applied = await f.call("apply_automation_draft_changes", selection, { version: 1,
       commands: [{ mutation: { kind: "update_definition", patch: { objective: "Canonical edit" } } }] });
     expect(applied.ok, applied.error).toBe(true);
-    expect(JSON.parse(applied.output)).toMatchObject({ automationId: receipt.automationId, revision: 2,
+    expect(JSON.parse(applied.content)).toMatchObject({ automationId: receipt.automationId, revision: 2,
       rootSequenceId: receipt.rootSequenceId });
     expect((await f.service.getDraft(receipt.automationId))?.definition.body).toEqual(before.definition.body);
     expect(await f.service.getGrant(receipt.automationId)).toBeNull();
@@ -156,7 +156,7 @@ describe("automation builder tool boundary", () => {
     const f = await setup();
     const created = await f.call("create_automation_draft", { title: "Research" }, researchPlan());
     expect(created.ok, created.error).toBe(true);
-    const receipt = JSON.parse(created.output) as Receipt;
+    const receipt = JSON.parse(created.content) as Receipt;
     const before = await f.service.getDraft(receipt.automationId);
     const controls = { automationId: receipt.automationId, expectedRevision: receipt.revision };
     const rejected = await f.call("apply_automation_draft_changes", controls, { version: 1, commands: [
@@ -165,7 +165,7 @@ describe("automation builder tool boundary", () => {
     ] });
     expect(rejected.ok).toBe(false);
     expect(rejected.data?.mutationEvidence).not.toBe(true);
-    expect(rejected.output).toContain("commands.1");
+    expect(rejected.content).toContain("commands.1");
     expect(await f.service.getDraft(receipt.automationId)).toEqual(before);
     const malformed = await f.call("apply_automation_draft_changes", controls, { version: 1, commands: [
       { mutation: { kind: "update_node", nodeId: receipt.aliases.summary, patch: { inputs: {
@@ -173,7 +173,7 @@ describe("automation builder tool boundary", () => {
       } } } },
     ] });
     expect(malformed.ok).toBe(false);
-    expect(JSON.parse(malformed.output)).toMatchObject({ code: "automation_graph_invalid",
+    expect(JSON.parse(malformed.content)).toMatchObject({ code: "automation_graph_invalid",
       path: "body.children.1.inputs.bad.select", commandPath: "plan.commands.0.mutation" });
     expect(await f.service.getDraft(receipt.automationId)).toEqual(before);
     const changed = await f.call("apply_automation_draft_changes", controls, { version: 1,
@@ -207,7 +207,7 @@ describe("automation builder tool boundary", () => {
     });
     expect(rejected.ok).toBe(false);
     expect(rejected.data?.mutationEvidence).toBe(false);
-    const detail = JSON.parse(rejected.output);
+    const detail = JSON.parse(rejected.content);
     expect(detail).toMatchObject({ code: "automation_dependency_missing",
       issues: [expect.objectContaining({ code: "automation_dependency_missing" })], omittedIssueCount: 0 });
     expect(await f.service.list()).toEqual([]);

@@ -64,7 +64,9 @@ test.each([{ query: null, maxItems: null }, {}])("optional controls %j remain om
   if (decision.action !== "invoke_capability") throw new Error("expected_invocation");
   await worker.binding.execute(decision);
   expect(f.execute.mock.calls[0]![0].controls).toEqual({});
-  expect(f.ledger.current().state.capabilityExecutions[0]?.summary).toBe("Adapter default count: 12");
+  expect(f.ledger.current().state.capabilityExecutions[0]?.exactResult).toMatchObject({
+    payload: { content: "Adapter default count: 12" },
+  });
   expect(f.invoke).toHaveBeenCalledTimes(1);
 });
 

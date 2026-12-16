@@ -1,46 +1,34 @@
-import { findExactEvidencePath } from "../context/exact-evidence-match.js";
+import { projectVisibleExecutionEvidence } from "../context/execution-result-window.js";
 import {
   createSemanticCompactionSha256Fingerprint,
   type SemanticCompactionSource,
 } from "../context/semantic-compaction/contracts.js";
 import type { projectExecutionPayloadCompactedEvidence } from "./execution-payload-compacted-evidence.js";
 
-type PayloadSettledResult = ReturnType<
+export type PayloadSettledResult = ReturnType<
   typeof projectExecutionPayloadCompactedEvidence
 >["results"][number];
 
-/** Keep the adapter envelope exact and the pre-projection compaction identity stable. */
-export function projectPayloadSettledEvidence(
+/** A changed display keeps its exact source. Covered receipts already have a verified digest. */
+export function projectPayloadSettledEvidence<Presented = PayloadSettledResult>(
   results: readonly PayloadSettledResult[],
-): Readonly<{
-  results: readonly PayloadSettledResult[];
-  resultSourceOverrides: readonly SemanticCompactionSource[];
-  deduplicatedReferenceDataCount: number;
-  deduplicatedReferenceDataChars: number;
-}> {
+  present?: (result: PayloadSettledResult) => Presented,
+) {
   const resultSourceOverrides: SemanticCompactionSource[] = [];
-  let deduplicatedReferenceDataChars = 0;
   const projected = results.map((result) => {
-    if (!("adapterResult" in result) || !result.referenceData) return result;
-    const representedAt = findExactEvidencePath(
-      result.adapterResult,
-      result.referenceData,
-    );
-    if (!representedAt) return result;
-    deduplicatedReferenceDataChars += result.referenceData.length;
+    const receipt = "adapterResult" in result ? projectVisibleExecutionEvidence(result) : result;
+    const displayed = present ? present(receipt) : receipt;
+    if (displayed === result || !("adapterResult" in result)) return displayed;
     const content = JSON.stringify(result);
     resultSourceOverrides.push(Object.freeze({
       sourceRef: `payload-result:${result.executionId}`,
       sourceFingerprint: createSemanticCompactionSha256Fingerprint(content),
       content,
     }));
-    const { referenceData: _referenceData, ...singleCopyResult } = result;
-    return Object.freeze(singleCopyResult);
+    return displayed;
   });
   return Object.freeze({
     results: Object.freeze(projected),
     resultSourceOverrides: Object.freeze(resultSourceOverrides),
-    deduplicatedReferenceDataCount: resultSourceOverrides.length,
-    deduplicatedReferenceDataChars,
   });
 }

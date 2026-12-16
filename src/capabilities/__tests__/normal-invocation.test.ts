@@ -263,7 +263,7 @@ describe("normal tool invocation contract", () => {
         params: { query: "string" },
       },
       implementation: async () => ({
-        output: "ok",
+        content: "ok",
         producedNewInformation: true,
       }),
     } as unknown as ToolModuleDeclaration;
@@ -489,7 +489,7 @@ function createNormalModule(
     },
     implementation: async () => ({
       ok: true,
-      output: "created",
+      content: "created",
       producedNewInformation: true,
     }),
     ...(params.adapter ? { adapter: params.adapter } : {}),

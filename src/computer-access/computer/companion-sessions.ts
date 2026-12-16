@@ -65,7 +65,7 @@ export class CompanionComputerSessions {
       computer_close: protect(async (params) => {
         const id = this.sessionId(params);
         await this.release(id);
-        return successResult({ output: "Computer session released." });
+        return successResult({ content: "Computer session released." });
       }),
     };
   }
@@ -134,7 +134,7 @@ export class CompanionComputerSessions {
         const { image, ...metadata } = protectDesktopResult(result);
         if (!image)
           return successResult({
-            output: "Native desktop observation.",
+            content: "Native desktop observation.",
             data: { result: metadata },
           });
         const frameError = this.imageAdmissionError(
@@ -146,7 +146,7 @@ export class CompanionComputerSessions {
         if (frameError) {
           image.bytes.fill(0);
           return successResult({
-            output: "Native action receipt retained; image unavailable.",
+            content: "Native action receipt retained; image unavailable.",
             data: {
               result: {
                 ...metadata,
@@ -164,7 +164,7 @@ export class CompanionComputerSessions {
         const frameId = randomUUID();
         session.frame = { id: frameId, bytes, nextOffset: 0 };
         return successResult({
-          output: "Native desktop observation; image transfer pending.",
+          content: "Native desktop observation; image transfer pending.",
           data: {
             result: metadata,
             frame: {
@@ -209,7 +209,7 @@ export class CompanionComputerSessions {
     const bytes = frame.bytes.subarray(offset, end).toString("base64");
     frame.nextOffset = end;
     if (end === frame.bytes.length) this.eraseFrame(session);
-    return successResult({ output: "Private image chunk.", data: { bytes } });
+    return successResult({ content: "Private image chunk.", data: { bytes } });
   }
 
   private eraseFrame(session: ComputerSession): void {

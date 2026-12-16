@@ -128,9 +128,9 @@ test.each(["external_change", "snapshot_error"])("%s after commit preserves succ
   expect(execution).toMatchObject({ result: { ok: true, data: { mutationEvidence: true, range_ref_unavailable: expect.any(String) } } });
   if (execution.status !== "executed") throw new Error("expected_execution");
   expect(execution.result.data?.range_ref).toBeUndefined();
-  expect(execution.result.output).toContain("The edit completed");
-  expect(execution.result.output).toContain("Read the desired range again");
-  expect(execution.result.data?.mutationGrounding).toContain("committed");
+  expect(execution.result.content).toContain("The edit completed");
+  expect(execution.result.content).toContain("Read the desired range again");
+  expect(execution.result.change?.content).toContain("committed");
   expect(await readFile(file, "utf8")).toBe(failure === "external_change" ? "external" : "committed");
   const state = JSON.parse(JSON.stringify(request.state.snapshot()));
   expect(state["filesystem-ea.v1"].bindings).toEqual([]);

@@ -40,7 +40,7 @@ export class CodeModeApprovalRequired extends Error {
   constructor(readonly operationId: string) { super("code_mode_approval_required"); }
 }
 
-/** The host holds authority and receipts. The guest receives JSON-compatible output and data only. */
+/** The guest receives the read's text and data. Execution authority and receipts stay on the host. */
 export function createCodeModeBroker(input: {
   registrations: readonly RegisteredToolNormalInvocation[];
   admittedOperationIds: readonly string[];
@@ -104,6 +104,7 @@ export function createCodeModeBroker(input: {
     signal.throwIfAborted();
     if (settled.status === "rejected") throw new Error(settled.code);
     if (!settled.result.ok) throw new Error(settled.result.errorCode ?? "code_mode_operation_failed");
-    return { output: settled.result.output, data: settled.result.data ?? null };
+    const { content, summary, data } = settled.result;
+    return { content, ...(summary && summary !== content ? { summary } : {}), data: data ?? null };
   };
 }

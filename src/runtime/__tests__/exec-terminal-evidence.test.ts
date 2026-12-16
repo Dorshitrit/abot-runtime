@@ -51,7 +51,7 @@ async function createTerminalEvidenceFixture() {
   return { root, execution, snapshot };
 }
 
-test("a nonzero exit preserves written files, exact streams and observed effects in both result views", async () => {
+test("a nonzero exit preserves files and streams and lists the observed effects only in the change receipt", async () => {
   const fixture = await createExecOutputFixture();
   const request = fixture.createRequest();
   const params = {
@@ -70,12 +70,15 @@ test("a nonzero exit preserves written files, exact streams and observed effects
   });
   expect(result.contextTextFields).toBeUndefined();
   expect(result.actions).toContainEqual(expect.objectContaining({ target: "changed.txt" }));
-  expect(result.output).toContain("Filesystem changes observed: 1 under CWD (.)");
-  expect(result.output).toContain("- write_file: changed.txt (created)");
+  expect(result.content).toContain("Filesystem changes observed: 1 under CWD (.)");
+  const effect = "- write_file: changed.txt (created)";
+  expect(result.change?.content).toContain(effect);
+  expect(result.content).not.toContain(effect);
+  expect(result.error).not.toContain(effect);
   expect(result.error).toContain("The command exited with code 1.");
   expect(result.error).toContain("Filesystem changes observed: 1 under CWD (.)");
   expect(result.error).toContain("does not establish that earlier effects were undone");
-  expect(result.output).not.toContain("retained stdout\n");
+  expect(result.content).not.toContain("retained stdout\n");
   await expect(readFile(join(fixture.config.paths.agentWorkDir, "changed.txt"), "utf8"))
     .resolves.toBe("saved");
 
@@ -96,7 +99,7 @@ test("exec_wait reports settled failure and effects without replaying the comman
   };
   let result = await request.handlers.exec(params, request.admittedContext("exec", params));
   expect(result.errorCode).toBe("exec_process_running");
-  expect(result.output).not.toContain("Filesystem changes observed:");
+  expect(result.content).not.toContain("Filesystem changes observed:");
   const processId = String(result.data!.processId);
   const stdout = [result.stdout ?? ""];
   const stderr = [result.stderr ?? ""];
@@ -114,7 +117,7 @@ test("exec_wait reports settled failure and effects without replaying the comman
     errorCode: "non_zero_exit",
     data: { processId, processStatus: "completed", mutationEvidence: true },
   });
-  expect(result.output).toContain("Filesystem changes observed: 1 under CWD (.)");
+  expect(result.content).toContain("Filesystem changes observed: 1 under CWD (.)");
   expect(result.error).toContain("Filesystem changes observed: 1 under CWD (.)");
   expect(stdout.join("")).toBe("started\n");
   expect(stderr.join("")).toBe("failed later\n");
@@ -137,7 +140,7 @@ test("an unavailable filesystem observation stays unknown instead of implying no
     actions: [],
     data: { filesystemObservation: { available: false } },
   });
-  for (const text of [result.output, result.error]) {
+  for (const text of [result.content, result.error]) {
     expect(text).toContain("Filesystem observation unavailable under CWD (.)");
     expect(text).toContain("changes are unknown");
     expect(text).not.toContain("No filesystem changes observed");
@@ -164,7 +167,7 @@ test("an incomplete observation qualifies zero detected changes even when a new 
     actions: [],
     data: { filesystemObservation: { complete: false } },
   });
-  for (const text of [result.output, result.error]) {
+  for (const text of [result.content, result.error]) {
     expect(text).toContain("No filesystem changes observed under CWD (.)");
     expect(text).toContain("observation incomplete");
     expect(text).toContain("changes may be unobserved");
@@ -209,7 +212,7 @@ test("successful mutation and requested cancellation retain their successful out
   for (const result of [completed, cancelled]) {
     expect(result.error).toBeUndefined();
     expect(result.errorCode).toBeUndefined();
-    expect(result.output).toContain("Filesystem changes observed: 1 under CWD (.)");
+    expect(result.content).toContain("Filesystem changes observed: 1 under CWD (.)");
   }
 });
 
@@ -218,7 +221,7 @@ test("an empty successful process retains no_observable_result and its qualified
   const result = await finalizeExecResult({ execution, snapshot: { ...snapshot, exitCode: 0 } });
 
   expect(result).toMatchObject({ ok: false, exitCode: 0, errorCode: "no_observable_result", actions: [] });
-  expect(result.output).toContain("No filesystem changes observed under CWD (.)");
-  expect(result.output).toContain("observation complete");
+  expect(result.content).toContain("No filesystem changes observed under CWD (.)");
+  expect(result.content).toContain("observation complete");
   expect(result.error).toContain("No filesystem changes observed under CWD (.)");
 });

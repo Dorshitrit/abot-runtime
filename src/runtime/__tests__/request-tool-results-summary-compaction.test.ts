@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { WorkerSettledCapabilityResult } from "../orchestration/worker-capabilities/contracts.js";
+import { projectCheckpointMessages } from "../context/model-step-compaction-projection.js";
 import { projectRequestToolResultsCheckpointMessage } from "../context/request-tool-results-checkpoint.js";
 import {
   buildCompactedRequestToolResultsMessage,
@@ -20,27 +21,27 @@ import {
 } from "./support/compacted-execution-source-fixture.js";
 
 const FULL_OUTPUT =
-  "COVERED_OUTPUT_ALIAS:" + "exact source detail ".repeat(500);
-type Projection = "checkpoint" | "legacy";
+  "COVERED_SOURCE_BODY:" + "exact source detail ".repeat(500);
+type Projection = "checkpoint" | "direct";
 
-function fixture(summary = FULL_OUTPUT, generic = false) {
+function fixture(summary?: string, generic = false) {
   const original = settledSource();
   if (original.adapterResult?.kind !== "registered_tool_execution_result_v1")
     throw new Error("expected_registered_result");
   const result: WorkerSettledCapabilityResult = {
     ...original,
-    summary,
+    ...(generic && summary ? { assessment: { content: summary } } : {}),
     adapterResult: generic
       ? {
           kind: "generic_capability_result_v1",
           authority: "capability_adapter",
           status: "executed",
           ok: true,
-          payload: { output: FULL_OUTPUT },
+          payload: { content: FULL_OUTPUT },
         }
       : {
           ...original.adapterResult,
-          result: { ...original.adapterResult.result, output: FULL_OUTPUT },
+          result: { ...original.adapterResult.result, content: FULL_OUTPUT, ...(summary ? { summary } : {}) },
         },
   };
   const view = { sourceRevision: 7, results: [result] };
@@ -54,7 +55,7 @@ function fixture(summary = FULL_OUTPUT, generic = false) {
   const f = compactedSourceFixture([result], {}, [source]);
   const sources = new Map([[source.sourceRef, source]]);
   const project = (mode: Projection) =>
-    mode === "legacy"
+    mode === "direct"
       ? buildCompactedRequestToolResultsMessage(view, f.checkpoint)
       : projectRequestToolResultsCheckpointMessage(
           message,
@@ -68,8 +69,8 @@ function covered(message: ChatMessage) {
   return JSON.parse(message.content).semanticCheckpoint.coveredResults[0];
 }
 
-test.each(["checkpoint", "legacy"] as const)(
-  "%s omits covered output aliases without changing canonical source bytes",
+test.each(["checkpoint", "direct"] as const)(
+  "%s keeps only receipt metadata for covered results without changing canonical source bytes",
   (mode) => {
     const f = fixture();
     const before = JSON.stringify({
@@ -87,7 +88,8 @@ test.each(["checkpoint", "legacy"] as const)(
       sourceFingerprint: f.source.sourceFingerprint,
     });
     expect(covered(projected)).not.toHaveProperty("adapterResult");
-    expect(covered(projected)).not.toHaveProperty("referenceData");
+    expect(covered(projected)).not.toHaveProperty("content");
+    expect(covered(projected)).not.toHaveProperty("summary");
     expect(JSON.parse(projected.content).results).toEqual([]);
     expect(
       JSON.stringify({
@@ -99,32 +101,64 @@ test.each(["checkpoint", "legacy"] as const)(
   },
 );
 
-test.each(["checkpoint", "legacy"] as const)(
-  "%s retains independent summaries and generic-adapter output",
+test.each(["checkpoint", "direct"] as const)(
+  "%s retains separate producer summaries and runtime assessments",
   (mode) => {
-    for (const summary of [
-      "Independent outcome detail.",
-      FULL_OUTPUT + " ",
-      FULL_OUTPUT + "\n",
-    ]) {
+    for (const summary of ["Independent outcome detail.", "Finding ", "Finding\n"]) {
       const f = fixture(summary);
       expect(covered(f.project(mode)).summary).toBe(summary);
+      expect(JSON.parse(f.source.content)).not.toHaveProperty("summary");
     }
-    const generic = fixture(FULL_OUTPUT, true);
-    expect(covered(generic.project(mode)).summary).toBe(FULL_OUTPUT);
+    const generic = fixture("Runtime detail.", true);
+    expect(covered(generic.project(mode)).assessment).toEqual({ content: "Runtime detail." });
+    expect(generic.project(mode).content).not.toContain(FULL_OUTPUT);
   },
 );
 
-test("checkpoint alias proof comes from the exact source, not a projected adapter", () => {
-  const f = fixture(FULL_OUTPUT, true);
+test.each(["request", "payload"])("%s projects trusted producer findings for new and previously covered receipts", (carrier) => {
+  const f = fixture("Original finding.");
+  const prefix = carrier === "payload" ? "Canonical runtime context:\n" : "";
   const packet = JSON.parse(f.message.content);
-  packet.results[0].adapterResult = fixture().result.adapterResult;
-  const projected = projectRequestToolResultsCheckpointMessage(
-    { role: "user", content: JSON.stringify(packet) },
-    f.checkpoint,
-    f.sources,
-  )!;
-  expect(covered(projected).summary).toBe(FULL_OUTPUT);
+  const body = carrier === "payload" ? { settledCapabilityResults: packet.results } : packet;
+  const project = (value: unknown) => {
+    const [projected] = projectCheckpointMessages(
+      [{ role: "user", content: prefix + JSON.stringify(value) }],
+      f.checkpoint.scopeId, f.checkpoint, f.sources,
+    );
+    return JSON.parse(projected!.content.slice(prefix.length));
+  };
+  packet.results[0].adapterResult.result.summary = "Tampered finding.";
+  packet.results[0].assessment = { content: "Tampered runtime data." };
+  const first = project(body);
+  const [receipt] = first.semanticCheckpoint.coveredResults;
+  expect(receipt.summary).toBe("Original finding.");
+  expect(receipt).not.toHaveProperty("assessment");
+  receipt.summary = "Tampered after compaction.";
+  receipt.assessment = { content: "Tampered again." };
+  const restored = project(first);
+  expect(restored.semanticCheckpoint.coveredResults[0].summary).toBe("Original finding.");
+  expect(JSON.stringify(restored)).not.toContain("Tampered");
+  expect(project(restored)).toEqual(restored);
+});
+
+test("restricted or superseded receipts never regain producer-only text from a full source override", () => {
+  const f = fixture("Private producer text.");
+  for (const crossCall of [true, false]) {
+    const packet = JSON.parse(f.message.content);
+    const row = packet.results[0];
+    delete row.adapterResult;
+    row.summary = "Restricted finding.";
+    if (!crossCall) row.summaryProjection = "superseded_target_evidence";
+    const checkpoint = crossCall ? { ...f.checkpoint, callId: "another-call" } : f.checkpoint;
+    const first = projectRequestToolResultsCheckpointMessage(
+      { role: "user", content: JSON.stringify(packet) }, checkpoint, f.sources,
+    )!;
+    const again = projectRequestToolResultsCheckpointMessage(first, checkpoint, f.sources)!;
+    for (const projected of [first, again]) {
+      expect(covered(projected).summary).toBe("Restricted finding.");
+      expect(projected.content).not.toContain("Private producer text.");
+    }
+  }
 });
 
 test("previous covered receipts normalize from restored exact sources and remain idempotent", () => {
@@ -183,7 +217,7 @@ test("prior receipts without matching canonical bytes keep their summary", () =>
   }
 });
 
-test("checkpoint projection leaves uncovered results unchanged", () => {
+test("without a SUPER binding, checkpoint projection preserves uncovered results and field order", () => {
   const f = fixture();
   const checkpoint = { ...f.checkpoint, sourceDigests: [] };
   const projected = projectRequestToolResultsCheckpointMessage(
@@ -191,15 +225,15 @@ test("checkpoint projection leaves uncovered results unchanged", () => {
     checkpoint,
     f.sources,
   )!;
-  expect(JSON.parse(projected.content).results).toEqual(
+  const record = JSON.parse(projected.content);
+  expect(Object.keys(record).slice(-2)).toEqual(["results", "semanticCheckpoint"]);
+  expect(record.results).toEqual(
     JSON.parse(f.message.content).results,
   );
-  expect(
-    JSON.parse(projected.content).semanticCheckpoint.coveredResults,
-  ).toEqual([]);
+  expect(record.semanticCheckpoint.coveredResults).toEqual([]);
 });
 
-test.each(["checkpoint", "legacy"] as const)(
+test.each(["checkpoint", "direct"] as const)(
   "%s still rejects a mismatched covered source before returning a projection",
   (mode) => {
     const f = fixture();
@@ -211,7 +245,7 @@ test.each(["checkpoint", "legacy"] as const)(
       })),
     };
     expect(() =>
-      mode === "legacy"
+      mode === "direct"
         ? buildCompactedRequestToolResultsMessage(f.view, checkpoint)
         : projectRequestToolResultsCheckpointMessage(
             f.message,
@@ -219,7 +253,7 @@ test.each(["checkpoint", "legacy"] as const)(
             f.sources,
           ),
     ).toThrow(
-      mode === "legacy"
+      mode === "direct"
         ? "request_tool_results_compaction_fingerprint_mismatch"
         : "context_compaction_source_identity_conflict",
     );

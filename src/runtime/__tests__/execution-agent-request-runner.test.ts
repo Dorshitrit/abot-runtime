@@ -254,7 +254,7 @@ describe("Execution Agent request runner", () => {
         outcome: "succeeded" as const,
         observedEffect: "observation" as const,
         summary: "Observed exact.txt.",
-        referenceData: "exact-file-content",
+        content: "exact-file-content",
         references: Object.freeze([
           Object.freeze({ kind: "tool_target" as const, target: "exact.txt" }),
         ]),
@@ -331,7 +331,7 @@ describe("Execution Agent request runner", () => {
             result: {
               executionId: "capability-execution-1",
               capabilityId: observeDescriptor.capabilityId,
-              outcome: "succeeded", observedEffect: "observation", summary: "Observed exact.txt.",
+              outcome: "succeeded", observedEffect: "observation",
               adapterResult: {
                 kind: "generic_capability_result_v1",
                 authority: "capability_adapter",
@@ -341,7 +341,7 @@ describe("Execution Agent request runner", () => {
                   outcome: "succeeded",
                   observedEffect: "observation",
                   summary: "Observed exact.txt.",
-                  referenceData: "exact-file-content",
+                  content: "exact-file-content",
                 },
                 references: [{ kind: "tool_target", target: "exact.txt" }],
               },
@@ -514,7 +514,7 @@ describe("Execution Agent request runner", () => {
         outcome: "succeeded" as const,
         observedEffect: "mutation" as const,
         summary: "Edited exact.txt.",
-        referenceData: "exact-refinement-evidence",
+        content: "exact-refinement-evidence",
       };
     });
     const adapter: WorkerCapabilityAdapter<RequestCapabilityExecutionView> =
@@ -629,7 +629,7 @@ describe("Execution Agent request runner", () => {
                 payload: {
                   outcome: "succeeded",
                   summary: "Edited exact.txt.",
-                  referenceData: "exact-refinement-evidence",
+                  content: "exact-refinement-evidence",
                 },
               },
             },
@@ -870,7 +870,7 @@ describe("Execution Agent request runner", () => {
         return {
           text: encodeDecision({
             action: "invoke_capability",
-            capabilityId: updateDescriptor.capabilityId, keepToolIds: [],
+            capabilityId: updateDescriptor.capabilityId,
             operationObjective: "Write only the approved update to exact.txt.",
             controlsEvidenceExecutionIds: [],
             selectionControls: EXACT_CONTROLS,
@@ -937,7 +937,7 @@ describe("Execution Agent request runner", () => {
         });
         expect(JSON.stringify(state)).not.toContain("legacy-semantic-veto-must-be-rejected");
         expect(JSON.stringify(input.format)).toContain(JSON.stringify(observeDescriptor.capabilityId));
-        expect(JSON.stringify(input.format)).toContain('"keepToolIds"');
+        expect(JSON.stringify(input.format)).not.toContain('"keepToolIds"');
         return { text: encodeDecision({ action: "respond" }), meta: {} };
       }
       if (invocationIndex === 7) {
@@ -995,7 +995,7 @@ describe("Execution Agent request runner", () => {
       async (): Promise<ToolExecutionResult> => ({
         ok: true,
         tool: "write_file",
-        output: "Created project/direct.txt.",
+        content: "Created project/direct.txt.",
         producedNewInformation: true,
         actions: [
           {
@@ -1107,7 +1107,7 @@ describe("Execution Agent request runner", () => {
                 result: {
                   ok: true,
                   tool: "write_file",
-                  output: "Created project/direct.txt.",
+                  content: "Created project/direct.txt.",
                   producedNewInformation: true,
                   actions: [
                     {
@@ -1211,7 +1211,7 @@ describe("Execution Agent request runner", () => {
       async (): Promise<ToolExecutionResult> => ({
         ok: true,
         tool: "write_file",
-        output: "Created project/direct.txt.",
+        content: "Created project/direct.txt.",
         producedNewInformation: true,
         actions: [{ type: "establish_target", target: "project/direct.txt" }],
         data: { mutationEvidence: true },

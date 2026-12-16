@@ -77,7 +77,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         tool: "abot_skills", params: { action: "read_skill", skillId: document.skillId },
       });
       expect(result.ok).toBe(true);
-      expect(JSON.parse(result.output)).toMatchObject({
+      expect(JSON.parse(result.content)).toMatchObject({
         skillId: document.skillId, content: document.content,
       });
       expect(store.read).toHaveBeenCalledExactlyOnceWith(document.skillId);

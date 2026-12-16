@@ -37,7 +37,7 @@ async function activate(
         id: message.id,
         result: {
           ok: true,
-          output: "fixture observation",
+          content: "fixture observation",
           producedNewInformation: true,
         },
       }),

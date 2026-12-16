@@ -33,13 +33,13 @@ afterEach(() => {
 test("rejects an unmatched operation and executes each matched operation with exact controls", async () => {
   const fixture = await filesystemScopeFixture("execution-agent-v1");
   const observe = vi.fn<ToolModuleDeclaration["implementation"]>(async () =>
-    successResult({ output: "Observed the selected fixture item." }),
+    successResult({ content: "Observed the selected fixture item." }),
   );
   const change = vi.fn<ToolModuleDeclaration["implementation"]>(async () =>
-    successResult({ output: "Changed the selected fixture item." }),
+    successResult({ content: "Changed the selected fixture item." }),
   );
   const mixed = vi.fn<ToolModuleDeclaration["implementation"]>(async () =>
-    successResult({ output: "Inspected and changed the fixture item." }),
+    successResult({ content: "Inspected and changed the fixture item." }),
   );
   const registry = createConfiguredToolRegistry(fixture.config, [
     moduleFor("inspect_and_change", ["omega"], MIXED_SUMMARY, "mixed", mixed),
@@ -124,7 +124,10 @@ test("rejects an unmatched operation and executes each matched operation with ex
       const activeCatalog = capsules(input, ACTIVE_KIND);
       const expectedActive = decisionTurn === 1 ? [] : decisionTurn < 5
         ? [{ capabilityId: "observe_item", effect: "observation", summary: OBSERVE_SUMMARY }]
-        : [{ capabilityId: "change_item", effect: "mutation", summary: CHANGE_SUMMARY }];
+        : [
+            { capabilityId: "change_item", effect: "mutation", summary: CHANGE_SUMMARY },
+            { capabilityId: "observe_item", effect: "observation", summary: OBSERVE_SUMMARY, earlierOffer: true },
+          ];
       expect(activeCatalog).toHaveLength(decisionTurn === 1 ? 0 : 1);
       const active = activeCatalog[0]?.matches ?? [];
       expect(active).toEqual(expect.arrayContaining(expectedActive));
@@ -215,7 +218,7 @@ test("a greeting receives the same initial offer with one or 32 operations in on
   for (const operationCount of [1, 32]) {
     const fixture = await filesystemScopeFixture("execution-agent-v1");
     const execute = vi.fn<ToolModuleDeclaration["implementation"]>(async () =>
-      successResult({ output: "Unexpected execution." }),
+      successResult({ content: "Unexpected execution." }),
     );
     const operationModules = Array.from({ length: operationCount }, (_, index) =>
       moduleFor(

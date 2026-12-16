@@ -1,5 +1,5 @@
 import {
-  captureLegacyCapabilityAdapterResult,
+  captureGenericCapabilityAdapterResult,
   normalizeCapabilityAdapterResult,
   type CapabilityAdapterResult,
 } from "../../capability-adapters/result.js";
@@ -24,15 +24,17 @@ export function attachCanonicalExactResult(
 ): CanonicalWorkerCapabilityAdapterResult {
   const exact =
     raw.exactResult === undefined
-      ? captureLegacyCapabilityAdapterResult(omitAdapterBoundaryMetadata(raw))
+      ? captureGenericCapabilityAdapterResult(omitAdapterBoundaryMetadata(raw))
       : normalizeCapabilityAdapterResult(raw.exactResult);
   if (!exact.ok) {
     throw new Error(`capability_exact_result_invalid:${exact.code}`);
   }
-  return Object.freeze({
-    ...normalized,
-    exactResult: exact.value,
-  });
+  // An implicit generic envelope already owns the entire adapter response.
+  if (!raw.exactResult) {
+    const { content: _content, summary: _summary, ...outcome } = normalized;
+    return Object.freeze({ ...outcome, exactResult: exact.value });
+  }
+  return Object.freeze({ ...normalized, exactResult: exact.value });
 }
 
 function isKnownExactResultIssueCode(

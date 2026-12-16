@@ -3,6 +3,7 @@ import { projectReviewerReportFacts } from "./report-digests.js";
 import { isSuccessfulCoreSkillRead } from "../../knowledge-skills/read-evidence.js";
 import { hasSuperContextContract } from "../../context/super-context-policy.js";
 import { assertSuperCompactionCheckpointIntegrity } from "../../context/semantic-compaction/super-source-integrity.js";
+import { projectResultReceipt } from "../../orchestration/capability-adapters/result-content.js";
 import type {
   RoleCallFrame,
   RoleCallLedger,
@@ -37,7 +38,7 @@ import {
   projectReviewerFinalEvidence,
   type ReviewerEvidenceCandidate,
   type ReviewerFinalEvidenceProjection,
-  type ReviewerReferenceDataBudget,
+  type ReviewerContentBudget,
 } from "./final-evidence.js";
 
 const REVIEWER_GAP_KINDS = Object.freeze([
@@ -60,7 +61,7 @@ export function projectReviewerReviewSnapshot(
     requestObjective: string;
     ledger: RoleCallLedger;
     call: RoleCallFrame;
-    referenceDataBudget: ReviewerReferenceDataBudget;
+    contentBudget: ReviewerContentBudget;
     contextCompactionStore?: RequestContextCompactionStore;
     skillGuidanceMessages?: readonly ChatMessage[];
     trace?: boolean;
@@ -101,7 +102,7 @@ function projectReviewerReviewSnapshotUnchecked(
     requestObjective: string;
     ledger: RoleCallLedger;
     call: RoleCallFrame;
-    referenceDataBudget: ReviewerReferenceDataBudget;
+    contentBudget: ReviewerContentBudget;
     contextCompactionStore?: RequestContextCompactionStore;
     skillGuidanceMessages?: readonly ChatMessage[];
     trace?: boolean;
@@ -188,8 +189,8 @@ function projectReviewerReviewSnapshotUnchecked(
     delegatedContext.excludedReviewerCallIds,
   );
   const superContract = hasSuperContextContract(head.policy.authority, "supervisor");
-  const compactedReferenceDataByExecutionId =
-    projectReviewerCompactedReferenceData({
+  const compactedContentByExecutionId =
+    projectReviewerCompactedContent({
       requestId: params.requestId,
       requestObjective: params.requestObjective,
       head,
@@ -214,7 +215,7 @@ function projectReviewerReviewSnapshotUnchecked(
       execution.status !== "settled" ||
       !execution.outcome ||
       !execution.observedEffect ||
-      !execution.summary
+      !execution.exactResult
     ) {
       projectionComplete = false;
       continue;
@@ -224,9 +225,12 @@ function projectReviewerReviewSnapshotUnchecked(
       projectionComplete = false;
       continue;
     }
-    const compactedReferenceData = compactedReferenceDataByExecutionId.get(
+    const compactedContent = compactedContentByExecutionId.get(
       execution.executionId,
     );
+    const receipt = projectResultReceipt(execution);
+    const summary = receipt.summary ?? receipt.content;
+    const content = receipt.summary ? receipt.content : undefined;
     evidenceCandidates.push(
       Object.freeze({
         executionId: execution.executionId,
@@ -239,17 +243,11 @@ function projectReviewerReviewSnapshotUnchecked(
           : {}),
         outcome: execution.outcome,
         observedEffect: execution.observedEffect,
-        ...(compactedReferenceData && superContract ? { verifiedCompactedSource: true } : {}),
-        summary: compactedReferenceData && superContract
+        ...(compactedContent && superContract ? { verifiedCompactedSource: true } : {}),
+        summary: compactedContent && superContract
           ? `Compacted result of ${execution.capabilityId}.`
-          : superContract && compactedReferenceDataByExecutionId.size && execution.summary === execution.referenceData
-            ? `Result of ${execution.capabilityId}.`
-            : execution.summary,
-        ...(compactedReferenceData
-          ? { referenceData: compactedReferenceData }
-          : execution.referenceData
-            ? { referenceData: execution.referenceData }
-            : {}),
+          : summary,
+        content: compactedContent ?? content,
         ...(execution.references
           ? { references: Object.freeze([...execution.references]) }
           : {}),
@@ -260,19 +258,19 @@ function projectReviewerReviewSnapshotUnchecked(
 
   const finalEvidence = projectReviewerFinalEvidence(
     evidenceCandidates,
-    params.referenceDataBudget,
+    params.contentBudget,
   );
   evidence.push(...finalEvidence.evidence);
   projectionComplete = finalEvidence.projectionComplete && projectionComplete;
   const reports = projectReviewerReportFacts({
     head, reviewer, requestObjective: params.requestObjective, store: params.contextCompactionStore,
-    facts, evidence, compactedExecutions: compactedReferenceDataByExecutionId,
+    facts, evidence, compactedExecutions: compactedContentByExecutionId,
     supersededExecutionRefs: finalEvidence.supersededExecutionRefs,
     skillGuidanceMessages: params.skillGuidanceMessages,
     evidenceComplete: finalEvidence.projectionComplete,
   });
   projectionComplete = reports.projectionComplete && projectionComplete;
-  const roleResults = projectReviewerRoleResultContinuations(reports.facts, evidence, params.referenceDataBudget);
+  const roleResults = projectReviewerRoleResultContinuations(reports.facts, evidence, params.contentBudget);
   projectionComplete = roleResults.projectionComplete && projectionComplete;
 
   const snapshot: ReviewerReviewSnapshot = deepFreeze({
@@ -290,7 +288,7 @@ function projectReviewerReviewSnapshotUnchecked(
   return Object.freeze({ snapshot, finalEvidence, callerObjectiveSource });
 }
 
-function projectReviewerCompactedReferenceData(
+function projectReviewerCompactedContent(
   params: Readonly<{
     requestId: string;
     requestObjective: string;

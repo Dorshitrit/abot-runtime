@@ -4,7 +4,7 @@ import type {
 } from "../orchestration/capability-adapters/result.js";
 
 /** The text channels of a registered tool result, in the order they are shown. */
-export const EXECUTION_RESULT_TEXT_FIELDS = ["output", "stdout", "stderr"] as const;
+export const EXECUTION_RESULT_TEXT_FIELDS = ["content", "stdout", "stderr", "change"] as const;
 
 export type ExecutionResultTextField = (typeof EXECUTION_RESULT_TEXT_FIELDS)[number];
 
@@ -17,33 +17,41 @@ export type ExecutionResultWindow = Readonly<{
 
 export const EXECUTION_RESULT_WINDOW_KIND = "runtime_result_window_v1" as const;
 
+function channelText(result: Readonly<Record<string, unknown>>, field: ExecutionResultTextField) {
+  const text = field === "change" ? readRecord(result.change)?.content : result[field];
+  return typeof text === "string" ? text : undefined;
+}
+
 export function readExecutionResultTextFields(
   adapterResult: CapabilityAdapterResult | undefined,
 ): readonly Readonly<{ field: ExecutionResultTextField; text: string }>[] {
   if (adapterResult?.kind !== "registered_tool_execution_result_v1") return [];
   const result = adapterResult.result;
   return EXECUTION_RESULT_TEXT_FIELDS.flatMap((field) => {
-    const text = result[field];
-    return typeof text === "string" ? [{ field, text }] : [];
+    const text = channelText(result, field);
+    return text === undefined ? [] : [{ field, text }];
   });
 }
 
 /** Keeps the shown part of each text field. The canonical ledger result is not changed. */
 export function projectWindowedAdapterResult(
   adapterResult: CapabilityAdapterResult,
-  window: ExecutionResultWindow,
+  window: Pick<ExecutionResultWindow, "shownByField">,
 ): CapabilityAdapterResult {
   if (adapterResult.kind !== "registered_tool_execution_result_v1") return adapterResult;
-  const shownText = Object.fromEntries(
-    readExecutionResultTextFields(adapterResult).map(({ field, text }) => [
-      field,
-      text.slice(0, window.shownByField[field] ?? text.length),
-    ]),
-  );
-  return { ...adapterResult, result: { ...adapterResult.result, ...shownText } };
+  const result = { ...adapterResult.result };
+  for (const { field, text } of readExecutionResultTextFields(adapterResult)) {
+    const prefix = text.slice(0, window.shownByField[field] ?? text.length);
+    if (field === "change") {
+      result.change = { ...result.change, content: prefix };
+      continue;
+    }
+    result[field] = prefix;
+  }
+  return { ...adapterResult, result };
 }
 
-/** Drop the event preview only when its complete text is already in the presented output. */
+/** Compare with a single visible channel, never with hidden text or unrelated metadata. */
 export function omitRepresentedExecutionOutputPreview(adapter: CapabilityAdapterResult): CapabilityAdapterResult {
   if (adapter.kind !== "registered_tool_execution_result_v1") return adapter;
   const { result } = adapter;
@@ -51,9 +59,19 @@ export function omitRepresentedExecutionOutputPreview(adapter: CapabilityAdapter
   if (!isMetadataObject(eventMeta)) return adapter;
   const preview = eventMeta.outputPreview;
   if (typeof preview !== "string" || preview.length === 0) return adapter;
-  if (!result.output.includes(preview)) return adapter;
+  if (!readExecutionResultTextFields(adapter).some(({ text }) => text.includes(preview))) return adapter;
   const { outputPreview: _preview, ...remainingMeta } = eventMeta;
   return { ...adapter, result: { ...result, data: { ...result.data, eventMeta: remainingMeta } } };
+}
+
+/** Event preview metadata remains intact in the stored result. */
+export function projectVisibleExecutionEvidence<T extends {
+  readonly adapterResult?: CapabilityAdapterResult;
+}>(row: T) {
+  const adapter = row.adapterResult;
+  if (adapter?.kind !== "registered_tool_execution_result_v1") return row;
+  const visible = omitRepresentedExecutionOutputPreview(adapter);
+  return visible === adapter ? row : { ...row, adapterResult: visible };
 }
 
 function isMetadataObject(value: CapabilityJsonValue | undefined): value is CapabilityJsonObject {
@@ -100,13 +118,13 @@ export function isWindowedViewOfAdapterResult(
   const shown = readRecord(view.adapterResult);
   const shownResult = readRecord(shown?.result);
   if (!shownResult) return false;
-  const prefixes: Partial<Record<ExecutionResultTextField, string>> = {};
-  for (const { field, text } of readExecutionResultTextFields(exact)) {
-    const prefix = shownResult[field];
-    if (typeof prefix !== "string" || !text.startsWith(prefix)) return false;
-    prefixes[field] = prefix;
+  const shownByField: Partial<Record<ExecutionResultTextField, number>> = {};
+  for (const { field } of readExecutionResultTextFields(exact)) {
+    const prefix = channelText(shownResult, field);
+    if (prefix === undefined) return false;
+    shownByField[field] = prefix.length;
   }
-  const expected = { ...exact, result: { ...exact.result, ...prefixes } };
+  const expected = projectWindowedAdapterResult(exact, { shownByField });
   return matchesExecutionAdapterResultView(shown, expected);
 }
 

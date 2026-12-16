@@ -51,7 +51,7 @@ describe("Agent Plugins manifest loader", () => {
         handlers: {
           example_lookup: async ({ query }) => ({
             ok: true,
-            output: String(query),
+            content: String(query),
             producedNewInformation: true
           })
         }
@@ -131,7 +131,7 @@ describe("Agent Plugins manifest loader", () => {
     await expect(
       alpha.capabilities[0]?.execute({ query: "runtime" }),
     ).resolves.toMatchObject({
-      output: "alpha-plugin:runtime",
+      content: "alpha-plugin:runtime",
       producedNewInformation: true,
     });
   });
@@ -317,7 +317,7 @@ describe("Agent Plugins manifest loader", () => {
           handlers: {
             rich_capability: async (input) => ({
               ok: true,
-              output: [
+              content: [
                 context.config.prefix,
                 context.config.maxItems,
                 context.secrets.get("apiToken"),
@@ -437,7 +437,7 @@ describe("Agent Plugins manifest loader", () => {
         params: { query: "runtime", normalized: true },
       });
       await expect(tool?.execute({ query: "runtime" })).resolves.toMatchObject({
-        output: "configured:3:declared-secret:optional-missing:runtime",
+        content: "configured:3:declared-secret:optional-missing:runtime",
         producedNewInformation: true,
       });
     } finally {
@@ -455,7 +455,7 @@ describe("Agent Plugins manifest loader", () => {
       requiredSecretEnv,
       entrypointSource: `module.exports = {
         handlers: {
-          rich_capability: async () => ({ ok: true, output: "unused", producedNewInformation: true })
+          rich_capability: async () => ({ ok: true, content: "unused", producedNewInformation: true })
         }
       };`,
     });
@@ -490,7 +490,7 @@ describe("Agent Plugins manifest loader", () => {
           context.secrets.get("notDeclared");
           return {
             handlers: {
-              rich_capability: async () => ({ ok: true, output: "unused", producedNewInformation: true })
+              rich_capability: async () => ({ ok: true, content: "unused", producedNewInformation: true })
             }
           };
         };`,
@@ -687,7 +687,7 @@ async function writeManifestPlugin(
       handlers: {
         ${JSON.stringify(params.capabilityId)}: async (input) => ({
           ok: true,
-          output: ${JSON.stringify(params.pluginName + ":")} + input.query,
+          content: ${JSON.stringify(params.pluginName + ":")} + input.query,
           producedNewInformation: true
         })
       }

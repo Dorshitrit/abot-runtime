@@ -2,6 +2,9 @@ import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { directResponseVariants } from "./direct-response-contract.js";
 import { toolSearchProperties } from "../../orchestration/capability-adapters/tool-search.js";
+import { skillReadProperties } from "./skill-reading.js";
+import { runNoteProperties } from "./run-notes.js";
+import { referenceActionProperties } from "./reference-action.js";
 import {
   SEARCH_RESULT_TEXT_ACTION, READ_RESULT_LINES_ACTION, resultTextSearchProperties, resultLineSelectionProperties,
 } from "./result-range-contract.js";
@@ -59,7 +62,6 @@ export function createExecutionAgentDecisionFormat(
 ): ModelGatewayJsonSchemaFormat {
   const contract = prepareExecutionAgentDecisionContract(options);
   const presentation = presentationSchemas(contract);
-  const retention = toolRetentionProperties(options);
   const codeModeEntry = codeModeEntryProperties(options);
   const capabilityGroups = projectCapabilitySelectionProperties(
     contract.capabilities,
@@ -78,8 +80,15 @@ export function createExecutionAgentDecisionFormat(
       })),
     );
   const variants: Record<string, unknown>[] = [
+    ...(options.allowRunNotes ? [exactObject({ action: literal("run_notes"), ...runNoteProperties, ...presentation })] : []),
+    ...(options.skillRead ? [exactObject({
+      action: literal("read_skills"), ...skillReadProperties(options.skillRead), ...presentation,
+    })] : []),
     ...(options.allowToolSearch ? [exactObject({
       action: literal("search_tools"), ...toolSearchProperties, ...presentation,
+    })] : []),
+    ...(options.referenceAction ? [exactObject({
+      action: literal(options.referenceAction.name), ...referenceActionProperties(options.referenceAction), ...presentation,
     })] : []),
     ...(codeModeEntry ? [exactObject({ ...codeModeEntry, ...presentation })] : []),
     ...(contract.allowMemoryRecall
@@ -114,7 +123,6 @@ export function createExecutionAgentDecisionFormat(
       exactObject({
         action: literal("invoke_capability"),
         ...group,
-        ...retention,
         ...presentation,
         ...(contract.includeWorkingDirectory
           ? { workingDirectory: nullable(workingDirectorySchema()) }
@@ -125,7 +133,6 @@ export function createExecutionAgentDecisionFormat(
       ? [
           exactObject({
             action: literal("invoke_capabilities"),
-            ...retention,
             invocations: {
               type: "array",
               minItems: 2,
@@ -169,7 +176,7 @@ export function createExecutionAgentDecisionFormat(
       : []),
   ];
   const schema = createExecutionWorkPlanDecisionSchema(
-    addExecutionInteractionSchemas(variants, options.allowUserInteraction === true),
+    addExecutionInteractionSchemas(variants, options.allowUserInteraction === true, undefined, options.referenceAction?.name),
     options.workPlan,
   );
   return {
@@ -193,27 +200,6 @@ export function codeModeEntryProperties(options: CodeModeEntryOptions): Record<s
   return {
     action: literal("enter_code_mode"),
     operationIds: { type: "array", minItems: 1, maxItems: operationIds.length, items: enumeration([...operationIds].sort()) },
-  };
-}
-
-type ToolRetentionOptions = Pick<ExecutionAgentDecisionContractOptions,
-  "selectToolsToKeep" | "capabilities" | "retainableToolIds" | "codeModeOperationIds">;
-
-export function offeredToolRetentionIds(options: ToolRetentionOptions): readonly string[] | undefined {
-  if (!options.selectToolsToKeep || !options.capabilities?.length) return undefined;
-  const executableIds = new Set(options.capabilities.map(tool => tool.capabilityId));
-  const ranked = options.retainableToolIds;
-  if (!ranked) return [...executableIds];
-  for (const id of options.codeModeOperationIds ?? []) executableIds.add(id);
-  return [...executableIds].filter(id => ranked.includes(id));
-}
-
-export function toolRetentionProperties(options: ToolRetentionOptions): Record<string, unknown> {
-  const offered = offeredToolRetentionIds(options);
-  if (!offered) return {};
-  return {
-    keepToolIds: { type: "array", maxItems: offered.length,
-      items: offered.length ? enumeration(offered) : { type: "string" } },
   };
 }
 

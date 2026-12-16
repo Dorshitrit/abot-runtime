@@ -107,7 +107,7 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario, pressu
     }] },
   };
   const execute = vi.fn<ToolRegistry["execute"]>(async () => ({
-    ok: true, tool: registration.toolName, output: "The fixture was observed.",
+    ok: true, tool: registration.toolName, content: "The fixture was observed.",
     producedNewInformation: true,
   }));
   const registrations = scenario === "tool" ? [registration] : [];

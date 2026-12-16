@@ -5,9 +5,7 @@ import type { RuntimeModelPluginConfig } from "../../config/model-plugin-config.
 import type { RuntimeConfig, ToolPermissionMode, ToolRegistry } from "../../ports.js";
 import type { RequestCapabilityCompositionView } from "../../request/execution-scope.js";
 import { createConfiguredCommandSandbox } from "../../command-sandbox/configured.js";
-import { WORKER_CAPABILITY_COUNT_MAX } from "../../orchestration/worker-capabilities/contracts.js";
-import { createConfiguredToolRegistry } from "../configured-tool-registry.js";
-import { discoverToolOperations } from "../tool-operation-discovery.js";
+import { extendRequestRegistry } from "../request-extension.js";
 import { CORE_TOOL_CONTRACTS } from "../core-tool-contracts.js";
 import type { CodeModeOperationSpec } from "../tool-availability.js";
 import { CodeModeApprovalRequired, createCodeModeBroker, selectCodeModeRegistrations } from "./broker.js";
@@ -51,11 +49,6 @@ function canOfferCodeMode(input: CodeModeRequest): boolean {
   return !denied.some(selector => matchesToolSelectionId("", CORE_TOOL_CONTRACTS.codeMode.name, selector));
 }
 
-function hasRoomForCodeMode(registrations: readonly RegisteredToolNormalInvocation[]): boolean {
-  const directCount = registrations.reduce((count, entry) => count + entry.contract.operations.length, 0);
-  return directCount + CORE_TOOL_CONTRACTS.codeMode.normalInvocation.operations.length <= WORKER_CAPABILITY_COUNT_MAX;
-}
-
 /** Advertise in the groups that own eligible operations. The execution grant is bound later to the active EA call. */
 export function bindCodeModeRegistry(input: CodeModeRequest): ToolRegistry {
   const { registry, runtimeConfig } = input;
@@ -64,22 +57,7 @@ export function bindCodeModeRegistry(input: CodeModeRequest): ToolRegistry {
   if (!sandbox) return registry;
   const registrations = selectCodeModeRegistrations(registry, input.request.toolPermissionMode);
   if (!registrations.length) return registry;
-  const direct = registry.listNormalInvocations!();
-  if (!hasRoomForCodeMode(direct)) return registry;
-  const module = codeModeModule(input, registrations, sandbox);
-  const extra = createConfiguredToolRegistry(undefined, [module], "prepared");
-  const name = module.definition.name;
-  const invocations = Object.freeze([...direct, ...extra.listNormalInvocations!()]);
-  return Object.freeze<ToolRegistry>({
-    ...registry,
-    discoverOperations: async () => [...await discoverToolOperations(registry), ...await discoverToolOperations(extra)],
-    listNormalInvocations: () => invocations,
-    listDefinitions: () => [...registry.listDefinitions(), ...extra.listDefinitions()],
-    getDefinition: tool => tool === name ? extra.getDefinition(name) : registry.getDefinition(tool),
-    getImplementations: () => ({ ...registry.getImplementations(), ...extra.getImplementations() }),
-    hasToolsAvailable: () => true,
-    execute: (call, options) => call.tool === name ? extra.execute(call, options) : registry.execute(call, options),
-  });
+  return extendRequestRegistry(registry, codeModeModule(input, registrations, sandbox));
 }
 
 function codeModeModule(input: CodeModeRequest, registrations: readonly RegisteredToolNormalInvocation[],
@@ -110,7 +88,7 @@ function codeModeModule(input: CodeModeRequest, registrations: readonly Register
           sharedState: context?.sharedState ?? { currentSessionId: request.sessionId } });
         const result = await runCodeModeScript({ script: params.script, sandbox, operations: functions, signal, invoke });
         signal.throwIfAborted();
-        return { ok: true, output: JSON.stringify(result), producedNewInformation: true,
+        return { ok: true, content: JSON.stringify(result), producedNewInformation: true,
           data: { observationMeta: { kind: "task_result", carryPolicy: "never" } } };
       } catch (error) {
         signal.throwIfAborted();
@@ -119,7 +97,7 @@ function codeModeModule(input: CodeModeRequest, registrations: readonly Register
           ? error.message : "code_mode_execution_failed";
         const message = error instanceof CodeModeApprovalRequired
           ? `The script stopped before ${error.operationId}. Invoke it directly to request approval for the resolved action.` : code;
-        return { ok: false, output: message, error: message, errorCode: code, producedNewInformation: false };
+        return { ok: false, content: message, error: message, errorCode: code, producedNewInformation: false };
       }
     },
   };

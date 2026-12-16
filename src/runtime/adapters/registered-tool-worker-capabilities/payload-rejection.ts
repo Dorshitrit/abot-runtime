@@ -4,20 +4,15 @@ import type {
   WorkerCapabilityExecutionFreshness,
 } from "../../orchestration/worker-capabilities/index.js";
 import type { PayloadLifecycleEmitter } from "./payload-observability.js";
-import {
-  boundedSummary,
-  requireCapabilityAdapterResult,
-} from "./result-observer.js";
+import { executionProtocolError } from "./errors.js";
+import { requireCapabilityAdapterResult } from "./result-observer.js";
 import { createRegisteredToolWorkerFailureOutcomeFingerprint } from "./failure-outcome-fingerprint.js";
 
 import {
   STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION,
   STEERING_SUPERSEDED_SUMMARY,
 } from "../../orchestration/worker-capabilities/execution/execution-freshness.js";
-export {
-  STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION,
-  STEERING_SUPERSEDED_SUMMARY,
-};
+export { STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION };
 
 export type PayloadLifecycleContext = Readonly<
   Omit<
@@ -45,7 +40,7 @@ export function rejectPayloadLifecycle(params: {
 
 export function payloadRejection(
   sourceIssueCode: string,
-  summary: string,
+  message: string,
   evidenceSteeringVersion?: number,
 ): Readonly<{
   status: "rejected";
@@ -59,7 +54,7 @@ export function payloadRejection(
     status: "rejected",
     stage: "before_external_execution",
     code: sourceIssueCode,
-    message: summary,
+    message,
     ...(evidenceSteeringVersion !== undefined ? { evidenceSteeringVersion } : {}),
   });
   return Object.freeze({
@@ -67,7 +62,6 @@ export function payloadRejection(
     result: Object.freeze({
       outcome: "failed" as const,
       observedEffect: "none" as const,
-      summary: boundedSummary(summary),
       failureOutcomeFingerprint:
         sourceIssueCode === STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION
           ? null
@@ -80,7 +74,7 @@ export function payloadRejection(
 
 export function executionFreshnessRejection(
   freshness: WorkerCapabilityExecutionFreshness | undefined,
-): ReturnType<typeof payloadRejection> | undefined {
+) {
   if (!freshness) return undefined;
   let current = false;
   try {
@@ -88,10 +82,13 @@ export function executionFreshnessRejection(
   } catch {
     current = false;
   }
-  return current
-    ? undefined
-    : payloadRejection(
-        STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION,
-        STEERING_SUPERSEDED_SUMMARY,
-      );
+  if (current) return undefined;
+  const rejection = payloadRejection(
+    STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION,
+    STEERING_SUPERSEDED_SUMMARY,
+  );
+  const { exactResult } = rejection;
+  if (exactResult.kind !== "runtime_capability_rejection_v1")
+    throw executionProtocolError("canonical_result_invalid");
+  return Object.freeze({ ...rejection, exactResult });
 }

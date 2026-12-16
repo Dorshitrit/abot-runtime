@@ -323,7 +323,7 @@ function toolCompletion(step: CompiledAutomationStep, result: AutomationToolStep
 function toolResultValue(result: AutomationToolStepOutcome): unknown {
   if (result.kind !== "settled") return { kind: result.kind, code: result.code, message: result.message };
   return {
-    text: result.result.output,
+    text: result.result.content,
     ...(result.result.data !== undefined ? { data: result.result.data } : {}),
     receipt: {
       ok: result.ok,

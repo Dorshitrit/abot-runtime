@@ -1240,10 +1240,10 @@ describe("generic Worker no-tool decision contract", () => {
       }),
     ).resolves.toMatchObject({
       kind: "runtime_worker_execution_report_v1",
-      evidence: { requestToolResults: { results: [expect.objectContaining({
+      evidence: { requestToolResults: { results: [{
         executionId: "capability-execution-1", capabilityId: "example.observe",
-        outcome: "succeeded", summary: "Observed value: cobalt.",
-      })] } },
+        outcome: "succeeded", adapterResult: { payload: { content: "Observed value: cobalt." } },
+      }] } },
     });
 
     expect(getExecutionGuidance).toHaveBeenCalledExactlyOnceWith(
@@ -2062,19 +2062,19 @@ describe("generic Worker no-tool decision contract", () => {
     ) {
       throw new Error("expected capability batch continuation");
     }
-    expect(ledger.current().state.capabilityExecutions).toEqual([
-      expect.objectContaining({
-        invocationAttempt: 1,
-        status: "settled",
-        summary:
-          "Inspected project AbotMarketScopeLuna20260810T1624Z with 0 prior results.",
-      }),
-      expect.objectContaining({
-        invocationAttempt: 1,
-        status: "settled",
-        summary:
-          "Inspected JSON AbotMarketScopeLuna20260810T1624Z/products.json with 0 prior results.",
-      }),
+    expect(ledger.current().state.capabilityExecutions).toMatchObject([
+      {
+        invocationAttempt: 1, status: "settled",
+        exactResult: { payload: {
+          content: "Inspected project AbotMarketScopeLuna20260810T1624Z with 0 prior results.",
+        } },
+      },
+      {
+        invocationAttempt: 1, status: "settled",
+        exactResult: { payload: {
+          content: "Inspected JSON AbotMarketScopeLuna20260810T1624Z/products.json with 0 prior results.",
+        } },
+      },
     ]);
     const resumedCall = ledger
       .current()
@@ -2094,7 +2094,7 @@ describe("generic Worker no-tool decision contract", () => {
     ).resolves.toMatchObject({
       kind: "runtime_worker_execution_report_v1",
       evidence: { requestToolResults: { results: ledger.current().state.capabilityExecutions.map(
-        ({ executionId, capabilityId, summary }) => expect.objectContaining({ executionId, capabilityId, summary }),
+        ({ executionId, capabilityId, exactResult }) => expect.objectContaining({ executionId, capabilityId, adapterResult: exactResult }),
       ) } },
     });
     expect(getExecutionGuidance).toHaveBeenCalledTimes(2);

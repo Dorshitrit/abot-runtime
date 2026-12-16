@@ -82,6 +82,9 @@ test("literal summary discovery returns only bounded references joined to the ac
   expect(searchRetainedSummaryRefs(message, "oddity")).toEqual(none);
   bindRetainedCheckpointIndex({ message, passive: false }, boundCheckpoint, fingerprint, input);
   expect(searchRetainedSummaryRefs(message, "oddity")).toEqual({ resultRefs: ["ref-0"], truncated: false });
+  expect(searchRetainedSummaryRefs(message, ["oddity", "missing", "in receipt"])).toEqual({
+    resultRefs: ["ref-0"], matches: [{ resultRef: "ref-0", queryIndexes: [0, 2] }], truncated: false,
+  });
   expect(searchRetainedSummaryRefs(message, "Oddity")).toEqual(none);
   expect(searchRetainedSummaryRefs({ ...message }, "oddity")).toEqual(none);
   expect(searchRetainedSummaryRefs(message, "")).toEqual(none);
@@ -89,6 +92,9 @@ test("literal summary discovery returns only bounded references joined to the ac
   expect(common.truncated).toBe(true);
   expect(common.resultRefs).toHaveLength(8);
   expect(common.resultRefs).not.toContain("ref-1");
+  const indexed = bindRetainedCheckpointIndex({ message, passive: false, useNoteIds: true }, boundCheckpoint, fingerprint, input);
+  expect(indexed!.message.content).not.toContain("common receipt");
+  expect(searchRetainedSummaryRefs(message, "oddity")).toEqual({ resultRefs: ["ref-0"], truncated: false });
   bindRetainedCheckpointIndex({ message, passive: true }, boundCheckpoint, fingerprint, input);
   expect(searchRetainedSummaryRefs(message, "oddity")).toEqual(none);
 });

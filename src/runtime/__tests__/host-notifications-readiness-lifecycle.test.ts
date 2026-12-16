@@ -353,7 +353,7 @@ test.each([false, true])(
       });
       return {
         ok: true,
-        output: "operation finished",
+        content: "operation finished",
         producedNewInformation: true,
       };
     });
@@ -416,7 +416,7 @@ test.each([false, true])(
         ]);
         expect(f.messages[1].result).toMatchObject({
           ok: true,
-          output: "operation finished",
+          content: "operation finished",
         });
         expect(operationSignal?.aborted).toBe(false);
       }

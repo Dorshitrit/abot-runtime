@@ -55,16 +55,16 @@ import {
   type ReviewerReviewSnapshotValidationError,
 } from "../steps/reviewer-decision/index.js";
 import {
-  estimateReferenceDataTokens,
+  estimateContentTokens,
   projectReviewerFinalEvidence,
   type ReviewerEvidenceCandidate,
-  type ReviewerReferenceDataBudget,
+  type ReviewerContentBudget,
 } from "../steps/reviewer-decision/final-evidence.js";
 const OBJECTIVE_SECRET = "REVIEWER_OBJECTIVE_SECRET_MUST_NOT_REACH_LOGS";
 const FACT_SECRET = "REVIEWER_FACT_SECRET_MUST_NOT_REACH_LOGS";
 const EVIDENCE_SECRET = "REVIEWER_EVIDENCE_SECRET_MUST_NOT_REACH_LOGS";
-const EVIDENCE_REFERENCE_DATA_SECRET =
-  "REVIEWER_REFERENCE_DATA_SECRET_MUST_NOT_REACH_LOGS";
+const EVIDENCE_CONTENT_SECRET =
+  "REVIEWER_CONTENT_SECRET_MUST_NOT_REACH_LOGS";
 const GAP_SECRET = "REVIEWER_GAP_SECRET_MUST_NOT_REACH_LOGS";
 const REQUEST_SOURCE_PROMPT =
   "Verify completion of EXACT_REVIEW_LITERAL for the requested artifact.";
@@ -84,7 +84,7 @@ function testExactCapabilityResult(
     payload: Object.freeze({ ...input }),
   });
 }
-const reviewerReferenceDataBudget: ReviewerReferenceDataBudget = Object.freeze({
+const reviewerContentBudget: ReviewerContentBudget = Object.freeze({
   maxTokens: 100_000,
   tokenEstimation: { asciiCharactersPerToken: 4 },
 });
@@ -128,7 +128,7 @@ function reviewerTargetCandidate(
   observedEffect: ReviewerEvidenceCandidate["observedEffect"],
   options: Readonly<{
     outcome?: ReviewerEvidenceCandidate["outcome"];
-    referenceData?: string;
+    content?: string;
   }> = {},
 ): ReviewerEvidenceCandidate {
   return {
@@ -136,7 +136,7 @@ function reviewerTargetCandidate(
     outcome: options.outcome ?? "succeeded",
     observedEffect,
     summary: executionId,
-    ...(options.referenceData ? { referenceData: options.referenceData } : {}),
+    ...(options.content ? { content: options.content } : {}),
     references: [{ kind: "tool_target", target: "project/index.html" }],
     subjectRef: "call:call-3",
   };
@@ -201,7 +201,7 @@ const reviewSnapshot: ReviewerReviewSnapshot = {
       subjectRefs: ["artifact:index"],
       summary: `The logical HTML target was established. ${EVIDENCE_SECRET}`,
       references: [{ kind: "tool_target", target: "project/index.html" }],
-      referenceData: EVIDENCE_REFERENCE_DATA_SECRET,
+      content: EVIDENCE_CONTENT_SECRET,
     },
   ],
 };
@@ -341,7 +341,7 @@ async function createReviewerExecutionLedger(
     callerObjective?: string;
     childObjective?: string;
     childResultSummary?: string;
-    referenceData?: string;
+    content?: string;
   }> = {},
 ): Promise<{
   ledger: RoleCallLedger;
@@ -433,7 +433,7 @@ async function createReviewerExecutionLedger(
       observedEffect: "mutation",
       summary: "The requested artifact was created.",
     }),
-    referenceData: options.referenceData ?? EVIDENCE_REFERENCE_DATA_SECRET,
+    content: options.content ?? EVIDENCE_CONTENT_SECRET,
     references: [{ kind: "tool_target", target: "project/index.html" }],
   });
   await commitReviewerLedger(ledger, {
@@ -1357,8 +1357,8 @@ describe("generic Reviewer decision boundary", () => {
     }
   });
 
-  test("rejects Reviewer evidence that exceeds its resolved reference-data budget", () => {
-    const referenceDataBudget: ReviewerReferenceDataBudget = {
+  test("rejects Reviewer evidence that exceeds its resolved content budget", () => {
+    const contentBudget: ReviewerContentBudget = {
       maxTokens: 100,
       tokenEstimation: { asciiCharactersPerToken: 4 },
     };
@@ -1369,16 +1369,16 @@ describe("generic Reviewer decision boundary", () => {
         {
           ...reviewSnapshot,
           evidence: [
-            { ...reviewSnapshot.evidence[0]!, referenceData: first },
+            { ...reviewSnapshot.evidence[0]!, content: first },
             {
               ...reviewSnapshot.evidence[0]!,
               evidenceRef: "evidence:secondary-write",
-              referenceData: second,
+              content: second,
             },
           ],
         },
         reviewerCall,
-        referenceDataBudget,
+        contentBudget,
       ),
     ).toThrow("reviewer_snapshot_invalid");
   });
@@ -1433,7 +1433,7 @@ describe("generic Reviewer decision boundary", () => {
       {
         call: reviewerCall,
         snapshot: reviewSnapshot,
-        referenceDataBudget: reviewerReferenceDataBudget,
+        contentBudget: reviewerContentBudget,
       },
     );
     const serializedMessages = JSON.stringify(input.context.messages);
@@ -1469,7 +1469,7 @@ describe("generic Reviewer decision boundary", () => {
       evidenceRef: "evidence:index-write",
     });
     expect(evidenceAppendixMessage.content).toContain(
-      EVIDENCE_REFERENCE_DATA_SECRET,
+      EVIDENCE_CONTENT_SECRET,
     );
     expect(evidenceAppendixIndex).toBeGreaterThanOrEqual(0);
     expect(auditIndex).toBeGreaterThan(evidenceAppendixIndex);
@@ -1504,10 +1504,10 @@ describe("generic Reviewer decision boundary", () => {
       expect.objectContaining({
         evidenceRef: "evidence:index-write",
         subjectRefs: ["artifact:index"],
-        referenceDataSupplied: true,
+        contentSupplied: true,
       }),
     ]);
-    expect(JSON.stringify(audit)).not.toContain(EVIDENCE_REFERENCE_DATA_SECRET);
+    expect(JSON.stringify(audit)).not.toContain(EVIDENCE_CONTENT_SECRET);
     expect(
       input.context.messages.filter(({ content }) =>
         content.includes(audit.completionTarget.text),
@@ -1534,7 +1534,7 @@ describe("generic Reviewer decision boundary", () => {
     expect(logs).not.toContain(OBJECTIVE_SECRET);
     expect(logs).not.toContain(FACT_SECRET);
     expect(logs).not.toContain(EVIDENCE_SECRET);
-    expect(logs).not.toContain(EVIDENCE_REFERENCE_DATA_SECRET);
+    expect(logs).not.toContain(EVIDENCE_CONTENT_SECRET);
     expect(mocks.traceDebug).toHaveBeenCalledWith(
       "runtime.reviewer",
       "context.projected",
@@ -1625,7 +1625,7 @@ describe("generic Reviewer decision boundary", () => {
             ...reviewSnapshot,
             callerCallId: "call-foreign",
           },
-          referenceDataBudget: reviewerReferenceDataBudget,
+          contentBudget: reviewerContentBudget,
         },
       );
       throw new Error("expected reviewer snapshot rejection");
@@ -1650,12 +1650,12 @@ describe("generic Reviewer decision boundary", () => {
       requestObjective: REQUEST_SOURCE_PROMPT,
       ledger,
       call,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const input = buildReviewerDecisionInput(createReviewerRequest(vi.fn()), {
       call,
       snapshot,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const audit = readReviewerAuditCapsule(input.context.messages);
 
@@ -1685,7 +1685,7 @@ describe("generic Reviewer decision boundary", () => {
         effect: "mutation",
         subjectRefs: ["call:call-3"],
         references: [{ kind: "tool_target", target: "project/index.html" }],
-        referenceData: EVIDENCE_REFERENCE_DATA_SECRET,
+        content: EVIDENCE_CONTENT_SECRET,
       }),
     ]);
     expect(audit.candidateSupportEdges).toEqual([
@@ -1736,12 +1736,12 @@ describe("generic Reviewer decision boundary", () => {
       requestObjective: REQUEST_SOURCE_PROMPT,
       ledger,
       call,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const input = buildReviewerDecisionInput(createReviewerRequest(vi.fn()), {
       call,
       snapshot,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const audit = input.context.messages
       .flatMap((message) => {
@@ -1790,7 +1790,7 @@ describe("generic Reviewer decision boundary", () => {
         requestObjective: REQUEST_SOURCE_PROMPT,
         ledger,
         call,
-        referenceDataBudget: _label === "returned claim" ? { maxTokens: 0 } : reviewerReferenceDataBudget,
+        contentBudget: _label === "returned claim" ? { maxTokens: 0 } : reviewerContentBudget,
       });
       const format = createReviewerDecisionFormat(snapshot);
       const decisionSchema = (
@@ -1815,12 +1815,12 @@ describe("generic Reviewer decision boundary", () => {
       requestObjective,
       ledger,
       call,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const input = buildReviewerDecisionInput(createReviewerRequest(vi.fn()), {
       call,
       snapshot,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const audit = readReviewerAuditCapsule(input.context.messages);
 
@@ -1884,12 +1884,12 @@ describe("generic Reviewer decision boundary", () => {
       requestObjective,
       ledger,
       call,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const input = buildReviewerDecisionInput(createReviewerRequest(vi.fn()), {
       call,
       snapshot,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const audit = readReviewerAuditCapsule(input.context.messages);
 
@@ -1983,7 +1983,7 @@ describe("generic Reviewer decision boundary", () => {
           candidate("failed-first", "failed", "project/style.css"),
           candidate("successful-retry", "succeeded", "project/style.css"),
         ],
-        reviewerReferenceDataBudget,
+        reviewerContentBudget,
       ),
     ).toMatchObject({
       evidence: [expect.objectContaining({ evidenceRef: "successful-retry" })],
@@ -1997,7 +1997,7 @@ describe("generic Reviewer decision boundary", () => {
           candidate("successful-first", "succeeded", "project/style.css"),
           candidate("failed-last", "failed", "project/style.css"),
         ],
-        reviewerReferenceDataBudget,
+        reviewerContentBudget,
       ).evidence,
     ).toEqual([
       expect.objectContaining({
@@ -2015,7 +2015,7 @@ describe("generic Reviewer decision boundary", () => {
           candidate("failed-css", "failed", "project/style.css"),
           candidate("successful-html", "succeeded", "project/index.html"),
         ],
-        reviewerReferenceDataBudget,
+        reviewerContentBudget,
       ).evidence.map(({ evidenceRef }) => evidenceRef),
     ).toEqual(["failed-css", "successful-html"]);
     expect(
@@ -2025,7 +2025,7 @@ describe("generic Reviewer decision boundary", () => {
           candidate("untargeted-observation-1", "succeeded"),
           candidate("untargeted-observation-2", "succeeded"),
         ],
-        reviewerReferenceDataBudget,
+        reviewerContentBudget,
       ),
     ).toMatchObject({
       evidence: [
@@ -2042,13 +2042,13 @@ describe("generic Reviewer decision boundary", () => {
     const projection = projectReviewerFinalEvidence(
       [
         reviewerTargetCandidate("read-before-edit", "observation", {
-          referenceData: "before",
+          content: "before",
         }),
         reviewerTargetCandidate("edit-current-target", "mutation", {
-          referenceData: "after",
+          content: "after",
         }),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection).toMatchObject({
@@ -2058,12 +2058,12 @@ describe("generic Reviewer decision boundary", () => {
         expect.objectContaining({
           evidenceRef: "read-before-edit",
           effect: "observation",
-          referenceData: "before",
+          content: "before",
         }),
         expect.objectContaining({
           evidenceRef: "edit-current-target",
           effect: "mutation",
-          referenceData: "after",
+          content: "after",
         }),
       ],
     });
@@ -2076,7 +2076,7 @@ describe("generic Reviewer decision boundary", () => {
         reviewerTargetCandidate("repository-state-observation", "observation"),
         reviewerTargetCandidate("current-mutation", "mutation"),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection).toMatchObject({
@@ -2098,7 +2098,7 @@ describe("generic Reviewer decision boundary", () => {
         }),
         reviewerTargetCandidate("successful-retry", "mutation"),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection).toMatchObject({
@@ -2133,7 +2133,7 @@ describe("generic Reviewer decision boundary", () => {
           outcome: "failed",
         }),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection.projectionComplete).toBe(false);
@@ -2164,7 +2164,7 @@ describe("generic Reviewer decision boundary", () => {
         reviewerTargetCandidate("mutation-1", "mutation"),
         reviewerTargetCandidate("mutation-2", "mutation"),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
@@ -2184,7 +2184,7 @@ describe("generic Reviewer decision boundary", () => {
           }),
           reviewerTargetCandidate("successful-mutation", "mutation"),
         ],
-        reviewerReferenceDataBudget,
+        reviewerContentBudget,
       );
 
       expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual(
@@ -2205,7 +2205,7 @@ describe("generic Reviewer decision boundary", () => {
           }),
           reviewerTargetCandidate("verify-read", "observation"),
         ],
-        reviewerReferenceDataBudget,
+        reviewerContentBudget,
       );
 
       expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual(
@@ -2226,7 +2226,7 @@ describe("generic Reviewer decision boundary", () => {
         }),
         reviewerTargetCandidate("current-verify-read", "observation"),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
@@ -2246,7 +2246,7 @@ describe("generic Reviewer decision boundary", () => {
         reviewerTargetCandidate("successful-mutation", "mutation"),
         reviewerTargetCandidate("verify-read", "observation"),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
@@ -2267,7 +2267,7 @@ describe("generic Reviewer decision boundary", () => {
           outcome: "failed",
         }),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
@@ -2289,7 +2289,7 @@ describe("generic Reviewer decision boundary", () => {
           outcome: "failed",
         }),
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
 
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
@@ -2311,7 +2311,7 @@ describe("generic Reviewer decision boundary", () => {
           subjectRef: "requirement:landing-page",
         },
       ],
-      reviewerReferenceDataBudget,
+      reviewerContentBudget,
     );
     const snapshot: ReviewerReviewSnapshot = {
       ...reviewSnapshot,
@@ -2332,14 +2332,14 @@ describe("generic Reviewer decision boundary", () => {
 
     expect(projection).toMatchObject({
       projectionComplete: true,
-      sourceReferenceDataCount: 1,
-      retainedReferenceDataCount: 1,
-      omittedReferenceDataCount: 0,
+      sourceContentCount: 1,
+      retainedContentCount: 1,
+      omittedContentCount: 0,
       evidence: [
         expect.objectContaining({
           evidenceRef: "long-summary-execution",
           summary: "s".repeat(REVIEWER_ITEM_SUMMARY_MAX_LENGTH),
-          referenceData: expect.stringContaining(
+          content: expect.stringContaining(
             '"kind":"runtime_reviewer_evidence_summary_continuation_v1"',
           ),
         }),
@@ -2371,17 +2371,17 @@ describe("generic Reviewer decision boundary", () => {
     const candidate = (
       executionId: string,
       target: string,
-      referenceData: string,
+      content: string,
     ) => ({
       executionId,
       outcome: "succeeded" as const,
       observedEffect: "mutation" as const,
       summary: `Established ${target}.`,
-      referenceData,
+      content,
       references: [{ kind: "tool_target" as const, target }],
       subjectRef: "call:call-3",
     });
-    const lunaSizedBudget: ReviewerReferenceDataBudget = {
+    const lunaSizedBudget: ReviewerContentBudget = {
       maxTokens: 10_000,
       tokenEstimation: { asciiCharactersPerToken: 4 },
     };
@@ -2397,20 +2397,20 @@ describe("generic Reviewer decision boundary", () => {
     );
 
     expect(
-      projection.evidence.map(({ referenceData }) => referenceData),
+      projection.evidence.map(({ content }) => content),
     ).toEqual(sources);
     expect(projection).toMatchObject({
       projectionComplete: true,
       supersededExecutionCount: 1,
-      retainedReferenceDataCount: 4,
-      retainedReferenceDataChars: 36_000,
-      omittedReferenceDataCount: 0,
-      omittedReferenceDataChars: 0,
+      retainedContentCount: 4,
+      retainedContentChars: 36_000,
+      omittedContentCount: 0,
+      omittedContentChars: 0,
     });
   });
 
   test("bounds larger final evidence while representing every current target fairly", () => {
-    const referenceDataBudget: ReviewerReferenceDataBudget = {
+    const contentBudget: ReviewerContentBudget = {
       maxTokens: 4_000,
       tokenEstimation: { asciiCharactersPerToken: 4 },
     };
@@ -2420,16 +2420,16 @@ describe("generic Reviewer decision boundary", () => {
         outcome: "succeeded" as const,
         observedEffect: "mutation" as const,
         summary: `Established ${name}.`,
-        referenceData: name[0]!.repeat(32_768),
+        content: name[0]!.repeat(32_768),
         references: [
           { kind: "tool_target" as const, target: `project/${name}` },
         ],
         subjectRef: "call:call-3",
       })),
-      referenceDataBudget,
+      contentBudget,
     );
     const projectedData = projection.evidence.map(
-      ({ referenceData }) => referenceData,
+      ({ content }) => content,
     );
 
     expect(projectedData).toHaveLength(4);
@@ -2443,17 +2443,17 @@ describe("generic Reviewer decision boundary", () => {
       projectedData.reduce(
         (total, value) =>
           total +
-          estimateReferenceDataTokens(
+          estimateContentTokens(
             value!,
-            referenceDataBudget.tokenEstimation,
+            contentBudget.tokenEstimation,
           ),
         0,
       ),
-    ).toBeLessThanOrEqual(referenceDataBudget.maxTokens);
+    ).toBeLessThanOrEqual(contentBudget.maxTokens);
     expect(projection).toMatchObject({
       projectionComplete: false,
-      retainedReferenceDataCount: 4,
-      omittedReferenceDataCount: 4,
+      retainedContentCount: 4,
+      omittedContentCount: 4,
     });
     const retainedPerTarget = projectedData.map(
       (value) =>
@@ -2479,7 +2479,7 @@ describe("generic Reviewer decision boundary", () => {
       outcome: "succeeded" as const,
       observedEffect: "mutation" as const,
       summary: `Established ${target}.`,
-      referenceData: sources[index]!,
+      content: sources[index]!,
       references: [{ kind: "tool_target" as const, target }],
       subjectRef: "call:call-3",
     }));
@@ -2510,7 +2510,7 @@ describe("generic Reviewer decision boundary", () => {
       },
     });
     const budget = resolveReviewerDecisionContextBudget(lunaRequest);
-    const emptyBudget: ReviewerReferenceDataBudget = {
+    const emptyBudget: ReviewerContentBudget = {
       maxTokens: 0,
       tokenEstimation: budget.tokenEstimation,
     };
@@ -2534,7 +2534,7 @@ describe("generic Reviewer decision boundary", () => {
       snapshot: baseSnapshot,
       budget,
     });
-    const referenceDataBudget: ReviewerReferenceDataBudget = {
+    const contentBudget: ReviewerContentBudget = {
       maxTokens:
         baseAssessment.budget.availableInputTokens -
         baseAssessment.budget.estimatedInputTokens,
@@ -2542,7 +2542,7 @@ describe("generic Reviewer decision boundary", () => {
     };
     const projection = projectReviewerFinalEvidence(
       candidates,
-      referenceDataBudget,
+      contentBudget,
     );
     const finalSnapshot: ReviewerReviewSnapshot = {
       ...baseSnapshot,
@@ -2553,11 +2553,11 @@ describe("generic Reviewer decision boundary", () => {
       call: reviewerCall,
       snapshot: finalSnapshot,
       budget,
-      referenceDataBudget,
+      contentBudget,
     });
 
     expect(
-      input.snapshot.evidence.map(({ referenceData }) => referenceData),
+      input.snapshot.evidence.map(({ content }) => content),
     ).toEqual(sources);
     expect(input.context.budget.estimatedInputTokens).toBeLessThanOrEqual(
       input.context.budget.availableInputTokens,
@@ -2580,21 +2580,21 @@ describe("generic Reviewer decision boundary", () => {
       requestObjective: request.prompt,
       ledger,
       call,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
     });
     const snapshot = projectReviewerReviewSnapshot({
       requestId: request.requestId,
       requestObjective: request.prompt,
       ledger,
       call,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
       contextCompactionStore: request.contextCompactionStore,
     });
-    const rawProjection = snapshotWithoutCheckpoint.evidence[0]?.referenceData;
-    const compactedProjection = snapshot.evidence[0]?.referenceData;
+    const rawProjection = snapshotWithoutCheckpoint.evidence[0]?.content;
+    const compactedProjection = snapshot.evidence[0]?.content;
 
-    expect(rawProjection).toBe(EVIDENCE_REFERENCE_DATA_SECRET);
-    expect(compactedProjection).not.toContain(EVIDENCE_REFERENCE_DATA_SECRET);
+    expect(rawProjection).toBe(EVIDENCE_CONTENT_SECRET);
+    expect(compactedProjection).not.toContain(EVIDENCE_CONTENT_SECRET);
     expect(compactedProjection).not.toContain(
       "Return the completed result to the caller.",
     );
@@ -2619,7 +2619,7 @@ describe("generic Reviewer decision boundary", () => {
   test("keeps covered Reviewer evidence below the compaction trigger without invoking a second compaction", async () => {
     const rawEvidence = "R".repeat(30_000);
     const { ledger, call } = await createReviewerExecutionLedger({
-      referenceData: rawEvidence,
+      content: rawEvidence,
     });
     let responseSnapshot = reviewSnapshot;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
@@ -2653,7 +2653,7 @@ describe("generic Reviewer decision boundary", () => {
       requestObjective: request.prompt,
       ledger,
       call,
-      referenceDataBudget: reviewerReferenceDataBudget,
+      contentBudget: reviewerContentBudget,
       contextCompactionStore: request.contextCompactionStore,
     });
 
@@ -2685,7 +2685,7 @@ describe("generic Reviewer decision boundary", () => {
         requestObjective: REQUEST_SOURCE_PROMPT,
         ledger,
         call,
-        referenceDataBudget: reviewerReferenceDataBudget,
+        contentBudget: reviewerContentBudget,
       });
       const decision =
         action === "pass"

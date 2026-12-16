@@ -91,7 +91,7 @@ test.each<Mode>(["ordinary", "staged", "ea_file"])(
     expect(f.bindBody).not.toHaveBeenCalled();
     expect(f.onEvent).toHaveBeenCalledWith("tool.payload.failed", expect.objectContaining({ error: "payload_model_timed_out" }));
     const original = f.ledger.current().state.capabilityExecutions[0]!;
-    expect(original).toMatchObject({ status: "settled", outcome: "failed", observedEffect: "none", summary: SUMMARY,
+    expect(original).toMatchObject({ status: "settled", outcome: "failed", observedEffect: "none",
       exactResult: { kind: "runtime_capability_rejection_v1", authority: "runtime", status: "rejected",
         stage: "before_external_execution", code: "payload_model_timed_out", message: SUMMARY } });
 
@@ -113,7 +113,8 @@ test.each<Mode>(["ordinary", "staged", "ea_file"])(
         modelStep: "worker.decision", callId: f.call.callId }));
     const capsule = JSON.parse(message.content);
     const result = mode === "ea_file" ? capsule.result : capsule.results[0];
-    expect(result).toMatchObject({ outcome: "failed", observedEffect: "none", summary: SUMMARY,
+    expect(result).toMatchObject({ outcome: "failed", observedEffect: "none",
       adapterResult: original.exactResult });
+    expect(message.content.split(SUMMARY)).toHaveLength(2);
   },
 );

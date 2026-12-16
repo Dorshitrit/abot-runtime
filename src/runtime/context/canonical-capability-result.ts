@@ -1,6 +1,6 @@
+import { isValidSettledCapabilityText } from "../orchestration/role-calls/reducer-primitives.js";
 import {
   isRoleCapabilityId,
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
   ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX,
   ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH,
   ROLE_CALL_RESULT_MAX_LENGTH,
@@ -18,7 +18,7 @@ import type { RequestToolResult } from "./request-tool-results.js";
 export function projectCanonicalRequestToolResult(
   head: RoleCallLedgerHead,
   execution: RoleCapabilityExecution,
-): RequestToolResult {
+): Extract<RequestToolResult, { adapterResult: unknown }> {
   const exactResult = normalizeCapabilityAdapterResult(execution.exactResult);
   if (
     execution.status !== "settled" ||
@@ -32,8 +32,7 @@ export function projectCanonicalRequestToolResult(
     !isDeclaredEffect(execution.declaredEffect) ||
     !isOutcome(execution.outcome) ||
     !isObservedEffect(execution.observedEffect) ||
-    !isBoundedSummary(execution.summary) ||
-    !isOptionalBoundedReferenceData(execution.referenceData) ||
+    !isValidSettledCapabilityText(execution, ROLE_CALL_RESULT_MAX_LENGTH) ||
     !isValidReferences(execution.references) ||
     !exactResult.ok
   ) {
@@ -47,10 +46,7 @@ export function projectCanonicalRequestToolResult(
     declaredEffect: execution.declaredEffect,
     outcome: execution.outcome,
     observedEffect: execution.observedEffect,
-    summary: execution.summary,
-    ...(execution.referenceData
-      ? { referenceData: execution.referenceData }
-      : {}),
+    ...(execution.assessment ? { assessment: execution.assessment } : {}),
     ...(execution.references
       ? { references: Object.freeze([...execution.references]) }
       : {}),
@@ -81,25 +77,6 @@ function isObservedEffect(
     value === "observation" ||
     value === "mutation" ||
     value === "indeterminate"
-  );
-}
-
-function isBoundedSummary(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.trim().length > 0 &&
-    value.length <= ROLE_CALL_RESULT_MAX_LENGTH
-  );
-}
-
-function isOptionalBoundedReferenceData(
-  value: unknown,
-): value is string | undefined {
-  return (
-    value === undefined ||
-    (typeof value === "string" &&
-      value.trim().length > 0 &&
-      value.length <= ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH)
   );
 }
 

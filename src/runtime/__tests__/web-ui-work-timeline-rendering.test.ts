@@ -60,6 +60,111 @@ function tools() {
   ];
 }
 
+describe("Agent Tables in the work timeline", () => {
+  const tableName = "רשימת משימות";
+  const notes = { operation: "notes", mutationEvidence: true };
+  const read = { operation: "read", tableSearched: true, tableName, tableRowsReturned: 1 };
+  const rows = { operation: "rows", tableName, tableChanges: 1, tableRowAction: "update", mutationEvidence: true };
+  function table(sequence: number, meta: Record<string, unknown>, overrides: Record<string, unknown> = {}) {
+    return event("tool.completed", sequence, {
+      tool: "agent_tables", executionId: `tables-${sequence}`, executorRole: "supervisor",
+      roleCallId: "root-1", ok: true, meta, ...overrides,
+    });
+  }
+  const titles = (node: ContextElement) => descendants(node, ".conversation-tool-title").map(row => row.textContent);
+
+  test.each(["raw", "projected"])("groups adjacent %s actions and isolates mixed-direction table names", source => {
+    const raw = [table(1, notes), table(2, read), table(3, rows)];
+    const events = source === "raw" ? raw : raw.map(item => ({
+      requestId, eventName: item.name, eventSequence: item.eventSequence, toolActivity: projectToolActivityEvent(item),
+    }));
+    const node = setup().render({ events, updates: [] });
+    const groups = descendants(node, ".conversation-tool-group");
+    expect(groups).toHaveLength(1);
+    const group = groups[0]!;
+    expect(group.tagName).toBe("details");
+    expect(group.open).toBe(true);
+    expect(child(group, "summary").textContent).toContain("Agent Tables");
+    expect(child(group, ".conversation-tool-group-facts").textContent).toBe("1 read · 2 updates");
+    expect(titles(group)).toEqual(["Updated Agent Notes", "Searched table", "Updated 1 row"]);
+    const targets = descendants(group, ".conversation-tool-target");
+    expect(targets.map(target => target.textContent)).toEqual([tableName, tableName]);
+    expect(targets.every(target => target.tagName === "bdi" && target.getAttribute("dir") === "auto")).toBe(true);
+    expect(descendants(node, ".conversation-tool")).toHaveLength(3);
+  });
+
+  test("keeps group and child disclosure choices independent as actions arrive and clears them on forget", () => {
+    const f = setup();
+    const events = [table(1, notes), table(2, read)];
+    const renderGroup = () => child(f.render({ events, updates: [] }), ".conversation-tool-group");
+    const group = renderGroup();
+    const first = child(group, ".conversation-tool");
+    first.open = true;
+    first.dispatch("toggle");
+    group.open = false;
+    group.dispatch("toggle");
+    events.push(table(3, rows));
+    const refreshed = renderGroup();
+    expect(refreshed.open).toBe(false);
+    expect(descendants(refreshed, ".conversation-tool").map(tool => tool.open)).toEqual([true, false, false]);
+    group.open = true;
+    group.dispatch("toggle");
+    expect(renderGroup().open).toBe(false);
+    f.renderer.forget(requestId);
+    const fresh = renderGroup();
+    expect(fresh.open).toBe(true);
+    expect(child(fresh, ".conversation-tool").open).toBe(false);
+  });
+
+  test("keeps intervening tools, messages and distinct calls of the same role in order", () => {
+    const events = [
+      table(1, notes), table(2, read),
+      event("tool.completed", 3, { tool: "read_file", executionId: "file", executorRole: "supervisor", roleCallId: "root-1", ok: true }),
+      table(4, rows), table(5, notes),
+      table(7, read), table(8, rows),
+      table(9, notes, { roleCallId: "root-2" }), table(10, rows, { roleCallId: "root-2" }),
+    ];
+    const node = setup().render({ events, updates: [update("Between actions", 6)] });
+    expect(descendants(node, ".conversation-tool-group").map(titles)).toEqual([
+      ["Updated Agent Notes", "Searched table"], ["Updated 1 row", "Updated Agent Notes"],
+      ["Searched table", "Updated 1 row"], ["Updated Agent Notes", "Updated 1 row"],
+    ]);
+    expect(titles(node)[2]).toBe("Read file");
+    expect(child(node, ".conversation-work-message").textContent).toContain("Between actions");
+  });
+
+  test("distinguishes unchanged and failed actions without showing private input or output", () => {
+    const privateFields = { inputPreview: "PRIVATE_INPUT", outputPreview: "PRIVATE_CELLS", query: "PRIVATE_QUERY" };
+    const events = [
+      table(1, { operation: "rows", tableChanges: 0, stateAlreadySatisfied: true, ...privateFields }),
+      table(2, { operation: "read", errorCode: "table_not_found", ...privateFields }, { ok: false }),
+    ];
+    const node = setup().render({ events, updates: [], streaming: false });
+    expect(child(node, ".conversation-tool-group-facts").textContent).toBe("1 unchanged · 1 failed");
+    expect(descendants(node, ".conversation-tool-status").map(status => status.textContent)).toEqual(["No change", "Not completed"]);
+    expect(node.textContent).not.toContain("PRIVATE_");
+  });
+
+  test("a running read becomes one completed search, without attributing its target to older outcomes", () => {
+    const f = setup();
+    const events = [
+      table(1, { operation: "rows" }, { executionId: "" }),
+      table(2, { operation: "read" }, { name: "tool.started", ok: undefined }),
+    ];
+    const live = f.render({ events, updates: [] });
+    expect(descendants(live, ".conversation-tool-status").map(status => status.textContent)).toContain("Running");
+    expect(live.querySelector(".conversation-tool-target")).toBeNull();
+    events.push(table(3, read, { executionId: "tables-2" }));
+    const settled = f.render({ events, updates: [], streaming: false });
+    const actions = descendants(settled, ".conversation-tool");
+    expect(actions).toHaveLength(2);
+    expect(actions[0]!.querySelector(".conversation-tool-target")).toBeNull();
+    expect(titles(actions[0]!)).not.toContain("Updated 1 row");
+    expect(titles(actions[1]!)).toEqual(["Searched table"]);
+    expect(child(actions[1]!, ".conversation-tool-target").textContent).toBe(tableName);
+  });
+});
+
 describe("unified work timeline rendering", () => {
   const commands = [1, 0].map((exitCode, index) => event("tool.completed", index + 1, {
     tool: "exec", generation: "current", executionId: "attempt-" + index, ok: exitCode === 0,

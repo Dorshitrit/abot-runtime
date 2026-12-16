@@ -79,7 +79,7 @@ describe("execution evidence reuse instruction scope", () => {
     expect(rawResult).toBeDefined();
     expect(JSON.parse(rawResult!.content).result.adapterResult).toMatchObject({
       kind: "generic_capability_result_v1",
-      payload: { referenceData: rawEvidence },
+      payload: { content: rawEvidence },
     });
     expect(input.messages.filter(({ toolCalls }) => toolCalls?.length))
       .toEqual(canonical.filter(({ toolCalls }) => toolCalls?.length));

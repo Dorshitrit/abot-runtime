@@ -63,7 +63,8 @@ function failedSystemProtectionReceipt(
   return failureResult({
     errorCode: "system_result_protection_failed",
     message: PROTECTION_FAILURE,
-    output: "The operation was dispatched. Inspect the process receipt before another action; the command was not replayed.\n" + receipt.output,
+    content: "The operation was dispatched. Inspect the process receipt before another action; the command was not replayed.\n" + receipt.content,
+    ...(receipt.change ? { change: receipt.change } : {}),
     stdout: safeProcess.stdout,
     stderr: safeProcess.stderr,
     ...(result.exitCode !== null ? { exitCode: result.exitCode } : {}),
@@ -117,7 +118,7 @@ export function createSystemHandlers(
     const observed = await observeSystemTargets(run);
     const observation = protection ? protectSystemResult(() => protection.protectTargets(observed)) : observed;
     return successResult({
-      output: JSON.stringify(observation),
+      content: JSON.stringify(observation),
       data: {
         ...observation,
         observationMeta: { kind: "volatile_external", carryPolicy: "never" },

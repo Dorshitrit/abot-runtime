@@ -185,6 +185,67 @@ function completedOutcome(meta) {
   return "completed";
 }
 
+const TABLE_OPERATIONS = {
+  catalog: ["read", "tables", "Browse tables", "Browsed tables"],
+  read: ["read", "tables", "Read table", "Read table"],
+  note_details: ["read", "file", "Read Agent Notes details", "Read Agent Notes details"],
+  trash: ["read", "tables", "View trash", "Viewed trash"],
+  notes: ["update", "edit", "Update Agent Notes", "Updated Agent Notes"],
+  create: ["update", "tables", "Create table", "Created table"],
+  rows: ["update", "rows", "Change rows", "Changed rows"],
+  schema: ["update", "tables", "Edit table structure", "Edited table structure"],
+  delete: ["update", "tables", "Delete table", "Deleted table"],
+  restore: ["update", "tables", "Restore item", "Restored item"],
+};
+
+function tableCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function tableName(value) {
+  if (typeof value !== "string") return "";
+  const text = boundedText(value).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/gu, " ").trim();
+  const points = Array.from(text);
+  return points.length > 120 ? points.slice(0, 119).join("") + "…" : text;
+}
+
+function tableRowTitle(action, changes) {
+  const verb = { insert: "Added", update: "Updated", delete: "Deleted" };
+  const label = typeof action === "string" && Object.hasOwn(verb, action) ? verb[action] : "Changed";
+  return `${label} ${changes} ${changes === 1 ? "row" : "rows"}`;
+}
+
+/** Project only the recorded operation and bounded facts, never notes, cell values or queries. */
+function tableActivityFields(meta, tool, completed, ok) {
+  if (tool !== "agent_tables") return null;
+  const operation = typeof meta.operation === "string" ? meta.operation : "";
+  const [kind, icon, label, past] = Object.hasOwn(TABLE_OPERATIONS, operation)
+    ? TABLE_OPERATIONS[operation] : ["action", "tables", "Agent Tables", "Agent Tables"];
+  const success = completed && ok === true;
+  const changes = tableCount(meta.tableChanges);
+  const returned = tableCount(meta.tableRowsReturned);
+  const unchanged = success && kind === "update" && (meta.stateAlreadySatisfied === true || changes === 0);
+  const searched = success && meta.tableSearched === true && (operation === "read" || operation === "catalog");
+  const received = [];
+  let title = success && !unchanged ? past : label;
+  if (searched) title = operation === "read" ? "Searched table" : "Searched tables";
+  if (success && operation === "read" && returned !== undefined)
+    received.push({ label: "Rows returned", value: String(returned) });
+  if (success && operation === "rows" && changes !== undefined) {
+    if (!unchanged) title = tableRowTitle(meta.tableRowAction, changes);
+    received.push({ label: "Rows changed", value: String(changes) });
+  }
+  return {
+    activityTitle: title,
+    activityGroup: { title: "Agent Tables", kind, icon: searched ? "search" : icon },
+    target: success ? tableName(meta.tableName) : "",
+    sent: [], received,
+    outcome: unchanged ? "unchanged" : "completed",
+    error: !success && typeof meta.errorCode === "string" && /^[a-z0-9_]{1,100}$/i.test(meta.errorCode)
+      ? meta.errorCode : "",
+  };
+}
+
 /** Retain only bounded display evidence; arbitrary event metadata stays out of UI state. */
 export function projectToolActivityEvent(message) {
   const name =
@@ -201,8 +262,9 @@ export function projectToolActivityEvent(message) {
   const inputMeta = { ...meta, params };
   const fileReference = projectConversationFileReference(message);
   const skill = skillActivityFields(meta, tool, completed, message.ok);
-  const basket = basketActivityFields(meta, tool, terminal, message.ok);
-  const activity = basket ?? skill ?? automationActivityFields(meta, tool) ?? scheduleActivityFields(meta, tool);
+  const scoped = tableActivityFields(meta, tool, completed, message.ok)
+    ?? basketActivityFields(meta, tool, terminal, message.ok);
+  const activity = scoped ?? skill ?? automationActivityFields(meta, tool) ?? scheduleActivityFields(meta, tool);
   return {
     ...(command ? { command } : {}),
     ...(fileReference ? { fileReference } : {}),
@@ -210,6 +272,7 @@ export function projectToolActivityEvent(message) {
       ? { sandboxCommand: true } : {}),
     ...(skill?.skillRead ? { skillRead: true } : {}),
     ...(activity?.activityTitle ? { activityTitle: activity.activityTitle } : {}),
+    ...(scoped?.activityGroup ? { activityGroup: scoped.activityGroup } : {}),
     name,
     tool,
     executionId: boundedText(message.executionId, 200).trim(),
@@ -218,8 +281,8 @@ export function projectToolActivityEvent(message) {
     roleCallId: boundedText(message.roleCallId, 200).trim(),
     ...payloadStageMetadata(message),
     beforeExternalExecution: message.stage === "before_external_execution",
-    intent: basket ? "" : boundedText(message.intent || meta.intent),
-    target: basket ? basket.target : boundedText(
+    intent: scoped ? "" : boundedText(message.intent || meta.intent),
+    target: scoped ? scoped.target : boundedText(
       activity?.target ||
         meta.source ||
         meta.displayTarget ||
@@ -229,14 +292,14 @@ export function projectToolActivityEvent(message) {
         meta.id ||
         meta.savedId,
     ),
-    sent: basket ? basket.sent : [...inputFields(inputMeta, completed, tool), ...(activity?.sent || [])],
-    received: basket ? basket.received : terminal ? resultFields(meta, tool, message.ok) : [],
-    preview: terminal && !skill && !basket ? boundedText(meta.outputPreview, 1_200) : "",
-    previewTruncated: terminal && !skill && !basket && hasClippedPreview(meta),
-    partial: basket ? false : terminal && hasPartialSource(meta),
-    outcome: basket ? basket.outcome : completedOutcome(meta),
+    sent: scoped ? scoped.sent : [...inputFields(inputMeta, completed, tool), ...(activity?.sent || [])],
+    received: scoped ? scoped.received : terminal ? resultFields(meta, tool, message.ok) : [],
+    preview: terminal && !skill && !scoped ? boundedText(meta.outputPreview, 1_200) : "",
+    previewTruncated: terminal && !skill && !scoped && hasClippedPreview(meta),
+    partial: scoped ? false : terminal && hasPartialSource(meta),
+    outcome: scoped ? scoped.outcome : completedOutcome(meta),
     ok: typeof message.ok === "boolean" ? message.ok : null,
-    error: basket ? basket.error : boundedText(message.error || message.reason || meta.errorCode),
+    error: scoped ? scoped.error : boundedText(message.error || message.reason || meta.errorCode),
   };
 }
 

@@ -81,7 +81,7 @@ function createProvider(example: string[]) {
           },
         })),
       },
-      implementation: async () => ({ ok: true, output: "unused", producedNewInformation: false }),
+      implementation: async () => ({ ok: true, content: "unused", producedNewInformation: false }),
     }],
   });
   const runtimeRegistry: ToolRegistry = {

@@ -63,6 +63,33 @@
 
 .conversation-work-timeline .conversation-tool-row + .conversation-tool-row { border: 0; }
 .conversation-work-timeline .conversation-tool-summary { padding-inline: 0; }
+.conversation-tool-group > .conversation-tool-summary {
+  color: var(--text-strong);
+  font-size: var(--font-size-xs);
+}
+.conversation-tool-group-title { font-weight: 600; }
+.conversation-tool-group-facts {
+  margin-inline-start: auto;
+  max-width: 55%;
+  text-align: end;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.conversation-tool-group[open] > .conversation-tool-summary .conversation-tool-chevron {
+  transform: rotate(180deg);
+}
+.conversation-tool-group > .conversation-tools-list {
+  margin-inline-start: 7px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--line);
+  gap: 4px;
+}
+.conversation-tool.is-completed[data-activity-kind="update"] .conversation-tool-symbol {
+  color: color-mix(in srgb, var(--accent) 30%, #51d8bc);
+}
+.conversation-tool.is-completed[data-activity-kind="read"] .conversation-tool-symbol {
+  color: color-mix(in srgb, var(--muted) 60%, #80bfff);
+}
 .conversation-work-timeline .conversation-tool.is-completed .conversation-tool-status {
   position: absolute;
   width: 1px;

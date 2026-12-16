@@ -153,7 +153,7 @@ export default defineRuntimePlugin((context) => ({
         }
         const buildResult = (bounded: BudgetedSearchOutput) =>
           successResult({
-            output: bounded.output,
+            content: bounded.content,
             producedNewInformation: true,
             actions: [
               {

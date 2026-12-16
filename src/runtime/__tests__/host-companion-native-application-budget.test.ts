@@ -59,7 +59,7 @@ async function withNativeResult(
 
 test("native result assessment counts the exact escaped UTF-8 wrapper", () => {
   const id = 'request-"\\-שלום-🚀';
-  const result = { ok: true, output: "observed", producedNewInformation: true };
+  const result = { ok: true, content: "observed", producedNewInformation: true };
   const assessed = createNativeResultBudget(id).assess(result);
   expect(assessed).toEqual({
     fits: true, maxBytes: HOST_WIRE_MAX_BYTES,

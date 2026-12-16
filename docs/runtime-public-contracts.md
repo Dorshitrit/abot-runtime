@@ -215,7 +215,7 @@ The system command plugin declares its full 4,096-character command bound;
 clients render that recorded command as inert text, separately from model intent.
 
 `eventPresentation.resultMetadata` maps optional display keys to existing tool
-result fields through `{path, kind, jsonPath?}` descriptors. Paths select `output` or an
+result fields through `{path, kind, jsonPath?}` descriptors. Paths select `content` or an
 own-property path under `data` (at most four segments). Kinds are `preview`,
 `number` and `boolean`, with at most 16 mappings. A preview is limited to 1,200
 characters and 20 lines, with a 2,400-character total preview budget per event;
@@ -228,10 +228,10 @@ context. The client renders excerpts as inert text and never reconstructs an
 old result by re-reading the current file or memory store.
 
 For JSON-string tool outputs, an optional `jsonPath` selects a scalar inside
-`path: "output"`. Selectors contain at most four dot-separated own-property
+`path: "content"`. Selectors contain at most four dot-separated own-property
 segments; arrays accept only canonical indexes from 0 to 255. Prototype keys,
 expressions and wildcards are not allowed. JSON is parsed lazily at most once per
-projection, with a 256 KiB UTF-8 output ceiling. Oversized, malformed, missing or
+projection, with a 256 KiB UTF-8 content ceiling. Oversized, malformed, missing or
 mistyped values are omitted without failing tool execution. Existing descriptors
 without `jsonPath` keep their previous behavior and preview budgets.
 
@@ -291,7 +291,9 @@ public envelope contains:
 
 - `ok`: execution success
 - `tool`: the non-empty selected capability id added by `ToolRegistry`
-- `output`: the textual operation result
+- `content` holds the exact operation text
+- `summary` optionally provides a distinct description of that text
+- `change` optionally carries an independent change receipt in the same `ResultContent` shape
 - `progress`: step made runtime progress
 - `producedNewInformation`: step revealed new information
 - `actions`: tool-owned structured action summaries
@@ -308,17 +310,17 @@ the reported result, not overall completion.
 The complete result is a mandatory canonical evidence object. Before capability
 settlement, the Runtime validates that it contains only plain JSON-safe data and
 fits the 256 KiB serialized envelope boundary. Registered results may declare
-`contextTextFields` (`output`, `stdout`, or `stderr`) whose exact text bodies are
+`contextTextFields` (`content`, `stdout`, or `stderr`) whose exact text bodies are
 budgeted by the existing model-context admission and compaction path. The text
-is retained in the same canonical fields; metadata remains byte-bounded.
+is retained exactly in the corresponding internal channel. Metadata stays byte-bounded.
 Results without this declaration retain the complete-result byte limit.
 Functions, symbols, accessors, cycles, non-plain prototypes, non-finite numbers,
 and oversized metadata fail
 explicitly. The Runtime does not silently truncate, partially parse, or discard
 structured fields.
 
-The registered-tool adapter wraps the complete result as
-`registered_tool_execution_result_v1`; Runtime-owned rejections and generic
+The SDK and registered-tool adapter share the [result content contract](tool-execution-result-evidence-contract.md#shared-content-contract)
+in `registered_tool_execution_result_v1`. Runtime-owned rejections and generic
 adapters use their corresponding canonical envelopes. The capability engine
 atomically settles the operation outcome and exactly one validated canonical
 adapter result in the RoleCall ledger. A settled execution cannot omit that

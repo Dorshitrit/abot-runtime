@@ -1,4 +1,6 @@
 import { selectRetainedResultView } from "./result-range-context.js";
+import { createCompactedResultLookup } from "./compacted-result-lookup.js";
+import { applyRunNote } from "./run-notes.js";
 import { emitRuntimeStatus } from "../../events/runtime-status.js";
 import { captureModelInvocationTimeMessage } from "../../context/model-invocation-time.js";
 import { projectExecutionAgentMemory } from "../../long-term-memory/initial-context.js";
@@ -24,9 +26,10 @@ import {
   EXECUTION_AGENT_DECISION_MODEL_STEP,
   EXECUTION_AGENT_RESPONSE_MODEL_STEP,
 } from "./contracts.js";
-import { createExecutionAgentCompactionController } from "./compaction.js";
+import { createExecutionAgentCompactionController, executionReference } from "./compaction.js";
 import { createSessionMemoryAwareCompactionController } from "../../context/session-memory/index.js";
 import { buildExecutionAgentInput } from "./input.js";
+import { referenceDecision, refinementCapabilities } from "./reference-decision.js";
 import { resolveToolSearch } from "./tool-search.js";
 import { isExecutionMemoryAuthoringDeferred, shouldDeferExecutionMemoryAuthoring } from "./decision-context-pressure.js";
 import { resolveExecutionCapabilityScope } from "./capability-scope.js";
@@ -56,6 +59,7 @@ type RunExecutionAgentDecisionOptions = Readonly<{
 export async function runExecutionAgentDecision(
   request: RequestExecutionScope,
   options: RunExecutionAgentDecisionOptions,
+  statusReason?: "reviewing_earlier_results",
 ): Promise<ExecutionAgentDecisionOutcome> {
   assertBoundModelStepSteeringCurrent(
     resolveRequestSteeringInbox(request.requestSteering),
@@ -73,15 +77,27 @@ export async function runExecutionAgentDecision(
     stage: "supervisor",
     phase: "working",
     message: "Processing the request...",
+    ...(statusReason ? { reason: statusReason } : {}),
   });
   const memoryContext = projectExecutionAgentMemory(
     request, options.head.state.initialMemory, options.steeringSnapshot, options.memoryRecallMessage,
   );
   const deferPassiveMemoryAuthoring = isExecutionMemoryAuthoringDeferred(request, options.call.callId);
   const scopeOptions = { ...options, memoryContext, deferPassiveMemoryAuthoring };
-  const capabilityScope = resolveExecutionCapabilityScope(request, options);
+  const scope = resolveExecutionCapabilityScope(request, options);
+  const selected = scope.remainingExecutions > 0 && !scope.codeModeOperationIds.length
+    ? scope.capabilities.map(item => item.capabilityId) : undefined;
+  const reference = await request.workerCapabilities.provider.getDecisionReference?.(selected);
+  const unavailable = reference?.unavailableOperationIds;
+  const capabilityScope = unavailable?.length ? {
+    ...scope,
+    capabilities: scope.capabilities.filter(item => !unavailable.includes(item.capabilityId)),
+    authorizedCapabilities: scope.authorizedCapabilities.filter(item => !unavailable.includes(item.capabilityId)),
+    codeModeEntryOperationIds: scope.codeModeEntryOperationIds.filter(id => !unavailable.includes(id)),
+  } : scope;
   const observationGuidance = await loadExecutionObservationGuidance(request, capabilityScope);
-  const inputOptions = { ...scopeOptions, capabilityScope, observationGuidance };
+  const inputOptions = { ...scopeOptions, capabilityScope, observationGuidance,
+    decisionReference: reference?.catalog, unavailableOperationIds: unavailable };
   let input = buildExecutionAgentInput(request, inputOptions);
   if (!deferPassiveMemoryAuthoring && await shouldDeferExecutionMemoryAuthoring(
     request, options.call.callId, capabilityScope, input,
@@ -89,6 +105,11 @@ export async function runExecutionAgentDecision(
   )) {
     input = buildExecutionAgentInput(request, { ...inputOptions, deferPassiveMemoryAuthoring: true });
   }
+  const offer = referenceDecision(request, input, capabilityScope, reference?.optional?.action,
+    options.call.workerCapabilityScope !== undefined);
+  const optionalReference = executionReference(reference?.optional, input.referenceAnchor, options, offer);
+  const lookup = createCompactedResultLookup(request, options.head, options.call, options.steeringSnapshot.version, input, offer);
+  const deliveredOffer = () => optionalReference?.variant?.wasDelivered() ? offer : undefined;
   const decide = (messages: ChatMessage[]) => invokeStructuredModelStep({
     request,
     boundSteeringVersion: options.steeringSnapshot.version,
@@ -103,25 +124,33 @@ export async function runExecutionAgentDecision(
     ...(input.basketCandidates ? { optionalContextProjection: input.basketCandidates.remove } : {}),
     contextCompaction: createSessionMemoryAwareCompactionController(
       request,
-      createExecutionAgentCompactionController(request, {
-        consumer: input.modelStep,
-        retainedIndex: input.retainedIndex,
-        call: options.call,
-        steeringSnapshot: options.steeringSnapshot,
-        head: options.head,
-        allowedConsumers: Object.freeze([
-          EXECUTION_AGENT_DECISION_MODEL_STEP,
-          EXECUTION_AGENT_RESPONSE_MODEL_STEP,
-        ]),
-      }),
+      {
+        ...createExecutionAgentCompactionController(request, {
+          consumer: input.modelStep,
+          retainedIndex: input.retainedIndex,
+          runNotes: input.runNotes,
+          lookup,
+          call: options.call,
+          steeringSnapshot: options.steeringSnapshot,
+          head: options.head,
+          allowedConsumers: Object.freeze([
+            EXECUTION_AGENT_DECISION_MODEL_STEP,
+            EXECUTION_AGENT_RESPONSE_MODEL_STEP,
+          ]),
+        }),
+        projectProviderMessages: input.projectSkillCatalog,
+        checkpointVariant: lookup?.variant,
+        optionalReference,
+      },
     ),
     timeoutReason: "execution_agent_decision_timeout",
     invalidOutputReason: "invalid_execution_agent_decision",
     resolveRepairFormat: resolveExecutionDecisionRepairFormat,
     parse: (text) => {
+      const current = lookup?.variant?.wasDelivered() ? lookup.decision(!!deliveredOffer()) : deliveredOffer() ?? input;
       const parsed = input.stableDecisionWire
-        ? parseStableExecutionAgentDecisionOutput(text, input.contract, input.format)
-        : parseExecutionAgentDecisionOutput(text, input.contract);
+        ? parseStableExecutionAgentDecisionOutput(text, current.contract, current.format)
+        : parseExecutionAgentDecisionOutput(text, current.contract);
       return parsed.ok
         ? Object.freeze({
             ok: true as const,
@@ -148,21 +177,29 @@ export async function runExecutionAgentDecision(
         steeringVersion: accepted.steeringVersion };
     }
   }
+  optionalReference?.confirmResults(options.head, options.call.callId);
   const acceptedDecision = accepted.decision;
+  if (acceptedDecision.action === "run_notes") {
+    applyRunNote(request, options.head, options.call.callId, options.steeringSnapshot, acceptedDecision);
+    return runExecutionAgentDecision(request, { ...options, evidenceReconsidered: reconsidered || undefined });
+  }
   if (acceptedDecision.action === "enter_code_mode") {
     return runExecutionAgentDecision(request, { ...options, codeModeOperationIds: acceptedDecision.operationIds, evidenceReconsidered: reconsidered || undefined });
   }
   if (acceptedDecision.action === "read_result_lines" || acceptedDecision.action === "search_result_text") {
     selectRetainedResultView(request, options.call, accepted.steeringVersion, acceptedDecision, options.head, input.retainedIndex?.message);
-    return runExecutionAgentDecision(request, { ...options, codeModeOperationIds: undefined, evidenceReconsidered: reconsidered || undefined });
+    return runExecutionAgentDecision(request, {
+      ...options, codeModeOperationIds: undefined, evidenceReconsidered: reconsidered || undefined,
+    }, "reviewing_earlier_results");
   }
   if (acceptedDecision.action === "search_tools") {
-    return { decision: resolveToolSearch(request, acceptedDecision), steeringVersion: accepted.steeringVersion };
+    return { decision: resolveToolSearch(request, acceptedDecision, input.contract.skillRead?.reader),
+      steeringVersion: accepted.steeringVersion };
   }
   const decision = await refineExecutionAgentDecision(
     request,
     options,
-    input.capabilities,
+    refinementCapabilities(input, deliveredOffer()?.operation),
     input.eligibleSessionArtifactPaths,
     acceptedDecision,
   );

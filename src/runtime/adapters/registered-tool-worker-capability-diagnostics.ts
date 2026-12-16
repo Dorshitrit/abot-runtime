@@ -1,3 +1,4 @@
+import { resultTextCounts } from "../orchestration/capability-adapters/result-content.js";
 import type { RoleCallFrame } from "../orchestration/role-calls/index.js";
 import type { WorkerCapabilityAdapterResult } from "../orchestration/worker-capabilities/index.js";
 import type { ToolActionSummary } from "../../capabilities/tool-types.js";
@@ -171,14 +172,10 @@ export function traceRegisteredToolWorkerCapabilityExecutionCompleted(
   sourceStatus: "executed" | "rejected",
   details: Readonly<{
     sourceIssueCode?: string;
-    summaryProjection:
-      | "logical_completion_actions"
-      | "mutation_evidence_only"
-      | "bounded_external_result"
-      | "runtime_rejection";
     completionActions: readonly ToolActionSummary[];
   }>,
 ): void {
+  const sizes = resultTextCounts({ adapterResult: result.exactResult, summary: result.summary });
   const logicalTargetLengths = details.completionActions.flatMap((action) =>
     action.target ? [action.target.length] : [],
   );
@@ -190,9 +187,8 @@ export function traceRegisteredToolWorkerCapabilityExecutionCompleted(
       : {}),
     outcome: result.outcome,
     observedEffect: result.observedEffect,
-    summaryLength: result.summary.length,
-    referenceDataLength: result.referenceData?.length ?? 0,
-    summaryProjection: details.summaryProjection,
+    summaryLength: sizes.summaryChars,
+    contentLength: sizes.contentChars + (result.content?.length ?? 0),
     completionActionCount: details.completionActions.length,
     completionActionTypes: details.completionActions.map(
       (action) => action.type,

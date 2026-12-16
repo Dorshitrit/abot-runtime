@@ -7,28 +7,27 @@ import {
 } from "./support/compacted-execution-source-fixture.js";
 
 const cases = [
-  { output: "Done", summary: "Done", covered: true },
-  { output: "\nDone\n", summary: "\nDone\n", covered: true },
-  { output: "\nDone\n", summary: "Done", covered: false },
-  { output: "Done", summary: "\nDone\n", covered: false },
-  { output: " Done", summary: "Done", covered: false },
-  { output: "Done\t", summary: "Done", covered: false },
-  { output: "Done", summary: "done", covered: false },
-  { output: "Done", summary: "Independent finding", covered: false },
+  { content: "Done" },
+  { content: "\nDone\n" },
+  { content: "\nDone\n", summary: "Done" },
+  { content: "Done", summary: "\nDone\n" },
+  { content: " Done", summary: "Done" },
+  { content: "Done\t", summary: "Done" },
+  { content: "Done", summary: "done" },
+  { content: "Done", summary: "Independent finding" },
 ];
 
 test.each(cases)(
-  "summary coverage is exact for $output / $summary",
-  ({ output, summary, covered }) => {
+  "only explicit producer summaries survive compaction of $content / $summary",
+  ({ content, summary }) => {
     const result = settledSource("execution-1", "INDEPENDENT_REFERENCE");
     if (result.adapterResult?.kind !== "registered_tool_execution_result_v1")
-      throw new Error("fixture must provide registered output");
+      throw new Error("fixture must provide registered content");
     const source = {
       ...result,
-      summary,
       adapterResult: {
         ...result.adapterResult,
-        result: { ...result.adapterResult.result, output },
+        result: { ...result.adapterResult.result, content, ...(summary ? { summary } : {}) },
       },
     };
     const before = JSON.stringify(source);
@@ -42,26 +41,25 @@ test.each(cases)(
     expect(receipt).not.toHaveProperty("adapterResult");
     expect(receipt).toMatchObject({
       compactedSourceRef: "tool-result:execution-1",
-      referenceData: "INDEPENDENT_REFERENCE",
+      assessment: { content: "INDEPENDENT_REFERENCE" },
     });
-    if (covered) expect(receipt.summary).not.toBe(summary);
-    else expect(receipt.summary).toBe(summary);
+    if (summary) expect(receipt).toMatchObject({ summary });
+    else expect(receipt).not.toHaveProperty("summary");
     expect(projection.evidence?.sources[0]?.digest).toBe("DIGEST_execution-1");
     expect(JSON.stringify(source)).toBe(before);
   },
 );
 
-test("fresh output cannot borrow a previous output's compacted summary coverage", () => {
+test("a compacted summary covers only the original content", () => {
   const f = compactedSourceFixture();
   const result = f.results[0]!;
   if (result.adapterResult?.kind !== "registered_tool_execution_result_v1")
-    throw new Error("fixture must provide registered output");
+    throw new Error("fixture must provide registered content");
   const fresh = {
     ...result,
-    summary: "New result",
     adapterResult: {
       ...result.adapterResult,
-      result: { ...result.adapterResult.result, output: "New result" },
+      result: { ...result.adapterResult.result, content: "New result" },
     },
   };
   const projection = projectExecutionPayloadCompactedEvidence(

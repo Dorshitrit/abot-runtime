@@ -85,7 +85,7 @@ function registration(route: PayloadRoute): RegisteredToolNormalInvocation {
 function fixture(principal: Principal, route: PayloadRoute, outputs: readonly string[], allowRoot = true) {
   const registered = registration(route);
   const execute = vi.fn<ToolRegistry["execute"]>(async () => ({
-    ok: true, tool: registered.toolName, output: "accepted", producedNewInformation: true, data: { mutationEvidence: true },
+    ok: true, tool: registered.toolName, content: "accepted", producedNewInformation: true, data: { mutationEvidence: true },
   }));
   const registry: ToolRegistry = {
     listDefinitions: () => [registered.definition], listNormalInvocations: () => [registered],

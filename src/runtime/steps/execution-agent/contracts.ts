@@ -3,6 +3,8 @@ import type { RootNestedOperationAdmission } from "../../request/root-contract.j
 import type { UserInteractionProposal } from "../../user-interactions/contracts.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import type { MemoryRecallDecision } from "../memory-recall-decision.js";
+import type { SkillReadOffer } from "./skill-reading.js";
+import type { ReferenceTextAction } from "../../capabilities/tool-availability.js";
 import type { ExecutionResultLineSelection, ExecutionResultSearchSelection } from "./result-range-contract.js";
 import type { MemoryCandidate } from "../../long-term-memory/contracts.js";
 import type { ConversationMemoryAuthoringContext } from "../../long-term-memory/conversation-authoring/context.js";
@@ -28,6 +30,7 @@ export const EXECUTION_AGENT_RESPONSE_MODEL_STEP =
 
 export const EXECUTION_AGENT_DECISION_ACTIONS = Object.freeze([
   "search_tools",
+  "read_skills",
   "enter_code_mode",
   "respond",
   "blocked",
@@ -35,6 +38,7 @@ export const EXECUTION_AGENT_DECISION_ACTIONS = Object.freeze([
   "invoke_capabilities",
   "read_result_lines",
   "search_result_text",
+  "run_notes",
   "invoke_planner",
   "invoke_auditor",
 ] as const);
@@ -89,7 +93,6 @@ export type ExecutionAgentInvokeCapabilityDecision = Readonly<
   ExecutionAgentDecisionPresentation &
     ExecutionAgentCapabilityInvocation & {
       action: "invoke_capability";
-      keepToolIds?: readonly string[];
       workingDirectory?: string;
     }
 >;
@@ -97,7 +100,6 @@ export type ExecutionAgentInvokeCapabilityDecision = Readonly<
 export type ExecutionAgentInvokeCapabilitiesDecision = Readonly<
   ExecutionAgentDecisionPresentation & {
     action: "invoke_capabilities";
-    keepToolIds?: readonly string[];
     invocations: readonly ExecutionAgentCapabilityInvocation[];
     workingDirectory?: string;
   }
@@ -123,6 +125,7 @@ type ExecutionAgentAction =
   | (ExecutionAgentDecisionPresentation & { readonly action: "enter_code_mode"; readonly operationIds: readonly string[] })
   | (ExecutionAgentDecisionPresentation & ExecutionResultLineSelection & { readonly action: "read_result_lines" })
   | (ExecutionAgentDecisionPresentation & ExecutionResultSearchSelection & { readonly action: "search_result_text" })
+  | (ExecutionAgentDecisionPresentation & { readonly action: "run_notes"; readonly mode: "save" | "search"; readonly text: string })
   | ExecutionAgentRespondDecision
   | ExecutionAgentBlockedDecision
   | ExecutionAgentInvokeCapabilityDecision
@@ -157,7 +160,7 @@ export type ExecutionAgentResolvedCapabilityInvocation = Readonly<
 /** The EA applies input-only actions before returning a decision to the kernel. */
 export type ExecutionAgentKernelDecision = Exclude<
   ExecutionAgentDecision,
-  { action: "search_tools" | "enter_code_mode" | "read_result_lines" | "search_result_text" }
+  { action: "search_tools" | "enter_code_mode" | "read_result_lines" | "search_result_text" | "run_notes" }
 >;
 
 export type ExecutionAgentResolvedDecision =
@@ -206,14 +209,16 @@ export type ExecutionAgentDecisionParseResult =
 
 export type ExecutionAgentDecisionContractOptions = Readonly<{
   allowToolSearch?: boolean;
+  referenceAction?: ReferenceTextAction;
+  skillRead?: SkillReadOffer;
   /** Eligible reads offered for entry on this decision only. Omitted while authoring the script. */
   codeModeEntryOperationIds?: readonly string[];
-  /** Underlying reads selected for the active script, eligible for explicit retention. */
+  /** Underlying reads selected for the active script. */
   codeModeOperationIds?: readonly string[];
-  selectToolsToKeep?: boolean;
-  /** Persisted search hits that may outlive this decision. Derived invocation helpers are ephemeral. */
-  retainableToolIds?: readonly string[];
   allowResultRange?: boolean;
+  /** Internal validation only. Applies to one already replayed selection in the current step. */
+  replayedResultSelection?: string;
+  allowRunNotes?: boolean;
   workPlan?: ExecutionWorkPlanOptions;
   capabilities?: readonly CapabilityDescriptor[];
   eligibleControlsEvidenceExecutionIds?: readonly string[];

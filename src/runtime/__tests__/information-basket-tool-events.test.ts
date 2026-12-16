@@ -107,7 +107,7 @@ test("list events expose at most five returned names while preserving counts and
     documentName1: "Document 0", documentName5: "Document 4", itemCount: 20, omittedDocumentCount: 3,
   });
   expect(result.completed).not.toHaveProperty("documentName6");
-  expect(JSON.parse(result.executed.result.output).sources).toHaveLength(20);
+  expect(JSON.parse(result.executed.result.content).sources).toHaveLength(20);
 });
 
 test("failed source reads keep error identity and never manufacture document names", async () => {

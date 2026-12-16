@@ -65,7 +65,7 @@ export {
 export { normalizeCapabilityDescriptor } from "./descriptor.js";
 export {
   CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES,
-  captureLegacyCapabilityAdapterResult,
+  captureGenericCapabilityAdapterResult,
   normalizeCapabilityAdapterResult,
   type CanonicalToolExecutionResult,
   type CapabilityAdapterResult,
@@ -83,3 +83,4 @@ export {
   EXECUTION_WORKING_DIRECTORY_PATTERN,
   normalizeExecutionWorkingDirectory,
 } from "./working-directory.js";
+export type { ResultContent } from "./result-content.js";

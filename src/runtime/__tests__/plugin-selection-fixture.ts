@@ -65,7 +65,7 @@ let factoryCalls = 0;
 module.exports = () => {
   factoryCalls += 1;
   return { handlers: {
-    fixture_ping: async () => ({ ok: true, output: "fixture:" + factoryCalls, producedNewInformation: true })
+    fixture_ping: async () => ({ ok: true, content: "fixture:" + factoryCalls, producedNewInformation: true })
   } };
 };
 `,

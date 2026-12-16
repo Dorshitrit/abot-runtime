@@ -17,7 +17,7 @@ import type { RuntimeConfig } from "../ports.js";
 function module(name: string): ToolModuleDeclaration {
   return {
     definition: { name, pluginName: "arbitrary-plugin", routingCapability: "semantic_lookup" },
-    implementation: vi.fn(async () => ({ ok: true, output: "executed", producedNewInformation: true })),
+    implementation: vi.fn(async () => ({ ok: true, content: "executed", producedNewInformation: true })),
     normalInvocation: { version: 1, operations: ["first", "second"].map((operationId) => ({
       operationId, summary: "Observe", effect: "read_only", approval: "request_policy",
       input: { type: "object", additionalProperties: false, properties: {}, required: [] },

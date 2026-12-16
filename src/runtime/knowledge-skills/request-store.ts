@@ -1,4 +1,4 @@
-import type { KnowledgeSkillStore } from "./store.js";
+import type { KnowledgeSkillDocument, KnowledgeSkillStore } from "./store.js";
 
 /** One request view governs metadata, direct reads and tool reads alike. */
 export function bindKnowledgeSkillsToRequest<T extends KnowledgeSkillStore>(
@@ -13,5 +13,7 @@ export function bindKnowledgeSkillsToRequest<T extends KnowledgeSkillStore>(
     ...store,
     list: () => store.list().filter(({ skillId }) => isSkillAvailable(skillId)),
     read: (skillId: string) => isSkillAvailable(skillId) ? store.read(skillId) : undefined,
+    matchingDocuments: (candidates: readonly KnowledgeSkillDocument[]): readonly KnowledgeSkillDocument[] =>
+      store.matchingDocuments?.(candidates.filter(skill => isSkillAvailable(skill.skillId))) ?? [],
   });
 }

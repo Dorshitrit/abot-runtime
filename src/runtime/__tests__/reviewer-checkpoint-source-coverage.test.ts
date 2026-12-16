@@ -31,9 +31,9 @@ test("a bound Worker's Skill checkpoint is covered only by the exact guidance se
     controlsJson: "{}", intent: "Inspect the source.", actionFingerprint: hash("inspect") });
   const execution = ledger.current().state.capabilityExecutions.at(-1)!;
   await commit({ authority: "runtime", type: "settle_capability_execution", callId: worker.callId,
-    executionId: execution.executionId, outcome: "succeeded", observedEffect: "observation", summary: "Inspection complete.",
+    executionId: execution.executionId, outcome: "succeeded", observedEffect: "observation",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: true, tool: "inspect_document", output: "Inspection complete.", producedNewInformation: true } } });
+      result: { ok: true, tool: "inspect_document", content: "Inspection complete.", producedNewInformation: true } } });
   const head = ledger.current();
   const call = activeCoreSkillCall(ledger);
   const guidance = buildCoreSkillReadContextMessages(head, "delegate");
@@ -64,7 +64,7 @@ test("a bound Worker's Skill checkpoint is covered only by the exact guidance se
     objective: request.prompt, dependencyResultRefs: [result.resultRef] });
   function project(skillGuidanceMessages: typeof guidance) {
     return projectReviewerReviewSnapshot({ requestId: request.requestId, requestObjective: request.prompt,
-      call: activeCoreSkillCall(ledger), ledger, contextCompactionStore: store, referenceDataBudget: { maxTokens: 32_000 },
+      call: activeCoreSkillCall(ledger), ledger, contextCompactionStore: store, contentBudget: { maxTokens: 32_000 },
       skillGuidanceMessages, trace: false });
   }
   const complete = project(guidance);

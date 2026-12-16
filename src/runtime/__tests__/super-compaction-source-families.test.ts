@@ -152,7 +152,7 @@ test("v1.2 preserves bounded historical Reviewer bodies and content-hash refs th
     requestObjective: prompt,
     ledger,
     call: reviewer,
-    referenceDataBudget: { maxTokens: 200 },
+    contentBudget: { maxTokens: 200 },
     trace: false,
   });
   const message = projectReviewerModelContext(review, reviewer)

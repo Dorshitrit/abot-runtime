@@ -65,13 +65,14 @@ export async function projectComputerResult(
           message: "Only part of the input was accepted.",
         }
       : undefined);
+  const change = inputDispatchEvidence(entry.ref, result.dispatch);
   const data = {
     desktop_ref: entry.ref,
     ...(description.observation_ref
       ? { observation_ref: description.observation_ref }
       : {}),
     ...(result.dispatch ? { dispatch: result.dispatch } : {}),
-    ...inputDispatchEvidence(entry.ref, result.dispatch),
+    ...(change ? { mutationEvidence: true } : {}),
     currentStateEvidence: Boolean(result.observation),
     ...(operationError ? { error: operationError } : {}),
     ...(imageFailure ? { imageError: imageFailure } : {}),
@@ -83,16 +84,19 @@ export async function projectComputerResult(
       carryPolicy: "never",
     } as const,
   };
-  const output = serializeComputerObservation(description, data);
+  const receipt = {
+    content: serializeComputerObservation(description, data),
+    ...(change ? { change } : {}),
+    data,
+    media,
+  };
   if (imageFailure || operationError)
     return failureResult({
+      ...receipt,
       errorCode: operationError?.code ?? "computer_image_unavailable",
       message: operationError?.message ?? imageFailure!,
-      output,
-      data,
-      media,
     });
-  return successResult({ output, data, media });
+  return successResult(receipt);
 }
 
 function inputDispatchEvidence(
@@ -100,14 +104,13 @@ function inputDispatchEvidence(
   dispatch: NativeComputerResult["dispatch"],
 ) {
   if (!dispatch || !["accepted", "partial"].includes(dispatch.status))
-    return {};
+    return undefined;
   const accepted = dispatch.acceptedInputCount;
-  if (!Number.isSafeInteger(accepted) || !accepted || accepted < 0) return {};
-  if (!Number.isSafeInteger(dispatch.requestedInputCount)) return {};
-  if (accepted > dispatch.requestedInputCount) return {};
+  if (!Number.isSafeInteger(accepted) || !accepted || accepted < 0) return undefined;
+  if (!Number.isSafeInteger(dispatch.requestedInputCount)) return undefined;
+  if (accepted > dispatch.requestedInputCount) return undefined;
   return {
-    mutationEvidence: true,
-    mutationGrounding: JSON.stringify({
+    content: JSON.stringify({
       kind: "computer_input_receipt_v1",
       desktop_ref: desktopRef,
       dispatch,

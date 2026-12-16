@@ -115,10 +115,19 @@ async function tick(agent: CoWorkerProactiveAgent, milliseconds = 60_001) {
 function queue(f: Awaited<ReturnType<typeof fixture>>, values: readonly unknown[]) {
   for (const value of values) f.invoke.mockResolvedValueOnce(response(value));
 }
-function holdNextCall(f: Awaited<ReturnType<typeof fixture>>) {
+async function startWithSecondCallHeld(f: Awaited<ReturnType<typeof fixture>>) {
+  queue(f, [SOURCE]);
+  // Budget persistence uses real I/O. Wait for the abort listener, not a polling deadline.
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
   f.invoke.mockImplementationOnce(params => new Promise((_resolve, reject) => {
     params.abortSignal.addEventListener("abort", () => reject(params.abortSignal.reason), { once: true });
+    markStarted();
   }));
+  await f.agent.start();
+  await vi.advanceTimersByTimeAsync(60_001);
+  await started;
+  expect(f.invoke).toHaveBeenCalledTimes(2);
 }
 
 function styleReferences(value: unknown) {
@@ -206,9 +215,8 @@ describe("SUPER proactive durable stage lifecycle", () => {
   });
 
   test.each(["stop", "off", "interactive"])("%s retains the accepted prefix and resumes it", async control => {
-    const f = await fixture(); queue(f, [SOURCE]); holdNextCall(f);
-    await f.agent.start(); await vi.advanceTimersByTimeAsync(60_001);
-    await vi.waitFor(() => expect(f.invoke).toHaveBeenCalledTimes(2));
+    const f = await fixture();
+    await startWithSecondCallHeld(f);
     let release: (() => void) | undefined;
     if (control === "stop") await f.agent.stop();
     if (control === "off") await f.update({ proactiveEnabled: false });
@@ -241,9 +249,8 @@ describe("SUPER proactive durable stage lifecycle", () => {
   });
 
   test("changed sources after preemption discard the old prefix before another call", async () => {
-    const f = await fixture(); queue(f, [SOURCE]); holdNextCall(f);
-    await f.agent.start(); await vi.advanceTimersByTimeAsync(60_001);
-    await vi.waitFor(() => expect(f.invoke).toHaveBeenCalledTimes(2));
+    const f = await fixture();
+    await startWithSecondCallHeld(f);
     await f.agent.stop(); f.changeKnowledge(); queue(f, [SOURCE, OBJECTIVE, ...CONTENT, TIMING]);
     await f.restart(); await tick(f.agent);
     expect(f.invoke).toHaveBeenCalledTimes(8);

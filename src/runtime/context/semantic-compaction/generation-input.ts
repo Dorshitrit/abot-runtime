@@ -5,6 +5,7 @@ import type {
 } from "./contracts.js";
 import type { SemanticCompactionSourceSlice } from "./chunking.js";
 import type { SemanticCompactionGenerationParams } from "./generation-contracts.js";
+import { hasExclusiveExecutionCompactionConsumers } from "./continuation-contract.js";
 import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./evidence-scope.js";
 import { executionObservationCoverageInstructions, resolveSemanticCompactionInstructions } from "./execution-evidence-instructions.js";
 import { buildMinimalSemanticCompactionInstructions, MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS } from "./minimal-instructions.js";
@@ -149,12 +150,24 @@ export function buildSemanticCompactionSliceUpdateMessages(
   ];
 }
 
+/** Link only in model input. Binding and checkpoint validation use the exact objective. */
+export function projectPreservationObjective({ request, preservationObjective }: SemanticCompactionGenerationParams) {
+  // The reference adds "Ref" to the key. Keep short requests inline.
+  if (preservationObjective === request.prompt && preservationObjective.length > "Ref".length + "currentRequest".length) {
+    return { preservationObjectiveRef: "currentRequest" } as const;
+  }
+  return { preservationObjective };
+}
+
 function projectActiveAssignment(params: SemanticCompactionGenerationParams) {
   return {
     roleId: params.binding.roleId,
     callId: params.binding.callId,
-    preservationObjective: params.preservationObjective,
+    ...projectPreservationObjective(params),
     allowedConsumers: params.binding.allowedConsumers,
+    ...(params.laterRecordedResultCount !== undefined && hasExclusiveExecutionCompactionConsumers(params.binding.allowedConsumers)
+      ? { laterRecordedResultCount: params.laterRecordedResultCount }
+      : {}),
   };
 }
 

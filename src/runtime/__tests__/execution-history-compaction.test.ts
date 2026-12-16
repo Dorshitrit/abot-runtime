@@ -54,10 +54,39 @@ describe("EA history compaction", () => {
       expect(history.assistantResponse).toBe("I collected the data.");
       expect(history.requestId).toBe("request-1");
       expect(history.toolObservation.results).toEqual([
-        { executionId: "read-1", output: "Tool-only fact: source count is 734, from read-1." },
+        { executionId: "read-1", assessment: { content: "Tool-only fact: source count is 734, from read-1." } },
       ]);
     },
   );
+
+  it.each([false, true])("compacts the visible mutation evidence once (fragmented %s)", async fragmented => {
+    const h = createSummaryFixture(fragmented ? 9_000 : 32_000);
+    const preview = "שינוי 🧭";
+    const grounding = `Before ${preview} after`;
+    const mutation = {
+      executionId: "write-1", callId: "call-1", invocationAttempt: 2, capabilityId: "fixture.write",
+      representation: "original", declaredEffect: "mutation", observedEffect: "mutation", outcome: "succeeded",
+      adapterResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
+        result: { tool: "fixture", ok: true, content: "Saved", producedNewInformation: true,
+          change: { content: grounding }, data: { eventMeta: { outputPreview: preview, count: 2 } } } },
+    };
+    const turn = createTurn("Read 🐈 עובדה. ".repeat(fragmented ? 3_000 : 1), mutation);
+    const original = turn.assistant.observationContent;
+    h.invoke.mockResolvedValue({ text: JSON.stringify({ summary: "Settled summary" }), meta: {} });
+    await generateSessionMemorySummary({ request: h.request, turns: [turn], scope: "execution_agent" });
+    const inputs = h.invoke.mock.calls.map(([call]) => readSummaryInput(call.messages));
+    if (fragmented) expect(inputs.length).toBeGreaterThan(1);
+    else expect(inputs).toHaveLength(1);
+    const projected = fragmented
+      ? JSON.parse(inputs.map(input => input.settledTurnFragment!.content).join(""))
+      : inputs[0]!.settledTurns![0]!;
+    const row = JSON.parse(projected.assistant.content).toolObservation.results[1];
+    expect(projected.assistant.content.split(preview)).toHaveLength(2);
+    expect(row).not.toHaveProperty("content");
+    expect(row.adapterResult.result.change).toEqual({ content: grounding });
+    expect(row.adapterResult.result.data).toEqual({ eventMeta: { count: 2 } });
+    expect(turn.assistant.observationContent).toBe(original);
+  });
 
   it("admits every byte of an oversized EA turn in ordered Unicode-safe fragments", async () => {
     const h = createSummaryFixture(9_000);
@@ -134,7 +163,7 @@ function createSummaryFixture(contextWindowTokens: number) {
   return { ...h, request };
 }
 
-function createTurn(output: string): SessionMemorySettledTurn {
+function createTurn(content: string, ...additionalResults: unknown[]): SessionMemorySettledTurn {
   return {
     userMessages: [{
       id: "user-1", role: "user", content: "Collect the data.",
@@ -145,7 +174,7 @@ function createTurn(output: string): SessionMemorySettledTurn {
       requestId: "request-1", createdAt: "2026-10-27T10:01:00.000Z",
       observationContent: JSON.stringify({
         kind: EXECUTION_TOOL_OBSERVATION_KIND, requestId: "request-1",
-        results: [{ executionId: "read-1", output }],
+        results: [{ executionId: "read-1", assessment: { content } }, ...additionalResults],
       }),
     },
   };

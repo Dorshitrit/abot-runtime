@@ -40,7 +40,7 @@ async function fixture(
   const execute = vi.fn(async () => ({
     tool: "observe",
     ok: true,
-    output: "observed",
+    content: "observed",
     producedNewInformation: true,
   }));
   let received!: () => void;

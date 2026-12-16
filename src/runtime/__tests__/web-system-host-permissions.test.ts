@@ -28,7 +28,7 @@ async function connectedMac(capabilities = [MACOS_PERMISSION_CAPABILITY]) {
   const calls: Record<string, unknown>[] = [];
   let reply = (message: Record<string, unknown>) => {
     client.send(JSON.stringify({ type: "result", id: message.id,
-      result: { ok: true, output: "Permission state.", producedNewInformation: true, data: permissionData } }));
+      result: { ok: true, content: "Permission state.", producedNewInformation: true, data: permissionData } }));
   };
   client.on("message", (bytes) => {
     const message = JSON.parse(bytes.toString()) as Record<string, unknown>;
@@ -120,7 +120,7 @@ test("permission requests are serialized and helper diagnostics cannot escape to
     await vi.waitFor(() => expect(fixture.calls).toHaveLength(1));
     expect((await fixture.request()).status).toBe(409);
     fixture.client.send(JSON.stringify({ type: "result", id: fixture.calls[0]!.id,
-      result: { ok: false, output: "/private/secret compiler stderr", producedNewInformation: false } }));
+      result: { ok: false, content: "/private/secret compiler stderr", producedNewInformation: false } }));
     const response = await pending;
     expect(response.status).toBe(503);
     expect(JSON.stringify(await response.json())).not.toContain("/private/secret");

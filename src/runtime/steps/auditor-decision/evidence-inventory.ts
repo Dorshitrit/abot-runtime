@@ -1,8 +1,11 @@
+import { projectResultSummary } from "../../orchestration/capability-adapters/result-content.js";
 import { createHash } from "node:crypto";
 import type { ExecutionCompactedSources } from "../../context/execution-compacted-evidence.js";
-import type {
-  RoleCallLedgerHead,
-  RoleCapabilityExecution,
+import {
+  isValidSettledCapabilityText,
+  ROLE_CALL_RESULT_MAX_LENGTH,
+  type RoleCallLedgerHead,
+  type RoleCapabilityExecution,
 } from "../../orchestration/role-calls/index.js";
 import type {
   AuditorCapabilityEvidence,
@@ -49,7 +52,7 @@ export function projectAuditorEvidenceInventory(
         declaredEffect: entry.declaredEffect,
         outcome: entry.outcome,
         observedEffect: entry.observedEffect,
-        summaryPreview: preview(entry.summary),
+        summaryPreview: preview(projectResultSummary(execution)),
         targetPreviews: Object.freeze(
           references
             .slice(0, INVENTORY_TARGET_PREVIEW_LIMIT)
@@ -135,10 +138,7 @@ function projectCapabilityEvidence(
     declaredEffect: execution.declaredEffect,
     outcome: execution.outcome!,
     observedEffect: execution.observedEffect!,
-    summary: execution.summary!,
-    ...(execution.referenceData !== undefined
-      ? { referenceData: execution.referenceData }
-      : {}),
+    ...(execution.assessment ? { assessment: execution.assessment } : {}),
     ...(execution.references !== undefined
       ? { references: execution.references }
       : {}),
@@ -150,8 +150,7 @@ function hasSettledEvidence(execution: RoleCapabilityExecution): boolean {
   if (execution.status !== "settled") return false;
   if (execution.outcome === null || execution.observedEffect === null)
     return false;
-  if (execution.summary === null) return false;
-  return execution.exactResult !== undefined;
+  return isValidSettledCapabilityText(execution, ROLE_CALL_RESULT_MAX_LENGTH);
 }
 
 function preview(text: string): AuditorEvidencePreview {

@@ -1,3 +1,4 @@
+import { workerModelSelection } from "./worker-evidence-script.js";
 import { vi } from "vitest";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import { projectRequestToolResults } from "../../context/request-tool-results.js";
@@ -36,7 +37,7 @@ export function fusedControlsReply(selection: Readonly<{ action: string; [key: s
       requiresExecution: true, established: "", remaining: "The requested observation is still needed.",
       evidenceRefs: [],
     },
-    selection,
+    selection: workerModelSelection(selection),
   } }), meta: {} };
 }
 

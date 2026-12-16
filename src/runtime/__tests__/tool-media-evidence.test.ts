@@ -3,6 +3,7 @@ import { RequestToolMediaStore } from "../attachments/request-tool-media.js";
 import { RequestToolResources } from "../capabilities/request-tool-resources.js";
 import { projectToolMediaMessages } from "../context/tool-media-projection.js";
 import { normalizeCapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
+import { projectRegisteredToolResultEnvelope } from "../adapters/registered-tool-worker-capabilities/result-envelope.js";
 import { successResult } from "../../plugin-sdk/results.js";
 import { executeToolCall } from "../../capabilities/tool-executor.js";
 import { toolImageFixture, toolImageMessages } from "./support/tool-media-fixture.js";
@@ -25,12 +26,18 @@ describe("request-owned tool image evidence", () => {
     const result = await executeToolCall({ tool: "fixture", params: {} }, {
       media: execution.writer,
       implementations: { fixture: async (_params, context) => successResult({
-        output: "Observed pixels.", media: [await context!.media!.writeImage(input())],
+        content: "Observed pixels.", media: [await context!.media!.writeImage(input())],
       }) },
     });
     execution.finish(result.media);
-    const captured = normalizeCapabilityAdapterResult({ kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed", result });
-    expect(captured.ok).toBe(true);
+    const captured = normalizeCapabilityAdapterResult(projectRegisteredToolResultEnvelope(result, []));
+    expect(captured).toMatchObject({
+      ok: true,
+      value: {
+        kind: "registered_tool_execution_result_v1",
+        result: { content: "Observed pixels.", media: result.media },
+      },
+    });
     expect(result.media?.[0]).toMatchObject({ width: 2, height: 1, mimeType: "image/png" });
     expect(store.resolve(owner, result.media![0]!)).toBe(toolImageFixture().toString("base64"));
     expect(JSON.stringify(captured)).not.toContain(toolImageFixture().toString("base64"));

@@ -181,7 +181,7 @@ describe("compatibility host scheduler ownership", () => {
         { sharedState: { currentSessionId: "custom-session" } },
       );
     expect(listed.ok).toBe(true);
-    expect(JSON.parse(listed.output)).toMatchObject({ jobs: [{ id: job.id }] });
+    expect(JSON.parse(listed.content)).toMatchObject({ jobs: [{ id: job.id }] });
 
     const handler = bridge.start.mock.calls.at(-1)![0].requestHandler!;
     const ordinary = handler.handle({ send() {} } as unknown as WebSocket, {

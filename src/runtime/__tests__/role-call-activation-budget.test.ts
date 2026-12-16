@@ -121,7 +121,6 @@ describe("canonical role activation budget", () => {
       executionId: "capability-execution-1",
       outcome: "succeeded",
       observedEffect: "observation",
-      summary: "Read the file.",
       exactResult: {
         kind: "generic_capability_result_v1",
         authority: "capability_adapter",
@@ -130,7 +129,7 @@ describe("canonical role activation budget", () => {
         payload: {
           outcome: "succeeded",
           observedEffect: "observation",
-          summary: "Read the file.",
+          content: "Read the file.",
         },
       },
     });
@@ -142,7 +141,7 @@ describe("canonical role activation budget", () => {
     });
     expect(settled.state.capabilityExecutions[0]).toMatchObject({
       status: "settled",
-      summary: "Read the file.",
+      exactResult: { payload: { content: "Read the file." } },
     });
     await commit(ledger, createRootReconsiderationCommand(3));
     const atLimit = ledger.current();

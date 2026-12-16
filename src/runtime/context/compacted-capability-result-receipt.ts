@@ -1,49 +1,61 @@
-import { isReferenceDataRepresentedByAdapterResult } from "./capability-result-compaction-source.js";
+import { isValidResultSummary, type ResultContent } from "../../capabilities/result-content.js";
+import type { CapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
 import type { RequestToolResult } from "./request-tool-results.js";
+import { createSemanticCompactionSha256Fingerprint, type SemanticCompactionSource } from "./semantic-compaction/contracts.js";
 
-type CompactedResultContent = Pick<
-  RequestToolResult,
-  "adapterResult" | "referenceData" | "summary"
->;
-
-/** Call only after exact source verification; independent supplements remain raw. */
+/** Only a verified digest may replace source bodies. Retain independent brief evidence. */
 export function projectCompactedCapabilityResultReceipt<
-  Result extends CompactedResultContent,
->(result: Result) {
-  const { adapterResult: _adapterResult, ...metadata } = result;
-  const receipt = {
-    ...metadata,
-    summary: projectCompactedRegisteredOutputSummary(
-      result.summary,
-      result.adapterResult?.kind === "registered_tool_execution_result_v1"
-        ? result.adapterResult.result.output
-        : undefined,
-    ),
-  };
-  if (!isReferenceDataCoveredByCompactedResult(result))
-    return Object.freeze(receipt);
-  const { referenceData: _referenceData, ...coveredReceipt } = receipt;
-  return Object.freeze(coveredReceipt);
+  T extends {
+    readonly adapterResult?: CapabilityAdapterResult;
+    readonly assessment?: Readonly<ResultContent>;
+  },
+>(result: T) {
+  const { adapterResult, assessment, ...receipt } = result;
+  const producer = adapterResult?.kind === "registered_tool_execution_result_v1"
+    ? adapterResult.result : undefined;
+  const brief = assessment?.summary ?? assessment?.content;
+  return Object.freeze({
+    ...receipt,
+    ...(producer?.summary ? { summary: producer.summary } : {}),
+    ...(producer?.change?.summary
+      ? { change: { content: producer.change.summary } }
+      : {}),
+    ...(brief && isValidResultSummary(brief)
+      ? { assessment: { content: brief } }
+      : {}),
+  });
 }
 
-/** The caller must verify that the registered output belongs to the covered source. */
-export function projectCompactedRegisteredOutputSummary(
-  summary: string,
-  registeredOutput: string | undefined,
-): string {
-  return summary === registeredOutput
-    ? "Result evidence is available in the verified compacted source."
-    : summary;
-}
-
-function isReferenceDataCoveredByCompactedResult(
-  result: CompactedResultContent,
-): boolean {
-  if (isReferenceDataRepresentedByAdapterResult(result)) return true;
-  if (!result.referenceData) return false;
-  if (result.adapterResult?.kind !== "registered_tool_execution_result_v1")
-    return false;
-  return (
-    result.referenceData === result.adapterResult.result.data?.mutationGrounding
-  );
+/** A checkpoint can be projected repeatedly. Only the owning call may recover text from its verified source. */
+export function projectCheckpointCapabilityReceipt(
+  row: Record<string, unknown>,
+  ownerCallId: string,
+  source: SemanticCompactionSource | undefined,
+  sourceFingerprint: string,
+) {
+  const { sourceFingerprint: previous, ...visible } = row;
+  if (
+    source?.sourceFingerprint === sourceFingerprint &&
+    row.callId === ownerCallId && !row.summaryProjection &&
+    (row.adapterResult || previous === sourceFingerprint) &&
+    createSemanticCompactionSha256Fingerprint(source.content) === sourceFingerprint
+  ) {
+    const original: RequestToolResult = JSON.parse(source.content);
+    if (original?.executionId === row.executionId && original.callId === ownerCallId && original.adapterResult) {
+      // Preserve the caller's visible metadata. Never restore hidden accepted actions or target references.
+      const { adapterResult: _adapter, assessment: _assessment, summary: _summary, change: _change, ...metadata } = visible;
+      return Object.freeze({
+        ...metadata,
+        ...projectCompactedCapabilityResultReceipt({
+          adapterResult: original.adapterResult,
+          assessment: original.assessment,
+        }),
+        sourceFingerprint,
+      });
+    }
+  }
+  return Object.freeze({
+    ...projectCompactedCapabilityResultReceipt(visible as RequestToolResult),
+    sourceFingerprint,
+  });
 }

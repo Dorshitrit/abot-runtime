@@ -24,7 +24,7 @@ test.each([
 
 test("does not carry an interruption marker on successful output", async () => {
   const result = await executeToolCall({ tool: "sample", params: {} }, {
-    implementations: { sample: async () => ({ ok: true, output: "Finished", producedNewInformation: true,
+    implementations: { sample: async () => ({ ok: true, content: "Finished", producedNewInformation: true,
       interruption: "aborted" }) },
   });
   expect(result).not.toHaveProperty("interruption");

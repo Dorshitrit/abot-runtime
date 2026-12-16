@@ -1,3 +1,4 @@
+import { projectResultSummary } from "../orchestration/capability-adapters/result-content.js";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -58,7 +59,7 @@ describe("registered runtime path rejections", () => {
       });
       expect(execution.exactResult).not.toHaveProperty("references");
       expect(JSON.stringify(execution.exactResult)).not.toContain(deniedPath);
-      expect(execution.summary).toContain("No external execution occurred.");
+      expect(projectResultSummary(execution)).toContain("No external execution occurred.");
       if (role === "root") {
         const message = buildExecutionCapabilityResultMessage(
           fixture.ledger.current(), execution, "model",
@@ -117,7 +118,7 @@ describe("registered runtime path rejections", () => {
         expect(fixture.author).toHaveBeenCalledOnce();
         expect(fixture.requestToolApproval).toHaveBeenCalledOnce();
         return {
-          ok: true, tool: "path_writer", output: "Text written.",
+          ok: true, tool: "path_writer", content: "Text written.",
           producedNewInformation: true, data: { mutationEvidence: true },
         };
       });
@@ -150,8 +151,7 @@ describe("registered runtime path rejections", () => {
     const execution = fixture.ledger.current().state.capabilityExecutions[0]!;
     expect(execution).toMatchObject({
       outcome: "failed", observedEffect: "indeterminate",
-      summary: "The capability failed before returning a valid result.",
-      exactResult: { kind: "generic_capability_result_v1" },
+      exactResult: { kind: "generic_capability_result_v1", payload: { content: "The capability failed before returning a valid result." } },
     });
     expect(execution.exactResult).not.toHaveProperty("stage");
     expect(JSON.stringify(execution.exactResult)).not.toContain("/private/secret");
@@ -193,7 +193,8 @@ describe("runtime-owned path reason projection", () => {
       const exact = rejected!.exactResult;
       if (exact.kind !== "runtime_capability_rejection_v1") throw new Error("expected runtime rejection");
       expect(exact.message).toContain("No external execution occurred.");
-      expect(rejected!.result.summary).toBe(exact.message);
+      expect(rejected!.result).not.toHaveProperty("summary");
+      expect(JSON.stringify(rejected).split(exact.message)).toHaveLength(2);
       expect(JSON.stringify(rejected)).not.toMatch(/private\/secret|ignore policy|credentials/);
     },
   );

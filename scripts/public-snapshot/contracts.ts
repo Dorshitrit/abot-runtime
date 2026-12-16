@@ -202,6 +202,7 @@ export const PUBLIC_DOCUMENTATION_FILES = Object.freeze([
 
 const PUBLIC_PACKAGE_NON_PLUGIN_FILES = [
   "dist/scripts/",
+  "dist/src/agent-database/",
   "dist/src/cli/",
   "dist/src/runtime/",
   "dist/src/bridge/",

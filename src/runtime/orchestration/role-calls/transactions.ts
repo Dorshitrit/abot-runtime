@@ -364,9 +364,9 @@ function createSettleCapabilityExecutionCommand(
       ? { outcomeFingerprint: input.outcomeFingerprint }
       : {}),
     observedEffect: input.observedEffect,
-    summary: input.summary,
+    ...(input.summary !== undefined ? { summary: input.summary } : {}),
     exactResult: input.exactResult,
-    ...(input.referenceData ? { referenceData: input.referenceData } : {}),
+    ...(input.content !== undefined ? { content: input.content } : {}),
     ...(input.references ? { references: input.references } : {}),
   };
 }

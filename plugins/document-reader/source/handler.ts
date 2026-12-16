@@ -141,6 +141,13 @@ function actionTarget(document: DocumentReference): string {
   );
 }
 
+// Only the window tells the reader whether more text follows this page.
+function internalBoundsForResult<T extends { readonly truncated: boolean }>(bounds: T) {
+  if (bounds.truncated) return bounds;
+  const { truncated: _truncated, ...counts } = bounds;
+  return counts;
+}
+
 function renderWindow(
   document: DocumentReference,
   text: string,
@@ -240,7 +247,7 @@ export function createDocumentReaderHandler(
       });
       const eventMeta = eventMetadata(document);
       return successResult({
-        output: output.text,
+        content: output.text,
         producedNewInformation: true,
         actions: [
           {
@@ -268,7 +275,7 @@ export function createDocumentReaderHandler(
             maxOutputJsonBytes: MAX_OUTPUT_JSON_BYTES,
           },
           truncation: {
-            extractedText: read.extracted.textBounds,
+            extractedText: internalBoundsForResult(read.extracted.textBounds),
             window: {
               truncated,
               requestedStartChar: input.startChar,
@@ -277,7 +284,7 @@ export function createDocumentReaderHandler(
               returnedCharacters: content.length,
               omittedAfterWindow: Math.max(totalCharacters - endChar, 0),
             },
-            output: output.metadata,
+            output: internalBoundsForResult(output.metadata),
           },
           extraction: read.extracted.format,
           observationMeta: { kind: "stable_fact", carryPolicy: "always" },

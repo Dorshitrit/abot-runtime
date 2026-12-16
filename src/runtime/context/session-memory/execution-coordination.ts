@@ -1,7 +1,7 @@
 import { createCompactionProgressFanout } from "../../model/context-compaction-progress.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { isExecutionSessionMemoryScope } from "../../../sessions/memory/checkpoint-scope.js";
-import type { ModelStepContextCompactionController } from "../../model/model-step-port.js";
+import type { ModelStepCompactionStageOutcome, ModelStepContextCompactionController } from "../../model/model-step-port.js";
 import type { PreparedSessionMemoryCheckpoint, RequestSessionMemory } from "./contracts.js";
 import { replaceSessionMemoryProjection } from "./message-replacement.js";
 
@@ -41,7 +41,7 @@ export function coordinateExecutionSessionMemory(memory: RequestSessionMemory): 
   });
 }
 
-/** Refresh only committed history when a peer advances it during token counting. */
+/** Track the committed history represented by this consumer across admission and recovery. */
 export function coordinateExecutionHistoryProjection(
   memory: RequestSessionMemory,
   controller: ModelStepContextCompactionController,
@@ -54,6 +54,21 @@ export function coordinateExecutionHistoryProjection(
     const projected = replaceSessionMemoryProjection({ messages, current: represented, next: current });
     represented = current;
     return projected;
+  }
+  function trackHistoryCommit(outcome: ModelStepCompactionStageOutcome): ModelStepCompactionStageOutcome {
+    if (outcome.kind !== "prepared") return outcome;
+    const { preparation } = outcome;
+    return Object.freeze({
+      ...outcome,
+      preparation: Object.freeze({
+        ...preparation,
+        async commit() {
+          await preparation.commit();
+          // Recovery reuses the admitted messages, which already contain this checkpoint.
+          represented = memory.project();
+        },
+      }),
+    });
   }
   return Object.freeze({
     ...controller,
@@ -71,7 +86,7 @@ export function coordinateExecutionHistoryProjection(
         ...stage,
         async prepare(messages: readonly ChatMessage[], context: Parameters<typeof stage.prepare>[1]) {
           const current = memory.project();
-          if (current.compactableTurnCount > 0) return stage.prepare(messages, context);
+          if (current.compactableTurnCount > 0) return trackHistoryCommit(await stage.prepare(messages, context));
           return Object.freeze({
             kind: "prepared" as const,
             preparation: Object.freeze({

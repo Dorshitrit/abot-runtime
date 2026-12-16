@@ -5,13 +5,13 @@ import type {
   RoleCapabilityResultReference,
 } from "../../orchestration/role-calls/index.js";
 import {
-  REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH,
+  REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH,
   REVIEWER_ITEM_SUMMARY_MAX_LENGTH,
   REVIEWER_MAX_EVIDENCE,
   type ReviewerEvidence,
 } from "./contracts.js";
 
-export type ReviewerReferenceDataBudget = Readonly<{
+export type ReviewerContentBudget = Readonly<{
   maxTokens: number;
   verifiedSourcesOnly?: true;
   tokenEstimation?: ModelTokenEstimationConfig;
@@ -24,7 +24,7 @@ export type ReviewerEvidenceCandidate = Readonly<{
   outcome: "succeeded" | "failed";
   observedEffect: RoleCapabilityObservedEffect;
   summary: string;
-  referenceData?: string;
+  content?: string;
   references?: readonly RoleCapabilityResultReference[];
   subjectRef: string;
 }>;
@@ -37,12 +37,12 @@ export type ReviewerFinalEvidenceProjection = Readonly<{
   supersededExecutionRefs: ReadonlyMap<string, readonly string[]>;
   retainedFailedExecutionCount: number;
   retainedUntargetedExecutionCount: number;
-  sourceReferenceDataCount: number;
-  sourceReferenceDataChars: number;
-  retainedReferenceDataCount: number;
-  retainedReferenceDataChars: number;
-  omittedReferenceDataCount: number;
-  omittedReferenceDataChars: number;
+  sourceContentCount: number;
+  sourceContentChars: number;
+  retainedContentCount: number;
+  retainedContentChars: number;
+  omittedContentCount: number;
+  omittedContentChars: number;
 }>;
 
 const REVIEWER_SUMMARY_CONTINUATION_KIND =
@@ -60,7 +60,7 @@ const REVIEWER_SUMMARY_CONTINUATION_KIND =
  */
 export function projectReviewerFinalEvidence(
   candidates: readonly ReviewerEvidenceCandidate[],
-  referenceDataBudget: ReviewerReferenceDataBudget,
+  contentBudget: ReviewerContentBudget,
 ): ReviewerFinalEvidenceProjection {
   const latestIndexByTarget = new Map<string, number>();
   const latestStateChangingIndexByTarget = new Map<string, number>();
@@ -139,24 +139,24 @@ export function projectReviewerFinalEvidence(
   const supersededExecutionRefs = new Map<string, readonly string[]>();
   let retainedFailedExecutionCount = 0;
   let retainedUntargetedExecutionCount = 0;
-  let sourceReferenceDataCount = 0;
-  let sourceReferenceDataChars = 0;
-  let retainedReferenceDataCount = 0;
-  let retainedReferenceDataChars = 0;
-  let omittedReferenceDataCount = 0;
-  let omittedReferenceDataChars = 0;
+  let sourceContentCount = 0;
+  let sourceContentChars = 0;
+  let retainedContentCount = 0;
+  let retainedContentChars = 0;
+  let omittedContentCount = 0;
+  let omittedContentChars = 0;
   const currentIndexes: number[] = [];
   const retainedWitnessIndexes: number[] = [];
-  const sourceReferenceDataByIndex = new Map<number, string>();
+  const sourceContentByIndex = new Map<number, string>();
 
   for (let index = 0; index < candidates.length; index += 1) {
-    const sourceReferenceData = projectEvidenceSourceReferenceData(
+    const sourceContent = projectEvidenceSourceContent(
       candidates[index]!,
     );
-    if (!sourceReferenceData) continue;
-    sourceReferenceDataByIndex.set(index, sourceReferenceData);
-    sourceReferenceDataCount += 1;
-    sourceReferenceDataChars += sourceReferenceData.length;
+    if (!sourceContent) continue;
+    sourceContentByIndex.set(index, sourceContent);
+    sourceContentCount += 1;
+    sourceContentChars += sourceContent.length;
   }
 
   for (let index = 0; index < candidates.length; index += 1) {
@@ -207,38 +207,38 @@ export function projectReviewerFinalEvidence(
   if (projectedIndexes.length !== retainedIndexes.length) {
     projectionComplete = false;
   }
-  const projectedReferenceData = allocateReferenceDataFairly(
+  const projectedContent = allocateContentFairly(
     projectedIndexes.flatMap((index) => {
-      const referenceData = sourceReferenceDataByIndex.get(index);
-      return referenceData ? [{ index, referenceData, verified: candidates[index]!.verifiedCompactedSource === true }] : [];
+      const content = sourceContentByIndex.get(index);
+      return content ? [{ index, content, verified: candidates[index]!.verifiedCompactedSource === true }] : [];
     }),
-    referenceDataBudget,
+    contentBudget,
   );
   for (const index of retainedIndexes) {
-    const sourceReferenceData = sourceReferenceDataByIndex.get(index);
-    if (!projectedIndexSet.has(index) && sourceReferenceData) {
-      omittedReferenceDataCount += 1;
-      omittedReferenceDataChars += sourceReferenceData.length;
+    const sourceContent = sourceContentByIndex.get(index);
+    if (!projectedIndexSet.has(index) && sourceContent) {
+      omittedContentCount += 1;
+      omittedContentChars += sourceContent.length;
     }
   }
 
   for (const index of projectedIndexes) {
     const candidate = candidates[index]!;
-    const sourceReferenceData = sourceReferenceDataByIndex.get(index);
-    const referenceProjection = projectedReferenceData.get(index);
-    const referenceData = referenceProjection?.value;
-    if (sourceReferenceData) {
-      if (referenceProjection) {
-        retainedReferenceDataCount += 1;
-        retainedReferenceDataChars += referenceProjection.retainedSourceChars;
-        if (referenceProjection.omittedSourceChars > 0) {
-          omittedReferenceDataCount += 1;
-          omittedReferenceDataChars += referenceProjection.omittedSourceChars;
+    const sourceContent = sourceContentByIndex.get(index);
+    const contentProjection = projectedContent.get(index);
+    const content = contentProjection?.value;
+    if (sourceContent) {
+      if (contentProjection) {
+        retainedContentCount += 1;
+        retainedContentChars += contentProjection.retainedSourceChars;
+        if (contentProjection.omittedSourceChars > 0) {
+          omittedContentCount += 1;
+          omittedContentChars += contentProjection.omittedSourceChars;
           projectionComplete = false;
         }
       } else {
-        omittedReferenceDataCount += 1;
-        omittedReferenceDataChars += sourceReferenceData.length;
+        omittedContentCount += 1;
+        omittedContentChars += sourceContent.length;
         projectionComplete = false;
       }
     }
@@ -255,7 +255,7 @@ export function projectReviewerFinalEvidence(
         ...(candidate.references
           ? { references: Object.freeze([...candidate.references]) }
           : {}),
-        ...(referenceData ? { referenceData } : {}),
+        ...(content ? { content } : {}),
       }),
     );
   }
@@ -268,22 +268,22 @@ export function projectReviewerFinalEvidence(
     supersededExecutionRefs,
     retainedFailedExecutionCount,
     retainedUntargetedExecutionCount,
-    sourceReferenceDataCount,
-    sourceReferenceDataChars,
-    retainedReferenceDataCount,
-    retainedReferenceDataChars,
-    omittedReferenceDataCount,
-    omittedReferenceDataChars,
+    sourceContentCount,
+    sourceContentChars,
+    retainedContentCount,
+    retainedContentChars,
+    omittedContentCount,
+    omittedContentChars,
   });
 }
 
-function projectEvidenceSourceReferenceData(
+function projectEvidenceSourceContent(
   candidate: ReviewerEvidenceCandidate,
 ): string | undefined {
   const summaryProjection = projectBoundedSummary(candidate.summary);
   const normalizedSummary = summaryProjection.normalized;
   if (normalizedSummary.length <= REVIEWER_ITEM_SUMMARY_MAX_LENGTH) {
-    return candidate.referenceData;
+    return candidate.content;
   }
   return JSON.stringify({
     kind: REVIEWER_SUMMARY_CONTINUATION_KIND,
@@ -293,31 +293,31 @@ function projectEvidenceSourceReferenceData(
       retainedCharacters: summaryProjection.retained.length,
       continuation: summaryProjection.continuation,
     },
-    ...(candidate.referenceData
-      ? { originalReferenceData: candidate.referenceData }
+    ...(candidate.content
+      ? { originalContent: candidate.content }
       : {}),
   });
 }
 
-type ReferenceDataProjection = Readonly<{
+type ContentProjection = Readonly<{
   value: string;
   retainedSourceChars: number;
   omittedSourceChars: number;
 }>;
 
-function allocateReferenceDataFairly(
-  sources: readonly Readonly<{ index: number; referenceData: string; verified: boolean }>[],
-  budget: ReviewerReferenceDataBudget,
-): ReadonlyMap<number, ReferenceDataProjection> {
-  const allocations = new Map<number, ReferenceDataProjection>();
+function allocateContentFairly(
+  sources: readonly Readonly<{ index: number; content: string; verified: boolean }>[],
+  budget: ReviewerContentBudget,
+): ReadonlyMap<number, ContentProjection> {
+  const allocations = new Map<number, ContentProjection>();
   let remainingTokens = Math.max(0, Math.floor(budget.maxTokens));
   // A verified checkpoint digest is already the compact view. Truncating its JSON can
   // leave a source identifier without the actual evidence, or produce malformed JSON.
-  for (const { index, referenceData, verified } of sources) {
-    if (!verified || referenceData.length > REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH) continue;
-    const cost = estimateReferenceDataTokens(referenceData, budget.tokenEstimation);
+  for (const { index, content, verified } of sources) {
+    if (!verified || content.length > REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH) continue;
+    const cost = estimateContentTokens(content, budget.tokenEstimation);
     if (cost > remainingTokens) continue;
-    allocations.set(index, { value: referenceData, retainedSourceChars: referenceData.length, omittedSourceChars: 0 });
+    allocations.set(index, { value: content, retainedSourceChars: content.length, omittedSourceChars: 0 });
     remainingTokens -= cost;
   }
   if (budget.verifiedSourcesOnly) return allocations;
@@ -327,20 +327,20 @@ function allocateReferenceDataFairly(
     const equalShare = Math.floor(remainingTokens / pending.length);
     if (equalShare <= 0) break;
     const fullyFitting = pending.filter(
-      ({ referenceData }) =>
-        estimateReferenceDataTokens(referenceData, budget.tokenEstimation) <=
+      ({ content }) =>
+        estimateContentTokens(content, budget.tokenEstimation) <=
         equalShare,
     );
     if (fullyFitting.length > 0) {
       const fittingIndexes = new Set(fullyFitting.map(({ index }) => index));
       for (const source of fullyFitting) {
-        const cost = estimateReferenceDataTokens(
-          source.referenceData,
+        const cost = estimateContentTokens(
+          source.content,
           budget.tokenEstimation,
         );
         allocations.set(source.index, {
-          value: source.referenceData,
-          retainedSourceChars: source.referenceData.length,
+          value: source.content,
+          retainedSourceChars: source.content.length,
           omittedSourceChars: 0,
         });
         remainingTokens -= cost;
@@ -353,8 +353,8 @@ function allocateReferenceDataFairly(
     for (let index = 0; index < pending.length; index += 1) {
       const source = pending[index]!;
       const tokenShare = equalShare + (index < remainder ? 1 : 0);
-      const projection = projectReferenceDataWithinBudget(
-        source.referenceData,
+      const projection = projectContentWithinBudget(
+        source.content,
         tokenShare,
         budget.tokenEstimation,
       );
@@ -366,14 +366,14 @@ function allocateReferenceDataFairly(
   return allocations;
 }
 
-function projectReferenceDataWithinBudget(
+function projectContentWithinBudget(
   source: string,
   maxTokens: number,
   tokenEstimation?: ModelTokenEstimationConfig,
-): ReferenceDataProjection | undefined {
+): ContentProjection | undefined {
   if (
-    source.length <= REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH &&
-    estimateReferenceDataTokens(source, tokenEstimation) <= maxTokens
+    source.length <= REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH &&
+    estimateContentTokens(source, tokenEstimation) <= maxTokens
   ) {
     return {
       value: source,
@@ -385,15 +385,15 @@ function projectReferenceDataWithinBudget(
   let low = 0;
   let high = Math.min(
     source.length,
-    REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH,
+    REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH,
   );
-  let best: ReferenceDataProjection | undefined;
+  let best: ContentProjection | undefined;
   while (low <= high) {
     const retainedSourceChars = Math.floor((low + high) / 2);
-    const value = createTruncatedReferenceData(source, retainedSourceChars);
+    const value = createTruncatedContent(source, retainedSourceChars);
     const fits =
-      value.length <= REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH &&
-      estimateReferenceDataTokens(value, tokenEstimation) <= maxTokens;
+      value.length <= REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH &&
+      estimateContentTokens(value, tokenEstimation) <= maxTokens;
     if (fits) {
       best = {
         value,
@@ -408,7 +408,7 @@ function projectReferenceDataWithinBudget(
   return best;
 }
 
-function createTruncatedReferenceData(
+function createTruncatedContent(
   source: string,
   retainedSourceChars: number,
 ): string {
@@ -422,11 +422,11 @@ function createTruncatedReferenceData(
   }`;
 }
 
-export function estimateReferenceDataTokens(
-  referenceData: string,
+export function estimateContentTokens(
+  content: string,
   tokenEstimation?: ModelTokenEstimationConfig,
 ): number {
-  return estimateTextTokens(JSON.stringify({ referenceData }), tokenEstimation);
+  return estimateTextTokens(JSON.stringify({ content }), tokenEstimation);
 }
 
 function boundedSummary(value: string): string {

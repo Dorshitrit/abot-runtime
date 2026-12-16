@@ -1,5 +1,5 @@
 import {
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
+  ROLE_CAPABILITY_CONTENT_MAX_LENGTH,
   ROLE_CALL_RESULT_MAX_LENGTH,
   isRoleOperationOutcomeFingerprintForOutcome,
   type RoleCapabilityResultReference,
@@ -99,11 +99,11 @@ function normalizeAdapterResult(
   if (!hasSupportedAdapterResultShape(input)) {
     return { ok: false, issueCode: "adapter_result_shape_invalid" };
   }
-  if (!hasValidAdapterResultSummary(input.summary)) {
+  if (input.summary !== undefined && !hasValidAdapterResultSummary(input.summary)) {
     return { ok: false, issueCode: "adapter_result_summary_invalid" };
   }
-  if (!hasValidAdapterReferenceData(input.referenceData)) {
-    return { ok: false, issueCode: "adapter_result_reference_data_invalid" };
+  if (!hasValidAdapterContent(input.content)) {
+    return { ok: false, issueCode: "adapter_result_content_invalid" };
   }
   const references = normalizeResultReferences(input.references);
   if (references === null) {
@@ -140,10 +140,8 @@ function normalizeSucceededAdapterResult(
       Object.freeze({
         outcome: "succeeded",
         observedEffect: input.observedEffect,
-        summary: input.summary.trim(),
-        ...(input.referenceData
-          ? { referenceData: input.referenceData.trim() }
-          : {}),
+        ...(input.summary !== undefined ? { summary: input.summary.trim() } : {}),
+        ...(input.content !== undefined ? { content: input.content } : {}),
         ...(references ? { references } : {}),
       }),
       input,
@@ -183,10 +181,8 @@ function normalizeFailedAdapterResult(
       Object.freeze({
         outcome: "failed",
         observedEffect: input.observedEffect,
-        summary: input.summary.trim(),
-        ...(input.referenceData
-          ? { referenceData: input.referenceData.trim() }
-          : {}),
+        ...(input.summary !== undefined ? { summary: input.summary.trim() } : {}),
+        ...(input.content !== undefined ? { content: input.content } : {}),
         ...(references ? { references } : {}),
         failureOutcomeFingerprint: input.failureOutcomeFingerprint,
       }),
@@ -206,13 +202,17 @@ function hasSupportedAdapterResultShape(
   if (keys.length < 3 || keys.length > 7) return false;
   if (!keys.includes("outcome")) return false;
   if (!keys.includes("observedEffect")) return false;
-  if (!keys.includes("summary")) return false;
+  if (
+    !(keys.includes("summary") && input.summary !== undefined) &&
+    !(keys.includes("content") && input.content !== undefined) &&
+    !(keys.includes("exactResult") && input.exactResult !== undefined)
+  ) return false;
   return keys.every((key) =>
     [
       "outcome",
       "observedEffect",
       "summary",
-      "referenceData",
+      "content",
       "references",
       "exactResult",
       "failureOutcomeFingerprint",
@@ -228,12 +228,12 @@ function hasValidAdapterResultSummary(input: unknown): input is string {
   );
 }
 
-function hasValidAdapterReferenceData(input: unknown): boolean {
+function hasValidAdapterContent(input: unknown): boolean {
   if (input === undefined) return true;
   return (
     typeof input === "string" &&
     input.trim().length > 0 &&
-    input.length <= ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH
+    input.length <= ROLE_CAPABILITY_CONTENT_MAX_LENGTH
   );
 }
 

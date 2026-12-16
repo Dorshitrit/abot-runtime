@@ -102,7 +102,7 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
         capabilityId: "create_automation_draft", outcome: "succeeded", observedEffect: "mutation",
         adapterResult: { kind: "registered_tool_execution_result_v1", result: { ok: true } },
       });
-      created = JSON.parse(results[0].adapterResult.result.output) as Receipt;
+      created = JSON.parse(results[0].adapterResult.result.content) as Receipt;
       expect(created.revision).toBe(1);
       expect(created.aliases).toEqual(expect.objectContaining({ observe: expect.any(String), summarize: expect.any(String) }));
       expect((await service!.getDraft(created.automationId))?.revision).toBe(created.revision);
@@ -117,7 +117,7 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
       const report = JSON.parse(child.summary);
       expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
         assessment: { established: workReport(), requiresExecution: false } });
-      expect(JSON.parse(report.evidence.requestToolResults.results[0].adapterResult.result.output)).toEqual(created);
+      expect(JSON.parse(report.evidence.requestToolResults.results[0].adapterResult.result.content)).toEqual(created);
       return decision({ action: "return_result", result: workReport() });
     } },
     { step: "supervisor.decision", output: (input) => {

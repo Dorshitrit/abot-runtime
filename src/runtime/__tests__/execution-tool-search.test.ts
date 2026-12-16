@@ -67,14 +67,15 @@ test("keeps the strongest overall match and resolves subjects for different acti
     .toEqual(expect.arrayContaining([tools[3], tools[5]]));
 });
 
-test("previous ten-tool selections remain readable and new commands accept at most ten", () => {
+test("a live discovery accepts up to ten distinct hits and rejects a retention command", () => {
   const capabilityIds = Array.from({ length: 10 }, (_, i) => `observe_${i}`);
   const discovery = { query: "observe", capabilityIds };
   expect(parseCapabilityDiscovery(discovery)).toEqual(discovery);
-  expect(parseCapabilityDiscovery({ ...discovery, capabilityIds: [...capabilityIds, "extra"] })).toBeUndefined();
   const command = { authority: "active_role", type: "update_capability_scope", callId: "call-1",
     invocationAttempt: 1, mode: "discover", catalogGroupIds: ["read"], discovery };
   expect(decodeCapabilityScopeCommand(command).ok).toBe(true);
+  expect(decodeCapabilityScopeCommand({ ...command, mode: "retain", catalogGroupIds: [] }).ok).toBe(false);
+  expect(decodeCapabilityScopeCommand({ ...command, discovery: { ...discovery, capabilityIds: ["a", "a"] } }).ok).toBe(false);
   const storedMiss = { ...discovery, lastMiss: { query: "missing", activationCount: 2 } };
   expect(parseCapabilityDiscovery(storedMiss, 2)).toEqual(storedMiss);
   expect(parseCapabilityDiscovery(storedMiss, 1)).toBeUndefined();
@@ -83,23 +84,47 @@ test("previous ten-tool selections remain readable and new commands accept at mo
     .toBe(false);
 });
 
-test("a nonempty search replaces the offer and a miss preserves its tools and pending selection", async () => {
+test("a repeated hit moves to the front once and a miss preserves the combined offer", async () => {
   const fixture = await createFullCatalogDecisionFixture(catalog);
   expect(fixture.input().capabilities).toEqual([]);
   await fixture.search("unknown");
   expect(fixture.input().capabilities).toEqual([]);
   expect(fixture.input().contract.allowToolSearch).toBe(true);
   await fixture.search("inspect");
-  await fixture.search("unknown");
-  expect(fixture.input().capabilities).toEqual(findToolMatches(catalog, "inspect"));
-  expect(fixture.input().contract.selectToolsToKeep).toBe(true);
-  await fixture.retain(["fixture_read_1"]);
-  await fixture.search("another_miss");
-  expect(fixture.input().capabilities).toEqual([catalog[1]]);
-  expect(fixture.input().contract.selectToolsToKeep).toBe(false);
+  const first = catalog.slice(0, 10);
+  expect(fixture.input().capabilities).toEqual(first);
   await fixture.search("fixture_read_7");
-  expect(fixture.input().capabilities).toEqual([catalog[7]]);
+  const combined = fixture.input().capabilities;
+  expect(combined[0]).toEqual(catalog[7]);
+  expect(combined).toHaveLength(first.length);
+  expect(combined).toEqual(expect.arrayContaining(first));
+  await fixture.search("another_miss");
+  expect(fixture.input().capabilities).toEqual(combined);
+  expect(JSON.stringify(fixture.input().messages)).toContain("another_miss");
+  await fixture.search("fixture_read_7");
+  expect(fixture.input().capabilities).toEqual(combined);
   expect(JSON.stringify(fixture.input().messages)).not.toContain("another_miss");
+});
+
+test("each search offers up to ten current hits before at most ten other tools across groups", async () => {
+  const second = catalog.map((tool, index) => ({
+    ...tool, capabilityId: `lookup_record_${index}`, summary: "Lookup a record.", catalogGroups: ["records"],
+  }));
+  const fixture = await createFullCatalogDecisionFixture([...catalog, ...second]);
+  await fixture.search("inspect");
+  await fixture.search("lookup");
+  const combined = fixture.input().capabilities;
+  expect(combined).toHaveLength(20);
+  expect(combined.slice(0, 10)).toEqual(second.slice(0, 10));
+  expect(combined.slice(10)).toEqual(expect.arrayContaining(catalog.slice(0, 10)));
+  await fixture.search("missing");
+  expect(fixture.input().capabilities).toEqual(combined);
+  await fixture.search("fixture_read_11");
+  const narrowed = fixture.input().capabilities;
+  expect(narrowed[0]).toEqual(catalog[11]);
+  expect(narrowed).toHaveLength(11);
+  expect(new Set(narrowed.map(tool => tool.capabilityId)).size).toBe(11);
+  expect(combined).toEqual(expect.arrayContaining(narrowed.slice(1)));
 });
 
 test("an empty effective registry offers neither search nor invocation", async () => {
@@ -116,7 +141,8 @@ test("both wire formats and the live parser enforce the search contract", () => 
   const contract = { allowToolSearch: true };
   expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision: { action: "search_tools", query: "read" } }), {}))
     .toMatchObject({ ok: false, issues: [{ code: "execution_agent_tool_search_unavailable" }] });
-  const formats = [createExecutionAgentDecisionFormat(contract), projectStableExecutionDecisionFormat(contract, [])];
+  const stable = projectStableExecutionDecisionFormat(contract, []);
+  const formats = [createExecutionAgentDecisionFormat(contract), stable];
   for (const decision of [
     { action: "search_tools", query: "read" }, { action: "search_tools", query: "" },
     { action: "search_tools", query: "x".repeat(TOOL_QUERY_MAX_LENGTH + 1) },
@@ -129,67 +155,38 @@ test("both wire formats and the live parser enforce the search contract", () => 
     for (const format of formats)
       expect(validateJsonSchemaValue(format.schema, { decision }) === undefined).toBe(expected);
     expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision }), contract).ok).toBe(expected);
+    expect(parseStableExecutionAgentDecisionOutput(JSON.stringify({ decision }), contract, stable).ok).toBe(expected);
   }
 });
 
-test.each(["invoke_capability", "invoke_capabilities"])("retention accompanies %s only on the first tool use", action => {
-  const capabilities = catalog.slice(0, 3);
-  const ids = capabilities.map(tool => tool.capabilityId);
-  const contract = { capabilities, maxBatchCapabilityExecutions: 2, selectToolsToKeep: true };
-  const invocation = { capabilityId: ids[0], selectionControls: { path: "note.txt" } };
-  const selection = action === "invoke_capability" ? { action, ...invocation }
-    : { action, invocations: [invocation, { ...invocation, capabilityId: ids[1] }] };
-  for (const keepToolIds of [[], [ids[2]], ids, ["unoffered"]]) {
-    const decision = { ...selection, keepToolIds };
-    const valid = !keepToolIds.includes("unoffered");
-    const parsed = parseExecutionAgentDecisionOutput(JSON.stringify({ decision }), contract);
-    expect(parsed.ok).toBe(valid);
-    if (parsed.ok) expect(parsed.decision).toMatchObject({ keepToolIds });
-    for (const format of [createExecutionAgentDecisionFormat(contract), projectStableExecutionDecisionFormat(contract, capabilities)])
-      expect(validateJsonSchemaValue(format.schema, { decision }) === undefined).toBe(valid);
+test.each(["invoke_capability", "invoke_capabilities"])("%s accepts earlier hits and rejects unoffered tools and legacy fields", async action => {
+  const fixture = await createFullCatalogDecisionFixture(catalog);
+  await fixture.search("fixture_read_1");
+  await fixture.search("fixture_read_7");
+  const { capabilities } = fixture.input();
+  expect(capabilities).toEqual([catalog[7], catalog[1]]);
+  const contract = { capabilities, maxBatchCapabilityExecutions: 2 };
+  const stable = projectStableExecutionDecisionFormat(contract, capabilities);
+  const formats = [createExecutionAgentDecisionFormat(contract), stable];
+  const invoke = (capabilityId: string) => ({ capabilityId, selectionControls: { path: "note.txt" } });
+  const selection = (id: string) => action === "invoke_capability" ? { action, ...invoke(id) }
+    : { action, invocations: [invoke("fixture_read_7"), invoke(id)] };
+  const valid = selection("fixture_read_1");
+  const invalid = [
+    selection("fixture_read_2"), selection("unknown"),
+    { ...valid, keepToolIds: [] }, { ...valid, keepToolIds: ["fixture_read_7"] },
+    { ...valid, retainableToolIds: ["fixture_read_1"] }, { ...valid, selectToolsToKeep: true },
+  ];
+  for (const decision of [valid, ...invalid]) {
+    const text = JSON.stringify({ decision });
+    const parsed = parseExecutionAgentDecisionOutput(text, contract);
+    expect(parsed.ok).toBe(decision === valid);
+    if (parsed.ok) expect(parsed.decision).not.toHaveProperty("keepToolIds");
+    expect(parseStableExecutionAgentDecisionOutput(text, contract, stable).ok).toBe(decision === valid);
+    for (const format of formats)
+      expect(validateJsonSchemaValue(format.schema, { decision }) === undefined).toBe(decision === valid);
   }
-  expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision: selection }), contract))
-    .toMatchObject({ ok: true, decision: { keepToolIds: [] } });
-  expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision: { ...selection, keepToolIds: [ids[1], ids[1]] } }), contract).ok)
-    .toBe(false);
-  expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision: { ...selection, keepToolIds: [] } }),
-    { ...contract, selectToolsToKeep: false }).ok).toBe(false);
-});
-
-test("the stored offer can only shrink once, until a new search replaces it", async () => {
-  const f = await createFullCatalogDecisionFixture(catalog);
-  await f.search("inspect");
-  await expect(f.retain(["unoffered"])).rejects.toThrow();
-  expect(f.input().capabilities).toHaveLength(10);
-  const ids = ["fixture_read_1", "fixture_read_4"];
-  await f.retain(ids);
-  expect(f.input().capabilities.map(tool => tool.capabilityId)).toEqual(ids);
-  await expect(f.retain(["fixture_read_7"])).rejects.toThrow();
-  expect(f.input().capabilities.map(tool => tool.capabilityId)).toEqual(ids);
-  await f.search("fixture_read_7");
-  expect(f.input().capabilities).toEqual([catalog[7]]);
-});
-
-test("invocable helpers and unavailable search hits cannot be kept in either wire format", () => {
-  const capabilities = catalog.slice(0, 2);
-  const [ranked, helper] = capabilities.map(tool => tool.capabilityId);
-  const contract = { capabilities, selectToolsToKeep: true, retainableToolIds: [ranked!, "missing_hit"] };
-  const formats = [createExecutionAgentDecisionFormat(contract), projectStableExecutionDecisionFormat(contract, capabilities)];
-  for (const [keepToolIds, valid] of [[[], true], [[ranked], true], [[helper], false], [["missing_hit"], false]] as const) {
-    const decision = { action: "invoke_capability", capabilityId: helper, selectionControls: { path: "note.txt" }, keepToolIds };
-    expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision }), contract).ok).toBe(valid);
-    for (const format of formats) expect(validateJsonSchemaValue(format.schema, { decision }) === undefined).toBe(valid);
-  }
-});
-
-test("retaining an empty subset clears the pending offer until a new search", async () => {
-  const f = await createFullCatalogDecisionFixture(catalog);
-  await f.search("inspect");
-  await f.retain([]);
-  expect(f.input().capabilities).toEqual([]);
-  await expect(f.retain(["fixture_read_1"])).rejects.toThrow();
-  await f.search("fixture_read_1");
-  expect(f.input().capabilities).toEqual([catalog[1]]);
+  expect(fixture.request.workerCapabilities.provider.getAdapters).not.toHaveBeenCalled();
 });
 
 test("Code Mode entry selects a nonempty exact subset on both model wires", () => {
@@ -239,16 +236,21 @@ test("entry is absent before discovery and while the selected script is being au
   }
 });
 
-test("script authoring can retain selected ranked reads when only the wrapper is executable", () => {
+test("script authoring offers only the wrapper and cannot change discovery on either wire", () => {
   const wrapper = { ...stableReadCapability, capabilityId: "run_code_mode" };
-  const contract = { capabilities: [wrapper], selectToolsToKeep: true,
-    retainableToolIds: ["selected_read", "unselected_read"], codeModeOperationIds: ["selected_read", "unranked_read"] };
-  const formats = [createExecutionAgentDecisionFormat(contract), projectStableExecutionDecisionFormat(contract, [wrapper])];
-  for (const id of ["selected_read", "unselected_read", "unranked_read", wrapper.capabilityId]) {
-    const decision = { action: "invoke_capability", capabilityId: wrapper.capabilityId,
-      selectionControls: { path: "note.txt" }, keepToolIds: [id] };
-    const valid = id === "selected_read";
-    expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision }), contract).ok).toBe(valid);
+  const contract = { capabilities: [wrapper], codeModeOperationIds: ["selected_read"] };
+  const stable = projectStableExecutionDecisionFormat(contract, [wrapper]);
+  const formats = [createExecutionAgentDecisionFormat(contract), stable];
+  const invocation = { action: "invoke_capability", capabilityId: wrapper.capabilityId,
+    selectionControls: { path: "note.txt" } };
+  for (const decision of [
+    invocation, { ...invocation, capabilityId: "selected_read" },
+    { ...invocation, capabilityId: "unselected_read" }, { ...invocation, keepToolIds: ["selected_read"] },
+  ]) {
+    const text = JSON.stringify({ decision });
+    const valid = decision === invocation;
+    expect(parseExecutionAgentDecisionOutput(text, contract).ok).toBe(valid);
+    expect(parseStableExecutionAgentDecisionOutput(text, contract, stable).ok).toBe(valid);
     for (const format of formats) expect(validateJsonSchemaValue(format.schema, { decision }) === undefined).toBe(valid);
   }
 });

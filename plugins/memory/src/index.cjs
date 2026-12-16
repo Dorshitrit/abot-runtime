@@ -120,7 +120,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -131,7 +131,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -187,8 +187,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -205,8 +207,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -228,7 +232,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -269,7 +273,7 @@ function renderEntries(entries, options) {
     truncated = true;
   }
   return Object.freeze({
-    output: lines.join("\n"),
+    content: lines.join("\n"),
     returnedEntries,
     truncated,
     outputMaxChars: OUTPUT_MAX_CHARS
@@ -1251,7 +1255,7 @@ var index_default = defineRuntimePlugin((context) => {
           });
           const nextOffset = offset + rendered.returnedEntries < state.entries.length ? offset + rendered.returnedEntries : void 0;
           return successResult({
-            output: rendered.output,
+            content: rendered.content,
             progress: rendered.returnedEntries > 0,
             producedNewInformation: rendered.returnedEntries > 0,
             data: {
@@ -1293,7 +1297,7 @@ Memory matches: ${result.totalMatches}`,
             totalEntries: result.totalMatches
           });
           return successResult({
-            output: rendered.output,
+            content: rendered.content,
             progress: rendered.returnedEntries > 0,
             producedNewInformation: rendered.returnedEntries > 0,
             data: {
@@ -1324,7 +1328,7 @@ Memory matches: ${result.totalMatches}`,
           });
           const entry = await store.add(content);
           return successResult({
-            output: [
+            content: [
               "Memory add: success",
               `id: ${entry.id}`,
               `content: ${entry.content}`
@@ -1347,7 +1351,7 @@ Memory matches: ${result.totalMatches}`,
           const deletedCount = await store.delete(id);
           const hasDeletedMemoryEntries = deletedCount > 0;
           return successResult({
-            output: [
+            content: [
               `Memory delete: ${hasDeletedMemoryEntries ? "success" : "no_match"}`,
               `id: ${id}`,
               `deleted: ${deletedCount}`,

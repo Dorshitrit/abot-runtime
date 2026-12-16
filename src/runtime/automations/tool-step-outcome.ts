@@ -45,7 +45,7 @@ export function projectAutomationToolStepOutcome(
   const isAbortedMutatingExecution = hasToolAbortReceipt(settled.result) &&
     effect !== "read_only";
   if (isAbortedMutatingExecution)
-    return { kind: "uncertain", code: "automation_effect_uncertain", message: settled.result.output };
+    return { kind: "uncertain", code: "automation_effect_uncertain", message: settled.result.content };
   return {
     kind: "settled",
     ok: settled.result.ok && !modelContextMissing,

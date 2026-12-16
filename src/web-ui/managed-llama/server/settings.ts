@@ -10,6 +10,9 @@ export interface ServerModel {
   templateSha256?: string;
   projectorPath?: string;
 }
+export interface ServerChatModel extends ServerModel {
+  parallelSlots?: number;
+}
 export interface ServerEmbedding extends ServerModel {
   port: number;
   batchTokens: number;
@@ -20,7 +23,7 @@ export interface ServerSettings {
   port: number;
   sleepIdleSeconds: number;
   maxLoadedModels: number;
-  models: ServerModel[];
+  models: ServerChatModel[];
   embedding: ServerEmbedding | null;
 }
 
@@ -52,9 +55,9 @@ export function serverAlias(value: unknown): string {
 }
 const modelFields = ["alias", "modelPath", "contextTokens", "gpuLayers"];
 const optionalFields = ["templatePath", "templateSha256", "projectorPath"];
-function model(value: unknown, embedding = false): ServerModel | ServerEmbedding {
+function model(value: unknown, embedding = false): ServerChatModel | ServerEmbedding {
   const extra = embedding ? ["port", "batchTokens", "pooling"] : [];
-  const entry = object(value, [...modelFields, ...extra], optionalFields);
+  const entry = object(value, [...modelFields, ...extra], embedding ? optionalFields : [...optionalFields, "parallelSlots"]);
   const result: ServerModel = { alias: serverAlias(entry.alias), modelPath: serverPath(entry.modelPath),
     contextTokens: integer(entry.contextTokens, 512, 131072),
     gpuLayers: entry.gpuLayers === "auto" ? "auto" : integer(entry.gpuLayers, 0, 999) };
@@ -64,7 +67,11 @@ function model(value: unknown, embedding = false): ServerModel | ServerEmbedding
     result.templateSha256 = entry.templateSha256;
   } else if (entry.templateSha256 !== undefined) return invalid();
   if (entry.projectorPath !== undefined) result.projectorPath = serverPath(entry.projectorPath);
-  if (!embedding) return result;
+  if (!embedding) {
+    // Saved state round-trips byte for byte, so keep an omitted default absent.
+    if (entry.parallelSlots === undefined) return result;
+    return { ...result, parallelSlots: integer(entry.parallelSlots, 1, 8) };
+  }
   if (!["mean", "cls", "last"].includes(String(entry.pooling))) return invalid();
   if (result.templatePath || result.projectorPath) return invalid();
   return { ...result, port: integer(entry.port, 1024, 65535),
@@ -74,7 +81,7 @@ export function parseServerSettings(value: unknown): ServerSettings {
   const entry = object(value, ["startup", "port", "sleepIdleSeconds", "maxLoadedModels", "models", "embedding"]);
   if (entry.startup !== "manual" && entry.startup !== "with-abot") return invalid();
   if (!Array.isArray(entry.models) || entry.models.length < 1 || entry.models.length > 64) return invalid();
-  const models = entry.models.map(value => model(value) as ServerModel);
+  const models = entry.models.map(value => model(value) as ServerChatModel);
   if (new Set(models.map(value => value.alias)).size !== models.length) return invalid();
   const result: ServerSettings = { startup: entry.startup, port: integer(entry.port, 1024, 65535),
     sleepIdleSeconds: entry.sleepIdleSeconds === -1 ? -1 : integer(entry.sleepIdleSeconds, 1, 86400),

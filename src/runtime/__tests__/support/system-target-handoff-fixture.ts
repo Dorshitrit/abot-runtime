@@ -39,7 +39,7 @@ export function createTargetHandoffFixture(root: string) {
   >(async (_root, input) => {
     if (input.operation === "system_applications")
       return successResult({
-        output: JSON.stringify([
+        content: JSON.stringify([
           { id: "Fixture.App", name: "Fixture", target: "windows" },
         ]),
         data: {
@@ -48,7 +48,7 @@ export function createTargetHandoffFixture(root: string) {
         },
       });
     return successResult({
-      output: "Launch request dispatched; visible window not checked.",
+      content: "Launch request dispatched; visible window not checked.",
       data: {
         transport: "host_companion",
         evidenceScope: "launch_request_dispatch",

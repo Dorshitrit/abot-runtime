@@ -349,7 +349,7 @@ function executed(): ToolExecutionResult {
   return {
     ok: true,
     tool: "complete_file_writer",
-    output: "Created the stylesheet.",
+    content: "Created the stylesheet.",
     producedNewInformation: true,
     data: { mutationEvidence: true },
   };

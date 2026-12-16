@@ -1,4 +1,4 @@
-import { parseReviewerRoleResultContinuation, reviewerReferenceDataTokenCount } from "./role-result-continuation.js";
+import { parseReviewerRoleResultContinuation, reviewerContentTokenCount } from "./role-result-continuation.js";
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import type {
   RequestContextBudget,
@@ -20,7 +20,7 @@ import type { RequestExecutionSeed } from "../../request/contracts.js";
 import {
   REVIEWER_DECISION_MODEL_STEP,
   REVIEWER_COMPLETION_TARGET_MAX_LENGTH,
-  REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH,
+  REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH,
   REVIEWER_ITEM_SUMMARY_MAX_LENGTH,
   REVIEWER_KIND_MAX_LENGTH,
   REVIEWER_MAX_EVIDENCE,
@@ -42,7 +42,7 @@ import {
   traceReviewerContextRejected,
 } from "./diagnostics.js";
 import {
-  type ReviewerReferenceDataBudget,
+  type ReviewerContentBudget,
 } from "./final-evidence.js";
 import { createReviewerDecisionInputParts } from "./model-context.js";
 
@@ -74,7 +74,7 @@ export function buildReviewerDecisionInput(
     snapshot: ReviewerReviewSnapshot;
     diagnostic?: ReviewerDecisionDiagnosticContext;
     budget?: RequestContextBudget;
-    referenceDataBudget: ReviewerReferenceDataBudget;
+    contentBudget: ReviewerContentBudget;
     skillGuidanceMessages?: readonly ChatMessage[];
   }>,
 ): {
@@ -99,7 +99,7 @@ export function buildReviewerDecisionInput(
     snapshot = normalizeReviewerReviewSnapshot(
       options.snapshot,
       options.call,
-      options.referenceDataBudget,
+      options.contentBudget,
     );
   } catch (error: unknown) {
     if (error instanceof ReviewerReviewSnapshotValidationError) {
@@ -187,7 +187,7 @@ export function assessReviewerDecisionInputBudget(
 export function normalizeReviewerReviewSnapshot(
   input: unknown,
   call: RoleCallFrame,
-  referenceDataBudget?: ReviewerReferenceDataBudget,
+  contentBudget?: ReviewerContentBudget,
 ): ReviewerReviewSnapshot {
   const issues: ReviewerDecisionValidationIssue[] = [];
   const record = asRecord(input);
@@ -288,8 +288,8 @@ export function normalizeReviewerReviewSnapshot(
   const evidence = parseEvidence(record.evidence, subjectRefs, issues);
   const evidenceRefs = new Set(evidence.map(({ evidenceRef }) => evidenceRef));
   const facts = parseFacts(record.facts, subjectRefs, evidenceRefs, issues);
-  if (referenceDataBudget && reviewerReferenceDataTokenCount(evidence, facts, referenceDataBudget) > referenceDataBudget.maxTokens) {
-    issues.push(issue("reviewer_snapshot_reference_data_total_invalid", "snapshot.evidence"));
+  if (contentBudget && reviewerContentTokenCount(evidence, facts, contentBudget) > contentBudget.maxTokens) {
+    issues.push(issue("reviewer_snapshot_content_total_invalid", "snapshot.evidence"));
   }
 
   if (
@@ -383,7 +383,7 @@ function parseEvidence(
         "subjectRefs",
         "summary",
         ...(record.references === undefined ? [] : ["references"]),
-        ...(record.referenceData === undefined ? [] : ["referenceData"]),
+        ...(record.content === undefined ? [] : ["content"]),
       ],
       path,
       issues,
@@ -427,9 +427,9 @@ function parseEvidence(
       `${path}.references`,
       issues,
     );
-    const referenceData = parseOptionalReferenceData(
-      record.referenceData,
-      `${path}.referenceData`,
+    const content = parseOptionalContent(
+      record.content,
+      `${path}.content`,
       issues,
     );
     if (evidenceRef && kind && outcome && effect && summary) {
@@ -441,7 +441,7 @@ function parseEvidence(
         subjectRefs: linkedSubjects,
         summary,
         ...(references ? { references } : {}),
-        ...(referenceData ? { referenceData } : {}),
+        ...(content ? { content } : {}),
       });
     }
   }
@@ -498,7 +498,7 @@ function parseEvidenceReferences(
   return Object.freeze(references);
 }
 
-function parseOptionalReferenceData(
+function parseOptionalContent(
   value: unknown,
   path: string,
   issues: ReviewerDecisionValidationIssue[],
@@ -507,9 +507,9 @@ function parseOptionalReferenceData(
   if (
     typeof value !== "string" ||
     value.trim().length === 0 ||
-    value.length > REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH
+    value.length > REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH
   ) {
-    issues.push(issue("reviewer_snapshot_reference_data_invalid", path));
+    issues.push(issue("reviewer_snapshot_content_invalid", path));
     return undefined;
   }
   return value;

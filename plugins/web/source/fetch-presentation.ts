@@ -55,7 +55,7 @@ export function buildFetchPresentation(pages: readonly FetchedPage[]) {
     marker: "\n[output truncated]\nEND UNTRUSTED WEB CONTENT",
   });
   return Object.freeze({
-    output: bounded.output,
+    content: bounded.content,
     sources: projectSourceReceipts(rendered.occurrences, bounded.visibleChars),
   });
 }

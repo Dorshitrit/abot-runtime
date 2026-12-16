@@ -21,7 +21,7 @@ function register(
           routingCapability: "semantic_lookup",
           catalogGroups: ["read"],
         },
-        implementation: async () => ({ ok: true, output: "unused", producedNewInformation: false }),
+        implementation: async () => ({ ok: true, content: "unused", producedNewInformation: false }),
         normalInvocation: {
           version: 1,
           operations: [

@@ -29,7 +29,7 @@ test("authoring discovery, exact detail, preparation and legacy catalog retain r
   const module = createAutomationDraftToolModule(() => service as unknown as AutomationService, async () => undefined);
   const legacy = await module.implementation({ action: "catalog", automationId: "draft" });
   expect(legacy.ok).toBe(true);
-  expect(JSON.parse(legacy.output)).toMatchObject({ grantsPermissions: false, grantedOperations: [],
+  expect(JSON.parse(legacy.content)).toMatchObject({ grantsPermissions: false, grantedOperations: [],
     operations: [expect.objectContaining({ requiresRequestBinding: true }), expect.not.objectContaining({ requiresRequestBinding: true })] });
   expect(source.operations).toEqual([]);
 });

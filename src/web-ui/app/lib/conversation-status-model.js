@@ -64,6 +64,15 @@ function isSettledToolAfterSnapshot(event, snapshot) {
   return isEventAfterContextWindowSnapshot(snapshot, event);
 }
 
+function isReviewingEarlierResults(contextWindow, snapshot) {
+  if (snapshot.modelStep !== "execution.decision") return false;
+  const activity = contextWindow.decisionActivity;
+  if (activity?.reason !== "reviewing_earlier_results") return false;
+  if (activity.activationId !== snapshot.activationId) return false;
+  const compaction = contextWindow.lastCompactionEvent;
+  return !compaction || isEventAfterContextWindowSnapshot(compaction, activity);
+}
+
 function hasUsageForCurrentInvocation(contextWindow) {
   const snapshot =
     contextWindow.latestSnapshotObservation || contextWindow.snapshot;
@@ -118,6 +127,9 @@ export function buildConversationStatus({
     isSettledToolAfterSnapshot(event, snapshot),
   );
   if (settledAfterSnapshot) return activeStatus("Working");
+  // Usage closes one model call, while reviewing results can span several calls.
+  if (isReviewingEarlierResults(contextWindow, snapshot))
+    return activeStatus("Reviewing earlier results");
   if (hasUsageForCurrentInvocation(contextWindow))
     return activeStatus("Working");
   if (

@@ -24,7 +24,7 @@
               "maxSymbols": { "param": "maxSymbols", "kind": "number" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "lineCount": { "path": "data.lineCount", "kind": "number" },
               "returnedItemCount": { "path": "data.truncation.returnedSymbols", "kind": "number" },
               "totalItemCount": { "path": "data.truncation.totalSymbols", "kind": "number" },

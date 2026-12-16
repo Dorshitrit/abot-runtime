@@ -396,7 +396,7 @@ function createLookupModule(name: string): ToolModuleDeclaration {
     },
     implementation: async ({ query }) => ({
       ok: true,
-      output: `result:${String(query ?? "")}`,
+      content: `result:${String(query ?? "")}`,
       producedNewInformation: true,
     }),
   };

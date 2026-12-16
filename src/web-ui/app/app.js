@@ -8,6 +8,7 @@ import { prepareEnvironmentWorkspaceChanges } from "./controllers/environment-wo
 import { createAppState } from "./app-state.js";
 import { createInformationBasketFeature } from "./information-basket-feature.js";
 import { createSkillsFeature } from "./skills-feature.js";
+import { createTablesFeature } from "./tables-feature.js";
 import { createProjectsFeature } from "./projects-feature.js";
 import { createComposerSurfaceController } from "./controllers/composer-surface-controller.js";
 import { startWebApp } from "./app-bootstrap.js";
@@ -74,6 +75,7 @@ let projectsFeature;
 let workspaceRoutes;
 let notifications;
 let skills;
+let tables;
 let informationBasket;
 let stepTimeouts;
 const operationsController = createOperationsController({
@@ -125,6 +127,7 @@ const shell = createWorkspaceShell({
     if (destination === "spaces") return true;
     if (destination === "agents") return runtimeClient.supportsAgents();
     if (skills?.isWorkspaceAvailable(destination) === false) return false;
+    if (tables?.isWorkspaceAvailable(destination) === false) return false;
     if (informationBasket?.isWorkspaceAvailable(destination) === false) return false;
     if (!notifications?.isWorkspaceAvailable(destination)) return false;
     return schedulesFeature?.isWorkspaceAvailable(destination) ?? false;
@@ -156,6 +159,7 @@ const shell = createWorkspaceShell({
   },
 });
 skills = createSkillsFeature({ dom, client: runtimeClient, shell, getEnvironmentId: selectedEnvironmentId });
+tables = createTablesFeature({ dom, client: runtimeClient, shell, getEnvironmentId: selectedEnvironmentId });
 informationBasket = createInformationBasketFeature({ dom, client: runtimeClient, shell, realtime: realtimeTransport, getEnvironmentId: selectedEnvironmentId });
 stepTimeouts = createStepTimeoutFeature({
   state, client: runtimeClient, shell,
@@ -489,7 +493,7 @@ const appEventBindings = createAppEventBindings({
     subscribeSession,
     renderMessages,
     renderAgentPicker,
-    beforeEnvironmentChange: () => prepareEnvironmentWorkspaceChanges(schedulesFeature, configWorkspace, skills),
+    beforeEnvironmentChange: () => prepareEnvironmentWorkspaceChanges(schedulesFeature, configWorkspace, skills, tables),
     saveEnvironmentId,
     loadModels,
     loadAgentMode,
@@ -717,6 +721,7 @@ void startWebApp({
   learning: passiveLearning,
   notifications,
   skills,
+  tables,
   informationBasket,
   schedules: schedulesFeature,
   projects: projectsFeature,

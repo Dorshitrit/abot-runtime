@@ -11,7 +11,7 @@ function moduleWithOperations(count: number): ToolModuleDeclaration {
     },
     implementation: async () => ({
       ok: true,
-      output: "unused",
+      content: "unused",
       producedNewInformation: false,
     }),
     normalInvocation: {

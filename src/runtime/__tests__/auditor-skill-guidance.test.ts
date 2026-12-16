@@ -56,7 +56,7 @@ function registeredResult(tool = "abot_skills", ok = true): CapabilityAdapterRes
   return {
     kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
     result: { tool, ok, producedNewInformation: ok,
-      output: JSON.stringify({ skillId: "fixture-skill", name: "Fixture Skill", content: "PROCEDURE_BODY" }) },
+      content: JSON.stringify({ skillId: "fixture-skill", name: "Fixture Skill", content: "PROCEDURE_BODY" }) },
   };
 }
 

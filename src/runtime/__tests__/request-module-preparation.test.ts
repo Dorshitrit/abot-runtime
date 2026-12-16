@@ -14,7 +14,7 @@ function moduleDeclaration(
     definition: { name, routingCapability: "semantic_lookup" },
     implementation: async () => ({
       ok: true,
-      output: "local",
+      content: "local",
       producedNewInformation: true,
     }),
     ...(prepareRequest ? { prepareRequest } : {}),
@@ -72,7 +72,7 @@ describe("request module availability preparation", () => {
           ...narrowModule(module, target),
           implementation: async () => ({
             ok: true,
-            output: target,
+            content: target,
             producedNewInformation: true,
           }),
         }));
@@ -113,13 +113,13 @@ describe("request module availability preparation", () => {
         tool: "visible",
         params: { destination: "first" },
       }),
-    ).toMatchObject({ ok: true, output: "first" });
+    ).toMatchObject({ ok: true, content: "first" });
     expect(
       await second.execute({
         tool: "visible",
         params: { destination: "second" },
       }),
-    ).toMatchObject({ ok: true, output: "second" });
+    ).toMatchObject({ ok: true, content: "second" });
   });
 
   test("empty selection cannot observe or restore disabled tools", async () => {

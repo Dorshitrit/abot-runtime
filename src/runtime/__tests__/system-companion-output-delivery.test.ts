@@ -14,16 +14,16 @@ function fixture(stdout = "a".repeat(SYSTEM_OUTPUT_CHUNK_BYTES - 1) + "שלום 
   const streams = { stdout: Buffer.from(stdout), stderr: Buffer.from(stderr) };
   const transfer = { kind: SYSTEM_OUTPUT_CAPABILITY, id: randomUUID(), stdoutBytes: streams.stdout.length, stderrBytes: streams.stderr.length,
     stdoutSha256: createHash("sha256").update(streams.stdout).digest("hex"), stderrSha256: createHash("sha256").update(streams.stderr).digest("hex") };
-  const receipt: ToolImplementationOutput = { ok: true, producedNewInformation: true, output: "Command settled.", stdout: "", stderr: "", exitCode: 0,
+  const receipt: ToolImplementationOutput = { ok: true, producedNewInformation: true, content: "Command settled.", stdout: "", stderr: "", exitCode: 0,
     data: { outputTransfer: transfer, processStatus: "completed", spawnedProcess: { pid: 1234, pidNamespace: "companion_os" } } };
   const native = vi.fn(async () => receipt);
   const dispatch = vi.fn<ComputerAccessConnection["executeHostOperation"]>(async (_root, call) => {
     if (call.operation === "system_command_capture") return receipt;
-    if (call.operation === "system_command_output_close") return { ok: true, producedNewInformation: true, output: "closed" };
+    if (call.operation === "system_command_output_close") return { ok: true, producedNewInformation: true, content: "closed" };
     if (call.operation !== "system_command_output") throw new Error("unexpected operation");
     const stream = call.params.stream as "stdout" | "stderr";
     const offset = call.params.offset as number;
-    return { ok: true, producedNewInformation: true, output: "chunk", data: { captureId: transfer.id, stream, offset,
+    return { ok: true, producedNewInformation: true, content: "chunk", data: { captureId: transfer.id, stream, offset,
       bytes: streams[stream].subarray(offset, offset + SYSTEM_OUTPUT_CHUNK_BYTES).toString("base64") } };
   });
   const route = { kind: "companion" as const, target: "linux" as const, hostId: randomUUID(), connectionId: randomUUID(),

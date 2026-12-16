@@ -52,7 +52,7 @@ export function legacyExecutionMessage(message: ChatMessage): ChatMessage {
   envelope.authority = "capability_adapter_result";
   delete envelope.result.outcome;
   delete envelope.result.observedEffect;
-  delete envelope.result.summary;
+  delete envelope.result.assessment;
   return { ...message, content: JSON.stringify(envelope) };
 }
 
@@ -100,7 +100,7 @@ export async function createExecutionApprovalCompactionFixture(duplicateSummary 
       result: {
         ok: true,
         tool: "evidence.read",
-        output: APPROVAL_SOURCE_MARKER,
+        content: APPROVAL_SOURCE_MARKER,
         producedNewInformation: true,
       },
     },

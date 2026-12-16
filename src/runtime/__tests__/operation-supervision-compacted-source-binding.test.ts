@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { RESULT_SUMMARY_MAX_LENGTH, type ResultContent } from "../../capabilities/result-content.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -17,20 +18,23 @@ afterEach(resetDebugLoggerConfig);
 
 function supervisionSourceFixture(
   policy: "EA" | "SUPER",
+  content = "Artifact written.",
   summary?: string,
-  output = summary,
+  supplements?: { assessment: ResultContent; change: ResultContent },
 ) {
   const original = settledSource();
   if (original.adapterResult?.kind !== "registered_tool_execution_result_v1")
     throw new Error("expected_registered_result");
   const result = {
     ...original,
-    summary: summary ?? original.summary,
+    ...(supplements ? { assessment: supplements.assessment } : {}),
     adapterResult: {
       ...original.adapterResult,
       result: {
         ...original.adapterResult.result,
-        output: output ?? "Artifact written.",
+        content,
+        ...(summary ? { summary } : {}),
+        ...(supplements ? { change: supplements.change } : {}),
       },
     },
   };
@@ -104,8 +108,8 @@ test.each(["EA", "SUPER"] as const)(
 test.each(["EA", "SUPER"] as const)(
   "%s compacted receipt does not re-embed a full result under summary",
   (policy) => {
-    const summary = "FULL_RESULT_SUMMARY:" + "source detail ".repeat(500);
-    const f = supervisionSourceFixture(policy, summary);
+    const content = "FULL_RESULT_BODY:" + "source detail ".repeat(500);
+    const f = supervisionSourceFixture(policy, content);
     const sourceBefore = f.store.materializeSource(
       f.source.sourceRef,
       f.source.sourceFingerprint,
@@ -122,9 +126,10 @@ test.each(["EA", "SUPER"] as const)(
       outcome: f.result.outcome,
       observedEffect: f.result.observedEffect,
     });
-    expect(projected!.receipt.summary).not.toBe(summary);
-    expect(JSON.stringify(projected)).not.toContain(summary);
-    expect(f.evidence.receipt.summary).toBe(summary);
+    expect(projected!.receipt).not.toHaveProperty("summary");
+    expect(JSON.stringify(projected)).not.toContain(content);
+    expect(f.evidence.receipt).not.toHaveProperty("summary");
+    expect(sourceBefore?.content.split(content)).toHaveLength(2);
     expect(
       f.store.materializeSource(f.source.sourceRef, f.source.sourceFingerprint),
     ).toEqual(sourceBefore);
@@ -139,7 +144,7 @@ test.each(["EA", "SUPER"] as const)(
       "Full output",
       "Full output\n",
     ]) {
-      const f = supervisionSourceFixture(policy, summary, "Full output ");
+      const f = supervisionSourceFixture(policy, "Full output ", summary);
       const projected = resolveCompactedOperationSupervisionEvidence(
         f.result.executionId,
         f.evidence,
@@ -147,6 +152,35 @@ test.each(["EA", "SUPER"] as const)(
         f.compaction,
       );
       expect(projected!.receipt.summary).toBe(summary);
+    }
+  },
+);
+
+test.each(["EA", "SUPER"] as const)(
+  "%s verified compaction carries distinct short producer and runtime findings without raw bodies",
+  (policy) => {
+    const long = "L".repeat(RESULT_SUMMARY_MAX_LENGTH + 1);
+    for (const assessment of [
+      { content: long, summary: "Runtime finding." },
+      { content: long },
+      { content: "Runtime finding." },
+    ]) {
+      const f = supervisionSourceFixture(policy, "Raw result", "Result finding.", {
+        assessment,
+        change: { content: "Raw edit", summary: "Edit finding." },
+      });
+      const projected = resolveCompactedOperationSupervisionEvidence(
+        f.result.executionId, f.evidence, f.context, f.compaction,
+      );
+      expect(projected?.receipt).toMatchObject({
+        summary: "Result finding.",
+        change: { content: "Edit finding." },
+      });
+      const expected = assessment.summary ?? (assessment.content === long ? undefined : assessment.content);
+      expect(projected?.receipt.assessment?.content).toBe(expected);
+      expect(JSON.stringify(projected)).not.toMatch(/Raw edit|Raw result|LLLL/);
+      expect(f.source.content).toContain(assessment.content);
+      expect(f.source.content).toContain("Raw edit");
     }
   },
 );
@@ -201,6 +235,17 @@ test.each(["EA", "SUPER"] as const)(
         {
           ...f.evidence,
           receipt: { ...f.evidence.receipt, invocationAttempt: 9 },
+        },
+        f.context,
+        f.compaction,
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveCompactedOperationSupervisionEvidence(
+        f.result.executionId,
+        {
+          ...f.evidence,
+          receipt: { ...f.evidence.receipt, assessment: { content: "Other evidence" } },
         },
         f.context,
         f.compaction,

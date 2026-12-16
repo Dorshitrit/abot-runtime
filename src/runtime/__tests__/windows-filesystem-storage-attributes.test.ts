@@ -80,7 +80,7 @@ describe.skipIf(process.platform !== "win32")(
             targetUnchanged: true,
           },
         });
-        expect(result.output.length).toBeGreaterThan(0);
+        expect(result.content.length).toBeGreaterThan(0);
         expect(await readFile(path, "utf8")).toBe(original);
         expect((await attributes()) & 0x800).toBe(0x800);
         expect(await readdir(root)).toEqual(["compressed.txt"]);

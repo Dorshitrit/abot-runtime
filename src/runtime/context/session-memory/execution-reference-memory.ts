@@ -8,6 +8,7 @@ import type { ModelStepContextCompactionController } from "../../model/model-ste
 import { buildRequestSourceMessage, projectRequestSource } from "../request-source.js";
 import type { RequestSessionMemory, SessionMemoryRequestProjection } from "./contracts.js";
 import { createSessionMemoryAwareCompactionController } from "./model-step-controller.js";
+import { projectHistoricalExecutionResult } from "./visible-execution-history.js";
 
 type ReferenceRequest = Readonly<{ requestId: string; prompt: string; sessionMemory?: RequestSessionMemory }>;
 type ReferenceConsumer = Readonly<{ modelStep: ModelStep; callId: string }>;
@@ -118,7 +119,9 @@ function buildHistoricalToolReference(
       purpose: "reuse_retained_tool_observations_for_the_current_accepted_assignment",
       currentRequestId: requestId,
       consumer,
-      observations,
+      observations: observations.map(row => ({
+        ...row, results: row.results.map(projectHistoricalExecutionResult),
+      })),
       coverage: "all_uncompacted_tool_observations",
       presenceEffect: "passive_reference_data_not_new_user_intent_work_authority_or_current_completion_evidence",
     }),

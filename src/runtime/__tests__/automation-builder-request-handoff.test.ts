@@ -45,7 +45,7 @@ function toolReceipt(messages: readonly ChatMessage[]): Receipt {
   const adapterResult = envelope.result.adapterResult;
   expect(adapterResult.result.data).toEqual({ mutationEvidence: true, currentStateEvidence: true });
   expect(adapterResult, JSON.stringify(adapterResult)).toMatchObject({ kind: "registered_tool_execution_result_v1", result: { ok: true } });
-  return JSON.parse(adapterResult.result.output) as Receipt;
+  return JSON.parse(adapterResult.result.content) as Receipt;
 }
 
 async function request(fixture: Fixture, text: string, requestId: string) {
@@ -104,7 +104,7 @@ describe("automation builder request handoff", () => {
       } }), meta: {} };
       if (activation === 2) return { text: JSON.stringify({ decision: {
         action: "invoke_capability", capabilityId: "create_automation_draft",
-        keepToolIds: ["apply_automation_draft_changes"], operationObjective: createAssignment,
+        operationObjective: createAssignment,
         interaction: { kind: "message", text: presentation }, selectionControls: { title: "Connected authoring" },
         workingDirectory: ".",
       } }), meta: {} };
@@ -215,7 +215,7 @@ describe("automation builder request handoff", () => {
       } }), meta: {} };
       if (activation === 2) return { text: JSON.stringify({ decision: {
         action: "invoke_capability", capabilityId: "create_automation_draft",
-        keepToolIds: [], operationObjective: createAssignment,
+        operationObjective: createAssignment,
         selectionControls: { title: "Corrected authoring" },
         workingDirectory: ".",
       } }), meta: {} };
@@ -230,7 +230,7 @@ describe("automation builder request handoff", () => {
         const adapterResult = envelope.result.adapterResult;
         expect(adapterResult).toMatchObject({ kind: "registered_tool_execution_result_v1",
           result: { ok: false, producedNewInformation: false, data: { mutationEvidence: false } } });
-        expect(JSON.parse(adapterResult.result.output)).toMatchObject({
+        expect(JSON.parse(adapterResult.result.content)).toMatchObject({
           code: "automation_batch_alias_unknown", path: "plan.commands.0.mutation.parentSequenceId",
         });
         rootObservedRejection = true;

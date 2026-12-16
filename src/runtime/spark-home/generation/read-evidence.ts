@@ -9,7 +9,7 @@ export function projectSparkHomeEvidence(selection: SparkHomeReadSelection, fing
   if (result.status === "rejected") return { operation: selection.operation, purpose: selection.purpose,
     actionFingerprint: fingerprint, outcome: "rejected", output: result.message.slice(0, HOME_RECEIPT_CHARACTERS),
     omittedCharacters: Math.max(0, result.message.length - HOME_RECEIPT_CHARACTERS), errorCode: result.code };
-  const receipt = JSON.stringify({ output: result.result.output, ...(result.result.data ? { data: result.result.data } : {}),
+  const receipt = JSON.stringify({ content: result.result.content, ...(result.result.data ? { data: result.result.data } : {}),
     ...(result.result.errorCode ? { errorCode: result.result.errorCode } : {}) });
   return { operation: selection.operation, purpose: selection.purpose, actionFingerprint: fingerprint,
     outcome: result.result.ok ? "succeeded" : "failed", output: receipt.slice(0, HOME_RECEIPT_CHARACTERS),

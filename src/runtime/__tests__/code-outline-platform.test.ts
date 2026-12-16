@@ -62,7 +62,7 @@ describe.each([
         },
       });
       expect(await readFile(path, "utf8")).toBe(content);
-      expect(result.output).not.toContain("return value");
+      expect(result.content).not.toContain("return value");
     },
     20_000,
   );
@@ -126,7 +126,7 @@ describe.each([
       const result = await inspect({ path });
       expect(result.ok).toBe(false);
       expect(result.errorCode).toMatch(/^runtime_tool_path_/);
-      expect(result.output).not.toContain("privateSymbol");
+      expect(result.content).not.toContain("privateSymbol");
     }
   });
 

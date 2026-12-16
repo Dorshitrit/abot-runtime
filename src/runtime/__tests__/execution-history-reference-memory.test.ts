@@ -21,7 +21,7 @@ const SUMMARY = "The source established the retained compacted fact.";
 const consumer = { modelStep: "capability.controls" as const, callId: "controls-current" };
 const invocation = {} as BoundRequestModelInvocationContext;
 const observation = JSON.stringify({ kind: EXECUTION_TOOL_OBSERVATION_KIND, requestId: "lookup",
-  results: [{ executionId: "capability-execution-1", outcome: "succeeded", referenceData: FACT }] });
+  results: [{ executionId: "capability-execution-1", outcome: "succeeded", assessment: { content: FACT } }] });
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
@@ -58,6 +58,35 @@ function capsules(memory: RequestSessionMemory) {
 }
 
 describe("EA consumer historical evidence reference", () => {
+  it("projects a single copy of mutation evidence in history and controls while retaining the replay source", () => {
+    const grounding = `Before ${FACT} after`;
+    const result = { ok: true, tool: "fixture", content: "Saved", producedNewInformation: true,
+      change: { content: grounding }, data: { eventMeta: { outputPreview: FACT, count: 2 } } };
+    const adapterResult = { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed", result };
+    const receipt = { executionId: "write-1", callId: "call-1", invocationAttempt: 1, capabilityId: "fixture.write",
+      representation: "original", outcome: "succeeded", declaredEffect: "mutation", observedEffect: "mutation" };
+    const original = { ...receipt, adapterResult };
+    const distinct = { ...receipt, executionId: "write-2", assessment: { content: grounding + "!" },
+      adapterResult: { ...adapterResult, result: { ...result, data: {
+        eventMeta: { outputPreview: "Independent preview" } } } } };
+    const invalid = { ...original, executionId: "write-3", adapterResult: { ...adapterResult, result: null } };
+    const content = JSON.stringify({ kind: EXECUTION_TOOL_OBSERVATION_KIND, requestId: "lookup",
+      results: [original, distinct, invalid] });
+    const { memory, options } = fixture(content);
+    const before = JSON.stringify(captureRequestSessionMemory(memory));
+    const expected = [{ ...receipt, adapterResult: { ...adapterResult, result: { ...result,
+      data: { eventMeta: { count: 2 } } } } }, distinct, invalid];
+    for (const current of [memory, restoreRequestSessionMemory(JSON.parse(before), options)]) {
+      const history = current.project().historyMessages.find(message => message.id === "lookup-a")!;
+      expect(JSON.parse(history.content).toolObservation.results).toEqual(expected);
+      const view = reference(current)!;
+      expect(capsules(view)[1]!.observations).toEqual([{ messageId: "lookup-a", requestId: "lookup", results: expected }]);
+      const snapshot = captureRequestSessionMemory(view);
+      expect(snapshot.source.historyMessages[1]!.observationContent).toBe(content);
+      expect(snapshot).toEqual(JSON.parse(before));
+    }
+  });
+
   it("keeps all retained observations across an intervening turn without replaying conversation", () => {
     const { memory } = fixture();
     const view = reference(memory)!;
@@ -71,7 +100,7 @@ describe("EA consumer historical evidence reference", () => {
       kind: "runtime_execution_history_reference_v1", authority: "prior_conversation",
       currentRequestId: "current", consumer,
       observations: [{ messageId: "lookup-a", requestId: "lookup",
-        results: [{ executionId: "capability-execution-1", referenceData: FACT }] }],
+        results: [{ executionId: "capability-execution-1", assessment: { content: FACT } }] }],
     });
     const serialized = JSON.stringify(evidence);
     expect(serialized).not.toContain("ORIGINAL_LOOKUP_PROMPT");

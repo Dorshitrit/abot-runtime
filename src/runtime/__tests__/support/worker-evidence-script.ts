@@ -3,6 +3,18 @@ import type { ModelGatewayClient } from "../../ports.js";
 
 type EvidenceInput = Parameters<ModelGatewayClient["invoke"]>[0];
 
+/** Scenario scripts describe runtime actions. Encode them only for fused Worker replies. */
+export function workerModelSelection(value: unknown): unknown {
+  if (!value || typeof value !== "object" || !("action" in value)) return value;
+  switch (value.action) {
+    case "return_result": return { ...value, action: "task_completed" };
+    case "return_failure": return { ...value, action: "blocked" };
+    case "invoke_capability":
+    case "invoke_capabilities": return { ...value, action: "continue" };
+    default: return value;
+  }
+}
+
 /** The scenario explicitly owns readiness; this builder only supplies the actual bound references. */
 export function workerEvidenceDecision(
   input: EvidenceInput,
@@ -35,7 +47,7 @@ export function workerFusedDecision(
     throw new Error("fixture_worker_fused_step_required");
   return {
     assessment: { requiresExecution: selection.action !== "return_result", established, remaining, evidenceRefs: evidenceReferences(input) },
-    selection,
+    selection: workerModelSelection(selection),
   };
 }
 

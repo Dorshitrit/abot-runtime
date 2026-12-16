@@ -42,7 +42,7 @@ async function resultLaneFixture() {
       observedEffect: "observation",
       summary: "Read referenced target.",
       outcomeFingerprint: "succeeded",
-      referenceData: EXTRA_EVIDENCE,
+      content: EXTRA_EVIDENCE,
       references: REFERENCES,
       exactResult: {
         kind: "generic_capability_result_v1",
@@ -111,13 +111,16 @@ test("S03/S08: complete projected receipt keeps a reference and independent exac
       ({ executionId }: { executionId: string }) =>
         executionId === fixture.origin,
     ),
-  ).toMatchObject({ referenceData: EXTRA_EVIDENCE, references: REFERENCES });
+  ).toMatchObject({
+    assessment: { content: EXTRA_EVIDENCE, summary: "Read referenced target." },
+    references: REFERENCES,
+  });
   expect(projected[1]!.content).not.toContain(EXTRA_EVIDENCE);
 });
 
 test.each([
-  ["referenceData", "drop"],
-  ["referenceData", "tamper"],
+  ["assessment", "drop"],
+  ["assessment", "tamper"],
   ["references", "drop"],
   ["references", "tamper"],
 ])(
@@ -128,8 +131,8 @@ test.each([
       if (mutation === "drop") delete result[field];
       else
         result[field] =
-          field === "referenceData"
-            ? "Incorrect detail."
+          field === "assessment"
+            ? { content: "Incorrect detail.", summary: "Read referenced target." }
             : [{ kind: "tool_target", target: "wrong.txt" }];
     });
     expect(() => fixture.project(altered)).toThrow(
@@ -142,7 +145,8 @@ test("S03/S08: a summary-only receipt embeds the complete original with independ
   const fixture = await resultLaneFixture();
   const summaryOnly = fixture.alterResult((result) => {
     delete result.adapterResult;
-    delete result.referenceData;
+    delete result.assessment;
+    result.summary = "Read referenced target.";
   });
   expect(readEvidence(fixture.project(summaryOnly))).toMatchObject({
     kind: "embedded_exact_result",
@@ -150,7 +154,7 @@ test("S03/S08: a summary-only receipt embeds the complete original with independ
       executionId: fixture.origin,
       controls: { path: "referenced.txt" },
     },
-    receipt: { referenceData: EXTRA_EVIDENCE, references: REFERENCES },
+    receipt: { assessment: { content: EXTRA_EVIDENCE }, references: REFERENCES },
     adapterResult: { payload: { content: "Adapter body." } },
   });
 });

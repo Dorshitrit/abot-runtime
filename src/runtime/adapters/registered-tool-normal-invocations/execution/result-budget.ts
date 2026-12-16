@@ -52,7 +52,7 @@ export function assertRegisteredToolResultMetadataFits(
 ): void {
   const assessment = budget.assess({
     ok: true,
-    output: "",
+    content: "",
     producedNewInformation: false,
   });
   if (assessment.fits) return;

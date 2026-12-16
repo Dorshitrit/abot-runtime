@@ -1,3 +1,4 @@
+import { projectResultSummary } from "../orchestration/capability-adapters/result-content.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -68,9 +69,9 @@ test("a missing target settles before external execution and reaches the next Wo
   expect(receipt).toMatchObject({ outcome: "failed", observedEffect: "none", exactResult: {
     kind: "runtime_capability_rejection_v1", stage: "before_external_execution", code: "payload_target_context_missing",
   } });
-  expect(receipt.summary).toContain('"missing.txt"');
-  expect(receipt.summary).toContain("does not exist");
-  expect(receipt.summary).not.toContain(root);
+  expect(projectResultSummary(receipt)).toContain('"missing.txt"');
+  expect(projectResultSummary(receipt)).toContain("does not exist");
+  expect(projectResultSummary(receipt)).not.toContain(root);
   expect(onEvent).toHaveBeenCalledWith("tool.payload.failed", expect.objectContaining({
     executionId: receipt.executionId, error: "payload_target_context_missing" }));
   const resumed = head.state.calls.find(entry => entry.callId === call.callId)!;

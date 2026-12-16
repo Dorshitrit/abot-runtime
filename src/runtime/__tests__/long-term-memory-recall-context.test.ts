@@ -326,8 +326,8 @@ test("interleaves recall and capability pairs by activation while preserving cap
         executionId: "execution-1", callId: "call-1", invocationAttempt: 2,
         capabilityId: "test.observation", declaredEffect: "observation",
         intent: "Observe", controlsJson: "{}", status: "settled", outcome: "succeeded",
-        outcomeFingerprint: null, observedEffect: "observation", summary: "Observed",
-        exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true, payload: "Observed" },
+        outcomeFingerprint: null, observedEffect: "observation",
+        exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true, payload: { content: "Observed" } },
       }],
     },
   };

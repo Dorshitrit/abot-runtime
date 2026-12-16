@@ -22,7 +22,7 @@ test("publication pins fixed parameters and rejects changed behavior at normal a
     }] },
   });
   const execute = vi.fn(async () => ({ ok: true, tool: operation.toolName,
-    output: "Recorded", producedNewInformation: true }));
+    content: "Recorded", producedNewInformation: true }));
   const tools: ToolRegistry = {
     listDefinitions: () => [registration().definition], listNormalInvocations: () => [registration()],
     getDefinition: () => registration().definition, hasToolsAvailable: () => true,

@@ -117,7 +117,7 @@ async function fixture(caller: Caller, failure: "before" | "after") {
       await dependencies!.effectPersistence!.beforeEffect(effect);
       await dependencies!.effectPersistence!.afterEffect({ executionId: "effect",
         outcome: { status: "executed", effect: "read_only", completionActions: [],
-          result: { ok: true, tool: operation.toolName, output: "Saved effect receipt.",
+          result: { ok: true, tool: operation.toolName, content: "Saved effect receipt.",
             producedNewInformation: true } } });
     }
     return undefined;

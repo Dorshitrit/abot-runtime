@@ -196,8 +196,13 @@ describe("manifest-derived ordinary invocation registry", () => {
       expect(result).toMatchObject({
         outcome: "succeeded",
         observedEffect: "observation",
+        exactResult: {
+          kind: "registered_tool_execution_result_v1",
+          result: { content: expect.stringContaining("Provider-scoped document") },
+        },
       });
-      expect(result.summary).toContain("Provider-scoped document");
+      expect(result).not.toHaveProperty("summary");
+      expect(result).not.toHaveProperty("content");
     }
     const completedEvents = events.filter(
       ({ name }) => name === "tool.completed",
@@ -260,7 +265,7 @@ describe("manifest-derived ordinary invocation registry", () => {
     ]);
     await expect(
       registry.execute({ tool: "host_lookup", params: { query: "runtime" } }),
-    ).resolves.toMatchObject({ ok: true, output: "result:runtime" });
+    ).resolves.toMatchObject({ ok: true, content: "result:runtime" });
   });
 
   test("fails at the exact invalid manifest operation path", async () => {
@@ -366,7 +371,7 @@ async function writeManifestPlugin(
       handlers: {
         host_lookup: async ({ query }) => ({
           ok: true,
-          output: "result:" + query,
+          content: "result:" + query,
           producedNewInformation: true
         })
       }

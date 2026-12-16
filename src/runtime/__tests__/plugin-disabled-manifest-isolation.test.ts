@@ -44,7 +44,7 @@ describe("disabled plugin manifest isolation", () => {
       ]);
       await expect(
         registry.execute({ tool: "fixture_ping", params: {} }),
-      ).resolves.toMatchObject({ ok: true, output: "fixture:1" });
+      ).resolves.toMatchObject({ ok: true, content: "fixture:1" });
       expect(() => discoverAgentPluginManifests(config.paths.rootDir)).toThrow(
         /Failed to load runtime plugin manifest/,
       );

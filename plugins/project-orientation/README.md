@@ -15,7 +15,7 @@ otherwise. Each page contains at most 40 entries and the entire serialized
 plugin result is limited to 4,000 characters, including metadata and the cursor.
 The Runtime's transport envelope adds its own fields outside this plugin limit.
 Explicit depth and maxEntries remain upper bounds within those limits. Full
-paths appear in `data.tree`; output contains a short summary. Omitted manifest
+paths appear in `data.tree`; `content` contains a short summary. Omitted manifest
 details are marked, and path strings are never shortened.
 
 Continue with `data.pagination.nextCursor` and the same path and depth until

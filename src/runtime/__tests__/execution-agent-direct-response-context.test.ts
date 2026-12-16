@@ -6,6 +6,7 @@ import {
 } from "../observability/debug-logger.js";
 import type { ModelGatewayClient } from "../ports.js";
 import { runRequestRunner } from "../request/runner.js";
+import { EXECUTION_CLARIFICATION_GUIDANCE } from "../steps/execution-agent/response-prompt.js";
 import {
   createRootInvalidOutputRequest,
   INVALID_OUTPUT_MODEL_POLICY,
@@ -42,6 +43,11 @@ function offersDirectResponse(value: unknown): boolean {
   return Object.values(record).some(offersDirectResponse);
 }
 
+function clarificationRoles(input: Parameters<ModelGatewayClient["invoke"]>[0]): string[] {
+  return (input.messages as readonly { role: string; content: string }[])
+    .flatMap(({ role, content }) => content.split(EXECUTION_CLARIFICATION_GUIDANCE).slice(1).map(() => role));
+}
+
 const specialCases: readonly {
   name: string;
   overrides: Partial<TestRequestSeed>;
@@ -72,6 +78,7 @@ const specialCases: readonly {
 
 test.each(specialCases)("$name retains its deferred response contract", async ({ overrides, answer }) => {
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
+    expect(clarificationRoles(input)).toEqual([]);
     if (input.modelStep === "execution.decision") {
       expect(offersDirectResponse(input.format)).toBe(false);
       return { text: respond(), meta: {} };
@@ -94,6 +101,7 @@ test("enabled long-term memory offers direct authoring while deferred candidates
   const answer = "The complete memory-aware answer.";
   const candidate = { content: "The user prefers concise explanations.", tags: ["preference"] };
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
+    expect(clarificationRoles(input)).toEqual(["system"]);
     if (input.modelStep === "execution.decision") {
       expect(offersDirectResponse(input.format)).toBe(true);
       return { text: respond(), meta: {} };

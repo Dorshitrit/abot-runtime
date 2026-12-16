@@ -153,10 +153,8 @@ function createTestCapabilityResultEnvelope(result: Record<string, unknown>) {
     payload: {
       outcome: result.outcome,
       observedEffect: result.observedEffect,
-      summary: result.summary,
-      ...(typeof result.referenceData === "string"
-        ? { referenceData: result.referenceData }
-        : {}),
+      content: result.content ?? result.summary,
+      ...(typeof result.content === "string" ? { summary: result.summary } : {}),
     },
     ...(Array.isArray(result.references)
       ? { references: result.references }
@@ -1665,7 +1663,6 @@ describe("canonical role-call ledger", () => {
             status: "running",
             outcome: null,
             observedEffect: null,
-            summary: null,
           },
         ],
       },
@@ -1692,7 +1689,7 @@ describe("canonical role-call ledger", () => {
           status: "settled",
           outcome: "succeeded",
           observedEffect: "observation",
-          summary: "One bounded observation was captured.",
+          exactResult: { payload: { content: "  One bounded observation was captured.  " } },
           references: [{ kind: "tool_target", target: "project/index.html" }],
         },
       ],
@@ -2516,7 +2513,7 @@ describe("canonical role-call ledger", () => {
           actionFingerprint,
           outcome: "succeeded",
           observedEffect: "observation",
-          summaryLength: capabilitySummary.length,
+          summaryLength: 0, contentLength: capabilitySummary.length,
         }),
         expect.objectContaining({
           scope: "runtime.role_calls",

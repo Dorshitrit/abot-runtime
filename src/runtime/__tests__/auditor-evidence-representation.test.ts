@@ -16,7 +16,6 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 
 function originalEvidence(): AuditorCapabilityEvidence {
   const body = "ORIGINAL_MUTATION_BODY:" + "x".repeat(17_000);
-  const summary = "Committed the complete artifact.";
   const references = [
     { kind: "tool_target" as const, target: "task/index.html" },
   ];
@@ -27,8 +26,6 @@ function originalEvidence(): AuditorCapabilityEvidence {
     declaredEffect: "mutation",
     outcome: "succeeded",
     observedEffect: "mutation",
-    summary,
-    referenceData: body,
     references,
     adapterResult: {
       kind: "registered_tool_execution_result_v1",
@@ -37,9 +34,9 @@ function originalEvidence(): AuditorCapabilityEvidence {
       result: {
         ok: true,
         tool: "fixture.write",
-        output: summary,
+        content: "Committed the complete artifact.",
         producedNewInformation: true,
-        data: { mutationGrounding: body },
+        change: { content: body },
       },
       references,
     },
@@ -72,8 +69,8 @@ function reviewRepresentation(source: readonly AuditorCapabilityEvidence[]) {
       outcome: entry.outcome,
       observedEffect: entry.observedEffect,
       summaryPreview: {
-        text: entry.summary,
-        originalChars: entry.summary.length,
+        text: "Preview",
+        originalChars: 7,
         truncated: false,
       },
       targetPreviews: [],
@@ -122,12 +119,11 @@ test("represents exact registered mutation supplements once without changing ori
   const fingerprint = fingerprintAuditorEvidence(original);
   const [represented] = reviewRepresentation([original]);
   expect(represented!.adapterResult).toEqual(original.adapterResult);
-  expect(represented!.referenceData).toBeUndefined();
-  expect(represented!.summary).toBeUndefined();
+  expect(represented).not.toHaveProperty("assessment");
+  expect(represented).not.toHaveProperty("content");
+  expect(represented).not.toHaveProperty("summary");
   expect(represented!.references).toBeUndefined();
   expect(represented!.representedFields).toEqual({
-    summary: ["result", "output"],
-    referenceData: ["result", "data", "mutationGrounding"],
     references: ["references"],
   });
   for (const [field, path] of Object.entries(represented!.representedFields!)) {
@@ -142,6 +138,30 @@ test("represents exact registered mutation supplements once without changing ori
   expect(fingerprintAuditorEvidence(original)).toBe(fingerprint);
 });
 
+test.each(["content", "change.content"])("audit paths resolve after removing a preview contained in %s", (field) => {
+  const original = originalEvidence();
+  const adapter = original.adapterResult;
+  if (adapter.kind !== "registered_tool_execution_result_v1") throw new Error("expected registered result");
+  const preview = field === "content" ? "complete artifact" : "ORIGINAL_MUTATION_BODY:";
+  const retained = { operation: "write", outputPreviewTruncated: true };
+  const data = { ...adapter.result.data, eventMeta: { ...retained, outputPreview: preview } };
+  const evidence = {
+    ...original,
+    assessment: { content: preview },
+    adapterResult: { ...adapter, result: { ...adapter.result, data } },
+  };
+  const fingerprint = fingerprintAuditorEvidence(evidence);
+  const [shown] = reviewRepresentation([evidence]);
+  expect(shown!.adapterResult).toEqual({
+    ...adapter,
+    result: { ...adapter.result, data: { ...adapter.result.data, eventMeta: retained } },
+  });
+  expect(shown!.assessment).toEqual(evidence.assessment);
+  expect(shown!.representedFields).toEqual({ references: ["references"] });
+  expect(resolvePath(shown!.adapterResult, shown!.representedFields!.references!)).toEqual(original.references);
+  expect(fingerprintAuditorEvidence(evidence)).toBe(fingerprint);
+});
+
 test("finds exact generic nodes with literal object keys and array indices", () => {
   const original = originalEvidence();
   const generic: AuditorCapabilityEvidence = {
@@ -151,15 +171,15 @@ test("finds exact generic nodes with literal object keys and array indices", () 
       authority: "capability_adapter",
       status: "executed",
       ok: true,
-      payload: { "arbitrary/~": [original.referenceData!] },
+      payload: { "arbitrary/~": [original.references!.map((ref) => ({ ...ref }))] },
     },
   };
   const [represented] = reviewRepresentation([generic]);
   expect(represented!.representedFields).toEqual({
-    referenceData: ["payload", "arbitrary/~", 0],
+    references: ["payload", "arbitrary/~", 0],
   });
-  expect(represented!.summary).toBe(original.summary);
-  expect(represented!.references).toEqual(original.references);
+  expect(represented!.references).toBeUndefined();
+  expect(resolvePath(represented!.adapterResult, represented!.representedFields!.references!)).toEqual(original.references);
   expect(represented!.adapterResult).toEqual(generic.adapterResult);
 });
 
@@ -167,8 +187,7 @@ test("preserves nonidentical supplements, including whitespace and extra referen
   const original = originalEvidence();
   const supplemented = {
     ...original,
-    summary: original.summary + " ",
-    referenceData: original.referenceData + "\n",
+    assessment: { content: "A separate finding.\n", summary: "Finding. " },
     references: [
       ...original.references!,
       { kind: "tool_target" as const, target: "extra.txt" },
@@ -184,6 +203,7 @@ test("never substitutes proof from another execution or rewrites duplicates insi
   const other: AuditorCapabilityEvidence = {
     ...original,
     executionId: "capability-execution-2",
+    assessment: { content: "Committed the complete artifact." },
     adapterResult: {
       kind: "generic_capability_result_v1",
       authority: "capability_adapter",
@@ -193,7 +213,7 @@ test("never substitutes proof from another execution or rewrites duplicates insi
     },
   };
   const [, represented] = reviewRepresentation([original, other]);
-  expect(represented!.referenceData).toBe(other.referenceData);
+  expect(represented!.assessment).toEqual(other.assessment);
   expect(represented!.adapterResult).toEqual(other.adapterResult);
   expect(represented!.representedFields).toBeUndefined();
 });

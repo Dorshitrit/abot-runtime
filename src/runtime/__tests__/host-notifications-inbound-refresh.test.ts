@@ -26,7 +26,7 @@ async function fixture(
   const messages: Array<{
     type: string;
     id?: string;
-    result?: { ok: boolean; output: string };
+    result?: { ok: boolean; content: string };
   }> = [];
   const events: string[] = [];
   let releaseReady: () => void = () => {};
@@ -112,14 +112,14 @@ test.each([false, true])(
         );
         return {
           ok: false,
-          output: "cancel acknowledged",
+          content: "cancel acknowledged",
           errorCode: "cancelled",
           producedNewInformation: false,
         };
       }
       return {
         ok: true,
-        output: String(params.command),
+        content: String(params.command),
         producedNewInformation: true,
       };
     });
@@ -146,13 +146,13 @@ test.each([false, true])(
       );
       expect(handler).toHaveBeenCalledTimes(3);
       expect(
-        f.messages.find((message) => message.id === first)?.result?.output,
+        f.messages.find((message) => message.id === first)?.result?.content,
       ).toBe(cancel ? "cancel acknowledged" : "first");
       expect(
-        f.messages.find((message) => message.id === second)?.result?.output,
+        f.messages.find((message) => message.id === second)?.result?.content,
       ).toBe("second");
       expect(
-        f.messages.find((message) => message.id === third)?.result?.output,
+        f.messages.find((message) => message.id === third)?.result?.content,
       ).toBe("third");
       expect(await f.running).toBe("disconnected");
       await vi.waitFor(() =>
@@ -172,7 +172,7 @@ test.each([false, true])(
 test("a valid ready frame clears the handshake deadline while local readiness persistence is still pending", async () => {
   const handler = vi.fn<ToolImplementation>(async () => ({
     ok: true,
-    output: "queued operation completed",
+    content: "queued operation completed",
     producedNewInformation: true,
   }));
   const f = await fixture(handler, true);
@@ -186,7 +186,7 @@ test("a valid ready frame clears the handshake deadline while local readiness pe
     await vi.waitFor(() =>
       expect(
         f.messages.find((message) => message.id === id)?.result,
-      ).toMatchObject({ ok: true, output: "queued operation completed" }),
+      ).toMatchObject({ ok: true, content: "queued operation completed" }),
     );
     expect(await f.running).toBe("disconnected");
     expect(vi.getTimerCount()).toBe(0);
@@ -200,7 +200,7 @@ test.each(["protocol", "shutdown", "ready_failure"] as const)(
   async (failure) => {
     const handler = vi.fn<ToolImplementation>(async () => ({
       ok: true,
-      output: "should not run",
+      content: "should not run",
       producedNewInformation: false,
     }));
     const f = await fixture(handler);

@@ -24,7 +24,7 @@ export async function createDependencyObservationConsumer(
   await writeFile(join(root, "target.txt"), CONSUMER_TARGET);
   const registration = editorRegistration();
   const execute = vi.fn<ToolRegistry["execute"]>(async call => ({
-    ok: true, tool: call.tool, output: "Selected target updated.", progress: true,
+    ok: true, tool: call.tool, content: "Selected target updated.", progress: true,
     producedNewInformation: true, data: { mutationEvidence: true },
     actions: [{ type: "refine_target", target: String(call.params.path) }],
   }));

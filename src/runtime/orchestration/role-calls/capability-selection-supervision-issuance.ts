@@ -251,7 +251,7 @@ function isCapabilitySelectionSupervisionResetEffect(
     effect.type === "capability_execution_begun" ||
     effect.type === "capability_batch_begun" ||
     effect.type === "operation_supervision_intervened" ||
-    (effect.type === "capability_scope_updated" && effect.mode !== "retain") ||
+    effect.type === "capability_scope_updated" ||
     effect.type === "working_directory_established"
   );
 }

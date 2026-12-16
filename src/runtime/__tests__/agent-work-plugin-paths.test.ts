@@ -10,7 +10,7 @@ import { loadBundledPluginEntrypoint } from "./public-plugin-test-support.js";
 
 type PluginToolResult = {
   ok: boolean;
-  output: string;
+  content: string;
   data?: {
     location?: string;
     path?: string;

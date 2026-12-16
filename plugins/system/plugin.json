@@ -58,7 +58,7 @@
                 "kind": "preview"
               },
               "outputPreview": {
-                "path": "output",
+                "path": "content",
                 "kind": "preview"
               },
               "availabilityScope": {
@@ -174,7 +174,7 @@
                 "kind": "preview"
               },
               "outputPreview": {
-                "path": "output",
+                "path": "content",
                 "kind": "preview"
               },
               "outputTruncated": {
@@ -273,7 +273,7 @@
                 "kind": "boolean"
               },
               "outputPreview": {
-                "path": "output",
+                "path": "content",
                 "kind": "preview"
               }
             }
@@ -371,7 +371,7 @@
                 "kind": "preview"
               },
               "outputPreview": {
-                "path": "output",
+                "path": "content",
                 "kind": "preview"
               },
               "outputTruncated": {
@@ -420,7 +420,7 @@
             },
             "resultMetadata": {
               "outputPreview": {
-                "path": "output",
+                "path": "content",
                 "kind": "preview"
               }
             }
@@ -522,7 +522,7 @@
             },
             "resultMetadata": {
               "outputPreview": {
-                "path": "output",
+                "path": "content",
                 "kind": "preview"
               }
             }
@@ -936,7 +936,7 @@
             },
             "resultMetadata": {
               "outputPreview": {
-                "path": "output",
+                "path": "content",
                 "kind": "preview"
               }
             }

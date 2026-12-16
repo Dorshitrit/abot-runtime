@@ -6,7 +6,7 @@ import { reportCommittedFileOutput } from "../../filesystem/source/file-output-p
 import type { FilesystemMutationCoordinator } from "../../filesystem/source/mutation-coordinator.js";
 import type { FilesystemPathService } from "../../filesystem/source/path-service.js";
 import { applyEdits, type TextEdit } from "./edit-text.js";
-import { buildEaMutationGrounding } from "./mutation-grounding.js";
+import { buildEaFileChangeReceipt } from "./change-receipt.js";
 import { boundPayload } from "./payload-source.js";
 import type { PayloadBinding, RangeReferences } from "./range-references.js";
 import { readSnapshot, versionKey } from "./snapshot.js";
@@ -30,18 +30,19 @@ export function createMutationHandler(paths: FilesystemPathService, references: 
         fail("ea_content_invalid", "Expected exact, well-formed UTF-8 text without binary NUL bytes.");
       const byteCount = assertMutationContentSize(content);
       const changed = snapshot.content === null || content !== source;
-      const grounding = buildEaMutationGrounding({ logicalPath: bound.target.logicalPath, content,
+      const receipt = buildEaFileChangeReceipt({ logicalPath: bound.target.logicalPath, content,
         ...(snapshot.content === null ? {} : { previousContent: source }),
         prepared: { content, validation: "not_applicable", structuralIntegrity: "unknown" } });
       const preview = changedEdits.map((edit) => edit.newText).join("\n").slice(0, 1200);
       const result = successResult({
-        output: `Path: ${bound.target.logicalPath}\n${changed ? "Applied" : "Unchanged"}: ${tool === "create_text" ? "create" : "edit"}\nChanged chunks: ${changedEdits.length}\nBytes: ${byteCount}`,
+        content: `Path: ${bound.target.logicalPath}\n${changed ? "Applied" : "Unchanged"}: ${tool === "create_text" ? "create" : "edit"}\nChanged chunks: ${changedEdits.length}\nBytes: ${byteCount}`,
+        change: receipt.change,
         progress: true, producedNewInformation: changed,
         actions: [{ type: mutationActionType(changed, tool), target: bound.target.logicalPath }],
         data: { hasData: true, path: bound.target.logicalPath, mutationEvidence: changed,
           stateAlreadySatisfied: !changed,
-          mutationGrounding: grounding.summary, byteCount, lineCount: grounding.lineCount,
-          truncation: { groundingTruncated: grounding.snapshotTruncated, groundingCoverage: grounding.snapshotCoverage },
+          byteCount, lineCount: receipt.lineCount,
+          truncation: { groundingTruncated: receipt.snapshotTruncated, groundingCoverage: receipt.snapshotCoverage },
           eventMeta: { path: bound.target.logicalPath, operation: tool === "create_text" ? "create" : "edit",
             state: changed ? "applied" : "unchanged", changedChunkCount: changedEdits.length,
             changedRanges: ranges, byteCount, outputPreview: preview,
@@ -49,13 +50,13 @@ export function createMutationHandler(paths: FilesystemPathService, references: 
         },
       }, context?.resultBudget);
       if (!result.ok) return result;
-      const reservation = bound.binding.mode !== "create" ? references.reserveCommitted({
+      const reservation = references.reserveCommitted({
         path: bound.target.absolutePath, targetPath: bound.target.logicalPath,
         start: edit.start, end: edit.start + edit.newText.length,
-      }, bound.binding.id) : undefined;
+      }, bound.binding.id);
       try {
-        const receipt = reservation ? prepareCommittedRangeReceipt(result, reservation, context?.resultBudget, bound.binding.mode === "append_after" ? "inserted" : "replacement") : undefined;
-        if (receipt?.failure) return receipt.failure;
+        const receipt = prepareCommittedRangeReceipt(result, reservation, bound.binding.mode, context?.resultBudget);
+        if (receipt.failure) return receipt.failure;
         if (changed) {
           context?.abortSignal?.throwIfAborted();
           await atomicWriteText({ target: bound.target, content, expectedVersion: snapshot.version,
@@ -64,12 +65,11 @@ export function createMutationHandler(paths: FilesystemPathService, references: 
               snapshot.content === null ? "created" : "updated", root) });
         }
         references.forget(bound.binding.id);
-        if (!reservation || !receipt?.available || !receipt.unavailable) return result;
         const confirmed = await confirmCommittedRangeReference({ reservation, target: bound.target, content,
           ...(!changed ? { unchangedSnapshot: snapshot } : {}) });
         return confirmed ? receipt.available : receipt.unavailable;
       } finally {
-        reservation?.cancel();
+        reservation.cancel();
       }
     });
   };

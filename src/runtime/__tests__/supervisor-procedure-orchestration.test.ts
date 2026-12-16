@@ -93,7 +93,7 @@ test("one Skill read reaches fused routing, Worker and the returning Supervisor 
         } });
       expect(procedureCapsules(input).find(({ kind }) => kind === "runtime_worker_assignment"))
         .toMatchObject({ objective, workingDirectory: "." });
-      return { assessment: { requiresExecution: false, established: "", remaining: "", evidenceRefs: [] }, selection: { action: "return_result" } };
+      return { assessment: { requiresExecution: false, established: "", remaining: "", evidenceRefs: [] }, selection: { action: "task_completed" } };
     }
     if (input.modelStep === "worker.result") return "The bounded assignment returned its result.";
     if (phase === "supervisor_decision") {

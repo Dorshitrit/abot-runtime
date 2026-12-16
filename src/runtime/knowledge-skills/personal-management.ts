@@ -18,6 +18,12 @@ export function createPersonalSkillManagement(
     if (system.read(skillId)) throw new KnowledgeSkillError("knowledge_skill_read_only");
   }
 
+  function assertNameAvailable(name: string, documents: readonly PersonalSkillRecord[]): void {
+    if (system.list().some(skill => skill.name.trim() === name) ||
+        documents.some(skill => !skill.archived && skill.name === name))
+      throw new KnowledgeSkillError("knowledge_skill_name_duplicate");
+  }
+
   async function mutatePersonalSkill(
     skillId: string,
     expectedRevision: number,
@@ -31,7 +37,10 @@ export function createPersonalSkillManagement(
       if (!previous) throw new KnowledgeSkillError("knowledge_skill_not_found");
       if (previous.revision !== expectedRevision) throw new KnowledgeSkillError("knowledge_skill_revision_conflict");
       if (previous.revision >= PERSONAL_SKILL_LIMITS.revision) throw new KnowledgeSkillError("knowledge_skill_revision_limit");
-      updated = Object.freeze({ ...change(previous), revision: previous.revision + 1 });
+      const next = change(previous);
+      const claimsName = !next.archived && (previous.archived || next.name !== previous.name);
+      if (claimsName) assertNameAvailable(next.name, documents);
+      updated = Object.freeze({ ...next, revision: previous.revision + 1 });
       return documents.map((skill) => skill.skillId === skillId ? updated! : skill);
     });
     return updated!;
@@ -52,6 +61,7 @@ export function createPersonalSkillManagement(
     await repository.update((documents) => {
       if (system.read(skill.skillId) || documents.some(({ skillId }) => skillId === skill.skillId))
         throw new KnowledgeSkillError("knowledge_skill_id_duplicate");
+      assertNameAvailable(skill.name, documents);
       return [...documents, skill];
     });
     return skill;

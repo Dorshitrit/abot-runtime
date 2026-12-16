@@ -1,10 +1,8 @@
-import { projectSingleCopyOutputSummary } from "./capability-result-output-summary.js";
-import { readSuperWorkerCompactionSidecar } from "./super-worker-compaction-sidecar.js";
+import { projectResultSummary, resultTextCounts, type ResultContent } from "../orchestration/capability-adapters/result-content.js";
 import { projectCompactedCapabilityResultReceipt } from "./compacted-capability-result-receipt.js";
 import { projectCurrentRequestToolResults } from "./request-tool-results-supersession.js";
 export { projectCurrentRequestToolResults } from "./request-tool-results-supersession.js";
 import { bindSuperWorkerCompactionSources } from "./super-worker-compaction-sidecar.js";
-import { projectSingleCopyCapabilityResult } from "./capability-result-compaction-source.js";
 import { projectCanonicalRequestToolResult } from "./canonical-capability-result.js";
 import { projectSuperCompactedRequestToolResults } from "./super-request-tool-results-checkpoint.js";
 import type { SuperCompactionIntegrityInput } from "./semantic-compaction/super-source-integrity.js";
@@ -42,13 +40,23 @@ export type RequestToolResult = Readonly<{
   declaredEffect: RoleCapabilityDeclaredEffect;
   outcome: RoleCapabilityExecutionOutcome;
   observedEffect: RoleCapabilityObservedEffect;
-  summary: string;
-  referenceData?: string;
   references?: readonly RoleCapabilityResultReference[];
   /** Exact accepted action, projected only to the call that produced it. */
   acceptedAction?: AcceptedCapabilityAction;
-  /** Exact canonical evidence, projected only to the call that produced it. */
-  adapterResult?: CapabilityAdapterResult;
+}> & (ExactRequestEvidence | RestrictedRequestEvidence);
+
+type ExactRequestEvidence = Readonly<{
+  adapterResult: CapabilityAdapterResult;
+  assessment?: Readonly<ResultContent>;
+  summary?: never;
+  summaryProjection?: never;
+  supersededByExecutionIds?: never;
+}>;
+
+type RestrictedRequestEvidence = Readonly<{
+  summary: string;
+  adapterResult?: never;
+  assessment?: never;
   summaryProjection?: "superseded_target_evidence";
   supersededByExecutionIds?: readonly string[];
 }>;
@@ -104,12 +112,12 @@ export function projectRequestToolResults(
       if (plannerItemScoped && execution.callId !== params.callId) continue;
       if (execution.callId !== params.callId) {
         const {
-          referenceData: _referenceData,
+          assessment: _assessment,
           adapterResult: _adapterResult,
           acceptedAction: _acceptedAction,
           ...summaryOnlyResult
         } = sourceResult;
-        projected.push(Object.freeze(summaryOnlyResult));
+        projected.push(Object.freeze({ ...summaryOnlyResult, summary: projectResultSummary(execution) }));
       } else {
         projected.push(sourceResult);
       }
@@ -156,7 +164,6 @@ export function projectRequestToolResults(
 export function buildRequestToolResultsMessage(
   view: RequestToolResultsView,
 ): ChatMessage {
-  const results = projectModelVisibleRequestToolResults(view.results);
   return bindRequestToolResultsMessage(
     view,
     JSON.stringify({
@@ -164,7 +171,7 @@ export function buildRequestToolResultsMessage(
       authority: "reference_data",
       sourceRevision: view.sourceRevision,
       ...(view.scope ? { coverage: view.scope } : {}),
-      results: projectWorkerOutputSummaries(view, results),
+      results: view.results,
     }),
   );
 }
@@ -181,9 +188,7 @@ export function buildCompactedRequestToolResultsMessage(
       integrity,
       buildRequestToolResultsMessage(view),
     );
-  const modelVisibleResults = projectModelVisibleRequestToolResults(
-    view.results,
-  );
+  const modelVisibleResults = view.results;
   const availableExecutionIds = new Set(
     modelVisibleResults.map(({ executionId }) => executionId),
   );
@@ -201,8 +206,7 @@ export function buildCompactedRequestToolResultsMessage(
   const coveredResults = modelVisibleResults
     .filter(({ executionId }) => coveredExecutionIds.has(executionId))
     .map((result) => {
-      const { referenceData: _referenceData, ...sourceReceipt } = result;
-      const receipt = projectCompactedCapabilityResultReceipt(sourceReceipt);
+      const receipt = projectCompactedCapabilityResultReceipt(result);
       return Object.freeze({
         ...receipt,
         sourceFingerprint: digestByExecutionId.get(result.executionId)!
@@ -249,35 +253,11 @@ export function buildCompactedRequestToolResultsMessage(
         continuation: checkpoint.continuation,
         coveredResults,
       },
-      results: projectWorkerOutputSummaries(
-        view,
-        modelVisibleResults.filter(
-          ({ executionId }) => !coveredExecutionIds.has(executionId),
-        ),
+      results: modelVisibleResults.filter(
+        ({ executionId }) => !coveredExecutionIds.has(executionId),
       ),
     }),
   );
-}
-
-/**
- * Keeps the canonical settled-result view intact while ensuring that the
- * model-visible evidence lane carries each exact reference body only once.
- * Deduplication is allowed only when the adapter envelope mechanically owns
- * the identical string; otherwise the explicit referenceData field remains.
- */
-function projectModelVisibleRequestToolResults(
-  results: readonly RequestToolResult[],
-): readonly RequestToolResult[] {
-  return Object.freeze(results.map(projectSingleCopyCapabilityResult));
-}
-
-/** Only bound Worker views have canonical sources independent of display bytes. */
-function projectWorkerOutputSummaries(
-  view: RequestToolResultsView,
-  results: readonly RequestToolResult[],
-) {
-  if (!readSuperWorkerCompactionSidecar(view)) return results;
-  return results.map(projectSingleCopyOutputSummary);
 }
 
 function traceProjection(
@@ -302,28 +282,28 @@ function traceProjection(
     capabilityIds: results.map(({ capabilityId }) => capabilityId),
     outcomes: results.map(({ outcome }) => outcome),
     summaryChars: results.reduce(
-      (total, { summary }) => total + summary.length,
+      (total, row) => total + resultTextCounts(row).summaryChars,
       0,
     ),
     sourceSummaryChars: sourceResults.reduce(
-      (total, { summary }) => total + summary.length,
+      (total, row) => total + resultTextCounts(row).summaryChars,
       0,
     ),
-    referenceDataChars: results.reduce(
-      (total, { referenceData }) => total + (referenceData?.length ?? 0),
+    contentChars: results.reduce(
+      (total, row) => total + resultTextCounts(row).contentChars,
       0,
     ),
-    sourceReferenceDataChars: sourceResults.reduce(
-      (total, { referenceData }) => total + (referenceData?.length ?? 0),
+    sourceContentChars: sourceResults.reduce(
+      (total, row) => total + resultTextCounts(row).contentChars,
       0,
     ),
-    omittedReferenceDataChars:
+    omittedContentChars:
       sourceResults.reduce(
-        (total, { referenceData }) => total + (referenceData?.length ?? 0),
+        (total, row) => total + resultTextCounts(row).contentChars,
         0,
       ) -
       results.reduce(
-        (total, { referenceData }) => total + (referenceData?.length ?? 0),
+        (total, row) => total + resultTextCounts(row).contentChars,
         0,
       ),
     compactedResultCount: results.filter(

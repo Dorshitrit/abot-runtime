@@ -231,10 +231,10 @@ describe("exec Agent Plugin parity", () => {
       command: "printf visible",
       cwd: ".",
     });
-    expect(logical?.output).toContain("CWD: .");
-    expect(logical?.output).not.toContain(runtimePaths.agentWorkDir);
-    expect(logical?.output).not.toContain("Filesystem effects observed:");
-    expect(logical?.data).not.toHaveProperty("mutationGrounding");
+    expect(logical?.content).toContain("CWD: .");
+    expect(logical?.content).not.toContain(runtimePaths.agentWorkDir);
+    expect(logical?.content).not.toContain("Filesystem effects observed:");
+    expect(logical).not.toHaveProperty("change");
   });
 
   test("bootstraps a new project from the explicit agent root and rejects a missing cwd", async () => {
@@ -305,24 +305,16 @@ describe("exec Agent Plugin parity", () => {
         },
       },
     });
-    expect(result?.output).toContain("Filesystem effects observed:");
-    expect(result?.output).toContain("- write_file: created.txt (created)");
-    expect(result?.output).toContain(
-      "- refine_target: existing.txt (modified)",
-    );
-    expect(result?.output).toContain("- refine_target: removed.txt (removed)");
-    const mutationGrounding = result?.data?.mutationGrounding;
-    if (typeof mutationGrounding !== "string") {
-      throw new Error("exec mutation grounding missing");
-    }
-    expect(mutationGrounding).toContain("- observation root: .");
-    expect(mutationGrounding).toContain("- observation complete: true");
-    expect(mutationGrounding).toContain("- changed entries: 3");
-    expect(mutationGrounding).toContain("- effects truncated: false");
-    expect(mutationGrounding).toContain(
-      "- refine_target: existing.txt (modified)",
-    );
-    expect(mutationGrounding).not.toContain(runtimePaths.agentWorkDir);
+    const change = result?.change?.content;
+    expect(result?.content).not.toContain("write_file: created.txt");
+    expect(change).toContain("- write_file: created.txt (created)");
+    expect(change).toContain("- refine_target: existing.txt (modified)");
+    expect(change).toContain("- refine_target: removed.txt (removed)");
+    expect(change).toContain("- observation root: .");
+    expect(change).toContain("- observation complete: true");
+    expect(change).toContain("- changed entries: 3");
+    expect(change).toContain("- effects truncated: false");
+    expect(change).not.toContain(runtimePaths.agentWorkDir);
     await expect(
       readFile(join(runtimePaths.agentWorkDir, "created.txt"), "utf8"),
     ).resolves.toBe("created");
@@ -355,17 +347,12 @@ describe("exec Agent Plugin parity", () => {
       },
     });
     expect(result?.actions).toHaveLength(64);
-    expect(result?.output).toContain("Filesystem changes observed: 65");
-    expect(result?.output).toContain(
-      "1 additional changed entry omitted by the 64-effect projection limit.",
-    );
-    const mutationGrounding = result?.data?.mutationGrounding;
-    if (typeof mutationGrounding !== "string") {
-      throw new Error("bounded exec mutation grounding missing");
-    }
-    expect(mutationGrounding).toContain("- listed effects: 64");
-    expect(mutationGrounding).toContain("- effects truncated: true");
-    expect(mutationGrounding).toContain(
+    const change = result?.change?.content;
+    expect(result?.content).not.toContain("additional changed entry omitted");
+    expect(change).toContain("- changed entries: 65");
+    expect(change).toContain("- listed effects: 64");
+    expect(change).toContain("- effects truncated: true");
+    expect(change).toContain(
       "1 additional changed entry omitted by the 64-effect projection limit.",
     );
   });

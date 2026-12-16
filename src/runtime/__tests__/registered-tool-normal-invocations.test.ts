@@ -14,7 +14,7 @@ describe("registered ordinary tool invocation executor", () => {
     const execute = vi.fn(async () => ({
       ok: true,
       tool: "inspect_target",
-      output: "selected lines",
+      content: "selected lines",
       producedNewInformation: true,
     }));
     const onEvent = vi.fn();
@@ -118,7 +118,7 @@ describe("registered ordinary tool invocation executor", () => {
     const execute = vi.fn(async () => ({
       ok: true,
       tool: "web_search",
-      output: "current sources",
+      content: "current sources",
       producedNewInformation: true,
     }));
     const executor = createExecutor({
@@ -161,7 +161,7 @@ describe("registered ordinary tool invocation executor", () => {
     const executionResult = {
       ok: true,
       tool: "lookup",
-      output: "current sources",
+      content: "current sources",
       progress: true,
       producedNewInformation: true,
       actions: [{ type: "unknown" as const }],
@@ -188,7 +188,7 @@ describe("registered ordinary tool invocation executor", () => {
     expect(result).toMatchObject({
       status: "executed",
       effect: "read_only",
-      result: { ok: true, output: "current sources" },
+      result: { ok: true, content: "current sources" },
     });
     expect(result.status === "executed" ? result.result : undefined).toBe(
       executionResult,
@@ -238,7 +238,7 @@ describe("registered ordinary tool invocation executor", () => {
       execute: vi.fn(async () => ({
         ok: true,
         tool: "lookup",
-        output: "done",
+        content: "done",
         progress: true,
         producedNewInformation: true,
         actions: [
@@ -279,7 +279,7 @@ describe("registered ordinary tool invocation executor", () => {
     const execute = vi.fn(async () => ({
       ok: false,
       tool: "lookup",
-      output: "Lookup failed.",
+      content: "Lookup failed.",
       progress: false,
       error: "Lookup failed.",
       errorCode: "lookup_failed",
@@ -373,7 +373,7 @@ describe("registered ordinary tool invocation executor", () => {
       return {
         ok: true,
         tool: call.tool,
-        output: "created",
+        content: "created",
         producedNewInformation: true,
       };
     });
@@ -583,7 +583,7 @@ describe("registered ordinary tool invocation executor", () => {
     const execute = vi.fn(async (call) => ({
       ok: true,
       tool: call.tool,
-      output: "created",
+      content: "created",
       producedNewInformation: true,
     }));
     const executor = createExecutor({
@@ -643,7 +643,7 @@ describe("registered ordinary tool invocation executor", () => {
     const execute = vi.fn(async (call) => ({
       ok: true,
       tool: call.tool,
-      output: "current sources",
+      content: "current sources",
       progress: true,
       producedNewInformation: true,
     }));
@@ -864,7 +864,7 @@ describe("registered ordinary tool invocation executor", () => {
     const execute = vi.fn(async (call) => ({
       ok: true,
       tool: call.tool,
-      output: "ok",
+      content: "ok",
       producedNewInformation: true,
     }));
     const executor = createExecutor({

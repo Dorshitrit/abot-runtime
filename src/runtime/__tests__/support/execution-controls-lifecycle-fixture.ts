@@ -129,7 +129,7 @@ export function executionControlsLifecycleFixture(options: {
     outcome: "succeeded",
     observedEffect: "observation",
     summary: `Target ${TARGET}.`,
-    referenceData: `${RAW_EVIDENCE}:${"source detail ".repeat(700)}:${TARGET}`,
+    content: `${RAW_EVIDENCE}:${"source detail ".repeat(700)}:${TARGET}`,
     references: [{ kind: "tool_target", target: TARGET }],
     exactResult: {
       kind: "generic_capability_result_v1",
@@ -174,7 +174,7 @@ export function executionControlsLifecycleFixture(options: {
       if (needsSource && rootTurns === 2)
         return encode({
           action: "invoke_capability",
-          capabilityId: "read_source", keepToolIds: [descriptor.capabilityId],
+          capabilityId: "read_source",
           workingDirectory: ".",
         });
       selected = true;

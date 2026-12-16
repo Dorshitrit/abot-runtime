@@ -19,7 +19,7 @@ describe("complete EXEC evidence for runtime compaction", () => {
       stdout: output,
       stderr: "",
     });
-    expect(result.output).not.toContain(output);
+    expect(result.content).not.toContain(output);
     expect(result.data).toMatchObject({
       outputBounds: {
         maxChars: null,

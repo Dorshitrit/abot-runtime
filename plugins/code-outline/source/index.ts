@@ -80,7 +80,7 @@ export default defineRuntimePlugin((context) => {
             marker: "\n[outline output truncated]",
           });
           return successResult({
-            output: boundedOutput.text,
+            content: boundedOutput.text,
             producedNewInformation: true,
             data: {
               location: target.location,

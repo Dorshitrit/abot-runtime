@@ -31,7 +31,7 @@ function fixture(effect: "read_only" | "mutating" = "read_only") {
     },
   };
   const execute = vi.fn(async (_call: ToolCall, _options?: ToolExecutionOptions): Promise<ToolExecutionResult> => ({
-    ok: true, tool: "sample_tool", output: "value", producedNewInformation: true,
+    ok: true, tool: "sample_tool", content: "value", producedNewInformation: true,
   }));
   const registry: ToolRegistry = {
     listDefinitions: () => [registration.definition],
@@ -55,7 +55,7 @@ describe("automation direct tool execution", () => {
     const order: string[] = [];
     execute.mockImplementation(async () => {
       order.push("execute");
-      return { ok: true, tool: "sample_tool", output: "value", producedNewInformation: true };
+      return { ok: true, tool: "sample_tool", content: "value", producedNewInformation: true };
     });
     const result = await executeAutomationToolStep({
       node, controls: { key: "name" }, registry, environmentId: "dev",
@@ -216,7 +216,7 @@ describe("automation direct tool execution", () => {
       listNormalInvocations: () => [mutating],
     };
     execute.mockResolvedValueOnce({
-      ok: false, tool: "sample_tool", output: "tool execution aborted",
+      ok: false, tool: "sample_tool", content: "tool execution aborted",
       producedNewInformation: false, errorCode: "request_aborted",
     });
     const afterEffect = vi.fn(async () => undefined);

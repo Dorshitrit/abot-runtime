@@ -6,7 +6,7 @@ export function renderEntries(
   entries: readonly MemoryEntry[],
   options: Readonly<{ heading: string; totalEntries: number }>,
 ): Readonly<{
-  output: string;
+  content: string;
   returnedEntries: number;
   truncated: boolean;
   outputMaxChars: number;
@@ -43,7 +43,7 @@ export function renderEntries(
     truncated = true;
   }
   return Object.freeze({
-    output: lines.join("\n"),
+    content: lines.join("\n"),
     returnedEntries,
     truncated,
     outputMaxChars: OUTPUT_MAX_CHARS,

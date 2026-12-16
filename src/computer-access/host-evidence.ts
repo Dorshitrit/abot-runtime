@@ -13,16 +13,16 @@ export function attachHostEvidence(
   operation?: HostOperation,
 ): ToolImplementationOutput {
   const data = modelSafeHostResultData(result.data ?? {});
-  const output = describeCompanionProcessNamespace(
-    result.output,
+  const content = describeCompanionProcessNamespace(
+    result.content,
     data.spawnedProcess,
   );
   const receipt: ToolImplementationOutput = {
     ...result,
-    output: [
+    content: [
       `Execution transport: host_companion; OS target: ${identity.os}.`,
       "This is settled evidence from the selected host, not the runtime/container. A connection or dispatched process does not prove an application window or requested system effect.",
-      output,
+      content,
     ].join("\n"),
     data: {
       ...data,
@@ -62,14 +62,14 @@ function modelSafeHostResultData(
 }
 
 function describeCompanionProcessNamespace(
-  output: string,
+  content: string,
   spawnedProcess: unknown,
 ): string {
-  if (!isHostRecord(spawnedProcess)) return output;
-  const excerptBoundary = output.indexOf("\nSTDOUT excerpt:");
-  if (excerptBoundary < 0) return output;
-  const header = output.slice(0, excerptBoundary);
-  const streams = output.slice(excerptBoundary);
+  if (!isHostRecord(spawnedProcess)) return content;
+  const excerptBoundary = content.indexOf("\nSTDOUT excerpt:");
+  if (excerptBoundary < 0) return content;
+  const header = content.slice(0, excerptBoundary);
+  const streams = content.slice(excerptBoundary);
   return (
     header.replace(" in runtime OS namespace.", " in companion OS namespace.") +
     streams

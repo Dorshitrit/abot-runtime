@@ -79,6 +79,21 @@ test("archived records are read-only and restore uses the observed revision", as
   expect(f.client.updatePersonalSkill).not.toHaveBeenCalled();
 });
 
+test("a blocked restore explains the name conflict and leaves the archived Skill selected", async () => {
+  const archived = { ...skill, archived: true };
+  const f = fixture({
+    listPersonalSkills: vi.fn(async () => ({ items: [archived] })),
+    readPersonalSkill: vi.fn(async () => ({ skill: archived })),
+    restorePersonalSkill: vi.fn(async () => { throw Object.assign(new Error("conflict"), { code: "knowledge_skill_name_duplicate" }); }),
+  });
+  await f.controller.refresh();
+  await f.controller.setArchived(true);
+  await f.controller.select(archived.skillId);
+  expect(await f.controller.restore()).toBe(false);
+  expect(f.controller.snapshot()).toMatchObject({ archived: true, skill: archived, draft: skill.content,
+    mutation: "", message: "", error: expect.stringMatching(/name/i) });
+});
+
 test("core records never enter the personal list or editor", async () => {
   const f = fixture({ listPersonalSkills: vi.fn(async () => ({ items: [{ ...skill, source: "system" }] })) });
   await f.controller.refresh();
@@ -168,6 +183,21 @@ test("creation failure preserves every field and permits retry", async () => {
   expect(await f.controller.save()).toBe(false);
   expect(f.controller.snapshot()).toMatchObject({ creating: true, name: "New personal guide", description: "How to work together",
     draft: "Follow the agreed process.", dirty: true, mutation: "", error: "Storage unavailable" });
+});
+
+test("a name conflict keeps the draft so creation can be retried with just a new name", async () => {
+  const f = fixture();
+  f.client.createPersonalSkill.mockRejectedValueOnce(Object.assign(new Error("conflict"), {
+    code: "knowledge_skill_name_duplicate",
+  }));
+  await fillCreation(f.controller);
+  expect(await f.controller.save()).toBe(false);
+  expect(f.controller.snapshot()).toMatchObject({ creating: true, dirty: true, error: expect.stringMatching(/name/i),
+    name: "New personal guide", draft: "Follow the agreed process.", description: "How to work together" });
+  f.controller.setCreationField("name", "Distinct guide");
+  expect(await f.controller.save()).toBe(true);
+  expect(f.client.createPersonalSkill).toHaveBeenLastCalledWith({ name: "Distinct guide",
+    description: "How to work together", content: "Follow the agreed process." }, "dev");
 });
 
 test("pending creation blocks leaving and a late result cannot repopulate a changed environment", async () => {

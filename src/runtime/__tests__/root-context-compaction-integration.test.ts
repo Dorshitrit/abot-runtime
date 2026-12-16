@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { validateModelGatewayMessages } from "../../model-gateway/message-contract.js";
+import { runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
 import {
   assertSuperCompactionSourceIntegrity,
   assertSuperCompactionCheckpointIntegrity,
@@ -166,10 +167,19 @@ test("D25/D26: native batch and recall remain valid while the explicit target st
   const checkpoint =
     fixture.request.contextCompactionStore!.snapshot!().checkpoints[0]!;
   const rawBefore = before.filter(message => message.role === "tool");
-  expect(checkpoint.sourceDigests.map(source => source.sourceRef)).toEqual([
-    `tool-result:${rawBefore[0]!.toolCallId}`,
-  ]);
-  expect(after.filter(message => message.role === "tool")).toEqual(rawBefore.slice(1));
+  expect(checkpoint.sourceDigests.map(source => source.sourceRef)).toEqual(
+    rawBefore.map(message => `tool-result:${message.toolCallId}`),
+  );
+  expect(after.filter(message => message.role === "tool")).toEqual([]);
+  const store = fixture.request.contextCompactionStore!;
+  for (const [index, { sourceRef, sourceFingerprint }] of checkpoint.sourceDigests.entries()) {
+    const source = store.materializeSource(sourceRef, sourceFingerprint);
+    expect(source).toBeDefined();
+    expect(JSON.parse(source!.content)).toMatchObject(rawBefore[index]!);
+  }
+  // Neither the structured results nor the memory receipt expose a searchable text channel.
+  expect(runtimeCapsule(after, checkpoint.kind)?.coveredSources).toEqual(checkpoint.sourceDigests);
+  expect(runtimeCapsule(after, "runtime_compacted_sources_v1")?.sources).toEqual([]);
   expect(JSON.stringify(after)).toContain(RECALL_FACT);
 });
 

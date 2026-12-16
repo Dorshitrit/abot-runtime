@@ -37,7 +37,7 @@ async function settle(f: Fixture, summary: string, output = body, generic = fals
   } : {
     kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
     status: "executed", result: {
-      ok: true, tool: "evidence.read", output, producedNewInformation: true,
+      ok: true, tool: "evidence.read", content: output, producedNewInformation: true,
       ...(preview === undefined ? {} : { data: { eventMeta: { outputPreview: preview } } }),
     },
   };
@@ -68,18 +68,6 @@ function resultMessage(messages: readonly ChatMessage[]) {
   return message;
 }
 
-function reconstructInlineSummary(visibleOutput: string, encodedDelta: string): string {
-  const delta = JSON.parse(encodedDelta);
-  expect(delta.basis).toBe("adapterResult.result.output");
-  let summary = visibleOutput;
-  for (const edit of delta.replacements.toReversed()) {
-    const { atUtf16Offset, removeUtf16Units, insertText } = edit;
-    expect(atUtf16Offset + removeUtf16Units).toBeLessThanOrEqual(visibleOutput.length);
-    summary = summary.slice(0, atUtf16Offset) + insertText + summary.slice(atUtf16Offset + removeUtf16Units);
-  }
-  return summary;
-}
-
 function controller(f: Fixture, request = f.request) {
   const head = f.ledger.current();
   return createExecutionAgentCompactionController(request, {
@@ -94,10 +82,15 @@ test("decision and response budget one exact copy while canonical source bytes s
   const head = f.ledger.current();
   const original = JSON.stringify(head);
   const canonical = buildExecutionCapabilityResultMessage(head, execution);
+  if (canonical.role !== "tool") throw new Error("test_tool_result_missing");
   const continuation = buildExecutionContinuationMessages(head);
   const source = buildExecutionCapabilityResultSource(head, execution);
   expect(source.content).toBe(JSON.stringify(canonical));
-  expect(JSON.parse(canonical.content).result.summary).toBe(body);
+  expect(execution).not.toHaveProperty("assessment");
+  const envelope = JSON.parse(canonical.content);
+  expect(envelope.result).not.toHaveProperty("summary");
+  expect(envelope.result.adapterResult.result.content).toBe(body);
+  const duplicated = { ...canonical, content: JSON.stringify({ ...envelope, result: { ...envelope.result, summary: body } }) };
   for (const input of inputs(f).views) {
     const message = resultMessage(input.messages);
     const result = JSON.parse(message.content).result;
@@ -109,11 +102,12 @@ test("decision and response budget one exact copy while canonical source bytes s
     expect(message.content.split(body)).toHaveLength(2);
     expect(() => validateModelGatewayMessages(input.messages)).not.toThrow();
     const guidance: ChatMessage[] = input.modelStep === "execution.decision"
-      ? [{ role: "system", content: EXECUTION_LOOKUP_GUIDANCE }] : [];
+      ? [{ role: "system", content: EXECUTION_LOOKUP_GUIDANCE }, input.runNotes!.message] : [];
     const tokens = input.context.budget.parts.continuationInputTokens;
     expect(tokens).toBe(estimateMessagesTokens([...continuation, ...guidance]));
-    const canonicalContinuation = continuation.map((item) => item === resultMessage(continuation) ? canonical : item);
-    expect(tokens).toBeLessThan(estimateMessagesTokens([...canonicalContinuation, ...guidance]));
+    expect(message).toEqual(canonical);
+    const repeated = continuation.map((item) => item === resultMessage(continuation) ? duplicated : item);
+    expect(tokens).toBeLessThan(estimateMessagesTokens([...repeated, ...guidance]));
   }
   expect(JSON.stringify(head)).toBe(original);
   expect(f.ledger.current()).toBe(head);
@@ -131,28 +125,25 @@ test.each([
 });
 
 test.each([
-  [body, body + "\n"],
+  [body, body + "."],
   [body.slice(0, -1), body],
   [`${body} O\\'Brien`, `${body} O'Brien`],
   [`approved=false ${body} count=10`, `approved=true ${body} count=11`],
   [`${body}🙂`, `${body}🙃`],
-])("retains the exact differing characters without resending the summary", async (summary, output) => {
+])("retains independent differing runtime evidence without a delta encoding", async (summary, output) => {
   const f = await createControlsEvidenceFixture();
   const execution = await settle(f, summary, output);
   const head = f.ledger.current();
   for (const input of inputs(f).views) {
     const result = JSON.parse(resultMessage(input.messages).content).result;
-    expect(result.adapterResult.result.output).toBe(output);
-    expect(reconstructInlineSummary(result.adapterResult.result.output, result.summary)).toBe(summary);
-    expect(result.summary.length).toBeLessThan(summary.length);
+    expect(result.adapterResult.result.content).toBe(output);
+    expect(result.assessment).toEqual({ content: summary });
+    expect(result).not.toHaveProperty("summary");
   }
-  expect(JSON.parse(buildExecutionCapabilityResultMessage(head, execution).content).result.summary).toBe(summary);
+  expect(JSON.parse(buildExecutionCapabilityResultMessage(head, execution).content).result.assessment).toEqual({ content: summary });
 });
 
-test.each([
-  { description: "retains a distinct summary when the evidence behind its caveat is hidden", hidden: "other results ".repeat(50), compact: false },
-  { description: "encodes a short missing caveat against the visible prefix", hidden: "", compact: true },
-])("$description for the agent and supplies the literal summary to the compactor", async ({ hidden, compact }) => {
+test.each(["other results ".repeat(50), ""])("retains a distinct caveat when the evidence behind it is hidden (case %#)", async hidden => {
   const prefix = "x".repeat(512);
   const output = prefix + hidden + " backup_verified=true";
   const summary = prefix + hidden + " backup_verified=false";
@@ -165,20 +156,14 @@ test.each([
   const original = buildExecutionCapabilityResultSource(head, execution);
   const compactor = createExecutionResultSourceInputProjection(head, call.callId, budget)(original);
   const compactorResult = JSON.parse(JSON.parse(compactor.content).content).result;
-  expect(compactorResult.summary).toBe(summary);
+  expect(compactorResult.assessment).toEqual({ content: summary });
   expect(compactorResult.adapterResult).toEqual(JSON.parse(agent.content).result.adapterResult);
   const view = JSON.parse(agent.content).result;
-  const shown = view.adapterResult.result.output;
+  const shown = view.adapterResult.result.content;
   expect(shown).toBe(prefix);
-  expect(view.summary).toContain("backup_verified=false");
-  if (compact) {
-    expect(view.summary.length).toBeLessThan(summary.length);
-    expect(reconstructInlineSummary(shown, view.summary)).toBe(summary);
-  } else {
-    expect(view.summary).toBe(summary);
-  }
+  expect(view.assessment).toEqual({ content: summary });
   expect(JSON.parse(JSON.parse(original.content).content).result).toMatchObject({
-    summary, adapterResult: { result: { output } },
+    assessment: { content: summary }, adapterResult: { result: { content: output } },
   });
 });
 
@@ -206,7 +191,7 @@ test("the actual decision sends the reduced view to provider token counting and 
   }
 });
 
-test.each(["", "\n"])("compaction receives literal evidence and resumes the original source (output suffix %j)", async suffix => {
+test.each(["", "\n", "\r\n", "."])("compaction receives the same single-copy evidence and resumes the original source (content suffix %j)", async suffix => {
   const compaction = semanticContractFixture({ policy: "execution-agent-v1" });
   const sourceRequest = compaction.params.request;
   const f = await createControlsEvidenceFixture({
@@ -215,7 +200,7 @@ test.each(["", "\n"])("compaction receives literal evidence and resumes the orig
     runnerConfig: sourceRequest.runnerConfig, modelPolicy: sourceRequest.modelPolicy,
   });
   const output = body + suffix;
-  const execution = await settle(f, body, output, false, body.slice(0, 100));
+  const execution = await settle(f, output, output, false, body.slice(0, 100));
   const original = buildExecutionCapabilityResultSource(f.ledger.current(), execution);
   const native = buildExecutionContinuationMessages(f.ledger.current());
   const root = controller(f);
@@ -225,15 +210,11 @@ test.each(["", "\n"])("compaction receives literal evidence and resumes the orig
   const captured = compaction.captured.flatMap((messages) => readCompactionEnvelope(messages).newSources ?? []);
   const supplied = captured.find(({ sourceRef }) => sourceRef === original.sourceRef)?.content;
   const view = JSON.parse(JSON.parse(supplied!).content).result;
-  expect(view.adapterResult.result.output).toBe(output);
-  if (suffix) {
-    const agentSummary = JSON.parse(resultMessage(native).content).result.summary;
-    expect(reconstructInlineSummary(output, agentSummary)).toBe(body);
-    expect(view.summary).toBe(body);
-  } else {
-    expect(supplied).toBe(JSON.stringify(resultMessage(native)));
-    expect(view).not.toHaveProperty("summary");
-  }
+  expect(view.adapterResult.result.content).toBe(output);
+  expect(supplied).toBe(JSON.stringify(resultMessage(native)));
+  expect(supplied!.split(body)).toHaveLength(2);
+  expect(execution).not.toHaveProperty("assessment");
+  expect(view).not.toHaveProperty("summary");
   expect(view.adapterResult.result.data.eventMeta).not.toHaveProperty("outputPreview");
   expect(JSON.parse(JSON.parse(original.content).content).result.adapterResult.result.data.eventMeta.outputPreview).toBe(body.slice(0, 100));
   const snapshot = captureRequestContextCompaction(compaction.store);

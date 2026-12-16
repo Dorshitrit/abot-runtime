@@ -124,7 +124,6 @@ function completeRuntimeRejection<TContext>(input: {
     "rejected",
     {
       sourceIssueCode: input.rejectedExecution.sourceIssueCode,
-      summaryProjection: "runtime_rejection",
       completionActions: Object.freeze([]),
     },
   );

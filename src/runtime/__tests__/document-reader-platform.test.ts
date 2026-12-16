@@ -54,7 +54,7 @@ describe.each([
         ok: true,
         data: { sourceKind: "runtime_path", location: "agent_work" },
       });
-      expect(result.output).toContain(expected);
+      expect(result.content).toContain(expected);
       expect(JSON.stringify(result)).not.toContain(
         JSON.stringify(root).slice(1, -1),
       );
@@ -84,7 +84,7 @@ describe.each([
         ok: true,
         data: { path: "text files/שלום.txt" },
       });
-      expect(result.output).toContain("שלום\r\nsecond line");
+      expect(result.content).toContain("שלום\r\nsecond line");
     },
     20_000,
   );
@@ -108,7 +108,7 @@ describe.each([
       ok: true,
       data: { sourceKind: "attachment", attachmentId: "att-one" },
     });
-    expect(result.output).toContain("Attachment body");
+    expect(result.content).toContain("Attachment body");
     expect(JSON.stringify(result)).not.toContain(
       JSON.stringify(absolutePath).slice(1, -1),
     );
@@ -126,7 +126,7 @@ describe.each([
       ok: false,
       errorCode: "document_outside_root",
     });
-    expect(refused.output).not.toContain("PRIVATE_OUTSIDE_CONTENT");
+    expect(refused.content).not.toContain("PRIVATE_OUTSIDE_CONTENT");
   }, 20_000);
 
   test("preserves configured workspace and request resolver authority", async () => {
@@ -135,7 +135,7 @@ describe.each([
       join(context.runtimePaths.workspaceDir, "report.txt"),
       "Workspace body",
     );
-    expect((await read({ source: "workspace/report.txt" })).output).toContain(
+    expect((await read({ source: "workspace/report.txt" })).content).toContain(
       "Workspace body",
     );
     const requestRoot = join(context.rootDir, "request");
@@ -152,7 +152,7 @@ describe.each([
             }),
           },
         )
-      ).output,
+      ).content,
     ).toContain("Request body");
     await symlink(
       requestRoot,
@@ -191,6 +191,36 @@ describe.each([
         },
       },
     );
+  }, 30_000);
+
+  test("distinguishes a partial read from internal extraction and output limits", async () => {
+    const { root, read } = await fixture();
+    const source = "pages.md";
+    const prefix = "a".repeat(20_000);
+    const tail = "b".repeat(2_589);
+    await writeFile(join(root, source), prefix + tail);
+
+    const first = await read({ source });
+    const last = await read({ source, start_char: prefix.length });
+    for (const page of [first, last]) {
+      expect(page.ok).toBe(true);
+      expect(page).not.toHaveProperty("data.truncation.extractedText.truncated");
+      expect(page).not.toHaveProperty("data.truncation.output.truncated");
+      expect(page).toHaveProperty("data.truncation.extractedText.returnedCharacters", 22_589);
+      expect(page).toHaveProperty("data.truncation.output.returnedChars", page.content.length);
+    }
+    expect(first.data).toMatchObject({
+      truncated: true,
+      truncation: { window: { truncated: true, returnedCharacters: 20_000, omittedAfterWindow: 2_589 } },
+    });
+    expect(last.data).toMatchObject({
+      truncated: false,
+      truncation: { window: { truncated: false, returnedCharacters: 2_589, omittedAfterWindow: 0 } },
+    });
+    expect(first.content).toContain("Next start_char: 20000");
+    expect(last.content).not.toContain("Next start_char:");
+    expect(first.content.split("Content:\n")[1]).toBe(prefix);
+    expect(last.content.split("Content:\n")[1]).toBe(tail);
   }, 30_000);
 
   test("cancels before reading the source", async () => {

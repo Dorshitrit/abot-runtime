@@ -38,7 +38,7 @@ function originalRead(record: ReviewRecord) {
 
 function pendingReview(tool: string, options: ReturnType<typeof reviewOptions>, budget: ToolResultBudget | undefined) {
   return successResult({
-    output: `Gmail is waiting for your approval. Use review_${tool}_access with one offered proposal to open the human approval card.`,
+    content: `Gmail is waiting for your approval. Use review_${tool}_access with one offered proposal to open the human approval card.`,
     data: { status: "approval_required", proposals: options },
   }, budget);
 }
@@ -70,7 +70,7 @@ export function createGmailReadHandler(root: string, identity: string, tool: str
       if (review?.record.channel === "home") {
         signal.throwIfAborted();
         await submitReview(root, identity, review);
-        return successResult({ output: "You approved this Gmail Home read. Refresh Gmail Home to complete it." }, context?.resultBudget);
+        return successResult({ content: "You approved this Gmail Home read. Refresh Gmail Home to complete it." }, context?.resultBudget);
       }
       return await withConnection(root, identity, signal, async (credentials, active, assertCurrent) => {
         assertCurrent();
@@ -86,7 +86,7 @@ export function createGmailReadHandler(root: string, identity: string, tool: str
         try {
           const evidence = await callGmailRead(input, token, active, fetch, assertCurrent, decision);
           return successResult({
-            output: evidence.operation === "search_threads"
+            content: evidence.operation === "search_threads"
               ? searchSummary(evidence, Boolean(input.pageToken || review))
               : "Gmail returned the available messages in this thread.",
             data: { authority: "untrusted_email_content", observationMeta: { kind: "volatile_external", carryPolicy: "never" }, ...evidence,

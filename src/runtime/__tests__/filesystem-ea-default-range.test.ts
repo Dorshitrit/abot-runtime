@@ -23,7 +23,7 @@ function read(request: Request, controls: Record<string, unknown> = {}) {
 
 function body(result: Awaited<ReturnType<typeof read>>) {
   expect(result.ok).toBe(true);
-  return result.output.slice(result.output.indexOf("Content:\n") + "Content:\n".length);
+  return result.content.slice(result.content.indexOf("Content:\n") + "Content:\n".length);
 }
 
 test.each([
@@ -39,21 +39,37 @@ test.each([
   expect(await readFile(file)).toEqual(Buffer.from(original));
 });
 
-test("a default range binds only its first 120 lines and editing preserves the unseen tail", async () => {
+test("a default preview of an oversized file binds only the displayed lines and preserves the unseen tail", async () => {
   const first = "\uFEFF" + Array.from({ length: 120 }, (_, index) => `row ${index} שלום🙂\r\n`).join("");
-  const tail = "unseen line 121\r\nlast line without newline";
+  const tail = "unseen line 121\r\n" + "ז".repeat(11_500);
   const { request, file } = await setup(first + tail);
   const result = await read(request);
   expect(body(result)).toBe(first);
-  expect(result.data).toMatchObject({ range_ref: expect.any(String), eventMeta: {
+  expect(result.data).toMatchObject({ range_ref: expect.any(String), next_byte: Buffer.byteLength(first), eventMeta: {
     startLine: 1, endLine: 120, totalLines: 122, complete: false, truncated: false,
   } });
-  await read(request, { start_line: 121 });
+  expect(result.content).toContain(`next_byte: ${Buffer.byteLength(first)}\n`);
+  expect(body(await read(request, { start_byte: result.data?.next_byte }))).toBe(tail);
   const edit = await request.prepareBody("edit_text",
     { path: "text.txt", range_ref: result.data?.range_ref }, "replaced observed lines\r\n");
   expect(edit.source.context.sourceText).toBe(first);
   expect(await edit.prepared.execute()).toMatchObject({ result: { ok: true } });
   expect(await readFile(file)).toEqual(Buffer.from("replaced observed lines\r\n" + tail));
+});
+
+test("the effective byte budget decides whether a default read covers more than 120 lines", async () => {
+  const first = "ש\n".repeat(120);
+  const original = first + "🙂";
+  const bytes = Buffer.byteLength(original);
+  const { request } = await setup(original);
+  const full = await read(request, { max_bytes: bytes });
+  expect(body(full)).toBe(original);
+  expect(full.data?.eventMeta).toMatchObject({ complete: true, endLine: 121, byteCount: bytes });
+  expect(full.data).not.toHaveProperty("next_byte");
+  const preview = await read(request, { max_bytes: bytes - 1 });
+  expect(body(preview)).toBe(first);
+  expect(preview.data?.next_byte).toBe(Buffer.byteLength(first));
+  expect(body(await read(request, { end_line: 120 }))).toBe(first);
 });
 
 test("the default line range retains the UTF-8 byte budget and withholds a truncated reference", async () => {
@@ -63,6 +79,8 @@ test("the default line range retains the UTF-8 byte budget and withholds a trunc
   expect(body(result)).toBe("🙂".repeat(6_000));
   expect(result.data?.eventMeta).toMatchObject({ byteCount: 24_000, complete: false, truncated: true });
   expect(result.data?.range_ref).toBeUndefined();
+  expect(result.data?.next_byte).toBe(24_000);
+  expect(body(result) + body(await read(request, { start_byte: result.data?.next_byte }))).toBe(original);
   expect(await readFile(file)).toEqual(Buffer.from(original));
 });
 
@@ -78,9 +96,9 @@ test("nullable generated selectors with max_bytes use the default range after ru
   }, schema.controls) as Record<string, unknown>;
   expect(params).toEqual({ path: "text.txt", max_bytes: 24_000 });
   const result = await request.port.execute({ tool: "read_text", params });
-  expect(body(result)).toBe(rows.slice(0, 120).join(""));
+  expect(body(result)).toBe(rows.join(""));
   expect(result.data).toMatchObject({ range_ref: expect.any(String),
-    eventMeta: { startLine: 1, endLine: 120, complete: false, truncated: false } });
+    eventMeta: { startLine: 1, endLine: 150, complete: true, truncated: false } });
   expect(result.data).not.toHaveProperty("start_byte");
 });
 

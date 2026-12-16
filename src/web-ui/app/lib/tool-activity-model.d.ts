@@ -14,6 +14,7 @@ export interface ConversationToolAction {
   presentationRole?: "execution_agent" | "auditor";
   roleCallId?: string;
   title: string;
+  activityGroup?: { title: string; kind: "read" | "update" | "action"; icon: string };
   target: string;
   status:
     | "preparing"

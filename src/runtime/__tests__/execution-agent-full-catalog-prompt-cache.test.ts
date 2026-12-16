@@ -61,7 +61,7 @@ describe("EA cache schemas with the installed default catalog", () => {
     await fixture.search("read_text");
     expect(selectedIds(fixture.input())).toEqual(["read_text"]);
     await fixture.search("create_text");
-    expect(selectedIds(fixture.input())).toEqual(["create_text"]);
+    expect(selectedIds(fixture.input())).toEqual(["create_text", "read_text"]);
     expect(fixture.request.modelGatewayClient.invoke).not.toHaveBeenCalled();
     expect(fixture.request.modelGatewayClient.countInputTokens).not.toHaveBeenCalled();
   });

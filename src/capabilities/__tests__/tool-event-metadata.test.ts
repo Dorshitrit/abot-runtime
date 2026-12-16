@@ -145,7 +145,7 @@ describe("tool event metadata", () => {
     const result: ToolExecutionResult = {
       ok: true,
       tool: "manifest_capability",
-      output: "done",
+      content: "done",
       exitCode: 0,
       progress: true,
       producedNewInformation: true,
@@ -190,7 +190,7 @@ describe("tool event metadata", () => {
     const result: ToolExecutionResult = {
       ok: true,
       tool: "manifest_capability",
-      output: "created",
+      content: "created",
       progress: true,
       producedNewInformation: true,
       actions: [{ type: "write_file", target: "/host/private/output.txt" }],
@@ -212,7 +212,7 @@ describe("tool event metadata", () => {
     const result: ToolExecutionResult = {
       ok: false,
       tool: "opaque_capability",
-      output: "failed",
+      content: "failed",
       errorCode: "operation_failed",
       progress: false,
       producedNewInformation: false,
@@ -256,7 +256,7 @@ function createCollisionResult(
   return {
     ok: false,
     tool: "manifest_capability",
-    output: "Original tool output.",
+    content: "Original tool output.",
     errorCode: "canonical_error",
     exitCode: 3,
     producedNewInformation: false,

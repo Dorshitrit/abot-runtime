@@ -66,7 +66,7 @@ async function historyFixture() {
     { id: "old-u", role: "user", content: "Find the source fact.", createdAt, requestId: "old" },
     { id: "old-a", role: "assistant", content: "HISTORICAL_ASSISTANT_CLAIM", createdAt, requestId: "old",
       observationContent: JSON.stringify({ kind: EXECUTION_TOOL_OBSERVATION_KIND, requestId: "old",
-        results: [{ executionId: "old-read", capabilityId: "read_text", outcome: "succeeded", referenceData: DETAIL }] }) },
+        results: [{ executionId: "old-read", capabilityId: "read_text", outcome: "succeeded", content: DETAIL }] }) },
     { id: "other-u", role: "user", content: "An intervening question.", createdAt, requestId: "other" },
     { id: "other-a", role: "assistant", content: "An intervening answer.", createdAt, requestId: "other" },
   ];

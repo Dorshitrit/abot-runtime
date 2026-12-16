@@ -32,7 +32,7 @@ function declaredEvent(
     : buildToolCompletedEventMetadata(call, {
         tool: call.tool,
         ok: overrides.ok !== false,
-        output,
+        content: output,
         producedNewInformation: true,
         progress: false,
         data: { skillTitle, body: output },

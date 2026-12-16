@@ -216,6 +216,7 @@ function createSupervisorResponseCompaction(
   request: RequestExecutionScope,
   options: Readonly<{
     call: SupervisorResponseCallIdentity;
+    skillReadHead?: RoleCallLedgerHead;
     toolResults: RequestToolResultsView;
   }>,
   supervisorToolEvidence?: SupervisorToolEvidence,
@@ -224,6 +225,7 @@ function createSupervisorResponseCompaction(
     request,
     createPolicyModelStepCompactionController(request, {
       consumer: SUPERVISOR_RESPONSE_MODEL_STEP,
+      supervisorReportHead: options.skillReadHead,
       ...(supervisorToolEvidence ? { supervisorToolEvidence } : {}),
       superFailureOwner: superCompactionFailureOwner(
         request.executionPolicy.authority,

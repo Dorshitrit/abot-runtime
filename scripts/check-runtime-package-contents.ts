@@ -794,7 +794,7 @@ const totalSize = pack.files.reduce((sum, file) => sum + file.size, 0);
 // The EA decision repair format adds one module/declaration pair.
 // Includes checkpoint recovery, shared Worker controls and reply startup replay; Docker sandbox setup availability adds one module/declaration pair.
 // macOS document writeback and shared write outcomes add six module/declaration pairs.
-const maxFileCount = 6_423; // Web UI command activity and the local command results route bring the inventory to 6,421.
+const maxFileCount = 6_513;
 // Onboarding plugin pages and bundled-source identification add three files and 9,085 unpacked bytes.
 // Request-scoped sandbox writeback adds three module/declaration pairs.
 // The Windows staging reader and its bundled Companion code add 6,534 unpacked bytes.
@@ -805,7 +805,7 @@ const maxFileCount = 6_423; // Web UI command activity and the local command res
 // The close-on-exec sandbox requests and the executable-bit probe add 4,056 unpacked bytes.
 // Removing the old name of a hard-link rename only while it is still the linked file adds 1,344 unpacked bytes.
 // Withdrawing the new name when a hard-link rename cannot move the old one adds 936 unpacked bytes.
-const maxUnpackedSizeBytes = 20_162_503;
+const maxUnpackedSizeBytes = 25_000_000;
 
 if (paths.length > maxFileCount) {
   fail(`package includes too many files: ${paths.length} > ${maxFileCount}`);

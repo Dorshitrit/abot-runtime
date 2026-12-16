@@ -64,6 +64,7 @@ export function projectAuditorAssignment(
         callId: execution.callId,
         invocationAttempt: execution.invocationAttempt,
         capabilityId: execution.capabilityId,
+        assessment: execution.assessment,
         adapterResult: execution.exactResult,
       })),
   });

@@ -64,12 +64,12 @@ export function traceReviewerContextProjected(params: {
     evidenceSummaryLength: sumLengths(
       params.snapshot.evidence.map(({ summary }) => summary),
     ),
-    evidenceReferenceDataCount: params.snapshot.evidence.filter(
-      ({ referenceData }) => referenceData !== undefined,
+    evidenceContentCount: params.snapshot.evidence.filter(
+      ({ content }) => content !== undefined,
     ).length,
-    evidenceReferenceDataLength: sumLengths(
-      params.snapshot.evidence.flatMap(({ referenceData }) =>
-        referenceData ? [referenceData] : [],
+    evidenceContentLength: sumLengths(
+      params.snapshot.evidence.flatMap(({ content }) =>
+        content ? [content] : [],
       ),
     ),
     schemaCharacterCount: JSON.stringify(params.format.schema).length,
@@ -305,12 +305,12 @@ export function traceReviewerSnapshotProjected(params: {
       params.finalEvidence.retainedFailedExecutionCount,
     retainedUntargetedCapabilityExecutionCount:
       params.finalEvidence.retainedUntargetedExecutionCount,
-    sourceReferenceDataCount: params.finalEvidence.sourceReferenceDataCount,
-    sourceReferenceDataChars: params.finalEvidence.sourceReferenceDataChars,
-    retainedReferenceDataCount: params.finalEvidence.retainedReferenceDataCount,
-    retainedReferenceDataChars: params.finalEvidence.retainedReferenceDataChars,
-    omittedReferenceDataCount: params.finalEvidence.omittedReferenceDataCount,
-    omittedReferenceDataChars: params.finalEvidence.omittedReferenceDataChars,
+    sourceContentCount: params.finalEvidence.sourceContentCount,
+    sourceContentChars: params.finalEvidence.sourceContentChars,
+    retainedContentCount: params.finalEvidence.retainedContentCount,
+    retainedContentChars: params.finalEvidence.retainedContentChars,
+    omittedContentCount: params.finalEvidence.omittedContentCount,
+    omittedContentChars: params.finalEvidence.omittedContentChars,
     evidenceEffectCounts: countEvidenceEffects(params.snapshot),
   });
 }

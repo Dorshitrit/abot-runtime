@@ -45,15 +45,19 @@ test.each([false, true])("the root's next range reaches the adapter after prior 
   const nextInput = rootInputs[2]!.messages;
   if (compacted) {
     expect(fixture.calls.some(({ step }) => step === "context.compact")).toBe(true);
+    const digest = "Observed project/styles.css lines 1-240; the next unread line is 241.";
     expect(observationCapsule(nextInput, "runtime_semantic_compaction_checkpoint_v2")).toMatchObject({
       continuation: {
         completed: ["Inspected lines 1-240 of project/styles.css."],
         currentState: "Lines 1-240 were observed; later source lines remain unread.",
       },
       coveredSources: expect.arrayContaining([expect.objectContaining({
-        digest: "Observed project/styles.css lines 1-240; the next unread line is 241.",
+        sourceRef: "tool-result:capability-execution-1", digest,
       })]),
     });
+    expect(observationCapsule(nextInput, "runtime_compacted_sources_v1")?.sources).toEqual([]);
+    expect(JSON.stringify(nextInput)).not.toContain("run_notes");
+    expect(JSON.stringify(fixture.calls.find(({ step }) => step === "execution.response")!.messages)).toContain(digest);
   }
   const freshResults = nextInput.filter((message) => message.role === "tool");
   expect(freshResults.map((message) => message.toolCallId)).toEqual(
@@ -68,7 +72,7 @@ test.each([false, true])("the root's next range reaches the adapter after prior 
         executionId: "capability-execution-1", capabilityId: observationDescriptor.capabilityId,
         outcome: firstResult.outcome, observedEffect: firstResult.observedEffect,
         adapterResult: { payload: {
-          summary: firstResult.summary, referenceData: firstResult.referenceData,
+          summary: firstResult.summary, content: firstResult.content,
         } },
       },
     });

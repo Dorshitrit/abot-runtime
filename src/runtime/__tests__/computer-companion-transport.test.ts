@@ -95,7 +95,7 @@ test("a malformed frame descriptor cannot erase the accepted native action recei
   const harness = companionHarness();
   const result = companionObservation(undefined, acceptedDispatch);
   vi.mocked(harness.connection.executeHostOperation).mockResolvedValue({
-    ok: true, output: "Native action settled.", producedNewInformation: true,
+    ok: true, content: "Native action settled.", producedNewInformation: true,
     data: { result, frame: { id: randomUUID(), size: 0, sha256: "invalid" } },
   });
   const backend = createCompanionComputerBackend("/runtime", harness.route, harness.connection);

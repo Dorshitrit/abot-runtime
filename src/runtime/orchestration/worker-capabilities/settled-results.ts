@@ -1,7 +1,7 @@
 import {
   isRoleCapabilityId,
   hasRoleCallCapabilityAuthority,
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
+  isValidSettledCapabilityText,
   ROLE_CALL_RESULT_MAX_LENGTH,
   ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX,
   ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH,
@@ -59,8 +59,7 @@ export function projectRoleSettledCapabilityResults(params: {
       execution.status !== "settled" ||
       !isCapabilityOutcome(execution.outcome) ||
       !isObservedEffect(execution.observedEffect) ||
-      !isBoundedSummary(execution.summary) ||
-      !isOptionalBoundedReferenceData(execution.referenceData) ||
+      !isValidSettledCapabilityText(execution, ROLE_CALL_RESULT_MAX_LENGTH) ||
       !isValidReferences(execution.references) ||
       !exactResult.ok
     ) {
@@ -76,10 +75,7 @@ export function projectRoleSettledCapabilityResults(params: {
         declaredEffect: execution.declaredEffect,
         outcome: execution.outcome,
         observedEffect: execution.observedEffect,
-        summary: execution.summary,
-        ...(execution.referenceData
-          ? { referenceData: execution.referenceData }
-          : {}),
+        ...(execution.assessment ? { assessment: execution.assessment } : {}),
         ...(execution.references
           ? { references: Object.freeze([...execution.references]) }
           : {}),
@@ -151,25 +147,6 @@ function isObservedEffect(
     input === "observation" ||
     input === "mutation" ||
     input === "indeterminate"
-  );
-}
-
-function isBoundedSummary(input: unknown): input is string {
-  return (
-    typeof input === "string" &&
-    input.trim().length > 0 &&
-    input.length <= ROLE_CALL_RESULT_MAX_LENGTH
-  );
-}
-
-function isOptionalBoundedReferenceData(
-  input: unknown,
-): input is string | undefined {
-  return (
-    input === undefined ||
-    (typeof input === "string" &&
-      input.trim().length > 0 &&
-      input.length <= ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH)
   );
 }
 

@@ -76,8 +76,8 @@ describe.skipIf(process.platform !== "win32")(
         );
         const listing = await plugin.handlers.dev_view!({ path: "nested" });
         expect(listing).toMatchObject({ ok: true });
-        expect(listing.output).toContain("שלום.txt");
-        expect(listing.output).not.toContain(root);
+        expect(listing.content).toContain("שלום.txt");
+        expect(listing.content).not.toContain(root);
       },
       30_000,
     );
@@ -87,7 +87,7 @@ describe.skipIf(process.platform !== "win32")(
       await writeFile(join(root, "large.txt"), "a".repeat(1_048_577));
       const read = await plugin.handlers.read_file!({ path: "large.txt" });
       expect(read).toMatchObject({ ok: true, data: { bytesRead: 36_864 } });
-      expect(read.output).toContain("View: bounded head/tail");
+      expect(read.content).toContain("View: bounded head/tail");
       expect(
         await plugin.handlers.write_file!({
           path: "large.txt",

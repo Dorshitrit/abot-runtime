@@ -54,10 +54,10 @@ describe.each([
         ok: true,
         data: { itemCount: 2, logicalRoot: "projects/שלום project" },
       });
-      expect(result.output).toContain(
+      expect(result.content).toContain(
         "projects/שלום project/needle שלום.txt:2:needle content",
       );
-      expect(result.output).not.toContain(root);
+      expect(result.content).not.toContain(root);
       expect(await readFile(file, "utf8")).toBe("first line\nneedle content\n");
     },
     30_000,
@@ -73,8 +73,8 @@ describe.each([
       mode: "content",
     });
     expect(result).toMatchObject({ ok: true, data: { itemCount: 1 } });
-    expect(result.output).toContain("one file.txt:1:");
-    expect(result.output).toContain(query);
+    expect(result.content).toContain("one file.txt:1:");
+    expect(result.content).toContain(query);
   }, 20_000);
 
   test.skipIf(process.platform === "win32")(
@@ -116,7 +116,7 @@ describe.each([
       mode: "names",
     });
     expect(workspace).toMatchObject({ ok: true, data: { itemCount: 1 } });
-    expect(workspace.output).toContain("workspace/needle-workspace.txt");
+    expect(workspace.content).toContain("workspace/needle-workspace.txt");
     const requestRoot = join(context.rootDir, "request");
     await mkdir(requestRoot);
     await writeFile(join(requestRoot, "needle-request.txt"), "request");
@@ -130,8 +130,8 @@ describe.each([
       },
     );
     expect(request).toMatchObject({ ok: true, data: { itemCount: 1 } });
-    expect(request.output).toContain("needle-request.txt");
-    expect(request.output).not.toContain("needle-default.txt");
+    expect(request.content).toContain("needle-request.txt");
+    expect(request.content).not.toContain("needle-default.txt");
     for (const path of [requestRoot, "../request"]) {
       expect(await search({ query: "needle", path })).toMatchObject({
         ok: false,
@@ -156,8 +156,8 @@ describe.each([
     );
     const result = await search({ query: "needle", mode: "content" });
     expect(result).toMatchObject({ ok: true, data: { itemCount: 0 } });
-    expect(result.output).not.toContain("secret");
-    expect(result.output).not.toContain("outside");
+    expect(result.content).not.toContain("secret");
+    expect(result.content).not.toContain("outside");
     expect(await search({ path: "redirect", query: "needle" })).toMatchObject({
       ok: false,
       errorCode: expect.stringMatching(/^runtime_tool_path_/),
@@ -176,8 +176,8 @@ describe.each([
       ok: true,
       data: { itemCount: 3, truncation: { sourceTruncated: true } },
     });
-    expect(result.output).toContain("large.txt:3:needle line");
-    expect(result.output).not.toContain("large.txt:4:needle line");
+    expect(result.content).toContain("large.txt:3:needle line");
+    expect(result.content).not.toContain("large.txt:4:needle line");
   }, 20_000);
 
   test("does not start a search after cancellation", async () => {

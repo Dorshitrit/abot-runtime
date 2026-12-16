@@ -56,7 +56,7 @@ test.each<HostStatus>([
 test("binds delivery to observed native host connection and uses a relative source for Docker ports", async () => {
   const execute = vi.fn(async () => ({
     ok: true,
-    output: "submitted",
+    content: "submitted",
     producedNewInformation: false,
   }));
   const sender = new DesktopNotificationDelivery("/installation", {
@@ -86,7 +86,7 @@ test.each(["system_host_outcome_unknown", "notification_outcome_unknown"])(
   async (errorCode) => {
     const execute = vi.fn(async () => ({
       ok: false,
-      output: "connection lost",
+      content: "connection lost",
       errorCode,
       producedNewInformation: false,
     }));
@@ -116,7 +116,7 @@ test("oversized native error output fits durable history limits", async () => {
     status: async () => connected,
     execute: async () => ({
       ok: false,
-      output: "x".repeat(10_000),
+      content: "x".repeat(10_000),
       producedNewInformation: false,
     }),
   });
@@ -148,7 +148,7 @@ test("a projected reply crosses the native validator and keeps the paired Docker
       expect(parsed.notificationId).toBe(reply.id);
       expect(parsed.body).toBe("Ready עכשיו");
       nativeSource = parsed.url;
-      return { ok: true, output: "submitted", producedNewInformation: false };
+      return { ok: true, content: "submitted", producedNewInformation: false };
     },
   });
   expect((await sender.send(reply, new AbortController().signal)).status).toBe(
@@ -164,7 +164,7 @@ test("preserves the structured native failure before transport evidence fills th
     status: async () => connected,
     execute: async () => ({
       ok: false,
-      output: "Execution transport: host_companion. " + "evidence ".repeat(100),
+      content: "Execution transport: host_companion. " + "evidence ".repeat(100),
       error: "Windows notification registration was not found (0x80070490).",
       errorCode: "notification_native_failed",
       producedNewInformation: false,
@@ -181,7 +181,7 @@ test.each([{}, 42, false, ["untrusted"], null])(
   async (error) => {
     const hostResult: unknown = {
       ok: false,
-      output: "The host could not submit this notification.",
+      content: "The host could not submit this notification.",
       error,
       producedNewInformation: false,
     };

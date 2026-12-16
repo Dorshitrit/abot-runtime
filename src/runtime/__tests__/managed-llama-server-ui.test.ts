@@ -29,6 +29,30 @@ async function dialogFixture() {
   return { api, dialog, element, changed, environment: (value: string) => { environment = value; }, document: h.document };
 }
 const click = (element: FakeElement, action: string) => element.querySelector('[data-llama-action="' + action + '"]')!.dispatch("click");
+test("slot changes apply only to the selected chat model and survive reopening", async () => {
+  const h = await dialogFixture();
+  const other = { ...settings.models[0]!, alias: "second", modelPath: "/synthetic/second.gguf", parallelSlots: 2 };
+  const initial = { ...settings, models: [...settings.models, other] };
+  h.api.getManagedLlamaServer.mockResolvedValue({ server: server({ settings: initial }) });
+  click(h.element, "refresh"); await settle();
+  const slots = (index: number) => h.element.querySelector('[data-llama-field="model:' + index + ':parallelSlots"]')!;
+  expect(slots(0).value).toBe("1");
+  expect(slots(1).value).toBe("2");
+  expect(h.element.querySelector('[data-llama-field="embedding:parallelSlots"]')).toBeNull();
+  const input = slots(0);
+  input.value = "4"; input.dispatch("input");
+  expect(h.api.managedLlamaServerAction).not.toHaveBeenCalled();
+  const updated = { ...initial, models: [{ ...settings.models[0]!, parallelSlots: 4 }, other] };
+  const saved = { server: server({ settings: updated }) };
+  h.api.managedLlamaServerAction.mockResolvedValue(saved);
+  click(h.element, "save"); await settle();
+  expect(h.api.managedLlamaServerAction).toHaveBeenCalledExactlyOnceWith("configure",
+    { settings: updated, revision: "a".repeat(32) }, "dev");
+  h.api.getManagedLlamaServer.mockResolvedValue(saved);
+  h.dialog.close(); await h.dialog.open();
+  expect(slots(0).value).toBe("4");
+  expect(slots(1).value).toBe("2");
+});
 test("startup and sleep drafts require explicit save; closing and reopening never starts a server", async () => {
   const h = await dialogFixture();
   const mode = h.element.querySelector('[data-llama-field="startup"]')!; mode.value = "with-abot"; mode.dispatch("input");

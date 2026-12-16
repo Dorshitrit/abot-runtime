@@ -45,7 +45,7 @@ export async function dependencyResultCompactionFixture(settings: { retainWorker
     callId: producer.callId, executionId: "capability-execution-1", outcome: "succeeded",
     observedEffect: "observation", summary: "Observed the complete assigned source.",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: true, tool: "source.read", output: BODY, producedNewInformation: true } } });
+      result: { ok: true, tool: "source.read", content: BODY, producedNewInformation: true } } });
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async input => {
     if (input.modelStep !== "worker.decision") throw new Error("unexpected_report_model_step");
     return workerFusedReply(input, { action: "return_result" }, "The assigned source was observed.");

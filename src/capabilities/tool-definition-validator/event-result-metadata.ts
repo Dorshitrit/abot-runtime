@@ -35,13 +35,13 @@ export function parseEventResultMetadata(
         throw new Error(`${path}.${key} contains an unknown field`);
       }
       if (!hasSupportedResultMetadataPath(value.path)) {
-        throw new Error(`${path}.${key}.path must select output or data`);
+        throw new Error(`${path}.${key}.path must select content or data`);
       }
       if (!isResultProjectionKind(value.kind)) {
         throw new Error(`${path}.${key}.kind is not supported`);
       }
       if (Object.hasOwn(value, "jsonPath") && !hasSupportedJsonOutputSelector(value)) {
-        throw new Error(`${path}.${key}.jsonPath must select bounded own properties within output JSON`);
+        throw new Error(`${path}.${key}.jsonPath must select bounded own properties within content JSON`);
       }
       return [key, { path: value.path, kind: value.kind,
         ...(typeof value.jsonPath === "string" ? { jsonPath: value.jsonPath } : {}) }];
@@ -63,7 +63,7 @@ function hasSupportedResultMetadataKey(key: string): boolean {
 
 function hasSupportedResultMetadataPath(value: unknown): value is string {
   if (typeof value !== "string") return false;
-  if (value === "output") return true;
+  if (value === "content") return true;
   const segments = value.split(".");
   if (segments[0] !== "data") return false;
   if (segments.length < 2 || segments.length > RESULT_PATH_SEGMENT_LIMIT)
@@ -93,6 +93,6 @@ function isResultProjectionKind(
 }
 
 function hasSupportedJsonOutputSelector(value: Record<string, unknown>): boolean {
-  if (value.path !== "output") return false;
+  if (value.path !== "content") return false;
   return isToolResultJsonPath(value.jsonPath);
 }

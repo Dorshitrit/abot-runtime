@@ -63,7 +63,7 @@ test.each([
     }
     if (decisions === 2) {
       return { text: JSON.stringify({ decision: {
-        action: "invoke_capability", capabilityId: "read_text", keepToolIds: ["edit_text"], workingDirectory: null,
+        action: "invoke_capability", capabilityId: "read_text", workingDirectory: null,
         selectionControls: { path: "target.txt", start_line: 1, end_line: 1, locator: null },
       } }), meta: {} };
     }
@@ -91,8 +91,9 @@ test.each([
   for (const input of [nextDecision, response]) {
     const native = nativeResult(input, "edit_text");
     expect(native.result).toMatchObject({
-      outcome: "failed", observedEffect: "none", summary: message, adapterResult: expectedRejection,
+      outcome: "failed", observedEffect: "none", adapterResult: expectedRejection,
     });
+    expect(native.message.content.split(message)).toHaveLength(2);
     expect(native.message.toolCallId).toBe(native.result.executionId);
     const messages = input.messages as readonly ChatMessage[];
     const invocation = messages[messages.indexOf(native.message) - 1];

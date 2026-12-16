@@ -15,6 +15,6 @@ export const AUTOMATION_TOOL_EVENT_PRESENTATION: ToolEventPresentation = {
     operationId: { param: "operationId", kind: "string" },
   },
   resultMetadata: {
-    outputPreview: { path: "output", kind: "preview" },
+    outputPreview: { path: "content", kind: "preview" },
   },
 };

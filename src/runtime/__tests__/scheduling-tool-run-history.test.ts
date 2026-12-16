@@ -47,7 +47,7 @@ test("model inspection loads only the recent owned run payloads and preserves hi
       { action: "get", jobId: job.id },
       context,
     );
-    expect(JSON.parse(empty.output)).toEqual({ job, runs: [] });
+    expect(JSON.parse(empty.content)).toEqual({ job, runs: [] });
     const history = Array.from({ length: 60 }, (_, index) => ({
       ...makeSchedulerRun(
         job,
@@ -89,7 +89,7 @@ test("model inspection loads only the recent owned run payloads and preserves hi
       context,
     );
     expect(result.ok).toBe(true);
-    expect(JSON.parse(result.output)).toEqual({ job, runs: history.slice(40) });
+    expect(JSON.parse(result.content)).toEqual({ job, runs: history.slice(40) });
     expect(result.data?.mutationEvidence).toBe(false);
     expect(start).not.toHaveBeenCalled();
     await rename(oldFile + ".held", oldFile);

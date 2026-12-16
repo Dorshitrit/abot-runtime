@@ -72,7 +72,7 @@ for (const policy of ["execution-agent-v1"] as const) {
         "computer_act",
       ]).map((module) => ({ ...module, prepareRequest }));
       const execute = vi.fn(async () =>
-        successResult({ output: "Fixture completed." }),
+        successResult({ content: "Fixture completed." }),
       );
       const effect: ToolModuleDeclaration = {
         definition: {

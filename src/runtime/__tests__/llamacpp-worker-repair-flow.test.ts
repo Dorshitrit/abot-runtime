@@ -21,8 +21,8 @@ test.each(["first-system-only", "all-roles"] as const)(
     const invalid = { remaining: "Read the missing range.", established: rejectedSummary, evidenceRefs };
     const corrected = { remaining: "", established: "Catalog observed.", evidenceRefs };
     const gateway = createGateway(template, [
-      JSON.stringify({ decision: { assessment: invalid, selection: { action: "return_result" } } }),
-      JSON.stringify({ decision: { assessment: corrected, selection: { action: "return_result" } } }),
+      JSON.stringify({ decision: { assessment: invalid, selection: { action: "task_completed" } } }),
+      JSON.stringify({ decision: { assessment: corrected, selection: { action: "task_completed" } } }),
     ]);
     const request = createTestRequestExecutionScope({
       ...base.request, runnerConfig: INVALID_OUTPUT_RUNNER_CONFIG, modelPolicy, modelGatewayClient: gateway.client,

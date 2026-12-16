@@ -46,6 +46,13 @@ function discardRetiredFiles(directory, active) {
   }
 }
 
+function watchConnectionDirectory(resolveDirectory, onChange) {
+  // Closing an FSEvents watcher can block the macOS event loop. Use the existing identity polls there.
+  if (process.platform === "darwin") return;
+  try { return fs.watch(resolveDirectory(), { persistent: false }, onChange); }
+  catch { return undefined; }
+}
+
 function createConnectionStore(directoryName, changedError) {
   const stale = () => new Error(changedError);
 
@@ -126,16 +133,15 @@ function createConnectionStore(directoryName, changedError) {
   // Watch only while a Home preview is retained. If native notifications are
   // unavailable, check the local account marker until the consumer releases it.
   function observeConnectionIdentity(root, onChange) {
-    let watcher, fallback;
+    const watcher = watchConnectionDirectory(() => connectionDirectoryPath(root, directoryName), onChange);
+    let fallback;
     function startFallback() {
       watcher?.close();
       fallback = setInterval(onChange, 1000);
       fallback.unref();
     }
-    try {
-      watcher = fs.watch(connectionDirectoryPath(root, directoryName), { persistent: false }, onChange);
-      watcher.once("error", startFallback);
-    } catch { startFallback(); }
+    if (watcher) watcher.once("error", startFallback);
+    else startFallback();
     return () => {
       watcher?.removeListener("error", startFallback);
       watcher?.close();
@@ -177,9 +183,7 @@ function createConnectionStore(directoryName, changedError) {
     const path = credentialPath(directory, expectedIdentity);
     await verifyWindowsPrivateAccess(path);
     const credentials = validatedCredentials(readPrivateJson(path));
-    let watcher;
-    try { watcher = fs.watch(directory, { persistent: false }, check); }
-    catch { /* Polling and dispatch checks also cover unavailable native watchers. */ }
+    const watcher = watchConnectionDirectory(() => directory, check);
     watcher?.on("error", check);
     const timer = setInterval(check, 100);
     timer.unref();

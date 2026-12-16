@@ -9,12 +9,23 @@ import {
 } from "./format-contract.js";
 
 const OPENAI_GENERIC_SCHEMA_NAME = "runtime_structured_output";
+const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"]);
+const SCHEMA_CHILDREN = new Set([
+  "items", "prefixItems", "additionalItems", "contains", "additionalProperties", "propertyNames",
+  "anyOf", "oneOf", "allOf", "not", "if", "then", "else", "unevaluatedItems", "unevaluatedProperties", "contentSchema",
+]);
 
 export type OpenAISchemaProjectionDiagnostic = Readonly<{
   action: "schema_instruction_injected";
   schemaName: string;
   reason: "openai_root_union_unsupported";
   instructionCharacterCount: number;
+} | {
+  action: "removed";
+  schemaName: string;
+  reason: "openai_unsupported_schema_constraint";
+  keyword: "uniqueItems";
+  path: string;
 }>;
 
 export type OpenAIFormatProjection = Readonly<{
@@ -41,17 +52,49 @@ function emptyProjection(
   };
 }
 
-function standardJsonSchemaFormat(
-  format: ModelGatewayJsonSchemaFormat,
-): Record<string, unknown> {
+function appendPointer(path: string, name: string): string {
+  return path + "/" + name.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+// OpenAI rejects uniqueItems even when counting input tokens. Keep the canonical
+// schema for local validation and only visit sub-schemas, never names or literal data.
+function projectJsonSchemaFormat(format: ModelGatewayJsonSchemaFormat): OpenAIFormatProjection {
+  const diagnostics: OpenAISchemaProjectionDiagnostic[] = [];
+
+  function visit(node: unknown, path: string): unknown {
+    if (!isPlainObject(node)) return node;
+    if (Object.hasOwn(node, "uniqueItems")) {
+      diagnostics.push({
+        action: "removed", schemaName: format.name, reason: "openai_unsupported_schema_constraint",
+        keyword: "uniqueItems", path: path + "/uniqueItems",
+      });
+    }
+    const { uniqueItems: _unsupported, ...projected } = node;
+    for (const [keyword, value] of Object.entries(projected)) {
+      projected[keyword] = projectValue(keyword, value, path + "/" + keyword);
+    }
+    return projected;
+  }
+
+  function projectValue(keyword: string, value: unknown, path: string): unknown {
+    if (SCHEMA_MAPS.has(keyword) && isPlainObject(value)) {
+      return Object.fromEntries(Object.entries(value).map(([name, child]) => [name, visit(child, appendPointer(path, name))]));
+    }
+    if (!SCHEMA_CHILDREN.has(keyword)) return value;
+    if (Array.isArray(value)) return value.map((child, index) => visit(child, path + "/" + index));
+    return visit(value, path);
+  }
+
   return {
-    type: "json_schema",
-    name: format.name,
-    schema: format.schema,
-    ...(format.description === undefined
-      ? {}
-      : { description: format.description }),
-    ...(format.strict === undefined ? {} : { strict: format.strict }),
+    format: {
+      type: "json_schema",
+      name: format.name,
+      schema: visit(format.schema, ""),
+      ...(format.description === undefined ? {} : { description: format.description }),
+      ...(format.strict === undefined ? {} : { strict: format.strict }),
+    },
+    instructions: Object.freeze([]),
+    diagnostics: Object.freeze(diagnostics),
   };
 }
 
@@ -97,7 +140,7 @@ export function projectOpenAIResponsesFormat(
   if (isModelGatewayJsonSchemaFormat(format)) {
     return hasUnsupportedRootUnion(format.schema)
       ? rootUnionFallback(format.name, format.schema)
-      : emptyProjection(standardJsonSchemaFormat(format));
+      : projectJsonSchemaFormat(format);
   }
   if (format.type === "json_object") {
     rejectMisplacedProjectionMetadata(format);
@@ -108,7 +151,7 @@ export function projectOpenAIResponsesFormat(
   if (hasUnsupportedRootUnion(format)) {
     return rootUnionFallback(OPENAI_GENERIC_SCHEMA_NAME, format);
   }
-  return emptyProjection({
+  return projectJsonSchemaFormat({
     type: "json_schema",
     name: OPENAI_GENERIC_SCHEMA_NAME,
     schema: format,

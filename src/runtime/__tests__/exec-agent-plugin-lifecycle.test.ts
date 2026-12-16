@@ -326,8 +326,8 @@ describe("exec plugin process lifecycle", () => {
     });
     expect(result?.stdout).toBe("x".repeat(500));
     expect(result?.stderr).toBe("y".repeat(500));
-    expect(result?.output).not.toContain("x".repeat(500));
-    expect(result?.output).not.toContain("y".repeat(500));
+    expect(result?.content).not.toContain("x".repeat(500));
+    expect(result?.content).not.toContain("y".repeat(500));
   });
 
   test("preserves multi-byte evidence that fits the serialized result budget", async () => {

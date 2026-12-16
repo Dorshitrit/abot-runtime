@@ -11,6 +11,7 @@ const WORKSPACE_PATHS = Object.freeze({
   learning: "/learning",
   memory: "/memory",
   skills: "/skills",
+  tables: "/tables",
   resources: "/resources",
   models: "/models",
   plugins: "/plugins",

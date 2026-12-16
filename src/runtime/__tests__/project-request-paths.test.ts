@@ -26,7 +26,7 @@ const readTarget: ToolModuleDeclaration = {
     const output = await readFile(resolved.absolutePath, "utf8");
     return {
       ok: true,
-      output,
+      content: output,
       producedNewInformation: true,
       data: { root: context!.sharedState!.runtimePaths!.agentWorkDir },
     };
@@ -94,14 +94,14 @@ describe("request-scoped project paths", () => {
           ),
         ),
       );
-      expect(results.map((result) => result.output)).toEqual(["2", "3", "0"]);
+      expect(results.map((result) => result.content)).toEqual(["2", "3", "0"]);
       expect(
         (
           await scoped[0]!.execute({
             tool: "read_target",
             params: { path: "workspace/file.txt" },
           })
-        ).output,
+        ).content,
       ).toBe("1");
       expect(JSON.stringify(fixture.config)).toBe(configBefore);
       expect(process.cwd()).toBe(originalCwd);

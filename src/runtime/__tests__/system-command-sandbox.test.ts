@@ -42,7 +42,8 @@ test("a local sandboxed command bypasses the host shell, host cwd check and elev
   const receipt = await f.command({ ...params, cwd: "project-subdirectory", timeout_ms: 2500 }, { runtimePathResolver: f.paths });
   expect(receipt).toMatchObject({ ok: true, stdout: "command output", stderr: "diagnostics", exitCode: 0,
     data: { appliedFiles: 1, mutationEvidence: true, changeSetId: "stage-1", outputCapture: { complete: true, stdoutBytes: 14 } } });
-  expect(receipt.data?.mutationGrounding).toContain("ABot wrote 1 file");
+  expect(receipt.change?.content).toContain("ABot wrote 1 file");
+  expect(receipt.content).not.toContain("ABot wrote 1 file");
   expect(receipt.data?.eventMeta).toMatchObject({sandboxFiles: {source: "local", changeSetId: "stage-1"}});
   expect(start).toHaveBeenCalledWith(expect.objectContaining({ command: "demo", cwd: "project-subdirectory", timeoutMs: 2500 }), f.paths);
   const capture = receipt.data!.outputCapture as { id: string };
@@ -60,8 +61,8 @@ test("SYSTEM reports an untouched original separately from an unconfirmed write 
     paths: {pending: ["stale.txt"], unconfirmed: ["maybe.txt"]}}};
   const f = await local(async () => resultProcess({exitCode: 0, changeSetId: "review", workspace}));
   const receipt = await f.command(params);
-  expect(receipt.output).toContain('awaiting review and has not been applied to the project ("stale.txt")');
-  expect(receipt.output).toContain('could not confirm the write outcome for 1 file change ("maybe.txt")');
+  expect(receipt.change?.content).toContain('awaiting review and has not been applied to the project ("stale.txt")');
+  expect(receipt.change?.content).toContain('could not confirm the write outcome for 1 file change ("maybe.txt")');
   expect(receipt.data).not.toHaveProperty("mutationEvidence");
 });
 
@@ -73,7 +74,7 @@ test("SYSTEM keeps the write receipt when the output does not fit delivery", asy
   const result = await f.command(params);
   expect(result).toMatchObject({ ok: false, errorCode: "system_output_delivery_pending",
     data: { appliedFiles: 2, mutationEvidence: true, outputDelivery: "pending" } });
-  expect(result.output).toContain("ABot wrote 2 files to the selected project.");
+  expect(result.change?.content).toContain("ABot wrote 2 files to the selected project.");
   expect(result.data).not.toHaveProperty("changeSetId");
   expect(start).toHaveBeenCalledOnce();
 });

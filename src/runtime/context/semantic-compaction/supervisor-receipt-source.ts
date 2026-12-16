@@ -1,3 +1,4 @@
+import { projectResultSummary } from "../../orchestration/capability-adapters/result-content.js";
 import type {
   RoleCallFrame,
   RoleCallLedgerHead,
@@ -162,11 +163,11 @@ function isCompletedWorkChild(
 function projectReceipt(head: RoleCallLedgerHead, execution: RoleCapabilityExecution): RequestToolResult {
   const {
     adapterResult: _adapterResult,
-    referenceData: _referenceData,
+    assessment: _assessment,
     acceptedAction: _acceptedAction,
     ...receipt
   } = projectCanonicalRequestToolResult(head, execution);
-  return Object.freeze(receipt);
+  return Object.freeze({ ...receipt, summary: projectResultSummary(execution) });
 }
 
 function readReceiptSourceBinding(source: SemanticCompactionSource): Readonly<{

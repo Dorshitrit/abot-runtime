@@ -386,7 +386,7 @@ An operation may declare `outputChannels` alongside `summary`, for example `{"te
 This passive declaration describes the saved Studio channels, not every field in a chat tool result; it changes no execution or binding behavior.
 Only selected Studio `prepare_draft` operations expose it to models; ordinary tool summaries and discovery stay concise. Whole Data bindings do not need field pointers.
 
-Declare `resultDataSchema` to document the successful `data` field for that operation. Code Mode shows it only after entry. Each nested call returns `{ output: string, data: ... }`. Omit the schema for an unknown shape. A missing data value becomes `null`.
+Declare `resultDataSchema` to document the successful `data` field for that operation. Code Mode shows it only after entry. Each nested call returns `{ content: string, summary?: string, data: ... }`. Omit the schema for an unknown shape. A missing data value becomes `null`.
 Supported JSON Schema forms are `object` with `properties` and optional `required`, `array` with `items`, primitives (`string`, `number`, `integer`, `boolean`, `null`), and a nonempty `anyOf`. Additional result fields may occur.
 A declaration can contain 256 nodes, with 16 levels below the root and up to 512 characters per `description`. The entire schema, including property names, must fit in 8 KiB of compact UTF-8 JSON.
 
@@ -543,7 +543,7 @@ export default defineRuntimePlugin(() => {
           maxLength: 1024,
         });
         return successResult({
-          output: `Found one bounded result for ${query}.`,
+          content: `Found one bounded result for ${query}.`,
           data: { hasData: true, itemCount: 1 },
         });
       },
@@ -590,9 +590,9 @@ declared capability catalog; a handler that cannot operate without one must
 return a clear plugin-owned configuration error.
 
 Every handler must return one plain JSON-safe result object. Set `ok`
-explicitly, provide the required string `output` and boolean
+explicitly, provide the required string `content` and boolean
 `producedNewInformation`, and place structured operation facts needed by later
-steps in `data`. JSON-safe here means primitives, plain objects, and dense
+steps in `data`. Use `summary` for a distinct description and `change` for an independent change receipt with its own `content` and optional `summary`. JSON-safe results use primitives, plain objects and dense
 arrays with finite numbers: no functions, symbols, accessors, cycles, class
 instances, or other non-plain prototypes. Results use a 256 KiB serialized
 envelope boundary. A context-aware host exposes `context.resultBudget`; pass it
@@ -600,7 +600,7 @@ to `deliverPluginTextResult(result, ["stdout", "stderr"], context.resultBudget)`
 to hand exact large text to the existing context manager. The helper keeps
 ordinary results unchanged. When needed, it declares `contextTextFields` on
 the original result; metadata and references still count toward the byte limit.
-Only `output`, `stdout`, and `stderr` are eligible string fields. The Runtime
+Only `content`, `stdout`, and `stderr` are eligible string fields. The Runtime
 retains their full content and applies token admission and compaction before
 model invocation. This does not manage the plugin's output storage or RAM.
 Hosts without this contract and plugins that do not opt in retain their
@@ -627,7 +627,7 @@ import { mutationSuccessResult } from "@abot-ai/runtime/plugin-sdk";
 
 // apiReceipt is the result of a completed write already confirmed by this handler.
 return mutationSuccessResult({
-  output: "The article was published.",
+  content: "The article was published.",
   data: apiReceipt,
 }, context.resultBudget);
 ```

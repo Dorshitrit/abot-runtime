@@ -117,7 +117,7 @@ export function supervisionApprovalFixture() {
     outcome: "succeeded",
     observedEffect: "observation",
     summary: `Target ${TARGET}.`,
-    referenceData: `${RAW_EVIDENCE}:${"source detail ".repeat(700)}:${TARGET}`,
+    content: `${RAW_EVIDENCE}:${"source detail ".repeat(700)}:${TARGET}`,
     references: [{ kind: "tool_target", target: TARGET }],
     exactResult: {
       kind: "generic_capability_result_v1",
@@ -163,7 +163,7 @@ export function supervisionApprovalFixture() {
         return encode({
           action: "invoke_capability",
           capabilityId: "read_source",
-          ...(rootTurns === 2 ? { workingDirectory: ".", keepToolIds: [descriptor.capabilityId] } : {}),
+          ...(rootTurns === 2 ? { workingDirectory: "." } : {}),
         });
       selected = true;
       return encode({

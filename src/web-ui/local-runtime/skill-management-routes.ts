@@ -100,6 +100,7 @@ const ERROR_STATUSES: Readonly<Record<string, number>> = Object.freeze({
   knowledge_skill_not_found: 404,
   knowledge_skill_read_only: 403,
   knowledge_skill_revision_conflict: 409,
+  knowledge_skill_name_duplicate: 409,
   knowledge_skill_revision_limit: 409,
   knowledge_skill_archived: 409,
   knowledge_skill_input_invalid: 400,

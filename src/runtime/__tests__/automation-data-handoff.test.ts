@@ -65,12 +65,12 @@ function toolFixture(sourceSucceeds: boolean) {
   const registrations = [source, sink];
   const execute = vi.fn(async (call: ToolCall): Promise<ToolExecutionResult> => {
     if (call.tool === sourceOperation.toolName) return sourceSucceeds
-      ? { ok: true, tool: call.tool, output: `Observed ${invoiceId}`,
+      ? { ok: true, tool: call.tool, content: `Observed ${invoiceId}`,
           producedNewInformation: true, data: { invoiceId } }
-      : { ok: false, tool: call.tool, output: "Source unavailable",
+      : { ok: false, tool: call.tool, content: "Source unavailable",
           producedNewInformation: false, errorCode: "source_unavailable" };
     if (call.tool === sinkOperation.toolName) return {
-      ok: true, tool: call.tool, output: "Recorded", producedNewInformation: true,
+      ok: true, tool: call.tool, content: "Recorded", producedNewInformation: true,
     };
     throw new Error(`unexpected_tool:${call.tool}`);
   });
@@ -229,7 +229,7 @@ test("sends a different run-owned file path to a direct tool on each run", async
 test.each([false, 0, null])("retains a tool's present %j structured output through the model handoff", async (data) => {
   const tools = toolFixture(true);
   tools.execute.mockImplementation(async (call) => ({ ok: true, tool: call.tool,
-    output: "Observed", producedNewInformation: true, data: { value: data } }));
+    content: "Observed", producedNewInformation: true, data: { value: data } }));
   const fixture = await createSchedulerRuntimeFixture("execution-agent-v1", undefined, tools.registry);
   fixtures.push(fixture);
   const observed = scriptModel(fixture);

@@ -20,6 +20,56 @@ async function setup() {
 }
 
 test.each([
+  { name: "empty", body: "" },
+  { name: "multiline", body: "\uFEFFשלום\r\n🙂\r\n" },
+  { name: "maximum size", body: "🙂".repeat(65_536) },
+])("$name creation returns a lightweight whole-file reference without an intervening read", async ({ body }) => {
+  const { fixture, request, file } = await setup();
+  const path = "text.txt";
+  const create = await request.prepareBody("create_text", { path }, body);
+  const result = await create.prepared.execute();
+  if (result.status !== "executed") throw new Error("expected_creation");
+  expect(result.result.ok).toBe(true);
+  const range_ref = result.result.data?.range_ref;
+  expect(range_ref).toMatch(/^range:[a-f0-9-]{36}$/u);
+  expect(result.operationInputReferences).toEqual(["edit_text", "insert_text_after"].map(consumerOperationId => ({
+    kind: "operation_input", consumerOperationId, inputParam: "range_ref", value: range_ref,
+  })));
+  expect(result.result.content).toContain(`range_ref: ${range_ref}`);
+  expect(result.result.content.length).toBeLessThan(300);
+  const state = JSON.parse(JSON.stringify(request.state.snapshot()));
+  const [saved] = state["filesystem-ea.v1"].ranges;
+  expect(saved).toMatchObject({ id: range_ref, start: 0, end: body.length });
+  expect(saved).not.toHaveProperty("text");
+  expect(Buffer.byteLength(JSON.stringify(state))).toBeLessThan(2000);
+  const restored = await fixture.request({ state });
+  const edit = await restored.prepareBody("edit_text", { path, range_ref }, "final\n");
+  expect(edit.source.context.sourceText).toBe(body);
+  expect(await edit.prepared.execute()).toMatchObject({ result: { ok: true } });
+  expect(await readFile(file, "utf8")).toBe("final\n");
+});
+
+test.each([false, true])("append after creation checks the current version (changed: %s)", async changed => {
+  const { request, file } = await setup();
+  const path = "text.txt";
+  const create = await request.prepareBody("create_text", { path }, "first\n");
+  const created = await create.prepared.execute();
+  if (created.status !== "executed") throw new Error("expected_creation");
+  const controls = { path, range_ref: created.result.data?.range_ref };
+  const insert = await request.prepareBody("insert_text_after", controls, "last\n");
+  expect(insert.source.context).toMatchObject({ mode: "append_after", anchorSuffix: "first\n" });
+  if (!changed) {
+    expect(await insert.prepared.execute()).toMatchObject({ result: { ok: true } });
+    expect(await readFile(file, "utf8")).toBe("first\nlast\n");
+    return;
+  }
+  await writeFile(file, "external\n");
+  await expect(request.prepareBody("edit_text", controls, "bad")).rejects.toMatchObject({ code: "filesystem_target_changed" });
+  expect(await insert.prepared.execute()).toMatchObject({ result: { ok: false } });
+  expect(await readFile(file, "utf8")).toBe("external\n");
+});
+
+test.each([
   { name: "ordinary", original: "old\r\n", replacement: "new\r\n" },
   { name: "unchanged", original: "same\r\n", replacement: "same\r\n" },
   { name: "delete", original: "remove\n", replacement: "" },
@@ -37,7 +87,7 @@ test.each([
   const fresh = result.result.data?.range_ref;
   expect(fresh).toMatch(/^range:[a-f0-9-]{36}$/u);
   expect(fresh).not.toBe(read.data?.range_ref);
-  expect(result.result.output).toContain(`range_ref: ${fresh}`);
+  expect(result.result.content).toContain(`range_ref: ${fresh}`);
   expect(await readFile(file, "utf8")).toBe(replacement);
   const state = JSON.parse(JSON.stringify(request.state.snapshot()));
   const saved = state["filesystem-ea.v1"].ranges.find((range: { id: unknown }) => range.id === fresh);
@@ -110,7 +160,7 @@ test("fresh reference survives canonical result capture and the actual EA OpenAI
     intent: "Change selected text.", controlsJson: JSON.stringify({ path: "text.txt", range_ref: read.data?.range_ref }) });
   const execution = f.ledger.current().state.capabilityExecutions.at(-1)!;
   await f.commit({ authority: "runtime", type: "settle_capability_execution", callId: call.callId, executionId: execution.executionId,
-    outcome: "succeeded", observedEffect: "mutation", summary: result.result.output, exactResult });
+    outcome: "succeeded", observedEffect: "mutation", summary: result.result.content, exactResult });
   const head = f.ledger.current();
   const input = buildExecutionAgentInput(f.request, { head, call: activeEvidenceCall(head),
     steeringSnapshot: f.steering.snapshot(), includeAcknowledgement: false, includeTitle: false, allowPlanner: true, allowAuditor: true });

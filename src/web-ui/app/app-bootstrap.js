@@ -21,6 +21,7 @@ export async function bootstrapWebApp({
   learning,
   notifications,
   skills,
+  tables,
   informationBasket,
   schedules,
   projects,
@@ -92,6 +93,7 @@ export async function bootstrapWebApp({
   for (const control of [shell, ...bindables, spark]) control.bind();
   bindEvents();
   skills?.bind();
+  tables?.bind();
   informationBasket?.bind();
   renderComposer();
   selection.renderPermissionMode();
@@ -118,6 +120,7 @@ export async function bootstrapWebApp({
       : fallback;
   preferences.saveEnvironmentId(dom.environmentSelect.value);
   navigation?.bindings.initializeEnvironment?.();
+  tables?.refreshAvailability();
   learning?.environmentChanged();
   spark.environmentChanged();
   void agents.environmentChanged();

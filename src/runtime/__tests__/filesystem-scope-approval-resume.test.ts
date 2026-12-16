@@ -45,7 +45,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         await writeFile(target.absolutePath, "exact approved body", {
           flag: "wx",
         });
-        return successResult({ output: "Created the exact requested file." });
+        return successResult({ content: "Created the exact requested file." });
       },
     );
     const module: ToolModuleDeclaration = {
@@ -78,8 +78,9 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
               required: ["path"],
             },
           },
-          ...["inspect_marker", "discard_marker"].map(operationId => ({
-            operationId, summary: "Check a fixture marker.", effect: "read_only" as const, approval: "request_policy" as const,
+          ...["inspect_marker", "discard_marker", "inspect_archive"].map(operationId => ({
+            operationId, summary: operationId === "inspect_archive" ? "Check the archive." : "Check a fixture marker.",
+            effect: "read_only" as const, approval: "request_policy" as const,
             input: { type: "object" as const, additionalProperties: false as const, properties: {}, required: [] },
           })),
         ],
@@ -106,11 +107,13 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       if (inspectRestoredOffer && input.modelStep === "execution.decision") {
         inspectRestoredOffer = false;
         expect(offer).toMatchObject({ query: "marker" });
-        expect(offer!.matches).toHaveLength(2);
-        for (const capabilityId of ["save_file", "inspect_marker"])
+        expect(offer!.matches).toHaveLength(3);
+        for (const capabilityId of ["save_file", "inspect_marker", "discard_marker"]) {
           expect(offer!.matches).toContainEqual(expect.objectContaining({ capabilityId }));
+          expect(JSON.stringify(input.format)).toContain(JSON.stringify(capabilityId));
+        }
         expect(offer).not.toHaveProperty("latestSearch");
-        expect(JSON.stringify(input.format)).not.toContain('"discard_marker"');
+        expect(JSON.stringify(input.format)).not.toContain('"inspect_archive"');
         expect(JSON.stringify(input.format)).not.toContain('"keepToolIds"');
       }
       if (input.modelStep === "execution.decision" && offer && !requestedMissingTool) {
@@ -154,7 +157,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       if (selected.action === "search_tools") selected.query = "marker";
       if (input.modelStep === "execution.decision" && selected.action === "invoke_capability") {
         expect(offer).toMatchObject({ latestSearch: { query: "unmatched", outcome: "no_matches" } });
-        selected.keepToolIds = ["inspect_marker"];
+        expect(JSON.stringify(input.format)).not.toContain('"keepToolIds"');
       }
       if (Object.hasOwn(selected, "workingDirectory")) {
         selected.workingDirectory = "LUNA";

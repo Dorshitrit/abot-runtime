@@ -20,10 +20,10 @@ export function createCalendarHandler(root: string, identity: string, tool: stri
         const token = await getCalendarAccessToken(credentials, active);
         return callCalendarRead({ token, signal: active, fetchImpl: fetch, assertCurrent }, operation, params);
       });
-      const output = evidence.operation === "suggest_time" && !evidence.availabilityCheckedForAll
+      const content = evidence.operation === "suggest_time" && !evidence.availabilityCheckedForAll
         ? "Google could not check every requested attendee. Suggestions cover only the checked calendars."
         : "Google Calendar returned the available data for this read.";
-      return successResult({ output, data: { ...evidence, authority: "untrusted_calendar_content",
+      return successResult({ content, data: { ...evidence, authority: "untrusted_calendar_content",
         observationMeta: { kind: "volatile_external", carryPolicy: "never" } } }, context.resultBudget);
     } catch (error) {
       if (context.abortSignal?.aborted) return failureResult({ errorCode: "calendar_cancelled", message: "Calendar read cancelled.", interruption: "aborted" });

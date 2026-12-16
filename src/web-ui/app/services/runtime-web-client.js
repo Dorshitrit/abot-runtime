@@ -3,6 +3,7 @@ import { createRuntimeMaintenanceRequests } from "./runtime-web-client/runtime-m
 import { createChatgptAccountRequests } from "./runtime-web-client/chatgpt-accounts.js";
 import { createInformationBasketRequests } from "./runtime-web-client/information-basket.js";
 import { createSkillRequests } from "./runtime-web-client/skills.js";
+import { createTableRequests } from "./runtime-web-client/tables.js";
 import { createStepTimeoutRequests } from "./runtime-web-client/step-timeout.js";
 import { createModelParameterRequests } from "./runtime-web-client/model-parameters.js";
 import { createNotificationRequests } from "./runtime-web-client/notifications.js";
@@ -407,6 +408,7 @@ export function createRuntimeWebClient({
     ...createToolApprovalRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createNotificationRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createSkillRequests({ requestApi, getEnvironmentId, getConfig }),
+    ...createTableRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createInformationBasketRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createSparkChatRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createSparkHomeRequests({ requestApi, resolveApiPath, getEnvironmentId, getConfig }),

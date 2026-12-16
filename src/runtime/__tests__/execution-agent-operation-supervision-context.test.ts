@@ -128,7 +128,7 @@ describe("Execution Agent operation supervision context", () => {
         outcome: "succeeded" as const,
         observedEffect: "observation" as const,
         summary: exactResult,
-        referenceData: `${exactResult}-reference`,
+        content: `${exactResult}-reference`,
       };
     });
     const prepare = vi.fn<
@@ -194,7 +194,7 @@ describe("Execution Agent operation supervision context", () => {
                   outcome: "succeeded",
                   observedEffect: "observation",
                   summary: exactResults[1],
-                  referenceData: `${exactResults[1]}-reference`,
+                  content: `${exactResults[1]}-reference`,
                 },
               },
             },
@@ -268,7 +268,7 @@ describe("Execution Agent operation supervision context", () => {
     expect(observation?.results).toEqual(exactResults.map((summary, index) => expect.objectContaining({
       executionId: `capability-execution-${index + 1}`, capabilityId: descriptor.capabilityId, representation: "original",
       adapterResult: expect.objectContaining({ payload: { outcome: "succeeded", observedEffect: "observation",
-        summary, referenceData: `${summary}-reference` } }),
+        summary, content: `${summary}-reference` } }),
     })));
     expect(execute).toHaveBeenCalledTimes(2);
     expect(prepare).toHaveBeenCalledTimes(3);

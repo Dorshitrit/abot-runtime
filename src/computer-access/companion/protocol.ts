@@ -1,3 +1,4 @@
+import { hasValidResultContent } from "../../capabilities/result-content.js";
 import type { ToolImplementationOutput } from "../../plugin-sdk/index.js";
 import type { ObservationControl } from "./observation-protocol.js";
 import type { PassiveCollectorEvent } from "../../shared/passive-observation.js";
@@ -144,5 +145,5 @@ export function isHostToolResult(
   if (typeof value.ok !== "boolean") return false;
   if (typeof value.producedNewInformation !== "boolean") return false;
   if (value.data !== undefined && !isHostRecord(value.data)) return false;
-  return typeof value.output === "string";
+  return hasValidResultContent(value);
 }

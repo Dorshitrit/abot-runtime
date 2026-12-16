@@ -70,7 +70,7 @@ const tools = createConfiguredToolRegistry(config, [
         await new Promise(() => {});
       }
       await appendFile(effectPath, "effect\n");
-      return successResult({ output: "Done." });
+      return successResult({ content: "Done." });
     },
   },
 ]);

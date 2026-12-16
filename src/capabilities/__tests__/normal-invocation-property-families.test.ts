@@ -22,7 +22,7 @@ function register(extension: Record<string, unknown> = {}) {
       name: "bounded_lookup", description: "Inspect a bounded resource.",
       routingCapability: "semantic_lookup", catalogGroups: ["read"],
     },
-    implementation: async () => ({ ok: true, output: "unused", producedNewInformation: false }),
+    implementation: async () => ({ ok: true, content: "unused", producedNewInformation: false }),
     normalInvocation: { version: 1, operations: [{
       operationId: "inspect_resource", summary: "Inspect a selected resource window.",
       input: {

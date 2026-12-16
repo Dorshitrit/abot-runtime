@@ -168,8 +168,8 @@ async function createLedger(requestId: string): Promise<RoleCallLedger> {
 
 async function settleRootCapability(
   ledger: RoleCallLedger,
-  referenceData: string,
-  exactReferenceData: string = referenceData,
+  content: string,
+  exactContent: string = content,
 ): Promise<void> {
   const root = requireActiveCall(ledger.current());
   const begun = await ledger.apply({
@@ -196,7 +196,7 @@ async function settleRootCapability(
     outcome: "succeeded",
     observedEffect: "observation",
     summary: "Observed the exact requested state.",
-    referenceData,
+    content,
     references: [{ kind: "tool_target", target: "result.txt" }],
     exactResult: {
       kind: "generic_capability_result_v1",
@@ -207,7 +207,7 @@ async function settleRootCapability(
         outcome: "succeeded",
         observedEffect: "observation",
         summary: "Observed the exact requested state.",
-        referenceData: exactReferenceData,
+        content: exactContent,
       },
       references: [{ kind: "tool_target", target: "result.txt" }],
     },

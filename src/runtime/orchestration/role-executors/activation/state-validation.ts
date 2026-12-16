@@ -387,8 +387,7 @@ function validateSettledExecution(
     execution.status !== "settled" ||
     execution.outcome === null ||
     execution.observedEffect === null ||
-    execution.summary === null ||
-    execution.summary.length === 0
+    !execution.exactResult
   ) {
     return "execution_not_settled";
   }

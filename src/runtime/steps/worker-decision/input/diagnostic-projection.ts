@@ -1,3 +1,4 @@
+import { resultTextCounts } from "../../../orchestration/capability-adapters/result-content.js";
 import { projectWorkerCapabilityAffordances } from "../capability-affordances.js";
 import { projectWorkerCapabilitySelectionCatalog } from "../capability-catalog.js";
 import {
@@ -80,12 +81,12 @@ export function traceWorkerDecisionInputProjection(
     continuationMessageCount: continuationMessages.length,
     settledCapabilityResultCount: options.requestToolResults.results.length,
     settledCapabilitySummaryLength: options.requestToolResults.results.reduce(
-      (total, result) => total + result.summary.length,
+      (total, result) => total + resultTextCounts(result).summaryChars,
       0,
     ),
-    settledCapabilityReferenceDataSourceLength:
+    settledCapabilityContentSourceLength:
       options.requestToolResults.results.reduce(
-        (total, result) => total + (result.referenceData?.length ?? 0),
+        (total, result) => total + resultTextCounts(result).contentChars,
         0,
       ),
     requestToolResultsProjection: resolveRequestToolResultsProjection(options),

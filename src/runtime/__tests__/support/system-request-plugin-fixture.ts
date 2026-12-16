@@ -61,13 +61,13 @@ export function systemRequestPluginFixture(
   nativeTargets: readonly SystemTarget[] = [linuxNativeTarget],
 ) {
   const native = vi.fn<ToolImplementation>(async () =>
-    successResult({ output: "Native operation settled." }),
+    successResult({ content: "Native operation settled." }),
   );
   const readHostStatus = vi.fn<SystemHostConnection["readHostStatus"]>(
     async () => connectedSystemHost,
   );
   const remoteResult = successResult({
-    output: "Remote operation settled.",
+    content: "Remote operation settled.",
     data: { transport: "host_companion" },
   });
   const commandOutput = "Captured command output.";
@@ -87,13 +87,13 @@ export function systemRequestPluginFixture(
     if (call.operation === "system_command_capture") return commandReceipt;
     if (call.operation === "system_command_output") {
       const offset = call.params.offset as number;
-      return successResult({ output: "Fixture output chunk.", data: {
+      return successResult({ content: "Fixture output chunk.", data: {
         captureId, stream: call.params.stream, offset,
         bytes: bytes.subarray(offset, offset + SYSTEM_OUTPUT_CHUNK_BYTES).toString("base64"),
       } });
     }
     if (call.operation === "system_command_output_close")
-      return successResult({ output: "Fixture transfer closed." });
+      return successResult({ content: "Fixture transfer closed." });
     return remoteResult;
   });
   const observeTargets = vi.fn(async () => ({

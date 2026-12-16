@@ -71,7 +71,6 @@ type RootContractAction =
     }>
   | Readonly<{
       action: "invoke_capability";
-      keepToolIds?: readonly string[];
       capabilityId: string;
       intent?: string;
       authoringObjective?: string;
@@ -82,7 +81,6 @@ type RootContractAction =
     }>
   | Readonly<{
       action: "invoke_capabilities";
-      keepToolIds?: readonly string[];
       invocations: readonly Readonly<{
         capabilityId: string;
         intent?: string;

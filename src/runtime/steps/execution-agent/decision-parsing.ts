@@ -20,10 +20,13 @@ import {
   type ExecutionAgentDecisionParseResult,
   type ExecutionAgentDecisionValidationIssue,
 } from "./contracts.js";
-import { offeredCodeModeEntryIds, offeredToolRetentionIds, prepareExecutionAgentDecisionContract } from "./format.js";
+import { offeredCodeModeEntryIds, prepareExecutionAgentDecisionContract } from "./format.js";
 import { TOOL_QUERY_MAX_LENGTH } from "../../orchestration/capability-adapters/tool-search.js";
+import { bindSkillRead } from "./skill-reading.js";
+import { runNoteProperties } from "./run-notes.js";
+import { bindReferenceAction } from "./reference-action.js";
 import {
-  READ_RESULT_LINES_ACTION, SEARCH_RESULT_TEXT_ACTION, parseResultLookupDecision,
+  READ_RESULT_LINES_ACTION, SEARCH_RESULT_TEXT_ACTION, parseResultLookupDecision, resultSelection,
 } from "./result-range-contract.js";
 import {
   buildCapabilitySelectionRepairReference,
@@ -110,7 +113,9 @@ function parseExecutionAgentActionOutput(
   const entryIds = offeredCodeModeEntryIds(options);
   const action = readAction(record.action);
   const selectedAction = action === "enter_code_mode" && !entryIds.length ? undefined : action;
-  if (!selectedAction) {
+  const direct = options.referenceAction;
+  const selectsReference = direct !== undefined && record.action === direct.name;
+  if (!selectedAction && !selectsReference) {
     issues.push(
       issue(
         "execution_agent_action_invalid",
@@ -121,24 +126,17 @@ function parseExecutionAgentActionOutput(
   }
   const presentation = parsePresentation(record, contract, issues);
   let decision: ExecutionAgentDecision | undefined;
-  const retainableIds = offeredToolRetentionIds(options);
-  const selectsTools = retainableIds !== undefined &&
-    (selectedAction === "invoke_capability" || selectedAction === "invoke_capabilities");
-  const retentionKeys = selectsTools && Object.hasOwn(record, "keepToolIds") ? ["keepToolIds"] : [];
-  let keepToolIds: readonly string[] | undefined;
-  if (selectsTools) {
-    const offered = new Set(retainableIds);
-    // In unstructured provider output, omission keeps just the invoked tools.
-    const ids = Object.hasOwn(record, "keepToolIds") ? record.keepToolIds : [];
-    if (Array.isArray(ids) && ids.length <= offered.size && ids.every(id => offered.has(id)) && new Set(ids).size === ids.length) {
-      keepToolIds = ids;
-    } else {
-      issues.push(issue("execution_agent_tool_retention_invalid", "decision.keepToolIds",
-        "Choose distinct additional tools from the current offer, or use an empty array."));
-    }
-  }
 
-  if (selectedAction === "search_tools") {
+  if (selectsReference) {
+    const bound = bindReferenceAction(direct, record, presentationKeys(contract), issues);
+    if (bound) decision = { action: "invoke_capability", ...bound, ...presentation };
+  } else if (selectedAction === "read_skills") {
+    exactKeys(record, ["action", "names", ...presentationKeys(contract)], issues, "decision");
+    const read = bindSkillRead(options.skillRead, record.names);
+    if (read) decision = { action: "invoke_capability", ...read, ...presentation };
+    else issues.push(issue("execution_agent_skill_selection_invalid", "decision.names",
+      "Choose distinct full names from the current Available Skills, covering at most eight documents."));
+  } else if (selectedAction === "search_tools") {
     if (!options.allowToolSearch) {
       issues.push(issue("execution_agent_tool_search_unavailable", "decision.action", "Tool search is unavailable in this decision."));
     }
@@ -223,7 +221,6 @@ function parseExecutionAgentActionOutput(
     });
     const expectedKeys = [
       ...invocation.expectedKeys,
-      ...retentionKeys,
       ...(contract.includeWorkingDirectory ? ["workingDirectory"] : []),
       ...presentationKeys(contract),
     ];
@@ -238,7 +235,6 @@ function parseExecutionAgentActionOutput(
         action: "invoke_capability",
         ...invocation.value,
         ...(workingDirectory ? { workingDirectory } : {}),
-        ...(keepToolIds ? { keepToolIds } : {}),
         ...presentation,
       };
     }
@@ -248,7 +244,6 @@ function parseExecutionAgentActionOutput(
       [
         "action",
         "invocations",
-        ...retentionKeys,
         ...(contract.includeWorkingDirectory ? ["workingDirectory"] : []),
         ...presentationKeys(contract),
       ],
@@ -266,12 +261,22 @@ function parseExecutionAgentActionOutput(
         action: "invoke_capabilities",
         invocations,
         ...(workingDirectory ? { workingDirectory } : {}),
-        ...(keepToolIds ? { keepToolIds } : {}),
         ...presentation,
       };
     }
+  } else if (selectedAction === "run_notes") {
+    exactKeys(record, ["action", "mode", "text", ...presentationKeys(contract)], issues, "decision");
+    const text = validateBoundedText({ value: record.text, maximumLength: runNoteProperties.text.maxLength,
+      code: "invalid_run_note", path: "decision.text", label: "Run note or query", issues });
+    if (!options.allowRunNotes || (record.mode !== "save" && record.mode !== "search")) {
+      issues.push(issue("invalid_run_note", "decision.mode", "Use an offered run_notes mode."));
+    } else if (text) decision = { action: "run_notes", mode: record.mode, text, ...presentation };
   } else if (selectedAction === READ_RESULT_LINES_ACTION || selectedAction === SEARCH_RESULT_TEXT_ACTION) {
     const lookup = parseResultLookupDecision(selectedAction, record, contract.allowResultRange, presentationKeys(contract), issues);
+    if (lookup && options.replayedResultSelection === JSON.stringify(resultSelection(lookup))) {
+      issues.push(issue("execution_result_lookup_repeated", "decision",
+        "This exact selection was already delivered twice. Use the available evidence, nextStartLine if present, or a different selection."));
+    }
     if (lookup) decision = { ...lookup, ...presentation };
   } else if (selectedAction === "invoke_planner") {
     exactKeys(

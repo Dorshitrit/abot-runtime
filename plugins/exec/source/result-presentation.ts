@@ -1,6 +1,7 @@
 import {
   deliverPluginTextResult,
   projectSandboxWriteReceipt,
+  type ResultContent,
   type ToolImplementationOutput,
   type ToolResultBudget,
 } from "../../../src/plugin-sdk/index.js";
@@ -32,16 +33,16 @@ function streamReceipt(
 }
 
 function renderedOutput(lines: readonly string[]): Readonly<{
-  output: string;
+  content: string;
   metadata: ExecStreamMetadata;
 }> {
-  const output = lines.join("\n");
+  const content = lines.join("\n");
   return Object.freeze({
-    output,
+    content,
     metadata: Object.freeze({
       truncated: false,
-      originalChars: output.length,
-      returnedChars: output.length,
+      originalChars: content.length,
+      returnedChars: content.length,
       omittedChars: 0,
     }),
   });
@@ -85,7 +86,7 @@ export function runningResult(
     errorCode: "exec_process_running",
     error:
       "The command is still running. Continue it with exec_wait using the returned process ID and cursor.",
-    output: rendered.output,
+    content: rendered.content,
     stdout: snapshot.stdout.text,
     stderr: snapshot.stderr.text,
     data: {
@@ -116,15 +117,10 @@ async function captureFilesystemDelta(
   }
 }
 
-type ExecFilesystemEvidenceProjection = Readonly<{
-  outputLines: readonly string[];
-  mutationGrounding: string;
-}>;
-
 function projectExecFilesystemEvidence(
   delta: ExecFilesystemDelta,
   logicalRoot: string,
-): ExecFilesystemEvidenceProjection {
+): ResultContent {
   const effects = delta.actions.map(renderExecFilesystemEffect);
   const omittedEffectCount = Math.max(
     0,
@@ -134,14 +130,8 @@ function projectExecFilesystemEvidence(
     omittedEffectCount > 0
       ? `- ${omittedEffectCount} additional changed ${omittedEffectCount === 1 ? "entry" : "entries"} omitted by the ${delta.observation.actionLimit}-effect projection limit.`
       : undefined;
-  const outputLines = Object.freeze([
-    "Filesystem effects observed:",
-    ...effects,
-    ...(omittedEffectLine ? [omittedEffectLine] : []),
-  ]);
   return Object.freeze({
-    outputLines,
-    mutationGrounding: [
+    content: [
       "Observed post-command filesystem effects (settled tool evidence; not command intent, semantic verification, or complete artifact content):",
       `- observation root: ${logicalRoot}`,
       `- observation complete: ${delta.observation.complete}`,
@@ -182,16 +172,16 @@ export async function finalizeExecResult(params: {
   const filesystemDelta = execution.sandboxed ? null : await captureFilesystemDelta(execution);
   const writes = execution.sandboxed ? projectSandboxWriteReceipt(snapshot) : undefined;
   const filesystemSummary = execution.sandboxed
-    ? writes?.summary || "Execution environment: sandbox."
+    ? "Execution environment: sandbox."
     : summarizeExecFilesystemObservation(filesystemDelta, execution.cwd.logicalPath);
   const observedStateChange = filesystemDelta?.observedStateChange === true || writes?.data.mutationEvidence === true;
-  const filesystemEvidence =
+  const change =
     observedStateChange && filesystemDelta
       ? projectExecFilesystemEvidence(
           filesystemDelta,
           execution.cwd.logicalPath,
         )
-      : null;
+      : writes?.change;
   const commandHasData = snapshot.stdout.sawOutput || snapshot.stderr.sawOutput;
   const ok = exitCode === 0 || cancellationIsSuccess;
   const inconclusiveSuccess =
@@ -217,7 +207,6 @@ export async function finalizeExecResult(params: {
       ...(execution.sandboxed && snapshot.workspace ? [
         `The isolated copy contained ${snapshot.workspace.includedFiles} files. Excluded entries: ${snapshot.workspace.excludedInputs} at input and ${snapshot.workspace.excludedOutputs} at export.`,
       ] : []),
-      ...(filesystemEvidence ? filesystemEvidence.outputLines : []),
       "STDOUT:",
       streamReceipt(snapshot.stdout, "stdout"),
       "STDERR:",
@@ -229,9 +218,6 @@ export async function finalizeExecResult(params: {
   const data = {
     ...(commandHasData ? { hasData: true } : {}),
     ...(observedStateChange ? { mutationEvidence: true } : {}),
-    ...(filesystemEvidence
-      ? { mutationGrounding: filesystemEvidence.mutationGrounding }
-      : {}),
     processId: snapshot.processId,
     processStatus,
     outputBounds: outputBoundsData(snapshot, rendered.metadata),
@@ -244,7 +230,8 @@ export async function finalizeExecResult(params: {
     },
   };
   const common = {
-    output: rendered.output,
+    content: rendered.content,
+    ...(change ? { change } : {}),
     progress: observedStateChange || cancellationIsSuccess,
     producedNewInformation,
     actions: [...actions],

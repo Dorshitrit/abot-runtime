@@ -1557,7 +1557,7 @@ describe("Supervisor-root request runner slice", () => {
                 capabilityId: "inspect_system_state",
                 outcome: "succeeded",
                 observedEffect: "observation",
-                adapterResult: { result: { output: observation } },
+                adapterResult: { result: { content: observation } },
               },
             ],
           });
@@ -2439,7 +2439,7 @@ function systemStateExecutionResult(output: string): ToolExecutionResult {
   return {
     ok: true,
     tool: "system_probe",
-    output,
+    content: output,
     producedNewInformation: true,
     data: { currentStateEvidence: true },
   };

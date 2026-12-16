@@ -47,7 +47,7 @@ describe.each([
         ok: false,
         errorCode: "project_target_not_found",
         error: "The requested project directory does not exist.",
-        output: "The requested project directory does not exist.",
+        content: "The requested project directory does not exist.",
         producedNewInformation: false,
       });
       expect(result.data).toBeUndefined();
@@ -71,7 +71,7 @@ describe.each([
     expect(await create(context).handlers.inspect_project!({ path: "note.txt" })).toMatchObject({
       ok: false,
       errorCode: "project_target_not_directory",
-      output: "The requested project target is not a directory.",
+      content: "The requested project target is not a directory.",
     });
   });
 });
@@ -83,9 +83,9 @@ test.each(["EACCES", "EPERM"])("keeps %s distinct from a missing project", async
   const result = await createSource(context).handlers.inspect_project!({});
   expect(result).toMatchObject({
     ok: false, errorCode: "project_orientation_failed",
-    output: "inspect_project failed: Project orientation failed.",
+    content: "inspect_project failed: Project orientation failed.",
   });
-  expect(result.output).not.toContain("private filesystem details");
+  expect(result.content).not.toContain("private filesystem details");
 });
 
 test("does not classify a disappearing child as a missing project", async () => {
@@ -96,7 +96,7 @@ test("does not classify a disappearing child as a missing project", async () => 
   statFailures.set(child, () => Object.assign(new Error("gone"), { code: "ENOENT" }));
   expect(await createSource(context).handlers.inspect_project!({})).toMatchObject({
     ok: false, errorCode: "project_orientation_failed",
-    output: "inspect_project failed: Project orientation failed.",
+    content: "inspect_project failed: Project orientation failed.",
   });
 });
 

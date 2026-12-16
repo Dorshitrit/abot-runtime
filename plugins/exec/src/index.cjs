@@ -152,7 +152,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -163,7 +163,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -220,8 +220,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -243,7 +245,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -343,10 +345,10 @@ function projectSandboxWriteReceipt(result) {
     ...changeSetId ? { changeSetId } : {}
   } : void 0;
   return {
-    summary,
+    ...summary ? { change: { content: summary } } : {},
     data: {
       ...sandboxFiles ? { eventMeta: { sandboxFiles } } : {},
-      ...count ? { appliedFiles: count, mutationEvidence: true, mutationGrounding: summary } : {},
+      ...count ? { appliedFiles: count, mutationEvidence: true } : {},
       ...result.changeSetId ? { changeSetId: result.changeSetId } : {}
     }
   };
@@ -704,7 +706,7 @@ function execFailureFromError(error, operation) {
     return failureResult({
       errorCode: error.code,
       message: error.message,
-      output: `${operation} failed: ${error.message}`
+      content: `${operation} failed: ${error.message}`
     });
   }
   return failureFromError(error, {
@@ -721,13 +723,13 @@ function streamReceipt(snapshot, field) {
   return snapshot.sawOutput ? "(no new output; earlier output was already returned)" : "(empty)";
 }
 function renderedOutput(lines) {
-  const output = lines.join("\n");
+  const content = lines.join("\n");
   return Object.freeze({
-    output,
+    content,
     metadata: Object.freeze({
       truncated: false,
-      originalChars: output.length,
-      returnedChars: output.length,
+      originalChars: content.length,
+      returnedChars: content.length,
       omittedChars: 0
     })
   });
@@ -761,7 +763,7 @@ function runningResult(snapshot, execution, resultBudget) {
     producedNewInformation: false,
     errorCode: "exec_process_running",
     error: "The command is still running. Continue it with exec_wait using the returned process ID and cursor.",
-    output: rendered.output,
+    content: rendered.content,
     stdout: snapshot.stdout.text,
     stderr: snapshot.stderr.text,
     data: {
@@ -795,14 +797,8 @@ function projectExecFilesystemEvidence(delta, logicalRoot) {
     delta.changedEntryCount - effects.length
   );
   const omittedEffectLine = omittedEffectCount > 0 ? `- ${omittedEffectCount} additional changed ${omittedEffectCount === 1 ? "entry" : "entries"} omitted by the ${delta.observation.actionLimit}-effect projection limit.` : void 0;
-  const outputLines = Object.freeze([
-    "Filesystem effects observed:",
-    ...effects,
-    ...omittedEffectLine ? [omittedEffectLine] : []
-  ]);
   return Object.freeze({
-    outputLines,
-    mutationGrounding: [
+    content: [
       "Observed post-command filesystem effects (settled tool evidence; not command intent, semantic verification, or complete artifact content):",
       `- observation root: ${logicalRoot}`,
       `- observation complete: ${delta.observation.complete}`,
@@ -826,12 +822,12 @@ async function finalizeExecResult(params) {
   const cancellationIsSuccess = params.cancellationIsSuccess === true && snapshot.terminationReason === "cancelled";
   const filesystemDelta = execution.sandboxed ? null : await captureFilesystemDelta(execution);
   const writes = execution.sandboxed ? projectSandboxWriteReceipt(snapshot) : void 0;
-  const filesystemSummary = execution.sandboxed ? writes?.summary || "Execution environment: sandbox." : summarizeExecFilesystemObservation(filesystemDelta, execution.cwd.logicalPath);
+  const filesystemSummary = execution.sandboxed ? "Execution environment: sandbox." : summarizeExecFilesystemObservation(filesystemDelta, execution.cwd.logicalPath);
   const observedStateChange = filesystemDelta?.observedStateChange === true || writes?.data.mutationEvidence === true;
-  const filesystemEvidence = observedStateChange && filesystemDelta ? projectExecFilesystemEvidence(
+  const change = observedStateChange && filesystemDelta ? projectExecFilesystemEvidence(
     filesystemDelta,
     execution.cwd.logicalPath
-  ) : null;
+  ) : writes?.change;
   const commandHasData = snapshot.stdout.sawOutput || snapshot.stderr.sawOutput;
   const ok = exitCode === 0 || cancellationIsSuccess;
   const inconclusiveSuccess = exitCode === 0 && !commandHasData && !observedStateChange && !writes?.data.changeSetId;
@@ -849,7 +845,6 @@ async function finalizeExecResult(params) {
       ...execution.sandboxed && snapshot.workspace ? [
         `The isolated copy contained ${snapshot.workspace.includedFiles} files. Excluded entries: ${snapshot.workspace.excludedInputs} at input and ${snapshot.workspace.excludedOutputs} at export.`
       ] : [],
-      ...filesystemEvidence ? filesystemEvidence.outputLines : [],
       "STDOUT:",
       streamReceipt(snapshot.stdout, "stdout"),
       "STDERR:",
@@ -861,7 +856,6 @@ async function finalizeExecResult(params) {
   const data = {
     ...commandHasData ? { hasData: true } : {},
     ...observedStateChange ? { mutationEvidence: true } : {},
-    ...filesystemEvidence ? { mutationGrounding: filesystemEvidence.mutationGrounding } : {},
     processId: snapshot.processId,
     processStatus,
     outputBounds: outputBoundsData(snapshot, rendered.metadata),
@@ -872,7 +866,8 @@ async function finalizeExecResult(params) {
     }
   };
   const common = {
-    output: rendered.output,
+    content: rendered.content,
+    ...change ? { change } : {},
     progress: observedStateChange || cancellationIsSuccess,
     producedNewInformation,
     actions: [...actions],
@@ -903,7 +898,7 @@ function retainedOutputFailure(snapshot, context) {
     {
       errorCode: expired ? "exec_output_expired" : snapshot.outputFailure ? "exec_output_storage_failed" : "exec_output_delivery_pending",
       message,
-      ...writes.summary ? { output: message + "\n" + writes.summary } : {},
+      ...writes.change ? { change: writes.change } : {},
       data: {
         processId: snapshot.processId,
         processStatus: snapshot.status,

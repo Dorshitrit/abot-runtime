@@ -56,7 +56,7 @@ type CapabilityResult = {
   outcome: string;
   adapterResult?: {
     kind: string;
-    result: { ok: boolean; output: string };
+    result: { ok: boolean; content: string };
   };
 };
 
@@ -74,7 +74,7 @@ export function exactSkillOutput(input: KnowledgeModelInput, capabilityId: strin
     outcome: "succeeded",
     adapterResult: { kind: "registered_tool_execution_result_v1", result: { ok: true } },
   });
-  return JSON.parse(result!.adapterResult!.result.output) as Record<string, unknown>;
+  return JSON.parse(result!.adapterResult!.result.content) as Record<string, unknown>;
 }
 
 export async function createKnowledgeSkillsRequestFixture(policy: RequestExecutionPolicyId) {

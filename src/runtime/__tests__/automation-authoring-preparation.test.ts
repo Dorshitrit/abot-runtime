@@ -76,7 +76,7 @@ describe("automation authoring preparation", () => {
     const result = await f.registry.execute({ tool: "automations",
       params: { action: "prepare_draft", operationRefs: [ref] } });
     expect(result.ok).toBe(true);
-    expect(JSON.parse(result.output).operations[0]).toMatchObject({
+    expect(JSON.parse(result.content).operations[0]).toMatchObject({
       ref, toolName: unicode.toolName, operationId: unicode.operationId, contractVersion: 1,
     });
   });
@@ -104,7 +104,7 @@ describe("automation authoring preparation", () => {
     const result = await f.registry.execute({ tool: "automations",
       params: { ...selected.fixedParams, operationRefs: ["reader_b/read@2"] } });
     expect(result.ok).toBe(true);
-    expect(JSON.parse(result.output).operations).toHaveLength(1);
+    expect(JSON.parse(result.content).operations).toHaveLength(1);
     expect(result.data).toMatchObject({ mutationEvidence: false });
     expect(f.service.catalog).toHaveBeenCalledExactlyOnceWith("");
   });

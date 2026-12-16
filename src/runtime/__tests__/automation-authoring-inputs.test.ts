@@ -62,7 +62,7 @@ describe("flat automation input authoring", () => {
       actions.push(action);
       const result = await registry.execute({ tool: "automations", params: { action, ...params } });
       expect(result.ok, result.error).toBe(true);
-      return JSON.parse(result.output) as {
+      return JSON.parse(result.content) as {
         automationId: string; revision: number; rootSequenceId?: string; newNodeIds?: string[];
       };
     };
@@ -141,7 +141,7 @@ describe("flat automation input authoring", () => {
     const first = await f.call({ action: "set_step_literal", nodeId: f.sourceId,
       inputName: "queries", valueJson: JSON.stringify(queries) });
     expect(first.ok).toBe(true);
-    expect(JSON.parse(first.output)).toEqual({ automationId: f.draft.automationId,
+    expect(JSON.parse(first.content)).toEqual({ automationId: f.draft.automationId,
       revision: f.draft.revision + 1, newNodeIds: [] });
     expect(findAutomationStep((await f.read()).definition.body, f.sourceId)).toMatchObject({
       controls: { existing: { kind: "literal", value: "keep" }, queries: { kind: "literal", value: queries } },

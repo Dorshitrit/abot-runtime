@@ -28,12 +28,12 @@ function capsule<T>(messages: readonly ChatMessage[], kind: string): T {
 
 function exactReceipt<T>(messages: readonly ChatMessage[], capabilityId: string): T {
   const view = capsule<{ results: { capabilityId: string;
-    adapterResult: { result: { output: string } } }[] }>(messages, "runtime_request_tool_results_v1");
+    adapterResult: { result: { content: string } } }[] }>(messages, "runtime_request_tool_results_v1");
   expect(view).toMatchObject({ authority: "reference_data", coverage: { kind: "call", callId: "call-3" } });
   const receipt = view.results.find((result) => result.capabilityId === capabilityId);
   expect(receipt).toMatchObject({ callId: "call-3", outcome: "succeeded",
     adapterResult: { kind: "registered_tool_execution_result_v1", result: { ok: true } } });
-  return JSON.parse(receipt!.adapterResult.result.output) as T;
+  return JSON.parse(receipt!.adapterResult.result.content) as T;
 }
 
 afterEach(async () => {
@@ -82,7 +82,7 @@ it("carries scoped catalog evidence through the full SUPER draft-authoring and r
         plan: { summary: objective, items: [{ workerCapabilityScope: { catalogGroupIds: ["automations"] }, title: "Author the connected draft", objective }] },
         });
       expect(plannerTurns).toBe(2);
-      const child = capsule<{ summary: string }>(messages, "runtime_child_result");
+      const child = capsule<{ summary: string; evidence: { requestToolResults: unknown } }>(messages, "runtime_child_result");
       expect(child).toMatchObject({
         callerCallId: "call-2", childCallId: "call-3", roleId: "worker",
         delegatedObjective: objective, outcome: "completed",
@@ -91,7 +91,7 @@ it("carries scoped catalog evidence through the full SUPER draft-authoring and r
       const report = JSON.parse(child.summary);
       expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
         assessment: { established: savedResult(), requiresExecution: false } });
-      expect(report.evidence.requestToolResults).toEqual(workerEvidence);
+      expect(child.evidence.requestToolResults).toEqual(workerEvidence);
       return decision({ action: "return_result", result: savedResult() });
     }
     if (input.modelStep === "worker.decision") {
@@ -150,7 +150,7 @@ it("carries scoped catalog evidence through the full SUPER draft-authoring and r
       const preparation = context.settledCapabilityResults.find(
         (result: { capabilityId: string }) => result.capabilityId === "prepare_draft");
       expect(preparation).toMatchObject({ callId: "call-3", outcome: "succeeded" });
-      expect(JSON.parse(preparation.adapterResult.result.output)).toEqual(prepared);
+      expect(JSON.parse(preparation.adapterResult.result.content)).toEqual(prepared);
       expect(messages.filter(({ role, content }) => role === "user" && content === prompt)).toHaveLength(0);
       return { text: JSON.stringify(completeAuthoringPlan(modelProfileId!)), meta: {} };
     }

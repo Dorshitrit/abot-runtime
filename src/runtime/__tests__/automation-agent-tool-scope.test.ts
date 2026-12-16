@@ -24,7 +24,7 @@ test("only the admitted attachment-capable operation receives automation input h
     ] },
   };
   const execute = vi.fn(async (_call: ToolCall, _options?: ToolExecutionOptions): Promise<ToolExecutionResult> =>
-    ({ ok: true, tool: "sample_tool", output: "done", producedNewInformation: true }));
+    ({ ok: true, tool: "sample_tool", content: "done", producedNewInformation: true }));
   const registry: ToolRegistry = {
     listDefinitions: () => [registration.definition],
     listNormalInvocations: () => [registration],
@@ -92,7 +92,7 @@ test.each([
     })) },
   };
   const execute = vi.fn(async (_call: ToolCall, _options?: ToolExecutionOptions): Promise<ToolExecutionResult> =>
-    ({ ok: true, tool: "reader", output: "done", producedNewInformation: true }));
+    ({ ok: true, tool: "reader", content: "done", producedNewInformation: true }));
   const registry: ToolRegistry = {
     listDefinitions: () => [registration.definition], listNormalInvocations: () => [registration],
     getDefinition: () => registration.definition, getImplementations: () => ({}),

@@ -90,7 +90,7 @@ test.each([false, true])("checkpoint roundtrip preserves report projection throu
     callId: f.call.callId, executionId: pendingExecutionId, outcome: "succeeded",
     observedEffect: "mutation", summary: "Approved operation settled before Worker continuation.",
     exactResult: Object.freeze({ kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: Object.freeze({ ok: true, tool: "source.write", output: "Approved operation settled before Worker continuation.",
+      result: Object.freeze({ ok: true, tool: "source.write", content: "Approved operation settled before Worker continuation.",
         progress: true, producedNewInformation: true }) }) });
   const resumed = f.controller(restored, f.ledger.current()).project(f.messagesFor(restored, f.ledger.current()));
   expect(assignment(resumed).dependencyResults).toEqual(assignment(projected).dependencyResults);

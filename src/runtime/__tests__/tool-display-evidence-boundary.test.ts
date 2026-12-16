@@ -19,7 +19,7 @@ const PRESENTATION = {
     searchRoot: { param: "path", kind: "string" as const },
   },
   resultMetadata: {
-    outputPreview: { path: "output", kind: "preview" as const },
+    outputPreview: { path: "content", kind: "preview" as const },
   },
 };
 
@@ -32,7 +32,7 @@ function moduleDeclaration(withPresentation: boolean): ToolModuleDeclaration {
     },
     implementation: async () => ({
       ok: true,
-      output: "Observed text.",
+      content: "Observed text.",
       producedNewInformation: true,
     }),
     normalInvocation: {
@@ -80,7 +80,7 @@ describe("tool display evidence boundary", () => {
     const execution: ToolExecutionResult = {
       ok: true,
       tool: call.tool,
-      output: "Observed text.",
+      content: "Observed text.",
       progress: true,
       producedNewInformation: true,
       actions: [{ type: "inspect_target", target: "/private/absolute/path" }],

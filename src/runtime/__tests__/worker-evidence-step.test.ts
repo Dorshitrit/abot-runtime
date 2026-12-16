@@ -110,7 +110,7 @@ test("assesses evidence with selection once before refining execution for the re
     if (input.modelStep === MODEL_STEPS.WORKER_DECISION) {
       expect(input.format).toMatchObject({ name: "worker_evidence_and_selection" });
       return decision({ assessment: assessment(true), selection: {
-        action: "invoke_capability", capabilityId: descriptor.capabilityId,
+        action: "continue", capabilityId: descriptor.capabilityId,
         intent: "Observe the remaining range.",
       } });
     }
@@ -134,7 +134,7 @@ test("reports a ready assessment and canonical evidence without another model ca
   f.invoke.mockImplementation(async (input) => {
     expectSharedContext(input, original);
     expect(input.modelStep).toBe(MODEL_STEPS.WORKER_DECISION);
-    return decision({ assessment: assessment(false), selection: { action: "return_result" } });
+    return decision({ assessment: assessment(false), selection: { action: "task_completed" } });
   });
 
   const result = await runWorkerDecision(f.request, f.options);
@@ -145,7 +145,7 @@ test("reports a ready assessment and canonical evidence without another model ca
   expect(report.callId).toBe(f.call.callId);
   expect(report.evidence.requestToolResults.results).toEqual([expect.objectContaining({
     executionId: "capability-execution-1",
-    adapterResult: expect.objectContaining({ payload: { referenceData: "Complete catalog evidence." } }),
+    adapterResult: expect.objectContaining({ payload: { content: "Complete catalog evidence." } }),
   })]);
   expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([MODEL_STEPS.WORKER_DECISION]);
   expect(f.request.modelGatewayClient.invokeRaw).not.toHaveBeenCalled();
@@ -161,7 +161,7 @@ test("rejects an assessment whose canonical evidence head changed before downstr
       capabilityId: descriptor.capabilityId, declaredEffect: "observation",
       intent: "Observe a newly available range.", controlsJson: '{"start":10000}',
     });
-    return decision({ assessment: assessment(false), selection: { action: "return_result" } });
+    return decision({ assessment: assessment(false), selection: { action: "task_completed" } });
   });
 
   await expect(runWorkerDecision(f.request, f.options)).rejects.toThrow("worker_evidence_canonical_context_stale");
@@ -176,7 +176,7 @@ test("returns an unavailable-capability failure without authoring a result for m
   f.invoke.mockImplementation(async (input) => {
     expect(input.modelStep).toBe(MODEL_STEPS.WORKER_DECISION);
     return decision({ assessment: assessment(true), selection: {
-      action: "return_failure", reason: "No capability can observe the remaining range.",
+      action: "blocked", reason: "No capability can observe the remaining range.",
     } });
   });
 

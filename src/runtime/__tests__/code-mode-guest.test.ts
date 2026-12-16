@@ -56,6 +56,19 @@ test.skipIf(!hasPython)("executes one dependent call at a time and returns only 
   expect(result).toEqual({first: query, more: ["next"]});
 });
 
+test.skipIf(!hasPython)("uses the read's content in the next call and returns only the selected field", async () => {
+  const invoke = vi.fn<CodeModeScriptRequest["invoke"]>()
+    .mockResolvedValueOnce({ content: "Record 27", data: null })
+    .mockResolvedValueOnce({ content: "Selected details", data: null });
+  const result = await run([
+    'record = call("list_records", {})',
+    'details = call("find_record", {"query": record["content"]})',
+    'return details["content"]',
+  ].join("\n"), pythonSandbox(), invoke);
+  expect(invoke.mock.calls[1]![1]).toEqual({ query: "Record 27" });
+  expect(result).toBe("Selected details");
+});
+
 test.skipIf(!hasPython)("dispatches exact operation and control identifiers throughout a full worker catalog", async () => {
   const exactIds = ["read-record.1", "דוגמה:2", "class", "call", "3d"];
   const available = [...exactIds, ...Array.from({length: WORKER_CAPABILITY_COUNT_MAX - exactIds.length}, (_, n) => "op" + n)];

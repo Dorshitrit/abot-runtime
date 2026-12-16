@@ -1,13 +1,12 @@
 import { projectExecutionCompactionObjective } from "../../context/execution-compaction-objective.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
-import { resolveExecutionCompactedSources } from "../../context/execution-compacted-evidence.js";
+import { resolveExecutionCompactedSources, type ExecutionCompactedSources } from "../../context/execution-compacted-evidence.js";
 import {
   buildRequestToolResultsMessage,
   type RequestToolResultsView,
 } from "../../context/request-tool-results.js";
 import { bindRequestToolResultsMessage } from "../../context/request-tool-results-message-binding.js";
 import { projectCompactedCapabilityResultReceipt } from "../../context/compacted-capability-result-receipt.js";
-import { projectSingleCopyCapabilityResult } from "../../context/capability-result-compaction-source.js";
 import type { RequestContextCompactionStore } from "../../context/semantic-compaction/store.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
@@ -25,7 +24,7 @@ export function buildExecutionControlsEvidenceMessage(
     callId: string;
     steering: RequestSteeringSnapshot;
     compaction?: ControlsCompactionContext;
-    onVerifiedCompaction?: (message: ChatMessage) => void;
+    onVerifiedCompaction?: (message: ChatMessage, sources: ExecutionCompactedSources) => void;
   }>,
 ): ChatMessage {
   if (!params.compaction) return buildRequestToolResultsMessage(view);
@@ -51,7 +50,7 @@ export function buildExecutionControlsEvidenceMessage(
   );
   const results = view.results.map((result) => {
     const digest = digests.get(result.executionId);
-    if (!digest) return projectSingleCopyCapabilityResult(result);
+    if (!digest) return result;
     return Object.freeze({
       ...projectCompactedCapabilityResultReceipt(result),
       compactedSourceRef: digest.sourceRef,
@@ -90,6 +89,6 @@ export function buildExecutionControlsEvidenceMessage(
       },
     }),
   );
-  params.onVerifiedCompaction?.(message);
+  params.onVerifiedCompaction?.(message, compacted);
   return message;
 }

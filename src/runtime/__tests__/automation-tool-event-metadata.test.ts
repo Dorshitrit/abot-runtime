@@ -45,10 +45,10 @@ describe("automation tool client event evidence", () => {
     const created = await f.call("automation_builder", { action: "create_automation_draft",
       title: "Weekly research", planJson });
     expect(created.result.ok, created.result.error).toBe(true);
-    const receipt = JSON.parse(created.result.output);
+    const receipt = JSON.parse(created.result.content);
     expect(created.started).toMatchObject({ automationAction: "create_automation_draft",
       automationTitle: "Weekly research", inputPreview: planJson, contentLength: planJson.length });
-    expect(created.completed).toMatchObject({ outputPreview: created.result.output.slice(0, 1_200),
+    expect(created.completed).toMatchObject({ outputPreview: created.result.content.slice(0, 1_200),
       outputPreviewTruncated: true });
     expect(created.result.data).toEqual({ mutationEvidence: true, currentStateEvidence: true });
     expect(Object.keys(receipt).sort()).toEqual([
@@ -61,8 +61,8 @@ describe("automation tool client event evidence", () => {
         patch: { title: "Updated research", objective: "Keep verified sources" } } }] }) });
     expect(updated.result.ok, updated.result.error).toBe(true);
     expect(updated.completed).toMatchObject({ automationId: receipt.automationId,
-      expectedRevision: 1, outputPreview: updated.result.output.slice(0, 1_200), outputPreviewTruncated: true });
-    expect(JSON.parse(updated.result.output)).toMatchObject({
+      expectedRevision: 1, outputPreview: updated.result.content.slice(0, 1_200), outputPreviewTruncated: true });
+    expect(JSON.parse(updated.result.content)).toMatchObject({
       automationId: receipt.automationId, revision: 2,
     });
     expect(updated.result.data).toEqual({ mutationEvidence: true, currentStateEvidence: true });
@@ -75,20 +75,20 @@ describe("automation tool client event evidence", () => {
     const created = await f.call("automation_builder", { action: "create_automation_draft",
       title: "Draft to inspect", planJson: JSON.stringify(recipe) });
     expect(created.result.ok, created.result.error).toBe(true);
-    const automationId = JSON.parse(created.result.output).automationId;
+    const automationId = JSON.parse(created.result.content).automationId;
     const read = await f.call("automations", { action: "read_draft", automationId });
     expect(read.completed).toMatchObject({ automationAction: "read_draft", automationId });
-    expect(read.completed!.outputPreview).toBe(read.result.output.slice(0, 1_200));
+    expect(read.completed!.outputPreview).toBe(read.result.content.slice(0, 1_200));
     expect(read.result.data).toEqual({ mutationEvidence: false, currentStateEvidence: true });
     const catalog = await f.call("automations", { action: "browse_catalog", view: "index", offset: 0 });
     expect(catalog.completed).toMatchObject({ automationAction: "browse_catalog", view: "index", offset: 0 });
-    expect(catalog.completed!.outputPreview).toBe(catalog.result.output.slice(0, 1_200));
+    expect(catalog.completed!.outputPreview).toBe(catalog.result.content.slice(0, 1_200));
     const prepare = await f.call("automations", { action: "prepare_draft", operationRefs: [] });
     expect(prepare.result.ok, prepare.result.error).toBe(true);
-    expect(prepare.completed!.outputPreview).toBe(prepare.result.output.slice(0, 1_200));
+    expect(prepare.completed!.outputPreview).toBe(prepare.result.content.slice(0, 1_200));
     expect(prepare.completed!.outputPreviewTruncated).toBe(true);
     const validate = await f.call("automations", { action: "validate_draft", automationId });
-    expect(validate.completed!.outputPreview).toBe(validate.result.output.slice(0, 1_200));
+    expect(validate.completed!.outputPreview).toBe(validate.result.content.slice(0, 1_200));
     const list = await f.call("automations", { action: "list_drafts" });
     expect(list.completed!.outputPreview).toContain("Draft to inspect");
   });
@@ -120,10 +120,10 @@ describe("automation tool client event evidence", () => {
     expect(created.result.ok, created.result.error).toBe(true);
     expect(created.started).toMatchObject({ inputPreview: planJson.slice(0, 500),
       inputPreviewTruncated: true, contentLength: planJson.length });
-    const automationId = JSON.parse(created.result.output).automationId;
+    const automationId = JSON.parse(created.result.content).automationId;
     const read = await f.call("automations", { action: "read_draft", automationId });
-    expect(read.result.output).toContain("x".repeat(3_000));
-    expect(read.completed).toMatchObject({ outputPreview: read.result.output.slice(0, 1_200),
+    expect(read.result.content).toContain("x".repeat(3_000));
+    expect(read.completed).toMatchObject({ outputPreview: read.result.content.slice(0, 1_200),
       outputPreviewTruncated: true });
     expect(read.result.data).toEqual({ mutationEvidence: false, currentStateEvidence: true });
   });

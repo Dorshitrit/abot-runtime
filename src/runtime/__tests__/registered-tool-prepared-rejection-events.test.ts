@@ -34,7 +34,7 @@ const REJECTION_MESSAGE =
 const RESULT: ToolExecutionResult = {
   ok: true,
   tool: "prepared_writer",
-  output: "Text written.",
+  content: "Text written.",
   producedNewInformation: true,
   data: { mutationEvidence: true },
 };
@@ -317,7 +317,6 @@ function expectInvocationRejection(
   expect(result).toEqual({
     outcome: "failed",
     observedEffect: "none",
-    summary: message,
     failureOutcomeFingerprint:
       createRegisteredToolWorkerFailureOutcomeFingerprint(exactResult),
     exactResult,
@@ -328,7 +327,6 @@ function expectCanonicalRejection(result: unknown) {
   expect(result).toEqual({
     outcome: "failed",
     observedEffect: "none",
-    summary: REJECTION_MESSAGE,
     failureOutcomeFingerprint: null,
     exactResult: {
       kind: "runtime_capability_rejection_v1",

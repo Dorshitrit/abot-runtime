@@ -127,7 +127,7 @@ test("a manual tool-only automation records one operation and uses no model", as
     }] },
   };
   const execute = vi.fn(async () => ({
-    ok: true, tool: "example_read", output: "value", producedNewInformation: true,
+    ok: true, tool: "example_read", content: "value", producedNewInformation: true,
   }));
   const tools: ToolRegistry = {
     listDefinitions: () => [registration.definition],

@@ -58,7 +58,7 @@ export async function runtimePathRejectionFixture(options: {
   const execute = vi.fn<ToolRegistry["execute"]>(async () => {
     if (options.executeError !== undefined) throw options.executeError;
     return {
-      ok: true, tool: "path_writer", output: "Text written.",
+      ok: true, tool: "path_writer", content: "Text written.",
       producedNewInformation: true, data: { mutationEvidence: true },
     };
   });

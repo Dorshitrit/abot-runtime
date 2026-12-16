@@ -13,9 +13,8 @@ tool facts the model receives.
 
 1. Every settled capability execution owns one canonical, JSON-safe adapter
    result in the RoleCall ledger.
-2. Every registered plugin result is represented by the same complete
-   `ToolExecutionResult` envelope, including `output`, `data`, actions, failure
-   fields, and execution metadata.
+2. Every registered result preserves all independent text, structured data,
+   actions, failure fields, and execution metadata.
 3. The exact producing call can consume that result regardless of whether the
    authorized principal is the direct root or a delegated Worker.
 4. Subsequent payload authoring inside the same call can consume the same
@@ -34,8 +33,8 @@ tool facts the model receives.
   fallback behavior.
 - The Runtime does not copy complete child evidence into a Supervisor,
   Planner, Reviewer, sibling Worker, or unrelated request.
-- The contract does not require capability-specific projection or plugin
-  migrations.
+- The Runtime does not translate legacy plugin results. All producers use
+  the shared SDK contract.
 
 ## Public Producer Contract
 
@@ -46,7 +45,9 @@ owner that adds the selected tool identity and produces `ToolExecutionResult`:
 ToolExecutionResult
   ok: boolean
   tool: non-empty string
-  output: string
+  content: string
+  summary?: string
+  change?: ResultContent
   producedNewInformation: boolean
   progress?: boolean
   actions?: ToolActionSummary[]
@@ -58,9 +59,31 @@ ToolExecutionResult
   errorCode?: string
 ```
 
-The registered-tool adapter wraps this value once as
-`registered_tool_execution_result_v1`. Runtime-owned rejections use
-`runtime_capability_rejection_v1`. Legacy or injected adapters that do not
+## Shared content contract
+
+The SDK, registry and Runtime use the same shape. The registered adapter measures
+and stores that result in the `registered_tool_execution_result_v1` envelope.
+
+```ts
+interface ResultContent {
+  content: string;
+  summary?: string;
+}
+```
+
+The primary text is `result.content`. An independent record of a change uses
+`result.change.content`. Each can have its own optional summary. Both keep
+their exact whitespace and can be retrieved separately from one execution.
+Stream fields, typed references, actions and error metadata retain their roles.
+The ledger stores each registered text once. Exact views and compaction
+sources reference the producer envelope directly. They have no outer
+`summary` or `content`. Independent Runtime evidence, such as a failure
+detected after a successful producer response, uses `assessment` with the
+same `ResultContent` shape. A restricted reader derives a bounded description
+when building its receipt.
+
+Runtime-owned rejections use
+`runtime_capability_rejection_v1`. Custom adapters that do not
 provide an envelope are captured mechanically as
 `generic_capability_result_v1`; their payload is not semantically rewritten.
 
@@ -75,11 +98,11 @@ The Runtime validates the result before ledger settlement:
 - JSON primitives, objects, and dense arrays only;
 - finite numbers only;
 - no functions, symbols, accessors, cycles, or non-plain prototypes;
-- the registered result must match the public `ToolExecutionResult` fields;
+- the captured result must match the registered content and metadata schema;
 - references remain bounded by the RoleCall reference contract;
 - the serialized canonical envelope is limited to 256 KiB. A registered
-  result may declare `contextTextFields` from `output`, `stdout`, and `stderr`;
-  those exact string bodies use the model-context budget instead. Field names,
+  result can carry `contextTextFields` from `content`, `stdout`, and `stderr`.
+  Those exact string bodies use the model-context budget instead. Field names,
   declarations, references, and all other result data still count toward 256 KiB.
 
 The 256 KiB limit is a producer metadata boundary, not a model-context truncation
@@ -177,15 +200,14 @@ authority, or proof that the whole request is complete.
 Projection is deliberately exact-consumer scoped:
 
 - `execution-agent-v1`: the active root keeps the existing provider-native
-  assistant-tool-call / linked-tool-result lane. Its message shape and order do
-  not change.
+  assistant-tool-call / linked-tool-result lane. Linkage and order are preserved.
 - `supervisor-worker-v1`: the Worker that produced the execution receives
   `adapterResult` on its entry in `runtime_request_tool_results_v1` when it
   resumes and when its result author runs.
 - Capability payload authoring for that same call receives the canonical
   result in `settledCapabilityResults`.
 - Other calls receive the existing bounded receipt (`outcome`, effect,
-  `summary`, references, and allowed `referenceData`) and the normal child
+  `summary`, references, and permitted `content`) and the normal child
   handoff. They do not receive a second copy of the exact body.
 
 This preserves least authority and prevents context presence from being
@@ -197,7 +219,7 @@ objective, but those facts cannot broaden that objective.
 An exact result is a semantic-compaction source for its producing Worker. Until
 a checkpoint covers that execution id, the complete result remains in the
 Worker evidence block. After a validated checkpoint is committed, the exact
-body and legacy `referenceData` may be replaced in model context by the
+text covered by that source may be replaced in model context by the
 checkpoint digest plus the immutable execution receipt. The canonical ledger
 entry remains unchanged.
 
@@ -206,7 +228,7 @@ changes execution outcome, authority, or persistence.
 
 ## Compatibility
 
-- Existing summaries and `referenceData` remain populated and projected.
+- Plugins must return the current SDK result shape. This is a breaking change.
 - Existing tool events and client payloads do not change.
 - Direct-root native tool linkage and exact result content remain unchanged.
 - Role result, request finalization, artifact continuity, and tool-selection

@@ -1,5 +1,4 @@
 import type { RoleCallFrame, RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
-import type { CapabilityJsonObject } from "../orchestration/capability-adapters/result.js";
 import type { RequestToolResult } from "./request-tool-results.js";
 import { projectCanonicalRequestToolResult } from "./canonical-capability-result.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
@@ -14,20 +13,18 @@ export function createCapabilityResultCompactionSource(
 ): SemanticCompactionSource {
   if (!result.adapterResult)
     throw new Error("context_compaction_source_adapter_required");
-  const exact = projectSingleCopyCapabilityResult(result);
   const content = JSON.stringify({
-    executionId: exact.executionId,
-    callId: exact.callId,
-    invocationAttempt: exact.invocationAttempt,
-    capabilityId: exact.capabilityId,
-    declaredEffect: exact.declaredEffect,
-    outcome: exact.outcome,
-    observedEffect: exact.observedEffect,
-    summary: exact.summary,
-    ...(exact.referenceData ? { referenceData: exact.referenceData } : {}),
-    ...(exact.references ? { references: exact.references } : {}),
-    ...(exact.acceptedAction ? { acceptedAction: exact.acceptedAction } : {}),
-    adapterResult: exact.adapterResult,
+    executionId: result.executionId,
+    callId: result.callId,
+    invocationAttempt: result.invocationAttempt,
+    capabilityId: result.capabilityId,
+    declaredEffect: result.declaredEffect,
+    outcome: result.outcome,
+    observedEffect: result.observedEffect,
+    ...(result.assessment ? { assessment: result.assessment } : {}),
+    ...(result.references ? { references: result.references } : {}),
+    ...(result.acceptedAction ? { acceptedAction: result.acceptedAction } : {}),
+    adapterResult: result.adapterResult,
   });
   return Object.freeze({
     sourceRef: result.executionId,
@@ -74,29 +71,4 @@ export function isCanonicalSuperCapabilitySourceCall(
   if (call.roleId !== "supervisor") return false;
   if (call.callId !== head.state.rootCallId) return false;
   return call.parentCallId === null && call.depth === 0;
-}
-
-/** The existing visible Worker dedup rule also defines canonical source bytes. */
-export function projectSingleCopyCapabilityResult(
-  result: RequestToolResult,
-): RequestToolResult {
-  if (!isReferenceDataRepresentedByAdapterResult(result)) return result;
-  const { referenceData: _referenceData, ...singleCopyResult } = result;
-  return Object.freeze(singleCopyResult);
-}
-
-export function isReferenceDataRepresentedByAdapterResult(
-  result: Pick<RequestToolResult, "referenceData" | "adapterResult">,
-): boolean {
-  const referenceData = result.referenceData;
-  const adapterResult = result.adapterResult;
-  if (!referenceData || !adapterResult) return false;
-  if (adapterResult.kind === "registered_tool_execution_result_v1") {
-    return adapterResult.result.output === referenceData;
-  }
-  if (adapterResult.kind !== "generic_capability_result_v1") return false;
-  const payload = adapterResult.payload;
-  if (payload === null || typeof payload !== "object" || Array.isArray(payload))
-    return false;
-  return (payload as CapabilityJsonObject).referenceData === referenceData;
 }

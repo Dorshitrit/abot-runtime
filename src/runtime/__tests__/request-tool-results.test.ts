@@ -67,10 +67,8 @@ function withTestExactResult(command: unknown): unknown {
       payload: {
         outcome: record.outcome,
         observedEffect: record.observedEffect,
-        summary: record.summary,
-        ...(typeof record.referenceData === "string"
-          ? { referenceData: record.referenceData }
-          : {}),
+        content: record.content ?? record.summary,
+        ...(typeof record.content === "string" ? { summary: record.summary } : {}),
       },
       ...(Array.isArray(record.references)
         ? { references: record.references }
@@ -192,7 +190,6 @@ describe("request tool results", () => {
           declaredEffect: "observation",
           outcome: "failed",
           observedEffect: "none",
-          summary: "The second observation failed.",
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -201,7 +198,7 @@ describe("request tool results", () => {
             payload: {
               outcome: "failed",
               observedEffect: "none",
-              summary: "The second observation failed.",
+              content: "The second observation failed.",
             },
           },
         },
@@ -222,7 +219,7 @@ describe("request tool results", () => {
     });
   });
 
-  test("projects complete reference data and exact structured evidence only to its producing Worker", async () => {
+  test("projects complete content and exact structured evidence once to the producing Worker only", async () => {
     const ledger = createLedger();
     await commit(ledger, { authority: "runtime", type: "create_root" });
     await commit(ledger, {
@@ -250,7 +247,7 @@ describe("request tool results", () => {
       outcome: "succeeded",
       observedEffect: "observation",
       summary: "The complete result was supplied to its producing Worker.",
-      referenceData: "complete external result",
+      content: "complete external result",
       exactResult: {
         kind: "registered_tool_execution_result_v1",
         authority: "registered_plugin",
@@ -258,7 +255,7 @@ describe("request tool results", () => {
         result: {
           ok: true,
           tool: "example.large",
-          output: "complete external result",
+          content: "complete external result",
           producedNewInformation: true,
           data: { records: [{ id: "record-1", visible: true }] },
         },
@@ -271,9 +268,7 @@ describe("request tool results", () => {
       modelStep: MODEL_STEPS.WORKER_DECISION,
       callId: "call-2",
     });
-    expect(ownerView.results[0]?.referenceData).toBe(
-      "complete external result",
-    );
+    expect(ownerView.results[0]).not.toHaveProperty("content");
     expect(ownerView.results[0]?.adapterResult).toEqual({
       kind: "registered_tool_execution_result_v1",
       authority: "registered_plugin",
@@ -281,7 +276,7 @@ describe("request tool results", () => {
       result: {
         ok: true,
         tool: "example.large",
-        output: "complete external result",
+        content: "complete external result",
         producedNewInformation: true,
         data: { records: [{ id: "record-1", visible: true }] },
       },
@@ -289,7 +284,7 @@ describe("request tool results", () => {
     const ownerMessage = JSON.parse(
       buildRequestToolResultsMessage(ownerView).content,
     ) as { results: readonly Record<string, unknown>[] };
-    expect(ownerMessage.results[0]).not.toHaveProperty("referenceData");
+    expect(ownerMessage.results[0]).not.toHaveProperty("content");
     expect(ownerMessage.results[0]?.adapterResult).toEqual(
       ownerView.results[0]?.adapterResult,
     );
@@ -308,14 +303,14 @@ describe("request tool results", () => {
       modelStep: MODEL_STEPS.SUPERVISOR_DECISION,
       callId: "call-1",
     });
-    expect(callerView.results[0]).not.toHaveProperty("referenceData");
+    expect(callerView.results[0]).not.toHaveProperty("content");
     expect(callerView.results[0]).not.toHaveProperty("adapterResult");
     expect(callerView.results[0]?.summary).toBe(
       "The complete result was supplied to its producing Worker.",
     );
   });
 
-  test("retains reference data when the exact adapter envelope does not contain the identical string", async () => {
+  test("retains supplemental content when the exact adapter envelope does not contain the identical string", async () => {
     const ledger = createLedger();
     await commit(ledger, { authority: "runtime", type: "create_root" });
     await commit(ledger, {
@@ -343,7 +338,7 @@ describe("request tool results", () => {
       outcome: "succeeded",
       observedEffect: "observation",
       summary: "The observation completed.",
-      referenceData: "independent reference body",
+      content: "independent reference body",
       exactResult: {
         kind: "registered_tool_execution_result_v1",
         authority: "registered_plugin",
@@ -351,7 +346,7 @@ describe("request tool results", () => {
         result: {
           ok: true,
           tool: "example.independent",
-          output: "different exact body",
+          content: "different exact body",
           producedNewInformation: true,
         },
       },
@@ -369,9 +364,9 @@ describe("request tool results", () => {
       results: readonly Record<string, unknown>[];
     };
 
-    expect(message.results[0]?.referenceData).toBe(
-      "independent reference body",
-    );
+    expect(message.results[0]?.assessment).toEqual({
+      content: "independent reference body", summary: "The observation completed.",
+    });
     expect(message.results[0]?.adapterResult).toEqual(
       view.results[0]?.adapterResult,
     );
@@ -468,9 +463,9 @@ describe("request tool results", () => {
       supersededByExecutionIds: [mutation],
     });
     expect(view.results[0]).not.toHaveProperty("adapterResult");
-    expect(view.results[1]!.summary).toBe("The requested edit completed.");
-    expect(view.results[2]!.summary).toContain("current file body");
-    expect(view.results[3]!.summary).toBe("other current file body");
+    expect(view.results[1]!.adapterResult).toMatchObject({ payload: { content: "The requested edit completed." } });
+    expect(view.results[2]!.adapterResult).toMatchObject({ payload: { content: expect.stringContaining("current file body") } });
+    expect(view.results[3]!.adapterResult).toMatchObject({ payload: { content: "other current file body" } });
   });
 
   test("retains complementary observations and supersedes exact duplicates", async () => {

@@ -11,7 +11,7 @@ import {
   MAX_MUTATION_BYTES,
   readMutationSnapshot,
 } from "./bounded-io.js";
-import { buildMutationGrounding } from "./draft/grounding.js";
+import { buildFileChangeReceipt } from "./draft/grounding.js";
 import { prepareFileDraft } from "./draft/prepare.js";
 import { fail } from "./errors.js";
 import { reportCommittedFileOutput } from "./file-output-presentation.js";
@@ -46,7 +46,7 @@ export function createWriteFileHandler(
       if (previousContent === prepared.content) {
         await assertMutationTargetUnchanged(target, snapshot.version);
         return successResult({
-          output: [
+          content: [
             `Path: ${target.logicalPath}`,
             "Bytes written: 0",
             "Write: no-op",
@@ -69,7 +69,7 @@ export function createWriteFileHandler(
         });
       }
 
-      const grounding = buildMutationGrounding({
+      const receipt = buildFileChangeReceipt({
         logicalPath: target.logicalPath,
         content: prepared.content,
         ...(previousContent === null ? {} : { previousContent }),
@@ -78,9 +78,9 @@ export function createWriteFileHandler(
       const state =
         previousContent === null ? "establish_target" : "refine_target";
       const result = successResult({
-        output: [
+        content: [
           `Path: ${target.logicalPath}`,
-          `Bytes written: ${grounding.byteCount}`,
+          `Bytes written: ${receipt.byteCount}`,
           "Write: success",
         ].join("\n"),
         progress: true,
@@ -91,21 +91,21 @@ export function createWriteFileHandler(
             details: "write_full_content",
           },
         ],
+        change: receipt.change,
         data: {
           mutationEvidence: true,
-          mutationGrounding: grounding.summary,
           path: target.logicalPath,
-          byteCount: grounding.byteCount,
-          lineCount: grounding.lineCount,
+          byteCount: receipt.byteCount,
+          lineCount: receipt.lineCount,
           validation: prepared.validation,
           truncation: {
-            groundingTruncated: grounding.snapshotTruncated,
-            groundingCoverage: grounding.snapshotCoverage,
+            groundingTruncated: receipt.snapshotTruncated,
+            groundingCoverage: receipt.snapshotCoverage,
           },
           eventMeta: {
             path: target.logicalPath,
             state,
-            byteCount: grounding.byteCount,
+            byteCount: receipt.byteCount,
           },
         },
       });
@@ -134,7 +134,7 @@ function assertPreparedMutationResult(
   if (result.ok) return;
   fail(
     result.errorCode ?? "plugin_result_invalid",
-    result.error ?? result.output,
+    result.error ?? result.content,
   );
 }
 

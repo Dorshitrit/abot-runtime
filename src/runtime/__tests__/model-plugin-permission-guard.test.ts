@@ -29,7 +29,7 @@ function tool(name: string, pluginName?: string): ToolModuleDeclaration {
     },
     implementation: vi.fn(async () => ({
       ok: true,
-      output: name,
+      content: name,
       producedNewInformation: true,
     })),
   };
@@ -69,7 +69,7 @@ describe("model plugin restrictions on the shared request registry", () => {
         await registry.execute({ tool: "read_public", params: {} }),
       ).toMatchObject({
         ok: true,
-        output: "read_public",
+        content: "read_public",
       });
       expect(source.listDefinitions()).toHaveLength(2);
     },

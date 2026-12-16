@@ -259,9 +259,9 @@ async function fixture(throughPlanner = false) {
     ids.push(executionId);
     await commit(base.ledger, { authority: "runtime", type: "settle_capability_execution",
       callId: base.call.callId, executionId, outcome: "succeeded", observedEffect: "observation",
-      summary, outcomeFingerprint: "succeeded", referenceData: output,
+      summary, outcomeFingerprint: "succeeded", content: output,
       exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-        result: { tool: "read", ok: true, producedNewInformation: true, output } },
+        result: { tool: "read", ok: true, producedNewInformation: true, content: output } },
     });
   }
   const workerHead = base.ledger.current();

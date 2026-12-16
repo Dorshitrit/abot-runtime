@@ -71,7 +71,7 @@ export default defineRuntimePlugin((context) => {
           } catch (error) {
             const position = parseJsonErrorPosition(error, source);
             return successResult({
-              output: [
+              content: [
                 `JSON syntax is invalid: ${target.logicalPath}`,
                 position
                   ? `Location: line ${position.line}, column ${position.column}`
@@ -104,7 +104,7 @@ export default defineRuntimePlugin((context) => {
             marker: "\n[JSON structure output truncated]",
           });
           return successResult({
-            output: bounded.text,
+            content: bounded.text,
             producedNewInformation: true,
             data: {
               location: target.location,

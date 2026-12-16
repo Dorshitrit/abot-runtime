@@ -28,10 +28,10 @@ test("Reviewer compaction and approval restore preserve the original root Skill 
     roleId: "reviewer", objective: f.request.prompt });
   const call = activeCoreSkillCall(f.ledger);
   const head = f.ledger.current();
-  const referenceDataBudget = { maxTokens: 100_000 };
+  const contentBudget = { maxTokens: 100_000 };
   const snapshot = projectReviewerReviewSnapshot({ requestId: f.request.requestId,
-    requestObjective: f.request.prompt, ledger: f.ledger, call, referenceDataBudget });
-  const input = buildReviewerDecisionInput(f.request, { call, snapshot, referenceDataBudget, skillGuidanceMessages });
+    requestObjective: f.request.prompt, ledger: f.ledger, call, contentBudget });
+  const input = buildReviewerDecisionInput(f.request, { call, snapshot, contentBudget, skillGuidanceMessages });
   const scopeId = `role:reviewer:${call.callId}:continuation`;
   const controller = createModelStepCompactionController(f.request, {
     consumer: "reviewer.decision", call, sourceRevision: head.revision,

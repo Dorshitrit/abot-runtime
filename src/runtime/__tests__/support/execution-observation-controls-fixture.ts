@@ -76,7 +76,7 @@ export function createObservationControlsFixture(options: {
     return {
       outcome: "succeeded", observedEffect: "observation",
       summary: `Observed lines ${String(controls.start_line)}-${String(controls.end_line)}.`,
-      referenceData: options.compactFirstRead && adapterControls.length === 1
+      content: options.compactFirstRead && adapterControls.length === 1
         ? rawMarker.repeat(500) : "The selected range was observed.",
       references: [{ kind: "tool_target", target: String(controls.path) }],
     };

@@ -180,7 +180,7 @@ function fixture() {
   const execute = vi.fn(async (call: ToolCall) => ({
     tool: call.tool,
     ok: true,
-    output: "Original target observed.",
+    content: "Original target observed.",
     producedNewInformation: true,
   }));
   const normalize = vi.fn((call: ToolCall) => call);

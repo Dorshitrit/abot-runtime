@@ -783,7 +783,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -794,7 +794,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -850,8 +850,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -868,8 +870,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -891,7 +895,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -1255,10 +1259,10 @@ function pageCandidate(context, entries, manifests) {
   const nextOffset = offset + entries.length;
   const hasMore = nextOffset < input.listing.entries.length;
   const treeTruncated = offset > 0 || hasMore;
-  const output = `Project overview: ${directories.length} directories and ${files.length} files in this page. ${hasMore ? "More entries are available using the continuation cursor." : "No further entries in this listing."}`;
+  const content = `Project overview: ${directories.length} directories and ${files.length} files in this page. ${hasMore ? "More entries are available using the continuation cursor." : "No further entries in this listing."}`;
   return {
     ok: true,
-    output,
+    content,
     producedNewInformation: true,
     data: {
       location: input.target.location,
@@ -1279,7 +1283,7 @@ function pageCandidate(context, entries, manifests) {
         nextCursor: hasMore ? encodeProjectPageCursor(binding, nextOffset) : null
       },
       truncation: {
-        output: { truncated: false, originalChars: output.length, returnedChars: output.length, omittedChars: 0 },
+        output: { truncated: false, originalChars: content.length, returnedChars: content.length, omittedChars: 0 },
         tree: treeTruncated,
         pathCount: 0,
         manifests: hasManifestOmissions(input.manifests, manifests)
@@ -1358,7 +1362,7 @@ function buildProjectInspectionPage(input) {
   if (!fitsResultBudget(pageCandidate(context, entries, []))) return unrepresentableEntry();
   const manifests = fitManifests(context, entries);
   const result = pageCandidate(context, entries, manifests);
-  return successResult({ output: result.output, producedNewInformation: true, data: result.data });
+  return successResult({ content: result.content, producedNewInformation: true, data: result.data });
 }
 function boundProjectInspectionFailure(result) {
   if (fitsResultBudget(result)) return result;

@@ -23,6 +23,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
         <section class="home-connection-slot" data-home-sandbox hidden aria-label="Sandbox"></section>
       </section>
       <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
+      <div class="home-tables-tip" data-dashboard-tables hidden></div>
       <section class="home-automation-status" aria-label="Automations in progress" aria-live="polite" data-dashboard-automations hidden></section>
       <section class="home-panel home-resources-panel" aria-label="Resources needing attention" data-dashboard-resources hidden></section>
       <div class="home-overview">

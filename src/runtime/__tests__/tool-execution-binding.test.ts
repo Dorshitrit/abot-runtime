@@ -11,7 +11,7 @@ async function harness(
 ) {
   const implementation = vi.fn(async () => ({
     ok: true,
-    output: "finished",
+    content: "finished",
     producedNewInformation: true,
   }));
   const binding = vi.fn(() => ({

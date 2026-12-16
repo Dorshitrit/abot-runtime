@@ -65,7 +65,7 @@ it("never admits an oversized file or an unpersisted backup", async () => {
   const original = Buffer.alloc(checkpointLimits.fileBytes + 1, 65);
   await f.write(original);
   await expect(f.save(original)).rejects.toThrow("project_checkpoint_file_unavailable");
-  expect(await readFile(join(f.directory, f.input.path))).toEqual(original);
+  expect((await readFile(join(f.directory, f.input.path))).equals(original)).toBe(true);
   await f.write("latest work");
   await writeFile(join(f.input.runtimeDir, "project-checkpoints"), "store unavailable");
   await expect(f.save("latest work")).rejects.toThrow();

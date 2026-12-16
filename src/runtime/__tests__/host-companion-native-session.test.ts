@@ -16,7 +16,7 @@ const identity: HostIdentity = {
 const credential = "a".repeat(43);
 const success = {
   ok: true,
-  output: "native result",
+  content: "native result",
   producedNewInformation: true,
 };
 

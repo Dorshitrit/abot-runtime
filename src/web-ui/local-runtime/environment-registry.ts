@@ -20,7 +20,10 @@ import {
   type LocalRuntimeApplicationOptions,
 } from "../../runtime/local-application.js";
 import { loadRuntimeConfig } from "../../runtime/config.js";
+import { resolveRuntimeEnvironmentProfileSelection } from "../../runtime/config/environment.js";
+import { resolveEnvironmentRuntimeDirectory } from "../../runtime/config/environment-paths.js";
 import { inspectRuntimeConfigFileWithMeta } from "../../runtime/config/loader.js";
+import { validateRuntimeConfigFile } from "../../runtime/config/validation.js";
 import { loadRuntimeModelCatalog } from "../../runtime/model/model-catalog.js";
 import type {
   LocalRuntimeBackendOptions,
@@ -67,6 +70,32 @@ export class RuntimeEnvironmentRegistry {
 
   environmentConfig(): WebUiEnvironmentConfig | undefined {
     return this.configuredEnvironments;
+  }
+
+  /** Independent data services need the environment's path even when no model is configured. */
+  storageDirectory(environmentId: string): string | undefined {
+    this.requireEnvironmentIntakeOpen();
+    if (!this.isConfiguredStorageEnvironment(environmentId)) return undefined;
+    const active = this.environments.get(environmentId);
+    if (active) return active.services.config.paths.runtimeDir;
+
+    const rootDir = this.options.rootDir ?? process.cwd();
+    const { config, path } = inspectRuntimeConfigFileWithMeta(
+      rootDir,
+      this.options.configPath ?? process.env.LLM_RUNTIME_CONFIG_FILE,
+    );
+    // A malformed configured directory must not fall back to an inherited root.
+    validateRuntimeConfigFile({
+      environment: config.environment,
+      ...(config.paths !== undefined && { paths: config.paths }),
+    }, path, { allowIncompleteSetup: true });
+    const selection = resolveRuntimeEnvironmentProfileSelection({ config, profileId: environmentId });
+    return resolveEnvironmentRuntimeDirectory({ rootDir, env: process.env, config, configPath: path, selection });
+  }
+
+  private isConfiguredStorageEnvironment(id: string): boolean {
+    if (!this.configuredEnvironments) return id === this.options.defaultEnvironmentId;
+    return this.configuredEnvironments.environments.some(environment => environment.id === id);
   }
 
   existingNativePermissions(environmentId: string) {

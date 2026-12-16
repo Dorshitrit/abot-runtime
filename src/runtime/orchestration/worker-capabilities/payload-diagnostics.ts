@@ -15,7 +15,7 @@ export type WorkerCapabilityPayloadDiagnosticContext = Readonly<{
   maxBytes: number;
   settledCapabilityResultCount: number;
   settledCapabilitySummaryLength: number;
-  settledCapabilityReferenceDataLength: number;
+  settledCapabilityContentLength: number;
   payloadContextCharacterCount: number;
   payloadStage?: number;
   payloadStageCount?: number;
@@ -80,8 +80,8 @@ function project(context: WorkerCapabilityPayloadDiagnosticContext) {
     maxBytes: context.maxBytes,
     settledCapabilityResultCount: context.settledCapabilityResultCount,
     settledCapabilitySummaryLength: context.settledCapabilitySummaryLength,
-    settledCapabilityReferenceDataLength:
-      context.settledCapabilityReferenceDataLength,
+    settledCapabilityContentLength:
+      context.settledCapabilityContentLength,
     payloadContextCharacterCount: context.payloadContextCharacterCount,
     relatedArtifactContextCount: context.relatedArtifactContextCount,
     relatedArtifactContextCharacterCount:

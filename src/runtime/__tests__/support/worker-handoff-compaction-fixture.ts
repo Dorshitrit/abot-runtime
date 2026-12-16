@@ -79,7 +79,7 @@ export async function createWorkerHandoffFixture(
               remaining: "",
               evidenceRefs: view.results.map(({ executionId }) => executionId),
             },
-            selection: { action: "return_result" },
+            selection: { action: "task_completed" },
           },
         }),
         meta: {},
@@ -213,7 +213,7 @@ async function appendLateHandoffEvidence(ledger: RoleCallLedger) {
     outcome: "succeeded",
     observedEffect: "observation",
     summary: "Read later target.",
-    referenceData: LATE_HANDOFF_MARKER,
+    content: LATE_HANDOFF_MARKER,
     exactResult: {
       kind: "generic_capability_result_v1",
       authority: "capability_adapter",

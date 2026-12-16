@@ -28,7 +28,7 @@ describe("companion evidence preserves proof without exposing connection identit
         "hostId",
       );
       const result = attachHostEvidence(
-        successResult({ output: "Fixture evidence." }),
+        successResult({ content: "Fixture evidence." }),
         hostId,
         identity,
       );
@@ -88,8 +88,8 @@ describe("companion evidence preserves proof without exposing connection identit
         },
       },
     });
-    expect(result.output).toContain("PID 81 in companion OS namespace.");
-    expect(result.output).toContain(stdout);
+    expect(result.content).toContain("PID 81 in companion OS namespace.");
+    expect(result.content).toContain(stdout);
     expect(result.data).not.toHaveProperty("window");
     expect(result.data).not.toHaveProperty("applicationRunning");
     expect(result.data).not.toHaveProperty("mutationEvidence");
@@ -100,7 +100,7 @@ describe("companion evidence preserves proof without exposing connection identit
 
   test("result-owned connection identity fields cannot leak into model evidence", () => {
     const native = successResult({
-      output: "Observed catalog.",
+      content: "Observed catalog.",
       data: {
         hostId: "another-host",
         connectionId: "private-connection",

@@ -176,7 +176,7 @@ export async function createControlsEvidenceFixture(
       summary: options.failed
         ? "Source read failed."
         : "Source read completed.",
-      referenceData: body,
+      content: body,
       references: [
         { kind: "tool_target" as const, target: options.target ?? "exact.txt" },
       ],

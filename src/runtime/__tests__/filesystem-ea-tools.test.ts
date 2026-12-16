@@ -54,7 +54,7 @@ test.each(["\uFEFFשלום\r\nsecond\r\n", "hello without final newline", "", "\
     const request = await fixture.request();
     const read = await request.port.execute({ tool: "read_text", params: { path: "text.txt" } });
     expect(read.ok).toBe(true);
-    expect(read.output.split("Content:\n")[1]).toBe(original);
+    expect(read.content.split("Content:\n")[1]).toBe(original);
     const range_ref = read.data?.range_ref;
     expect(range_ref).toEqual(expect.any(String));
     const { prepared, source } = await request.prepareBody("edit_text", { path: "text.txt", range_ref }, "  replacement\r\n");
@@ -69,15 +69,15 @@ test("bounded window and locator declare coverage; truncated output has no reusa
   const request = await fixture.request();
   await writeFile(join(fixture.paths.agentWorkDir, "text.txt"), "a\r\nb\r\nc\r\n");
   const read = await request.port.execute({ tool: "read_text", params: { path: "text.txt", start_line: 2, end_line: 2 } });
-  expect(read.output).toContain("Coverage: complete requested window");
-  expect(read.output.split("Content:\n")[1]).toBe("b\r\n");
+  expect(read.content).toContain("Coverage: complete requested window");
+  expect(read.content.split("Content:\n")[1]).toBe("b\r\n");
   const found = await request.port.execute({ tool: "read_text", params: { path: "text.txt", locator: "b", context_lines: 1 } });
   expect(found.ok).toBe(true);
   await writeFile(join(fixture.paths.agentWorkDir, "large.txt"), "🙂".repeat(9000));
   const truncated = await request.port.execute({ tool: "read_text", params: { path: "large.txt" } });
-  expect(truncated.output).toContain("Coverage: truncated window");
+  expect(truncated.content).toContain("Coverage: truncated window");
   expect(truncated.data?.range_ref).toBeUndefined();
-  expect(truncated.output).not.toContain("�");
+  expect(truncated.content).not.toContain("�");
   expect(truncated.data?.eventMeta?.truncated).toBe(true);
 });
 
@@ -98,14 +98,17 @@ test("create-only, empty file, missing parents, and plain range edits are determ
   expect(await readFile(file, "utf8")).toBe('\uFEFFlet a = "{";\r\nconst b = 3;');
 });
 
-test("default reading selects the first 120 lines of a longer file", async () => {
+test("default reading covers a many-line file at the 24,000-byte limit just like reading from byte zero", async () => {
   const fixture = await setup(); const request = await fixture.request();
-  const content = Array.from({ length: 700 }, (_, index) => `row ${index}\n`).join("");
+  const content = "a".repeat(119).concat("\n").repeat(200);
   await writeFile(join(fixture.paths.agentWorkDir, "many-lines.txt"), content);
   const result = await request.port.execute({ tool: "read_text", params: { path: "many-lines.txt" } });
-  expect(result.output.split("Content:\n")[1]).toBe(content.split("\n").slice(0, 120).join("\n") + "\n");
-  expect(result.data?.eventMeta).toMatchObject({ startLine: 1, endLine: 120, complete: false, truncated: false });
+  const explicit = await request.port.execute({ tool: "read_text", params: { path: "many-lines.txt", start_byte: 0 } });
+  expect(result.content.split("Content:\n")[1]).toBe(content);
+  expect(explicit.content.split("Content:\n")[1]).toBe(content);
+  expect(result.data?.eventMeta).toMatchObject({ startLine: 1, endLine: 200, complete: true, truncated: false });
   expect(result.data?.range_ref).toEqual(expect.any(String));
+  expect(result.data).not.toHaveProperty("next_byte");
 });
 
 test.each([
@@ -261,13 +264,14 @@ test.each(["\uFEFFexact\r\ncontent", "🙂".repeat(20_000)])("write evidence dec
   if (execution.status !== "executed") throw new Error("expected_execution");
   const data = execution.result.data!;
   const truncated = body.length > 30_000;
+  const change = execution.result.change!.content;
   expect(data.truncation).toEqual({ groundingTruncated: truncated, groundingCoverage: truncated ? "head_tail" : "full" });
-  expect(String(data.mutationGrounding).length).toBeLessThanOrEqual(32_768);
-  expect(data.mutationGrounding).not.toContain("�");
-  expect(data.mutationGrounding).toContain("validation=not_applicable; structural_integrity=unknown");
-  if (truncated) expect(data.mutationGrounding).toContain("OMITTED chars");
-  if (!truncated) expect(data.mutationGrounding).toContain(body);
-  expect(JSON.stringify(request.events)).not.toContain("mutationGrounding");
+  expect(change.length).toBeLessThanOrEqual(32_768);
+  expect(change).not.toContain("�");
+  expect(change).toContain("validation=not_applicable; structural_integrity=unknown");
+  if (truncated) expect(change).toContain("OMITTED chars");
+  if (!truncated) expect(change).toContain(body);
+  expect(JSON.stringify(request.events)).not.toContain("validation=not_applicable; structural_integrity=unknown");
   expect(String(data.eventMeta?.outputPreview).length).toBeLessThanOrEqual(1200);
   expect(await readFile(join(fixture.paths.agentWorkDir, "new.txt"), "utf8")).toBe(body);
 });

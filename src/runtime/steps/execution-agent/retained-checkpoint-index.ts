@@ -2,27 +2,34 @@ import type { ChatMessage } from "../../../model-gateway/types.js";
 import { readOperationSupervisionEvidenceBinding } from "../../context/operation-supervision-evidence-binding.js";
 import type { SemanticCompactionCheckpoint } from "../../context/semantic-compaction/contracts.js";
 import { projectRetainedRangeDigests, retainedRangeManifestExecutionIds, retainedRangeManifestSources } from "./result-range-manifest.js";
+import { sourceNotes } from "./run-notes.js";
+import { isRetainedTextSearchQuery, type ExecutionResultSearchSelection } from "./result-range-contract.js";
 
-export type RetainedResultIndex = Readonly<{ message: ChatMessage; passive: boolean }>;
+export type RetainedResultIndex = Readonly<{ message: ChatMessage; passive: boolean; useNoteIds?: boolean }>;
 
 // Only the decision's own projected checkpoint can make a summary searchable.
 const currentDigests = new WeakMap<ChatMessage, ReadonlyMap<string, string>>();
 const SUMMARY_MATCH_LIMIT = 8;
 
-export function searchRetainedSummaryRefs(
-  catalog: ChatMessage | undefined, query: string,
-): Readonly<{ resultRefs: readonly string[]; truncated: boolean }> {
+export function searchRetainedSummaryRefs(catalog: ChatMessage | undefined, query: ExecutionResultSearchSelection["query"]) {
   const resultRefs: string[] = [];
+  const matches: { resultRef: string; queryIndexes: number[] }[] = [];
+  const result = { resultRefs, ...(typeof query === "string" ? {} : { matches }), truncated: false };
   const digests = catalog && currentDigests.get(catalog);
   const sources = catalog && retainedRangeManifestSources(catalog);
-  if (query.length && digests && sources) {
+  if (isRetainedTextSearchQuery(query) && digests && sources) {
+    const terms = typeof query === "string" ? [query] : query;
     for (const source of sources) {
-      if (!digests.get(source.executionId)?.includes(query)) continue;
-      if (resultRefs.length === SUMMARY_MATCH_LIMIT) return { resultRefs, truncated: true };
+      const digest = digests.get(source.executionId);
+      if (!digest) continue;
+      const indexes = terms.flatMap((term, i) => digest.includes(term) ? [i] : []);
+      if (!indexes.length) continue;
+      if (resultRefs.length === SUMMARY_MATCH_LIMIT) return { ...result, truncated: true };
       resultRefs.push(source.resultRef);
+      if (result.matches) matches.push({ resultRef: source.resultRef, queryIndexes: indexes });
     }
   }
-  return { resultRefs, truncated: false };
+  return result;
 }
 
 /** Pair this invocation's catalog with the exact receipt identities covered by its checkpoint. */
@@ -34,7 +41,10 @@ export function bindRetainedCheckpointIndex(
   if (!index.passive && !messages.includes(index.message)) return;
   const evidence = bindRetainedCheckpointDigests(index.message, checkpoint, sourceFingerprints, messages);
   if (!evidence) return;
-  const message = projectRetainedRangeDigests(index.message, evidence.digests, index.passive);
+  // Keep the verified text searchable even when this catalog shows only note IDs.
+  const visible = index.useNoteIds ? new Map(sourceNotes(checkpoint)
+    .filter(row => evidence.digests.has(row.executionId)).map(row => [row.executionId, row.id])) : evidence.digests;
+  const message = projectRetainedRangeDigests(index.message, visible, index.passive);
   if (!message) return;
   if (!index.passive) currentDigests.set(index.message, evidence.digests);
   return { message, projectCarrier: evidence.projectCarrier };

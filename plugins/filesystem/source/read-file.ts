@@ -20,7 +20,7 @@ export function createReadFileHandler(
       marker: "\n[read output truncated]",
     });
     return successResult({
-      output: [
+      content: [
         `Path: ${target.logicalPath}`,
         `Bytes: ${result.byteCount}`,
         `View: ${result.truncated ? "bounded head/tail" : "complete"}`,

@@ -38,7 +38,7 @@ import {
   isValidOpenedChildProjection,
   isValidResumeProjection,
   type OpenedChild,
-  projectPriorDirectSiblingResultRefs,
+  projectChildDependencyRefs,
   requireResumedCallerCall,
   resolveActiveCaller,
 } from "./state-validation.js";
@@ -120,9 +120,10 @@ export class ChildInvocationTransaction<TContext, TValue> {
     const before = this.readExpectedCallerHead();
     const callerCall = this.requireActiveCaller(before);
     this.requireInvocableChildRole(callerCall);
-    const dependencyResultRefs = projectPriorDirectSiblingResultRefs(
+    const dependencyResultRefs = projectChildDependencyRefs(
       before,
       callerCall,
+      this.params.input.roleId,
     );
     this.traceChildRequested(callerCall, dependencyResultRefs);
     const opened = await this.openChild(

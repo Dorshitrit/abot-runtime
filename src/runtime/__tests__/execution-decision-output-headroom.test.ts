@@ -9,7 +9,11 @@ import { invokeStructuredModelStep, type StructuredModelParseResult } from "../m
 import { ModelOutputIncompleteError } from "../model/provider-completion.js";
 import { BOUND_REQUEST_MODEL_INVOCATION } from "../request/contracts.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
+import { createInMemorySessionStore } from "../adapters/in-memory-session-store.js";
+import { createRequestSessionMemory, createSessionMemoryAwareCompactionController } from "../context/session-memory/index.js";
+import { projectSessionMemoryMessages } from "../context/session-memory/projection.js";
 import { createAdmissionFixture, createAdmissionController, createAdmissionStage } from "./support/compaction-admission-fixture.js";
+import { ordinaryTurn, session } from "./support/initiative-session-memory-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
@@ -92,6 +96,44 @@ test("a 32K Haiku decision can finish with a measured smaller input and a larger
   expect(calls.map(({ messages }) => messages)).toEqual([original, reduced]);
   expect(calls[1]!.abortSignal).toBe(calls[0]!.abortSignal);
   expect(calls[1]!.format).toBe(calls[0]!.format);
+});
+
+test("output recovery reuses the history checkpoint committed by the same EA decision", async () => {
+  const f = setup();
+  const record = session(ordinaryTurn(1));
+  const repository = createInMemorySessionStore({ initialSessions: [record] });
+  const compact = vi.fn(async () => "Prior work is settled.");
+  const sessionMemory = createRequestSessionMemory({
+    sessionId: record.id, session: record, scope: "execution_agent", repository, compactor: { compact },
+  });
+  const controller = createSessionMemoryAwareCompactionController(
+    { ...f.request, sessionId: record.id, sessionMemory }, createAdmissionController([f.stage]),
+  );
+  const history = projectSessionMemoryMessages(sessionMemory.project());
+  // The first admission fits after history compaction. Only the cutoff needs the active stage.
+  f.countInputTokens.mockResolvedValueOnce({
+    profileId: "test", provider: "anthropic", model, inputTokens: 29_000,
+    source: "provider_input_token_count", contextWindowTokens: 32_000,
+  });
+  f.stage.prepare.mockImplementation(async messages => ({
+    kind: "prepared", preparation: {
+      messages: [...messages.slice(0, -original.length), ...reduced],
+      scopeId: f.stage.scopeId, sourceRevision: 5, coveredSourceCount: 1, commit: f.stage.commit,
+    },
+  }));
+  f.invoke.mockResolvedValueOnce(cutoff).mockResolvedValueOnce(accepted);
+  await expect(invokeStructuredModelStep({
+    request: f.request, modelStep: "execution.decision", messages: [...history, ...original],
+    boundSteeringVersion: 0, contextCompaction: controller, format, timeoutReason: "timed_out",
+    invalidOutputReason: "invalid", parse: f.parse,
+  })).resolves.toBe("respond");
+  const checkpoint = projectSessionMemoryMessages(sessionMemory.project());
+  expect(sessionMemory.project().checkpointRevision).toBe(1);
+  expect(compact).toHaveBeenCalledOnce();
+  expect(f.stage.commit).toHaveBeenCalledOnce();
+  expect(f.invoke.mock.calls.map(([input]) => input.messages)).toEqual([
+    [...checkpoint, ...original], [...checkpoint, ...reduced],
+  ]);
 });
 
 test("a second cutoff, even after an intervening schema repair, cannot start another headroom retry", async () => {

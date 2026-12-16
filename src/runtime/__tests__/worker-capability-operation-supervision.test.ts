@@ -1060,7 +1060,7 @@ function failedResult(errorCode: string): WorkerCapabilityAdapterResult {
       result: Object.freeze({
         ok: false,
         tool: "inspect_target",
-        output: "Read failed.",
+        content: "Read failed.",
         producedNewInformation: false,
         error: "Read failed.",
         errorCode,

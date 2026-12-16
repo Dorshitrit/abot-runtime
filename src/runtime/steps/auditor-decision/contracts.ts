@@ -1,4 +1,5 @@
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
+import type { ResultContent } from "../../../capabilities/result-content.js";
 import type { ExecutionCompactedSources } from "../../context/execution-compacted-evidence.js";
 import type { CapabilityAdapterResult } from "../../orchestration/capability-adapters/index.js";
 
@@ -29,8 +30,7 @@ export type AuditorCapabilityEvidence = Readonly<{
   declaredEffect: "observation" | "mutation" | "mixed";
   outcome: "succeeded" | "failed";
   observedEffect: "none" | "observation" | "mutation" | "indeterminate";
-  summary: string;
-  referenceData?: string;
+  assessment?: Readonly<ResultContent>;
   references?: readonly Readonly<{ kind: "tool_target"; target: string }>[];
   adapterResult: CapabilityAdapterResult;
 }>;

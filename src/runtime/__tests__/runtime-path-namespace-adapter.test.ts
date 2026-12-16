@@ -89,7 +89,7 @@ describe.skipIf(process.platform === "win32")(
           async (): Promise<ToolExecutionResult> => ({
             ok: true,
             tool: "namespace_writer",
-            output: "must not execute",
+            content: "must not execute",
           producedNewInformation: true,
           }),
         );

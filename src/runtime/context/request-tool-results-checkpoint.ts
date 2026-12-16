@@ -1,6 +1,6 @@
 import { projectCheckpointContinuation } from "./semantic-compaction/continuation-projection.js";
 import type { CheckpointProjectionOptions } from "./semantic-compaction/checkpoint-message.js";
-import { projectCompactedRegisteredOutputSummary } from "./compacted-capability-result-receipt.js";
+import { projectCheckpointCapabilityReceipt } from "./compacted-capability-result-receipt.js";
 import { CompactionSourceInvariantError } from "./compaction-source-invariant.js";
 import { readSuperWorkerCompactionSidecar } from "./super-worker-compaction-sidecar.js";
 import {
@@ -64,11 +64,12 @@ export function projectRequestToolResultsCheckpointMessage(
     }
     coveredResults.set(
       executionId,
-      projectCoveredResultSummary(receipt, source, fingerprint),
+      projectCheckpointCapabilityReceipt(receipt, checkpoint.callId, source, fingerprint),
     );
   }
+  const { results, ...metadata } = record;
   const remainingResults: Record<string, unknown>[] = [];
-  for (const result of readRecordArray(record.results)) {
+  for (const result of readRecordArray(results)) {
     const executionId = readNonEmptyString(result.executionId);
     const source = resolveResultSource(
       result,
@@ -88,27 +89,16 @@ export function projectRequestToolResultsCheckpointMessage(
         );
       throw new Error("context_compaction_source_identity_conflict");
     }
-    const {
-      referenceData: _referenceData,
-      adapterResult: _adapterResult,
-      ...receipt
-    } = result;
     coveredResults.set(
       executionId,
-      Object.freeze({
-        ...projectCoveredResultSummary(
-          receipt,
-          source,
-          exact.sourceFingerprint,
-        ),
-        sourceFingerprint: exact.sourceFingerprint,
-      }),
+      projectCheckpointCapabilityReceipt(result, checkpoint.callId, source, exact.sourceFingerprint),
     );
   }
   const projected = Object.freeze({
     role: "user" as const,
     content: JSON.stringify({
-      ...record,
+      // Overwriting a key preserves its position. Append live SUPER results after the checkpoint.
+      ...(superSources ? metadata : record),
       semanticCheckpoint: {
         kind: checkpoint.kind,
         evidenceScope: SEMANTIC_COMPACTION_EVIDENCE_SCOPE,
@@ -182,28 +172,5 @@ function resolveResultSource(
     sourceRef: executionId,
     sourceFingerprint: createSemanticCompactionSha256Fingerprint(content),
     content,
-  };
-}
-
-/** Read aliases only from exact source bytes, including previously covered receipts. */
-function projectCoveredResultSummary(
-  receipt: Record<string, unknown>,
-  source: SemanticCompactionSource | undefined,
-  fingerprint: string,
-): Record<string, unknown> {
-  if (!source || source.sourceFingerprint !== fingerprint) return receipt;
-  const canonical = parseJsonRecord(source.content);
-  if (!canonical || canonical.executionId !== receipt.executionId)
-    return receipt;
-  if (typeof receipt.summary !== "string") return receipt;
-  const adapter = parseRecord(canonical.adapterResult);
-  const result =
-    adapter?.kind === "registered_tool_execution_result_v1"
-      ? parseRecord(adapter.result)
-      : undefined;
-  const output = typeof result?.output === "string" ? result.output : undefined;
-  return {
-    ...receipt,
-    summary: projectCompactedRegisteredOutputSummary(receipt.summary, output),
   };
 }

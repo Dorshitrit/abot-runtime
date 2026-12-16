@@ -184,7 +184,7 @@ async function writeConsumerProbePlugin(
     join(pluginDir, "src", "index.cjs"),
     `module.exports = { handlers: { ${JSON.stringify(
       capabilityId,
-    )}: async () => ({ ok: true, output: "consumer probe", producedNewInformation: true }) } };\n`,
+    )}: async () => ({ ok: true, content: "consumer probe", producedNewInformation: true }) } };\n`,
     "utf-8",
   );
 }

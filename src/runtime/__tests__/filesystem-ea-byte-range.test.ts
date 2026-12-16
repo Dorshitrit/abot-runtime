@@ -18,7 +18,7 @@ function read(request: Request, controls: Record<string, unknown>) {
 }
 function content(result: Awaited<ReturnType<typeof read>>) {
   expect(result.ok).toBe(true);
-  return result.output.slice(result.output.indexOf("Content:\n") + "Content:\n".length);
+  return result.content.slice(result.content.indexOf("Content:\n") + "Content:\n".length);
 }
 
 test("byte pagination reaches a long single-line tail and binds only the selected window", async () => {
@@ -28,8 +28,8 @@ test("byte pagination reaches a long single-line tail and binds only the selecte
   expect(first.data).toMatchObject({ start_byte: 0, end_byte: 24_000, next_byte: 24_000,
     range_ref: expect.any(String), eventMeta: { byteCount: 24_000, truncated: false, complete: false } });
   expect(content(first)).toBe(original.slice(0, 24_000));
-  expect(first.output).toMatch(/Bytes: 0-24000\b/);
-  expect(first.output).toMatch(/next_byte: 24000\b/);
+  expect(first.content).toMatch(/Bytes: 0-24000\b/);
+  expect(first.content).toMatch(/next_byte: 24000\b/);
   const second = await read(request, { start_byte: first.data?.next_byte });
   expect(second.data).toMatchObject({ start_byte: 24_000, end_byte: 48_000, next_byte: 48_000 });
   const tail = await read(request, { start_byte: second.data?.next_byte });
@@ -131,7 +131,7 @@ test("a complete byte read and legacy selectors keep their distinct coverage met
     expect(result.ok).toBe(true);
     expect(result.data?.range_ref).toEqual(expect.any(String));
     for (const key of ["start_byte", "end_byte", "next_byte"]) expect(result.data).not.toHaveProperty(key);
-    expect(result.output).not.toContain("Bytes:");
+    expect(result.content).not.toContain("Bytes:");
   }
   await writeFile(file, "a".repeat(24_001));
   for (const controls of [{}, { start_line: 1, end_line: 1 }, { locator: "a", context_lines: 1 }]) {

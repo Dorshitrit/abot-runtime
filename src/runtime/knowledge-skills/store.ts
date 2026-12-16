@@ -21,8 +21,16 @@ export type KnowledgeSkillDefinition = KnowledgeSkillDocument & Readonly<{
 export interface KnowledgeSkillStore {
   list(): readonly KnowledgeSkillMetadata[];
   read(skillId: string): KnowledgeSkillDocument | undefined;
+  /** Return the original candidate objects that still match, without issuing tool reads. */
+  matchingDocuments?(candidates: readonly KnowledgeSkillDocument[]): readonly KnowledgeSkillDocument[];
   getRequestExcludedSkillIds?(rootContractId: string): readonly string[];
   getDiscoveryRequirements?(skillId: string): readonly KnowledgeSkillOperationReference[] | undefined;
+}
+
+export function matchesSkillDocument(candidate: KnowledgeSkillDocument, current?: KnowledgeSkillDocument): boolean {
+  return current !== undefined && current.skillId === candidate.skillId && current.name === candidate.name &&
+    current.content === candidate.content && current.source === candidate.source && current.revision === candidate.revision &&
+    (!current.source || current.description === candidate.description);
 }
 
 export const KNOWLEDGE_SKILL_ID_MAX_LENGTH = 128;
@@ -75,6 +83,8 @@ export function createKnowledgeSkillStore(
   return Object.freeze({
     list: () => catalog,
     read: (skillId: string) => documents.get(skillId),
+    matchingDocuments: (candidates: readonly KnowledgeSkillDocument[]) =>
+      candidates.filter(candidate => matchesSkillDocument(candidate, documents.get(candidate.skillId))),
     getRequestExcludedSkillIds: (rootContractId: string) => [...rootContracts]
       .filter(([, contracts]) => contracts !== undefined && !contracts.includes(rootContractId))
       .map(([skillId]) => skillId),

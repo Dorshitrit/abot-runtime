@@ -240,9 +240,9 @@ describe("read-only Agent Plugins parity", () => {
       },
       actions: [{ type: "inspect_target", target: "." }],
     });
-    expect(rootSearch?.output).not.toContain("Search root:");
-    expect(rootSearch?.output).toContain("- src/invoice-service.ts");
-    expect(rootSearch?.output).toContain(
+    expect(rootSearch?.content).not.toContain("Search root:");
+    expect(rootSearch?.content).toContain("- src/invoice-service.ts");
+    expect(rootSearch?.content).toContain(
       "- src/invoice-service.ts:1:export const invoiceStatus = 'ready';",
     );
     expect(JSON.stringify(rootSearch)).not.toContain(fixture.agentWorkDir);
@@ -256,9 +256,9 @@ describe("read-only Agent Plugins parity", () => {
       data: { hasData: true, itemCount: 1, mode: "names" },
       actions: [{ type: "inspect_target", target: "src" }],
     });
-    expect(relative?.output).not.toContain("Search root: src");
-    expect(relative?.output).toContain("- src/invoice-service.ts");
-    expect(relative?.output).not.toContain("- ./invoice-service.ts");
+    expect(relative?.content).not.toContain("Search root: src");
+    expect(relative?.content).toContain("- src/invoice-service.ts");
+    expect(relative?.content).not.toContain("- ./invoice-service.ts");
     expect(JSON.stringify(relative)).not.toContain(fixture.agentWorkDir);
 
     const colonDirectory = await handler?.(
@@ -269,7 +269,7 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, itemCount: 1, mode: "content" },
     });
-    expect(colonDirectory?.output).toContain(
+    expect(colonDirectory?.content).toContain(
       "- src/report:2026:final.txt:1:colon-path-token: detail:2026:kept",
     );
 
@@ -285,10 +285,10 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, itemCount: 1, mode: "content" },
     });
-    expect(colonFile?.output).toContain(
+    expect(colonFile?.content).toContain(
       "- src/report:2026:final.txt:1:colon-path-token: detail:2026:kept",
     );
-    expect(colonFile?.output).not.toContain(
+    expect(colonFile?.content).not.toContain(
       "report:2026:final.txt:2026:final.txt",
     );
 
@@ -300,10 +300,10 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, itemCount: 1, mode: "content" },
     });
-    expect(newlineContent?.output).toContain(
+    expect(newlineContent?.content).toContain(
       "- src/line\\nbreak.txt:1:newline-path-token",
     );
-    expect(newlineContent?.output).not.toContain("src/line\nbreak.txt");
+    expect(newlineContent?.content).not.toContain("src/line\nbreak.txt");
 
     const newlineName = await handler?.(
       { query: "break", path: "src", mode: "names" },
@@ -313,8 +313,8 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, itemCount: 1, mode: "names" },
     });
-    expect(newlineName?.output).toContain("- src/line\\nbreak.txt");
-    expect(newlineName?.output).not.toContain("src/line\nbreak.txt");
+    expect(newlineName?.content).toContain("- src/line\\nbreak.txt");
+    expect(newlineName?.content).not.toContain("src/line\nbreak.txt");
 
     const leadingDashName = await handler?.(
       {
@@ -328,7 +328,7 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, itemCount: 1, mode: "names" },
     });
-    expect(leadingDashName?.output).toContain("- src/-dash-file.txt");
+    expect(leadingDashName?.content).toContain("- src/-dash-file.txt");
     expect(JSON.stringify(colonDirectory)).not.toContain(fixture.agentWorkDir);
     expect(JSON.stringify(colonFile)).not.toContain(fixture.agentWorkDir);
     expect(JSON.stringify(newlineContent)).not.toContain(fixture.agentWorkDir);
@@ -345,11 +345,11 @@ describe("read-only Agent Plugins parity", () => {
       data: { hasData: true, itemCount: 1, mode: "content" },
       actions: [{ type: "inspect_target", target: "workspace" }],
     });
-    expect(workspace?.output).not.toContain("Search root: workspace");
-    expect(workspace?.output).toContain(
+    expect(workspace?.content).not.toContain("Search root: workspace");
+    expect(workspace?.content).toContain(
       "workspace/architecture.md:1:bounded context contract",
     );
-    expect(workspace?.output).not.toContain(
+    expect(workspace?.content).not.toContain(
       "- architecture.md:1:bounded context contract",
     );
     expect(JSON.stringify(workspace)).not.toContain(fixture.workspaceDir);
@@ -379,12 +379,12 @@ describe("read-only Agent Plugins parity", () => {
       data: { hasData: true, itemCount: 1 },
       actions: [{ type: "inspect_target", target: "Project" }],
     });
-    expect(result?.output).not.toContain("Search root: Project");
-    expect(result?.output).toContain(
+    expect(result?.content).not.toContain("Search root: Project");
+    expect(result?.content).toContain(
       "Project/index.html:1:<main>worker scope</main>",
     );
-    expect(result?.output).not.toContain("Project/Project/");
-    expect(JSON.stringify(result?.output)).not.toContain(fixture.agentWorkDir);
+    expect(result?.content).not.toContain("Project/Project/");
+    expect(JSON.stringify(result?.content)).not.toContain(fixture.agentWorkDir);
   });
 
   test("local-search reports a missing logical root without leaking its physical resolution", async () => {
@@ -402,7 +402,7 @@ describe("read-only Agent Plugins parity", () => {
       producedNewInformation: false,
       errorCode: "local_search_root_not_found",
     });
-    expect(result?.output).toBe(
+    expect(result?.content).toBe(
       "The selected logical search root does not exist.",
     );
     expect(JSON.stringify(result)).not.toContain(fixture.agentWorkDir);
@@ -450,7 +450,7 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, itemCount: 1 },
     });
-    expect(safe?.output).toContain(
+    expect(safe?.content).toContain(
       "src/internal space.txt:1:safe-roundtrip-token",
     );
 
@@ -462,7 +462,7 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, itemCount: 1 },
     });
-    expect(leadingBoundary?.output).toContain(
+    expect(leadingBoundary?.content).toContain(
       " leading-space.txt:1:leading-boundary-token",
     );
 
@@ -571,7 +571,7 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { hasData: true, truncation: { truncated: true } },
     });
-    const output = String(result?.output);
+    const output = String(result?.content);
     const data = result?.data as {
       itemCount: number;
       truncation: { truncated: boolean; returnedItems: number };
@@ -618,7 +618,7 @@ describe("read-only Agent Plugins parity", () => {
       ok: false,
       errorCode: "runtime_tool_path_symlink_escape",
     });
-    expect(escaped?.output).not.toContain("do not expose");
+    expect(escaped?.content).not.toContain("do not expose");
   });
 
   test("document-reader preserves bounded text and attachment results", async () => {
@@ -669,10 +669,10 @@ describe("read-only Agent Plugins parity", () => {
         truncated: true,
       },
     });
-    expect(bounded?.output).toContain(
+    expect(bounded?.content).toContain(
       "Coverage: characters 0-1000 of 2500 (partial)",
     );
-    expect(bounded?.output).toContain("Next start_char: 1000");
+    expect(bounded?.content).toContain("Next start_char: 1000");
 
     const attachment = await handler?.(
       { source: "att-report" },
@@ -682,8 +682,8 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { attachmentId: "att-report", mimeType: "text/plain" },
     });
-    expect(attachment?.output).toContain("Quarterly report ready");
-    expect(attachment?.output).toContain("Attachment id: att-report");
+    expect(attachment?.content).toContain("Quarterly report ready");
+    expect(attachment?.content).toContain("Attachment id: att-report");
 
     const attachmentByName = await handler?.(
       { source: "report.txt" },
@@ -693,7 +693,7 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { attachmentId: "att-report", mimeType: "text/plain" },
     });
-    expect(attachmentByName?.output).toContain("Quarterly report ready");
+    expect(attachmentByName?.content).toContain("Quarterly report ready");
   });
 
   test("document-reader keeps source and working-path lanes authoritative", async () => {
@@ -752,8 +752,8 @@ describe("read-only Agent Plugins parity", () => {
       ok: true,
       data: { attachmentId: "att-report", mimeType: "text/plain" },
     });
-    expect(sourceLane?.output).toContain("Attachment report ready");
-    expect(sourceLane?.output).not.toContain("Configured-root report ready");
+    expect(sourceLane?.content).toContain("Attachment report ready");
+    expect(sourceLane?.content).not.toContain("Configured-root report ready");
 
     const workingPathLane = await handler?.(
       {
@@ -768,8 +768,8 @@ describe("read-only Agent Plugins parity", () => {
       data: { mimeType: "text/plain" },
     });
     expect(workingPathLane?.data).not.toHaveProperty("attachmentId");
-    expect(workingPathLane?.output).toContain("Configured-root report ready");
-    expect(workingPathLane?.output).not.toContain("Attachment report ready");
+    expect(workingPathLane?.content).toContain("Configured-root report ready");
+    expect(workingPathLane?.content).not.toContain("Attachment report ready");
 
     const missingWorkingPath = await handler?.(
       { source_mode: "working_path", source: "att-report" },
@@ -806,14 +806,14 @@ describe("read-only Agent Plugins parity", () => {
       fixture.context,
     );
     expect(workspace).toMatchObject({ ok: true });
-    expect(workspace?.output).toContain("Workspace configured document");
+    expect(workspace?.content).toContain("Workspace configured document");
 
     const absolute = await handler?.(
       { source_mode: "working_path", path: agentDocument },
       fixture.context,
     );
     expect(absolute).toMatchObject({ ok: true });
-    expect(absolute?.output).toContain("Absolute configured document");
+    expect(absolute?.content).toContain("Absolute configured document");
 
     for (const path of ["../outside/secret.txt", join(outside, "secret.txt")]) {
       const rejected = await handler?.(
@@ -825,7 +825,7 @@ describe("read-only Agent Plugins parity", () => {
         producedNewInformation: false,
         errorCode: "runtime_tool_path_outside_configured_roots",
       });
-      expect(rejected?.output).not.toContain("Outside secret");
+      expect(rejected?.content).not.toContain("Outside secret");
     }
   });
 
@@ -855,6 +855,6 @@ describe("read-only Agent Plugins parity", () => {
         hasData: true,
       },
     });
-    expect(result?.output).toContain("Word summary");
+    expect(result?.content).toContain("Word summary");
   });
 });

@@ -73,12 +73,14 @@ test("each direct Worker, Planner and Reviewer return opens one selection, while
   let selections = 0;
   let routes = 0;
   let plannerCalls = 0;
-  let workerReturns = 0;
   const objective = "Explain the requested verification.";
   const f = fixture({
     policy: "supervisor-worker-v1", enabled: false,
     selectSkills(input) {
-      if (selections === 2) expect(workerReturns).toBe(2);
+      if (selections === 2) {
+        expect(jsonMessages(input).filter(({ kind }) => kind === "runtime_child_result").at(-1))
+          .toMatchObject({ roleId: "planner", outcome: "completed" });
+      }
       const selected = documents[selections++]!;
       const catalog = modelMessages(input)[0]!.content;
       for (const loaded of documents.slice(0, selections - 1)) expect(catalog).not.toContain(`"${loaded.skillId}"`);
@@ -115,13 +117,13 @@ test("each direct Worker, Planner and Reviewer return opens one selection, while
           plan: { summary: objective, items: [{ title: "Explain verification", objective }] },
         };
         expect(selections).toBe(2);
+        // A Worker with inherited evidence can return an assembled report without a worker.result model call.
+        expect(jsonMessages(input).filter(({ kind }) => kind === "runtime_child_result"))
+          .toMatchObject([{ roleId: "worker", outcome: "completed" }]);
         return { action: "return_result", result: "The requested verification was explained." };
       }
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
-      if (input.modelStep === "worker.result") {
-        workerReturns++;
-        return "The requested verification is complete.";
-      }
+      if (input.modelStep === "worker.result") return "The requested verification is complete.";
       expect(input.modelStep).toBe("reviewer.decision");
       const assignment = jsonMessages(input).find(({ kind }) => kind === REVIEWER_AUDIT_CONTEXT_KIND) as {
         auditScope: { reviewScopeId: string }; effects: readonly { evidenceRef: string }[];

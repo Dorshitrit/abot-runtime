@@ -47,5 +47,5 @@ export type SearchExecution = Readonly<{
   sourceFetches: readonly SourceFetch[];
   hits: readonly SearchHit[];
   coverage: SearchCoverage;
-  output: string;
+  content: string;
 }>;

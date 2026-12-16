@@ -54,7 +54,7 @@ describe("Information Basket core tool", () => {
     expect(executed).toMatchObject({ status: "executed", result: { ok: true } });
     expect(f.requestToolApproval).not.toHaveBeenCalled();
     if (executed.status !== "executed") throw new Error("fixture_not_executed");
-    expect(JSON.parse(executed.result.output)).toMatchObject({
+    expect(JSON.parse(executed.result.content)).toMatchObject({
       sourceId: f.source.sourceId, expectedRevision: f.source.revision,
       text: "body is re", authority: "untrusted_source_content", addsUserIntent: false,
     });
@@ -106,10 +106,10 @@ test("explicit name searches return the registered source below the strict conte
   const executed = await prepared.execute();
   if (executed.status !== "executed") throw new Error("fixture_not_executed");
   expect(executed.result.ok).toBe(true);
-  expect(JSON.parse(executed.result.output)).toMatchObject({ status: "found", omittedCount: 0,
+  expect(JSON.parse(executed.result.content)).toMatchObject({ status: "found", omittedCount: 0,
     sources: [{ sourceId: f.source.sourceId, expectedRevision: f.source.revision,
       displayName: "fixture.txt", score: 0 }] });
   const missing = await f.module.implementation({ action: "search_information_sources", query: "orange unrelated.txt" });
-  expect(JSON.parse(missing.output)).toEqual({ status: "empty", sources: [], omittedCount: 0 });
+  expect(JSON.parse(missing.content)).toEqual({ status: "empty", sources: [], omittedCount: 0 });
   expect(f.requestToolApproval).not.toHaveBeenCalled();
 });

@@ -58,7 +58,7 @@ async function fixture(policy: "execution-agent-v1" | "supervisor-worker-v1", ac
   };
   const models = createExecApprovalScript(policy,
     Array.from({ length: actionCount }, () => ({ capabilityId: "record_effect", controls: {} })), "approval_fixture");
-  const execute = vi.fn(async () => successResult({ output: "The approved fixture action completed." }));
+  const execute = vi.fn(async () => successResult({ content: "The approved fixture action completed." }));
   const module: ToolModuleDeclaration = {
     definition: { name: "reasoning_approval", routingCapability: "semantic_mutation", catalogGroups: ["approval_fixture"] },
     normalInvocation: { version: 1, operations: [{

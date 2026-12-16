@@ -96,7 +96,7 @@ test.each([
       catalogOpened = true;
       decision = { action: "search_tools", query: "read edit text" };
     } else if (!result) {
-      decision = { ...readSelection(false), keepToolIds: ["edit_text"], workingDirectory: null };
+      decision = { ...readSelection(false), workingDirectory: null };
     } else if (result.capabilityId === "read_text") {
       decision = editSelection(result);
     } else if (result.outcome === "failed" && !failedEdit) {

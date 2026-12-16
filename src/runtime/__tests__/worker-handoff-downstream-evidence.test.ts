@@ -17,7 +17,7 @@ import { createWorkerHandoffFixture } from "./support/worker-handoff-compaction-
 
 const TARGET = "project/final.html";
 const WRITE_SUMMARY = "Created the final requested artifact.";
-const WRITE_BODY = "LATE_WRITE_REFERENCE_DATA";
+const WRITE_BODY = "LATE_WRITE_CONTENT";
 const ADAPTER_ONLY = "LATE_WRITE_ADAPTER_ONLY_DETAIL";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -35,12 +35,13 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   await commit(f.ledger, {
     authority: "runtime", type: "settle_capability_execution",
     callId: f.call.callId, executionId,
-    outcome: "succeeded", observedEffect: "mutation", summary: WRITE_SUMMARY,
-    referenceData: WRITE_BODY, references: [{ kind: "tool_target", target: TARGET }],
+    outcome: "succeeded", observedEffect: "mutation",
+    references: [{ kind: "tool_target", target: TARGET }],
     exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: {
-        ok: true, tool: "write_complete_file", output: WRITE_SUMMARY, producedNewInformation: true,
+        ok: true, tool: "write_complete_file", content: WRITE_SUMMARY, producedNewInformation: true,
+        change: { content: WRITE_BODY },
         data: { path: TARGET, detail: ADAPTER_ONLY },
       },
     },
@@ -65,11 +66,10 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   const source = await completeWorkerHandoffEvidence(request, options, buildWorkerDecisionInput(request, options));
   const mixed = JSON.parse(source.requestToolResultsContextMessage!.content);
   expect(mixed.semanticCheckpoint.coveredSources).toEqual(f.checkpoint.sourceDigests);
-  const { summary: _summary, ...visibleLate } = late;
-  expect(mixed.results).toEqual([visibleLate]);
+  expect(mixed.results).toEqual([late]);
   expect(mixed.results[0]).not.toHaveProperty("summary");
-  expect(mixed.results[0].adapterResult.result.output).toBe(WRITE_SUMMARY);
-  expect(late.summary).toBe(WRITE_SUMMARY);
+  expect(mixed.results[0].adapterResult.result.content).toBe(WRITE_SUMMARY);
+  expect(mixed.results[0].adapterResult.result.change.content).toBe(WRITE_BODY);
   expect([
     ...mixed.semanticCheckpoint.coveredResults.map((result: { executionId: string }) => result.executionId),
     ...mixed.results.map((result: { executionId: string }) => result.executionId),
@@ -94,7 +94,7 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
     summary: WRITE_SUMMARY, references: [{ kind: "tool_target", target: TARGET }],
   })]);
   expect(supervisorReceipt[0]).not.toHaveProperty("adapterResult");
-  expect(supervisorReceipt[0]).not.toHaveProperty("referenceData");
+  expect(supervisorReceipt[0]).not.toHaveProperty("content");
   expect(JSON.stringify(supervisor)).not.toContain(ADAPTER_ONLY);
   expect(JSON.stringify(supervisor)).not.toContain(WRITE_BODY);
 
@@ -106,18 +106,18 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   const reviewer = f.ledger.current().state.calls.at(-1)!;
   const snapshot = projectReviewerReviewSnapshot({
     requestId: request.requestId, requestObjective: request.prompt, ledger: f.ledger, call: reviewer,
-    referenceDataBudget: { maxTokens: 10_000, tokenEstimation: { asciiCharactersPerToken: 4 } },
+    contentBudget: { maxTokens: 10_000, tokenEstimation: { asciiCharactersPerToken: 4 } },
     contextCompactionStore: store, trace: false,
   });
   const lateEvidence = snapshot.evidence.filter((evidence) => evidence.evidenceRef === executionId);
   expect(lateEvidence).toEqual([expect.objectContaining({
     evidenceRef: executionId, outcome: "succeeded", effect: "mutation", summary: WRITE_SUMMARY,
-    referenceData: WRITE_BODY, references: [{ kind: "tool_target", target: TARGET }],
+    content: WRITE_BODY, references: [{ kind: "tool_target", target: TARGET }],
   })]);
   for (const old of f.view.results) {
     const evidence = snapshot.evidence.filter((item) => item.evidenceRef === old.executionId);
     expect(evidence).toHaveLength(1);
-    expect(JSON.parse(evidence[0]!.referenceData!)).toMatchObject({
+    expect(JSON.parse(evidence[0]!.content!)).toMatchObject({
       kind: "runtime_reviewer_compacted_evidence_v1",
       source: { sourceRef: old.executionId, digest: "Preserved exact evidence." },
     });
@@ -125,6 +125,7 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   expect(snapshot.projectionComplete).toBe(true);
   expect(JSON.stringify(snapshot)).not.toContain(ADAPTER_ONLY);
   expect(JSON.stringify(captureRequestContextCompaction(store))).toBe(before);
-  expect(f.ledger.current().state.capabilityExecutions.find((execution) => execution.executionId === executionId))
-    .toMatchObject({ referenceData: WRITE_BODY, exactResult: late.adapterResult });
+  const settled = f.ledger.current().state.capabilityExecutions.find((execution) => execution.executionId === executionId)!;
+  expect(settled.exactResult).toEqual(late.adapterResult);
+  expect(settled).not.toHaveProperty("assessment");
 });

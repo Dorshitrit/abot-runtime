@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES,
-  captureLegacyCapabilityAdapterResult,
+  captureGenericCapabilityAdapterResult,
   normalizeCapabilityAdapterResult,
   type CapabilityAdapterResult,
 } from "../orchestration/capability-adapters/index.js";
@@ -38,7 +38,7 @@ describe("Capability adapter result normalization", () => {
       result: {
         ok: true,
         tool: "publication_snapshot",
-        output: "  exact aggregate output\n",
+        content: "  exact aggregate output\n",
         producedNewInformation: true,
         actions: [
           {
@@ -90,13 +90,13 @@ describe("Capability adapter result normalization", () => {
     });
   });
 
-  test("applies the same hard boundary to captured legacy adapter results", () => {
+  test("applies the same hard boundary to captured custom adapter results", () => {
     expect(
-      captureLegacyCapabilityAdapterResult({
+      captureGenericCapabilityAdapterResult({
         outcome: "succeeded",
         observedEffect: "observation",
-        summary: "captured legacy result",
-        referenceData: "x".repeat(
+        summary: "captured custom result",
+        content: "x".repeat(
           CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES,
         ),
       }),
@@ -127,7 +127,7 @@ describe("Capability adapter result normalization", () => {
         result: {
           ok: true,
           tool: "metrics_reader",
-          output: "Observed one metric.",
+          content: "Observed one metric.",
           producedNewInformation: true,
           data: { value: Number.POSITIVE_INFINITY },
         },

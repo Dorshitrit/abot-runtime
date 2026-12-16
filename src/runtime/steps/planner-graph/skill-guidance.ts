@@ -62,20 +62,12 @@ export function buildPlannerSkillGuidanceMessage(
     ),
     callId: caller.callId,
     store: request.contextCompactionStore,
-    results: results.map((result) => ({ ...result, adapterResult: result.adapterResult })),
+    results,
   });
-  const digests = new Map(
-    compacted?.sources.map((source) => [source.executionId, source]),
-  );
+  const covered = new Set(compacted?.sources.map((source) => source.executionId));
   const view: RequestToolResultsView = Object.freeze({
     sourceRevision: head.revision,
-    results: Object.freeze(
-      results.map((result) =>
-        digests.has(result.executionId)
-          ? projectCompactedCapabilityResultReceipt(result)
-          : result,
-      ),
-    ),
+    results: Object.freeze(results),
   });
   const message = buildRequestToolResultsMessage(view);
   return bindRequestToolResultsMessage(
@@ -88,6 +80,9 @@ export function buildPlannerSkillGuidanceMessage(
       callerCallId: caller.callId,
       ...(compacted
         ? {
+            results: results.map((result) => covered.has(result.executionId)
+              ? projectCompactedCapabilityResultReceipt(result)
+              : result),
             compactedSourceEvidence: compacted.sources.map((source) => ({
               ...source,
               kind: "runtime_compacted_source_evidence_v1",

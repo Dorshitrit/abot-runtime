@@ -82,6 +82,7 @@
   },
   "files": [
     "dist/scripts/",
+    "dist/src/agent-database/",
     "dist/src/cli/",
     "dist/src/runtime/",
     "dist/src/bridge/",
@@ -196,5 +197,5 @@
   },
   "type": "module",
   "types": "./dist/src/runtime/index.d.ts",
-  "version": "2.7.1"
+  "version": "2.8.0"
 }

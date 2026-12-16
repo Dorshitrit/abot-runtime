@@ -36,7 +36,7 @@ async function runMediaRequest(policy: MediaPolicy, supportsImages = true, failu
       if (failure === "abort") await new Promise<void>((_resolve, reject) => {
         context!.abortSignal!.addEventListener("abort", () => reject(context!.abortSignal!.reason), { once: true });
       });
-      return successResult({ output: "Observed two fixture pixels.", media: [reference], data: { observationMeta: { kind: "volatile_external", carryPolicy: "never" } } });
+      return successResult({ content: "Observed two fixture pixels.", media: [reference], data: { observationMeta: { kind: "volatile_external", carryPolicy: "never" } } });
     },
   }]);
   const model = createMediaRequestScript(policy);

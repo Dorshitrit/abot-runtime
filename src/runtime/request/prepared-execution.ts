@@ -3,6 +3,8 @@ import { hasExecutionHistoryAuthority } from "../context/execution-history-polic
 import { captureRequestReasoningPreference } from "./reasoning-preference.js";
 import { projectRequestModelSelection } from "./model-selection-presentation.js";
 import { bindRequestWorkingDirectory } from "../capabilities/request-working-directory.js";
+import { prepareAgentTables } from "../capabilities/agent-tables/request.js";
+import { resolveExecutionResultBudget } from "../steps/execution-agent/capability-result-budget.js";
 import { prepareSandboxCommandPaths } from "./sandbox-command-paths.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
 import { isSparkSession } from "../../sessions/spark-session.js";
@@ -320,6 +322,11 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
         onRequestDispose: resources.onRequestDispose,
       })
     : options.toolRegistry;
+  const extension = await prepareAgentTables({
+    config: options.runtimeConfig, seed, authority: executionPolicy.authority, state: resources.state,
+    resultBudget: () => resolveExecutionResultBudget(seed),
+    resumed: !!resume, automation: !!opened?.session.automationOrigin,
+  });
   lifecycle.signal.throwIfAborted();
   resources.assertRestoredStateClaimed();
   const request = createRequestExecutionScope({
@@ -334,6 +341,7 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     createWorkerCapabilities: (view, filesystemScope) =>
       createRequestWorkerCapabilityProvider({
         request: view,
+        ...(extension ? { extension } : {}),
         scheduled: seed.scheduledExecution !== undefined,
         requestWorkingDirectory,
         ...(filesystemScope ? { filesystemScope } : {}),

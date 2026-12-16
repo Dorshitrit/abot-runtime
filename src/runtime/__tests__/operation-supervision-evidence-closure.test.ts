@@ -92,13 +92,15 @@ test("S03/S06: exact surviving native action/result keeps one reference and repe
   );
 });
 
-test("compacted supervision removes a full result carried in summary while retaining its source and outcome", async () => {
+test("supervision keeps the original once and retains its source and outcome after compaction", async () => {
   const summary = "FULL_RESULT_SUMMARY:" + "source detail ".repeat(500).trim();
   const f = await supervisionClosureFixture({
     summary,
     registeredOutput: summary,
   });
-  expect(JSON.stringify(f.controller().project(f.messages))).toContain(summary);
+  const tools = f.controller().project(f.messages).filter(({ role }) => role === "tool");
+  expect(tools).toHaveLength(2);
+  for (const tool of tools) expect(tool.content.split(summary)).toHaveLength(2);
   const original = JSON.stringify(f.head.state);
   const checkpoint = f.installCheckpoint();
   const projected = f.controller().project(f.messages);
@@ -108,7 +110,7 @@ test("compacted supervision removes a full result carried in summary while retai
     outcome: "succeeded",
     observedEffect: "observation",
   });
-  expect(evidence.receipt.summary).not.toBe(summary);
+  expect(evidence.receipt).not.toHaveProperty("summary");
   expect(JSON.stringify(projected)).not.toContain(summary);
   expectCompactedSupervisionReference(
     projected,
@@ -118,7 +120,8 @@ test("compacted supervision removes a full result carried in summary while retai
   expect(f.controller().project(projected)).toEqual(projected);
   expect(f.store.get(checkpoint.scopeId)).toEqual(checkpoint);
   expect(JSON.stringify(f.head.state)).toBe(original);
-  expect(f.head.state.capabilityExecutions[1]!.summary).toBe(summary);
+  expect(f.head.state.capabilityExecutions[1]).not.toHaveProperty("assessment");
+  expect(f.head.state.capabilityExecutions[1]).toMatchObject({ exactResult: { result: { content: summary } } });
 });
 
 test.each([false, true])(
@@ -150,7 +153,7 @@ test.each([false, true])(
   },
 );
 
-test("S03/S09: covered duplicate referenceData stays in the source store without raw re-embedding", async () => {
+test("S03/S09: covered duplicate content stays in the source store without raw re-embedding", async () => {
   const f = await supervisionClosureFixture({ duplicateReference: true });
   f.installCheckpoint();
   const projected = f.controller().project(f.messages);
@@ -167,7 +170,7 @@ test("S03/S09: covered duplicate referenceData stays in the source store without
   ).toBe(true);
   expect(
     readEvidence(projected)[0].entries[0].evidence.receipt,
-  ).not.toHaveProperty("referenceData");
+  ).not.toHaveProperty("content");
 });
 
 test.each([
@@ -235,6 +238,7 @@ test("S07: copied descriptors reject; serialized or fake-symbol capsules gain no
 test.each([
   "action",
   "result",
+  "assessment",
   "missing_action",
   "missing_result",
   "duplicate_capsule",
@@ -270,6 +274,13 @@ test.each([
           "TAMPERED_capability",
         ),
       };
+    }
+    if (mutation === "assessment") {
+      const result = messages[lastResult]!;
+      if (result.role !== "tool") throw new Error("expected_result");
+      const payload = JSON.parse(result.content);
+      payload.result.assessment = { content: "Contradictory assessment" };
+      messages[lastResult] = { ...result, content: JSON.stringify(payload) };
     }
     if (mutation === "missing_action") messages.splice(lastAction, 1);
     if (mutation === "missing_result") messages.splice(lastResult, 1);
@@ -356,7 +367,8 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
     head,
     call,
   )!;
-  expect(head.state.capabilityExecutions[1]!.summary).toBe(summary);
+  expect(head.state.capabilityExecutions[1]).not.toHaveProperty("assessment");
+  expect(head.state.capabilityExecutions[1]).toMatchObject({ exactResult: { result: { content: summary } } });
   expect(capsule).not.toBe(f.capsule);
   expect(readOperationSupervisionEvidenceBinding(capsule)).toBeDefined();
   const projected = createModelStepCompactionController(

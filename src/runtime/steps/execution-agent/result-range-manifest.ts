@@ -5,6 +5,7 @@ import { READ_RESULT_LINES_ACTION, SEARCH_RESULT_TEXT_ACTION } from "./result-ra
 import type { RetainedResultRange } from "./result-range-source.js";
 
 type ManifestRow = Pick<RetainedResultRange, "resultRef" | "channels">
+  & { sourceId?: string }
   & Partial<Pick<RetainedResultRange, "executionId" | "capabilityId">>;
 
 type Manifest = Readonly<{ message: ChatMessage; hidesSources: boolean }>;
@@ -40,6 +41,10 @@ function manifest(sources: readonly ManifestRow[], total: number, compact = fals
 export function buildRetainedRangeManifest(
   sources: readonly RetainedResultRange[], availableInputTokens: number,
   tokenEstimation?: ModelTokenEstimationConfig, preferredRefs: readonly string[] = [],
+  { digestSources = sources, sourceIds }: {
+    digestSources?: readonly RetainedResultRange[];
+    sourceIds?: ReadonlyMap<string, string>;
+  } = {},
 ): Manifest | undefined {
   if (!sources.length) return undefined;
   const limit = Math.min(1_024, Math.floor(availableInputTokens / 8));
@@ -56,7 +61,10 @@ export function buildRetainedRangeManifest(
     const source = sourcesByRef.get(ref);
     if (!source) continue;
     const minimal = { resultRef: ref, channels: source.channels };
-    const choices: ManifestRow[] = [source, { ...minimal, executionId: source.executionId }, minimal];
+    const sourceId = sourceIds?.get(source.executionId);
+    const choices: ManifestRow[] = sourceId
+      ? [{ ...minimal, sourceId }, minimal]
+      : [source, { ...minimal, executionId: source.executionId }, minimal];
     const row = choices.find(choice => fits(manifest([...rows, choice], sources.length, compact)));
     if (!row) break;
     rows.push(row);
@@ -64,7 +72,7 @@ export function buildRetainedRangeManifest(
   }
   if (accepted.hidesSources) {
     bindings.set(accepted.message, { sourcesByRef,
-      executionIds: new Set(sources.map(source => source.executionId)),
+      executionIds: new Set(digestSources.map(source => source.executionId)),
       visibleExecutionIds: rows.map(row => sourcesByRef.get(row.resultRef)!.executionId),
       visibleRefs: rows.map(row => row.resultRef), limit, tokenEstimation,
     });
@@ -91,7 +99,7 @@ export function planRetainedIndexRows(catalog: ChatMessage, displayed: ChatMessa
   };
 }
 
-/** Canonical searchable receipts, including sources omitted from the bounded catalog. */
+/** Only these receipts may take over the presentation of their checkpoint digests. */
 export function retainedRangeManifestExecutionIds(message: ChatMessage): ReadonlySet<string> | undefined {
   return bindings.get(message)?.executionIds;
 }
@@ -114,8 +122,11 @@ export function projectRetainedRangeDigests(
 ): ChatMessage | undefined {
   const bound = bindings.get(message);
   if (!bound) return undefined;
-  const digests = bound.visibleExecutionIds.map(id => digestsByExecutionId.get(id));
   const original = JSON.parse(message.content) as { sources: ManifestRow[] };
+  const digests = bound.visibleExecutionIds.map((id, index) => {
+    const digest = digestsByExecutionId.get(id);
+    return !passive && original.sources[index]?.sourceId === digest ? undefined : digest;
+  });
   const header = passive ? {
     kind: "runtime_retained_result_summaries_v1", authority: "canonical_role_call_ledger",
     presenceEffect: "passive_evidence_only",

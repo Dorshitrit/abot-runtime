@@ -9,6 +9,7 @@ export interface ToolActivityEvent {
   name: string;
   tool: string;
   activityTitle?: string;
+  activityGroup?: ConversationToolAction["activityGroup"];
   executionId: string;
   executorRole: string;
   presentationRole?: "execution_agent" | "auditor";

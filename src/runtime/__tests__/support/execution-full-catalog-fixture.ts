@@ -66,7 +66,7 @@ export async function createFullCatalogDecisionFixture(capabilities: readonly Ca
   const steering = createRequestSteeringInbox({ requestId });
   const workerCapabilityProvider = {
     getDescriptors: () => capabilities,
-    getAdapters: () => [],
+    getAdapters: vi.fn(() => []),
     getAvailableTools: () => availableTools,
   };
   const request = createTestRequestExecutionScope({
@@ -113,12 +113,6 @@ export async function createFullCatalogDecisionFixture(capabilities: readonly Ca
       head: ledger.current(), call: activeCall(), steeringSnapshot: steering.snapshot(),
       includeAcknowledgement: false, includeTitle: false, allowPlanner: true, allowAuditor: true,
     }),
-    async retain(capabilityIds: readonly string[]) {
-      const call = activeCall();
-      await commit({ type: "update_capability_scope", authority: "active_role", callId: call.callId,
-        invocationAttempt: call.activationCount, mode: "retain", catalogGroupIds: [],
-        discovery: { query: call.capabilityDiscovery?.query, capabilityIds } });
-    },
     search: (query: string) => commitToolSearch(request, ledger, query),
     async establishWorkingDirectory(workingDirectory: string) {
       const call = activeCall();

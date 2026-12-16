@@ -43,6 +43,8 @@ export type SemanticCompactionGenerationParams = Readonly<{
   previous?: SemanticCompactionCheckpoint;
   /** Rebuilding an existing checkpoint from originals must cover the entire source inventory. */
   requiresFullCoverage?: true;
+  /** Input only. Already recorded results following the current item in the FIFO queue. */
+  laterRecordedResultCount?: number;
   /** Invocation-local consumer admission for retained SUPER digests. */
   canRetainCandidate?(candidate: SemanticCompactionCandidate): Promise<boolean>;
   /** Measure the bound invocation, including checkpoint carriers and retained evidence. */

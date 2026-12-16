@@ -34,7 +34,7 @@ test.each(["search", "list"] as const)("%s rejects a deleted/restored original b
   } else {
     const tool = createInformationBasketToolModule(f.service);
     const result = await tool.implementation({ action: "list_information_sources" });
-    expect(JSON.parse(result.output!)).toMatchObject({ sources: [], omittedCount: 0, nextCursor: null });
+    expect(JSON.parse(result.content!)).toMatchObject({ sources: [], omittedCount: 0, nextCursor: null });
   }
   expect(reader).not.toHaveBeenCalled();
   expect(f.embed).toHaveBeenCalledTimes(action === "search" ? 1 : 0);

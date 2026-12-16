@@ -48,6 +48,23 @@ function indexDisclosureRows(list, selector, identityKey) {
   return rows;
 }
 
+// Group adjacent visible disclosures only. Messages and changes of owner always break the run.
+function groupToolEntries(entries) {
+  const result = [];
+  for (const entry of entries) {
+    const group = entry.kind === "tool" && entry.action.activityGroup;
+    const previous = result.at(-1);
+    if (group && previous?.kind === "tool" && previous.role === entry.role &&
+        previous.callId === entry.callId && previous.action.tool === entry.action.tool &&
+        previous.action.activityGroup?.title === group.title) {
+      (previous.actions ??= [previous.action]).push(entry.action);
+    } else {
+      result.push(group ? { ...entry } : entry);
+    }
+  }
+  return result;
+}
+
 /** Render existing evidence in one chronology; disclosure state never owns Runtime state. */
 export function createConversationWorkTimeline({
   documentRoot = document, onOpenFile, canOpenFile, createFileChanges, loadCommandResults, onVisibilityChange,
@@ -134,13 +151,23 @@ export function createConversationWorkTimeline({
     return row;
   }
 
-  function renderEntries(requestId, entries, model) {
+  function renderEntries(requestId, entries, model, state) {
     const list = element("ol", "conversation-work-entries");
     list.setAttribute("aria-label", "Request work timeline");
     const rows = renderDisclosureRows(requestId, entries);
     let previousRole = "";
-    for (const entry of entries) {
-      const row = entryRow(entry, rows);
+    const groups = new Map();
+    for (const entry of groupToolEntries(entries)) {
+      let row;
+      if (entry.actions) {
+        const expanded = state.groups?.get(entry.id)?.open ?? true;
+        const details = tools.createGroup(entry.actions, rows.tool, expanded);
+        groups.set(entry.id, details);
+        row = element("li", "conversation-work-entry");
+        row.appendChild(details);
+      } else {
+        row = entryRow(entry, rows);
+      }
       if (!row) continue;
       const title = timelineRoleTitle(entry, model);
       if (title !== previousRole) {
@@ -156,6 +183,7 @@ export function createConversationWorkTimeline({
       row.dataset.role = entry.role;
       list.appendChild(row);
     }
+    state.groups = groups;
     return list;
   }
 
@@ -214,7 +242,7 @@ export function createConversationWorkTimeline({
     panel.id = `conversation-work-panel-${++panelSequence}`;
     toggle.setAttribute("aria-controls", panel.id);
     header.appendChild(toggle);
-    panel.appendChild(renderEntries(model.requestId, entries, model));
+    panel.appendChild(renderEntries(model.requestId, entries, model, state));
     const sourceCards = sources.createNode(model.sources);
     if (sourceCards) panel.appendChild(sourceCards);
     section.append(header, panel);

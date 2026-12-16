@@ -59,7 +59,7 @@ export function createPackedSystemToolsProbe(): string {
       await requireArtifactBytes(filename, initial, mode.label);
 
       const read = await requireToolSuccess(registry, "read_file", { path: filename }, mode.label);
-      assert.ok(read.output.includes(initial), "packed read_file omitted expected UTF-8 content");
+      assert.ok(read.content.includes(initial), "packed read_file omitted expected UTF-8 content");
 
       const editedLine = "packed-edited-" + mode.label + " שלום";
       await requireToolSuccess(registry, "edit_file", {
@@ -76,24 +76,24 @@ export function createPackedSystemToolsProbe(): string {
       await requireArtifactBytes(nestedPath, edited, mode.label);
 
       const directoryView = await requireToolSuccess(registry, "dev_view", { path: "." }, mode.label);
-      assert.ok(directoryView.output.includes(filename), "packed directory inspection omitted the created file");
+      assert.ok(directoryView.content.includes(filename), "packed directory inspection omitted the created file");
       const fileView = await requireToolSuccess(registry, "dev_view", {
         path: filename, start_line: 2, end_line: 2,
       }, mode.label);
-      assert.ok(fileView.output.includes(editedLine), "packed file inspection omitted the edited line");
+      assert.ok(fileView.content.includes(editedLine), "packed file inspection omitted the edited line");
 
       const names = await requireToolSuccess(registry, "local_search", {
         query: filename, path: ".", mode: "names",
       }, mode.label);
-      assert.ok(names.output.includes(filename), "packed filename search omitted the created file");
+      assert.ok(names.content.includes(filename), "packed filename search omitted the created file");
       const directoryMatches = await requireToolSuccess(registry, "local_search", {
         query: editedLine, path: ".", mode: "content",
       }, mode.label);
-      assert.ok(directoryMatches.output.includes(filename), "packed directory search omitted the edited file");
+      assert.ok(directoryMatches.content.includes(filename), "packed directory search omitted the edited file");
       const fileMatches = await requireToolSuccess(registry, "local_search", {
         query: editedLine, path: filename, mode: "content",
       }, mode.label);
-      assert.ok(fileMatches.output.includes(editedLine), "packed stdin search omitted the edited text");
+      assert.ok(fileMatches.content.includes(editedLine), "packed stdin search omitted the edited text");
 
       const execPath = "packed-exec-" + mode.label + ".txt";
       const execContent = "packed-exec-" + mode.label;

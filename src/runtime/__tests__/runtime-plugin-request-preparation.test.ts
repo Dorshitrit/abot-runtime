@@ -61,7 +61,7 @@ test("cached plugin entrypoint prepares the selected catalog once per request wi
     join(pluginRoot, "src", "index.cjs"),
     `module.exports = () => {
     let observations = 0;
-    const base = async () => ({ ok: false, output: 'unprepared', producedNewInformation: false });
+    const base = async () => ({ ok: false, content: 'unprepared', producedNewInformation: false });
     return {
       handlers: { first: base, second: base, disabled: base },
       prepareRequest: async modules => {
@@ -70,7 +70,7 @@ test("cached plugin entrypoint prepares the selected catalog once per request wi
         const destination = capture === 1 ? 'one' : 'two';
         return modules.map(module => ({
           ...module,
-          implementation: async () => ({ ok: true, output: String(capture), producedNewInformation: true }),
+          implementation: async () => ({ ok: true, content: String(capture), producedNewInformation: true }),
           adapter: { executionBinding: () => ({ identity: 'private-' + capture }) },
           normalInvocation: {
             ...module.normalInvocation,
@@ -118,10 +118,10 @@ test("cached plugin entrypoint prepares the selected catalog once per request wi
   ).toEqual({ identity: "private-2" });
   expect(
     await first.execute({ tool: "second", params: { destination: "one" } }),
-  ).toMatchObject({ ok: true, output: "1" });
+  ).toMatchObject({ ok: true, content: "1" });
   expect(
     await second.execute({ tool: "first", params: { destination: "two" } }),
-  ).toMatchObject({ ok: true, output: "2" });
+  ).toMatchObject({ ok: true, content: "2" });
   expect(
     registry.listNormalInvocations!().find(({ toolName }) => toolName === "first")!
       .contract.operations[0]!.input.properties.destination,

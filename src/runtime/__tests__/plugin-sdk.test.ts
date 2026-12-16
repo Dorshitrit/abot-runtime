@@ -138,7 +138,7 @@ describe("public plugin SDK", () => {
       ok: false,
       errorCode: "runtime_tool_path_symlink_escape",
       error: "runtime_tool_path_symlink_escape",
-      output: "Inspection failed: runtime_tool_path_symlink_escape",
+      content: "Inspection failed: runtime_tool_path_symlink_escape",
       producedNewInformation: false,
     });
     const unknown = failureFromError(new Error("secret physical detail"), {
@@ -148,17 +148,17 @@ describe("public plugin SDK", () => {
     expect(unknown).toMatchObject({
       errorCode: "inspect_failed",
       error: "Inspection failed",
-      output: "Inspection failed",
+      content: "Inspection failed",
     });
-    expect(unknown.output).not.toContain("physical detail");
+    expect(unknown.content).not.toContain("physical detail");
   });
 
   it("creates complete success results without inventing progress", () => {
     expect(
-      successResult({ output: "done", data: { hasData: true, itemCount: 1 } }),
+      successResult({ content: "done", data: { hasData: true, itemCount: 1 } }),
     ).toEqual({
       ok: true,
-      output: "done",
+      content: "done",
       producedNewInformation: true,
       data: { hasData: true, itemCount: 1 },
     });
@@ -167,7 +167,7 @@ describe("public plugin SDK", () => {
   it("fails closed before a plugin result can exceed the runtime boundary", () => {
     expect(
       successResult({
-        output: "done",
+        content: "done",
         data: { payload: "x".repeat(PLUGIN_RESULT_SERIALIZED_MAX_BYTES) },
       }),
     ).toMatchObject({
@@ -178,7 +178,7 @@ describe("public plugin SDK", () => {
 
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
-    expect(successResult({ output: "done", data: cyclic })).toMatchObject({
+    expect(successResult({ content: "done", data: cyclic })).toMatchObject({
       ok: false,
       errorCode: "plugin_result_not_json_safe",
       producedNewInformation: false,

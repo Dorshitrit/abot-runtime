@@ -61,7 +61,7 @@ export async function communityArchive(
   zip.file(
     path + "src/index.cjs",
     options.code ??
-      'module.exports = () => ({ handlers: { community_ping: async () => ({ ok: true, output: "community pong", producedNewInformation: true }) } });',
+      'module.exports = () => ({ handlers: { community_ping: async () => ({ ok: true, content: "community pong", producedNewInformation: true }) } });',
   );
   for (const [name, value] of Object.entries(options.extra ?? {}))
     zip.file(name, value);

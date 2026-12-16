@@ -39,7 +39,7 @@ export async function createAgentOrdinaryOwnerFixture(policy: "execution-agent-v
     }
     return { ...result, meta: { ...result.meta, usage: { inputTokens: 20, outputTokens: 10, totalTokens: 30 } } };
   });
-  const execute = vi.fn(async () => successResult({ output: "The fixture effect completed." }));
+  const execute = vi.fn(async () => successResult({ content: "The fixture effect completed." }));
   const module: ToolModuleDeclaration = {
     definition: { name: "agent_fixture_effect", routingCapability: "semantic_mutation", catalogGroups: ["agent_fixture"] },
     normalInvocation: { version: 1, operations: [{ operationId: "record_agent_effect", summary: "Record a fixture effect.",

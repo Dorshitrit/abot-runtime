@@ -10,7 +10,7 @@ import { loadBundledPluginEntrypoint } from "./public-plugin-test-support.js";
 
 type PluginToolResult = {
   ok: boolean;
-  output: string;
+  content: string;
   errorCode?: string;
   data?: { location?: string; path?: string; valid?: boolean };
 };
@@ -163,7 +163,7 @@ describe("JSON inspector plugin", () => {
     expect(result).toMatchObject({
       ok: false,
       errorCode: "json_invalid_encoding",
-      output: "The requested JSON file must contain valid UTF-8 text.",
+      content: "The requested JSON file must contain valid UTF-8 text.",
     });
     expect(result.data).toBeUndefined();
   });

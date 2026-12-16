@@ -1,10 +1,12 @@
 import { projectRetainedResultOffer, projectLookupEvidence } from "./result-range-context.js";
+import { projectRunNotes } from "./run-notes.js";
 import { shouldUseStableExecutionContextPrefix } from "../../../model-gateway/policy/context-prefix-policy.js";
 import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
 import { findExecutionActivationBoundary, projectExecutionContextPrefix } from "./context-prefix.js";
 import { projectExecutionChildContinuations } from "./child-continuation.js";
 import { projectInformationBasketCandidates, type BasketCandidateProjection } from "../../information-basket/candidate-context.js";
 import { projectAvailableSkillsInstructions } from "../../knowledge-skills/available-skills-projection.js";
+import { createSkillCatalogProjection } from "./skill-context.js";
 import {
   buildRuntimeFilesystemScopeMessage,
   canEstablishRuntimeWorkingDirectory,
@@ -43,6 +45,7 @@ import {
   type RequestExecutionScope,
 } from "../../request/execution-scope.js";
 import { projectToolSearchResult } from "./tool-search.js";
+import { offerSkillRead } from "./skill-reading.js";
 import { appendRequestSteeringContext } from "../../request/request-steering-context.js";
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
 import {
@@ -66,7 +69,6 @@ import { projectExecutionWorkPlanOptions } from "./work-plan-sources.js";
 import type { ExecutionAgentInstructionOptions } from "./prompt.js";
 import {
   assertExecutionAgentCanonicalSource,
-  codeModeId,
   resolveExecutionCapabilityScope,
   type ExecutionCapabilityScope,
 } from "./capability-scope.js";
@@ -79,6 +81,12 @@ import {
 } from "./state-context.js";
 
 export type ExecutionAgentInput = Readonly<{
+  referenceAnchor: ChatMessage;
+  liveContract?: {
+    message: ChatMessage;
+    render(contract: ExecutionAgentDecisionContractOptions): ChatMessage;
+  };
+  projectSkillCatalog?: ReturnType<typeof createSkillCatalogProjection>;
   /** The decision's instructions, catalogs and automatic memory without user or execution evidence. */
   fixedContextMessages(): readonly ChatMessage[];
   context: RequestContextProjection;
@@ -90,6 +98,8 @@ export type ExecutionAgentInput = Readonly<{
   eligibleSessionArtifactPaths: readonly string[];
   basketCandidates?: BasketCandidateProjection;
   retainedIndex?: RetainedResultIndex;
+  resultRangeMessage?: ChatMessage;
+  runNotes?: ReturnType<typeof projectRunNotes>;
   promptCacheBoundaryBeforeMessage?: ChatMessage;
   stableDecisionWire?: boolean;
 }>;
@@ -107,6 +117,8 @@ type BuildExecutionAgentInputOptions = Readonly<{
   deferPassiveMemoryAuthoring?: boolean;
   capabilityScope?: ExecutionCapabilityScope;
   observationGuidance?: readonly ExecutionObservationGuidance[];
+  decisionReference?: Record<string, unknown>;
+  unavailableOperationIds?: readonly string[];
 }>;
 
 export function buildExecutionAgentInput(
@@ -150,10 +162,19 @@ export function buildExecutionAgentInput(
   const budget = resolveExecutionDecisionContextBudget(request);
   const resultBudget = projectExecutionResultBudget(budget);
   const resultOffer = projectRetainedResultOffer(request, options.head, options.call, options.steeringSnapshot.version, budget);
-  const finding = projectLookupEvidence(request, options.head, options.call, options.steeringSnapshot.version, "decision").latest;
-  const discovery = options.call.capabilityDiscovery;
+  const runNotes = projectRunNotes(request, options.head, options.call.callId, budget, "sources", resultOffer?.searchable);
+  const { latest: finding, replay } = projectLookupEvidence(request, options.head, options.call, options.steeringSnapshot.version, "decision");
+  const provider = resolveRequestWorkerCapabilities(request).provider;
+  const skills = remainingExecutions > 0 ? provider.getAvailableSkills?.() ?? [] : [];
+  const skillRead = skills.length && !scope.codeModeOperationIds.length
+    ? offerSkillRead(skills, options.call.workerCapabilityScope ? scope.authorizedCapabilities : provider.getDescriptors(),
+      provider.getAvailableTools?.())
+    : undefined;
   const contract = Object.freeze({
+    skillRead,
     ...(resultOffer?.mayRead ? { allowResultRange: true } : {}),
+    ...(replay ? { replayedResultSelection: replay } : {}),
+    ...(runNotes?.available ? { allowRunNotes: true } : {}),
     ...(directResponse.maxLength !== undefined
       ? { directResponseMaxLength: directResponse.maxLength } : {}),
     ...(directMemoryAuthoring ? { directResponseMemoryAuthoring: directMemoryAuthoring } : {}),
@@ -167,11 +188,6 @@ export function buildExecutionAgentInput(
     allowToolSearch,
     codeModeEntryOperationIds: scope.codeModeEntryOperationIds,
     codeModeOperationIds: scope.codeModeOperationIds,
-    selectToolsToKeep: discovery?.selectionPending === true && capabilities.length > 0,
-    ...(discovery?.selectionPending ? {
-      // Prior checkpoints can include the reserved wrapper ID among their ranked hits.
-      retainableToolIds: discovery.capabilityIds.filter(id => id !== codeModeId),
-    } : {}),
     eligibleControlsEvidenceExecutionIds:
       projectEligibleControlsEvidenceExecutionIds(options.head, options.call),
     maxBatchCapabilityExecutions: Math.min(
@@ -204,6 +220,7 @@ export function buildExecutionAgentInput(
     ),
   });
   const instructionOptions: ExecutionAgentInstructionOptions = {
+      allowSkillRead: skillRead !== undefined,
       allowDirectResponse: directResponse.maxLength !== undefined,
       allowWorkPlan: workPlan !== undefined,
       allowMemoryRecall: contract.allowMemoryRecall,
@@ -244,8 +261,17 @@ export function buildExecutionAgentInput(
     hasControlsEvidenceSelection ? contract.eligibleControlsEvidenceExecutionIds : undefined,
     childContinuations.map(({ resultRef }) => resultRef),
   );
-  const searchResult = allowToolSearch ? projectToolSearchResult(request, options.call, scope) : undefined;
+  const searchResult = allowToolSearch ? projectToolSearchResult(request, options.call, scope, options.unavailableOperationIds) : undefined;
+  const reference: ChatMessage[] = options.decisionReference
+    ? [{ role: "user", content: JSON.stringify(options.decisionReference) }] : [];
+  const renderContract = (current: ExecutionAgentDecisionContractOptions) => buildExecutionDecisionContractMessage({
+    requestId: request.requestId, callId: options.call.callId,
+    activationCount: options.call.activationCount, instructions: instructionOptions,
+    contract: current, remainingExecutions, resultBudgetCharacters,
+  });
+  const liveContract = useStablePrefix ? { message: renderContract(contract), render: renderContract } : undefined;
   const activationMessages = [
+    ...reference,
     ...(useStablePrefix ? instructionContext.referenceMessages : []),
     ...(useStablePrefix && searchResult ? [searchResult] : []),
     ...(interactionContext ? [interactionContext] : []),
@@ -253,17 +279,14 @@ export function buildExecutionAgentInput(
     ...(directMemoryMessage ? [directMemoryMessage] : []),
     stateMessage,
     ...(operationSupervisionEvidenceMessage ? [operationSupervisionEvidenceMessage] : []),
-    ...(useStablePrefix ? [buildExecutionDecisionContractMessage({
-      requestId: request.requestId, callId: options.call.callId,
-      activationCount: options.call.activationCount, instructions: instructionOptions,
-      contract, remainingExecutions, resultBudgetCharacters,
-    })] : []),
+    ...(liveContract ? [liveContract.message] : []),
   ];
   const referenceMessages = useStablePrefix ? [
     ...(automaticMemoryMessage ? [automaticMemoryMessage] : []),
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
     ...activationMessages,
   ] : [
+    ...reference,
     ...(interactionContext ? [interactionContext] : []),
     ...(filesystemMessage ? [filesystemMessage] : []),
     ...instructionContext.referenceMessages,
@@ -281,7 +304,8 @@ export function buildExecutionAgentInput(
     childContinuations,
     resultBudget,
   );
-  const retainedEvidence = [...(resultOffer?.mayRead ? [resultOffer.message] : []), ...(finding ? [finding] : [])];
+  const retainedEvidence = [...(resultOffer?.mayRead ? [resultOffer.message] : []), ...(finding ? [finding] : []),
+    ...(runNotes ? [runNotes.message] : [])];
   const lookupGuidance: ChatMessage | undefined = instructionOptions.hasCapabilities
     ? markInvocationContextMessage({ role: "system", content: EXECUTION_LOOKUP_GUIDANCE }) : undefined;
   const decisionTail = lookupGuidance ? [...retainedEvidence, lookupGuidance] : retainedEvidence;
@@ -313,12 +337,11 @@ export function buildExecutionAgentInput(
     },
     onEvent: request.onEvent,
   };
-  const skills = remainingExecutions > 0
-    ? resolveRequestWorkerCapabilities(request).provider.getAvailableSkills?.() ?? []
-    : [];
-  const skillsProjection = projectAvailableSkillsInstructions({
-    skills, context: useStablePrefix ? { ...contextInput, instructions: "" } : contextInput,
+  const renderCatalog = (inContext?: ReadonlySet<string>) => projectAvailableSkillsInstructions({
+    skills, directRead: skillRead?.choices, inContext,
+    context: useStablePrefix ? { ...contextInput, instructions: "" } : contextInput,
   });
+  const skillsProjection = renderCatalog();
   const skillsMessage: ChatMessage | undefined = useStablePrefix && skillsProjection.trim()
     ? { role: "system", content: skillsProjection } : undefined;
   if (skillsMessage) {
@@ -349,6 +372,12 @@ export function buildExecutionAgentInput(
   const promptCacheBoundaryBeforeMessage = useStablePrefix
     ? findExecutionActivationBoundary(context.messages, referenceMessages) : undefined;
   return Object.freeze({
+    referenceAnchor: reference[0] ?? stateMessage,
+    liveContract,
+    projectSkillCatalog: createSkillCatalogProjection({
+      request, head: options.head, callId: options.call.callId, history: sessionMemory.historyMessages,
+      skills, catalog: skillsProjection, standalone: skillsMessage, render: renderCatalog,
+    }),
     fixedContextMessages() {
       const fixed = new Set([
         context.messages[0], searchResult, ...instructionContext.referenceMessages,
@@ -370,10 +399,14 @@ export function buildExecutionAgentInput(
     format,
     contract,
     modelStep: EXECUTION_AGENT_DECISION_MODEL_STEP,
+    runNotes,
     capabilities,
     eligibleSessionArtifactPaths,
     ...(basketCandidates ? { basketCandidates } : {}),
-    ...(resultOffer?.hidesSources ? { retainedIndex: { message: resultOffer.message, passive: !resultOffer.mayRead } } : {}),
+    ...(resultOffer?.mayRead ? { resultRangeMessage: resultOffer.message } : {}),
+    ...(resultOffer?.hidesSources ? { retainedIndex: {
+      message: resultOffer.message, passive: !resultOffer.mayRead, useNoteIds: Boolean(runNotes) && resultOffer.mayRead,
+    } } : {}),
   });
 }
 

@@ -22,7 +22,7 @@ function resourceModule(upstreamMaximum?: number): ToolModuleDeclaration {
         maxChars: { type: "integer", minimum: 1, maximum: upstreamMaximum } } } };
     }) },
     implementation: vi.fn(async (controls: Record<string, unknown>) => ({ ok: true,
-      output: `ACTUAL_RESOURCE_CHARS:${controls.maxChars ?? 8000}`, producedNewInformation: true })),
+      content: `ACTUAL_RESOURCE_CHARS:${controls.maxChars ?? 8000}`, producedNewInformation: true })),
   };
 }
 
@@ -78,7 +78,7 @@ test("remaining capacity is shared by the next phase schema and exact controls, 
     expect(readMaximum(remaining)).toBe(1000);
     await expect(f.tools.read(selection(1001, 7000), sources)).rejects.toMatchObject({ code: "spark_home_resource_read_limit" });
     const evidence = await f.tools.read(selection(undefined, 7000), sources);
-    expect(evidence).toMatchObject({ outcome: "succeeded", output: JSON.stringify({ output: "ACTUAL_RESOURCE_CHARS:1000" }) });
+    expect(evidence).toMatchObject({ outcome: "succeeded", output: JSON.stringify({ content: "ACTUAL_RESOURCE_CHARS:1000" }) });
     expect(f.module.implementation).toHaveBeenLastCalledWith(expect.objectContaining({ maxChars: 1000, startChar: 7000 }), expect.anything());
     expect(f.tools.planning().resourceReadBudget).toMatchObject({ remainingReads: 0, remainingCharacters: 0, maxCharactersPerRead: 0 });
     expect(readMaximum(f.tools.planning())).toBeUndefined();
@@ -106,7 +106,7 @@ test("a stricter upstream Resource limit also bounds the advertised schema and o
   try {
     expect(readMaximum(f.tools.planning())).toBe(1500);
     expect(f.tools.planning().resourceReadBudget.defaultCharactersPerRead).toBe(1500);
-    expect(await f.tools.read(selection(), sources)).toMatchObject({ output: JSON.stringify({ output: "ACTUAL_RESOURCE_CHARS:1500" }) });
+    expect(await f.tools.read(selection(), sources)).toMatchObject({ output: JSON.stringify({ content: "ACTUAL_RESOURCE_CHARS:1500" }) });
   } finally { await f.tools.dispose(); }
 });
 
@@ -127,9 +127,9 @@ test("actual HOME model calls get fresh passive phase budgets; HTML receives rec
   }
   expect(references[0].reference.resourceReadBudget).toMatchObject({ remainingReads: 3, remainingCharacters: 8000 });
   expect(references[1].reference.resourceReadBudget).toMatchObject({ remainingReads: 2, remainingCharacters: 4000 });
-  expect(references[1].reference.evidence[0]).toMatchObject({ outcome: "succeeded", output: JSON.stringify({ output: "ACTUAL_RESOURCE_CHARS:4000" }) });
+  expect(references[1].reference.evidence[0]).toMatchObject({ outcome: "succeeded", output: JSON.stringify({ content: "ACTUAL_RESOURCE_CHARS:4000" }) });
   expect(references[2].reference).not.toHaveProperty("resourceReadBudget");
-  expect(references[2].reference.evidence.map((item: { output: string }) => JSON.parse(item.output).output)).toEqual([
+  expect(references[2].reference.evidence.map((item: { output: string }) => JSON.parse(item.output).content)).toEqual([
     "ACTUAL_RESOURCE_CHARS:4000", "ACTUAL_RESOURCE_CHARS:2000" ]);
   expect(messages.map(items => items.map(item => item.role))).toEqual(Array(3).fill(["system", "user", "user"]));
   expect(messages.map(items => items[1].content)).toEqual(Array(3).fill(messages[0][1].content));

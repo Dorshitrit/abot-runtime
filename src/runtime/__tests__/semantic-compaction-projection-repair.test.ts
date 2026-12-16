@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { buildOpenAIInputTokenCountPayload } from "../../model-gateway/providers/openai/payload.js";
 import { generateSemanticCompactionCandidateBatched } from "../context/semantic-compaction/index.js";
+import { buildSemanticCompactionMessages } from "../context/semantic-compaction/generation-input.js";
+import { projectExecutionCompactionObjective } from "../context/execution-compaction-objective.js";
 import { buildMinimalSemanticCompactionInstructions } from "../context/semantic-compaction/minimal-instructions.js";
 import { executionObservationCoverageInstructions, resolveSemanticCompactionInstructions } from "../context/semantic-compaction/execution-evidence-instructions.js";
 import { SEMANTIC_COMPACTION_INSTRUCTIONS } from "../context/semantic-compaction/prompt.js";
@@ -52,9 +54,10 @@ test.each(projectionRepairs.flatMap((projectionRepair) =>
     expect(envelope.active).toEqual({
       roleId: fixture.params.binding.roleId,
       callId: fixture.params.binding.callId,
-      preservationObjective: fixture.params.preservationObjective,
+      preservationObjectiveRef: "currentRequest",
       allowedConsumers: fixture.params.binding.allowedConsumers,
     });
+    expect(fixture.params.preservationObjective).toBe(envelope.currentRequest);
   }
   for (const [input] of fixture.invoke.mock.calls) {
     expect(input.format).toMatchObject({ type: "json_schema", calibrationInstructions: "omit" });
@@ -87,6 +90,24 @@ test.each(projectionRepairs.flatMap((projectionRepair) =>
   expect(envelopes.length).toBeGreaterThan(1);
   expect(envelopes.map(({ sourceSlice }) => sourceSlice!.content).join("")).toBe(fixture.source.content);
   expect(envelopes.slice(1).every(({ partialSourceFold }) => partialSourceFold !== undefined)).toBe(true);
+});
+
+test("only identical objectives that save space can refer to the current request", () => {
+  const { params } = semanticContractFixture({ policy: "execution-agent-v1" });
+  const prompt = params.request.prompt;
+  const input = (text: string, objective: string) => readCompactionEnvelope(
+    buildSemanticCompactionMessages({ ...params, request: { ...params.request, prompt: text },
+      preservationObjective: objective }),
+  );
+  const linked = input(prompt, prompt);
+  expect(linked).toMatchObject({ currentRequest: prompt, active: { preservationObjectiveRef: "currentRequest" } });
+  expect(linked).not.toHaveProperty("active.preservationObjective");
+  const steered = projectExecutionCompactionObjective(prompt, [{ text: "Compare only the first two sources." }]);
+  for (const [text, objective] of [[prompt, steered], [prompt, prompt + " "], ["Hi", "Hi"]] as const) {
+    const separate = input(text, objective);
+    expect(separate).toMatchObject({ currentRequest: text, active: { preservationObjective: objective } });
+    expect(separate).not.toHaveProperty("active.preservationObjectiveRef");
+  }
 });
 
 test("ordinary non-EA semantic instruction owner is unchanged", () => {

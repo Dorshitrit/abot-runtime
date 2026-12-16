@@ -24,8 +24,8 @@ import {
   traceReviewerModelFailed,
   traceReviewerModelStarted,
 } from "./diagnostics.js";
-import type { ReviewerReferenceDataBudget } from "./final-evidence.js";
-import { reviewerReferenceDataTokenCount } from "./role-result-continuation.js";
+import type { ReviewerContentBudget } from "./final-evidence.js";
+import { reviewerContentTokenCount } from "./role-result-continuation.js";
 import {
   assessReviewerDecisionInputBudget,
   buildReviewerDecisionInput,
@@ -42,7 +42,7 @@ export async function runReviewerDecision(
     budget: NonNullable<
       Parameters<typeof buildReviewerDecisionInput>[1]["budget"]
     >;
-    referenceDataBudget: ReviewerReferenceDataBudget;
+    contentBudget: ReviewerContentBudget;
     skillGuidanceMessages?: readonly ChatMessage[];
   }>,
 ): Promise<ReviewerDecision> {
@@ -127,7 +127,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
     });
     const budget = resolveReviewerDecisionContextBudget(context);
     const skillGuidanceMessages = buildCoreSkillReadContextMessages(ledger.current(), "delegate");
-    const fixedReferenceDataBudget: ReviewerReferenceDataBudget = Object.freeze(
+    const fixedContentBudget: ReviewerContentBudget = Object.freeze(
       {
         maxTokens: budget.contextWindowTokens,
         verifiedSourcesOnly: true,
@@ -137,7 +137,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
       },
     );
     const projectSnapshot = (
-      referenceDataBudget: ReviewerReferenceDataBudget,
+      contentBudget: ReviewerContentBudget,
       trace: boolean,
     ) =>
       projectReviewerReviewSnapshot({
@@ -145,7 +145,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
         requestObjective: context.prompt,
         ledger,
         call,
-        referenceDataBudget,
+        contentBudget,
         skillGuidanceMessages,
         ...(context.contextCompactionStore
           ? { contextCompactionStore: context.contextCompactionStore }
@@ -153,8 +153,8 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
         trace,
       });
     // The base envelope includes whole verified digests; raw reference bodies compete for the remaining space.
-    const baseSnapshot = projectSnapshot(fixedReferenceDataBudget, false);
-    const fixedTokens = reviewerReferenceDataTokenCount(baseSnapshot.evidence, [], fixedReferenceDataBudget);
+    const baseSnapshot = projectSnapshot(fixedContentBudget, false);
+    const fixedTokens = reviewerContentTokenCount(baseSnapshot.evidence, [], fixedContentBudget);
     // Reserve the larger verdict schema. The final snapshot still decides pass eligibility.
     const budgetAssessmentSnapshot = Object.freeze({
       ...baseSnapshot,
@@ -167,7 +167,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
       budget,
       skillGuidanceMessages,
     });
-    const referenceDataBudget = resolveReviewerReferenceDataBudget({
+    const contentBudget = resolveReviewerContentBudget({
       context,
       call,
       budget,
@@ -176,12 +176,12 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
       projectSnapshot,
       skillGuidanceMessages,
     });
-    const snapshot = projectSnapshot(referenceDataBudget, true);
+    const snapshot = projectSnapshot(contentBudget, true);
     const decision = await runReviewerDecision(context, {
       call,
       snapshot,
       budget,
-      referenceDataBudget,
+      contentBudget,
       skillGuidanceMessages,
     });
     const receipt = createRoleCallReviewerVerdictReceipt({
@@ -208,7 +208,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
   },
 });
 
-function resolveReviewerReferenceDataBudget(
+function resolveReviewerContentBudget(
   params: Readonly<{
     context: RequestExecutionScope;
     call: Parameters<typeof buildReviewerDecisionInput>[1]["call"];
@@ -219,11 +219,11 @@ function resolveReviewerReferenceDataBudget(
     fixedTokens: number;
     skillGuidanceMessages?: readonly ChatMessage[];
     projectSnapshot: (
-      budget: ReviewerReferenceDataBudget,
+      budget: ReviewerContentBudget,
       trace: boolean,
     ) => ReviewerReviewSnapshot;
   }>,
-): ReviewerReferenceDataBudget {
+): ReviewerContentBudget {
   const inputTokenCeiling = Math.min(
     params.baseAssessment.budget.availableInputTokens,
     params.baseAssessment.budget.compactionTriggerInputTokens - 1,
@@ -233,7 +233,7 @@ function resolveReviewerReferenceDataBudget(
   if (reservedTokens > 0 && !params.baseAssessment.fits) {
     // Even the fixed evidence exceeds the hard ceiling. Fit whole digests to the available
     // space; the projection marks every omitted source and disables a complete verdict.
-    const empty = params.projectSnapshot(createReviewerReferenceDataBudget(0, params.budget), false);
+    const empty = params.projectSnapshot(createReviewerContentBudget(0, params.budget), false);
     const assessment = assessReviewerDecisionInputBudget(params.context, {
       call: params.call, budget: params.budget, skillGuidanceMessages: params.skillGuidanceMessages,
       snapshot: { ...empty, projectionComplete: true, freshness: "current" },
@@ -247,7 +247,7 @@ function resolveReviewerReferenceDataBudget(
 
   while (low <= high) {
     const maxTokens = Math.floor((low + high) / 2);
-    const candidateBudget = createReviewerReferenceDataBudget(
+    const candidateBudget = createReviewerContentBudget(
       maxTokens,
       params.budget,
     );
@@ -269,15 +269,15 @@ function resolveReviewerReferenceDataBudget(
     }
   }
 
-  return createReviewerReferenceDataBudget(selectedMaxTokens, params.budget);
+  return createReviewerContentBudget(selectedMaxTokens, params.budget);
 }
 
-function createReviewerReferenceDataBudget(
+function createReviewerContentBudget(
   maxTokens: number,
   budget: NonNullable<
     Parameters<typeof buildReviewerDecisionInput>[1]["budget"]
   >,
-): ReviewerReferenceDataBudget {
+): ReviewerContentBudget {
   return Object.freeze({
     maxTokens,
     ...(budget.tokenEstimation

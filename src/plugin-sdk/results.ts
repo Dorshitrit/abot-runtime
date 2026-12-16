@@ -1,4 +1,4 @@
-import type { ToolImplementationOutput } from "../plugin-contract/entrypoint.js";
+import type { ResultContent, ToolImplementationOutput } from "../plugin-contract/entrypoint.js";
 import { hasValidToolContextText } from "../capabilities/tool-context-text.js";
 import {
   CAPABILITY_RESULT_ENVELOPE_MAX_BYTES,
@@ -17,6 +17,7 @@ import { runtimeToolPathErrorCode } from "./paths.js";
 
 type ResultCommon = Pick<
   ToolImplementationOutput,
+  | "change"
   | "actions"
   | "data"
   | "exitCode"
@@ -26,14 +27,14 @@ type ResultCommon = Pick<
   | "media"
 >;
 
-/** Legacy standalone SDK bound; invocation-aware producers also pass the host assessor. */
+/** Standalone SDK bound; invocation-aware producers also pass the host assessor. */
 export const PLUGIN_RESULT_SERIALIZED_MAX_BYTES =
   CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 
 function resultBoundsFailure(code: string, message: string) {
   return {
     ok: false as const,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code,
@@ -95,9 +96,8 @@ export function enforcePluginResultByteBudget(
   return result;
 }
 
-export type SuccessResultInput = ResultCommon &
+export type SuccessResultInput = ResultCommon & Readonly<ResultContent> &
   Readonly<{
-    output: string;
     producedNewInformation?: boolean;
   }>;
 
@@ -108,8 +108,10 @@ export function successResult(
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...(input.summary !== undefined ? { summary: input.summary } : {}),
+      ...(input.change !== undefined ? { change: input.change } : {}),
       ...(input.media !== undefined ? { media: input.media } : {}),
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...(input.progress !== undefined ? { progress: input.progress } : {}),
       ...(input.actions !== undefined ? { actions: input.actions } : {}),
@@ -122,12 +124,11 @@ export function successResult(
   );
 }
 
-export type FailureResultInput = ResultCommon &
+export type FailureResultInput = ResultCommon & Partial<Readonly<ResultContent>> &
   Readonly<{
     interruption?: ToolImplementationOutput["interruption"];
     errorCode: string;
     message: string;
-    output?: string;
   }>;
 
 export function failureResult(
@@ -138,8 +139,10 @@ export function failureResult(
     {
       ok: false,
       ...(input.interruption ? { interruption: input.interruption } : {}),
+      ...(input.summary !== undefined ? { summary: input.summary } : {}),
+      ...(input.change !== undefined ? { change: input.change } : {}),
       ...(input.media !== undefined ? { media: input.media } : {}),
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...(input.progress !== undefined ? { progress: input.progress } : {}),
       ...(input.actions !== undefined ? { actions: input.actions } : {}),
@@ -170,7 +173,7 @@ export function failureFromError(
   return failureResult({
     errorCode,
     message,
-    output: options.operation
+    content: options.operation
       ? `${options.operation} failed: ${message}`
       : message,
   });

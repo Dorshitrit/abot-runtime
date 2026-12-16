@@ -8,9 +8,11 @@ const TOOL_STATUSES = new Set([
   "recorded", "failed", "empty", "unchanged", "incomplete",
 ]);
 
-// Decorative only. Match whole words in the stable identifier, never labels,
-// targets or output. More specific families precede generic verbs like "read".
+// Decorative only. Match a projected icon or whole words in a stable identifier,
+// never labels, targets or output.
 const TOOL_ICONS = [
+  ["tables", ["tables"], "M3 4h18v16H3zM3 10h18M3 15h18M10 10v10"],
+  ["rows", ["rows"], "M3 4h18v16H3zM3 9h18M3 15h18M7 12h10"],
   ["terminal", ["exec", "terminal", "shell", "command"], "M3 5l7 7-7 7m10 0h8"],
   ["mail", ["mail", "gmail", "email"], "M3 5h18v14H3zM3 6l9 7 9-7"],
   ["calendar", ["calendar", "schedule", "schedules"], "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2"],
@@ -45,6 +47,20 @@ function hasToolActionIdentity(action) {
 
 function isRepeatedToolAction(count) {
   return Number.isSafeInteger(count) && count > 1;
+}
+
+function groupFacts(actions) {
+  const counts = { read: 0, update: 0, action: 0, unchanged: 0, failed: 0, incomplete: 0, active: 0 };
+  for (const action of actions) {
+    const { status, activityGroup } = action;
+    const kind = status === "completed" ? activityGroup.kind
+      : ["unchanged", "failed", "incomplete"].includes(status) ? status : "active";
+    counts[kind] += action.count;
+  }
+  return Object.entries(counts).filter(([, count]) => count > 0).map(([kind, count]) => {
+    const plural = count !== 1 && ["read", "update", "action"].includes(kind);
+    return `${count} ${kind}${plural ? "s" : ""}`;
+  }).join(" · ");
 }
 
 export function createConversationTools({
@@ -113,7 +129,7 @@ export function createConversationTools({
       symbol.textContent = "↪";
       return symbol;
     }
-    const words = new Set(text(action.tool).toLowerCase().split(/[^a-z0-9]+/));
+    const words = new Set(text(action.activityGroup?.icon || action.tool).toLowerCase().split(/[^a-z0-9]+/));
     const [name, , path] = TOOL_ICONS.find(([, tokens]) =>
       tokens.some(token => words.has(token))) ?? GENERIC_TOOL;
     symbol.dataset.icon = name;
@@ -159,6 +175,7 @@ export function createConversationTools({
     const row = element("li", "conversation-tool-row");
     const details = element("details", `conversation-tool is-${status}`);
     details.dataset.actionId = action.id;
+    if (action.activityGroup) details.dataset.activityKind = action.activityGroup.kind;
     details.classList.toggle("is-skill-read", action.skillRead === true);
     details.open = request.expanded.has(action.id);
     request.nodes.set(action.id, details);
@@ -183,6 +200,25 @@ export function createConversationTools({
     });
     row.appendChild(details);
     return row;
+  }
+
+  function createGroup(actions, rows, expanded) {
+    const first = actions[0];
+    const details = element("details", "conversation-tool-group");
+    details.open = expanded;
+    const summary = element("summary", "conversation-tool-summary");
+    const chevron = element("span", "conversation-tool-chevron", "⌄");
+    chevron.setAttribute("aria-hidden", "true");
+    summary.append(
+      actionIcon({ tool: first.tool }),
+      element("span", "conversation-tool-group-title", first.activityGroup.title),
+      element("span", "conversation-tool-group-facts", groupFacts(actions)),
+      chevron,
+    );
+    const list = element("ol", "conversation-tools-list");
+    for (const action of actions) list.appendChild(rows.get(action.id));
+    details.append(summary, list);
+    return details;
   }
 
   function actionBody(action, requestId, request, details) {
@@ -247,5 +283,5 @@ export function createConversationTools({
     requests.clear();
   }
 
-  return { createNode, showCommandResult, forget, reset };
+  return { createNode, createGroup, showCommandResult, forget, reset };
 }

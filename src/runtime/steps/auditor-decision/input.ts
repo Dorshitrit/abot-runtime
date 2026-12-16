@@ -54,6 +54,12 @@ export function buildAuditorDecisionInput(
         compactedById.get(entry.executionId),
       ),
     );
+  const presented = [...evidence, ...skillSources];
+  const presentedText = new Set(
+    presented
+      .filter((entry) => entry.adapterResult || entry.assessment || entry.summary)
+      .map((entry) => entry.executionId),
+  );
   const format =
     phase === "selection"
       ? createAuditorEvidenceSelectionFormat(assignment)
@@ -103,7 +109,11 @@ export function buildAuditorDecisionInput(
       workFingerprint: assignment.workFingerprint,
       complete:
         assignment.inventory.length === assignment.availableEvidenceCount,
-      inventory: assignment.inventory,
+      inventory: assignment.inventory.map((entry) => {
+        if (!presentedText.has(entry.executionId)) return entry;
+        const { summaryPreview: _preview, ...identity } = entry;
+        return identity;
+      }),
       ...(hasSkillGuidance
         ? {
             skillGuidance: {
@@ -124,7 +134,7 @@ export function buildAuditorDecisionInput(
           "exactEvidenceChars measures the original representation. For evidencePresentation=compacted, projectedEvidenceChars measures the verified source summary and retained receipt that will be supplied instead. Canonical fingerprints bind the unchanged original records. Runtime admits the complete review message under the configured context policy without further compaction.",
       },
       previewSemantics:
-        "Summary and target previews may be truncated; originalChars, truncated and omittedReferencePreviewCount declare that. Every work execution is indexed. Previews are not original proof.",
+        "Every work execution is indexed. Summary previews appear when the corresponding result text is absent. The originalChars, truncated and omittedReferencePreviewCount fields describe preview limits. Previews are not original proof.",
     }),
   };
   const evidenceMessages =
@@ -143,7 +153,7 @@ export function buildAuditorDecisionInput(
               evidenceProjection:
                 projectAuditorEvidenceProjectionStatus(assignment),
               omissionSemantics:
-                "Each selected entry contains its unchanged adapterResult or a verified existing compactedSourceEvidence summary of that same execution. Summaries may omit detail; omission does not establish absence. evidenceProjection.complete means all selected representations are present, not that summaries retain every original fact. representedFields maps identical supplements to exact paths in that entry's adapterResult; other supplements remain verbatim. Pass requires complete inventory classification and every needed ID in this current bundle with facts sufficient for the criteria. Previews and prior reviews are not proof.",
+                "Each selected entry contains its adapterResult or a verified compactedSourceEvidence summary of that same execution. Only an event preview fully present elsewhere in that adapterResult may be omitted from it. A separate assessment records independent runtime evidence. representedFields.references locates matching references in the same adapterResult. Summaries may omit detail. Omission does not establish absence. evidenceProjection.complete means all selected representations are present. Pass requires complete inventory classification and every needed ID in this current bundle with facts sufficient for the criteria. Previews and prior reviews are not proof.",
             }),
           },
         ]
@@ -179,7 +189,7 @@ export function buildAuditorDecisionInput(
       (total, entry) => total + JSON.stringify(entry).length,
       0,
     ),
-    reusedCompactedSourceCount: [...evidence, ...skillSources].filter(
+    reusedCompactedSourceCount: presented.filter(
       (entry) => entry.compactedSourceEvidence,
     ).length,
   });

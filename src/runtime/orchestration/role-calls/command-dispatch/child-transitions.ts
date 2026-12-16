@@ -73,7 +73,7 @@ export function openChild(
   if (!isBoundedText(objective, policy.limits.maxObjectiveChars)) {
     return reject(state, "invalid_command");
   }
-  if (!areOwnedDependencyResults(state, caller, dependencyResultRefs)) {
+  if (!areOwnedDependencyResults(state, caller, dependencyResultRefs, policy.authority, roleId)) {
     return reject(state, "child_dependency_invalid");
   }
   const depth = caller.depth + 1;

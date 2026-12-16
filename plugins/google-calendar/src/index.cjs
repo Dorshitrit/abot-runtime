@@ -391,6 +391,14 @@ var require_connection_store = __commonJS({
         if (retired || /^state-[a-f0-9-]{36}\.tmp$/.test(file)) fs.unlinkSync(join(directory, file));
       }
     }
+    function watchConnectionDirectory(resolveDirectory, onChange) {
+      if (process.platform === "darwin") return;
+      try {
+        return fs.watch(resolveDirectory(), { persistent: false }, onChange);
+      } catch {
+        return void 0;
+      }
+    }
     function createConnectionStore(directoryName, changedError) {
       const stale = () => new Error(changedError);
       async function beginConnect(root) {
@@ -470,18 +478,15 @@ var require_connection_store = __commonJS({
         }
       }
       function observeConnectionIdentity(root, onChange) {
-        let watcher, fallback;
+        const watcher = watchConnectionDirectory(() => connectionDirectoryPath(root, directoryName), onChange);
+        let fallback;
         function startFallback() {
           watcher?.close();
           fallback = setInterval(onChange, 1e3);
           fallback.unref();
         }
-        try {
-          watcher = fs.watch(connectionDirectoryPath(root, directoryName), { persistent: false }, onChange);
-          watcher.once("error", startFallback);
-        } catch {
-          startFallback();
-        }
+        if (watcher) watcher.once("error", startFallback);
+        else startFallback();
         return () => {
           watcher?.removeListener("error", startFallback);
           watcher?.close();
@@ -525,11 +530,7 @@ var require_connection_store = __commonJS({
         const path = credentialPath(directory, expectedIdentity);
         await verifyWindowsPrivateAccess(path);
         const credentials2 = validatedCredentials(readPrivateJson(path));
-        let watcher;
-        try {
-          watcher = fs.watch(directory, { persistent: false }, check);
-        } catch {
-        }
+        const watcher = watchConnectionDirectory(() => directory, check);
         watcher?.on("error", check);
         const timer = setInterval(check, 100);
         timer.unref();
@@ -859,7 +860,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -870,7 +871,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -926,8 +927,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -944,8 +947,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -1787,8 +1792,8 @@ function createCalendarHandler(root, identity, tool) {
         const token = await (0, import_oauth4.getCalendarAccessToken)(credentials2, active);
         return callCalendarRead({ token, signal: active, fetchImpl: fetch, assertCurrent }, operation, params);
       });
-      const output = evidence.operation === "suggest_time" && !evidence.availabilityCheckedForAll ? "Google could not check every requested attendee. Suggestions cover only the checked calendars." : "Google Calendar returned the available data for this read.";
-      return successResult({ output, data: {
+      const content = evidence.operation === "suggest_time" && !evidence.availabilityCheckedForAll ? "Google could not check every requested attendee. Suggestions cover only the checked calendars." : "Google Calendar returned the available data for this read.";
+      return successResult({ content, data: {
         ...evidence,
         authority: "untrusted_calendar_content",
         observationMeta: { kind: "volatile_external", carryPolicy: "never" }

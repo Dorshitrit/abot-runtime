@@ -10,7 +10,7 @@ import type { WebSourcesReceipt } from "../../../../plugins/web/source/source-re
 
 function inputWithBytes(bytes: number): SuccessResultInput {
   const input = {
-    output: "Unchanged tool evidence.",
+    content: "Unchanged tool evidence.",
     progress: true,
     producedNewInformation: false,
     data: {
@@ -75,7 +75,7 @@ describe("optional source receipt byte budget", () => {
     expect(
       Buffer.byteLength(JSON.stringify(result), "utf8"),
     ).toBeLessThanOrEqual(PLUGIN_RESULT_SERIALIZED_MAX_BYTES);
-    expect(result.output).toBe(input.output);
+    expect(result.content).toBe(input.content);
   });
 
   test("preserves prior omission counts when the envelope requires further trimming", () => {

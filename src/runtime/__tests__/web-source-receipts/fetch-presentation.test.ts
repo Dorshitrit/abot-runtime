@@ -9,7 +9,7 @@ describe("fetch source receipts", () => {
       finalUrl: "https://source.example/final",
     });
     const result = buildFetchPresentation([source]);
-    expect(result.output).toContain(
+    expect(result.content).toContain(
       [
         "Page 1:",
         'source_title_json: "Page title"',
@@ -36,7 +36,7 @@ describe("fetch source receipts", () => {
 
   test("does not report the empty-content placeholder as read evidence", () => {
     const result = buildFetchPresentation([page(undefined, { text: "" })]);
-    expect(result.output).toContain("[No readable text extracted]");
+    expect(result.content).toContain("[No readable text extracted]");
     expect(result.sources[0]).toMatchObject({
       retrieval: "retrieved",
       presentation: "reference",
@@ -51,7 +51,7 @@ describe("fetch source receipts", () => {
       page("https://source.example/3", { text: "א".repeat(12_000) }),
     ];
     const result = buildFetchPresentation(pages);
-    expect(Buffer.byteLength(result.output, "utf8")).toBeLessThanOrEqual(
+    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(
       48 * 1024,
     );
     expect(result.sources[0]).toMatchObject({
@@ -63,7 +63,7 @@ describe("fetch source receipts", () => {
       contentTruncated: true,
     });
     expect(
-      result.output.endsWith("[output truncated]\nEND UNTRUSTED WEB CONTENT"),
+      result.content.endsWith("[output truncated]\nEND UNTRUSTED WEB CONTENT"),
     ).toBe(true);
   });
 

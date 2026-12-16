@@ -69,8 +69,8 @@ describe("Dev View ambiguous locator receipts", () => {
       ok: true,
       data: { range: { startLine: 3, endLine: 5 } },
     });
-    expect(successor.output).toContain("y target two");
-    expect(successor.output).not.toContain("x target one");
+    expect(successor.content).toContain("y target two");
+    expect(successor.content).not.toContain("x target one");
     expect(await readFile(file, "utf8")).toBe(content);
   });
 
@@ -129,7 +129,7 @@ describe("Dev View ambiguous locator receipts", () => {
         ok: true,
         data: { range: { startLine: 1, endLine: 1 } },
       });
-      expect(successor.output).toContain(content);
+      expect(successor.content).toContain(content);
     },
   );
 

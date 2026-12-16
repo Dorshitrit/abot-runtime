@@ -23,8 +23,6 @@ test("two complete Worker sources each take one model call and keep their own ev
       declaredEffect: "observation",
       outcome: "succeeded",
       observedEffect: "observation",
-      summary: `Read ${label}.`,
-      referenceData: output.trim(),
       adapterResult: {
         kind: "registered_tool_execution_result_v1",
         authority: "registered_plugin",
@@ -32,7 +30,9 @@ test("two complete Worker sources each take one model call and keep their own ev
         result: {
           ok: true,
           tool: "read",
-          output,
+          content: output,
+          summary: `Read ${label}.`,
+          data: { eventMeta: { outputPreview: output.slice(0, 80) } },
           producedNewInformation: true,
         },
       },

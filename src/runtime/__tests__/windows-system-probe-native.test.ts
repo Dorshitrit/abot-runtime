@@ -81,9 +81,9 @@ describe.runIf(process.platform === "win32")(
           observationMeta: { kind: "volatile_external", carryPolicy: "never" },
         },
       });
-      expect(result.output).toContain("load_average: unsupported");
-      expect(result.output).not.toContain("load_average: 0.00");
-      expect(result.output).not.toContain("load_level: low");
+      expect(result.content).toContain("load_average: unsupported");
+      expect(result.content).not.toContain("load_average: 0.00");
+      expect(result.content).not.toContain("load_level: low");
     });
 
     test("retains explicit disk targets and identifies missing paths", async () => {

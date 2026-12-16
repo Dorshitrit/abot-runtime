@@ -183,7 +183,7 @@ describe("Auditor evidence selection through the shared request runner", () => {
         "runtime_execution_agent_auditor_advisory_v1",
       );
       expect(JSON.stringify(inventory)).not.toContain(
-        fixture.records[0]!.exactResult.payload.referenceData,
+        fixture.records[0]!.exactResult.payload.content,
       );
       expect(JSON.parse(assignment.target)).toMatchObject({
         currentRequest: AUDIT_RUNNER_PROMPT,

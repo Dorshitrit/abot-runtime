@@ -30,7 +30,7 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
   let nextReading = 0;
   const execute = vi.fn(async () => ({
     outcome: "succeeded" as const, observedEffect: "observation" as const, summary: "Assigned source read.",
-    referenceData: sourceReadings[nextReading++]!,
+    content: sourceReadings[nextReading++]!,
   }));
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
     if (input.modelStep === "supervisor.decision") {

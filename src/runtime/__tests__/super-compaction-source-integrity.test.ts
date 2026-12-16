@@ -116,3 +116,36 @@ test.each(["missing", "changed", "cross_call", "unknown_family"])(
     expect(captureRequestContextCompaction(store)).toEqual(prior);
   },
 );
+
+test("a parked Worker accepts a receipt only for the exact same evidence", async () => {
+  const { ledger, call, sources, checkpoint } = await mixedWorkerFixture();
+  await commit(ledger, {
+    authority: "active_role", type: "begin_capability_execution", callId: call.callId,
+    invocationAttempt: call.activationCount, capabilityId: "files.write", declaredEffect: "mutation",
+    intent: "Save inspected output.", controlsJson: '{"path":"output.txt"}', actionFingerprint: hash("new write"),
+  });
+  const ledgerCheckpoint = structuredClone(captureRoleCallLedgerCheckpoint(ledger));
+  const source = sources[1]!;
+  const row = ledgerCheckpoint.state.capabilityExecutions.find(item => item.executionId === source.sourceRef)!;
+  const adapterResult = { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
+    result: { ok: true, tool: "example", content: "exact evidence", producedNewInformation: true } };
+  Object.assign(row, { exactResult: adapterResult });
+  function restore(text: string) {
+    const receipt = JSON.parse(source.content);
+    receipt.adapterResult = { ...adapterResult, result: { ...adapterResult.result, content: text } };
+    const content = JSON.stringify(receipt);
+    const sourceFingerprint = hash(content);
+    const snapshot = {
+      kind: "request_context_compaction_v1" as const,
+      sources: [{ ...source, content, sourceFingerprint }],
+      checkpoints: [{ ...checkpoint, sourceDigests: [{ sourceRef: source.sourceRef, sourceFingerprint, digest: "Saved." }],
+        continuation: { ...checkpoint.continuation, evidenceRefs: [source.sourceRef] } }],
+    };
+    return restoreApprovalCompaction({ requestId: ledgerCheckpoint.state.requestId, prompt, ledgerCheckpoint,
+      executionPolicy: resolveRequestExecutionPolicy(), snapshot }).snapshot!();
+  }
+  const restored = restore("exact evidence");
+  expect(JSON.parse(restored.sources[0]!.content).adapterResult.result.content).toBe("exact evidence");
+  expect(restored.checkpoints[0]!.sourceDigests[0]!.sourceFingerprint).toBe(hash(restored.sources[0]!.content));
+  expect(() => restore("forged")).toThrow("context_compaction_snapshot_source_incompatible");
+});

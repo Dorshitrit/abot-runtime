@@ -43,7 +43,9 @@ function envelope(remaining: string, selection: unknown) {
 
 function expectAccepted(value: unknown, accepted: boolean) {
   expect(validateJsonSchemaValue(schema, value) === undefined).toBe(accepted);
-  expect(parseWorkerFusedDecision(JSON.stringify(value), input, refs).ok).toBe(accepted);
+  const result = parseWorkerFusedDecision(JSON.stringify(value), input, refs);
+  expect(result.ok).toBe(accepted);
+  return result.ok ? result.decision.selection : undefined;
 }
 
 // Exact remaining-field snippets from the three rejected 2026-11-23 smoke requests.
@@ -52,25 +54,43 @@ test.each([
   "The next step is to summarize the top stories briefly, as per the user's original request.",
   "The results need to be processed to select suitable articles for addition to news.txt.",
 ])("provider schema rejects the recorded ready-result contradiction: %s", (remaining) => {
-  expectAccepted(envelope(remaining, { action: "return_result" }), false);
+  expectAccepted(envelope(remaining, { action: "task_completed" }), false);
 });
 
-test("provider schema and parser preserve valid completion, execution and failure", () => {
-  expectAccepted(envelope("", { action: "return_result" }), true);
-  expectAccepted(envelope("Observe the missing range.", {
-    action: "invoke_capability", capabilityId: capabilities[0]!.capabilityId,
-    intent: "Observe the missing range.",
-  }), true);
-  expectAccepted(envelope("An unavailable source remains.", {
-    action: "return_failure", reason: "The required source is unavailable.",
-  }), true);
+const observations = capabilities.map(({ capabilityId }) => ({
+  capabilityId, intent: "Observe the missing range.",
+}));
+
+test("the Worker chooses progress while the runtime receives the original action and fields", () => {
+  expect(expectAccepted(envelope("", { action: "task_completed" }), true)).toEqual({ action: "return_result" });
+  const reason = "The required source is unavailable.";
+  expect(expectAccepted(envelope("Unobservable.", { action: "blocked", reason }), true))
+    .toEqual({ action: "return_failure", reason });
+  expect(expectAccepted(envelope("Read more.", { action: "continue", ...observations[0] }), true))
+    .toEqual({ action: "invoke_capability", ...observations[0] });
+  expect(expectAccepted(envelope("Read both.", { action: "continue", invocations: observations }), true))
+    .toEqual({ action: "invoke_capabilities", invocations: observations });
 });
 
-test("provider schema and unchanged parser reject mismatched action and assessment", () => {
-  expectAccepted(envelope("Observe the missing range.", { action: "return_result" }), false);
-  expectAccepted(envelope("", { action: "return_failure", reason: "Missing source." }), false);
-  expectAccepted(envelope("", {
-    action: "invoke_capability", capabilityId: capabilities[0]!.capabilityId,
-    intent: "Observe the missing range.",
-  }), false);
+test("provider schema and parser reject mismatched progress and assessment", () => {
+  expectAccepted(envelope("Observe the missing range.", { action: "task_completed" }), false);
+  expectAccepted(envelope("", { action: "blocked", reason: "Missing source." }), false);
+  expectAccepted(envelope("", { action: "continue", ...observations[0] }), false);
+});
+
+test("continue requires an unambiguous permitted selection and blocked requires a reason", () => {
+  for (const selection of [
+    { action: "continue" },
+    { action: "continue", ...observations[0], invocations: observations },
+    { action: "continue", invocations: [observations[0]] },
+    { action: "continue", ...observations[0], capabilityId: "not.offered" },
+    { action: "blocked" },
+  ]) expectAccepted(envelope("Read more.", selection), false);
+});
+
+test("internal action names are not alternate model decisions", () => {
+  expectAccepted(envelope("", { action: "return_result" }), false);
+  expectAccepted(envelope("Missing.", { action: "return_failure", reason: "Missing." }), false);
+  expectAccepted(envelope("Read more.", { action: "invoke_capability", ...observations[0] }), false);
+  expectAccepted(envelope("Read both.", { action: "invoke_capabilities", invocations: observations }), false);
 });

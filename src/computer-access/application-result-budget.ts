@@ -14,11 +14,11 @@ export function projectSystemApplicationResultForBudget(
   if (!observation) return result;
   if (!hasOptionalExecutableMetadata(observation.applications)) return result;
   const originalSummary = formatSystemApplicationSummary(observation);
-  if (!result.output.endsWith(originalSummary)) return result;
-  const prefix = result.output.slice(0, result.output.length - originalSummary.length);
+  if (!result.content.endsWith(originalSummary)) return result;
+  const prefix = result.content.slice(0, result.content.length - originalSummary.length);
   const present = (applications: readonly SystemApplication[]): ToolImplementationOutput => ({
     ...result,
-    output: prefix + formatSystemApplicationSummary({ ...observation, applications }),
+    content: prefix + formatSystemApplicationSummary({ ...observation, applications }),
     data: { ...result.data, applications },
   });
   const withheld = present(observation.applications.map((application): SystemApplication => {

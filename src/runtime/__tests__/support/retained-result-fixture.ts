@@ -7,8 +7,8 @@ export async function createRetainedResultFixture(fields: Partial<ToolExecutionR
   const call = activeEvidenceCall(fixture.ledger.current());
   const observed = observeExternalResult({
     status: "executed", effect: "read_only", completionActions: [],
-    result: { tool: "arbitrary_plugin_tool", ok: true, output: "", producedNewInformation: true, ...fields },
-  }, "read_only", true).result;
+    result: { tool: "arbitrary_plugin_tool", ok: true, content: "", producedNewInformation: true, ...fields },
+  }, "read_only").result;
   await fixture.commit({ authority: "active_role", type: "begin_capability_execution", callId: call.callId,
     invocationAttempt: call.activationCount, capabilityId: "evidence.read", declaredEffect: "observation",
     intent: "Inspect the report.", controlsJson: "{}" });

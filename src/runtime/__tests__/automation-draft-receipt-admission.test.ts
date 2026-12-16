@@ -56,9 +56,9 @@ const metadataPlan = { version: 1, commands: [{ mutation: {
   kind: "update_definition", patch: { objective: "Accepted later edit" },
 } }] };
 
-function envelope(output: string, references: readonly { kind: "tool_target"; target: string }[] = []) {
+function envelope(content: string, references: readonly { kind: "tool_target"; target: string }[] = []) {
   return { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { ok: true, output, producedNewInformation: true, tool: "automation_builder", progress: false,
+    result: { ok: true, content, producedNewInformation: true, tool: "automation_builder", progress: false,
       data: { mutationEvidence: true, currentStateEvidence: true } },
     ...(references.length ? { references } : {}),
   };
@@ -69,21 +69,21 @@ describe("automation draft receipt admission", () => {
     const f = fixture();
     const first = await f.write(0);
     expect(first.ok).toBe(true);
-    const second = await f.write(1, JSON.parse(first.output));
+    const second = await f.write(1, JSON.parse(first.content));
     expect(second.ok).toBe(true);
-    const saved = JSON.parse(second.output);
+    const saved = JSON.parse(second.content);
     const before = await f.drafts.get(saved.automationId);
     const rejected = await f.write(2, saved);
     expect(rejected).toMatchObject({ ok: false, error: "automation_authoring_receipt_too_large",
       producedNewInformation: false, data: { mutationEvidence: false } });
-    expect(JSON.parse(rejected.output)).toMatchObject({ code: "automation_authoring_receipt_too_large",
+    expect(JSON.parse(rejected.content)).toMatchObject({ code: "automation_authoring_receipt_too_large",
       maxResultBytes: CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES });
     expect(await f.drafts.get(saved.automationId)).toEqual(before);
     expect(f.commits()).toBe(2);
     const updated = await f.builder.implementation({ action: "apply_automation_draft_changes",
       automationId: saved.automationId, expectedRevision: 2, planJson: JSON.stringify(metadataPlan) });
     expect(updated.ok).toBe(true);
-    expect(JSON.parse(updated.output)).toMatchObject({ revision: 3,
+    expect(JSON.parse(updated.content)).toMatchObject({ revision: 3,
       draft: { definition: { objective: "Accepted later edit" } } });
     expect(f.commits()).toBe(3);
   });
@@ -97,7 +97,7 @@ describe("automation draft receipt admission", () => {
     expect(Buffer.byteLength(JSON.stringify(third.draft.definition))).toBeLessThan(128 * 1024);
     const result = await f.reader.implementation({ action: "read_draft", automationId: id });
     expect(result.ok).toBe(false);
-    expect(JSON.parse(result.output)).toMatchObject({ code: "automation_authoring_receipt_too_large",
+    expect(JSON.parse(result.content)).toMatchObject({ code: "automation_authoring_receipt_too_large",
       maxResultBytes: CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES, message: expect.any(String) });
     expect(normalizeCapabilityAdapterResult({ kind: "registered_tool_execution_result_v1",
       authority: "registered_plugin", status: "executed", result: { ...result, tool: "automations", progress: false } }).ok).toBe(true);
@@ -162,7 +162,7 @@ describe("automation draft receipt admission", () => {
     const exactResult = captureRegisteredToolResult({ status: "executed", effect: "mutating", result: executed, completionActions: [] });
     const final = attachTargetReferences({ outcome: "succeeded", observedEffect: "mutation", summary: "Saved", exactResult }, references);
     expect(Buffer.byteLength(JSON.stringify(final.exactResult))).toBe(CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES);
-    expect(executed.output).toBe(prepared.output);
+    expect(executed.content).toBe(prepared.content);
     expect(normalizeCapabilityAdapterResult(final.exactResult).ok).toBe(true);
   });
 });

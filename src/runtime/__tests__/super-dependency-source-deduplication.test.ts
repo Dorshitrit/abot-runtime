@@ -60,7 +60,7 @@ async function settleConsumerObservation(fixture: DependencyFixture) {
       kind: "registered_tool_execution_result_v1",
       authority: "registered_plugin", status: "executed",
       result: {
-        ok: true, tool: "exec", output: "The remaining source was observed.",
+        ok: true, tool: "exec", content: "The remaining source was observed.",
         stdout: OWN_SOURCE, exitCode: 0, progress: false, producedNewInformation: true,
       },
     },
@@ -107,7 +107,7 @@ test.each(["before-resume", "after-resume"] as const)(
     for (const executionId of [firstExecutionId, nestedExecutionId]) {
       const receipt = fixture.view.results.find(result => result.executionId === executionId)!;
       expect(receipt).not.toHaveProperty("adapterResult");
-      expect(receipt).not.toHaveProperty("referenceData");
+      expect(receipt).not.toHaveProperty("content");
     }
     expect(fixture.view.results.find(result => result.executionId === ownExecutionId))
       .toHaveProperty("adapterResult");

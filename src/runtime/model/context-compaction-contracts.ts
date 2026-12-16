@@ -1,5 +1,5 @@
 import type { CompactionProgressObserver } from "./context-compaction-progress.js";
-import type { ChatMessage } from "../../model-gateway/types.js";
+import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../model-gateway/types.js";
 import type { RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
 
 export type ModelStepCompactionScope = "session_history" | "active_request";
@@ -77,6 +77,28 @@ export type OptionalProviderContextProjection = Readonly<{
 }>;
 
 export type ModelStepContextCompactionController = Readonly<{
+  /** An active checkpoint can change the choices available in this very invocation. */
+  checkpointVariant?: Readonly<{
+    matches(messages: readonly ChatMessage[]): boolean;
+    format(withReference: boolean): ModelGatewayJsonSchemaFormat;
+    onDelivery(included: boolean): void;
+    wasDelivered(): boolean;
+  }>;
+  /** Count a whole passive reference only in the consuming view. Never compact it into history. */
+  optionalReference?: Readonly<{
+    after: ChatMessage;
+    message: ChatMessage;
+    nextStepReserveTokens: number;
+    /** Shrink matching history only in the candidate that contains this reference. */
+    projectHistory?(messages: ChatMessage[]): ChatMessage[];
+    /** Additional instructions and output choices travel only with this exact reference. */
+    variant?: Readonly<{
+      format: ModelGatewayJsonSchemaFormat;
+      project(messages: ChatMessage[]): ChatMessage[];
+      wasDelivered(): boolean;
+    }>;
+    onDelivery?(included: boolean, messages: readonly ChatMessage[]): void;
+  }>;
   /** Projects committed state once, before the complete envelope is assessed. */
   project(messages: readonly ChatMessage[]): ChatMessage[];
   /** Renders the admitted provider view for counting and delivery. Source scans use the original messages. */

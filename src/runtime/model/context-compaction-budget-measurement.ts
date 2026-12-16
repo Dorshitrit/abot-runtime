@@ -31,7 +31,7 @@ export function createCheckpointBudgetMeasurement(
 }
 
 /** Optional writing target that leaves room for the next step within the hard consumer budget. */
-function resolveReservedInputTarget(
+export function resolveReservedInputTarget(
   assessment: RequestMessagesBudgetAssessment,
   nextStepReserveTokens: number,
   recoveryTarget?: number,

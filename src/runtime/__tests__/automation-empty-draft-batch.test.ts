@@ -54,7 +54,7 @@ describe("empty draft batch compatibility", () => {
     const created = await f.builder.implementation({ action: "create_automation_draft",
       title: "Reuse only", planJson: JSON.stringify(plan([metadata])) });
     expect(created.ok, created.error).toBe(true);
-    const receipt = JSON.parse(created.output);
+    const receipt = JSON.parse(created.content);
     const empty = (await f.drafts.get(receipt.automationId))!;
     expect(empty.definition.body.children).toEqual([]);
     expect(receipt).toMatchObject({ revision: 1, aliases: { root: empty.definition.body.id } });

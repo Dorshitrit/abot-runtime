@@ -48,23 +48,33 @@ test("only authoring operations require RAW bodies; saved receipts and events ex
   expect(created).toMatchObject({ status: "executed", effect: "mutating",
     result: { ok: true, data: { mutationEvidence: true, skillTitle: controls.name } } });
   if (created.status !== "executed") throw new Error("create_failed");
-  const receipt = JSON.parse(created.result.output);
+  const receipt = JSON.parse(created.result.content);
   expect(receipt).toMatchObject({ ...controls, revision: 1, source: "personal" });
   expect(f.store.read(receipt.skillId)?.content).toBe(body);
   expect(f.onEvent.mock.calls.at(-1)).toMatchObject(["tool.completed", {
     ok: true, meta: { skillAction: "create_skill", skillTitle: controls.name, savedSkillId: receipt.skillId },
   }]);
   expect(JSON.stringify(f.onEvent.mock.calls)).not.toContain("PRIVATE_GUIDANCE");
-  expect(created.result.output).not.toContain("PRIVATE_GUIDANCE");
+  expect(created.result.content).not.toContain("PRIVATE_GUIDANCE");
   const read = await f.execute("read_skill", { skillId: receipt.skillId });
   if (read.status !== "executed") throw new Error("read_failed");
-  expect(JSON.parse(read.result.output)).toMatchObject({ ...receipt, content: body });
+  expect(JSON.parse(read.result.content)).toMatchObject({ ...receipt, content: body });
   const updated = await f.execute("update_skill", { skillId: receipt.skillId, expectedRevision: 1 }, "Updated guidance.");
   expect(updated).toMatchObject({ status: "executed", result: { ok: true, data: { mutationEvidence: true } } });
   expect(f.store.read(receipt.skillId)).toMatchObject({ ...controls, revision: 2, content: "Updated guidance." });
   const stale = await f.execute("update_skill", { skillId: receipt.skillId, expectedRevision: 1 }, "Stale.");
   expect(stale).toMatchObject({ status: "executed", result: { ok: false, errorCode: "knowledge_skill_revision_conflict",
     data: { mutationEvidence: false } } });
+});
+
+test("Full+ reports a duplicate create without changing the existing Skill", async () => {
+  const f = await setup("full_plus");
+  const existing = await f.source.create({ ...controls, content: body });
+  const result = await f.execute("create_skill", { ...controls, description: "Another use." }, "Different content.");
+  expect(result).toMatchObject({ status: "executed", result: { ok: false, errorCode: "knowledge_skill_name_duplicate",
+    data: { mutationEvidence: false } } });
+  expect(f.store.read(existing.skillId)).toEqual(existing);
+  expect(await f.source.personalSkills.list()).toHaveLength(1);
 });
 
 test.each(["create_skill", "update_skill"])("ASK rejects %s before the Store is touched", async (operationId) => {

@@ -70,7 +70,7 @@ export default defineRuntimePlugin((context) => {
               ? offset + rendered.returnedEntries
               : undefined;
           return successResult({
-            output: rendered.output,
+            content: rendered.content,
             progress: rendered.returnedEntries > 0,
             producedNewInformation: rendered.returnedEntries > 0,
             data: {
@@ -114,7 +114,7 @@ export default defineRuntimePlugin((context) => {
             totalEntries: result.totalMatches,
           });
           return successResult({
-            output: rendered.output,
+            content: rendered.content,
             progress: rendered.returnedEntries > 0,
             producedNewInformation: rendered.returnedEntries > 0,
             data: {
@@ -148,7 +148,7 @@ export default defineRuntimePlugin((context) => {
           });
           const entry = await store.add(content);
           return successResult({
-            output: [
+            content: [
               "Memory add: success",
               `id: ${entry.id}`,
               `content: ${entry.content}`,
@@ -172,7 +172,7 @@ export default defineRuntimePlugin((context) => {
           const deletedCount = await store.delete(id);
           const hasDeletedMemoryEntries = deletedCount > 0;
           return successResult({
-            output: [
+            content: [
               `Memory delete: ${hasDeletedMemoryEntries ? "success" : "no_match"}`,
               `id: ${id}`,
               `deleted: ${deletedCount}`,

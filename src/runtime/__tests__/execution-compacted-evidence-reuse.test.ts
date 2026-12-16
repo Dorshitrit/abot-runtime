@@ -55,10 +55,7 @@ test.each([
   { callId: "foreign-call" },
   { invocationAttempt: 3 },
   { capabilityId: "foreign-capability" },
-  {
-    adapterResult: settledSource("other").adapterResult,
-    summary: "Same adapter is still exact.",
-  },
+  { assessment: { content: "Independent evidence from another operation." } },
 ])("checks exact execution identity %j", (changed) => {
   const f = compactedSourceFixture();
   const result = { ...f.results[0]!, ...changed };
@@ -66,10 +63,6 @@ test.each([
     ...f.resolver,
     results: [result],
   });
-  if ("summary" in changed) {
-    expect(actual?.sources).toHaveLength(1);
-    return;
-  }
   expect(actual).toBeUndefined();
 });
 

@@ -37,6 +37,7 @@ export function buildExecutionDecisionContractMessage(params: Readonly<{
         ...projectResultBudgetLimit(contract, params.resultBudgetCharacters),
       },
       offered: {
+        ...(contract.referenceAction ? { directActions: [contract.referenceAction.name] } : {}),
         capabilityIds: (contract.capabilities ?? []).map(({ capabilityId }) => capabilityId),
         toolSearch: contract.allowToolSearch === true,
         auditCriterionIds: contract.availableAuditCriterionIds ?? [],

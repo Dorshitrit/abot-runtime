@@ -67,9 +67,8 @@ export function buildSystemProcessResult(
       carryPolicy: "never" as const,
     },
   };
-  const output = [
+  const content = [
     `Adapter evidence: ${evidenceScope}. Independent outcome check: not performed. Completion/dispatch alone does not verify the requested application, window or system effect; evaluate command evidence separately.`,
-    ...(writes.summary ? [writes.summary] : []),
     ...(result.workspace ? [`Isolated copy: ${result.workspace.includedFiles} files. Excluded entries: ${result.workspace.excludedInputs} at input and ${result.workspace.excludedOutputs} at export.`] : []),
     `Target: ${target.id} (${target.transport})`,
     `Process status: ${result.status}; exit code: ${result.exitCode ?? "unavailable"}`,
@@ -91,7 +90,8 @@ export function buildSystemProcessResult(
     return {
       ok: true,
       producedNewInformation: true,
-      output,
+      content,
+      ...(writes.change ? { change: writes.change } : {}),
       stdout: result.stdout,
       stderr: result.stderr,
       exitCode: 0,
@@ -109,7 +109,8 @@ export function buildSystemProcessResult(
     error: hasUncertainDescendantState(result)
       ? "System command observation stopped. External or detached descendants may remain; inspect the target before retrying."
       : "The target did not report successful command completion.",
-    output,
+    content,
+    ...(writes.change ? { change: writes.change } : {}),
     stdout: result.stdout,
     stderr: result.stderr,
     ...(result.exitCode !== null ? { exitCode: result.exitCode } : {}),

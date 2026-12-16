@@ -198,6 +198,7 @@ test("registry order and later evidence do not change cached filesystem paramete
   await first.search("edit_text");
   const expanded = first.input();
   const second = await createFullCatalogDecisionFixture([...capabilities].reverse());
+  await second.search("read_text");
   await second.search("edit_text");
   const sameOffer = second.input();
   const toolsFor = (format: ModelGatewayJsonSchemaFormat) =>

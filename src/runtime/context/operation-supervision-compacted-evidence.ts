@@ -8,7 +8,6 @@ import type {
   SemanticCompactionSource,
 } from "./semantic-compaction/contracts.js";
 import type { RequestContextCompactionStore } from "./semantic-compaction/store.js";
-import { projectSupervisedObservationSummary } from "./supervised-observation-summary.js";
 import { traceDebug } from "../observability/debug-logger.js";
 
 export type OperationSupervisionCompaction = Readonly<{
@@ -59,13 +58,11 @@ export function resolveCompactedOperationSupervisionEvidence(
   if (!matchesRegisteredSupervisionResult(source, executionId, evidence))
     return undefined;
 
-  // Only verified output aliases can be replaced; independent summary facts stay.
   const compactedReceipt = projectCompactedCapabilityResultReceipt({
     ...receipt,
     adapterResult: evidence.adapterResult,
   });
-  const summary = projectSupervisedObservationSummary(receipt, evidence.adapterResult, context.consumer)
-    ?? { summary: compactedReceipt.summary };
+  const operationInputReferences = verifiedObservationInputs(evidence, context.consumer);
   traceDebug("runtime.context.compaction", "supervision.evidence_reused", {
     requestId: context.requestId,
     modelStep: context.consumer,
@@ -89,9 +86,25 @@ export function resolveCompactedOperationSupervisionEvidence(
       declaredEffect: receipt.declaredEffect,
       outcome: receipt.outcome,
       observedEffect: receipt.observedEffect,
-      ...summary,
+      ...(compactedReceipt.summary ? { summary: compactedReceipt.summary } : {}),
+      ...(compactedReceipt.change ? { change: compactedReceipt.change } : {}),
+      ...(compactedReceipt.assessment
+        ? { assessment: compactedReceipt.assessment }
+        : {}),
+      ...(operationInputReferences ? { operationInputReferences } : {}),
     }),
   });
+}
+
+/** Only the owning EA decision may reuse inputs issued by a successful observation. */
+function verifiedObservationInputs(
+  { receipt, adapterResult }: EmbeddedEvidence,
+  consumer: OperationSupervisionEvidenceContext["consumer"],
+) {
+  if (consumer !== "execution.decision" || receipt.outcome !== "succeeded") return;
+  if (receipt.declaredEffect !== "observation" || receipt.observedEffect !== "observation") return;
+  if (adapterResult.kind !== "registered_tool_execution_result_v1" || !adapterResult.result.ok) return;
+  if (adapterResult.operationInputReferences?.length) return adapterResult.operationInputReferences;
 }
 
 function matchesRegisteredSupervisionResult(

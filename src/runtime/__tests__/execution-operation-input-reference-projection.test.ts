@@ -16,7 +16,7 @@ import { compactContinuation } from "./support/semantic-compaction-contract-fixt
 
 function registered(value: string, media = false, issuesReference = true): RegisteredToolCapabilityResult {
   return { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { tool: "reader", ok: true, output: "Observed result.", producedNewInformation: true, data: { ticket: value },
+    result: { tool: "reader", ok: true, content: "Observed result.", producedNewInformation: true, data: { ticket: value },
       ...(media ? { media: [{ kind: "tool_image_v1" as const, mimeType: "image/png" as const,
         id: "image-11111111-1111-1111-1111-111111111111", size: 64, width: 1, height: 1, sha256: "1".repeat(64) }] } : {}) },
     ...(issuesReference ? { operationInputReferences: [{ kind: "operation_input" as const, consumerOperationId: "consumer", inputParam: "ticket", value }] } : {}) };
@@ -55,8 +55,8 @@ function capsule(messages: readonly ChatMessage[]) {
 
 test("quotes complete requested fields only from covered, permitted result text within the counted row budget", async () => {
   const { head, executions, checkpoint, carrier } = await origins(2);
-  const output = "Build Number: 12B\nPrivate field: abc\nRelease Channel: " + "x".repeat(1200);
-  const updated = executions.map(row => ({ ...row, exactResult: { ...row.exactResult, result: { ...row.exactResult.result, output } } }));
+  const content = "Build Number: 12B\nPrivate field: abc\nRelease Channel: " + "x".repeat(1200);
+  const updated = executions.map(row => ({ ...row, exactResult: { ...row.exactResult, result: { ...row.exactResult.result, content } } }));
   const sources = updated.map(row => buildExecutionCapabilityResultSource(head, row));
   const select = createRequestedSourceExcerpts("Check release channel and BUILD NUMBER", checkpoint.scopeId, updated, sources, { tokens: 25 });
   const bound = { ...checkpoint, sourceDigests: sources.map(({ sourceRef, sourceFingerprint }) => ({ sourceRef, sourceFingerprint, digest: "Done" })) };

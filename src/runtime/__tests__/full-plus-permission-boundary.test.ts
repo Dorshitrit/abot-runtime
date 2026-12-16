@@ -33,7 +33,7 @@ function declaration(name: string, fullPlus = false): ToolModuleDeclaration {
     },
     implementation: vi.fn(async (_params, context) => ({
       ok: true,
-      output: JSON.stringify(context?.sharedState?.requestContext),
+      content: JSON.stringify(context?.sharedState?.requestContext),
       producedNewInformation: true,
     })),
   };
@@ -180,7 +180,7 @@ describe("FULL+ request authority", () => {
         },
       },
     );
-    expect(JSON.parse(result.output)).toMatchObject({
+    expect(JSON.parse(result.content)).toMatchObject({
       toolPermissionMode: "full_plus",
       agentMode: "reasoning",
     });

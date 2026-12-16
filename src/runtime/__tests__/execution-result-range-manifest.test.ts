@@ -38,6 +38,35 @@ test("a result discovered by searching old evidence has priority, stale and dupl
   expect(new Set(shown.map(row => row.resultRef)).size).toBe(shown.length);
 });
 
+test("eleven single-channel results fit in the same catalog using their checkpoint IDs even after promotion", () => {
+  const sources = receipts.slice(0, 11).map(({ resultRef }, index) => ({
+    resultRef, executionId: "capability-execution-" + (index + 1), capabilityId: "arbitrary.read",
+    channels: [{ field: "content" as const, shown: 0, total: 20_000 + index, lineCount: 140 }],
+  }));
+  const sourceIds = new Map(sources.map((source, index) => [source.executionId, "#" + (index + 1)]));
+  const preferred = [sources[1]!.resultRef, sources[5]!.resultRef];
+  const original = buildRetainedRangeManifest(sources, 32_000, undefined, preferred)!;
+  const offer = buildRetainedRangeManifest(sources, 32_000, undefined, preferred, { sourceIds })!;
+  expect(original.hidesSources).toBe(true);
+  expect(offer.hidesSources).toBe(false);
+  expect(estimateMessageTokens(offer.message)).toBeLessThanOrEqual(1_024);
+  const rows = JSON.parse(offer.message.content).sources;
+  expect(rows).toHaveLength(sources.length);
+  expect(rows[0].sourceId).toBe("#2");
+  for (const { executionId, resultRef, channels } of sources) {
+    expect(rows).toContainEqual({ sourceId: sourceIds.get(executionId), resultRef, channels });
+  }
+});
+
+test("a mixed catalog only shortens bound sources and preserves raw result identities", () => {
+  const [raw, bound] = receipts;
+  const sourceIds = new Map([[bound!.executionId, "#7"]]);
+  const catalog = buildRetainedRangeManifest([raw!, bound!], 32_000, undefined, [], { sourceIds })!;
+  expect(JSON.parse(catalog.message.content).sources).toEqual([
+    { sourceId: "#7", resultRef: bound!.resultRef, channels: bound!.channels }, raw,
+  ]);
+});
+
 test("a long label does not hide the source identity, line counts, or the search action", () => {
   const source = { ...receipts[1]!, capabilityId: "א🙂".repeat(8_000) };
   const sources = [receipts[0]!, source, receipts[2]!];

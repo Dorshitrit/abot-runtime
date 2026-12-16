@@ -49,7 +49,7 @@ async function settleOwnObservation(fixture: Fixture) {
     outcome: "succeeded", observedEffect: "observation", summary: "Final source observed.",
     exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: true, tool: "exec", output: "Final source observed.", stdout: OWN_SOURCE,
+      result: { ok: true, tool: "exec", content: "Final source observed.", stdout: OWN_SOURCE,
         exitCode: 0, progress: false, producedNewInformation: true },
     },
   });
@@ -82,7 +82,7 @@ test.each([false, true])("restored handoff uses original selected-source fingerp
   for (const executionId of [fixture.firstExecutionId, fixture.nestedExecutionId]) {
     const receipt = view.results.find(result => result.executionId === executionId)!;
     expect(receipt).not.toHaveProperty("adapterResult");
-    expect(receipt).not.toHaveProperty("referenceData");
+    expect(receipt).not.toHaveProperty("content");
   }
   const before = JSON.stringify(captureRequestContextCompaction(store));
   const restored = restoreRequestContextCompaction(JSON.parse(before));
@@ -94,6 +94,7 @@ test.each([false, true])("restored handoff uses original selected-source fingerp
   expect(isRequestToolResultsMessageBoundToView(projected, view)).toBe(true);
   expect(isRequestToolResultsMessageBoundToView(fromRestored, view)).toBe(true);
   const record = JSON.parse(projected.content);
+  expect(Object.keys(record).slice(-2)).toEqual(["semanticCheckpoint", "results"]);
   expect(record.semanticCheckpoint.scopeId).toBe(checkpoint.scopeId);
   expect(record.semanticCheckpoint.coveredSources).toEqual(checkpoint.sourceDigests);
   const covered = record.semanticCheckpoint.coveredResults as { executionId: string; sourceFingerprint: string }[];

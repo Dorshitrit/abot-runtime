@@ -6,7 +6,7 @@ import { normalizeReviewerReviewSnapshot } from "../steps/reviewer-decision/inpu
 import { projectReviewerModelContext } from "../steps/reviewer-decision/model-context.js";
 import { createReviewerDecisionFormat } from "../steps/reviewer-decision/format.js";
 import { parseReviewerDecisionOutput } from "../steps/reviewer-decision/parser.js";
-import { REVIEWER_ITEM_SUMMARY_MAX_LENGTH, REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH } from "../steps/reviewer-decision/contracts.js";
+import { REVIEWER_ITEM_SUMMARY_MAX_LENGTH, REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH } from "../steps/reviewer-decision/contracts.js";
 import { commit } from "./support/super-mixed-compaction-fixture.js";
 
 const REQUEST = "Audit the supplied report.";
@@ -25,7 +25,7 @@ async function fixture(summary: string, maxTokens = 10_000) {
   const call = ledger.current().state.calls.at(-1)!;
   const budget = { maxTokens, tokenEstimation: { asciiCharactersPerToken: 4 } };
   const snapshot = projectReviewerReviewSnapshot({ requestId: "reviewer-role-continuation", requestObjective: REQUEST,
-    ledger, call, referenceDataBudget: budget, trace: false });
+    ledger, call, contentBudget: budget, trace: false });
   return { ledger, call, budget, snapshot };
 }
 
@@ -60,7 +60,7 @@ test("short role results keep their original topology", async () => {
 
 test.each(["budget", "characters"] as const)("an omitted role-report continuation remains ineligible for pass (%s)", async (limit) => {
   const summary = limit === "characters"
-    ? "x".repeat(REVIEWER_ITEM_SUMMARY_MAX_LENGTH + REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH + 1) : LONG_REPORT;
+    ? "x".repeat(REVIEWER_ITEM_SUMMARY_MAX_LENGTH + REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH + 1) : LONG_REPORT;
   const f = await fixture(summary, limit === "budget" ? 1 : 100_000);
   expect(f.snapshot.projectionComplete).toBe(false);
   expect(f.snapshot.facts[0]).not.toHaveProperty("summaryContinuation");
@@ -79,6 +79,6 @@ test("snapshot normalization keeps continuation scope and aggregate budget check
   for (const fact of [
     { ...f.snapshot.facts[0], kind: "unrelated_fact" },
     { ...f.snapshot.facts[0], subjectRefs: ["call:foreign"] },
-    { ...f.snapshot.facts[0], summaryContinuation: "x".repeat(REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH + 1) },
+    { ...f.snapshot.facts[0], summaryContinuation: "x".repeat(REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH + 1) },
   ]) expect(() => normalizeReviewerReviewSnapshot({ ...f.snapshot, facts: [fact] }, f.call, f.budget)).toThrow("reviewer_snapshot_invalid");
 });

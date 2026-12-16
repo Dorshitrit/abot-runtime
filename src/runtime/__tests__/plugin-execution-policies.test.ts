@@ -68,7 +68,7 @@ test("preserves arbitrary plugin route metadata through projection, loading and 
   const manifestPath = join(pluginRoot, "plugin.json");
   await writeFile(manifestPath, JSON.stringify(raw));
   await writeFile(join(pluginRoot, "src", "index.cjs"),
-    'module.exports = { handlers: { route_probe: async () => ({ ok: true, output: "route probe", producedNewInformation: true }) } };');
+    'module.exports = { handlers: { route_probe: async () => ({ ok: true, content: "route probe", producedNewInformation: true }) } };');
   const manifest = parseAgentPluginManifest(raw, raw.name);
   const projected = projectManifestRuntimeContract({ pluginRoot, manifestPath, manifest }, ["route_probe"]);
   expect(projected.capabilities[0]!.definition.executionPolicies).toEqual(["execution-agent-v1"]);

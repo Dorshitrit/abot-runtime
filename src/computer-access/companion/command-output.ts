@@ -47,7 +47,7 @@ export class CompanionCommandOutput {
         if (!isHostIdentifier(params.captureId)) return failureResult({ errorCode: "system_output_reference_invalid", message: "Invalid output reference." });
         this.captures.get(params.captureId)?.release();
         this.captures.delete(params.captureId);
-        return successResult({ output: "Output transfer closed; disk retention remains in effect." });
+        return successResult({ content: "Output transfer closed; disk retention remains in effect." });
       },
     };
   }
@@ -89,7 +89,7 @@ export class CompanionCommandOutput {
         }
         const transfer = readSystemOutputTransfer({ kind: SYSTEM_OUTPUT_CAPABILITY, ...captured.receipt });
         this.captures.set(transfer.id, captured);
-        return { ...receipt, output: receipt.output.split("\nSTDOUT excerpt:")[0] + "\nSTDOUT excerpt:\nStreams retained for exact transfer.",
+        return { ...receipt, content: receipt.content.split("\nSTDOUT excerpt:")[0] + "\nSTDOUT excerpt:\nStreams retained for exact transfer.",
           data: { ...data, outputTransfer: transfer } };
       },
     }), systemResultProtection);
@@ -113,7 +113,7 @@ export class CompanionCommandOutput {
     const size = stream === "stdout" ? capture.receipt.stdoutBytes : capture.receipt.stderrBytes;
     const offset = readBoundedInteger(params.offset, { name: "offset", minimum: 0, maximum: size });
     const bytes = await capture.read(stream, offset, Math.min(SYSTEM_OUTPUT_CHUNK_BYTES, size - offset));
-    return successResult({ output: "Private command-output chunk.", data: {
+    return successResult({ content: "Private command-output chunk.", data: {
       captureId: params.captureId, stream, offset, bytes: bytes.toString("base64"),
     } });
   }

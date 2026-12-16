@@ -54,7 +54,7 @@ async function fixture() {
 function readyOutput(evidenceRefs: readonly string[]) {
   return JSON.stringify({ decision: {
     assessment: { established: "The catalog was read.", remaining: "", evidenceRefs },
-    selection: { action: "return_result" },
+    selection: { action: "task_completed" },
   } });
 }
 
@@ -93,7 +93,7 @@ test("ready evidence automatically produces a factual report after one Worker de
     executionId: f.result.executionId, outcome: f.result.outcome, observedEffect: f.result.observedEffect,
   })]);
   expect(report.evidence.requestToolResults.results).toEqual([expect.objectContaining({
-    executionId: f.result.executionId, summary: f.result.summary, adapterResult: f.result.adapterResult,
+    executionId: f.result.executionId, assessment: { content: "Catalog read" }, adapterResult: f.result.adapterResult,
   })]);
   expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([MODEL_STEPS.WORKER_DECISION]);
   expect(f.request.modelGatewayClient.invokeRaw).not.toHaveBeenCalled();
@@ -120,7 +120,7 @@ test("a late projection hiding source text does not rehydrate it or fall back to
   expect(decision.action).toBe("return_result");
   if (decision.action !== "return_result") throw new Error("expected Worker report");
   expect(JSON.parse(decision.result).evidence.requestToolResults.results).toEqual([]);
-  expect(decision.result).not.toContain(f.result.referenceData);
+  expect(decision.result).not.toContain("Complete catalog evidence.");
   expect(projection).toHaveBeenCalledOnce();
   expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([MODEL_STEPS.WORKER_DECISION]);
   expect(f.request.modelGatewayClient.invokeRaw).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ test.each([false, true])("foreign execution affects report selection only when u
   const result = await runWorkerResultAuthor(f.request, { diagnostic: input.diagnostic, source, evidenceAssessment });
   if (cited) {
     expect(JSON.parse(result).executionOutcomes).toEqual([]);
-    expect(result).toContain(f.result.summary);
+    expect(result).toContain("Catalog read");
     expect(f.invoke).not.toHaveBeenCalled();
     return;
   }

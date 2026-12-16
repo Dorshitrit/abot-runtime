@@ -90,7 +90,7 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
         if (covered || evidence.has(ref) || params.supersededExecutionRefs.has(ref)) {
           collectExecution(ref);
           const fingerprintMatches = covered && JSON.parse(covered).source.sourceFingerprint === row.sourceFingerprint;
-          if (!fingerprintMatches || (!superseded.has(ref) && covered !== evidence.get(ref)?.referenceData))
+          if (!fingerprintMatches || (!superseded.has(ref) && covered !== evidence.get(ref)?.content))
             missingContent.add(ref);
           continue;
         }
@@ -105,7 +105,7 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
       if (typeof ref !== "string") return;
       collectExecution(ref);
       const item = evidence.get(ref);
-      if (!item || (item.referenceData && params.compactedExecutions.get(ref) === item.referenceData)) return;
+      if (!item || (item.content && params.compactedExecutions.get(ref) === item.content)) return;
       if (!hasReviewerExecutionContent(row, item)) missingContent.add(ref);
     }
     for (const row of tool?.results ?? []) {
@@ -116,7 +116,7 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
       if (typeof row.executionId !== "string") return result.summary;
       collectExecution(row.executionId);
       const item = evidence.get(row.executionId);
-      if (item && (!item.referenceData || item.referenceData !== params.compactedExecutions.get(row.executionId)))
+      if (item && (!item.content || item.content !== params.compactedExecutions.get(row.executionId)))
         missingContent.add(row.executionId);
     }
     checkCheckpointRows(tool?.semanticCheckpoint?.coveredSources ?? []);
@@ -158,24 +158,28 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
 
 /** A fresh execution may carry a body the Reviewer did not receive with the effect. */
 function hasReviewerExecutionContent(row: Record<string, unknown>, item: ReviewerEvidence): boolean {
-  const visible = new Set([item.summary, item.referenceData]);
-  if (item.referenceData?.startsWith("{")) {
+  const visible = new Set([item.summary, item.content]);
+  if (item.content?.startsWith("{")) {
     try {
-      const value = JSON.parse(item.referenceData);
+      const value = JSON.parse(item.content);
       if (value.kind === "runtime_reviewer_evidence_summary_continuation_v1" &&
           value.evidenceRef === item.evidenceRef && typeof value.summary?.continuation === "string") {
         visible.add(item.summary + value.summary.continuation);
-        if (typeof value.originalReferenceData === "string") visible.add(value.originalReferenceData);
+        if (typeof value.originalContent === "string") visible.add(value.originalContent);
       }
-    } catch { /* A budgeted excerpt of reference data is not a complete body. */ }
+    } catch { /* A budgeted excerpt of evidence is not a complete body. */ }
   }
-  if (typeof row.referenceData === "string" && !visible.has(row.referenceData)) return false;
+  const included = (value: unknown) => typeof value === "string" && visible.has(value);
+  const complete = (text: Record<string, unknown>) => included(text.content) &&
+    (text.summary === undefined || included(text.summary));
+  if (row.assessment !== undefined && (!isRecord(row.assessment) || !complete(row.assessment))) return false;
   if (!isRecord(row.adapterResult)) return true;
   if (row.adapterResult.kind !== "registered_tool_execution_result_v1" || !isRecord(row.adapterResult.result)) return false;
   const result = row.adapterResult.result;
-  return typeof result.output === "string" && visible.has(result.output) &&
+  return complete(result) &&
+    (result.change === undefined || (isRecord(result.change) && complete(result.change))) &&
     !result.media && !result.data &&
-    [result.stdout, result.stderr, result.error].every(value => !value || (typeof value === "string" && visible.has(value)));
+    [result.stdout, result.stderr, result.error].every(value => !value || included(value));
 }
 
 /** Only the sibling Worker's independently authorized five-field inherited report is equivalent to this report lane. */

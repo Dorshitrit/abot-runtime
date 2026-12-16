@@ -1,3 +1,4 @@
+import { resultTextCounts } from "../capability-adapters/result-content.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import type {
   RoleCallCommitEffect,
@@ -27,7 +28,7 @@ export type RoleCallRejectedCommandDiagnostic = Readonly<{
   attemptedPlanSummaryLength?: number;
   attemptedSelectedItemIndexes?: readonly number[];
   attemptedWorkerCapabilityCatalogGroupIds?: readonly string[];
-  attemptedCapabilityScopeMode?: "open" | "extend" | "discover" | "retain";
+  attemptedCapabilityScopeMode?: "open" | "extend" | "discover";
   attemptedWorkingDirectoryIncluded?: boolean;
   attemptedWorkingDirectoryLength?: number;
   attemptedDeclaredEffect?: "observation" | "mutation" | "mixed";
@@ -198,10 +199,8 @@ export function traceRoleCallCommit(params: {
       return;
     }
     case "capability_execution_settled": {
-      const execution = findCapabilityExecution(
-        params.head,
-        params.effect.executionId,
-      );
+      const execution = findCapabilityExecution(params.head, params.effect.executionId);
+      const sizes = resultTextCounts({ adapterResult: execution?.exactResult, assessment: execution?.assessment });
       const call = findCall(params.head, params.effect.callId);
       traceDebug(ROLE_CALL_LOG_SCOPE, "capability.execution_settled", {
         ...common,
@@ -214,7 +213,8 @@ export function traceRoleCallCommit(params: {
         outcome: execution?.outcome,
         outcomeFingerprint: execution?.outcomeFingerprint,
         observedEffect: execution?.observedEffect,
-        summaryLength: execution?.summary?.length ?? 0,
+        summaryLength: sizes.summaryChars,
+        contentLength: sizes.contentChars,
       });
       if (
         execution &&
@@ -286,7 +286,7 @@ export function traceRoleCallCommit(params: {
           (execution) => execution?.observedEffect,
         ),
         summaryLength: executions.reduce(
-          (total, execution) => total + (execution?.summary?.length ?? 0),
+          (total, execution) => total + resultTextCounts({ adapterResult: execution?.exactResult, assessment: execution?.assessment }).summaryChars,
           0,
         ),
       });

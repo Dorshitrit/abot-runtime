@@ -3,6 +3,7 @@ import {
   type CapabilityAdapterResult,
 } from "../capability-adapters/result.js";
 import {
+  ROLE_CAPABILITY_CONTENT_MAX_LENGTH,
   ROLE_CAPABILITY_INVOCATION_CONTROLS_JSON_MAX_LENGTH,
   ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX,
   ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH,
@@ -14,11 +15,13 @@ import {
   type RoleCallTransitionResult,
   type RoleCallValidationIssue,
   type RoleCapabilityDeclaredEffect,
+  type RoleCapabilityExecution,
   type RoleCapabilityExecutionOutcome,
   type RoleCapabilityObservedEffect,
   type RoleCapabilityResultReference,
 } from "./contracts.js";
 import { exactKeys, isRecord } from "../../validation/strict-record.js";
+import { ownsDependencyProducer } from "./dependency-scope.js";
 
 export { exactKeys, isRecord } from "../../validation/strict-record.js";
 
@@ -95,6 +98,8 @@ export function areOwnedDependencyResults(
   state: RoleCallState,
   caller: RoleCallFrame,
   resultRefs: readonly string[],
+  authority: ExecutionPolicyAuthoritySnapshot,
+  childRole: string,
   dependentCallIndex = state.calls.length,
 ): boolean {
   if (!isUniqueStringArray(resultRefs)) return false;
@@ -111,8 +116,7 @@ export function areOwnedDependencyResults(
       producer !== undefined &&
       producerIndex >= 0 &&
       producerIndex < dependentCallIndex &&
-      producer.parentCallId === caller.callId &&
-      caller.childCallIds.includes(producer.callId) &&
+      ownsDependencyProducer(authority, caller, childRole, producer, resultRef) &&
       producer.status === "completed" &&
       producer.resultRef === resultRef &&
       producer.roleId === result.roleId
@@ -133,6 +137,20 @@ export function isExactResultValidForCall(
   input: unknown,
 ): boolean {
   return normalizeCapabilityAdapterResult(input).ok;
+}
+
+/** Validate independently authored runtime evidence without requiring a copy of the tool text. */
+export function isValidSettledCapabilityText(
+  result: Pick<RoleCapabilityExecution, "assessment" | "exactResult" | "receiptSource">,
+  maxSummaryChars: number,
+): boolean {
+  const assessment = result.assessment;
+  if (!result.exactResult) return false;
+  if (assessment === undefined) return result.receiptSource === undefined;
+  if (result.receiptSource !== undefined && result.receiptSource !== "assessment") return false;
+  return isRecord(assessment) && exactKeys(assessment, ["content"], ["summary"]) &&
+    isBoundedText(assessment.content, ROLE_CAPABILITY_CONTENT_MAX_LENGTH) &&
+    isOptionalBoundedText(assessment.summary, maxSummaryChars);
 }
 
 export function parseCapabilityResultReferences(

@@ -124,8 +124,9 @@ describe("selected SUPER dependency observations", () => {
     const f = await dependencyObservationFixture();
     const valid = projectSuperDependencyObservations(f.head, f.call, f.dependencyResults);
     const observation = valid[0]!.observations![0]!;
+    if (!observation.adapterResult || observation.adapterResult.kind !== "registered_tool_execution_result_v1")
+      throw new Error("expected_registered_observation");
     const adapter = observation.adapterResult;
-    if (adapter?.kind !== "registered_tool_execution_result_v1") throw new Error("expected_registered_observation");
     const altered = { ...observation, adapterResult: { ...adapter, result: { ...adapter.result, stdout: "fabricated source" } } };
     const alteredDependency = { ...valid[0]!, observations: [altered] };
     const duplicatedDependency = { ...valid[0]!, observations: [observation, observation] };

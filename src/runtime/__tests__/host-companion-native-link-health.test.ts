@@ -72,7 +72,7 @@ test("missing pong ends the connection and aborts its active work", async () => 
                 aborted();
                 resolve({
                   ok: false,
-                  output: "aborted",
+                  content: "aborted",
                   producedNewInformation: false,
                 });
               },
@@ -121,7 +121,7 @@ test("bounds an oversized native result without repeating its operation", async 
   const context = await fixture();
   const handler = vi.fn(async () => ({
     ok: true,
-    output: "x".repeat(300_000),
+    content: "x".repeat(300_000),
     producedNewInformation: true,
   }));
   try {
@@ -167,7 +167,7 @@ test("connection operation limit returns a non-dispatch receipt and reconnectabl
   const context = await fixture();
   const handler = vi.fn(async () => ({
     ok: true,
-    output: "observed",
+    content: "observed",
     producedNewInformation: true,
   }));
   try {

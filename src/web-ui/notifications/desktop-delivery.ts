@@ -130,7 +130,7 @@ export class DesktopNotificationDelivery {
     const nativeErrorText = hasNativeErrorText ? result.error : "";
     const error =
       nativeErrorText?.slice(0, 500) ||
-      result.output?.slice(0, 500) ||
+      result.content?.slice(0, 500) ||
       "The computer could not submit the notification.";
     return { status: "failed", error };
   }

@@ -1,4 +1,5 @@
 import { requiresToolActionApproval } from "../../../../capabilities/tool-permission-mode.js";
+import { hasRequestGrant } from "../../../capabilities/request-extension.js";
 import { isCoreToolAutomaticRead } from "../../../capabilities/core-tool-contracts.js";
 import type { ToolCall } from "../../../../capabilities/tool-types.js";
 import {
@@ -14,7 +15,7 @@ import type {
 import type { BoundOperation, RegisteredToolNormalInvocationRejection } from "../shared/contracts.js";
 import { rejectNormalInvocation } from "../shared/rejection.js";
 
-/** Both accepted source and normalized target must share the core read exemption. */
+/** Both accepted source and normalized target must share the native exemption. */
 export function requiresRegisteredToolActionApproval(
   mode: ToolPermissionMode,
   source: BoundOperation,
@@ -23,6 +24,8 @@ export function requiresRegisteredToolActionApproval(
   const force = source.operation.approval === "always" || target.operation.approval === "always";
   if (!requiresToolActionApproval(mode, force)) return false;
   if (force) return true;
+  if (source.registration.definition === target.registration.definition &&
+      hasRequestGrant(source.registration.definition)) return false;
   if (!isCoreToolAutomaticRead(source.registration.toolName, source.operation)) return true;
   return !isCoreToolAutomaticRead(target.registration.toolName, target.operation);
 }

@@ -63,6 +63,13 @@ the completion-event boundary: tool output, canonical evidence and model context
 are unchanged. The Web UI does not fetch a file or memory record again to recreate
 historical evidence. Passive Runtime memory remains outside tool activity.
 
+Tables activity uses the recorded operation, table name, search flag, row
+operation and counts. Reads count the rows returned on the current page.
+Row edits count applied changes. The timeline groups consecutive disclosures
+from the same tool and role call when they opt into a shared activity group.
+The group counts actions and keeps failed and unchanged outcomes separate.
+The display never reconstructs missing activity from current table contents.
+
 `tool-basket-activity-fields.js` presents declared basket actions, document names
 and result counts. It displays at most five names, each capped at 120 Unicode
 characters after removing control/format characters. Returned sources without a

@@ -66,14 +66,14 @@ export async function createSuperCompactionSourceFixture(
     outcome: "succeeded",
     observedEffect: "observation",
     summary: "Catalog read",
-    referenceData: "Complete catalog evidence.",
+    content: "Complete catalog evidence.",
     references: [{ kind: "tool_target", target }],
     exactResult: {
       kind: "generic_capability_result_v1",
       authority: "capability_adapter",
       status: "executed",
       ok: true,
-      payload: { referenceData: "Complete catalog evidence." },
+      payload: { content: "Complete catalog evidence." },
     },
   });
   const head = ledger.current();

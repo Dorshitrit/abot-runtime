@@ -62,7 +62,10 @@ test("keeps existing compacted evidence as its single historical representation"
   const observation = projectExecutionHistoryObservation(f.request, head, activeEvidenceCall(head));
   expect(observation?.observationContent).toContain(STEERED_FACT);
   expect(observation?.observationContent).not.toContain(STEERED_RAW);
-  expect(JSON.parse(observation!.observationContent).results[0].representation).toBe("compacted");
+  const saved = JSON.parse(observation!.observationContent).results[0];
+  expect(saved.representation).toBe("compacted");
+  expect(saved).not.toHaveProperty("adapterResult");
+  expect(saved).not.toHaveProperty("assessment");
 });
 
 test("captures failed results as failures without changing SUPER or empty EA turns", async () => {
@@ -79,18 +82,18 @@ test("captures failed results as failures without changing SUPER or empty EA tur
 });
 
 test.each([
-  { summary: toolOnlyFact, failed: false, keepsSummary: false },
-  { summary: "A separate observation summary.", failed: false, keepsSummary: true },
-  { summary: `${toolOnlyFact}\n`, failed: false, keepsSummary: true },
-  { summary: toolOnlyFact, failed: true, keepsSummary: false },
-])("stores registered tool output once when summary is identical: %j", async ({ summary, failed, keepsSummary }) => {
+  { summary: undefined, failed: false },
+  { summary: "A separate observation summary.", failed: false },
+  { summary: `${toolOnlyFact}\n`, failed: false },
+  { summary: undefined, failed: true },
+])("stores the registered result with its own optional summary: %j", async ({ summary, failed }) => {
   const f = await createControlsEvidenceFixture();
   await f.addResult(toolOnlyFact, { failed });
   const base = f.ledger.current();
   const head = { ...base, state: { ...base.state, capabilityExecutions: base.state.capabilityExecutions.map((execution) => ({
-    ...execution, summary,
+    ...execution,
     exactResult: { kind: "registered_tool_execution_result_v1" as const, authority: "registered_plugin" as const,
-      status: "executed" as const, result: { ok: !failed, tool: "fixture", output: toolOnlyFact, producedNewInformation: true } },
+      status: "executed" as const, result: { ok: !failed, tool: "fixture", content: toolOnlyFact, ...(summary ? { summary } : {}), producedNewInformation: true } },
   })) } };
   const sourceBefore = buildExecutionCapabilityResultSource(head, head.state.capabilityExecutions[0]!);
   const ledgerBefore = JSON.stringify(head);
@@ -98,9 +101,10 @@ test.each([
   const savedResult = JSON.parse(observation.observationContent).results[0];
   expect(savedResult.adapterResult).toEqual(head.state.capabilityExecutions[0]!.exactResult);
   expect(savedResult.outcome).toBe(failed ? "failed" : "succeeded");
-  if (keepsSummary) expect(savedResult.summary).toBe(summary);
-  else expect(savedResult).not.toHaveProperty("summary");
-  expect(savedResult).not.toHaveProperty("referenceData");
+  expect(savedResult.adapterResult.result.summary).toBe(summary);
+  expect(savedResult).not.toHaveProperty("summary");
+  expect(savedResult).not.toHaveProperty("assessment");
+  expect(savedResult).not.toHaveProperty("content");
   expect(JSON.stringify(head)).toBe(ledgerBefore);
   expect(buildExecutionCapabilityResultSource(head, head.state.capabilityExecutions[0]!)).toEqual(sourceBefore);
   const store = createInMemorySessionStore();

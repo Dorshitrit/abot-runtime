@@ -34,7 +34,6 @@ export function createRunningCapabilityExecution(
     outcome: null,
     outcomeFingerprint: null,
     observedEffect: null,
-    summary: null,
   };
 }
 

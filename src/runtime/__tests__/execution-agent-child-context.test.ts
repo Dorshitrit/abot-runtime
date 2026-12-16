@@ -105,8 +105,9 @@ test("unrelated capability-only continuations keep exactly their existing native
   const children = projectExecutionChildContinuations(head, call);
   expect(children).toEqual([]);
   expect(buildExecutionContinuationMessages(head, call, [], children)).toEqual(original);
-  const tail = [...original, { role: "system", content: EXECUTION_LOOKUP_GUIDANCE }];
-  expect(inputs(fixture).decision.messages.slice(-tail.length)).toEqual(tail);
+  const { decision } = inputs(fixture);
+  const tail = [...original, decision.runNotes!.message, { role: "system", content: EXECUTION_LOOKUP_GUIDANCE }];
+  expect(decision.messages.slice(-tail.length)).toEqual(tail);
 });
 
 test("recall continuations remain ordered between role and capability interactions", async () => {

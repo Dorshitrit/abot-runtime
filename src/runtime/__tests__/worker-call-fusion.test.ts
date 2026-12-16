@@ -96,13 +96,16 @@ test("default SUPER assesses evidence and selects once, then discloses controls 
       expect(contract.content).toContain('assessment:');
       expect(contract.content).toContain('selection:');
       expect(contract.content).toContain('evidenceRefs:Array<"capability-execution-1">[0..1] unique');
-      expect(contract.content).toContain('"invoke_capability"');
+      expect(contract.content).toContain('action:"continue"');
+      expect(contract.content).toContain('action:"task_completed"');
+      expect(contract.content).toContain('action:"blocked"');
+      expect(contract.content.indexOf('selection:')).toBeLessThan(contract.content.indexOf('assessment:'));
       expect(contract.content).not.toContain('"start"');
       const preceding = messages.slice(1, -1);
       expect(preceding.some(({ content }) => content.includes(RAW_EVIDENCE))).toBe(true);
       expect(preceding.some(({ content }) => content.includes('"kind":"runtime_worker_evidence_assignment_v1"'))).toBe(true);
       return output({ assessment: assessment(true), selection: {
-        action: "invoke_capability", capabilityId: descriptor.capabilityId,
+        action: "continue", capabilityId: descriptor.capabilityId,
         intent: "Observe the remaining range.",
       } });
     }
@@ -125,7 +128,7 @@ test("default SUPER ready evidence returns a factual report without another mode
   f.invoke.mockImplementation(async (input) => {
     expect(JSON.stringify(input.messages)).toContain(RAW_EVIDENCE);
     expect(input.modelStep).toBe(MODEL_STEPS.WORKER_DECISION);
-    return output({ assessment: assessment(false), selection: { action: "return_result" } });
+    return output({ assessment: assessment(false), selection: { action: "task_completed" } });
   });
 
   const result = await runWorkerDecision(f.request, f.options);

@@ -26,7 +26,7 @@ function scopeFixture() {
   const definition = (name: string, groups: string[]) => ({ name, catalogGroups: groups, routingCapability: "semantic_lookup" as const });
   const implementation: ToolModuleDeclaration["implementation"] = async (_params, context) => {
     observe(context);
-    return { ok: true, output: "ok", producedNewInformation: true };
+    return { ok: true, content: "ok", producedNewInformation: true };
   };
   const reads: ToolModuleDeclaration[] = [
     ["read_title", "books"], ["read_index", "books"], ["read_author", "authors"], ["direct_only_read", "books"],

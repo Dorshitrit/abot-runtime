@@ -105,14 +105,14 @@ describe("system-probe plugin parity", () => {
       const result = await handler({});
       expect(result).toMatchObject({
         ok: true,
-        output: expect.stringContaining("disk_path: /"),
+        content: expect.stringContaining("disk_path: /"),
         data: {
           diskPath: "/",
           diskStatus: "available",
         },
       });
-      expect(result.output).not.toContain("hostname:");
-      expect(result.output).not.toContain("resolved_disk_path:");
+      expect(result.content).not.toContain("hostname:");
+      expect(result.content).not.toContain("resolved_disk_path:");
       expect(resolve).toHaveBeenCalledWith("/", {
         requirePath: true,
         allowedLocations: ["agent_work", "workspace", "host_system"],

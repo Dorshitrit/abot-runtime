@@ -31,7 +31,10 @@ export function createWorkerReportDependencyProjector(source: WorkerResultAuthor
     if (!result || result.producerCallId !== row.producerCallId)
       throw new Error("worker_execution_report_dependency_binding_invalid");
     const fullReports: RoleCallResult[] = [];
-    const projected = referenceVisibleSummary(row, result, fullReports);
+    // The result already owns its immutable receipt. Never nest the receipt
+    // (including the producer's own lineage) in the next Worker's report.
+    const { receipt: _receipt, ...admitted } = row;
+    const projected = referenceVisibleSummary(admitted, result, fullReports);
     if (row.inheritedReportEvidence !== undefined) {
       const inherited = resolveWorkerReportDependencies(state, [result]);
       projected.inheritedReportEvidence = projectInheritedViews(row.inheritedReportEvidence, inherited, fullReports);

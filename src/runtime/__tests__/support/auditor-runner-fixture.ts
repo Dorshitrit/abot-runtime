@@ -96,7 +96,7 @@ export function createAuditorRunnerFixture(
   const records = Array.from({ length: recordCount }, (_, index) => ({
     executionId: `capability-execution-${index + 1}`,
     path: `record-${index + 1}.txt`,
-    legacyReferenceData: `LEGACY_SUMMARY_${index + 1}`,
+    legacyContent: `LEGACY_SUMMARY_${index + 1}`,
     exactResult: {
       kind: "generic_capability_result_v1" as const,
       authority: "capability_adapter" as const,
@@ -106,7 +106,7 @@ export function createAuditorRunnerFixture(
         outcome: "succeeded",
         observedEffect: "observation",
         summary: `Observed record ${index + 1}.`,
-        referenceData: `EXACT_RECORD_${index + 1}:` + "x".repeat(4_096),
+        content: `EXACT_RECORD_${index + 1}:` + "x".repeat(4_096),
       },
       references: [
         { kind: "tool_target" as const, target: `record-${index + 1}.txt` },
@@ -122,7 +122,7 @@ export function createAuditorRunnerFixture(
       outcome: "succeeded",
       observedEffect: "observation",
       summary: `Observed ${record.path}.`,
-      referenceData: record.legacyReferenceData,
+      content: record.legacyContent,
       references: record.exactResult.references,
       exactResult: record.exactResult,
     };

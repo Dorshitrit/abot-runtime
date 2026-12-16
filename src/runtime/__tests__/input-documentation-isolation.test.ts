@@ -78,7 +78,7 @@ function toolModule(documented: boolean): ToolModuleDeclaration {
         },
       ],
     },
-    implementation: vi.fn(async () => ({ ok: true, output: "unused", producedNewInformation: false })),
+    implementation: vi.fn(async () => ({ ok: true, content: "unused", producedNewInformation: false })),
   };
 }
 

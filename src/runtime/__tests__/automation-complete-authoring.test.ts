@@ -28,7 +28,7 @@ function exactReceipt<T>(messages: readonly ChatMessage[], capabilityId: string)
   expect(envelope, JSON.stringify(envelope)).toMatchObject({ authority: "canonical_role_call_ledger",
     presenceEffect: "runtime_result_only_not_user_intent", result: { capabilityId,
       adapterResult: { kind: "registered_tool_execution_result_v1", result: { ok: true } } } });
-  return JSON.parse(envelope.result.adapterResult.result.output) as T;
+  return JSON.parse(envelope.result.adapterResult.result.content) as T;
 }
 
 function boundValue(binding: ValueBinding, context: AutomationBindingContext) {
@@ -59,6 +59,7 @@ describe("complete automation authoring through the ordinary request handler", (
     const fixture = await createCompleteAuthoringFixture();
     fixtures.push(fixture);
     const phases: string[] = [];
+    const earlierTools: string[] = [];
     let activation = 0;
     let discovery: Catalog | undefined;
     let prepared: Prepared | undefined;
@@ -79,7 +80,7 @@ describe("complete automation authoring through the ordinary request handler", (
         expect(context.acceptedCapability).not.toHaveProperty("intent");
         const receipt = context.settledCapabilityResults.find((entry: { capabilityId: string }) => entry.capabilityId === "prepare_draft");
         expect(receipt).toMatchObject({ declaredEffect: "observation", outcome: "succeeded" });
-        expect(JSON.parse(receipt.adapterResult.result.output)).toEqual(prepared);
+        expect(JSON.parse(receipt.adapterResult.result.content)).toEqual(prepared);
         const source = messages.find((message) => message.content.startsWith('{"kind":"runtime_request_source_v1"'));
         expect(JSON.parse(source!.content)).toMatchObject({ authority: "reference_data", currentRequest: prompt });
         expect(messages.filter((message) => message.role === "user" && message.content === prompt)).toHaveLength(0);
@@ -94,7 +95,15 @@ describe("complete automation authoring through the ordinary request handler", (
       } }), meta: {} };
       const matches = messages.find(message => message.content.startsWith('{"kind":"runtime_tool_search_results_v1"'));
       const nextTool = ({ 2: "browse_catalog", 4: "prepare_draft", 6: "create_automation_draft", 8: "validate_draft" } as Record<number, string>)[activation];
-      if (nextTool) expect(JSON.parse(matches!.content).matches.map((tool: { capabilityId: string }) => tool.capabilityId)).toEqual([nextTool]);
+      if (nextTool) {
+        const offered = JSON.parse(matches!.content).matches;
+        expect(offered).toMatchObject([
+          { capabilityId: nextTool },
+          ...earlierTools.map(capabilityId => ({ capabilityId, earlierOffer: true })),
+        ]);
+        expect(offered[0]).not.toHaveProperty("earlierOffer");
+        earlierTools.unshift(nextTool);
+      }
       const query = ({ 3: "prepare_draft", 5: "create_automation_draft", 7: "validate_draft" } as Record<number, string>)[activation];
       if (query) return { text: JSON.stringify({ decision: { action: "search_tools", query } }), meta: {} };
       if (activation === 2) return { text: JSON.stringify({ decision: {

@@ -148,7 +148,7 @@ test("memory does not override a true gate or alter delegation and Worker contex
     decide(input) {
       if (input.modelStep === "worker.decision") {
         expect(JSON.stringify(input.messages)).not.toContain(fact);
-        return { assessment: { requiresExecution: false, established: "", remaining: "", evidenceRefs: [] }, selection: { action: "return_result" } };
+        return { assessment: { requiresExecution: false, established: "", remaining: "", evidenceRefs: [] }, selection: { action: "task_completed" } };
       }
       if (input.modelStep === "worker.result") return "The assigned observation could not be performed.";
       return { action: "respond" };

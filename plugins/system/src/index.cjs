@@ -122,7 +122,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -133,7 +133,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -189,8 +189,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -207,8 +209,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -230,7 +234,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -330,10 +334,10 @@ function projectSandboxWriteReceipt(result) {
     ...changeSetId ? { changeSetId } : {}
   } : void 0;
   return {
-    summary,
+    ...summary ? { change: { content: summary } } : {},
     data: {
       ...sandboxFiles ? { eventMeta: { sandboxFiles } } : {},
-      ...count ? { appliedFiles: count, mutationEvidence: true, mutationGrounding: summary } : {},
+      ...count ? { appliedFiles: count, mutationEvidence: true } : {},
       ...result.changeSetId ? { changeSetId: result.changeSetId } : {}
     }
   };
@@ -421,6 +425,27 @@ function writeHostPrivateJson(path, value) {
   }
 }
 
+// src/capabilities/result-content.ts
+var RESULT_SUMMARY_MAX_LENGTH = 8192;
+function isValidResultSummary(summary) {
+  return summary === void 0 || typeof summary === "string" && !!summary.trim() && summary.length <= RESULT_SUMMARY_MAX_LENGTH;
+}
+function hasText(value) {
+  return typeof value.content === "string" && isValidResultSummary(value.summary);
+}
+function hasValidResultContent(value) {
+  if (!hasText(value)) return false;
+  const change = value.change;
+  if (change === void 0) return true;
+  if (!change || typeof change !== "object" || Array.isArray(change)) return false;
+  const prototype = Object.getPrototypeOf(change);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  return Reflect.ownKeys(change).every((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(change, key);
+    return (key === "content" || key === "summary") && descriptor?.enumerable && "value" in descriptor;
+  }) && hasText(change);
+}
+
 // src/computer-access/companion/protocol.ts
 var HOST_WIRE_MAX_BYTES = 256 * 1024;
 var HOST_OPERATIONS = [
@@ -465,7 +490,7 @@ function isHostToolResult(value) {
   if (typeof value.ok !== "boolean") return false;
   if (typeof value.producedNewInformation !== "boolean") return false;
   if (value.data !== void 0 && !isHostRecord(value.data)) return false;
-  return typeof value.output === "string";
+  return hasValidResultContent(value);
 }
 
 // src/computer-access/companion/broker-location.ts
@@ -1050,7 +1075,7 @@ function createCompanionComputerBackend(rootDir, route, connection) {
     if (!result.ok)
       throw new SystemOperationError(
         result.errorCode ?? "computer_host_failed",
-        result.output
+        result.content
       );
     return computerRecord(result.data);
   };
@@ -4877,11 +4902,11 @@ function projectSystemApplicationResultForBudget(result, budget) {
   if (!observation) return result;
   if (!hasOptionalExecutableMetadata(observation.applications)) return result;
   const originalSummary = formatSystemApplicationSummary(observation);
-  if (!result.output.endsWith(originalSummary)) return result;
-  const prefix = result.output.slice(0, result.output.length - originalSummary.length);
+  if (!result.content.endsWith(originalSummary)) return result;
+  const prefix = result.content.slice(0, result.content.length - originalSummary.length);
   const present = (applications) => ({
     ...result,
-    output: prefix + formatSystemApplicationSummary({ ...observation, applications }),
+    content: prefix + formatSystemApplicationSummary({ ...observation, applications }),
     data: { ...result.data, applications }
   });
   const withheld = present(observation.applications.map((application) => {
@@ -4989,13 +5014,13 @@ function systemApplicationObservation(target, catalog, query, limit, selection =
     catalogComplete: catalog.complete,
     ...selection
   };
-  return { output: formatSystemApplicationSummary(data), data };
+  return { content: formatSystemApplicationSummary(data), data };
 }
 function systemApplicationResult(target, catalog, query, limit, selection, budget) {
-  const { output, data } = systemApplicationObservation(target, catalog, query, limit, selection);
+  const { content, data } = systemApplicationObservation(target, catalog, query, limit, selection);
   const result = {
     ok: true,
-    output,
+    content,
     producedNewInformation: true,
     data: { ...data, observationMeta: { kind: "volatile_external", carryPolicy: "never" } }
   };
@@ -5705,9 +5730,8 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
       carryPolicy: "never"
     }
   };
-  const output = [
+  const content = [
     `Adapter evidence: ${evidenceScope}. Independent outcome check: not performed. Completion/dispatch alone does not verify the requested application, window or system effect; evaluate command evidence separately.`,
-    ...writes.summary ? [writes.summary] : [],
     ...result.workspace ? [`Isolated copy: ${result.workspace.includedFiles} files. Excluded entries: ${result.workspace.excludedInputs} at input and ${result.workspace.excludedOutputs} at export.`] : [],
     `Target: ${target.id} (${target.transport})`,
     `Process status: ${result.status}; exit code: ${result.exitCode ?? "unavailable"}`,
@@ -5725,7 +5749,8 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
     return {
       ok: true,
       producedNewInformation: true,
-      output,
+      content,
+      ...writes.change ? { change: writes.change } : {},
       stdout: result.stdout,
       stderr: result.stderr,
       exitCode: 0,
@@ -5738,7 +5763,8 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
     producedNewInformation: false,
     errorCode,
     error: hasUncertainDescendantState(result) ? "System command observation stopped. External or detached descendants may remain; inspect the target before retrying." : "The target did not report successful command completion.",
-    output,
+    content,
+    ...writes.change ? { change: writes.change } : {},
     stdout: result.stdout,
     stderr: result.stderr,
     ...result.exitCode !== null ? { exitCode: result.exitCode } : {},
@@ -5790,7 +5816,8 @@ function failedSystemProtectionReceipt(target, result, evidenceScope) {
   return failureResult({
     errorCode: "system_result_protection_failed",
     message: PROTECTION_FAILURE,
-    output: "The operation was dispatched. Inspect the process receipt before another action; the command was not replayed.\n" + receipt.output,
+    content: "The operation was dispatched. Inspect the process receipt before another action; the command was not replayed.\n" + receipt.content,
+    ...receipt.change ? { change: receipt.change } : {},
     stdout: safeProcess.stdout,
     stderr: safeProcess.stderr,
     ...result.exitCode !== null ? { exitCode: result.exitCode } : {},
@@ -5833,7 +5860,7 @@ function createSystemHandlers(run = runSystemProcess, resolveTarget = (id) => re
     const observed = await observeSystemTargets(run);
     const observation = protection ? protectSystemResult(() => protection.protectTargets(observed)) : observed;
     return successResult({
-      output: JSON.stringify(observation),
+      content: JSON.stringify(observation),
       data: {
         ...observation,
         observationMeta: { kind: "volatile_external", carryPolicy: "never" }
@@ -7247,11 +7274,12 @@ async function projectComputerResult(entry, result, context) {
     code: "computer_input_partial",
     message: "Only part of the input was accepted."
   } : void 0);
+  const change = inputDispatchEvidence(entry.ref, result.dispatch);
   const data = {
     desktop_ref: entry.ref,
     ...description.observation_ref ? { observation_ref: description.observation_ref } : {},
     ...result.dispatch ? { dispatch: result.dispatch } : {},
-    ...inputDispatchEvidence(entry.ref, result.dispatch),
+    ...change ? { mutationEvidence: true } : {},
     currentStateEvidence: Boolean(result.observation),
     ...operationError ? { error: operationError } : {},
     ...imageFailure ? { imageError: imageFailure } : {},
@@ -7263,27 +7291,29 @@ async function projectComputerResult(entry, result, context) {
       carryPolicy: "never"
     }
   };
-  const output = serializeComputerObservation(description, data);
+  const receipt = {
+    content: serializeComputerObservation(description, data),
+    ...change ? { change } : {},
+    data,
+    media
+  };
   if (imageFailure || operationError)
     return failureResult({
+      ...receipt,
       errorCode: operationError?.code ?? "computer_image_unavailable",
-      message: operationError?.message ?? imageFailure,
-      output,
-      data,
-      media
+      message: operationError?.message ?? imageFailure
     });
-  return successResult({ output, data, media });
+  return successResult(receipt);
 }
 function inputDispatchEvidence(desktopRef, dispatch) {
   if (!dispatch || !["accepted", "partial"].includes(dispatch.status))
-    return {};
+    return void 0;
   const accepted = dispatch.acceptedInputCount;
-  if (!Number.isSafeInteger(accepted) || !accepted || accepted < 0) return {};
-  if (!Number.isSafeInteger(dispatch.requestedInputCount)) return {};
-  if (accepted > dispatch.requestedInputCount) return {};
+  if (!Number.isSafeInteger(accepted) || !accepted || accepted < 0) return void 0;
+  if (!Number.isSafeInteger(dispatch.requestedInputCount)) return void 0;
+  if (accepted > dispatch.requestedInputCount) return void 0;
   return {
-    mutationEvidence: true,
-    mutationGrounding: JSON.stringify({
+    content: JSON.stringify({
       kind: "computer_input_receipt_v1",
       desktop_ref: desktopRef,
       dispatch,
@@ -7360,7 +7390,7 @@ function createComputerHandlers(computers) {
         desktops.push(observation);
       }
       return successResult({
-        output: serializeComputerDesktops(desktops),
+        content: serializeComputerDesktops(desktops),
         data: {
           desktopCount: desktops.length,
           observationMeta: { kind: "volatile_external", carryPolicy: "never" }
@@ -7624,7 +7654,7 @@ function boundOperation(input, operation) {
     if (operation === "system_targets") {
       const observation = observeCapturedSystemTargets(input.snapshot, input.sandboxRequired);
       return successResult({
-        output: JSON.stringify(observation),
+        content: JSON.stringify(observation),
         data: {
           ...observation,
           observationMeta: { kind: "volatile_external", carryPolicy: "never" }
@@ -7963,7 +7993,7 @@ function outputFailure(target, result, context, capture, captureFailure, failure
   return failureResult({
     errorCode: captureFailure ? failureCode : "system_output_delivery_pending",
     message,
-    ...writes.summary ? { output: message + "\n" + writes.summary } : {},
+    ...writes.change ? { change: writes.change } : {},
     ...result.exitCode !== null ? { exitCode: result.exitCode } : {},
     data: {
       target: target.id,

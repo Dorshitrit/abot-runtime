@@ -46,6 +46,17 @@ test("retains both requested action families and ranks their own inflected subje
   expect(top).toEqual(expect.arrayContaining([byCache, trimFiles]));
 });
 
+test("a subject narrows a single action without disabling bare verbs or description matches", () => {
+  const record = tool("read_records", "Read a ledger.");
+  const edit = tool("edit_record", "Update the ledger.");
+  const other = tool("read_status", "Read the current status.");
+  const list = [record, edit, other];
+  expect(findToolMatches(list, "read records")).toEqual([record, edit]);
+  expect(findToolMatches(list, "read ledger")).toEqual([record, edit]);
+  expect(findToolMatches(list, "read")).toEqual([record, other]);
+  expect(findToolMatches(list, "read unknown")).toEqual([record, other]);
+});
+
 test("keeps repeated action boundaries when assigning later subjects", () => {
   const overall = tool("catalog_match_trim_crates_boxes", "Catalog.");
   const first = tool("match_crates", "Crates.");

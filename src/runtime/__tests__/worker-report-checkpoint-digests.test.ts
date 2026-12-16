@@ -21,7 +21,13 @@ test("an inherited four-source Worker checkpoint reaches each receiving model on
   const children = plannerInput.messages.filter((message) => message.role === "user").flatMap((message) => {
     try { return [JSON.parse(message.content)]; } catch { return []; }
   });
-  const reportFor = (ref: string) => JSON.parse(children.find((row) => row?.kind === "runtime_child_result" && row.resultRef === ref).summary);
+  const reportFor = (ref: string) => {
+    const child = children.find((row) => row?.kind === "runtime_child_result" && row.resultRef === ref);
+    const { dependencyResultRefs, ...report } = JSON.parse(child.summary);
+    expect(dependencyResultRefs).toEqual(child.evidence.dependencyResults.map((row: { resultRef: string }) => row.resultRef));
+    expect(report).not.toHaveProperty("evidence");
+    return { ...report, evidence: child.evidence };
+  };
   const owner = reportFor(firstResult.resultRef);
   const dependent = reportFor(secondResult.resultRef);
   expect(owner).toEqual(JSON.parse(firstResult.summary));

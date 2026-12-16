@@ -5,7 +5,7 @@ import type { CapabilityDescriptor } from "./index.js";
 export { TOOL_QUERY_MAX_LENGTH, TOOL_SEARCH_RESULT_LIMIT };
 export const toolSearchProperties = {
   query: { type: "string", minLength: 1, maxLength: TOOL_QUERY_MAX_LENGTH,
-    description: "Tool name or keywords describing the operation." },
+    description: "Tool name or short English keywords for the action and source. Save the actual search terms for the tool." },
 };
 
 function terms(text: string): string[] {
@@ -17,6 +17,8 @@ type SearchEntry = {
   metadata?: ToolAvailabilityEntry;
   action: string;
   score: number;
+  matchesSubject: boolean;
+  namesSubject: boolean;
 };
 
 const connectingWords = new Set("a an the and or to in on with at by of within for from".split(" "));
@@ -37,6 +39,21 @@ function wordForms(word: string): SearchTerm {
   if (word.endsWith("es")) singulars.push(word.slice(0, -2));
   if (word.endsWith("ies")) singulars.push(word.slice(0, -3) + "y");
   return [...forms, ...singulars.filter(base => base && !connectingWords.has(base) && regularPlural(base) === word)];
+}
+
+/** The same source keywords we advertise must work as catalog queries. */
+export function discoverySource(tool: CapabilityDescriptor, entry: ToolAvailabilityEntry): string {
+  return tool.effect === "observation" && tool.runtimePathControlIds?.length ? "local files" : entry.pluginName ?? entry.toolName;
+}
+
+function toolNames(tool: CapabilityDescriptor, entry?: ToolAvailabilityEntry): string[] {
+  return terms([tool.capabilityId, entry?.toolName, entry?.pluginName, entry && discoverySource(tool, entry)].join(" "));
+}
+
+export function hasNamedMatch(query: string, matches: readonly CapabilityDescriptor[], metadata: readonly ToolAvailabilityEntry[]): boolean {
+  const entries = new Map(metadata.map(entry => [entry.operationId, entry]));
+  const names = new Set(matches.flatMap(tool => toolNames(tool, entries.get(tool.capabilityId))));
+  return terms(query).some(word => !connectingWords.has(word) && wordForms(word).some(form => names.has(form)));
 }
 
 // Rank the object of an action separately, so a common verb cannot crowd out another action.
@@ -105,20 +122,38 @@ export function findToolMatches(
   if (!words.length) return [];
   const keywords = new Map([...new Set(words)].map(word => [word, wordForms(word)]));
   const entries = new Map(metadata.map(entry => [entry.operationId, entry]));
+  const actions = new Set(catalog.map(tool => terms(tool.capabilityId)[0]));
+  const requestedActions = new Set([...keywords.values()].flatMap(forms => forms.filter(form => actions.has(form))));
   const ranked = catalog.map(tool => {
     const entry = entries.get(tool.capabilityId);
-    const names = new Set(terms([tool.capabilityId, entry?.toolName, entry?.pluginName].join(" ")));
+    const names = new Set(toolNames(tool, entry));
     const description = new Set(terms([tool.summary, entry?.summary, entry?.pluginDescription].join(" ")));
     let score = 0;
+    let matchesSubject = false;
+    let namesSubject = false;
     for (const term of keywords.values()) {
-      if (term.some(form => names.has(form))) score += 4;
-      if (term.some(form => description.has(form))) score += 1;
+      const named = term.some(form => names.has(form));
+      const described = term.some(form => description.has(form));
+      if (!named && !described) continue;
+      if (!term.some(form => requestedActions.has(form))) {
+        matchesSubject = true;
+        if (named) namesSubject = true;
+      }
+      if (named) score += 4;
+      if (described) score += 1;
     }
-    return { tool, metadata: entry, action: terms(tool.capabilityId)[0] ?? "", score };
+    return { tool, metadata: entry, action: terms(tool.capabilityId)[0] ?? "", score, matchesSubject, namesSubject };
   });
-  const lexical = ranked.filter(hit => hit.score > 0).sort((a, b) => b.score - a.score).map(hit => hit.tool);
-  if (!lexical.length) return [];
+  // A shared verb alone is a poor match when we also found the requested subject.
+  // Keep multi-action coverage and fall back to the verb for unfamiliar subjects.
   const byAction = selectActionMatches(ranked, words.map(word => keywords.get(word)!));
+  const relevant = ranked.filter(hit => hit.score > 0);
+  const specific = !byAction.length && requestedActions.size === 1 ? relevant.filter(hit => hit.matchesSubject) : [];
+  const named = specific.filter(hit => hit.namesSubject);
+  const focused = named.some(hit => requestedActions.has(hit.action)) ? named : specific;
+  const lexical = (focused.length ? focused : relevant)
+    .sort((a, b) => b.score - a.score).map(hit => hit.tool);
+  if (!lexical.length) return [];
   const matches = new Set([lexical[0]!, ...byAction, ...lexical]);
   // A stable sort preserves the relevance and action ordering within each priority.
   const priority = (tool: CapabilityDescriptor) => entries.get(tool.capabilityId)?.priority ?? 0;

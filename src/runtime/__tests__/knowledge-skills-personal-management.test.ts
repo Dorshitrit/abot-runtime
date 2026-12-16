@@ -45,19 +45,22 @@ test("management creation generates active personal metadata and is immediately 
   expect(reloaded.read(created.skillId)).toEqual(document);
 });
 
-test("management and model creation share one lock and allow distinct documents with the same name", async () => {
+test("management and model creation can claim a name only once under the shared lock", async () => {
   const f = await setup();
   const second = createRuntimeKnowledgeSkillStore(f.root, system);
-  const [manual, model] = await Promise.all([
+  const results = await Promise.allSettled([
     f.management.create(input),
-    second.create({ ...input, content: "Created by the model." }),
+    second.create({ ...input, name: "  My review  ", content: "Created by the model." }),
   ]);
-  expect(manual.skillId).not.toBe(model.skillId);
-  expect(model).not.toHaveProperty("archived");
-  expect(await f.management.list()).toHaveLength(2);
-  expect(f.store.read(manual.skillId)?.content).toBe(input.content);
-  expect(f.store.read(model.skillId)?.content).toBe("Created by the model.");
-  expect(JSON.parse(await readFile(f.file, "utf8")).skills).toHaveLength(2);
+  expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  expect(results.find(result => result.status === "rejected")).toMatchObject({
+    reason: { code: "knowledge_skill_name_duplicate" },
+  });
+  const winner = results.find(result => result.status === "fulfilled")!;
+  const saved = { ...winner.value, archived: false };
+  expect(JSON.parse(await readFile(f.file, "utf8")).skills).toEqual([saved]);
+  const reloaded = createRuntimeKnowledgeSkillStore(f.root, system);
+  expect(await reloaded.personalSkills.get(saved.skillId)).toEqual(saved);
 });
 
 test.each([
@@ -122,13 +125,40 @@ test("archive survives restart, removes ID and name lookup, and restore preserve
   expect(captured).toEqual(created);
 });
 
-test("a shared name resolves only its active personal documents", async () => {
+test("legacy duplicates remain editable but an archived copy cannot return until the name is free", async () => {
   const f = await setup();
   const first = await f.store.create(input);
-  const second = await f.store.create({ ...input, content: "Another active document." });
-  await f.management.archive(first.skillId, 1);
+  const second = { ...first, skillId: "personal-11111111-1111-4111-8111-111111111111", content: "Another active document." };
+  const legacy = JSON.stringify({ schemaVersion: 1, skills: [first, second] });
+  await writeFile(f.file, legacy, "utf8");
+  expect(resolveKnowledgeSkillReadTargets(f.store, [input.name])).toEqual({ ok: true, skills: [first, second] });
+  await expect(f.store.create(input)).rejects.toThrow("knowledge_skill_name_duplicate");
+  expect(await readFile(f.file, "utf8")).toBe(legacy);
+  await f.management.updateContent(first.skillId, 1, "Edited.");
+  expect(f.store.read(first.skillId)).toEqual({ ...first, revision: 2, content: "Edited." });
+  await f.management.archive(first.skillId, 2);
   expect(resolveKnowledgeSkillReadTargets(f.store, [input.name])).toEqual({ ok: true, skills: [second] });
+  const before = await readFile(f.file, "utf8");
+  await expect(f.management.restore(first.skillId, 3)).rejects.toThrow("knowledge_skill_name_duplicate");
+  expect(await readFile(f.file, "utf8")).toBe(before);
+  expect(f.store.read(second.skillId)).toEqual(second);
+  await f.store.update(second.skillId, 1, { name: "Other review", content: second.content });
+  await f.management.restore(first.skillId, 3);
+  expect(f.store.read(first.skillId)).toEqual({ ...first, revision: 4, content: "Edited." });
   expect(await f.management.list()).toHaveLength(2);
+});
+
+test("creation and renaming respect active system and personal names after trimming", async () => {
+  const f = await setup();
+  const original = await f.store.create(input);
+  const other = await f.store.create({ ...input, name: input.name.toLowerCase() });
+  const before = await readFile(f.file, "utf8");
+  for (const name of [original.name, packaged.name]) {
+    await expect(f.management.create({ ...input, name: ` ${name} ` })).rejects.toThrow("knowledge_skill_name_duplicate");
+    await expect(f.store.update(other.skillId, 1, { name: ` ${name} `, content: "Changed." }))
+      .rejects.toThrow("knowledge_skill_name_duplicate");
+  }
+  expect(await readFile(f.file, "utf8")).toBe(before);
 });
 
 test("archived content is view-only for both management and the model until restored", async () => {

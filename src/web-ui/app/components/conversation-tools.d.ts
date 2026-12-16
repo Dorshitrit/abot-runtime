@@ -16,6 +16,7 @@ export declare function createConversationTools(options?: {
     actions?: ConversationToolAction[];
     embedded?: boolean;
   }): HTMLElement | null;
+  createGroup(actions: ConversationToolAction[], rows: Map<string, HTMLElement>, expanded: boolean): HTMLDetailsElement;
   forget(requestId: unknown): void;
   reset(): void;
 };

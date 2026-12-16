@@ -7,6 +7,7 @@ import { projectExecutionPayloadCompactedEvidence } from "../execution-payload-c
 import { projectPayloadSettledEvidence } from "../payload-settled-evidence.js";
 import type { BoundRequestModelInvocationContext, RequestExecutionSeed } from "../contracts.js";
 import type { FilePayloadInput } from "./binding.js";
+import { presentFileEvidence } from "./evidence.js";
 import { createFilePayloadOutputProtocol, FILE_PAYLOAD_OUTPUT_INSTRUCTIONS } from "./output.js";
 import type { buildFilePayloadTools } from "./tools.js";
 
@@ -40,7 +41,8 @@ export function buildFilePayloadInput(request: FilePayloadRequest, input: FilePa
       authoringObjective: input.authoringObjective!, controls: input.controls },
     contextScope: "standard", settledCapabilityResults: results, payloadContract: input.contract,
   }, results);
-  const evidence = projectPayloadSettledEvidence(compacted.results);
+  const selected = typeof source.sourceText === "string" ? { path: source.path, sourceText: source.sourceText } : undefined;
+  const evidence = projectPayloadSettledEvidence(compacted.results, result => presentFileEvidence(result, selected));
   const historyMemory = createExecutionHistoryReferenceMemory(request, {
     modelStep: MODEL_STEPS.EXECUTION_FILE_PAYLOAD_RAW, callId: input.call.callId,
   });
@@ -74,6 +76,12 @@ export function buildFilePayloadInput(request: FilePayloadRequest, input: FilePa
   ];
   return {
     messages, historyMemory, outputByteLimit, outputProtocol, resultSourceOverrides: evidence.resultSourceOverrides,
+    compacted: compacted.evidence && { scopeId: compacted.evidence.sourceScopeId, sources: compacted.evidence.sources },
+    selectedSourceText(executionId: string) {
+      if (!selected) return;
+      const receipt = results.find(result => result.executionId === executionId);
+      if (receipt?.references?.length === 1 && receipt.references[0]?.target === selected.path) return selected.sourceText;
+    },
     hasVerifiedCompactedEvidence(candidate: readonly ChatMessage[]) {
       if (!compacted.evidence?.sources.length) return false;
       return candidate.some((message) => message.role === "user" && message.content === canonicalContext);

@@ -84,11 +84,19 @@ The production path is:
    most 50% of the decision model's context window: text beyond that budget
    is cut from the initial view. The compactor sees that same view. An EA decision
    can search all retained outputs with `search_result_text` or use `read_result_lines` with a result reference,
-   field and zero-based inclusive line range. Matches identify the source and line. Clipped excerpts and omitted
-   matches are marked. The bounded source catalog includes recently selected receipts, and search also reaches
+   field and zero-based inclusive line range. A search accepts a single case-sensitive literal or an array
+   of up to four alternatives. Array results group matching lines by saved source and field. Overlapping
+   excerpts share one row with zero-based `queryIndexes`. In query order, `outputCoverage` reports
+   `complete` when all matching lines are represented, `partial` when any are omitted, and `none` for no match.
+   Adjacent context uses spare space within the shared search budget. Line numbers refer to saved tool output.
+   The bounded source catalog includes recently selected receipts, and search also reaches
    older receipts after compaction or approval resume. Checkpoint summary matches identify sources for inspection.
-   Selected findings are available together to the next decision and to the response author within each model's
-   input budget. Lookups read settled evidence without executing the originating capability.
+   Selected findings stay available within each model's input budget across actions in the same run
+   until the next compaction or steering update. Earlier hits require unchanged source receipts.
+   A new activation drops prior misses and repeated searches check the updated evidence.
+   File and controls authors can also receive retrieved excerpts from verified compacted
+   sources already available to that author. For controls this requires explicit evidence selection.
+   Optional excerpts yield to required input. Lookups read settled evidence without executing the originating capability.
    Each result has its own allowance and stored compaction identity. When the decision input must be compacted,
    sources the agent has already read are compacted first and the results it
    has not read yet stay raw. That projection is admitted only while the
@@ -259,14 +267,18 @@ isolation boundaries.
   the next semantic action, consumes returned child results, and may select
   catalog groups for a directly invoked Worker.
 - **Execution Agent contract** may invoke root-authorized capabilities
-  directly. It starts with `search_tools` for capability discovery. A name or
-  description query offers up to ten matches from the request's effective registry.
+  directly. Its initial decision can include source keywords from eligible
+  read operations. These hints grant no access. A `search_tools` query offers
+  up to ten matches from the request's effective registry. For a single action,
+  a matching subject narrows the results. The offer indicates when only
+  descriptions matched.
   A combined query keeps the strongest overall match and gives each requested
   action a place before filling the remaining slots by relevance.
-  With the first invocation, EA retains the invoked tools and any additional
-  matches it selects for later steps. Subsequent decisions see only those tools.
-  A search with matches replaces the preceding offer. An empty search preserves
-  the current offer and reports the miss to the next decision. Search is available
+  After a successful search the ledger keeps up to ten other tools from the
+  preceding offer, preferring those most recently invoked on that call. EA
+  sees each still-authorized tool once, with earlier offers marked separately.
+  An empty search preserves the current offer and reports the miss to the next
+  decision. Discovery never carries over to another request. Search is available
   while the request has eligible tools and remaining executions.
   The ledger binds the query and IDs to the same call across approval
   resume. Invocations use the regular adapter and permission checks.

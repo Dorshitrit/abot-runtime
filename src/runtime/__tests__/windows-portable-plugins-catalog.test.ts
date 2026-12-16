@@ -40,8 +40,8 @@ test("bundled capability brief reports only the effective request tools", async 
     }] },
   });
   expect(brief).toMatchObject({ ok: true, data: { toolOperationCount: 1 } });
-  expect(brief.output).toContain("web_fetch");
-  expect(brief.output).not.toContain("filesystem");
+  expect(brief.content).toContain("web_fetch");
+  expect(brief.content).not.toContain("filesystem");
   expect(await create(context).handlers.capability_brief!({})).toMatchObject({
     ok: false,
     errorCode: "available_tool_catalog_unavailable",

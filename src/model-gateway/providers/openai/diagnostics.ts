@@ -20,18 +20,10 @@ export function emitOpenAISchemaDiagnostics(
   provider = "openai",
 ): void {
   for (const diagnostic of diagnostics) {
-    traceDebug(
-      "model-gateway.server",
-      "schema.projection.instruction_injected",
-      {
-        requestId,
-        provider,
-        action: diagnostic.action,
-        schemaName: diagnostic.schemaName,
-        reason: diagnostic.reason,
-        instructionCharacterCount: diagnostic.instructionCharacterCount,
-      },
-    );
+    const event = diagnostic.action === "removed"
+      ? "schema.projection.constraint_removed"
+      : "schema.projection.instruction_injected";
+    traceDebug("model-gateway.server", event, { requestId, provider, ...diagnostic });
   }
 }
 

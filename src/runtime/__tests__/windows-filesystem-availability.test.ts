@@ -33,12 +33,12 @@ function module(
     implementation: async () => {
       try {
         await executeWindowsFilesystem({ operation: "read" });
-        return { ok: true, output: "read", producedNewInformation: true };
+        return { ok: true, content: "read", producedNewInformation: true };
       } catch (error) {
         const failure = error as FilesystemToolError;
         return {
           ok: false,
-          output: failure.message,
+          content: failure.message,
           errorCode: failure.code,
           producedNewInformation: false,
         };

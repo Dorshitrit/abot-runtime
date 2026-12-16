@@ -206,7 +206,7 @@ test.each([false, true])("EA separates concurrent project roots from the ordinar
         });
         return {
           ok: true,
-          output: "Marker saved.",
+          content: "Marker saved.",
           producedNewInformation: true,
           progress: true,
         };

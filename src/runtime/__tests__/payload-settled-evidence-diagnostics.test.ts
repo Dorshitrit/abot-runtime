@@ -25,7 +25,7 @@ afterEach(() => {
 
 function settledResult(
   index: number,
-  referenceData: string,
+  content: string,
   adapterBody: string,
   target: string,
 ): WorkerSettledCapabilityResult {
@@ -37,8 +37,7 @@ function settledResult(
     declaredEffect: "observation",
     outcome: "succeeded",
     observedEffect: "observation",
-    summary: `Observation ${index} completed.`,
-    referenceData,
+    ...(content ? { assessment: { summary: `Observation ${index} completed.`, content } } : {}),
     references: [{ kind: "tool_target" as const, target }],
     adapterResult: {
       kind: "generic_capability_result_v1",
@@ -56,21 +55,45 @@ const artifactBody = "ARTIFACT_BODY";
 const independentBody = "UNREPRESENTED_BODY";
 const targetPath = "sandbox/current.txt";
 const artifactPath = "sandbox/related.txt";
+const registeredOutput = "Observed by a registered tool.";
+
+function registeredResult(
+  index: number,
+  target: string,
+  content: string,
+  summary?: string,
+  change?: string,
+): WorkerSettledCapabilityResult {
+  return Object.freeze({
+    ...settledResult(index, "", "", target),
+    adapterResult: {
+      kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
+      result: {
+        ok: true, tool: "example", content, producedNewInformation: true,
+        ...(summary ? { summary } : {}),
+        ...(change ? { change: { content: change } } : {}),
+      },
+    } as const,
+  });
+}
+
 const source = Object.freeze([
-  settledResult(1, adapterBody, adapterBody, "sandbox/observed.txt"),
-  settledResult(2, targetBody, "TARGET_RECEIPT", targetPath),
-  settledResult(3, artifactBody, "ARTIFACT_RECEIPT", artifactPath),
+  settledResult(1, "", adapterBody, "sandbox/observed.txt"),
+  registeredResult(2, targetPath, targetBody),
+  registeredResult(3, artifactPath, "", undefined, artifactBody),
   settledResult(4, independentBody, "INDEPENDENT_RECEIPT", "sandbox/independent.txt"),
+  registeredResult(5, "sandbox/observed.txt", registeredOutput),
+  registeredResult(6, "sandbox/observed.txt", registeredOutput, "Separate finding."),
 ]);
 
 const scenarios = [
-  { contextScope: "standard", retainedReferences: [targetBody, artifactBody, independentBody],
-    deduplicatedCount: 1, deduplicatedChars: adapterBody.length },
+  { contextScope: "standard", retainedReferences: [targetBody, artifactBody, independentBody, registeredOutput, registeredOutput],
+    deduplicatedCount: 0, deduplicatedChars: 0 },
   { contextScope: "target_only", retainedReferences: [],
     deduplicatedCount: 0, deduplicatedChars: 0 },
-  { contextScope: "target_with_artifacts", retainedReferences: [independentBody],
-    deduplicatedCount: 3,
-    deduplicatedChars: adapterBody.length + targetBody.length + artifactBody.length },
+  { contextScope: "target_with_artifacts", retainedReferences: [independentBody, registeredOutput, registeredOutput],
+    deduplicatedCount: 2,
+    deduplicatedChars: targetBody.length + artifactBody.length },
 ] as const;
 
 test.each(scenarios)("reports the final request payload representation for $contextScope", async (scenario) => {
@@ -97,18 +120,24 @@ test.each(scenarios)("reports the final request payload representation for $cont
     const canonical = JSON.parse(message!.content.slice(prefix.length));
     expect(canonical.contextScope).toBe(scenario.contextScope);
     observed = canonical.settledCapabilityResults;
-    expect(observed!.flatMap(({ referenceData }) => referenceData ? [referenceData] : []))
-      .toEqual(scenario.retainedReferences);
+    const bodies = observed!.flatMap(({ assessment, adapterResult }) => {
+      const primary = adapterResult.kind === "registered_tool_execution_result_v1" ? adapterResult.result : undefined;
+      return [assessment?.content, primary?.content, primary?.change?.content].filter(Boolean);
+    });
+    expect(bodies).toEqual(scenario.retainedReferences);
     if (scenario.contextScope === "target_only") {
       expect(observed).toEqual([]);
     } else {
-      expect(observed!.map(({ adapterResult }) => adapterResult))
-        .toEqual(source.map(({ adapterResult }) => adapterResult));
-      expect(observed![0]).not.toHaveProperty("referenceData");
+      expect(observed![0]).toEqual(source[0]);
+      expect(observed!.map(({ executionId }) => executionId)).toEqual(source.map(row => row.executionId));
+      expect(observed!.slice(3)).toEqual(source.slice(3));
+      expect(observed![4]).not.toHaveProperty("summary");
+      expect(observed![4]).not.toHaveProperty("assessment");
+      expect(observed![5]).toHaveProperty("adapterResult.result.summary", "Separate finding.");
     }
     if (scenario.contextScope === "target_with_artifacts") {
-      expect(observed![1]).toHaveProperty("referenceDataRef", "runtime_payload_target_content_v1");
-      expect(observed![2]).toHaveProperty("referenceDataRef", "runtime_payload_related_artifact_content_v1:1");
+      expect(observed![1]).toHaveProperty("adapterResult.result.contentRef", "runtime_payload_target_content_v1");
+      expect(observed![2]).toHaveProperty("adapterResult.result.change.contentRef", "runtime_payload_related_artifact_content_v1:1");
     }
     return { text: "complete payload", meta: {} };
   });
@@ -117,9 +146,9 @@ test.each(scenarios)("reports the final request payload representation for $cont
     call: {
       callId: "call-1", parentCallId: null, roleId: "supervisor", depth: 0,
       objective: null, dependencyResultRefs: [], status: "active",
-      childCallIds: [], activationCount: 5, resultRef: null,
+      childCallIds: [], activationCount: 7, resultRef: null,
     },
-    executionId: "capability-execution-5",
+    executionId: "capability-execution-7",
     descriptor: {
       capabilityId: "example.write", summary: "Write the accepted output.", effect: "mutation",
       requiresPayloadAuthoringObjective: true,
@@ -143,10 +172,13 @@ test.each(scenarios)("reports the final request payload representation for $cont
   expect(observed).toBeDefined();
 
   const included = observed!;
-  const sourceChars = source.reduce((sum, result) => sum + result.referenceData!.length, 0);
-  const includedChars = included.reduce((sum, result) => sum + (result.referenceData?.length ?? 0), 0);
-  const sourceSummaryChars = source.reduce((sum, result) => sum + result.summary.length, 0);
-  const includedSummaryChars = included.reduce((sum, result) => sum + result.summary.length, 0);
+  const sourceReferences = [targetBody, artifactBody, independentBody, registeredOutput, registeredOutput];
+  const sourceChars = sourceReferences.join("").length;
+  const includedChars = scenario.retainedReferences.join("").length;
+  const summaries = ["Observation 4 completed.", "Separate finding."];
+  const sourceSummaryChars = summaries.join("").length;
+  const includedSummaries = included.length ? summaries : [];
+  const includedSummaryChars = includedSummaries.join("").length;
   const projectionLogs = consoleLog.mock.calls
     .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
     .filter(({ scope, event, requestId }) => scope === "runtime.worker_capability_payload_context"
@@ -156,19 +188,19 @@ test.each(scenarios)("reports the final request payload representation for $cont
     sourceResultCount: source.length,
     includedResultCount: included.length,
     omittedResultCount: source.length - included.length,
-    sourceSummaryCount: source.length,
-    includedSummaryCount: included.length,
-    omittedSummaryCount: source.length - included.length,
+    sourceSummaryCount: summaries.length,
+    includedSummaryCount: includedSummaries.length,
+    omittedSummaryCount: summaries.length - includedSummaries.length,
     sourceSummaryChars,
     includedSummaryChars,
     omittedSummaryChars: sourceSummaryChars - includedSummaryChars,
-    sourceReferenceDataCount: source.length,
-    includedReferenceDataCount: scenario.retainedReferences.length,
-    omittedReferenceDataCount: source.length - scenario.retainedReferences.length,
-    sourceReferenceDataChars: sourceChars,
-    includedReferenceDataChars: includedChars,
-    omittedReferenceDataChars: sourceChars - includedChars,
-    deduplicatedReferenceDataCount: scenario.deduplicatedCount,
-    deduplicatedReferenceDataChars: scenario.deduplicatedChars,
+    sourceContentCount: sourceReferences.length,
+    includedContentCount: scenario.retainedReferences.length,
+    omittedContentCount: sourceReferences.length - scenario.retainedReferences.length,
+    sourceContentChars: sourceChars,
+    includedContentChars: includedChars,
+    omittedContentChars: sourceChars - includedChars,
+    deduplicatedContentCount: scenario.deduplicatedCount,
+    deduplicatedContentChars: scenario.deduplicatedChars,
   })]);
 });

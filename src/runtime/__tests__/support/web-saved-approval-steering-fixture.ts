@@ -32,7 +32,7 @@ export async function createWebSavedApprovalSteeringFixture(
   );
   const execute = vi.fn(async () => {
     await effect.waiting;
-    return successResult({ output: "The approved effect completed." });
+    return successResult({ content: "The approved effect completed." });
   });
   const module: ToolModuleDeclaration = {
     definition: {

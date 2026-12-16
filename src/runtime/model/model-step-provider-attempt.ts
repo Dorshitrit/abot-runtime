@@ -9,6 +9,7 @@ import type { ModelStepInvocationInput, ModelStepOutputDiagnostics } from "./mod
 import type { ModelStepTimeoutIdentity } from "./model-step-timeout-event.js";
 import { invokeModelProvider } from "./provider-failure.js";
 import { projectPromptCacheBoundary } from "./prompt-cache-boundary.js";
+import { projectProviderFormat } from "./model-context-assessment.js";
 import { projectOutputDiagnostics, resolveOutputIncompleteError, type ModelOutputIncompleteError } from "./provider-completion.js";
 import { ProviderContextRecovery } from "./provider-context-recovery.js";
 import { ProviderStreamRecovery } from "./provider-stream-recovery.js";
@@ -82,7 +83,7 @@ export class ModelStepAttempt {
             abortSignal: this.input.stepAbort.signal,
             debugRequestId: request.requestId,
             ...(request.sessionId ? { promptCacheScope: request.sessionId } : {}),
-            ...(params.format === undefined ? {} : { format: params.format }),
+            ...projectProviderFormat(params, messages),
             ...(params.structuredOutputRepair
               ? { structuredOutputRepair: params.structuredOutputRepair }
               : {}),

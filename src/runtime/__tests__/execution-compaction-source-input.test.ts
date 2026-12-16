@@ -40,13 +40,16 @@ test.each((["controls", "payload"] as const).flatMap((lane) => [
   });
   const call = activeEvidenceCall(f.ledger.current());
   const output = ` \n${"observed שינוי 🧪 ".repeat(800)}MUTATION_END_MARKER\n\t `;
-  const grounding = supplementary ? "Independent verification: target matches the requested state." : output.trim();
+  const change = { content: supplementary ? "Independent verification: target matches the requested state." : output.trim() };
+  const eventMeta = { outputPreview: "MUTATION_END_MARKER", byteCount: Buffer.byteLength(output) };
   const observed = observeExternalResult({
     status: "executed", effect: "mutating", completionActions: [],
-    result: { ok: true, tool: "evidence.apply", output, producedNewInformation: true,
-      data: { mutationEvidence: true, mutationGrounding: grounding } },
-  }, "mutating", call.parentCallId === null).result;
-  expect(observed).toMatchObject({ outcome: "succeeded", observedEffect: "mutation", referenceData: grounding });
+    result: { ok: true, tool: "evidence.apply", content: output, producedNewInformation: true,
+      change, data: { mutationEvidence: true, eventMeta } },
+  }, "mutating").result;
+  expect(observed).toMatchObject({ outcome: "succeeded", observedEffect: "mutation",
+    exactResult: { result: { content: output, change } } });
+  expect(observed).not.toHaveProperty("content");
   await f.commit({
     authority: "active_role", type: "begin_capability_execution",
     callId: call.callId, invocationAttempt: call.activationCount,
@@ -67,7 +70,9 @@ test.each((["controls", "payload"] as const).flatMap((lane) => [
   const original = lane === "controls"
     ? createCapabilityResultCompactionSource(result)
     : payload.resultSourceOverrides[0]!;
-  expect(JSON.parse(original.content).referenceData).toBe(grounding);
+  const stored = JSON.parse(original.content);
+  expect(stored).not.toHaveProperty("content");
+  expect(stored.adapterResult.result).toMatchObject({ content: output, change, data: { eventMeta } });
   const messages: readonly ChatMessage[] = lane === "controls" ? [buildExecutionControlsEvidenceMessage({
     sourceRevision: head.revision, scope: { kind: "call", callId: call.callId }, results: [result],
   }, { requestId: f.request.requestId, callId: call.callId, steering: f.steering.snapshot() })] : [{
@@ -88,14 +93,14 @@ test.each((["controls", "payload"] as const).flatMap((lane) => [
   expect(supplied.length).toBeGreaterThan(sliced ? 1 : 0);
   const suppliedContent = supplied.map(({ content }) => content).join("");
   const receipt = JSON.parse(suppliedContent);
-  if (supplementary) expect(receipt.referenceData).toBe(grounding);
-  else expect(receipt).not.toHaveProperty("referenceData");
-  expect(receipt.adapterResult).toEqual(result.adapterResult);
-  expect(receipt.adapterResult.result.output).toBe(output);
-  // Keep the independent adapter envelope intact, including its own grounding field.
-  expect(receipt.adapterResult.result.data.mutationGrounding).toBe(grounding);
+  // The preview is already present in the primary content. Both original channels survive.
+  expect(receipt).not.toHaveProperty("content");
+  expect(receipt.adapterResult).toEqual({ ...stored.adapterResult, result: { ...stored.adapterResult.result,
+    data: { mutationEvidence: true, eventMeta: { byteCount: eventMeta.byteCount } } } });
+  expect(receipt.adapterResult.result.content).toBe(output);
+  expect(receipt.adapterResult.result.change).toEqual(change);
   const suppliedHash = hash(suppliedContent);
-  expect(suppliedHash === original.sourceFingerprint).toBe(supplementary);
+  expect(suppliedHash).not.toBe(original.sourceFingerprint);
   let coveredBytes = 0;
   for (const source of supplied) {
     expect(source.sourceKey).toBe("source_0");

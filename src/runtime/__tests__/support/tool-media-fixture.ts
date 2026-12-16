@@ -35,7 +35,7 @@ export function toolImageMessages(reference: ToolImageEvidence, lane: "root" | "
     executionId: "execution-1", callId: "call-1",
     adapterResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { tool: "fixture", ok: true, output: "Observed pixels.", producedNewInformation: true, media: [reference] },
+      result: { tool: "fixture", ok: true, content: "Observed pixels.", producedNewInformation: true, media: [reference] },
     },
   };
   if (lane === "worker") return [

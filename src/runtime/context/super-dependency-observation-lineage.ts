@@ -3,6 +3,7 @@ import { normalizeRoleCallWorkResultReceipt, isRoleCallWorkResultReceiptValidFor
 import { projectRoleCallWorkResultLineage } from "../orchestration/role-calls/work-result-lineage.js";
 import { projectCanonicalRequestToolResult } from "./canonical-capability-result.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
+import { isBoundDependencyProducer } from "../orchestration/role-calls/dependency-scope.js";
 import type { RequestToolResult } from "./request-tool-results.js";
 
 /** Selection is ledger lineage, never a path, command, or model-authored relevance claim. */
@@ -31,7 +32,7 @@ export function projectSelectedDependencyObservations(
   const visitDependency = (owner: RoleCallFrame, ref: string): void => {
     const result = requireResult(ref);
     const producer = calls.get(result.producerCallId);
-    if (!producer || producer.parentCallId !== owner.parentCallId)
+    if (!producer || !isBoundDependencyProducer(head, owner, producer))
       throw new Error("super_dependency_observation_sibling_invalid");
     visit(result);
   };

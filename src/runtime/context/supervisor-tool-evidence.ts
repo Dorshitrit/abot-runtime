@@ -123,17 +123,17 @@ function resolveVisibleReceipts(
       receipt,
       source: createSupervisorReceiptCompactionSource(input),
       canonicalSource: createCapabilityResultCompactionSource(canonical),
-      aliasesOutput: isRegisteredOutputSummaryAlias(canonical),
+      aliasesOutput: isRegisteredOutputSummaryAlias(canonical, receipt.summary),
     }));
   }
   return receipts;
 }
 
-function isRegisteredOutputSummaryAlias(result: RequestToolResult): boolean {
+function isRegisteredOutputSummaryAlias(result: RequestToolResult, summary?: string): boolean {
   if (result.adapterResult?.kind !== "registered_tool_execution_result_v1") return false;
-  const output = result.adapterResult.result.output;
-  if (result.summary === output) return true;
-  return result.summary === output.trim();
+  const output = result.adapterResult.result.content;
+  if (summary === output) return true;
+  return summary === output.trim();
 }
 
 /** A child's own immutable evidence is reused only for its parent's visible alias. */

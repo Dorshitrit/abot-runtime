@@ -33,7 +33,7 @@
               "locator": { "param": "locator", "kind": "string" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" }
+              "outputPreview": { "path": "content", "kind": "preview" }
             }
           },
           "skills": ["dev_view_skill"],
@@ -90,7 +90,7 @@
               "inputPreview": { "param": "instruction", "kind": "string" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" }
+              "outputPreview": { "path": "content", "kind": "preview" }
             }
           },
           "payloadChannelSpec": {
@@ -192,7 +192,7 @@
               "path": { "param": "path", "kind": "string" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "sourceTruncated": { "path": "data.truncation.truncated", "kind": "boolean" }
             }
           },
@@ -230,7 +230,7 @@
               "inputPreview": { "param": "content", "kind": "string" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" }
+              "outputPreview": { "path": "content", "kind": "preview" }
             }
           },
           "payloadChannelSpec": {

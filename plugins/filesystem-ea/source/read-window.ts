@@ -3,18 +3,22 @@ import { fail } from "../../filesystem/source/errors.js";
 import { lineAt } from "./snapshot.js";
 
 const MAX_READ_BYTES = 24_000;
-const DEFAULT_READ_LINES = 120;
-type ByteRange = Readonly<{ start_byte: number; end_byte: number; next_byte?: number }>;
+const PREVIEW_LINES = 120;
+type ByteRange = Readonly<{ start_byte: number; end_byte: number }>;
 type ReadWindow = Readonly<{
   start: number; end: number; text: string; startLine: number; totalLines: number;
-  truncated: boolean; complete: boolean; byteRange?: ByteRange; totalBytes?: number;
+  truncated: boolean; complete: boolean; byteRange?: ByteRange; totalBytes?: number; nextByte?: number;
 }>;
 
 export function selectReadWindow(content: string, params: Record<string, unknown>): ReadWindow {
   if (hasByteSelection(params)) return selectByteWindow(content, params);
   const defaultByteBudget = readDefaultByteBudget(params);
   if (hasLineSelection(params)) return selectLineWindow(content, params);
-  return selectLineWindow(content, { ...params, start_line: 1, end_line: DEFAULT_READ_LINES }, defaultByteBudget);
+  const fitsDefaultRead = Buffer.byteLength(content) <= defaultByteBudget;
+  if (fitsDefaultRead) return selectLineWindow(content, {}, defaultByteBudget);
+  const preview = selectLineWindow(content, { end_line: PREVIEW_LINES }, defaultByteBudget);
+  if (!preview.text.length) return preview;
+  return { ...preview, nextByte: Buffer.byteLength(preview.text) };
 }
 
 function hasLineSelection(params: Record<string, unknown>): boolean {
@@ -49,8 +53,8 @@ function selectByteWindow(content: string, params: Record<string, unknown>): Rea
     start, end: start + text.length, text, startLine: lineAt(content, start),
     totalLines: lineAt(content, content.length), truncated: false,
     complete: startByte === 0 && endByte === bytes.length, totalBytes: bytes.length,
-    byteRange: { start_byte: startByte, end_byte: endByte,
-      ...(endByte < bytes.length ? { next_byte: endByte } : {}) },
+    byteRange: { start_byte: startByte, end_byte: endByte },
+    ...(endByte < bytes.length ? { nextByte: endByte } : {}),
   };
 }
 

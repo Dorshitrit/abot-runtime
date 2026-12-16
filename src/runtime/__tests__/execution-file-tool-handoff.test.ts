@@ -104,7 +104,7 @@ test.each([true, false])("tool approval survives a cold restore and writing cont
     const evidence = JSON.stringify(filePayloadEvidence(input.messages as ChatMessage[]));
     expect(evidence).toContain(approved ? "CANONICAL_DEPENDENCY" : "denied");
     const offer = (input.messages as ChatMessage[]).find(({ content }) => content.includes('"kind":"execution_file_tools_v1"'));
-    expect(JSON.parse(offer!.content).capabilities).toContainEqual(expect.objectContaining({ capabilityId: "read_text" }));
+    expect(JSON.parse(offer!.content).capabilities).toEqual([expect.objectContaining({ capabilityId: "read_text" })]);
     return filePayloadOutput(input.messages, approved ? "APPROVED\n" : "Read denied.", approved ? "write" : "abort");
   });
   const waiting = await runRequestRunner(f.request, { durableApproval: true });
@@ -113,8 +113,10 @@ test.each([true, false])("tool approval survives a cold restore and writing cont
   expect(f.inputs.filter(({ modelStep }) => modelStep === "execution.file_payload.raw")).toHaveLength(1);
   const restored = await f.compose(JSON.parse(JSON.stringify(f.state.snapshot())));
   const parked = waiting.continuation.ledger.state.calls.find(call => call.callId === waiting.continuation.preparedGroup.callId);
-  expect([...(parked?.capabilityDiscovery?.capabilityIds ?? [])].sort()).toEqual(["create_text", "read_text"]);
-  expect(parked?.capabilityDiscovery?.selectionPending).toBeUndefined();
+  expect([...(parked?.capabilityDiscovery?.capabilityIds ?? [])].sort()).toEqual([
+    "create_text", "edit_text", "insert_text_after", "read_text",
+  ]);
+  expect(parked?.capabilityDiscovery).not.toHaveProperty("selectionPending");
   const continuation = JSON.parse(JSON.stringify(waiting.continuation));
   const resumed = await runRequestRunner(restored.request, { durableApproval: true, continuation,
     decisions: continuation.preparedGroup.entries.map((entry: { approvalRequest: { approvalId: string }; actionFingerprint: string }) => ({

@@ -9,6 +9,7 @@ import { REQUEST_TOOL_RESULTS_MESSAGE_KIND } from "../../context/request-tool-re
 import type { WorkerResultAuthorSource } from "./contracts.js";
 import type { WorkerEvidenceAssessmentReceipt } from "./evidence-assessment.js";
 import { createWorkerReportDependencyProjector } from "./execution-report-dependencies.js";
+import { readSuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
 
 type RecordValue = Record<string, unknown>;
 const DEPENDENCY_CARRIERS = new Set([
@@ -31,8 +32,8 @@ export function buildWorkerExecutionReport(
 ): string {
   assertReportBinding(source, assessment);
   const messages = source.handoffContextMessages ?? assessment.contextMessages;
-  const requestToolResults = readVisibleToolResults(source);
   const dependencyResults = readVisibleDependencies(messages, source);
+  const requestToolResults = readVisibleToolResults(source, dependencyResults);
   const checkpoints = readVisibleCheckpoints(messages);
   const operationSupervision = readVisibleSupervision(messages, source, assessment);
   const ownOutcomes = projectOwnOutcomes(requestToolResults, source.callId);
@@ -64,7 +65,7 @@ function assertReportBinding(source: WorkerResultAuthorSource, assessment: Worke
     throw new Error("worker_execution_report_assessment_binding_invalid");
 }
 
-function readVisibleToolResults(source: WorkerResultAuthorSource): RecordValue | undefined {
+function readVisibleToolResults(source: WorkerResultAuthorSource, dependencies: readonly RecordValue[]): RecordValue | undefined {
   const message = source.requestToolResultsContextMessage;
   if (!message) return undefined;
   const capsule = readRecordMessage(message);
@@ -72,8 +73,23 @@ function readVisibleToolResults(source: WorkerResultAuthorSource): RecordValue |
       capsule?.kind !== REQUEST_TOOL_RESULTS_MESSAGE_KIND ||
       capsule.sourceRevision !== source.requestToolResults.sourceRevision || !Array.isArray(capsule.results))
     throw new Error("worker_execution_report_tool_results_binding_invalid");
-  // Preserve the current projection, including its deduplication, omissions and checkpoint receipts.
-  return capsule;
+  // A directly assigned producer already owns these receipts. Preserve this
+  // Worker's own results and any distinct digest it actually saw.
+  if (!dependencies.length || !readSuperWorkerCompactionSidecar(source.requestToolResults)) return capsule;
+  const producers = new Set(dependencies.map(row => row.producerCallId));
+  const reference = (row: RecordValue) => {
+    if (!producers.has(row.callId) || row.callId === source.callId ||
+        typeof row.executionId !== "string" || row.summaryProjection !== undefined ||
+        row.supersededByExecutionIds !== undefined || row.adapterResult !== undefined || row.assessment !== undefined) return row;
+    return pickFields(row, ["executionId", "callId", "sourceFingerprint"]);
+  };
+  const checkpoint = readRecord(capsule.semanticCheckpoint);
+  return {
+    ...capsule, results: readRecords(capsule.results).map(reference),
+    ...(checkpoint ? { semanticCheckpoint: {
+      ...checkpoint, coveredResults: readRecords(checkpoint.coveredResults).map(reference),
+    } } : {}),
+  };
 }
 
 function projectOwnOutcomes(capsule: RecordValue | undefined, callId: string): readonly RecordValue[] {

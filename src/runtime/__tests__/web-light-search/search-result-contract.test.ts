@@ -116,7 +116,7 @@ describe("Light result failure, scope, and output contracts", () => {
     expect(eventMeta.urls.every((url) => url.length === 1_024)).toBe(true);
     expect(eventMeta.lightSearch.sources.map(({ url }) => url)).toEqual(eventMeta.urls);
     expect(eventMeta.fetchedUrls.length).toBeLessThanOrEqual(6);
-    expect(Buffer.byteLength(result.output ?? "", "utf8")).toBeLessThanOrEqual(48 * 1024);
+    expect(Buffer.byteLength(result.content ?? "", "utf8")).toBeLessThanOrEqual(48 * 1024);
     expect(Buffer.byteLength(JSON.stringify(result), "utf8")).toBeLessThanOrEqual(128 * 1024);
   });
 });

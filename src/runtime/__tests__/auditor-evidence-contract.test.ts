@@ -180,6 +180,15 @@ test("indexes every work item with declared previews and binds whole selected or
   });
   const input = buildAuditorDecisionInput(request, selected);
   expect(input.context.compaction.applied).toBe(false);
+  const { inventory } = JSON.parse(input.context.messages.find(({ content }) =>
+    content.includes('"kind":"runtime_execution_agent_auditor_inventory_v1"'),
+  )!.content);
+  expect(inventory[0]).not.toHaveProperty("summaryPreview");
+  expect(inventory[19]).not.toHaveProperty("summaryPreview");
+  expect(inventory[1].summaryPreview).toEqual(assignment.inventory[1]!.summaryPreview);
+  expect(source[0]!.assessment).toEqual({ content: "s".repeat(600) });
+  expect(source[0]).not.toHaveProperty("summary");
+  expect(source[0]).not.toHaveProperty("content");
   expect(
     input.context.messages.filter(({ content }) =>
       content.includes(request.prompt),
@@ -215,7 +224,7 @@ test("binds large whole selections while rejecting unknown duplicate and stale p
   expect(assignment.evidence).toEqual([]);
   const substituted = source.map((entry) => ({
     ...entry,
-    summary: "z".repeat(600),
+    assessment: { content: "z".repeat(600) },
   }));
   expect(() => bindAuditorEvidence(assignment, substituted, [ids[1]!])).toThrow(
     "auditor_evidence_source_changed",

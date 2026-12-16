@@ -45,7 +45,8 @@ import { projectExecutionPayloadCompactedEvidence } from "./execution-payload-co
 import { createExecutionPayloadHistoryMemory, usesLegacyPayloadRequestSource } from "./execution-payload-history.js";
 import { createExecutionHistoryReferenceCompactionController } from "../context/session-memory/execution-reference-memory.js";
 import type { RequestSessionMemory } from "../context/session-memory/contracts.js";
-import { projectPayloadSettledEvidence } from "./payload-settled-evidence.js";
+import { resultTextCounts, type ResultContent } from "../orchestration/capability-adapters/result-content.js";
+import { projectPayloadSettledEvidence, type PayloadSettledResult } from "./payload-settled-evidence.js";
 import { rootPayloadCompactionScopeId } from "../orchestration/worker-capabilities/payload-compaction-transport.js";
 import {
   prepareSupervisorSkillPayloadInput,
@@ -70,14 +71,6 @@ const PAYLOAD_RELATED_ARTIFACT_CONTENT_MESSAGE_KIND =
 const WORKER_CAPABILITY_PAYLOAD_MAX_REPAIR_ATTEMPTS = 2;
 
 type PayloadContext = WorkerCapabilityPayloadModelRequest["context"];
-type PayloadSettledResult = PayloadContext["settledCapabilityResults"][number];
-type ProjectedPayloadSettledResult = Readonly<
-  Omit<PayloadSettledResult, "referenceData"> & {
-    referenceData?: string;
-    referenceDataRef?: string;
-  }
->;
-
 type SettledResultProjectionDiagnostics = Readonly<{
   sourceResultCount: number;
   includedResultCount: number;
@@ -88,14 +81,14 @@ type SettledResultProjectionDiagnostics = Readonly<{
   sourceSummaryChars: number;
   includedSummaryChars: number;
   omittedSummaryChars: number;
-  sourceReferenceDataCount: number;
-  includedReferenceDataCount: number;
-  omittedReferenceDataCount: number;
-  sourceReferenceDataChars: number;
-  includedReferenceDataChars: number;
-  omittedReferenceDataChars: number;
-  deduplicatedReferenceDataCount: number;
-  deduplicatedReferenceDataChars: number;
+  sourceContentCount: number;
+  includedContentCount: number;
+  omittedContentCount: number;
+  sourceContentChars: number;
+  includedContentChars: number;
+  omittedContentChars: number;
+  deduplicatedContentCount: number;
+  deduplicatedContentChars: number;
 }>;
 
 /** Binds the neutral payload-author port to one request's model boundary. */
@@ -459,17 +452,17 @@ function projectPayloadContext(
       : (context.relatedArtifactContexts ?? []).map((artifact, index) =>
           projectRelatedArtifactContext(artifact, index),
         );
-  const settledResultProjection = projectSettledResultsForPayload(
-    context,
-    contextScope,
-  );
   const compactedEvidence = projectExecutionPayloadCompactedEvidence(
     request,
     context,
-    settledResultProjection.results,
+    contextScope === "target_only" ? [] : context.settledCapabilityResults,
   );
+  const linked = new Map<string, number>();
   const adapterEvidence = projectPayloadSettledEvidence(
     compactedEvidence.results,
+    contextScope === "target_with_artifacts"
+      ? (result) => linkPayloadSources(context, result, linked)
+      : undefined,
   );
   const baseMetadata: Record<string, unknown> = {
     ...projectPayloadDependencyObservationScope(context, executionPolicyAuthority),
@@ -501,76 +494,52 @@ function projectPayloadContext(
     contextScope,
     settledResultDiagnostics: projectSettledResultDiagnostics({
       sourceResults: context.settledCapabilityResults,
-      includedResults: adapterEvidence.results,
-      deduplicatedReferenceDataCount:
-        settledResultProjection.diagnostics.deduplicatedReferenceDataCount +
-        adapterEvidence.deduplicatedReferenceDataCount,
-      deduplicatedReferenceDataChars:
-        settledResultProjection.diagnostics.deduplicatedReferenceDataChars +
-        adapterEvidence.deduplicatedReferenceDataChars,
+      includedResults: compactedEvidence.results,
+      linked,
     }),
     reusedCompactedSourceCount: compactedEvidence.evidence?.sources.length ?? 0,
     resultSourceOverrides: adapterEvidence.resultSourceOverrides,
   });
 }
 
-/**
- * Applies only manifest-owned payload context scope at the request/model
- * boundary. Canonical settled results remain untouched upstream. A represented
- * body replaces inline reference data only when both its provenance and exact
- * string identity are mechanically established.
- */
-function projectSettledResultsForPayload(
-  context: PayloadContext,
-  contextScope: PayloadContext["contextScope"],
-): Readonly<{
-  results: readonly ProjectedPayloadSettledResult[];
-  diagnostics: SettledResultProjectionDiagnostics;
-}> {
-  const sourceResults = context.settledCapabilityResults;
-  let deduplicatedReferenceDataCount = 0;
-  let deduplicatedReferenceDataChars = 0;
-  const results: readonly ProjectedPayloadSettledResult[] =
-    contextScope === "target_only"
-      ? Object.freeze([])
-      : contextScope === "standard"
-        ? sourceResults
-        : Object.freeze(
-            sourceResults.map((result) => {
-              const referenceDataRef = exactRepresentedReferenceDataRef(
-                context,
-                result,
-              );
-              if (!referenceDataRef || !result.referenceData) return result;
-              const { referenceData, ...receipt } = result;
-              deduplicatedReferenceDataCount += 1;
-              deduplicatedReferenceDataChars += referenceData.length;
-              return Object.freeze({ ...receipt, referenceDataRef });
-            }),
-          );
-  const diagnostics = projectSettledResultDiagnostics({
-    sourceResults,
-    includedResults: results,
-    deduplicatedReferenceDataCount,
-    deduplicatedReferenceDataChars,
-  });
-  return Object.freeze({
-    results,
-    diagnostics,
-  });
-}
-
-function exactRepresentedReferenceDataRef(
+/** Link a body only when both its provenance and exact text match a separate payload message. */
+function linkPayloadSources(
   context: PayloadContext,
   result: PayloadSettledResult,
+  linked: Map<string, number>,
+) {
+  function link<T extends Readonly<ResultContent>>(source: T) {
+    const contentRef = exactRepresentedContentRef(context, result, source.content);
+    if (!contentRef) return source;
+    const { content, ...metadata } = source;
+    linked.set(result.executionId, (linked.get(result.executionId) ?? 0) + content.length);
+    return { ...metadata, contentRef };
+  }
+
+  const assessment = result.assessment && link(result.assessment);
+  const receipt = assessment === result.assessment ? result : { ...result, assessment };
+  if (!("adapterResult" in result)) return receipt;
+  const adapter = result.adapterResult;
+  if (adapter.kind !== "registered_tool_execution_result_v1") return receipt;
+  const primary = link(adapter.result);
+  const change = adapter.result.change && link(adapter.result.change);
+  if (primary === adapter.result && change === adapter.result.change) return receipt;
+  return { ...receipt, adapterResult: {
+    ...adapter, result: change ? { ...primary, change } : primary,
+  } };
+}
+
+function exactRepresentedContentRef(
+  context: PayloadContext,
+  result: PayloadSettledResult,
+  content: string,
 ): string | undefined {
-  const referenceData = result.referenceData;
-  if (!referenceData || !result.references) return undefined;
+  if (!content || !result.references) return undefined;
 
   const target = context.targetContext;
   if (
     target &&
-    referenceData === target.content &&
+    content === target.content &&
     result.references.some(({ target: referenceTarget }) =>
       sameTargetReference(referenceTarget, target.targetPath),
     )
@@ -583,7 +552,7 @@ function exactRepresentedReferenceDataRef(
   ).entries()) {
     if (
       artifact.sourceExecutionId === result.executionId &&
-      referenceData === artifact.content &&
+      content === artifact.content &&
       result.references.some(({ target: referenceTarget }) =>
         sameTargetReference(referenceTarget, artifact.targetPath),
       )
@@ -601,69 +570,45 @@ function sameTargetReference(left: string, right: string): boolean {
 function projectSettledResultDiagnostics(
   params: Readonly<{
     sourceResults: readonly PayloadSettledResult[];
-    includedResults: readonly Pick<
-      PayloadSettledResult,
-      "summary" | "referenceData"
-    >[];
-    deduplicatedReferenceDataCount: number;
-    deduplicatedReferenceDataChars: number;
+    includedResults: readonly PayloadSettledResult[];
+    linked: ReadonlyMap<string, number>;
   }>,
 ): SettledResultProjectionDiagnostics {
-  const sourceSummaryChars = sumSummaryChars(params.sourceResults);
-  const includedSummaryChars = sumSummaryChars(params.includedResults);
-  const sourceReferenceDataCount = countReferenceData(params.sourceResults);
-  const includedReferenceDataCount = countReferenceData(params.includedResults);
-  const sourceReferenceDataChars = sumReferenceDataChars(params.sourceResults);
-  const includedReferenceDataChars = sumReferenceDataChars(
-    params.includedResults,
-  );
+  const source = measureResults(params.sourceResults);
+  const included = measureResults(params.includedResults, params.linked);
   return Object.freeze({
     sourceResultCount: params.sourceResults.length,
     includedResultCount: params.includedResults.length,
-    omittedResultCount:
-      params.sourceResults.length - params.includedResults.length,
-    sourceSummaryCount: params.sourceResults.length,
-    includedSummaryCount: params.includedResults.length,
-    omittedSummaryCount:
-      params.sourceResults.length - params.includedResults.length,
-    sourceSummaryChars,
-    includedSummaryChars,
-    omittedSummaryChars: sourceSummaryChars - includedSummaryChars,
-    sourceReferenceDataCount,
-    includedReferenceDataCount,
-    omittedReferenceDataCount:
-      sourceReferenceDataCount - includedReferenceDataCount,
-    sourceReferenceDataChars,
-    includedReferenceDataChars,
-    omittedReferenceDataChars:
-      sourceReferenceDataChars - includedReferenceDataChars,
-    deduplicatedReferenceDataCount: params.deduplicatedReferenceDataCount,
-    deduplicatedReferenceDataChars: params.deduplicatedReferenceDataChars,
+    omittedResultCount: params.sourceResults.length - params.includedResults.length,
+    sourceSummaryCount: source.summaryCount,
+    includedSummaryCount: included.summaryCount,
+    omittedSummaryCount: source.summaryCount - included.summaryCount,
+    sourceSummaryChars: source.summaryChars,
+    includedSummaryChars: included.summaryChars,
+    omittedSummaryChars: source.summaryChars - included.summaryChars,
+    sourceContentCount: source.contentCount,
+    includedContentCount: included.contentCount,
+    omittedContentCount: source.contentCount - included.contentCount,
+    sourceContentChars: source.contentChars,
+    includedContentChars: included.contentChars,
+    omittedContentChars: source.contentChars - included.contentChars,
+    deduplicatedContentCount: params.linked.size,
+    deduplicatedContentChars: included.linkedChars,
   });
 }
 
-function sumSummaryChars(
-  results: readonly Readonly<{ summary: string }>[],
-): number {
-  return results.reduce((total, { summary }) => total + summary.length, 0);
-}
-
-function countReferenceData(
-  results: readonly Readonly<{ referenceData?: string }>[],
-): number {
-  return results.reduce(
-    (total, { referenceData }) => total + (referenceData ? 1 : 0),
-    0,
-  );
-}
-
-function sumReferenceDataChars(
-  results: readonly Readonly<{ referenceData?: string }>[],
-): number {
-  return results.reduce(
-    (total, { referenceData }) => total + (referenceData?.length ?? 0),
-    0,
-  );
+function measureResults(results: readonly PayloadSettledResult[], linked?: ReadonlyMap<string, number>) {
+  const totals = { summaryCount: 0, summaryChars: 0, contentCount: 0, contentChars: 0, linkedChars: 0 };
+  for (const result of results) {
+    const { summaryChars, contentChars } = resultTextCounts(result);
+    const linkedChars = linked?.get(result.executionId) ?? 0;
+    if (summaryChars) totals.summaryCount++;
+    if (contentChars > linkedChars) totals.contentCount++;
+    totals.summaryChars += summaryChars;
+    totals.contentChars += contentChars - linkedChars;
+    totals.linkedChars += linkedChars;
+  }
+  return totals;
 }
 
 function projectTargetContext(

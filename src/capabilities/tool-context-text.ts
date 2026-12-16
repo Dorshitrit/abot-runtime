@@ -1,9 +1,9 @@
 /** Exact tool text whose model admission belongs to the runtime context gate. */
-export type ToolContextTextField = "output" | "stdout" | "stderr";
+export type ToolContextTextField = "content" | "stdout" | "stderr";
 
 type ContextTextCarrier = Readonly<{
   contextTextFields?: unknown;
-  output?: unknown;
+  content?: unknown;
   stdout?: unknown;
   stderr?: unknown;
 }>;
@@ -23,7 +23,7 @@ export function hasValidToolContextText(carrier: ContextTextCarrier): boolean {
 }
 
 function isContextTextField(value: unknown): value is ToolContextTextField {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 /**

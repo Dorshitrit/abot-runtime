@@ -64,7 +64,7 @@ describe("Light page indexing directives", () => {
         const result = await service.search(["astronomy"]);
         expect(result.hits).toEqual([]);
         expect(result.sourceFetches).toEqual([]);
-        expect(result.output).not.toContain("unpublished findings");
+        expect(result.content).not.toContain("unpublished findings");
       }
       expect(
         fixture.requests.filter(({ url }) => url === source.entryUrls[0]),

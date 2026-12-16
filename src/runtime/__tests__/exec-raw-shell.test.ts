@@ -73,7 +73,7 @@ test("uses an absolute external cwd and observes its changes", async () => {
     command: "printf outside > marker.txt",
   });
   expect(result).toMatchObject({ ok: true, data: { mutationEvidence: true } });
-  expect(result.output).toContain(`CWD: ${cwd}`);
+  expect(result.content).toContain(`CWD: ${cwd}`);
   expect(await readFile(join(cwd, "marker.txt"), "utf8")).toBe("outside");
 });
 
@@ -94,7 +94,7 @@ test.each([
   const expected = cwd.endsWith("..") ? config.paths.rootDir : external;
   const result = await plugin.handlers.exec!({ cwd, command: "pwd -P" });
   expect(result).toMatchObject({ ok: true, stdout: `${expected}\n` });
-  expect(result.output).toContain(`CWD: ${expected}`);
+  expect(result.content).toContain(`CWD: ${expected}`);
 });
 
 test("preserves whitespace in physical cwd names and keeps in-base logical aliases", async () => {
@@ -111,7 +111,7 @@ test("preserves whitespace in physical cwd names and keeps in-base logical alias
       ok: true,
       data: { mutationEvidence: true },
     });
-    expect(result.output).toContain(`CWD: ${cwd}\n`);
+    expect(result.content).toContain(`CWD: ${cwd}\n`);
   }
   expect(
     await readFile(join(config.paths.agentWorkDir, name, "marker.txt"), "utf8"),

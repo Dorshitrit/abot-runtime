@@ -27,8 +27,8 @@ describe("filesystem file and directory targets", () => {
     for (const tool of ["read_file", "write_file"] as const) {
       const result = await plugin.handlers[tool]!({ path: "README/child.txt", content: "blocked" });
       expect(result).toMatchObject({ ok: false, errorCode: "not_a_directory" });
-      expect(result.output).toContain("An existing file cannot contain child files.");
-      expect(result.output).not.toContain(root);
+      expect(result.content).toContain("An existing file cannot contain child files.");
+      expect(result.content).not.toContain(root);
     }
     expect(await readFile(join(root, "README"), "utf8")).toBe("Keep this file intact.");
     expect(await readdir(root)).toEqual(["README"]);

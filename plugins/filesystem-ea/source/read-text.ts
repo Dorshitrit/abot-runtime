@@ -12,7 +12,7 @@ export function createReadTextHandler(paths: FilesystemPathService, references: 
     if (snapshot.content === null) fail("file_not_found", "The requested text file does not exist.");
     const content = snapshot.content;
     const window = selectReadWindow(content, params);
-    const { start, end: actualEnd, text, startLine, totalLines, truncated, complete, byteRange } = window;
+    const { start, end: actualEnd, text, startLine, totalLines, truncated, complete, byteRange, nextByte } = window;
     const rangeRef = truncated ? undefined : references.observe({
       path: target.absolutePath, targetPath: target.logicalPath,
       version: versionKey(snapshot.version), start, end: actualEnd, text,
@@ -22,12 +22,13 @@ export function createReadTextHandler(paths: FilesystemPathService, references: 
       `Coverage: ${complete ? "complete file" : truncated ? "truncated window" : "complete requested window"}`,
       `Lines: ${startLine}-${lineAt(content, Math.max(start, actualEnd - 1))} of ${totalLines}`,
       ...(byteRange ? [`Bytes: ${byteRange.start_byte}-${byteRange.end_byte} of ${window.totalBytes} (zero-based, end-exclusive)`] : []),
-      ...(byteRange?.next_byte !== undefined ? [`next_byte: ${byteRange.next_byte}`] : []),
+      ...(nextByte !== undefined ? [`next_byte: ${nextByte}`] : []),
       ...(rangeRef ? [`range_ref: ${rangeRef}`] : []),
       "Content:", text,
     ].join("\n");
-    return successResult({ output, progress: true, data: {
+    return successResult({ content: output, progress: true, data: {
       hasData: true, path: target.logicalPath, range_ref: rangeRef, ...byteRange,
+      ...(nextByte !== undefined ? { next_byte: nextByte } : {}),
       observationMeta: { kind: "volatile_external", carryPolicy: "never" },
       eventMeta: { path: target.logicalPath, operation: "read", mode: "file", startLine,
         endLine: lineAt(content, Math.max(start, actualEnd - 1)), totalLines,

@@ -54,7 +54,7 @@ export function configurableManifest() {
     },
   };
 }
-export const configurationCode = `module.exports = (context) => ({ handlers: { community_ping: async () => ({ ok: true, output: JSON.stringify({ config: context.config, token: context.secrets.get('token'), optional: context.secrets.get('optional') }), producedNewInformation: true }) } });`;
+export const configurationCode = `module.exports = (context) => ({ handlers: { community_ping: async () => ({ ok: true, content: JSON.stringify({ config: context.config, token: context.secrets.get('token'), optional: context.secrets.get('optional') }), producedNewInformation: true }) } });`;
 
 export async function pluginConfigurationFixture(installed = true) {
   const base = join(

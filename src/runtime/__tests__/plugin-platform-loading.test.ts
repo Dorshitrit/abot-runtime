@@ -91,7 +91,7 @@ describe.each(loaders)("$name plugin platform loading", ({ load }) => {
         await loaded[0]!.capabilities[0]!.execute({} as never),
       ).toMatchObject({
         ok: true,
-        output: "fixture:1",
+        content: "fixture:1",
       });
     },
   );
@@ -170,7 +170,7 @@ describe.each(loaders)("$name plugin platform loading", ({ load }) => {
     await writeFile(join(compatibleRoot, "plugin.json"), JSON.stringify(raw));
     await writeFile(
       join(compatibleRoot, "src", "index.cjs"),
-      'module.exports = {handlers: {fixture_ping: async () => ({ok: true, output: "compatible", producedNewInformation: true})}};',
+      'module.exports = {handlers: {fixture_ping: async () => ({ok: true, content: "compatible", producedNewInformation: true})}};',
     );
     await storedConfiguration(
       config.paths.rootDir,
@@ -186,7 +186,7 @@ describe.each(loaders)("$name plugin platform loading", ({ load }) => {
     expect(
       await plugins[0]!.capabilities[0]!.execute({} as never),
     ).toMatchObject({
-      output: "compatible",
+      content: "compatible",
     });
   });
 

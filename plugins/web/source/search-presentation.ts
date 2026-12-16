@@ -91,7 +91,7 @@ export function buildSearchPresentation(params: {
   sourceRetrievals?: readonly SourceFetch[];
   coverage: SearchCoverage;
 }): Readonly<{
-  output: string;
+  content: string;
   coverage: SearchCoverage;
   sources: readonly WebSourceReceipt[];
 }> {
@@ -104,7 +104,7 @@ export function buildSearchPresentation(params: {
     bounded = boundRendered(rendered.text);
   }
   return Object.freeze({
-    output: bounded.output,
+    content: bounded.content,
     coverage,
     sources: projectSourceReceipts(rendered.occurrences, bounded.visibleChars),
   });

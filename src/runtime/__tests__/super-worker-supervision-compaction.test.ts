@@ -75,16 +75,19 @@ test.each([
           expect(
             createSemanticCompactionSha256Fingerprint(source.content),
           ).toBe(evidence.sourceFingerprint);
-          expect(JSON.parse(source.content).summary).toBe(
-            registeredResult === "aliased-summary"
-              ? f.registeredOutput
-              : STAGED_FACT,
+          const stored = JSON.parse(source.content);
+          expect(stored).not.toHaveProperty("summary");
+          expect(stored.adapterResult.result.content).toBe(f.registeredOutput);
+          expect(source.content.split(f.registeredOutput)).toHaveLength(2);
+          expect(stored.assessment?.summary).toBe(
+            registeredResult === "aliased-summary" ? undefined : STAGED_FACT,
           );
         }
+        expect(evidence.receipt).not.toHaveProperty("summary");
         if (registeredResult === "aliased-summary") {
-          expect(evidence.receipt.summary).not.toBe(f.registeredOutput);
+          expect(evidence.receipt).not.toHaveProperty("assessment");
         } else {
-          expect(evidence.receipt.summary).toBe(STAGED_FACT);
+          expect(evidence.receipt.assessment).toEqual({ content: STAGED_FACT });
         }
         expect(
           f.counted.some(
@@ -113,9 +116,9 @@ test.each([
     ]);
     const handoff = f.calls.filter(({ step }) => step === "planner.decision")
       .flatMap(({ messages }) => messages).flatMap(({ content }) => {
-        try { const capsule = JSON.parse(content); return capsule.kind === "runtime_child_result" ? [JSON.parse(capsule.summary)] : []; }
+        try { const capsule = JSON.parse(content); return capsule.kind === "runtime_child_result" ? [capsule] : []; }
         catch { return []; }
-      }).find(report => report.kind === "runtime_worker_execution_report_v1");
+      }).find(child => JSON.parse(child.summary).kind === "runtime_worker_execution_report_v1");
     expect(handoff.evidence.operationSupervision.entries[0].notice.stage).toBe("intervention");
     expect(handoff.evidence.operationSupervision.entries[0].evidence).toMatchObject({
       kind: "compacted_capability_result_reference", sourceRef: "capability-execution-2",

@@ -144,7 +144,7 @@ test.each(["provenance", "broker", "registered"] as const)("optional metadata su
     expect(delivered).toMatchObject({ ok: true, data: { transport: "host_companion", nativeTransport: "native",
       catalogComplete: true, observedMatches: 1, omittedMatches: 0, applications: [{ id: application.id, name: application.name,
         executableResolution: { status: "unresolved", reason: "output_budget_exceeded" } }] } });
-    expect(delivered.output.startsWith(initialHost.output.slice(0, -initial.output.length))).toBe(true);
+    expect(delivered.content.startsWith(initialHost.content.slice(0, -initial.content.length))).toBe(true);
     expect(brokerResultBudget.assess(brokerReceipts[0]!).fits).toBe(true);
     expect(run).toHaveBeenCalledTimes(2);
     if (boundary === "registered") {

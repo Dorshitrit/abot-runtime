@@ -4,6 +4,75 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 2.8.0 - 2026-12-16
+
+ABot 2.8.0 adds Tables and Agent Notes, improves how agents reuse earlier
+results in long tasks, and lets you set parallelism per llama.cpp model.
+If you use custom plugins or Code Mode scripts, see the upgrade notes below.
+
+### Added
+
+- Use Tables in the local Web UI to manage lists and records separately for
+  each environment. Search records, edit cells, and restore deleted tables,
+  rows or columns from Trash.
+- Agent access to Tables is off by default. Enable it from Home or Tables
+  to let the Execution Agent read, edit and delete records without separate
+  approval. Table data may reach the selected model, including cloud models.
+- With access enabled, the Execution Agent can maintain Agent Notes across
+  chats. The summary holds up to 800 characters and appears automatically
+  when context allows. The agent can request up to 8,000 characters of
+  separately stored details.
+- Set 1–8 parallel slots per llama.cpp chat model. Each slot gets the full
+  context configured per request, so more slots require more memory.
+  The default is one slot.
+
+### Changed
+
+- The Web UI groups consecutive Agent Tables actions in the timeline.
+  Expand the group to see which tables the agent searched or changed,
+  how many rows it updated and which actions failed or made no changes.
+- The Execution Agent can see available sources when it starts a request
+  and reuse tools from earlier searches in that request. When a detail
+  is missing, it can ask a focused follow-up question. You can also
+  specify which source it should use.
+- After compaction, the Execution Agent can immediately search several
+  terms across saved tool results and pass selected excerpts to writers.
+  The timeline shows “Reviewing earlier results” during successive lookups.
+- The Execution Agent can read Skills by name and see which current Skills
+  are already in context. Creating, renaming or restoring a personal Skill
+  now checks for a name conflict.
+- SUPER passes selected evidence through the Planner to Workers and shows
+  earlier Workers' results separately from the current assignment.
+- Default Execution Agent text reads return the whole file when it fits
+  the byte limit, even beyond 120 lines. Creating a file now returns a
+  reference the agent can use to edit it in the same request.
+
+### Fixed
+
+- The Runtime accepts results from older Companion versions that send
+  text in the `output` field. Custom plugins still need to use `content`.
+- The Execution Agent can retry a response cut short after conversation
+  history was compacted without losing the current session context.
+- OpenAI requests now omit the unsupported `uniqueItems` schema keyword.
+  The runtime still checks for duplicate selections.
+- Reduced repeated tool output, previews and summaries in model inputs.
+  The Execution Agent can keep retrieved excerpts across tool calls
+  within its context budget.
+- On macOS, refreshing Home with Gmail or Google Calendar connected could
+  stall the Web UI while closing file watchers.
+- Reading large GGUF tokenizer metadata now takes fewer disk reads when
+  saving llama.cpp settings.
+
+### Upgrade notes
+
+- **Breaking change for plugin authors.** Tool results now require
+  `content` instead of `output`. Update SDK calls, `contextTextFields`
+  and result metadata paths in plugin manifests, then rebuild custom
+  plugins. Use `summary` for a distinct description and `change.content`
+  for a separate change receipt previously stored in `data.mutationGrounding`.
+- In Code Mode scripts, read nested call results from `result.content`
+  instead of `result.output`. Structured values remain in `result.data`.
+
 ## 2.7.1 - 2026-12-13
 
 ### Changed

@@ -23,7 +23,7 @@ export default defineRuntimePlugin(() => ({
       const brief = buildToolAvailabilityBrief(availableTools);
 
       return successResult({
-        output: brief.text,
+        content: brief.text,
         producedNewInformation: true,
         data: {
           source: "request_effective_tool_registry",

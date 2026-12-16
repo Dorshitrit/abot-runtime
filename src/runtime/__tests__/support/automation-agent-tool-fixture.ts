@@ -23,7 +23,7 @@ export function probeTools(effect: "read_only" | "mutating" = "read_only") {
     }] },
   };
   const execute = vi.fn(async (call: ToolCall): Promise<ToolExecutionResult> => ({
-    ok: true, tool: call.tool, output: "Observed the fixture.", producedNewInformation: true,
+    ok: true, tool: call.tool, content: "Observed the fixture.", producedNewInformation: true,
   }));
   const registry: ToolRegistry = {
     listDefinitions: () => [registration.definition],

@@ -149,6 +149,7 @@ function isRequestTerminalEvidence(event, scope) {
 function createContextWindowState(scope) {
   return {
     ...scope,
+    decisionActivity: null,
     latestSnapshotObservation: null,
     lastValidSnapshot: null,
     usageByInvocation: new Map(),
@@ -259,6 +260,11 @@ function hasCurrentContextStateScope(previous, scope) {
   return true;
 }
 
+function isExecutionDecisionActivity(event) {
+  return event.presentationRole === "execution_agent" &&
+    event.stage === "supervisor" && event.phase === "working";
+}
+
 export function reduceContextWindowEvidence(previous, message, scope) {
   if (!belongsToContextEvidenceScope(message, scope)) return previous;
   if (canBindInitialGeneration(message, scope))
@@ -268,7 +274,9 @@ export function reduceContextWindowEvidence(previous, message, scope) {
       generationSource: "event",
     };
   const event = bindContextEvidence(message, scope);
+  const decisionActivity = isExecutionDecisionActivity(event);
   const hasContextEvent =
+    decisionActivity ||
     event.name?.startsWith("context.window.") ||
     event.name?.startsWith("context.compaction.");
   if (!hasContextEvent && !isRequestTerminalEvidence(event, scope))
@@ -277,6 +285,9 @@ export function reduceContextWindowEvidence(previous, message, scope) {
     ? previous
     : createContextWindowState(scope);
   let next = current;
+  // Working statuses do not create timeline rows. Keep their order for replay and ordinary decisions too.
+  if (decisionActivity && canReplaceContextWindowEvidence(current.decisionActivity, event))
+    next = { ...current, decisionActivity: event };
   if (event.name === "context.window.snapshot")
     next = reduceContextSnapshot(current, event);
   if (event.name === "context.window.provider_usage")

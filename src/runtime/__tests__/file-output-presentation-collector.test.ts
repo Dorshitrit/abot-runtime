@@ -17,7 +17,7 @@ import { readFileOutputRootId } from "../capabilities/file-output-root-identity.
 const successfulMutation = {
   tool: "write_file",
   ok: true,
-  output: "saved",
+  content: "saved",
   producedNewInformation: true,
   data: { mutationEvidence: true },
 };

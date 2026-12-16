@@ -37,34 +37,12 @@ export async function prepareRootCapabilityBinding(params: {
     head = established.commit.head;
     call = requireRootCallFrame({ head, callId: call.callId });
   }
-  // This decision owns its searched tools; retention narrows the next offer.
-  const admission = activation.nestedOperationAdmission;
-  if (decision.keepToolIds !== undefined) {
-    const offer = call.capabilityDiscovery;
-    if (!offer?.selectionPending) throw new Error("capability_offer_not_pending");
-    const invoked = decision.action === "invoke_capability" ? [decision.capabilityId]
-      : decision.invocations.map(invocation => invocation.capabilityId);
-    const selected = new Set([...invoked.filter(id => id !== admission?.capabilityId), ...decision.keepToolIds]);
-    if ([...selected].some(id => !offer.capabilityIds.includes(id))) throw new Error("capability_selection_not_offered");
-    const catalog = request.workerCapabilities.provider.getAvailableTools?.() ?? [];
-    const referenceSources = new Set(catalog.filter(tool => selected.has(tool.operationId))
-      .flatMap(tool => tool.referenceSourceOperationIds ?? []));
-    const retainedIds = offer.capabilityIds.filter(id => selected.has(id) || referenceSources.has(id));
-    const retained = await transactions.updateCapabilityScope({
-      expectedHead: head, callId: call.callId, invocationAttempt: call.activationCount,
-      mode: "retain", catalogGroupIds: [],
-      discovery: { query: offer.query, capabilityIds: retainedIds },
-    });
-    if (!retained.ok) throw new Error(`role_call_ledger_rejected:${retained.issueCode}`);
-    head = retained.commit.head;
-    call = requireRootCallFrame({ head, callId: call.callId });
-  }
   const binding = createRoleCapabilityBinding({
     requestId: request.requestId,
     context: request.workerCapabilities.executionContext,
     call,
     ledger,
-    adapters: bindNestedOperationAdmission(request.workerCapabilities.provider.getAdapters(), admission),
+    adapters: bindNestedOperationAdmission(request.workerCapabilities.provider.getAdapters(), activation.nestedOperationAdmission),
     ...(request.approvalGate
       ? { approvalGate: request.approvalGate }
       : {}),

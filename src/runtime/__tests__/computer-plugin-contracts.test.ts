@@ -97,7 +97,7 @@ describe("computer observation and action ownership", () => {
     );
     expect(result.ok).toBe(true);
     expect(result.media).toHaveLength(1);
-    expect(result.output).not.toContain("image-reference");
+    expect(result.content).not.toContain("image-reference");
     expect(JSON.stringify(result.data)).not.toContain("bytes");
     expect(writer).toHaveBeenCalledTimes(1);
     const action = await handlers.computer_act!(

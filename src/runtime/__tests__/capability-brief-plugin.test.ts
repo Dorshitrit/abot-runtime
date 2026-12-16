@@ -96,10 +96,10 @@ describe("capability-brief plugin", () => {
         observationMeta: { kind: "stable_fact", carryPolicy: "never" },
       },
     });
-    expect(sourceResult.output).toContain("inspect_target");
-    expect(sourceResult.output).toContain("write_complete_file");
-    expect(sourceResult.output).not.toContain("input");
-    expect(sourceResult.output).not.toContain("approval");
+    expect(sourceResult.content).toContain("inspect_target");
+    expect(sourceResult.content).toContain("write_complete_file");
+    expect(sourceResult.content).not.toContain("input");
+    expect(sourceResult.content).not.toContain("approval");
   });
 
   test("fails explicitly when the canonical projection is unavailable", async () => {

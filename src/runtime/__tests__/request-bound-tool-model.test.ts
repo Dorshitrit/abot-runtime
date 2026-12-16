@@ -75,7 +75,7 @@ describe("request-bound tool model", () => {
     const execute = vi.fn().mockResolvedValue({
       ok: true,
       tool: "sample",
-      output: "ok",
+      content: "ok",
       progress: true,
       producedNewInformation: true,
     });

@@ -44,7 +44,7 @@ export function execFailureFromError(
     return failureResult({
       errorCode: error.code,
       message: error.message,
-      output: `${operation} failed: ${error.message}`,
+      content: `${operation} failed: ${error.message}`,
     });
   }
   return failureFromError(error, {

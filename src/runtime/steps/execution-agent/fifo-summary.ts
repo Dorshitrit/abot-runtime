@@ -1,13 +1,19 @@
-import { createSemanticCompactionSha256Fingerprint, type SemanticCompactionSource } from "../../context/semantic-compaction/contracts.js";
+import {
+  createSemanticCompactionSha256Fingerprint,
+  type SemanticCompactionCheckpoint,
+  type SemanticCompactionSource,
+} from "../../context/semantic-compaction/contracts.js";
 import type { ChatMessage, ModelGatewayToolCall } from "../../../model-gateway/types.js";
 import { projectCheckpointMessages } from "../../context/model-step-compaction-projection.js";
+import { decisionEvidencePolicy } from "./evidence-lifecycle.js";
 import { generateSemanticCompactionCandidateBatched } from "../../context/semantic-compaction/run.js";
 import type { SemanticCompactionGenerationParams } from "../../context/semantic-compaction/generation-contracts.js";
 
-/** Summarize the oldest result, then measure the real summary alongside the untouched suffix. */
+/** FIFO stops once the suffix fits. Run notes archive the queue together, using the compactor's own batch budget. */
 export async function generateExecutionFifoSummary(
   params: SemanticCompactionGenerationParams,
   restoreActions: () => readonly ChatMessage[],
+  indexPrevious?: (checkpoint: SemanticCompactionCheckpoint) => SemanticCompactionCheckpoint,
 ) {
   const assess = params.assessCheckpointProjection;
   const results = params.sources.filter(source => source.sourceRef.startsWith("tool-result:"));
@@ -16,13 +22,22 @@ export async function generateExecutionFifoSummary(
   if (params.requiresFullCoverage) return generateSemanticCompactionCandidateBatched(paired);
 
   let previous = params.previous;
-  for (const source of results) {
-    previous = await generateSemanticCompactionCandidateBatched({
-      ...paired, sources: [source], previous,
+  const groups = indexPrevious ? [results] : results.map(source => [source]);
+  for (const [index, sources] of groups.entries()) {
+    const candidate = await generateSemanticCompactionCandidateBatched({
+      ...paired, sources, previous: indexPrevious && previous ? indexPrevious(previous) : previous,
+      laterRecordedResultCount: indexPrevious ? undefined : groups.length - index - 1,
       inheritedSourceDigests: previous ? undefined : params.inheritedSourceDigests,
       // Intermediate prefixes are allowed to exceed the decision window.
       checkCheckpointCapacity: undefined,
     });
+    // Keep saved notes intact when the compactor sees only their index. Drain the result queue
+    // before returning to the decision, so the last large result cannot fill the window again.
+    if (indexPrevious && previous) {
+      const prior = new Map(previous.sourceDigests.map(row => [row.sourceRef, row]));
+      previous = { ...candidate, sourceDigests: candidate.sourceDigests.map(row =>
+        row.sourceRef.startsWith("tool-result:") ? prior.get(row.sourceRef) ?? row : row) };
+    } else previous = candidate;
     if ((await assess(previous)).fits) return previous;
   }
   // Non-tool evidence may also need compaction once the raw result queue is exhausted.
@@ -97,9 +112,6 @@ export const projectExecutionFifoSummary: typeof projectCheckpointMessages = (..
 export const projectDecisionFifoSummary: typeof projectCheckpointMessages = (
   messages, scopeId, checkpoint, overrides, superOwned, recordVerified, options,
 ) => {
-  const covered = new Set(checkpoint.sourceDigests.map(source => source.sourceRef));
-  const partial = checkpoint.sourceDigests.some(source => source.sourceRef.startsWith("tool-result:")) &&
-    messages.some(message => message.role === "tool" && !covered.has(`tool-result:${message.toolCallId}`));
   return projectExecutionFifoSummary(messages, scopeId, checkpoint, overrides, superOwned, recordVerified,
-    partial ? { ...options, includeContinuation: false } : options);
+    { ...options, ...decisionEvidencePolicy });
 };

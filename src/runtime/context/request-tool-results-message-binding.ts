@@ -1,3 +1,4 @@
+import { projectVisibleExecutionEvidence } from "./execution-result-window.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RequestToolResultsView } from "./request-tool-results.js";
 
@@ -62,4 +63,16 @@ export function readBoundRequestToolResultsView(
     throw new Error("context_compaction_source_message_binding_invalid");
   }
   return view;
+}
+
+/** Remove only event previews already visible in this bound, possibly compacted packet. */
+export function projectBoundExecutionPreviews(message: ChatMessage): ChatMessage {
+  if (message.role !== "user") return message;
+  const view = readBoundRequestToolResultsView(message);
+  if (!view?.results.some(({ adapterResult }) =>
+    adapterResult?.kind === "registered_tool_execution_result_v1" && adapterResult.result.data?.eventMeta)) return message;
+  const packet: Pick<RequestToolResultsView, "results"> = JSON.parse(message.content);
+  const results = packet.results.map(projectVisibleExecutionEvidence);
+  if (results.every((row, index) => row === packet.results[index])) return message;
+  return bindRequestToolResultsMessage(view, JSON.stringify({ ...packet, results }));
 }

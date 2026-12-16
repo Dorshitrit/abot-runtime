@@ -89,7 +89,7 @@ export async function supervisionClosureFixture(
         outcomeFingerprint: "succeeded",
         summary: options.summary ?? "Read target.",
         ...(options.duplicateReference
-          ? { referenceData: "EXACT_REFERENCE_ONCE" }
+          ? { content: "EXACT_REFERENCE_ONCE" }
           : {}),
         exactResult: supervisionFixtureResult(execution.executionId, options),
       }));
@@ -188,7 +188,7 @@ function supervisionFixtureResult(
       result: {
         ok: true,
         tool: "files.read",
-        output: options.registeredOutput,
+        content: options.registeredOutput,
         producedNewInformation: true,
       },
     };
@@ -198,7 +198,7 @@ function supervisionFixtureResult(
     status: "executed",
     ok: true,
     payload: options.duplicateReference
-      ? { referenceData: "EXACT_REFERENCE_ONCE" }
+      ? { content: "EXACT_REFERENCE_ONCE" }
       : { marker: `EXACT_${executionId}` },
   };
 }

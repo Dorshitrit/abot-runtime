@@ -206,8 +206,8 @@ test.each([
     } } });
     if (reply.status !== "executed") throw new Error(reply.code);
     expect(reply.result.data?.threads).toHaveLength(2);
-    expect(reply.result.output).toContain(timeZone);
-    expect(reply.result.output).toMatch(/partial/i);
+    expect(reply.result.content).toContain(timeZone);
+    expect(reply.result.content).toMatch(/partial/i);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.query).toContain("is:unread");
 
@@ -222,7 +222,7 @@ test.each([
       partial: true, hasMore: false, morning: { timeZone, asOf: at, unreadOnly: true }, threads: reply.result.data?.threads,
     } } });
     if (continued.status !== "executed") throw new Error(continued.code);
-    expect(continued.result.output).toContain(`on the morning of ${today} in ${timeZone}`);
+    expect(continued.result.content).toContain(`on the morning of ${today} in ${timeZone}`);
     expect(next).toEqual([{ ...calls[0], pageToken: "pg_more" }]);
   } finally { clock.mockRestore(); }
 });
@@ -242,9 +242,9 @@ test("an ambiguous Gmail date fails before OAuth and empty morning pages disclos
     morning: { timeZone }, partial: true, hasMore: true, nextPageToken: expect.any(String), threads: [],
   } } });
   if (empty.status !== "executed") throw new Error(empty.code);
-  expect(empty.result.output).toContain(timeZone);
-  expect(empty.result.output).toMatch(/partial/i);
-  expect(empty.result.output.split(".")[0]).toBe(`The partial search of mail accessible to ABot this morning in ${timeZone} found no matching mail on this page`);
+  expect(empty.result.content).toContain(timeZone);
+  expect(empty.result.content).toMatch(/partial/i);
+  expect(empty.result.content.split(".")[0]).toBe(`The partial search of mail accessible to ABot this morning in ${timeZone} found no matching mail on this page`);
 });
 
 test("a morning approval after midnight replays the original query and filters the original morning", async () => {
@@ -315,7 +315,7 @@ async function pendingThreadReview(mode: ToolPermissionMode = "full_plus") {
   const first = await host.executor.execute({ handle: host.handle("read_thread"), controls: original });
   if (first.status !== "executed") throw new Error(first.code);
   const proposals = first.result.data?.proposals;
-  expect(first.result.output).toContain("review_gmail_read_thread_access");
+  expect(first.result.content).toContain("review_gmail_read_thread_access");
   expect(first.result.data?.status).toBe("approval_required");
   expect(JSON.stringify(first.result)).not.toContain("private-server-state");
   if (!Array.isArray(proposals)) throw new Error("Missing Gmail choices");

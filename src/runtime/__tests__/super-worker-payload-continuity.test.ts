@@ -96,7 +96,7 @@ test("A6 target-only payload omissions are never revived by the internal source 
   expect(invoke).toHaveBeenCalledOnce();
 });
 
-test("E6 payload omits duplicate reference data while its canonical source keeps the accepted action", async () => {
+test("E6 payload carries the sole adapter body while its canonical source keeps the accepted action", async () => {
   const { payload, invoke, payloadInput, view } =
     await createSuperCompactionSourceFixture();
   const sidecar = readSuperWorkerCompactionSidecar(
@@ -106,13 +106,13 @@ test("E6 payload omits duplicate reference data while its canonical source keeps
     "acceptedAction",
   );
   expect(JSON.parse(sidecar.sources[0]!.content)).not.toHaveProperty(
-    "referenceData",
+    "content",
   );
   expect(JSON.stringify(view)).not.toContain("sourceFingerprint");
   const originalResults = JSON.stringify(payloadInput.settledCapabilityResults);
-  const { referenceData, ...singleCopyEvidence } =
-    payloadInput.settledCapabilityResults[0]!;
-  expect(referenceData).toBeDefined();
+  const singleCopyEvidence = payloadInput.settledCapabilityResults[0]!;
+  expect(singleCopyEvidence).not.toHaveProperty("content");
+  expect(singleCopyEvidence).toHaveProperty("adapterResult.payload.content", "Complete catalog evidence.");
   invoke.mockImplementation(async (input: ModelGatewayInvokeParams) => {
     const context = (input.messages as readonly { content: string }[]).find(
       (message) => message.content.startsWith("Canonical runtime context:\n"),
@@ -121,6 +121,7 @@ test("E6 payload omits duplicate reference data while its canonical source keeps
       context.content.slice("Canonical runtime context:\n".length),
     );
     expect(decoded.settledCapabilityResults).toEqual([singleCopyEvidence]);
+    expect(context.content.split("Complete catalog evidence.")).toHaveLength(2);
     expect(decoded.settledCapabilityResults[0]).not.toHaveProperty(
       "acceptedAction",
     );

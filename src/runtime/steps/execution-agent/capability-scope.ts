@@ -12,6 +12,7 @@ export type ExecutionCapabilityScope = Readonly<{
   codeModeOperationIds: readonly string[];
   remainingExecutions: number;
   allowToolSearch: boolean;
+  initialCatalog?: readonly CapabilityDescriptor[];
 }>;
 
 export function resolveExecutionCapabilityScope(request: RequestExecutionScope,
@@ -22,7 +23,9 @@ export function resolveExecutionCapabilityScope(request: RequestExecutionScope,
   const registry = resolveRequestWorkerCapabilities(request).provider;
   const catalog = remainingExecutions > 0 ? registry.getDescriptors() : [];
   const discovery = projectDiscoveredCapabilityScope(call, catalog, registry.getCodeModeOperationIds?.(), options.codeModeOperationIds);
-  return { ...discovery, remainingExecutions, allowToolSearch: catalog.length > 0 };
+  return { ...discovery, remainingExecutions, allowToolSearch: catalog.length > 0,
+    ...(call.activationCount === 1 && !call.capabilityDiscovery ? { initialCatalog: catalog } : {}),
+  };
 }
 
 export function projectDiscoveredCapabilityScope(call: RoleCallFrame, catalog: readonly CapabilityDescriptor[],

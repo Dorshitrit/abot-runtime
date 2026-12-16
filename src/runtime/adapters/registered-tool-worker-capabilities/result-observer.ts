@@ -10,12 +10,8 @@ import { executionProtocolError } from "./errors.js";
 import { createRegisteredToolWorkerFailureOutcomeFingerprint } from "./failure-outcome-fingerprint.js";
 import {
   attachTargetReferences,
-  boundedSummary,
   captureRegisteredToolResult,
-  projectMutationGrounding,
-  projectObservationOutput,
   projectToolTargetReferences,
-  summarizeCompletedMutation,
   validateToolExecutionResult,
 } from "./result-evidence.js";
 import { isPlainRecord, nonEmpty, safeIssueCode } from "./values.js";
@@ -40,16 +36,14 @@ type ObservedExternalResult = Readonly<{
 export function observeExternalResult(
   input: RegisteredToolNormalInvocationResult,
   expectedEffect: "read_only" | "mutating" | "mixed",
-  directRoot: boolean,
   selectedReferences: readonly RoleCapabilityResultReference[] = [],
 ): ObservedExternalResult {
-  const observed = observeExternalResultLegacy(
+  const observed = classifyExternalResult(
     input,
     expectedEffect,
-    directRoot,
   );
   const exactResult = captureRegisteredToolResult(input, selectedReferences);
-  // Selected controls never changed the legacy failure identity.
+  // Failure identity depends on completed actions, independent of selected controls.
   const completionReferences =
     input.status === "executed"
       ? projectToolTargetReferences(input.completionActions)
@@ -80,10 +74,9 @@ export function observeExternalResult(
   });
 }
 
-function observeExternalResultLegacy(
+function classifyExternalResult(
   input: RegisteredToolNormalInvocationResult,
   expectedEffect: "read_only" | "mutating" | "mixed",
-  directRoot: boolean,
 ): ProjectedExternalResult {
   if (!isPlainRecord(input)) {
     throw executionProtocolError("result_not_object");
@@ -97,7 +90,6 @@ function observeExternalResultLegacy(
       result: Object.freeze({
         outcome: "failed",
         observedEffect: "none",
-        summary: boundedSummary(input.message, directRoot),
       }),
       sourceIssueCode,
     });
@@ -109,13 +101,12 @@ function observeExternalResultLegacy(
   validateToolExecutionResult(result);
   const execution = result as ToolExecutionResult;
   if (expectedEffect === "mixed") {
-    return observeMixedResult(execution, input.completionActions, directRoot);
+    return observeMixedResult(execution, input.completionActions);
   }
   if (expectedEffect === "mutating") {
     return observeMutationResult(
       execution,
       input.completionActions,
-      directRoot,
     );
   }
   if (execution.ok) {
@@ -131,12 +122,10 @@ function observeExternalResultLegacy(
       });
     }
     const references = projectToolTargetReferences(input.completionActions);
-    const observation = projectObservationOutput(output, directRoot);
     return Object.freeze({
       result: Object.freeze({
         outcome: "succeeded",
         observedEffect: "observation",
-        ...observation,
         ...(references.length > 0 ? { references } : {}),
       }),
     });
@@ -146,12 +135,8 @@ function observeExternalResultLegacy(
       outcome: "failed",
       observedEffect:
         execution.data?.currentStateEvidence === true ? "observation" : "none",
-      summary: boundedSummary(
-        nonEmpty(execution.error) ??
-          nonEmpty(execution.output) ??
-          "The observation capability reported an execution failure.",
-        directRoot,
-      ),
+      ...(!nonEmpty(execution.error) && !nonEmpty(execution.content)
+        ? { summary: "The observation capability reported an execution failure." } : {}),
     }),
     sourceIssueCode:
       safeIssueCode(execution.errorCode) ?? "tool_execution_failed",
@@ -161,37 +146,23 @@ function observeExternalResultLegacy(
 function observeMixedResult(
   execution: ToolExecutionResult,
   completionActions: readonly ToolActionSummary[],
-  directRoot: boolean,
 ): ProjectedExternalResult {
-  const output = nonEmpty(execution.output);
   if (confirmsMutation(execution)) {
     const references = projectToolTargetReferences(completionActions);
-    const referenceData = projectMutationGrounding(
-      execution.data?.mutationGrounding,
-      directRoot,
-    );
     return Object.freeze({
       result: Object.freeze({
         outcome: "succeeded",
         observedEffect: "mutation",
-        summary: summarizeCompletedMutation(completionActions),
-        ...(referenceData ? { referenceData } : {}),
         ...(references.length > 0 ? { references } : {}),
       }),
     });
   }
   if (confirmsMixedObservation(execution)) {
-    const observation = output
-      ? projectObservationOutput(output, directRoot)
-      : {
-          summary:
-            "The capability confirmed the requested external state without a mutation.",
-        };
     return Object.freeze({
       result: Object.freeze({
         outcome: "succeeded",
         observedEffect: "observation",
-        ...observation,
+        ...(!nonEmpty(execution.content) ? { summary: "The capability confirmed the requested external state without a mutation." } : {}),
       }),
     });
   }
@@ -206,14 +177,10 @@ function observeMixedResult(
     result: Object.freeze({
       outcome: "failed",
       observedEffect,
-      summary: boundedSummary(
-        nonEmpty(execution.error) ??
-          output ??
-          (execution.ok
+      ...(!nonEmpty(execution.error) && !nonEmpty(execution.content)
+        ? { summary: (execution.ok
             ? "The mixed capability returned no usable observation or mutation evidence."
-            : "The mixed capability reported an execution failure."),
-        directRoot,
-      ),
+            : "The mixed capability reported an execution failure.") } : {}),
     }),
     sourceIssueCode:
       safeIssueCode(execution.errorCode) ??
@@ -226,21 +193,13 @@ function observeMixedResult(
 function observeMutationResult(
   execution: ToolExecutionResult,
   completionActions: readonly ToolActionSummary[],
-  directRoot: boolean,
 ): ProjectedExternalResult {
-  const output = nonEmpty(execution.output);
   if (confirmsMutation(execution)) {
     const references = projectToolTargetReferences(completionActions);
-    const referenceData = projectMutationGrounding(
-      execution.data?.mutationGrounding,
-      directRoot,
-    );
     return Object.freeze({
       result: Object.freeze({
         outcome: "succeeded",
         observedEffect: "mutation",
-        summary: summarizeCompletedMutation(completionActions),
-        ...(referenceData ? { referenceData } : {}),
         ...(references.length > 0 ? { references } : {}),
       }),
     });
@@ -256,14 +215,10 @@ function observeMutationResult(
     result: Object.freeze({
       outcome: "failed",
       observedEffect,
-      summary: boundedSummary(
-        nonEmpty(execution.error) ??
-          output ??
-          (execution.ok
+      ...(!nonEmpty(execution.error) && !nonEmpty(execution.content)
+        ? { summary: (execution.ok
             ? "The capability returned no explicit mutation evidence."
-            : "The mutation capability reported an execution failure."),
-        directRoot,
-      ),
+            : "The mutation capability reported an execution failure.") } : {}),
     }),
     sourceIssueCode:
       safeIssueCode(execution.errorCode) ??
@@ -272,7 +227,6 @@ function observeMutationResult(
 }
 export {
   attachTargetReferences,
-  boundedSummary,
   projectSelectedTargetReferences,
   requireCapabilityAdapterResult,
 } from "./result-evidence.js";

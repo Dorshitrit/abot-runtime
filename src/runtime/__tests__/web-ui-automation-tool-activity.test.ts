@@ -25,7 +25,7 @@ function declaredEvent(params: Record<string, unknown>, output: string,
   const meta = overrides.name === "tool.started"
     ? buildToolStartEventMetadata(call, definition)
     : buildToolCompletedEventMetadata(call, { tool, ok: overrides.ok !== false,
-      output, producedNewInformation: true, progress: false }, definition);
+      content: output, producedNewInformation: true, progress: false }, definition);
   return event(meta || {}, { tool, ...overrides });
 }
 

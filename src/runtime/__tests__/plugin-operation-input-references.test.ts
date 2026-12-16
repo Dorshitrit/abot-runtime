@@ -29,12 +29,12 @@ function declaredOperation(raw: ReturnType<typeof manifest>) {
 
 function executed(data: Record<string, unknown>, ok = true): ToolExecutionResult {
   return {
-    tool: "test_read", ok, output: "ticket: user-supplied-lookalike", producedNewInformation: true, data,
+    tool: "test_read", ok, content: "ticket: user-supplied-lookalike", producedNewInformation: true, data,
   };
 }
 
 describe("plugin-issued operation inputs", () => {
-  it("retains the real read and edit declarations through registration", () => {
+  it("retains the read, create, edit and insert declarations through registration", () => {
     const parsed = parseAgentPluginManifest(manifest(), "filesystem-ea");
     const projected = projectManifestRuntimeContract({
       manifest: parsed, pluginRoot, manifestPath: resolve(pluginRoot, "plugin.json"),
@@ -42,7 +42,7 @@ describe("plugin-issued operation inputs", () => {
     const declarations = projected.capabilities.flatMap(({ normalInvocation }) =>
       normalInvocation.operations.map(operation => operation.resultReferences));
     const binding = ["edit_text", "insert_text_after"].map(consumerOperationId => ({ ...declaration, dataField: "range_ref", consumerOperationId }));
-    expect(declarations).toEqual([binding, binding, binding, undefined]);
+    expect(declarations).toEqual([binding, binding, binding, binding]);
   });
 
   it.each([
@@ -75,7 +75,7 @@ describe("plugin-issued operation inputs", () => {
     expect(projectOperationInputReferences(result)).toEqual({});
     expect(projectOperationInputReferences(executed({}), operation)).toEqual({});
     expect(projectOperationInputReferences(executed({ ticket: literal }, false), operation)).toEqual({});
-    expect(projectOperationInputReferences({ ...result, output: "" }, operation)).toEqual({});
+    expect(projectOperationInputReferences({ ...result, content: "" }, operation)).toEqual({});
     expect(projectOperationInputReferences(result, { ...operation, effect: "mutating" })).toEqual({});
     for (const ticket of ["", " ", "x".repeat(257), 12, { ticket: literal }])
       expect(projectOperationInputReferences(executed({ ticket }), operation)).toEqual({});

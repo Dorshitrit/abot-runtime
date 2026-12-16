@@ -68,7 +68,7 @@ export async function fullTargetContextFixture(
   }
   const registration = targetRegistration(staged);
   const execute = vi.fn<ToolRegistry["execute"]>(async toolCall => ({
-    ok: true, tool: toolCall.tool, output: "Committed the selected change.",
+    ok: true, tool: toolCall.tool, content: "Committed the selected change.",
     progress: true, producedNewInformation: true,
     data: { mutationEvidence: true },
     actions: [{ type: "refine_target", target: String(toolCall.params.path) }],

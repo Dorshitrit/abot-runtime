@@ -64,7 +64,7 @@ function boundOperation(
     if (operation === "system_targets") {
       const observation = observeCapturedSystemTargets(input.snapshot, input.sandboxRequired);
       return successResult({
-        output: JSON.stringify(observation),
+        content: JSON.stringify(observation),
         data: {
           ...observation,
           observationMeta: { kind: "volatile_external", carryPolicy: "never" },

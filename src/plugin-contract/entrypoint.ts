@@ -1,3 +1,4 @@
+export type { ResultContent } from "../capabilities/result-content.js";
 import type {
   ResolvedRuntimeToolPath,
   RuntimeToolPathError,

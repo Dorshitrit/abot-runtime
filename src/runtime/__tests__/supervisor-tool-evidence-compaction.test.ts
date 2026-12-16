@@ -42,7 +42,7 @@ test.each([false, true])("fresh Supervisor receipts compact and restore with dis
   expect(fresh.sourceFingerprint).not.toBe(f.fullSource.sourceFingerprint);
   expect(fresh.content).toContain(freshSummary);
   expect(fresh.content).not.toContain("HIDDEN_ADAPTER_BODY");
-  expect(fresh.content).not.toContain("referenceData");
+  expect(fresh.content).not.toContain("content");
   const controller = f.controller(evidence);
   const messages: readonly ChatMessage[] = [
     { role: "system", content: "Preserve the observed facts when responding." },
@@ -148,7 +148,7 @@ async function fixture(throughPlanner: boolean) {
   const executionId = base.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
   await commit(base.ledger, { authority: "runtime", type: "settle_capability_execution",
     callId: base.call.callId, executionId, outcome: "succeeded", observedEffect: "observation",
-    summary: freshSummary, outcomeFingerprint: "succeeded", referenceData: "HIDDEN_REFERENCE_DATA",
+    summary: freshSummary, outcomeFingerprint: "succeeded", content: "HIDDEN_CONTENT",
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
       ok: true, payload: { content: "HIDDEN_ADAPTER_BODY" } },
   });

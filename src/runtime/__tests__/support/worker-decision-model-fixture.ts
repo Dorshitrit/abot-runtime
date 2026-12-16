@@ -3,6 +3,7 @@ import type { ChatMessage } from "../../../model-gateway/types.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import type { RequestRunnerConfig } from "../../config/runner/contracts.js";
 import type { ModelGatewayClient } from "../../ports.js";
+import { workerModelSelection } from "./worker-evidence-script.js";
 
 const steps = {
   [MODEL_STEPS.WORKER_EVIDENCE]: "worker.evidence",
@@ -65,7 +66,7 @@ export function createWorkerEvidenceModel(invoke: ModelGatewayClient["invoke"]) 
     };
     return {
       ...result,
-      text: JSON.stringify({ ...envelope, decision: fused ? { assessment, selection } : assessment }),
+      text: JSON.stringify({ ...envelope, decision: fused ? { assessment, selection: workerModelSelection(selection) } : assessment }),
       meta: result?.meta ?? {},
     };
   });

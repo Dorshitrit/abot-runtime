@@ -124,10 +124,10 @@ describe("bundled plugins with request-scoped working directories", () => {
         ok: true,
         data: { logicalRoot: ".", itemCount: 1 },
       });
-      expect(search.output).not.toContain("sibling");
-      expect(search.output).not.toContain("project-a/");
-      expect(search.output).not.toContain("project-b");
-      const returnedPath = search.output.match(
+      expect(search.content).not.toContain("sibling");
+      expect(search.content).not.toContain("project-a/");
+      expect(search.content).not.toContain("project-b");
+      const returnedPath = search.content.match(
         /^- (needle\.txt)(?::1:.*)?$/m,
       )?.[1];
       expect(returnedPath).toBe("needle.txt");
@@ -136,8 +136,8 @@ describe("bundled plugins with request-scoped working directories", () => {
         params: { path: returnedPath },
       });
       expect(read.ok).toBe(true);
-      expect(read.output).toContain("needle projectAOnly");
-      expect(read.output).not.toContain("configuredOnly");
+      expect(read.content).toContain("needle projectAOnly");
+      expect(read.content).not.toContain("configuredOnly");
     },
   );
 
@@ -165,14 +165,14 @@ describe("bundled plugins with request-scoped working directories", () => {
         ],
       },
     });
-    expect(result.output).not.toContain("sibling-trap");
-    expect(result.output).not.toContain("configuredOnly");
+    expect(result.content).not.toContain("sibling-trap");
+    expect(result.content).not.toContain("configuredOnly");
     const read = await a.execute({
       tool: "dev_view",
       params: { path: "src/app.ts" },
     });
     expect(read.ok).toBe(true);
-    expect(read.output).toContain("projectAOnly");
+    expect(read.content).toContain("projectAOnly");
   });
 
   test.each([
@@ -198,17 +198,17 @@ describe("bundled plugins with request-scoped working directories", () => {
           ok: true,
           data: { location: "agent_work", path: call.params.path },
         });
-        expect(results[index]!.output).toContain(marker);
+        expect(results[index]!.content).toContain(marker);
         for (const other of [
           "projectAOnly",
           "projectBOnly",
           "configuredOnly",
         ].filter((value) => value !== marker)) {
-          expect(results[index]!.output).not.toContain(other);
+          expect(results[index]!.content).not.toContain(other);
         }
       }
       const repeated = await a.execute(call);
-      expect(repeated.output).toContain("projectAOnly");
+      expect(repeated.content).toContain("projectAOnly");
       expect(JSON.stringify(config)).toBe(beforeConfig);
       expect(process.cwd()).toBe(beforeCwd);
     },
@@ -235,7 +235,7 @@ describe("bundled plugins with request-scoped working directories", () => {
       ok: true,
       data: { logicalRoot: "workspace", itemCount: 1 },
     });
-    expect(search!.output).toContain("- workspace/needle.txt");
+    expect(search!.content).toContain("- workspace/needle.txt");
     expect(project).toMatchObject({
       ok: true,
       data: {
@@ -248,18 +248,18 @@ describe("bundled plugins with request-scoped working directories", () => {
       ok: true,
       data: { location: "workspace", path: "workspace/marker.json" },
     });
-    expect(json!.output).toContain("workspaceOnly");
+    expect(json!.content).toContain("workspaceOnly");
     expect(outline).toMatchObject({
       ok: true,
       data: { location: "workspace", path: "workspace/src/app.ts" },
     });
-    expect(outline!.output).toContain("workspaceOnly");
+    expect(outline!.content).toContain("workspaceOnly");
     const read = await a.execute({
       tool: "dev_view",
       params: { path: "workspace/needle.txt" },
     });
     expect(read.ok).toBe(true);
-    expect(read.output).toContain("needle workspaceOnly");
+    expect(read.content).toContain("needle workspaceOnly");
   });
 
   test("disk probes use request-relative paths and preserve the default host root", async () => {
@@ -310,7 +310,7 @@ describe("bundled plugins with request-scoped working directories", () => {
     for (const call of calls) {
       const result = await implementations[call.tool]!(call.params);
       expect(result.ok).toBe(true);
-      expect(result.output).toContain("configuredOnly");
+      expect(result.content).toContain("configuredOnly");
     }
     const orientation = await implementations.inspect_project!({ path: ".", depth: 0 });
     expect(orientation).toMatchObject({

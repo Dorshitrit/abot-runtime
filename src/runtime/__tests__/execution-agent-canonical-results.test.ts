@@ -55,7 +55,7 @@ async function settle(fixture: Fixture, settlement: Settlement) {
     result: {
       ok: settlement.rawOk,
       tool: "example_plugin",
-      output: exactOutput,
+      content: exactOutput,
       producedNewInformation: true,
       ...(settlement.mutationEvidence !== undefined
         ? { data: { mutationEvidence: settlement.mutationEvidence } }
@@ -142,6 +142,8 @@ describe("EA canonical execution result consistency", () => {
         head,
         head.state.capabilityExecutions[0]!,
       );
+      expect(head.state.capabilityExecutions[0]).not.toHaveProperty("assessment");
+      expect(canonical).not.toHaveProperty("summary");
       const controls = projectSelectedControlsEvidence({
         requestId: fixture.request.requestId,
         head,
@@ -185,7 +187,6 @@ describe("EA canonical execution result consistency", () => {
             capabilityId: canonical.capabilityId,
             outcome: canonical.outcome,
             observedEffect: canonical.observedEffect,
-            summary: canonical.summary,
             adapterResult: exactResult,
           },
         });
@@ -193,7 +194,7 @@ describe("EA canonical execution result consistency", () => {
         const action = input.messages[input.messages.indexOf(message) - 1]!;
         expect(action.role).toBe("assistant");
         expect(action.toolCalls?.[0]?.callId).toBe(executionId);
-        expect(envelope.result.adapterResult.result.output).toBe(exactOutput);
+        expect(envelope.result.adapterResult.result.content).toBe(exactOutput);
         expect(controls.view.results[0]).toMatchObject(envelope.result);
       }
       expect(toolResult(inputs[0]!.messages).message).toEqual(
@@ -237,8 +238,8 @@ describe("EA canonical execution result consistency", () => {
     }
   });
 
-  test.each(["outcome", "observedEffect", "summary"] as const)(
-    "rejects a settled record missing canonical %s instead of trusting raw ok",
+  test.each(["outcome", "observedEffect", "assessment"] as const)(
+    "rejects a settled record with invalid canonical %s instead of trusting raw ok",
     async (field) => {
       const fixture = await createControlsEvidenceFixture();
       await settle(fixture, missingMutationEvidence);
@@ -248,7 +249,7 @@ describe("EA canonical execution result consistency", () => {
         state: {
           ...head.state,
           capabilityExecutions: head.state.capabilityExecutions.map(
-            (execution) => ({ ...execution, [field]: null }),
+            (execution) => ({ ...execution, [field]: field === "assessment" ? { content: "" } : null }),
           ),
         },
       };
@@ -289,10 +290,11 @@ describe("EA canonical execution result consistency", () => {
     expect(source).toBeDefined();
     const sourceMessage = JSON.parse(source!.content);
     expect(sourceMessage).toEqual(toolResult(native).message);
-    expect(JSON.parse(sourceMessage.content).result).toMatchObject({
+    const receipt = JSON.parse(sourceMessage.content).result;
+    expect(receipt).not.toHaveProperty("summary");
+    expect(receipt).toMatchObject({
       outcome: "failed",
       observedEffect: "none",
-      summary: exactOutput.trim(),
       adapterResult: exactResult,
     });
   });

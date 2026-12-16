@@ -35,14 +35,15 @@ function originalResult(body = "EXACT_ORIGINAL_REFERENCE"): WorkerSettledCapabil
     declaredEffect: "observation",
     outcome: "succeeded",
     observedEffect: "observation",
-    summary: "Observed the requested value.",
-    referenceData: body,
     adapterResult: {
-      kind: "generic_capability_result_v1",
-      authority: "capability_adapter",
+      kind: "registered_tool_execution_result_v1",
+      authority: "registered_plugin",
       status: "executed",
-      ok: true,
-      payload: { nested: { observation: body } },
+      result: {
+        ok: true, tool: "example", content: body, producedNewInformation: true,
+        summary: "Observed the requested value.",
+        data: { eventMeta: { outputPreview: body.slice(0, 512) } },
+      },
     } as const,
   });
 }
@@ -139,12 +140,15 @@ test.each(["root", "worker"] as const)(
   },
 );
 
-test("SUPER Worker canonical source overrides take precedence over payload aliases", async () => {
+test("SUPER Worker canonical source overrides take precedence over displayed payload references", async () => {
   const mixed = await mixedWorkerFixture(false, "Target evidence.");
   const fixture = await createControlsEvidenceFixture();
   const sidecar = readSuperWorkerCompactionSidecar(mixed.view)!;
   expect(sidecar).toBeDefined();
-  const representation = projectPayloadSettledEvidence(mixed.view.results as readonly WorkerSettledCapabilityResult[]);
+  const representation = projectPayloadSettledEvidence(
+    mixed.view.results as readonly WorkerSettledCapabilityResult[],
+    row => ({ ...row, contentRef: "runtime_payload_target_content_v1" }),
+  );
   expect(representation.resultSourceOverrides).toHaveLength(2);
   const snapshot = captureRequestContextCompaction(mixed.store);
   const restored = restoreRequestContextCompaction(JSON.parse(JSON.stringify(snapshot)));
@@ -191,13 +195,14 @@ test("duplicate removal lowers context admission pressure without reducing facts
   expect(requiresContextCompaction(true, assessRequestMessagesBudget({
     messages: [payloadMessage(projection.results)], budget: matchingBudget,
   }))).toBe(false);
-  expect(projection.results[0]).toHaveProperty("adapterResult", original.adapterResult);
+  expect(projection.results[0]).toHaveProperty("adapterResult.result.content", "COMPLETE_EVIDENCE ".repeat(900));
+  expect(projection.resultSourceOverrides[0]?.content).toBe(JSON.stringify(original));
 });
 
 test("an already verified EA digest stays a receipt and never becomes a new payload compaction source", async () => {
   const fixture = await createControlsEvidenceFixture();
   const original = originalResult();
-  const { adapterResult: _adapter, referenceData: _reference, ...metadata } = original;
+  const { adapterResult: _adapter, ...metadata } = original;
   const receipt = { ...metadata, compactedSourceRef: "tool-result:capability-execution-1" };
   const representation = projectPayloadSettledEvidence([receipt]);
   const controller = createModelStepCompactionController(fixture.request, {
@@ -241,10 +246,12 @@ test("new payload compaction registers the original bytes despite the smaller mo
   fixture.invoke.mockImplementation(async (input) => {
     expect(input.modelStep).toBe("context.compact");
     const envelope = readCompactionEnvelope(input.messages as readonly ChatMessage[]);
+    const visible = JSON.stringify(representation.results[0]);
+    expect(visible).not.toContain("outputPreview");
     expect(envelope.newSources).toMatchObject([{
       sourceRef: checkpoint.sourceDigests[0]!.sourceRef,
-      sourceFingerprint: hash(JSON.stringify(original)),
-      content: JSON.stringify(original),
+      sourceFingerprint: hash(visible),
+      content: visible,
     }]);
     return {
       text: JSON.stringify({

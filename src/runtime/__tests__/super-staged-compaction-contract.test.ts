@@ -163,7 +163,7 @@ test("S8: multiple Workers preserve separate evidence through independent SUPER 
   expect(children.map(child => child.resultRef)).toEqual(["result-1", "result-2"]);
   const reports = children.filter(child => !child.summaryProjection).map(child => {
     const report = JSON.parse(child.summary);
-    const covered = report.evidence.requestToolResults.semanticCheckpoint.coveredSources;
+    const covered = child.evidence.requestToolResults.semanticCheckpoint.coveredSources;
     const checkpoint = checkpoints.find(entry => entry.callId === report.callId)!;
     for (const source of checkpoint.sourceDigests) {
       if (source.sourceRef !== dependencyResultSourceRef("result-1")) {
@@ -177,7 +177,7 @@ test("S8: multiple Workers preserve separate evidence through independent SUPER 
         summary: digest, summaryProjection: { kind: "compacted_result_handoff", ...identity },
       }]);
     }
-    return report;
+    return { ...report, evidence: child.evidence };
   });
   expect(reports.map(report => report.callId)).toEqual(["call-4"]);
   expect(reports.flatMap((report) => report.executionOutcomes.map(({ executionId }: { executionId: string }) => executionId)))

@@ -18,6 +18,7 @@ import type {
   ToolRoutingCapability,
 } from "../../../capabilities/tool-types.js";
 import type { CapabilityAdapterResult } from "../capability-adapters/result.js";
+import type { ResultContent } from "../capability-adapters/result-content.js";
 import type {
   BoundApprovalDecision,
   WorkerCapabilityApprovalWait,
@@ -171,30 +172,25 @@ export type WorkerCapabilityExecutionFreshness = Readonly<{
   subscribe?(onSuperseded: () => void): () => void;
 }>;
 
-export type WorkerCapabilityAdapterResult =
+/** Independent adapter text. Registered text lives in the exact result. */
+export type WorkerCapabilityAdapterResult = Readonly<Partial<ResultContent> & {
+  references?: readonly RoleCapabilityResultReference[];
+  exactResult?: CapabilityAdapterResult;
+}> & (
   | Readonly<{
       outcome: "succeeded";
       observedEffect: RoleCapabilityEffect;
-      summary: string;
-      referenceData?: string;
-      references?: readonly RoleCapabilityResultReference[];
-      /** Canonical adapter-owned result persisted for every settled execution. */
-      exactResult?: CapabilityAdapterResult;
     }>
   | Readonly<{
       outcome: "failed";
       observedEffect: WorkerCapabilityObservedEffect;
-      summary: string;
-      referenceData?: string;
-      references?: readonly RoleCapabilityResultReference[];
-      /** Canonical adapter-owned result persisted for every settled execution. */
-      exactResult?: CapabilityAdapterResult;
       /**
        * Opaque adapter-owned stable failure identity. `null` explicitly opts
        * this one failure out of supervision; omission is a contract violation.
        */
       failureOutcomeFingerprint: string | null;
-    }>;
+    }>
+);
 
 export type WorkerCapabilityAdapterExecutionInput<TContext> = Readonly<{
   context: TContext;
@@ -283,8 +279,7 @@ export type WorkerSettledCapabilityResult = Readonly<{
   declaredEffect: RoleCapabilityDeclaredEffect;
   outcome: RoleCapabilityExecutionOutcome;
   observedEffect: RoleCapabilityObservedEffect;
-  summary: string;
-  referenceData?: string;
+  assessment?: Readonly<ResultContent>;
   references?: readonly RoleCapabilityResultReference[];
   /** Exact evidence owned by this producing call. */
   adapterResult: CapabilityAdapterResult;

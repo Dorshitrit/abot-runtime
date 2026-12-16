@@ -1,5 +1,6 @@
 import { resolveExecutionEvidenceCheckpoint } from "./execution-compaction-checkpoint-selection.js";
 import { isDeepStrictEqual } from "node:util";
+import type { ResultContent } from "../../capabilities/result-content.js";
 import { type SemanticCompactionDigest } from "./semantic-compaction/contracts.js";
 import type { RequestContextCompactionStore } from "./semantic-compaction/store.js";
 
@@ -9,6 +10,7 @@ type ExecutionEvidenceIdentity = Readonly<{
   invocationAttempt: number;
   capabilityId: string;
   adapterResult: unknown;
+  assessment?: Readonly<ResultContent>;
 }>;
 
 export type ExecutionCompactedSource = SemanticCompactionDigest &
@@ -77,7 +79,8 @@ export function matchesCompactedExecutionResult(
   const covered = compactionRecord(envelope.result);
   if (covered?.executionId !== result.executionId) return false;
   if (covered.capabilityId !== result.capabilityId) return false;
-  return isDeepStrictEqual(covered.adapterResult, result.adapterResult);
+  return isDeepStrictEqual(covered.assessment, result.assessment) &&
+    isDeepStrictEqual(covered.adapterResult, result.adapterResult);
 }
 
 function readCompactionRecord(

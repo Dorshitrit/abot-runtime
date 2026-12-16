@@ -101,7 +101,7 @@ describe("local-search streaming ripgrep boundary", () => {
         truncation: { sourceTruncated: false },
       },
     });
-    expect(result.output).toContain("- needle-\uFFFD-file.txt");
+    expect(result.content).toContain("- needle-\uFFFD-file.txt");
   });
 
   test("stops a large content stream after proving truncation", async () => {
@@ -132,9 +132,9 @@ describe("local-search streaming ripgrep boundary", () => {
         },
       },
     });
-    expect(result.output).toContain("large.txt:1:streaming-boundary-token");
-    expect(result.output).toContain("large.txt:3:streaming-boundary-token");
-    expect(result.output).not.toContain("large.txt:4:streaming-boundary-token");
+    expect(result.content).toContain("large.txt:1:streaming-boundary-token");
+    expect(result.content).toContain("large.txt:3:streaming-boundary-token");
+    expect(result.content).not.toContain("large.txt:4:streaming-boundary-token");
   });
 
   test("reports omitted content when filename matches fill a both-mode budget", async () => {
@@ -167,9 +167,9 @@ describe("local-search streaming ripgrep boundary", () => {
         },
       },
     });
-    expect(result.output).toContain("Filename matches:");
-    expect(result.output).not.toContain("Content matches:");
-    expect(result.output).toContain("Additional matches were omitted.");
+    expect(result.content).toContain("Filename matches:");
+    expect(result.content).not.toContain("Content matches:");
+    expect(result.content).toContain("Additional matches were omitted.");
   });
 
   test("budgets the complete serialized result for multibyte and control-heavy matches", async () => {
@@ -194,9 +194,9 @@ describe("local-search streaming ripgrep boundary", () => {
         truncation: { truncated: true },
       },
     });
-    expect(result.output).toContain("界");
-    expect(result.output).toContain("�");
-    expect(result.output).not.toContain("\u001b");
+    expect(result.content).toContain("界");
+    expect(result.content).toContain("�");
+    expect(result.content).not.toContain("\u001b");
     expect(
       Buffer.byteLength(JSON.stringify(result), "utf8"),
     ).toBeLessThanOrEqual(PLUGIN_RESULT_SERIALIZED_MAX_BYTES);
@@ -302,7 +302,7 @@ describe("local-search streaming ripgrep boundary", () => {
       ok: true,
       data: { itemCount: 1 },
     });
-    expect(insensitive.output).toContain("Needle-File.txt");
+    expect(insensitive.content).toContain("Needle-File.txt");
     expect(sensitive).toMatchObject({
       ok: true,
       data: { itemCount: 0 },
@@ -332,7 +332,7 @@ describe("local-search streaming ripgrep boundary", () => {
         ok: true,
         data: { itemCount: 1, hasData: true },
       });
-      expect(result.output).toContain("needle.txt");
+      expect(result.content).toContain("needle.txt");
     },
   );
 });
@@ -393,7 +393,7 @@ describe("local-search termination failures", () => {
       expect(next).toMatchObject({
         ok: true, data: { itemCount: 1, truncation: { sourceTruncated: false } },
       });
-      expect(next.output).toContain("needle.txt");
+      expect(next.content).toContain("needle.txt");
     },
   );
 

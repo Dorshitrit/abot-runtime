@@ -1,4 +1,5 @@
-export const EXECUTION_LOOKUP_GUIDANCE = "Use the evidence already in context. If a specific detail is missing, use a targeted lookup. Read broadly when the task requires the full context.";
+export const EXECUTION_LOOKUP_GUIDANCE = "Use the evidence already in context. If a specific detail is missing, use a targeted lookup. Read broadly when the task requires the full context. " +
+  "For a missing personal fact, check the user's source constraint first. If restricted, report what that source showed and stop, even on a miss. Otherwise try a different likely private source before giving up. For local records, inspect the folder listing rather than guessing keywords. Stop when answered or out of concrete leads.";
 
 /** Decision-only policy; source evidence remains in its canonical context lane. */
 export const EXECUTION_EVIDENCE_REUSE_INSTRUCTIONS = [

@@ -36,7 +36,7 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
     const root = fixture.config.paths.agentWorkDir;
     await mkdir(join(root, "LUNA"));
     const systemExecute = vi.fn(async () =>
-      successResult({ output: "The selected OS command completed." }),
+      successResult({ content: "The selected OS command completed." }),
     );
     const modules = [
       ...runtimePluginsToToolModules(

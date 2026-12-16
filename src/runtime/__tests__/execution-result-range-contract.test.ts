@@ -30,9 +30,11 @@ describe.each(["standard", "stable"] as const)("saved-result selection on the %s
   test.each([
     read,
     { ...read, field: "stdout", startLine: 1, endLine: 1 },
-    { ...read, field: "output", resultRef: "ref-from-search", endLine: 123_456 },
+    { ...read, field: "content", resultRef: "ref-from-search", endLine: 123_456 },
+    { ...read, field: "change", resultRef: "ref-from-search", endLine: 1 },
     search,
     { ...search, query: "🙂".repeat(256) },
+    { ...search, query: [" name ", "name", "🙂".repeat(256), "[.*]"] },
   ])("returns the literal query or inclusive line selection verbatim %#", (decision) => {
     expect(validate(decision)).toEqual({ schemaAccepts: true, parsed: { ok: true, decision } });
   });
@@ -52,6 +54,11 @@ describe.each(["standard", "stable"] as const)("saved-result selection on the %s
     { ...search, query: "x".repeat(257) },
     { ...search, field: "stderr" },
     { ...search, query: 123 },
+    { ...search, query: [] },
+    { ...search, query: ["a", "b", "c", "d", "e"] },
+    { ...search, query: ["ok", ""] },
+    { ...search, query: ["ok", 1] },
+    { ...search, query: ["ok", "x".repeat(257)] },
     { ...search, cursor: "old-ref" },
     { ...search, workPlan: { mode: "adopt", sourceResultRef: "plan-1", itemUpdates: [] } },
     { action: "read_result_range", resultRef: "opaque-source", field: "stderr", offset: -1 },
@@ -63,6 +70,7 @@ describe.each(["standard", "stable"] as const)("saved-result selection on the %s
   test.each([
     { ...read, startLine: 5, endLine: 4 },
     { ...search, query: "first\r\nsecond" },
+    { ...search, query: ["ok", "not\none line"] },
   ])("rejects invalid line selections and multiline queries at runtime %#", (decision) => {
     expect(validate(decision).parsed).toMatchObject({ ok: false });
   });

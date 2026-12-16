@@ -14,7 +14,7 @@ test.each([
 ])("sends a reference-free search and its coverage to the writer after another lookup ($truncated)", async ({ query, truncated }) => {
   const diagnostic = "observed failure";
   const f = await createRetainedResultFixture({
-    output: "Observation.", stdout: "row of saved output\n".repeat(2500),
+    content: "Observation.", stdout: "row of saved output\n".repeat(2500),
     stderr: diagnostic + "\n" + "\u0000".repeat(256),
   });
   const version = f.steering.snapshot().version;

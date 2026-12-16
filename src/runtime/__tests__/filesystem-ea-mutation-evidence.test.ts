@@ -39,20 +39,20 @@ test.each([
   await writeFile(file, content);
   const observed = await request.port.execute({ tool: "read_text", params: { path: "code.txt", start_line: 2, end_line: 2 } });
   const first = await request.prepareBody("edit_text", { path: "code.txt", range_ref: observed.data?.range_ref },
-    observed.output.split("Content:\n")[1]!.replace("first = 1", "first = 3"));
+    observed.content.split("Content:\n")[1]!.replace("first = 1", "first = 3"));
   const firstResult = await first.prepared.execute();
   expect(firstResult).toMatchObject({ status: "executed", result: { ok: true } });
   if (firstResult.status !== "executed") throw new Error("expected_execution");
   expect(await readFile(file)).toEqual(Buffer.from(content.replace("first = 1", "first = 3")));
 
   const transported = JSON.parse(JSON.stringify(firstResult.result));
-  expect(transported.data?.mutationGrounding).toBe(firstResult.result.data?.mutationGrounding);
-  const committedText = changedTextFrom(transported.data?.mutationGrounding);
+  expect(transported.change?.content).toBe(firstResult.result.change?.content);
+  const committedText = changedTextFrom(transported.change?.content);
   expect(content.replace("first = 1", "first = 3")).toContain(committedText);
   expect(committedText).toContain("last = 2");
   const fresh = await request.port.execute({ tool: "read_text", params: { path: "code.txt", start_line: 3, end_line: 3 } });
   const second = await request.prepareBody("edit_text", { path: "code.txt", range_ref: fresh.data?.range_ref },
-    fresh.output.split("Content:\n")[1]!.replace("last = 2", "last = 4"));
+    fresh.content.split("Content:\n")[1]!.replace("last = 2", "last = 4"));
   expect(await second.prepared.execute()).toMatchObject({ result: { ok: true } });
   expect(await readFile(file)).toEqual(Buffer.from(
     content.replace("first = 1", "first = 3").replace("last = 2", "last = 4"),
@@ -71,13 +71,13 @@ test("large-file mutation evidence retains exact local bytes without unrelated d
   await writeFile(file, content);
   const observed = await request.port.execute({ tool: "read_text", params: { path: "large.txt", locator: "target = 1", context_lines: 1 } });
   const first = await request.prepareBody("edit_text", { path: "large.txt", range_ref: observed.data?.range_ref },
-    observed.output.split("Content:\n")[1]!.replace("target = 1", "target = 3"));
+    observed.content.split("Content:\n")[1]!.replace("target = 1", "target = 3"));
   const firstResult = await first.prepared.execute();
   expect(firstResult).toMatchObject({ result: { ok: true, data: {
     truncation: { groundingCoverage: "changed_window", groundingTruncated: false },
   } } });
   if (firstResult.status !== "executed") throw new Error("expected_execution");
-  const grounding = String(firstResult.result.data?.mutationGrounding);
+  const grounding = String(firstResult.result.change?.content);
   expect(grounding.length).toBeLessThanOrEqual(32_768);
   expect(grounding).not.toContain("far-start-only");
   expect(grounding).not.toContain("far-end-only");
@@ -86,7 +86,7 @@ test("large-file mutation evidence retains exact local bytes without unrelated d
   expect(content.replace("target = 1", "target = 3")).toContain(committedText);
   const fresh = await request.port.execute({ tool: "read_text", params: { path: "large.txt", locator: "target = 3", context_lines: 1 } });
   const second = await request.prepareBody("edit_text", { path: "large.txt", range_ref: fresh.data?.range_ref },
-    fresh.output.split("Content:\n")[1]!.replace("target = 3", "target = 4"));
+    fresh.content.split("Content:\n")[1]!.replace("target = 3", "target = 4"));
   expect(await second.prepared.execute()).toMatchObject({ result: { ok: true } });
   expect(await readFile(file)).toEqual(Buffer.from(content.replace("target = 1", "target = 4")));
 });

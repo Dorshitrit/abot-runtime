@@ -136,7 +136,7 @@ describe("Plugin discovery metadata", () => {
   it("finds an eligible operation by plugin description without exposing the plugin catalog", async () => {
     const fixture = await filesystemScopeFixture("execution-agent-v1");
     const execute = vi.fn<ToolModuleDeclaration["implementation"]>(async () =>
-      successResult({ output: "The exact selected fixture item was observed." }),
+      successResult({ content: "The exact selected fixture item was observed." }),
     );
     const registry = createConfiguredToolRegistry(fixture.config, [{
       definition: {

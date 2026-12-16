@@ -26,7 +26,7 @@ export function retainedOutputFailure(
           ? "exec_output_storage_failed"
           : "exec_output_delivery_pending",
       message,
-      ...(writes.summary ? { output: message + "\n" + writes.summary } : {}),
+      ...(writes.change ? { change: writes.change } : {}),
       data: {
         processId: snapshot.processId,
         processStatus: snapshot.status,

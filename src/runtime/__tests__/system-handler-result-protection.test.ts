@@ -28,7 +28,7 @@ describe.each(systemProtectionOwners)("$owner protected handler receipts", ({ pr
       host: { kernelRelease: "[REDACTED]" },
       targets: [{ id: "windows", available: false }, { id: "macos", available: false, reason: "[REDACTED]" }],
     });
-    expect(JSON.parse(receipt.output)).toMatchObject({ host: { kernelRelease: "[REDACTED]" } });
+    expect(JSON.parse(receipt.content)).toMatchObject({ host: { kernelRelease: "[REDACTED]" } });
     expect(JSON.stringify(receipt)).not.toContain("synthetic-private");
   });
 
@@ -106,7 +106,7 @@ describe.each(systemProtectionOwners)("$owner protected handler receipts", ({ pr
       data: { processStatus: "timeout", outputTruncated: true, spawnedProcess: { pid: 123 } },
     });
     expect(receipt).not.toHaveProperty("exitCode");
-    expect(receipt.output).not.toContain("STDOUT excerpt:\nordinary partial fragment");
+    expect(receipt.content).not.toContain("STDOUT excerpt:\nordinary partial fragment");
   });
 
   test("full error message is scanned before failure formatting", async () => {
@@ -114,7 +114,7 @@ describe.each(systemProtectionOwners)("$owner protected handler receipts", ({ pr
     const handlers = createSystemHandlers(vi.fn(), resolve, undefined, protection);
     const receipt = await handlers.system_command!(command);
     expect(receipt).toMatchObject({
-      ok: false, errorCode: "system_authorization_required", error: "[REDACTED]", output: "[REDACTED]",
+      ok: false, errorCode: "system_authorization_required", error: "[REDACTED]", content: "[REDACTED]",
       data: { humanActionRequired: true },
     });
   });
@@ -178,10 +178,38 @@ test.each([
       spawnedProcess: { pid: 123, pidNamespace: "runtime_os", identitySource: "spawn_arguments", executable: "[REDACTED]" },
     },
   });
-  expect(receipt.output).toContain("The operation was dispatched.");
-  expect(receipt.output).toContain("the command was not replayed");
+  expect(receipt.content).toContain("The operation was dispatched.");
+  expect(receipt.content).toContain("the command was not replayed");
+  expect(receipt).not.toHaveProperty("change");
   expect(receipt.data).not.toHaveProperty("catalogApplication");
   expect(JSON.stringify(receipt)).not.toContain("opaque-private-failure");
   expect(JSON.stringify(receipt)).not.toContain("synthetic-private");
   expect(JSON.stringify(receipt)).not.toContain("ordinary context");
+});
+
+test("a failed process check preserves sandbox writes separately from protected command output", async () => {
+  const processResult = {
+    ...testSystemProcess(lateSensitiveText), appliedFiles: 1, changeSetId: "changes-1",
+    workspace: {
+      includedFiles: 3, excludedInputs: 0, excludedOutputs: 0,
+      remainingChanges: { patchOnly: 1, other: 1, unconfirmed: 0 },
+    },
+  };
+  const run = vi.fn<SystemProcessRunner>(async () => processResult);
+  const protection = {
+    ...systemProtectionOwners[0]!.protection,
+    protectProcess() { throw new Error("opaque-private-failure"); },
+  };
+  const handlers = createSystemHandlers(run, async () => testSystemTarget, undefined, protection);
+  const receipt = await handlers.system_command!(command);
+  expect(run).toHaveBeenCalledOnce();
+  expect(receipt).toMatchObject({
+    ok: false, errorCode: "system_result_protection_failed", exitCode: 7,
+    data: { mutationEvidence: true, appliedFiles: 1, changeSetId: "changes-1" },
+  });
+  const expected = buildSystemProcessResult(testSystemTarget, processResult, "command_process_completion");
+  expect(expected.change).toBeDefined();
+  expect(receipt.change).toEqual(expected.change);
+  expect(receipt.content).not.toContain("changes-1");
+  expect(JSON.stringify(receipt)).not.toMatch(/synthetic-private|ordinary context|opaque-private-failure/u);
 });

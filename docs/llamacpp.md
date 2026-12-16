@@ -29,8 +29,11 @@ Stop before editing startup, ports, models or idle settings.
 **Sleep after idle** releases model memory after the configured seconds (60 by
 default); the next model request wakes it. Use `-1` to disable idle sleep. The
 router remains available while models sleep. Status polling does not wake models.
-**Maximum loaded chat models** limits simultaneous resident chat models; each
-has its own context setting and one inference slot.
+**Maximum loaded chat models** limits how many chat models can stay in memory.
+**Parallel slots** controls how many requests one chat model can process at once
+(1–8, default 1). Each slot gets the full **Context per request**. For example,
+four slots at 32,768 tokens allocate 131,072 tokens in total. More slots require
+more memory. Start with one for large models. The embedding server keeps one slot.
 
 Add an existing single-file GGUF, or select compatible models found in the
 default local Ollama model store. Discovery reads local metadata and downloads

@@ -46,7 +46,7 @@ const LIFECYCLE = [
 const RESULT: ToolExecutionResult = {
   ok: true,
   tool: "correlation_writer",
-  output: "Text written.",
+  content: "Text written.",
   producedNewInformation: true,
 };
 

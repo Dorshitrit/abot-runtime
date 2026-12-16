@@ -1,5 +1,4 @@
 import { expect, test } from "vitest";
-import { projectObservationOutput } from "../adapters/registered-tool-worker-capabilities/result-evidence.js";
 import { resolveCompactedOperationSupervisionEvidence } from "../context/operation-supervision-compacted-evidence.js";
 import { createSemanticCompactionSha256Fingerprint } from "../context/semantic-compaction/contracts.js";
 import { compactedSourceFixture } from "./support/compacted-execution-source-fixture.js";
@@ -11,22 +10,23 @@ const references = ["edit_text", "insert_text_after"].map(consumerOperationId =>
 const body = Array.from({ length: 115 }, (_, index) => `line ${index} retained in the verified read\n`).join("");
 
 function observe(
-  output: string,
-  summary: string,
-  { hasReferences = true, declaredEffect = "observation" }: {
+  content: string,
+  summary?: string,
+  { hasReferences = true, declaredEffect = "observation", outcome = "succeeded", observedEffect = "observation" }: {
     hasReferences?: boolean;
     declaredEffect?: "observation" | "mutation";
+    observedEffect?: "observation" | "none";
+    outcome?: "succeeded" | "failed";
   } = {},
 ) {
   const receipt = {
     executionId: "read-1", callId: "call-1", invocationAttempt: 2, capabilityId: "read_text",
-    declaredEffect, observedEffect: "observation" as const,
-    outcome: "succeeded" as const, summary,
+    declaredEffect, observedEffect, outcome,
   };
   const adapterResult = {
     kind: "registered_tool_execution_result_v1" as const, authority: "registered_plugin" as const,
     status: "executed" as const,
-    result: { tool: "read_text", ok: true, output, producedNewInformation: true, data: { range_ref: handle } },
+    result: { tool: "read_text", ok: true, content, ...(summary ? { summary } : {}), producedNewInformation: true, data: { range_ref: handle } },
     ...(hasReferences ? { operationInputReferences: references } : {}),
   };
   const acceptedAction = {
@@ -48,37 +48,30 @@ function observe(
 }
 
 test.each([
-  ["trimmed output", `\r\n  range_ref: ${handle}\n${body} \t\r\n`],
-  ["bounded preview", `range_ref: ${handle}\n${body.repeat(5)}`],
-])("EA decision shortens the producer's %s and retains each live operation binding", (_, output) => {
-  const { summary } = projectObservationOutput(output);
-  expect(summary).not.toBe(output);
-  expect(summary).toContain("line 1 retained in the verified read");
-  const fixture = observe(output, summary);
+  ["short", "OK"],
+  ["untrimmed", `\r\n  range_ref: ${handle}\n${body} \t\r\n`],
+  ["large", `range_ref: ${handle}\n${body.repeat(5)}`],
+])("EA decision retains each issued input without generating a summary of a %s result", (_, content) => {
+  const fixture = observe(content);
   const projected = fixture.project();
   expect(projected?.receipt).toMatchObject({ operationInputReferences: references, observedEffect: "observation" });
-  expect(projected?.receipt.summary.length).toBeLessThan(summary.length);
-  expect(JSON.stringify(projected)).not.toContain("line 1 retained in the verified read");
+  expect(projected?.receipt).not.toHaveProperty("summary");
+  expect(JSON.stringify(projected)).not.toContain(content);
   expect(projected).not.toHaveProperty("adapterResult");
   expect(projected?.receipt).not.toHaveProperty("adapterResult");
   expect(fixture.project()).toStrictEqual(projected);
 });
 
-test("distinct changes and independent warnings remain explicit in a source-bound observation", () => {
+test("a producer's independent warning remains explicit in a source-bound observation", () => {
   const output = `status: open\n${body}access: true\n`;
-  const summary = `status: open\n${body}access: false\nWarning: the preceding operation was denied.\n`;
+  const summary = "access: false\nWarning: the preceding operation was denied.";
   const projected = observe(output, summary).project();
-  const text = projected?.receipt.summary;
-  expect(text?.length).toBeLessThan(summary.length);
-  expect(text).toContain("access: true");
-  expect(text).toContain("access: false");
-  expect(text).toContain("Warning: the preceding operation was denied.");
-  expect(text).not.toContain("line 1 retained in the verified read");
-  expect(projected?.receipt).toMatchObject({ operationInputReferences: references });
+  expect(projected?.receipt).toMatchObject({ summary, operationInputReferences: references });
+  expect(JSON.stringify(projected)).not.toContain("line 1 retained in the verified read");
 });
 
 test("a stale fingerprint cannot project the observation or its operation handles", () => {
-  const f = observe(body, projectObservationOutput(body).summary);
+  const f = observe(body);
   const checkpoint = {
     ...f.checkpoint,
     sourceDigests: f.checkpoint.sourceDigests.map(row => ({
@@ -88,20 +81,16 @@ test("a stale fingerprint cannot project the observation or its operation handle
   expect(f.project("execution.decision", checkpoint)).toBeUndefined();
 });
 
-test("legacy observations, response-phase receipts and declared mutations keep their text", () => {
+test("input handles are scoped to a successful observation by its owning decision", () => {
   const output = `range_ref: ${handle}\n${body}\n`;
-  const { summary } = projectObservationOutput(output);
-  const legacy = observe(output, summary, { hasReferences: false }).project();
+  const summary = "An independent producer warning.";
+  const unissued = observe(output, summary, { hasReferences: false }).project();
   const response = observe(output, summary).project("execution.response");
   const mutation = observe(output, summary, { declaredEffect: "mutation" }).project();
-  for (const projected of [legacy, response, mutation]) {
+  const failure = observe(output, summary, { outcome: "failed" }).project();
+  const noObservation = observe(output, summary, { observedEffect: "none" }).project();
+  for (const projected of [unissued, response, mutation, failure, noObservation]) {
     expect(projected?.receipt.summary).toBe(summary);
     expect(projected?.receipt).not.toHaveProperty("operationInputReferences");
   }
-});
-
-test("a short independent observation stays verbatim when a delta would cost more", () => {
-  const summary = "access: false";
-  const projected = observe("access: true", summary).project();
-  expect(projected?.receipt.summary).toBe(summary);
 });

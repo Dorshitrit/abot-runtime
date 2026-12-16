@@ -30,7 +30,7 @@ function createFixture(emitMessages: boolean, invalidFirst = false) {
     order.push("tool");
     return {
       outcome: "succeeded", observedEffect: "observation",
-      summary: "Observed the requested target.", referenceData: "observed-value",
+      summary: "Observed the requested target.", content: "observed-value",
     };
   });
   const adapter: WorkerCapabilityAdapter<RequestCapabilityExecutionView> = {

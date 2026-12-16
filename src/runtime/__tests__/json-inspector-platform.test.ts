@@ -75,7 +75,7 @@ describe.each([
           observationMeta: { kind: "volatile_external", carryPolicy: "never" },
         },
       });
-      expect(result.output).not.toContain("private-value");
+      expect(result.content).not.toContain("private-value");
       expect(await readFile(path, "utf8")).toBe(content);
     },
     20_000,

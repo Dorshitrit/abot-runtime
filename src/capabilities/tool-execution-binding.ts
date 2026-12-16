@@ -18,6 +18,8 @@ export type ToolExecutionBinding = Readonly<{
 /** Captured by the host and delivered only after the required approval succeeds. */
 export type ToolExecutionAuthority = Readonly<{
   toolPermissionMode: ToolPermissionMode;
+  /** Host-assigned execution within this request, stable across approval continuations. */
+  executionId?: string;
   executionIdentity?: string;
   /** Exact operations admitted by the active host decision for a nested invocation. */
   admittedOperationIds?: readonly string[];

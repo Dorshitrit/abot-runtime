@@ -1,3 +1,4 @@
+import { resultTextCounts } from "../../orchestration/capability-adapters/result-content.js";
 import { issueWorkerReportBinding, type WorkerReportBinding } from "../../orchestration/role-calls/worker-report-binding.js";
 import { readSuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
 import { projectRequestContext } from "../../context/request-context.js";
@@ -154,7 +155,7 @@ export async function runWorkerResultAuthor(
       requestToolResultCount: options.source.requestToolResults.results.length,
       requestToolResultSummaryLength:
         options.source.requestToolResults.results.reduce(
-          (total, result) => total + result.summary.length,
+          (total, result) => total + resultTextCounts(result).summaryChars,
           0,
         ),
       requestToolResultsContextLength:
@@ -201,7 +202,7 @@ export async function runWorkerResultAuthor(
       requestToolResultCount: options.source.requestToolResults.results.length,
       requestToolResultSummaryLength:
         options.source.requestToolResults.results.reduce(
-          (total, toolResult) => total + toolResult.summary.length,
+          (total, toolResult) => total + resultTextCounts(toolResult).summaryChars,
           0,
         ),
       referencedToolExecutionIds:

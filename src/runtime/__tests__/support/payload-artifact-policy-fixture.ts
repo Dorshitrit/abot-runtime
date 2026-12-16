@@ -43,10 +43,10 @@ export async function createPayloadArtifactPolicyFixture(
     execute: async (call) => {
       if (call.tool === "fixture_reader") {
         return { ok: true, tool: call.tool,
-          output: await readFile(join(root, String(call.params.path)), "utf8"),
+          content: await readFile(join(root, String(call.params.path)), "utf8"),
           progress: true, producedNewInformation: true };
       }
-      return { ok: true, tool: call.tool, output: "Committed selected file.",
+      return { ok: true, tool: call.tool, content: "Committed selected file.",
         progress: true, producedNewInformation: true,
         actions: [{ type: "establish_target", target: String(call.params.path) }],
         data: { mutationEvidence: true } };
@@ -99,7 +99,7 @@ export async function createPayloadArtifactPolicyFixture(
     executionId: "capability-execution-2", callId: ROOT_CALL.callId, invocationAttempt: 2,
     capabilityId: "observe_source", declaredEffect: "observation",
     outcome: observed.outcome, observedEffect: observed.observedEffect,
-    summary: observed.summary, references: observed.references,
+    references: observed.references,
     adapterResult: observed.exactResult,
   };
   await writeFile(join(root, "needed.txt"), "DISK_CHANGED_AFTER_OBSERVATION");
@@ -127,7 +127,7 @@ function incidentalReceipt(): WorkerSettledCapabilityResult {
   return {
     executionId: "capability-execution-1", callId: ROOT_CALL.callId, invocationAttempt: 1,
     capabilityId: "earlier_action", declaredEffect: "mutation",
-    outcome: "succeeded", observedEffect: "mutation", summary: "Earlier artifact created.",
+    outcome: "succeeded", observedEffect: "mutation",
     references: [{ kind: "tool_target", target: "incidental.txt" }],
     adapterResult: { kind: "generic_capability_result_v1", authority: "capability_adapter",
       status: "executed", ok: true, payload: { receipt: "Earlier artifact created." } },

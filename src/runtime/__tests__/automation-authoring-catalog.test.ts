@@ -64,7 +64,7 @@ async function authoringCatalog(fixture: Fixture, automationId: string) {
   const module = createAutomationDraftToolModule(() => studio, async () => undefined);
   const result = await module.implementation({ action: "catalog", automationId });
   expect(result.ok).toBe(true);
-  return JSON.parse(result.output) as {
+  return JSON.parse(result.content) as {
     kind: string;
     grantsPermissions: boolean;
     catalogScope: unknown;

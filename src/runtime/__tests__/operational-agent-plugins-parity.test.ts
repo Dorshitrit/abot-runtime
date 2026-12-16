@@ -195,6 +195,6 @@ describe("operational Agent Plugins parity", () => {
       keys?: Array<{ key?: string }>;
     };
     expect(longKeyShape.keys?.[0]?.key).toHaveLength(64);
-    expect(String(longKey?.output).length).toBeLessThanOrEqual(20_000);
+    expect(String(longKey?.content).length).toBeLessThanOrEqual(20_000);
   });
 });

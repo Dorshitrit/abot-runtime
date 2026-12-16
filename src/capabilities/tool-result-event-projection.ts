@@ -17,7 +17,7 @@ export function projectToolResultEventMetadata(
 ): ToolEventMetadata | undefined {
   if (!projections) return undefined;
   const metadata: ToolEventMetadata = {};
-  const readJsonValue = createToolResultJsonReader(result.output);
+  const readJsonValue = createToolResultJsonReader(result.content);
   let remainingCharacters = EVENT_PREVIEW_CHARACTER_LIMIT;
   for (const [key, projection] of Object.entries(projections)) {
     const value = readProjectedResultValue(result, projection, readJsonValue);
@@ -39,7 +39,7 @@ function readProjectedResultValue(
   projection: ToolEventResultMetadataProjection,
   readJsonValue: (path: string) => unknown,
 ): string | number | boolean | undefined {
-  if (projection.jsonPath !== undefined && projection.path !== "output") return undefined;
+  if (projection.jsonPath !== undefined && projection.path !== "content") return undefined;
   const value = projection.jsonPath === undefined
     ? readOwnResultPath(result, projection.path)
     : readJsonValue(projection.jsonPath);

@@ -23,7 +23,7 @@ export function createTargetEaScript(assertApplicationEvidence: (input: HandoffM
   return [
     { step: "execution.decision", output: decision({ action: "search_tools", query: "system application discover launch" }) },
     { step: "execution.decision", output: decision({
-      action: "invoke_capability", capabilityId: "discover_system_applications", keepToolIds: ["launch_system_application"], workingDirectory: ".",
+      action: "invoke_capability", capabilityId: "discover_system_applications", workingDirectory: ".",
       selectionControls: { target: "windows", query: "Fixture", limit: 50 },
     }) },
     { step: "execution.decision", output: (input) => {

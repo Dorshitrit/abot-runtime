@@ -124,7 +124,7 @@ describe("authenticated Docker host connection", () => {
         id: operation.id,
         result: {
           ok: true,
-          output: "command completed",
+          content: "command completed",
           producedNewInformation: true,
           data: {
             hostId: "wrong-host",
@@ -147,6 +147,57 @@ describe("authenticated Docker host connection", () => {
     expect(receipt.data).not.toHaveProperty("hostId");
     expect(receipt.data).not.toHaveProperty("hostIdentity");
     expect(JSON.stringify(receipt)).not.toContain(grant.hostId);
+    socket.terminate();
+  });
+  it("settles older Companion replies through the broker on the same connection", async () => {
+    const fixture = await setup();
+    const grant = await fixture.pair();
+    const socket = await fixture.activate(grant);
+    const { connectionId } = await readHostStatus(fixture.rootDir);
+    expect(connectionId).toBeDefined();
+    const changeSetId = randomUUID();
+    const replies = [
+      {
+        ok: true,
+        output: "command completed",
+        producedNewInformation: true,
+        exitCode: 0,
+        stdout: "stdout retained",
+        data: { output: "nested application data" },
+      },
+      {
+        ok: false,
+        output: "changes awaiting review",
+        producedNewInformation: false,
+        exitCode: 1,
+        stderr: "stderr retained",
+        error: "Command failed",
+        errorCode: "system_command_failed",
+        data: { changeSetId },
+      },
+    ];
+    for (const reply of replies) {
+      const incoming = nextHostMessage(socket);
+      const pending = executeHostOperation(fixture.rootDir, {
+        hostId: grant.hostId,
+        connectionId: connectionId!,
+        operation: "system_command",
+        params: {},
+      });
+      const { id } = await incoming;
+      socket.send(JSON.stringify({ type: "result", id, result: reply }));
+      const receipt = await pending;
+      const { output, ...fields } = reply;
+      expect(receipt).toMatchObject({
+        ...fields,
+        content: expect.stringContaining(output),
+      });
+      expect(receipt).not.toHaveProperty("output");
+    }
+    expect(await readHostStatus(fixture.rootDir)).toMatchObject({
+      connected: true,
+      connectionId,
+    });
     socket.terminate();
   });
   it("marks disconnection after dispatch unknown and never replays on reconnection", async () => {
@@ -223,7 +274,12 @@ describe("authenticated Docker host connection", () => {
     });
     reconnected.terminate();
   });
-  it("does not report no effects after a malformed result interrupts an action", async () => {
+  it.each([
+    { ok: true, content: {} },
+    { ok: true, producedNewInformation: true, output: {} },
+    { ok: true, producedNewInformation: true, output: "old", content: "new" },
+    { ok: true, producedNewInformation: true, output: "old", data: [] },
+  ])("preserves an unknown outcome for malformed reply %#", async (reply) => {
     const fixture = await setup();
     const grant = await fixture.pair();
     const socket = await fixture.activate(grant);
@@ -239,7 +295,7 @@ describe("authenticated Docker host connection", () => {
       JSON.stringify({
         type: "result",
         id: operation.id,
-        result: { ok: true, output: {} },
+        result: reply,
       }),
     );
     expect(await result).toMatchObject({

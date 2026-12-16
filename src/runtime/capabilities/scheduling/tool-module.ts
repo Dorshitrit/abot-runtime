@@ -175,7 +175,7 @@ export function createSchedulingToolModule(
           params.action !== "list" && params.action !== "get";
         return {
           ok: true,
-          output: JSON.stringify(result),
+          content: JSON.stringify(result),
           producedNewInformation: true,
           data: {
             mutationEvidence: isScheduleMutation,
@@ -186,7 +186,7 @@ export function createSchedulingToolModule(
         const message = error instanceof Error ? error.message : String(error);
         return {
           ok: false,
-          output: message,
+          content: message,
           error: message,
           producedNewInformation: false,
         };

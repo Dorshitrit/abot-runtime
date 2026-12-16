@@ -81,7 +81,7 @@ describe("permission mode only narrows the selected plugin catalog", () => {
         );
         await expect(
           registry.execute({ tool: "fixture_ping", params: {} }),
-        ).resolves.toMatchObject({ ok: true, output: "fixture:1" });
+        ).resolves.toMatchObject({ ok: true, content: "fixture:1" });
       }
       const fullPlus = restrictToolRegistryToRequestMode(source, "full_plus");
       if (denied === "exec")
@@ -144,6 +144,6 @@ describe("permission mode only narrows the selected plugin catalog", () => {
     );
     await expect(
       fullPlus.execute({ tool: "fixture_ping", params: {} }),
-    ).resolves.toMatchObject({ ok: true, output: "fixture:1" });
+    ).resolves.toMatchObject({ ok: true, content: "fixture:1" });
   });
 });

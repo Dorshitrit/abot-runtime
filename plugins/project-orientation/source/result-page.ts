@@ -53,10 +53,10 @@ function pageCandidate(
   const nextOffset = offset + entries.length;
   const hasMore = nextOffset < input.listing.entries.length;
   const treeTruncated = offset > 0 || hasMore;
-  const output = `Project overview: ${directories.length} directories and ${files.length} files in this page. ${hasMore ? "More entries are available using the continuation cursor." : "No further entries in this listing."}`;
+  const content = `Project overview: ${directories.length} directories and ${files.length} files in this page. ${hasMore ? "More entries are available using the continuation cursor." : "No further entries in this listing."}`;
   return {
     ok: true,
-    output,
+    content,
     producedNewInformation: true,
     data: {
       location: input.target.location,
@@ -77,7 +77,7 @@ function pageCandidate(
         nextCursor: hasMore ? encodeProjectPageCursor(binding, nextOffset) : null,
       },
       truncation: {
-        output: { truncated: false, originalChars: output.length, returnedChars: output.length, omittedChars: 0 },
+        output: { truncated: false, originalChars: content.length, returnedChars: content.length, omittedChars: 0 },
         tree: treeTruncated,
         pathCount: 0,
         manifests: hasManifestOmissions(input.manifests, manifests),
@@ -176,7 +176,7 @@ export function buildProjectInspectionPage(
   if (!fitsResultBudget(pageCandidate(context, entries, []))) return unrepresentableEntry();
   const manifests = fitManifests(context, entries);
   const result = pageCandidate(context, entries, manifests);
-  return successResult({ output: result.output, producedNewInformation: true, data: result.data });
+  return successResult({ content: result.content, producedNewInformation: true, data: result.data });
 }
 
 export function boundProjectInspectionFailure(

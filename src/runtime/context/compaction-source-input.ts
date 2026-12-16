@@ -1,6 +1,6 @@
 import { normalizeCapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
 import { createCapabilityResultCompactionSource } from "./capability-result-compaction-source.js";
-import { projectSingleCopyOutputSummary } from "./capability-result-output-summary.js";
+import { projectVisibleExecutionEvidence } from "./execution-result-window.js";
 import type { RequestToolResult } from "./request-tool-results.js";
 import { readStoredSourceMessage } from "./semantic-compaction/super-source-message.js";
 import {
@@ -8,7 +8,7 @@ import {
   type SemanticCompactionSource,
 } from "./semantic-compaction/contracts.js";
 
-/** Applies the source owner's narrower view first, then the shared single-copy projection. */
+/** Applies the source owner's narrower view first, then the shared event-preview projection. */
 export function projectOwnedCompactionSourceInput(
   source: SemanticCompactionSource,
   projectOwnerInput: ((source: SemanticCompactionSource) => SemanticCompactionSource) | undefined,
@@ -41,16 +41,9 @@ function projectRegisteredReceiptInput(
 ): string | undefined {
   const receipt = readCanonicalRegisteredReceipt(source);
   if (!receipt) return undefined;
-  const singleCopy = projectReceiptInput(receipt);
+  const singleCopy = projectVisibleExecutionEvidence(receipt);
   if (singleCopy === receipt) return undefined;
   return JSON.stringify(singleCopy);
-}
-
-function projectReceiptInput(receipt: RequestToolResult) {
-  if (!hasRepresentedOutputReference(receipt))
-    return projectSingleCopyOutputSummary(receipt);
-  const { referenceData: _referenceData, ...singleCopy } = receipt;
-  return projectSingleCopyOutputSummary(singleCopy);
 }
 
 function readCanonicalRegisteredReceipt(
@@ -72,26 +65,9 @@ function readCanonicalRegisteredReceipt(
   if (adapter.value.kind !== "registered_tool_execution_result_v1")
     return undefined;
   const receipt = value as RequestToolResult;
-  // Validate the remaining fields against the existing canonical serializer.
-  // Payload sources retain aliases in their original bytes, including exact ones.
-  const { referenceData: _referenceData, ...remaining } = receipt;
-  if (
-    createCapabilityResultCompactionSource(remaining).content !==
-    JSON.stringify(remaining)
-  )
+  if (createCapabilityResultCompactionSource(receipt).content !== source.content)
     return undefined;
-  if (JSON.stringify(receipt) !== source.content) return undefined;
   return receipt;
-}
-
-function hasRepresentedOutputReference(receipt: RequestToolResult): boolean {
-  if (typeof receipt.referenceData !== "string") return false;
-  if (!receipt.referenceData) return false;
-  if (receipt.adapterResult?.kind !== "registered_tool_execution_result_v1")
-    return false;
-  const output = receipt.adapterResult.result.output;
-  if (receipt.referenceData === output) return true;
-  return receipt.referenceData === output.trim();
 }
 
 function hasCapabilitySourceReference(
@@ -154,10 +130,10 @@ function projectSupervisionEntryInput(value: unknown): unknown {
     content,
   });
   if (!candidate) return value;
-  const projected = projectReceiptInput(candidate);
+  const projected = projectVisibleExecutionEvidence(candidate);
   if (projected === candidate) return value;
-  const { adapterResult: _adapterResult, ...singleCopy } = projected;
-  return { ...entry, evidence: { ...evidence, receipt: singleCopy } };
+  const { adapterResult, ...singleCopy } = projected;
+  return { ...entry, evidence: { ...evidence, adapterResult, receipt: singleCopy } };
 }
 
 function isEmbeddedSupervisionResult(kind: unknown): boolean {

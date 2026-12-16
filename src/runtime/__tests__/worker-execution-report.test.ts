@@ -12,10 +12,16 @@ function message(value: unknown): ChatMessage {
   return Object.freeze({ role: "user", content: JSON.stringify(value) });
 }
 
-function result(overrides: Partial<RequestToolResult> = {}): RequestToolResult {
-  return Object.freeze({ executionId: "execution-1", callId: "worker-1", invocationAttempt: 1,
+type ReceiptOverrides = Partial<Extract<RequestToolResult, { summary: string }>>;
+type ExactOverrides = Partial<RequestToolResult> & { adapterResult: NonNullable<RequestToolResult["adapterResult"]> };
+
+function result(overrides: ReceiptOverrides | ExactOverrides = {}): RequestToolResult {
+  const metadata = { executionId: "execution-1", callId: "worker-1", invocationAttempt: 1,
     capabilityId: "example.read", declaredEffect: "observation", outcome: "succeeded",
-    observedEffect: "observation", summary: "Exact observation.", ...overrides });
+    observedEffect: "observation" } as const;
+  return overrides.adapterResult
+    ? Object.freeze({ ...metadata, ...overrides })
+    : Object.freeze({ ...metadata, summary: "Exact observation.", ...overrides });
 }
 
 function source(results: readonly RequestToolResult[] = [], visible: readonly unknown[] = results,
@@ -48,17 +54,16 @@ function report(input: WorkerResultAuthorSource, contexts: readonly ChatMessage[
 
 test("transfers exact visible evidence beyond 8192 characters without restoring duplicate fields", () => {
   const output = "Exact data line.\n".repeat(600);
-  const canonical = result({ summary: output, referenceData: output, adapterResult: {
+  const canonical = result({ adapterResult: {
     kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { ok: true, tool: "example.read", output, producedNewInformation: true },
+    result: { ok: true, tool: "example.read", content: output, producedNewInformation: true },
   }, references: [{ kind: "tool_target", target: "catalog.txt" }] });
-  const { summary: _summary, referenceData: _referenceData, ...visible } = canonical;
-  const input = source([canonical], [visible]);
+  const input = source([canonical]);
   const actual = report(input);
   expect(actual.evidence.requestToolResults).toEqual(JSON.parse(input.requestToolResultsContextMessage!.content));
   expect(actual.evidence.requestToolResults.results[0]).not.toHaveProperty("summary");
-  expect(actual.evidence.requestToolResults.results[0]).not.toHaveProperty("referenceData");
-  expect(actual.evidence.requestToolResults.results[0].adapterResult.result.output).toBe(output);
+  expect(actual.evidence.requestToolResults.results[0]).not.toHaveProperty("content");
+  expect(actual.evidence.requestToolResults.results[0].adapterResult.result.content).toBe(output);
   expect(JSON.stringify(actual).length).toBeGreaterThan(8192);
   expect(actual.assessment.authority).toBe("accepted_model_judgment");
 });
@@ -93,7 +98,11 @@ test("states the call's own execution footprint as a runtime fact, including a c
 });
 
 test("uses the current checkpoint and dependency projection without recovering hidden source bodies", () => {
-  const hidden = result({ summary: "HIDDEN_ORIGINAL_BODY", referenceData: "HIDDEN_ORIGINAL_DATA" });
+  const hidden = result({ adapterResult: {
+    kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
+    result: { ok: true, tool: "example.read", producedNewInformation: true,
+      summary: "HIDDEN_ORIGINAL_BODY", content: "HIDDEN_ORIGINAL_DATA" },
+  } });
   const checkpoint = { kind: "runtime_semantic_compaction_checkpoint_v2", callId: "worker-1", scopeId: "worker:worker-1:request-tool-results",
     coveredSources: [{ sourceRef: hidden.executionId, sourceFingerprint: "fingerprint", digest: "Only one range was inspected." }],
     continuation: { openWork: ["Other ranges remain unknown."] },

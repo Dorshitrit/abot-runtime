@@ -19,26 +19,26 @@ test("saved settings and secrets load on the next config lifetime, leaving curre
   const execute = (plugins: typeof initial) =>
     plugins[0]!.capabilities[0]!.execute({} as never);
   expect(await execute(initial)).toMatchObject({
-    output: expect.stringContaining('"query":"default query"'),
+    content: expect.stringContaining('"query":"default query"'),
   });
   await f.save(
     { query: "saved query" },
     { token: { action: "set", value: "local-token" } },
   );
   expect(await execute(initial)).toMatchObject({
-    output: expect.stringContaining('"token":"inherited"'),
+    content: expect.stringContaining('"token":"inherited"'),
   });
   const replacement = loadConfiguredRuntimePlugins({ ...f.config });
   expect(await execute(replacement)).toMatchObject({
-    output: expect.stringContaining('"token":"local-token"'),
+    content: expect.stringContaining('"token":"local-token"'),
   });
   expect(await execute(replacement)).toMatchObject({
-    output: expect.stringContaining('"query":"saved query"'),
+    content: expect.stringContaining('"query":"saved query"'),
   });
   // Activation rollback reuses the previous canonical RuntimeConfig identity.
   expect(loadConfiguredRuntimePlugins(f.config)).toBe(initial);
   expect(await execute(initial)).toMatchObject({
-    output: expect.stringContaining('"query":"default query"'),
+    content: expect.stringContaining('"query":"default query"'),
   });
 });
 
@@ -51,7 +51,7 @@ test("cleared required credentials reject a new owner while the existing owner r
     "requires secret token",
   );
   expect(await first[0]!.capabilities[0]!.execute({} as never)).toMatchObject({
-    output: expect.stringContaining('"token":"first"'),
+    content: expect.stringContaining('"token":"first"'),
   });
 });
 

@@ -17,7 +17,7 @@ describe("tool execution flow", () => {
             receivedModelInvoker = context?.modelInvoker;
             return {
               ok: true,
-              output: "ok",
+              content: "ok",
               progress: true,
               producedNewInformation: true,
             };
@@ -36,7 +36,7 @@ describe("tool execution flow", () => {
         implementations: {
           web_search: async (params) => ({
             ok: true,
-            output: `result for ${(params.query as string) || ""}`,
+            content: `result for ${(params.query as string) || ""}`,
             progress: true,
             producedNewInformation: true,
           }),
@@ -47,7 +47,7 @@ describe("tool execution flow", () => {
     expect(executed).toEqual({
       ok: true,
       tool: "web_search",
-      output: "result for openai",
+      content: "result for openai",
       progress: true,
       producedNewInformation: true,
     });
@@ -60,7 +60,7 @@ describe("tool execution flow", () => {
         implementations: {
           write_file: async () => ({
             ok: true,
-            output: "write ok",
+            content: "write ok",
             progress: true,
             producedNewInformation: true,
             data: { mutationEvidence: true },
@@ -80,7 +80,7 @@ describe("tool execution flow", () => {
         implementations: {
           memory_search: async () => ({
             ok: true,
-            output: "My name is Test User.",
+            content: "My name is Test User.",
             progress: true,
             producedNewInformation: true,
             data: {
@@ -109,7 +109,7 @@ describe("tool execution flow", () => {
     );
 
     expect(executed.ok).toBe(false);
-    expect(executed.output).toBe("Tool missing_tool not implemented");
+    expect(executed.content).toBe("Tool missing_tool not implemented");
     expect(executed.progress).toBe(false);
     expect(executed.producedNewInformation).toBe(false);
     expect(executed.errorCode).toBe("not_implemented");
@@ -129,7 +129,7 @@ describe("tool execution flow", () => {
 
     expect(executed.ok).toBe(false);
     expect(executed.error).toBe("network down");
-    expect(executed.output).toBe("network down");
+    expect(executed.content).toBe("network down");
     expect(executed.progress).toBe(false);
     expect(executed.producedNewInformation).toBe(false);
     expect(executed.errorCode).toBe("tool_execution_failed");
@@ -137,8 +137,8 @@ describe("tool execution flow", () => {
 
   test("reports only bounded outcome metadata when an aborted implementation settles later", async () => {
     const controller = new AbortController();
-    let finish!: (value: { ok: boolean; output: string; producedNewInformation: boolean }) => void;
-    const implementation = new Promise<{ ok: boolean; output: string; producedNewInformation: boolean }>(
+    let finish!: (value: { ok: boolean; content: string; producedNewInformation: boolean }) => void;
+    const implementation = new Promise<{ ok: boolean; content: string; producedNewInformation: boolean }>(
       (resolve) => { finish = resolve; },
     );
     let settlement: Promise<unknown> | undefined;
@@ -149,7 +149,7 @@ describe("tool execution flow", () => {
     });
     controller.abort();
     expect((await publicResult).errorCode).toBe("request_aborted");
-    finish({ ok: true, output: "private file contents", producedNewInformation: true });
+    finish({ ok: true, content: "private file contents", producedNewInformation: true });
     expect(await settlement).toEqual({ status: "fulfilled", ok: true });
   });
 
@@ -160,7 +160,7 @@ describe("tool execution flow", () => {
         implementations: {
           invalid_tool: async () =>
             ({
-              output: "untrusted result",
+              content: "untrusted result",
               producedNewInformation: true,
             }) as never,
         },
@@ -170,8 +170,8 @@ describe("tool execution flow", () => {
     expect(executed).toMatchObject({
       ok: false,
       tool: "invalid_tool",
-      output:
-        "tool implementations must return ok, output, and producedNewInformation",
+      content:
+        "tool implementations must return ok, content, and producedNewInformation",
       progress: false,
       producedNewInformation: false,
       errorCode: "tool_result_invalid",
@@ -185,7 +185,7 @@ describe("tool execution flow", () => {
         implementations: {
           exec: async () => ({
             ok: false,
-            output: "Exit code: 1\nSTDOUT:\n(empty)\nSTDERR:\nFile exists",
+            content: "Exit code: 1\nSTDOUT:\n(empty)\nSTDERR:\nFile exists",
             progress: true,
             producedNewInformation: true,
             actions: [{ type: "unknown", details: "mkdir existing" }],
@@ -225,7 +225,7 @@ describe("tool execution flow", () => {
         implementations: {
           write_file: async () => ({
             ok: true,
-            output: "write ok",
+            content: "write ok",
             progress: true,
             producedNewInformation: true,
             actions: [

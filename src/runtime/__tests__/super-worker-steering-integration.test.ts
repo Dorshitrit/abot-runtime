@@ -217,10 +217,10 @@ test("Planner replaces only remaining work after a yielded child and the same st
       expect(
         capsules(input, "runtime_child_result").map((value) => value.outcome),
       ).toEqual(["yielded", "completed"]);
-      const report = JSON.parse(capsules(input, "runtime_child_result").at(-1)!.summary as string);
-      expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
-        evidence: { dependencyResults: [expect.objectContaining({ outcome: "yielded" })] } });
-      expect(JSON.stringify(report)).not.toContain("STALE");
+      const child = capsules(input, "runtime_child_result").at(-1)!;
+      expect(JSON.parse(child.summary as string)).toMatchObject({ kind: "runtime_worker_execution_report_v1" });
+      expect(child.evidence).toMatchObject({ dependencyResults: [expect.objectContaining({ outcome: "yielded" })] });
+      expect(JSON.stringify(child)).not.toContain("STALE");
       return reply({
         action: "return_result",
         result: "The replacement assignment finished.",
@@ -291,10 +291,9 @@ test("Supervisor delegates an added requirement after Worker yield without a use
       expect(
         capsules(input, "runtime_child_result").map((child) => child.outcome),
       ).toEqual(["yielded", "completed"]);
-      expect(JSON.parse(capsules(input, "runtime_child_result").at(-1)!.summary as string)).toMatchObject({
-        kind: "runtime_worker_execution_report_v1",
-        evidence: { dependencyResults: [expect.objectContaining({ outcome: "yielded" })] },
-      });
+      const child = capsules(input, "runtime_child_result").at(-1)!;
+      expect(JSON.parse(child.summary as string)).toMatchObject({ kind: "runtime_worker_execution_report_v1" });
+      expect(child.evidence).toMatchObject({ dependencyResults: [expect.objectContaining({ outcome: "yielded" })] });
       return reply({ action: "respond" });
     }
     if (input.modelStep === "worker.decision") {

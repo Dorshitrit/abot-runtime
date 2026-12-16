@@ -3,6 +3,7 @@ import type { RoleCallFrame, RoleCallLedgerHead, RoleCallResult } from "../../or
 import { projectInheritedWorkerReportEvidence, type WorkerReportEvidence } from "../../orchestration/role-calls/worker-report-evidence.js";
 import { CompactionSourceInvariantError } from "../compaction-source-invariant.js";
 import { hasSuperContextContract } from "../super-context-policy.js";
+import { isBoundDependencyProducer } from "../../orchestration/role-calls/dependency-scope.js";
 import type { SuperWorkerCompactionSidecar } from "../super-worker-compaction-sidecar.js";
 import { bindProjectedPlannerDependencyAssignment, readPlannerDependencyCarrier, type PlannerDependencySelection } from "../super-planner-dependency-binding.js";
 import { createSemanticCompactionSha256Fingerprint as hash, type SemanticCompactionCheckpoint, type SemanticCompactionSource } from "./contracts.js";
@@ -106,8 +107,8 @@ export function assertDependencyResultSource(params: Readonly<{
 function requireSelectedDependencyResult(head: RoleCallLedgerHead, call: RoleCallFrame, resultRef: string): RoleCallResult {
   const result = head.state.results.find((candidate) => candidate.resultRef === resultRef);
   const producer = head.state.calls.find((candidate) => candidate.callId === result?.producerCallId);
-  if (!call.dependencyResultRefs.includes(resultRef) || !result || !producer ||
-      producer.parentCallId !== call.parentCallId || producer.status !== "completed" ||
+  if (!result || !producer || !isBoundDependencyProducer(head, call, producer) ||
+      producer.status !== "completed" ||
       producer.resultRef !== resultRef || producer.roleId !== result.roleId)
     throw new CompactionSourceInvariantError("context_compaction_dependency_lineage_invalid", dependencyResultSourceRef(resultRef));
   return result;

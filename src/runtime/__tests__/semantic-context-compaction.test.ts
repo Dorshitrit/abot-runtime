@@ -352,29 +352,37 @@ describe("semantic request-context compaction", () => {
       activationCount: 1,
       resultRef: null,
     });
-    const requestToolResults: RequestToolResultsView = Object.freeze({
-      sourceRevision: 9,
-      results: Object.freeze(
-        [1, 2, 3].map((index) =>
+    const observed = (index: number, owner = call, attempt = index, repetitions = 350) =>
+      Object.freeze({
+        executionId: `execution-${index}`,
+        callId: owner.callId,
+        invocationAttempt: attempt,
+        capabilityId: "example.observe",
+        declaredEffect: "observation" as const,
+        outcome: "succeeded" as const,
+        observedEffect: "observation" as const,
+        references: Object.freeze([
           Object.freeze({
-            executionId: `execution-${index}`,
-            callId: call.callId,
-            invocationAttempt: index,
-            capabilityId: "example.observe",
-            declaredEffect: "observation" as const,
-            outcome: "succeeded" as const,
-            observedEffect: "observation" as const,
-            summary: `Observed source ${index}.`,
-            referenceData: `RAW_EVIDENCE_${index}:`.repeat(350),
-            references: Object.freeze([
-              Object.freeze({
-                kind: "tool_target" as const,
-                target: `evidence/source-${index}.md`,
-              }),
-            ]),
+            kind: "tool_target" as const,
+            target: `evidence/source-${index}.md`,
           }),
-        ),
-      ),
+        ]),
+        adapterResult: Object.freeze({
+          kind: "registered_tool_execution_result_v1" as const,
+          authority: "registered_plugin" as const,
+          status: "executed" as const,
+          result: Object.freeze({
+            ok: true,
+            tool: "example.observe",
+            content: `RAW_EVIDENCE_${index}:`.repeat(repetitions),
+            summary: `Observed source ${index}.`,
+            producedNewInformation: true,
+          }),
+        }),
+      });
+    const requestToolResults = Object.freeze({
+      sourceRevision: 9,
+      results: Object.freeze([observed(1), observed(2), observed(3)]),
     });
 
     await runWorkerDecision(request, { call, requestToolResults });
@@ -452,28 +460,9 @@ describe("semantic request-context compaction", () => {
       }),
     );
 
-    const nextRequestToolResults: RequestToolResultsView = Object.freeze({
+    const nextRequestToolResults = Object.freeze({
       sourceRevision: 11,
-      results: Object.freeze([
-        ...requestToolResults.results,
-        Object.freeze({
-          executionId: "execution-4",
-          callId: call.callId,
-          invocationAttempt: 4,
-          capabilityId: "example.observe",
-          declaredEffect: "observation" as const,
-          outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
-          summary: "Observed source 4.",
-          referenceData: "RAW_EVIDENCE_4:".repeat(350),
-          references: Object.freeze([
-            Object.freeze({
-              kind: "tool_target" as const,
-              target: "evidence/source-4.md",
-            }),
-          ]),
-        }),
-      ]),
+      results: Object.freeze([...requestToolResults.results, observed(4)]),
     });
     await runWorkerDecision(request, {
       call,
@@ -517,28 +506,9 @@ describe("semantic request-context compaction", () => {
       },
     });
 
-    const handoffRequestToolResults: RequestToolResultsView = Object.freeze({
+    const handoffRequestToolResults = Object.freeze({
       sourceRevision: 12,
-      results: Object.freeze([
-        ...nextRequestToolResults.results,
-        Object.freeze({
-          executionId: "execution-5",
-          callId: call.callId,
-          invocationAttempt: 5,
-          capabilityId: "example.observe",
-          declaredEffect: "observation" as const,
-          outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
-          summary: "Observed source 5.",
-          referenceData: "RAW_EVIDENCE_5:".repeat(5),
-          references: Object.freeze([
-            Object.freeze({
-              kind: "tool_target" as const,
-              target: "evidence/source-5.md",
-            }),
-          ]),
-        }),
-      ]),
+      results: Object.freeze([...nextRequestToolResults.results, observed(5, call, 5, 5)]),
     });
     const checkpointBeforeHandoff = contextCompactionStore.get(
       `worker:${call.callId}:request-tool-results`,
@@ -587,44 +557,15 @@ describe("semantic request-context compaction", () => {
       objective: "Create the missing artifact from the collected evidence.",
     });
     const priorWorkerReceipts = handoffRequestToolResults.results.map(
-      (result) => {
-        const {
-          referenceData: _referenceData,
-          adapterResult: _adapterResult,
-          ...receipt
-        } = result;
-        return Object.freeze(receipt);
-      },
-    );
-    const remediationExactResults = [6, 7].map((index) =>
-      Object.freeze({
-        executionId: `execution-${index}`,
-        callId: remediationCall.callId,
-        invocationAttempt: index - 5,
-        capabilityId: "example.observe",
-        declaredEffect: "observation" as const,
-        outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
-        summary: `Observed source ${index}.`,
-        references: Object.freeze([
-          Object.freeze({
-            kind: "tool_target" as const,
-            target: `evidence/source-${index}.md`,
-          }),
-        ]),
-        adapterResult: Object.freeze({
-          kind: "registered_tool_execution_result_v1" as const,
-          authority: "registered_plugin" as const,
-          status: "executed" as const,
-          result: Object.freeze({
-            ok: true,
-            tool: "example.observe",
-            output: `RAW_EVIDENCE_${index}:`.repeat(350),
-            producedNewInformation: true,
-          }),
-        }),
+      ({ adapterResult, ...receipt }) => Object.freeze({
+        ...receipt,
+        summary: adapterResult.result.summary,
       }),
     );
+    const remediationExactResults = [
+      observed(6, remediationCall, 1),
+      observed(7, remediationCall, 2),
+    ];
     const remediationRequestToolResults: RequestToolResultsView = Object.freeze(
       {
         sourceRevision: 14,

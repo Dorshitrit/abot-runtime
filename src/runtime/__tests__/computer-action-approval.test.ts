@@ -20,7 +20,7 @@ async function fixture(mode: ToolPermissionMode) {
   ]);
   const dispatch = vi.fn<ToolImplementation>(async () => ({
     ok: true,
-    output: "Bound fixture result.",
+    content: "Bound fixture result.",
     producedNewInformation: true,
   }));
   const registry = restrictToolRegistryToRequestMode(

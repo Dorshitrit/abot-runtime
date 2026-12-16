@@ -20,7 +20,10 @@ afterEach(resetDebugLoggerConfig);
 
 function fixture(outcome: "fits" | "repair" | "floor" | "stubborn" | "excerpt" | "truncatedRefold" | "changedCount" | "transport" | "covered", consumer: "worker.decision" | "capability.controls" = "worker.decision") {
   const receipts = Array.from({ length: 9 }, (_, i) => ({
-    executionId: `result-${i}`, referenceData: `Observed source ${i}: ${"bounded evidence ".repeat(4)}`, outcome: "succeeded",
+    // Stay within the 256-character verbatim budget before testing the combined envelope.
+    executionId: `result-${i}`,
+    adapterResult: { payload: { content: `Source ${i} is read by a worker` },
+      kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true },
   }));
   const counts: number[] = [];
   const correctiveSources: string[] = [];

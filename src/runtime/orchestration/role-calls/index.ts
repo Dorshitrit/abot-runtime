@@ -1,4 +1,5 @@
 export * from "./contracts.js";
+export { isValidSettledCapabilityText } from "./reducer-primitives.js";
 export * from "./worker-steering.js";
 export * from "./plan-steering-retirement.js";
 export * from "./activation-budget.js";

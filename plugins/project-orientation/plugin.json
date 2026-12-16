@@ -26,7 +26,7 @@
               "maxEntries": { "param": "maxEntries", "kind": "number" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "depth": { "path": "data.depth", "kind": "number" },
               "maxEntries": { "path": "data.maxEntries", "kind": "number" },
               "sourceTruncated": { "path": "data.truncation.tree", "kind": "boolean" },

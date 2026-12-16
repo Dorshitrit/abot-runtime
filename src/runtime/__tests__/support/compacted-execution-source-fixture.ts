@@ -11,7 +11,7 @@ export const SOURCE_PROMPT =
   "Produce the requested artifact from settled evidence.";
 export function settledSource(
   executionId = "execution-1",
-  referenceData = "COVERED_BODY",
+  content?: string,
 ): WorkerSettledCapabilityResult {
   return {
     executionId,
@@ -21,8 +21,7 @@ export function settledSource(
     declaredEffect: "mutation",
     outcome: "succeeded",
     observedEffect: "mutation",
-    summary: "Artifact written.",
-    referenceData,
+    ...(content ? { assessment: { content } } : {}),
     references: [{ kind: "tool_target", target: "artifact.txt" }],
     adapterResult: {
       kind: "registered_tool_execution_result_v1",
@@ -31,9 +30,9 @@ export function settledSource(
       result: {
         ok: true,
         tool: "fixture.write",
-        output: "Artifact written.",
+        content: "Artifact written.",
         producedNewInformation: true,
-        data: { mutationGrounding: "COVERED_BODY" },
+        change: { content: "COVERED_BODY" },
       },
     },
   };
@@ -52,6 +51,7 @@ export function nativeExecutionSource(
       result: {
         executionId: result.executionId,
         capabilityId: result.capabilityId,
+        ...(result.assessment ? { assessment: result.assessment } : {}),
         adapterResult: result.adapterResult,
       },
     }),

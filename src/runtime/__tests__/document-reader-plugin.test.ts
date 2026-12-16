@@ -143,15 +143,19 @@ describe("document-reader plugin", () => {
         endChar: 1_000,
         truncated: true,
         truncation: {
-          extractedText: { truncated: false, totalCharacters: 2_500 },
+          extractedText: { totalCharacters: 2_500, returnedCharacters: 2_500, omittedCharacters: 0 },
           window: { truncated: true, returnedCharacters: 1_000 },
-          output: { truncated: false },
+          output: {
+            originalChars: result.content.length,
+            returnedChars: result.content.length,
+            omittedChars: 0,
+          },
         },
       },
       actions: [{ target: "long.txt" }],
     });
-    expect(result.output).toContain("Path: long.txt");
-    expect(result.output.split("\n").slice(0, 3)).toEqual([
+    expect(result.content).toContain("Path: long.txt");
+    expect(result.content.split("\n").slice(0, 3)).toEqual([
       "Coverage: characters 0-1000 of 2500 (partial)",
       "Returned characters: 1000; omitted before window: 0; remaining after window: 1500.",
       "Next start_char: 1000",
@@ -160,11 +164,11 @@ describe("document-reader plugin", () => {
       { source: "long.txt", start_char: 1_500, max_chars: 1_000 },
       fixture.executionContext,
     );
-    expect(suffix.output.split("\n").slice(0, 2)).toEqual([
+    expect(suffix.content.split("\n").slice(0, 2)).toEqual([
       "Coverage: characters 1500-2500 of 2500 (partial)",
       "Returned characters: 1000; omitted before window: 1500; remaining after window: 0.",
     ]);
-    expect(suffix.output).not.toContain("Next start_char:");
+    expect(suffix.content).not.toContain("Next start_char:");
     expect(JSON.stringify(result)).not.toContain(fixture.root);
   });
 
@@ -205,10 +209,11 @@ describe("document-reader plugin", () => {
         },
       },
     });
-    expect(result.output).toContain(
+    expect(result.content).toContain(
       `Coverage: characters 10000000-${retainedLimit} of ${totalCharacters} (partial)`,
     );
-    expect(result.output).toContain(`Next start_char: ${retainedLimit}`);
+    expect(result).not.toHaveProperty("data.truncation.output.truncated");
+    expect(result.content).toContain(`Next start_char: ${retainedLimit}`);
   });
 
   test("bounds multibyte document output by serialized bytes", async () => {
@@ -228,7 +233,7 @@ describe("document-reader plugin", () => {
     expect(Buffer.byteLength(JSON.stringify(result), "utf8")).toBeLessThan(
       PLUGIN_RESULT_SERIALIZED_MAX_BYTES,
     );
-    expect(result.output).toContain("Next start_char:");
+    expect(result.content).toContain("Next start_char:");
   });
 
   test("resolves attachments by id or name without exposing their storage path", async () => {
@@ -263,11 +268,15 @@ describe("document-reader plugin", () => {
           sourceKind: "attachment",
           attachmentId: "att-brief",
           mimeType: "text/markdown",
+          truncated: false,
+          truncation: { window: { truncated: false, omittedAfterWindow: 0 } },
         },
         actions: [{ target: "attachment:att-brief" }],
       });
-      expect(result.output).toContain("Attachment body");
-      expect(result.output).toContain("Attachment id: att-brief");
+      expect(result.content).toContain("Attachment body");
+      expect(result).not.toHaveProperty("data.truncation.extractedText.truncated");
+      expect(result).not.toHaveProperty("data.truncation.output.truncated");
+      expect(result.content).toContain("Attachment id: att-brief");
       expect(result).not.toHaveProperty("data.eventMeta");
       expect(JSON.stringify(result)).not.toContain(absolutePath);
     }
@@ -331,8 +340,8 @@ describe("document-reader plugin", () => {
       { source_mode: "source", source: "att-report", path: "report.txt" },
       executionContext,
     );
-    expect(source.output).toContain("Attachment body");
-    expect(source.output).not.toContain("Working path body");
+    expect(source.content).toContain("Attachment body");
+    expect(source.content).not.toContain("Working path body");
 
     const workingPath = await handler(
       {
@@ -342,8 +351,8 @@ describe("document-reader plugin", () => {
       },
       executionContext,
     );
-    expect(workingPath.output).toContain("Working path body");
-    expect(workingPath.output).not.toContain("Attachment body");
+    expect(workingPath.content).toContain("Working path body");
+    expect(workingPath.content).not.toContain("Attachment body");
 
     await expect(
       handler(
@@ -400,7 +409,7 @@ describe("document-reader plugin", () => {
       await writeFile(join(fixture.runtimePaths.agentWorkDir, name), contents);
       const result = await handler({ source: name }, fixture.executionContext);
       expect(result, name).toMatchObject({ ok: true });
-      expect(result.output, name).toContain(expected);
+      expect(result.content, name).toContain(expected);
       expect(JSON.stringify(result), name).not.toContain(fixture.root);
       const extraction = result.data?.extraction as
         | { kind: string; archive?: { limits?: Record<string, number> } }

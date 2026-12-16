@@ -87,7 +87,7 @@ export default defineRuntimePlugin((context) => ({
         }
 
         const machine = readMachineMetrics();
-        const output = [
+        const content = [
           "System probe summary:",
           "system_status: responsive",
           `platform: ${machine.platform}`,
@@ -108,7 +108,7 @@ export default defineRuntimePlugin((context) => ({
             : []),
         ].join("\n");
         return successResult({
-          output,
+          content,
           producedNewInformation: true,
           data: {
             hasData: true,

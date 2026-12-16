@@ -26,7 +26,7 @@ function publicTool(
         approval: "request_policy",
       })),
     },
-    implementation: vi.fn(async () => ({ ok: true, output: "fixture", producedNewInformation: true })),
+    implementation: vi.fn(async () => ({ ok: true, content: "fixture", producedNewInformation: true })),
   };
 }
 

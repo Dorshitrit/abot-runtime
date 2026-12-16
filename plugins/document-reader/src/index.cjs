@@ -812,7 +812,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -823,7 +823,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -879,8 +879,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -897,8 +899,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -920,7 +924,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -1428,7 +1432,7 @@ function documentReaderFailure(error) {
     return failureResult({
       errorCode: error.code,
       message: error.message,
-      output: `read_document failed: ${error.message}`
+      content: `read_document failed: ${error.message}`
     });
   }
   return failureFromError(error, {
@@ -2244,6 +2248,11 @@ function actionTarget(document) {
     document.kind === "attachment" ? `attachment:${document.attachmentId}` : document.path.logicalPath
   );
 }
+function internalBoundsForResult(bounds) {
+  if (bounds.truncated) return bounds;
+  const { truncated: _truncated, ...counts } = bounds;
+  return counts;
+}
 function renderWindow(document, text, startChar, endChar, totalCharacters) {
   const hasRemainingText = endChar < totalCharacters;
   const hasCompleteTextCoverage = startChar === 0 && !hasRemainingText;
@@ -2324,7 +2333,7 @@ function createDocumentReaderHandler(loadContext) {
       });
       const eventMeta = eventMetadata(document);
       return successResult({
-        output: output.text,
+        content: output.text,
         producedNewInformation: true,
         actions: [
           {
@@ -2352,7 +2361,7 @@ function createDocumentReaderHandler(loadContext) {
             maxOutputJsonBytes: MAX_OUTPUT_JSON_BYTES
           },
           truncation: {
-            extractedText: read.extracted.textBounds,
+            extractedText: internalBoundsForResult(read.extracted.textBounds),
             window: {
               truncated,
               requestedStartChar: input.startChar,
@@ -2361,7 +2370,7 @@ function createDocumentReaderHandler(loadContext) {
               returnedCharacters: content.length,
               omittedAfterWindow: Math.max(totalCharacters - endChar, 0)
             },
-            output: output.metadata
+            output: internalBoundsForResult(output.metadata)
           },
           extraction: read.extracted.format,
           observationMeta: { kind: "stable_fact", carryPolicy: "always" }

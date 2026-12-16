@@ -45,7 +45,7 @@ describe("desktop content protection at retention boundaries", () => {
         offset: 0,
       });
       expect(frame.ok).toBe(false);
-      expect(frame.output).toContain("computer_frame_expired");
+      expect(frame.content).toContain("computer_frame_expired");
     } finally {
       await harness.sessions.close();
     }

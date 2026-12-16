@@ -1,6 +1,6 @@
 import type { ChatMessage } from "../../../../model-gateway/types.js";
 import type { SessionMemorySettledTurn } from "../../../../sessions/memory/source.js";
-import { projectExecutionHistoryContent } from "../../../../sessions/memory/execution-observation.js";
+import { projectVisibleExecutionHistoryContent } from "../visible-execution-history.js";
 import { isExecutionSessionMemoryScope } from "../../../../sessions/memory/checkpoint-scope.js";
 import type { SemanticCompactionSourceSlice } from "../../semantic-compaction/chunking.js";
 import {
@@ -30,7 +30,7 @@ export function projectSessionMemoryTurn(
     assistant: {
       messageId: turn.assistant.id,
       content: isExecutionSessionMemoryScope(scope)
-        ? projectExecutionHistoryContent(turn.assistant)
+        ? projectVisibleExecutionHistoryContent(turn.assistant)
         : turn.assistant.content,
     },
   };

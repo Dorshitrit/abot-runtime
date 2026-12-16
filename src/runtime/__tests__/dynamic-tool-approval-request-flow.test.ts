@@ -25,7 +25,7 @@ function requestFixture(policy: SnapshotPolicy) {
     metadata: { destinationLabel: "Selected fixture" },
   }));
   const implementation = vi.fn<ToolImplementation>(async () => ({
-    ok: true, output: "Selected fixture observed.", producedNewInformation: true,
+    ok: true, content: "Selected fixture observed.", producedNewInformation: true,
   }));
   const module: ToolModuleDeclaration = {
     definition: {

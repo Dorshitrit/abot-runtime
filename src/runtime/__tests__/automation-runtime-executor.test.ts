@@ -93,8 +93,8 @@ test("stop report keeps admission while the abort-raced Tool implementation is i
   const lifetimes = createAutomationToolLifetimes();
   let effectStarted!: () => void;
   const startedEffect = new Promise<void>((resolve) => { effectStarted = resolve; });
-  let finishEffect!: (value: { ok: boolean; output: string; producedNewInformation: boolean }) => void;
-  const underlying = new Promise<{ ok: boolean; output: string; producedNewInformation: boolean }>(
+  let finishEffect!: (value: { ok: boolean; content: string; producedNewInformation: boolean }) => void;
+  const underlying = new Promise<{ ok: boolean; content: string; producedNewInformation: boolean }>(
     (resolve) => { finishEffect = resolve; },
   );
   let finishGraph!: () => void;
@@ -134,7 +134,7 @@ test("stop report keeps admission while the abort-raced Tool implementation is i
   await Promise.resolve();
   await Promise.resolve();
   expect(resourcesReleased).toBe(false);
-  finishEffect({ ok: true, output: "effect completed", producedNewInformation: true });
+  finishEffect({ ok: true, content: "effect completed", producedNewInformation: true });
   await run.resourcesSettled;
   expect(resourcesReleased).toBe(true);
   finishGraph();

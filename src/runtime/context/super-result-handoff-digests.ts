@@ -6,6 +6,7 @@ import { dependencyResultSourceRef } from "./semantic-compaction/super-dependenc
 import { assertSuperCompactionCheckpointIntegrity } from "./semantic-compaction/super-source-integrity.js";
 import { RETAINED_PREFIX, RETAINED_SUFFIX } from "./super-compaction/checkpoint-excerpts.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
+import { delegatedResultRefs, isBoundDependencyProducer } from "../orchestration/role-calls/dependency-scope.js";
 
 type HandoffLookup = (result: RoleCallResult) => SemanticCompactionDigest | undefined;
 
@@ -39,14 +40,19 @@ function indexHandoffDigests(
         producer.roleId !== result.roleId) return false;
     if (call.roleId === "planner" && producer.parentCallId === call.callId)
       return call.childCallIds.includes(producer.callId);
-    return producer.parentCallId === call.parentCallId && call.dependencyResultRefs.includes(result.resultRef);
+    return isBoundDependencyProducer(head, call, producer);
   });
   const inherited = call.roleId === "worker" ? resolveWorkerReportDependencies(head.state, selected) : [];
   const owners = new Map([...selected, ...inherited].map(result => [result.producerCallId, result]));
-  const checkpoints = store.findByCallIds([...owners.keys()]).filter(checkpoint => {
+  const caller = call.parentCallId ? producers.get(call.parentCallId) : undefined;
+  const delegated = new Set(caller ? delegatedResultRefs(head.policy.authority, caller, call.roleId) : []);
+  const sources = [...owners.keys()];
+  if (caller && delegated.size) sources.push(caller.callId);
+  const checkpoints = store.findByCallIds(sources).filter(checkpoint => {
     const owner = owners.get(checkpoint.callId);
-    if (!owner || checkpoint.callId === call.callId || checkpoint.sourceRevision >= head.revision) return false;
-    return !owner.receipt || checkpoint.sourceRevision <= owner.receipt.sourceRevision;
+    if (checkpoint.callId === call.callId || checkpoint.sourceRevision >= head.revision) return false;
+    if (checkpoint.callId === call.parentCallId) return delegated.size > 0;
+    return !!owner && (!owner.receipt || checkpoint.sourceRevision <= owner.receipt.sourceRevision);
   }).sort((a, b) => b.sourceRevision - a.sourceRevision);
 
   // Child-return envelopes additionally contain the producer's assignment and scope.
@@ -62,6 +68,10 @@ function indexHandoffDigests(
     for (const { sourceRef, sourceFingerprint, digest } of checkpoint.sourceDigests) {
       const result = bySource.get(sourceRef);
       if (!result) continue;
+      // A Planner's continuation is private. Reuse only an independently
+      // assigned result's digest, never an inherited or unrelated entry.
+      if (checkpoint.callId === call.parentCallId &&
+          (!delegated.has(result.resultRef) || sourceRef !== dependencyResultSourceRef(result.resultRef))) continue;
       const candidates = matches.get(result) ?? [];
       candidates.push({ checkpoint, digest: Object.freeze({ sourceRef, sourceFingerprint, digest }) });
       matches.set(result, candidates);

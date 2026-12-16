@@ -90,7 +90,7 @@ test("quote-heavy observations retain exact prefix nodes, geometry, bindings and
       omittedCount: original[field].length - projected[field].length,
     });
   }
-  const result = successResult({ output, data, media: [image] });
+  const result = successResult({ content: output, data, media: [image] });
   expect(result.ok).toBe(true);
   expect(result.media).toEqual([image]);
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(
@@ -113,7 +113,7 @@ test("desktop list pruning preserves every offered desktop identity and reports 
     COMPUTER_OBSERVATION_OUTPUT_MAX_BYTES,
   );
   expect(
-    successResult({ output, data: { observationMeta: data.observationMeta } })
+    successResult({ content: output, data: { observationMeta: data.observationMeta } })
       .ok,
   ).toBe(true);
   for (let index = 0; index < projected.length; index++) {
@@ -163,7 +163,7 @@ test("an oversized non-array base produces a bounded explicit error while retain
   });
   expect(projected).not.toHaveProperty("reason");
   const result = failureResult({
-    output,
+    content: output,
     data,
     media: [image],
     errorCode: "computer_capture_failed",

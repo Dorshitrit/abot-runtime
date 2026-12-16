@@ -11,7 +11,7 @@ import {
   assertMutationTargetUnchanged,
   readMutationSnapshot,
 } from "./bounded-io.js";
-import { buildMutationGrounding } from "./draft/grounding.js";
+import { buildFileChangeReceipt } from "./draft/grounding.js";
 import { prepareFileDraft } from "./draft/prepare.js";
 import { fail } from "./errors.js";
 import { reportCommittedFileOutput } from "./file-output-presentation.js";
@@ -69,7 +69,7 @@ export function createEditFileHandler(
       if (prepared.content === previousContent) {
         await assertMutationTargetUnchanged(target, snapshot.version);
         return successResult({
-          output: [`Path: ${target.logicalPath}`, "Edit: no-op"].join("\n"),
+          content: [`Path: ${target.logicalPath}`, "Edit: no-op"].join("\n"),
           progress: true,
           producedNewInformation: false,
           actions: [
@@ -88,7 +88,7 @@ export function createEditFileHandler(
         });
       }
 
-      const grounding = buildMutationGrounding({
+      const receipt = buildFileChangeReceipt({
         logicalPath: target.logicalPath,
         content: prepared.content,
         previousContent,
@@ -103,7 +103,7 @@ export function createEditFileHandler(
         prepared.changedRange?.endLine ?? applied.changedEndLine,
       );
       const result = successResult({
-        output: [
+        content: [
           `Path: ${target.logicalPath}`,
           "Edit: success",
           `Updated range: lines ${changedStartLine}-${changedEndLine}`,
@@ -117,9 +117,9 @@ export function createEditFileHandler(
             details: `line_edit:${selection.placement}:${selection.startLine}-${selection.endLine}`,
           },
         ],
+        change: receipt.change,
         data: {
           mutationEvidence: true,
-          mutationGrounding: grounding.summary,
           currentStateEvidence: true,
           path: target.logicalPath,
           changedRange: {
@@ -155,7 +155,7 @@ function assertPreparedMutationResult(
   if (result.ok) return;
   fail(
     result.errorCode ?? "plugin_result_invalid",
-    result.error ?? result.output,
+    result.error ?? result.content,
   );
 }
 

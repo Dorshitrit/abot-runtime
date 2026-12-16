@@ -400,7 +400,7 @@ function executed(): ToolExecutionResult {
   return {
     ok: true,
     tool: "transport-test",
-    output: "Executed.",
+    content: "Executed.",
     producedNewInformation: true,
     data: { mutationEvidence: true },
   };
@@ -410,7 +410,7 @@ function observed(): ToolExecutionResult {
   return {
     ok: true,
     tool: "transport-observation-test",
-    output: "Observed.",
+    content: "Observed.",
     producedNewInformation: true,
     data: { currentStateEvidence: true },
   };

@@ -58,7 +58,7 @@ test.each([
   expect(result.status).toBe("executed");
   if (result.status !== "executed") throw new Error("expected_executed_read");
   expect(result.result.ok).toBe(true);
-  expect(result.result.output.split("Content:\n")[1]).toBe(expected);
+  expect(result.result.content.split("Content:\n")[1]).toBe(expected);
 });
 
 const byteControls = [{ start_byte: 0 }, { max_bytes: 24_000 }];

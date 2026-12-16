@@ -68,7 +68,7 @@ test("Marketplace review, configured install, Remove and reinstall keep local va
   expect(JSON.stringify(result.payload)).not.toContain("private-install-key");
   const loaded = loadConfiguredRuntimePlugins({ ...f.config });
   expect(await loaded[0]!.capabilities[0]!.execute({} as never)).toMatchObject({
-    output: expect.stringContaining('"token":"private-install-key"'),
+    content: expect.stringContaining('"token":"private-install-key"'),
   });
   const stored = readPluginConfigurationStore(f.rootDir).raw;
   await removeRuntimePlugin(

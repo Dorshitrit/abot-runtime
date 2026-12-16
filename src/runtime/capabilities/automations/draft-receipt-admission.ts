@@ -31,7 +31,7 @@ export function prepareAutomationDraftReceipt(
     mutationEvidence: boolean;
   }>,
 ) {
-  const output = { ok: true, output: JSON.stringify(receipt), producedNewInformation: true,
+  const output = { ok: true, content: JSON.stringify(receipt), producedNewInformation: true,
     data: { mutationEvidence: admission.mutationEvidence, currentStateEvidence: true } } as const;
   // These descriptors are only inputs to the existing target projector, never emitted actions.
   const selectedTargets = (admission.operation.selectionControlIds ?? []).map((key) => ({

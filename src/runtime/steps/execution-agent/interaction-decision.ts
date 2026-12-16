@@ -9,12 +9,12 @@ import type {
 } from "./contracts.js";
 
 const INTERACTION_ACTIONS = new Set([
-  "search_tools", "recall_memory",
+  "search_tools", "recall_memory", "read_skills",
   "invoke_capability", "invoke_capabilities", "invoke_planner", "invoke_auditor",
 ]);
 
-function canAttachExecutionInteraction(action: unknown): boolean {
-  return typeof action === "string" && INTERACTION_ACTIONS.has(action);
+function canAttachExecutionInteraction(action: unknown, referenceAction?: string): boolean {
+  return typeof action === "string" && (action === referenceAction || INTERACTION_ACTIONS.has(action));
 }
 
 function nullableInteractionSchema(): Record<string, unknown> {
@@ -38,11 +38,12 @@ export function addExecutionInteractionSchemas(
   variants: readonly Record<string, unknown>[],
   enabled: boolean,
   definitions?: Record<string, unknown>,
+  referenceAction?: string,
 ): readonly Record<string, unknown>[] {
   if (!enabled) return variants;
   const carriers = new Set(variants.filter((variant) => {
     const { action } = variant.properties as { action: { enum: readonly unknown[] } };
-    return canAttachExecutionInteraction(action.enum[0]);
+    return canAttachExecutionInteraction(action.enum[0], referenceAction);
   }));
   if (!carriers.size) return variants;
   let interaction = nullableInteractionSchema();
@@ -76,7 +77,7 @@ export function parseDecisionWithInteraction(
     return parseAction(text, options);
   if (options.allowUserInteraction !== true)
     return rejectInteraction("User interactions are unavailable for this decision.");
-  if (!canAttachExecutionInteraction(record.action))
+  if (!canAttachExecutionInteraction(record.action, options.referenceAction?.name))
     return rejectInteraction("Only a nonterminal execution action may include interaction.");
   const interaction = record.interaction === null
     ? undefined

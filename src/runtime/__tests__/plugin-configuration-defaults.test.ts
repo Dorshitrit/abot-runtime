@@ -45,7 +45,7 @@ test("secret-only form saves preserve inheritance across a manifest upgrade", as
   expect(f.view().settingOverrides).toEqual([]);
   const loaded = loadConfiguredRuntimePlugins(f.config);
   expect(await loaded[0]!.capabilities[0]!.execute({} as never)).toMatchObject({
-    output: expect.stringContaining('"limit":8'),
+    content: expect.stringContaining('"limit":8'),
   });
 });
 

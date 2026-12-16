@@ -1,3 +1,4 @@
+import { resultTextCounts } from "../../orchestration/capability-adapters/result-content.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import type { RequestContextProjection } from "../../context/request-context-contracts.js";
 import { traceDebug } from "../../observability/debug-logger.js";
@@ -33,7 +34,7 @@ export function traceWorkerContextProjected(params: {
   continuationMessageCount: number;
   settledCapabilityResultCount: number;
   settledCapabilitySummaryLength: number;
-  settledCapabilityReferenceDataSourceLength: number;
+  settledCapabilityContentSourceLength: number;
   requestToolResultsProjection: "none" | "canonical" | "semantic_compaction";
   requestToolResultsProjectedCharacterCount: number;
   dependencyResultRefs: readonly string[];
@@ -111,8 +112,8 @@ export function traceWorkerContextProjected(params: {
       : {}),
     settledCapabilityResultCount: params.settledCapabilityResultCount,
     settledCapabilitySummaryLength: params.settledCapabilitySummaryLength,
-    settledCapabilityReferenceDataSourceLength:
-      params.settledCapabilityReferenceDataSourceLength,
+    settledCapabilityContentSourceLength:
+      params.settledCapabilityContentSourceLength,
     requestToolResultsProjection: params.requestToolResultsProjection,
     requestToolResultsProjectedCharacterCount:
       params.requestToolResultsProjectedCharacterCount,
@@ -205,14 +206,14 @@ export function traceWorkerCapabilityResultProjected(params: {
           declaredEffect: results[0]!.declaredEffect,
           outcome: results[0]!.outcome,
           observedEffect: results[0]!.observedEffect,
-          summaryLength: results[0]!.summary.length,
+          summaryLength: resultTextCounts(results[0]!).summaryChars,
         }
       : {}),
     capabilityInvocationAttempt: results[0]?.invocationAttempt,
     outcomes: results.map((result) => result.outcome),
     observedEffects: results.map((result) => result.observedEffect),
     returnedSummaryLength: results.reduce(
-      (total, result) => total + result.summary.length,
+      (total, result) => total + resultTextCounts(result).summaryChars,
       0,
     ),
     settledCapabilityResultCount: params.resume.settledResults.length,
@@ -223,7 +224,7 @@ export function traceWorkerCapabilityResultProjected(params: {
       (settled) => settled.capabilityId,
     ),
     settledCapabilitySummaryLength: params.resume.settledResults.reduce(
-      (total, settled) => total + settled.summary.length,
+      (total, settled) => total + resultTextCounts(settled).summaryChars,
       0,
     ),
     referenceMessageCount: params.referenceMessageCount,

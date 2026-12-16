@@ -22,7 +22,7 @@ test.each(["all-roles", "first-system-only"] as const)(
     const gateway = createGateway(template, [JSON.stringify({ decision: {
       assessment: { requiresExecution: false, remaining: "", established: "Catalog observed.",
         evidenceRefs: ["capability-execution-1"] },
-      selection: { action: "return_result" },
+      selection: { action: "task_completed" },
     } })]);
     const request = createTestRequestExecutionScope({
       ...base.request, runnerConfig: INVALID_OUTPUT_RUNNER_CONFIG, modelPolicy, modelGatewayClient: gateway.client,

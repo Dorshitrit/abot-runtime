@@ -35,7 +35,7 @@ async function fixture(policy: "execution-agent-v1" | "supervisor-worker-v1") {
     "approval_fixture",
   );
   const execute = vi.fn(async () =>
-    successResult({ output: "The approved effect completed." }),
+    successResult({ content: "The approved effect completed." }),
   );
   const module: ToolModuleDeclaration = {
     definition: {
@@ -207,7 +207,7 @@ test("concurrent decisions resume once and Stop from the consumed wait cancels o
   const effect = createSchedulerTestGate();
   f.execute.mockImplementationOnce(async () => {
     await effect.waiting;
-    return successResult({ output: "The approved effect completed." });
+    return successResult({ content: "The approved effect completed." });
   });
   try {
     const receipts = await Promise.all([

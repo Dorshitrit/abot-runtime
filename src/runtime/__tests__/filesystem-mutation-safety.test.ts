@@ -231,8 +231,8 @@ describe.each(testBackends)(
         ok: false,
         errorCode: "filesystem_target_changed",
       });
-      expect(result.output).toContain("existing.json");
-      expect(result.output).not.toContain(fixture.root);
+      expect(result.content).toContain("existing.json");
+      expect(result.content).not.toContain(fixture.root);
       await expect(readFile(target, "utf8")).resolves.toBe('{"external":true}');
       await expectNoTemporaryMutationFiles(fixture);
     });
@@ -262,8 +262,8 @@ describe.each(testBackends)(
         ok: false,
         errorCode: "filesystem_invalid_encoding",
       });
-      expect(result.output).toContain("invalid-utf8.txt");
-      expect(result.output).not.toContain(fixture.root);
+      expect(result.content).toContain("invalid-utf8.txt");
+      expect(result.content).not.toContain(fixture.root);
       await expect(readFile(target)).resolves.toEqual(original);
       await expectNoTemporaryMutationFiles(fixture);
     });

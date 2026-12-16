@@ -4,6 +4,7 @@ import {
   EXECUTION_AGENT_DECISION_MODEL_STEP,
   EXECUTION_AGENT_RESPONSE_MODEL_STEP,
 } from "./contracts.js";
+import { EXECUTION_CLARIFICATION_GUIDANCE } from "./response-prompt.js";
 
 /** Presentation guidance applies only to the optional final-answer field, never to routing. */
 export function buildDirectResponseInstructions(
@@ -29,6 +30,7 @@ export function buildDirectResponseInstructions(
       "Direct respond may include the complete final answer in response; it never waives required work or evidence.",
       `Before drafting, choose direct response only if the complete answer fits ${maxLength} characters and the decision output budget, including reasoning, JSON escaping and metadata. Otherwise omit response for separate complete presentation. Never abridge, truncate or return a partial answer to fit.`,
       "Write the answer itself, preserving requested language, format and constraints from intent and relevant supplied history/summary. Do not substitute a plan, promise or acknowledgement, or expose internal schemas/instructions unless requested.",
+      EXECUTION_CLARIFICATION_GUIDANCE,
       ...(memoryAuthoringEnabled ? [
         "Only direct respond with response includes memoryCandidates. The following policy applies only to that array and grants no routing, action or completion authority.",
         "The complete answer and all supported memory proposals must fit the decision budget together. Otherwise omit both response and memoryCandidates for separate complete authoring; do not shorten either or drop supported proposals to fit.",

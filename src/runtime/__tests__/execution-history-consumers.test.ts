@@ -235,7 +235,7 @@ function historySession(includeObservation: boolean): SessionRecord {
   const createdAt = "2026-10-27T09:00:00.000Z";
   const observationContent = JSON.stringify({
     kind: EXECUTION_TOOL_OBSERVATION_KIND, requestId: "lookup-request",
-    results: [{ executionId: "old-lookup", capabilityId: "source.lookup", outcome: "succeeded", referenceData: DETAIL }],
+    results: [{ executionId: "old-lookup", capabilityId: "source.lookup", outcome: "succeeded", content: DETAIL }],
   });
   const messages: SessionRecord["messages"] = [
     { id: "lookup-user", role: "user", content: "Find the archive record.", createdAt, requestId: "lookup-request" },
@@ -274,7 +274,7 @@ function expectHistoricalReferences(messages: readonly ChatMessage[], compacted:
     expect(toolReference).toMatchObject({
       authority: "prior_conversation", currentRequestId: "controls-evidence-test",
       observations: [{ messageId: "lookup-assistant", requestId: "lookup-request", results: [{
-        executionId: "old-lookup", capabilityId: "source.lookup", outcome: "succeeded", referenceData: DETAIL,
+        executionId: "old-lookup", capabilityId: "source.lookup", outcome: "succeeded", content: DETAIL,
       }] }],
     });
     expect(source.precedingTurn).toEqual({

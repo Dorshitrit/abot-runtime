@@ -20,6 +20,7 @@ import { createLearningChangeNotifier } from "./local-runtime/learning-notificat
 import { WebNotificationService } from "./notifications/service.js";
 import { WebSessionReadStates } from "./session-read-state/service.js";
 import { WebNotificationRoutes } from "./notifications/routes.js";
+import { WebTableRoutes } from "./local-runtime/table-routes.js";
 import { DesktopNotificationDelivery } from "./notifications/desktop-delivery.js";
 import { validateRuntimeQueueTarget } from "./client-state/queue-target.js";
 import { createSavedAppearanceReferenceReader } from "./client-state/appearance-reference.js";
@@ -37,6 +38,7 @@ export class LocalRuntimeWebBackend {
   private readonly notifications: WebNotificationService;
   private readonly ordinaryEvents: ReturnType<typeof createOrdinaryChatEventPublisher>;
   private readonly notificationRoutes: WebNotificationRoutes;
+  private readonly tableRoutes: WebTableRoutes;
 
   constructor(options: LocalRuntimeBackendOptions) {
     requireRuntimeSetupEditSettled(options.rootDir ?? process.cwd());
@@ -92,6 +94,7 @@ export class LocalRuntimeWebBackend {
       deliver: (item, signal) => desktop.send(item, signal),
     });
     this.notificationRoutes = new WebNotificationRoutes(this.notifications);
+    this.tableRoutes = new WebTableRoutes(id => this.environments.storageDirectory(id));
     this.api = new LocalRuntimeApiRouter(
       resolvedOptions,
       this.environments,
@@ -119,6 +122,7 @@ export class LocalRuntimeWebBackend {
   ): Promise<boolean> {
     try {
       if (await this.notificationRoutes.handle(req, res, pathname)) return true;
+      if (await this.tableRoutes.handle(req, res, pathname)) return true;
       if (pathname === "/web-health" || pathname === "/web-api/health") {
         this.controls.health(res);
         return true;

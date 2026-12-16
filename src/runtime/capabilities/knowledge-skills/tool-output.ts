@@ -3,7 +3,7 @@ import type { KnowledgeSkillDocument } from "../../knowledge-skills/store.js";
 
 export function knowledgeSkillFailure(errorCode: string): ToolImplementationOutput {
   return {
-    ok: false, output: errorCode, error: errorCode, errorCode,
+    ok: false, content: errorCode, error: errorCode, errorCode,
     producedNewInformation: false, data: { mutationEvidence: false },
   };
 }
@@ -20,7 +20,7 @@ export function knowledgeSkillDocumentsReadOutput(
 ): ToolImplementationOutput {
   return {
     ok: true,
-    output: JSON.stringify({ skills: skills.map(knowledgeSkillDocumentOutput) }),
+    content: JSON.stringify({ skills: skills.map(knowledgeSkillDocumentOutput) }),
     producedNewInformation: true,
     data: { mutationEvidence: false, itemCount: skills.length,
       skillTitle: skills.map(({ name }) => name).join(", ") },

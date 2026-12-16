@@ -49,7 +49,7 @@ export function projectCurrentRequestToolResults(
 
     if (isSupersededObservation) {
       const {
-        referenceData: _referenceData,
+        assessment: _assessment,
         adapterResult: _adapterResult,
         ...receipt
       } = result;
@@ -90,11 +90,16 @@ function equivalentObservationKey(
   targets: readonly string[],
 ): string {
   const acceptedAction = result.acceptedAction;
+  // A bounded receipt can be identical for unrelated large bodies.
+  const adapter = result.adapterResult;
+  if (!acceptedAction && adapter?.kind === "registered_tool_execution_result_v1") {
+    return JSON.stringify([result.capabilityId, [...targets].sort(), result.assessment, adapter.result.summary, adapter.result.content, adapter.result.change]);
+  }
   return JSON.stringify([
     result.capabilityId,
     [...targets].sort(),
     ...(acceptedAction
       ? [acceptedAction.controls, acceptedAction.workingDirectory]
-      : [result.summary]),
+      : [result.summary, result.assessment, result.adapterResult]),
   ]);
 }

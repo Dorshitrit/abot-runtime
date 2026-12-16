@@ -16,7 +16,7 @@ import { disposeCompositionFixtures } from "./support/runtime-composition-fixtur
 const exactText = 'שלום\\"\n🚀'.repeat(30_000);
 const output = {
   ok: true,
-  output: "completed",
+  content: "completed",
   stdout: exactText,
   contextTextFields: ["stdout"] as const,
   producedNewInformation: true,
@@ -77,7 +77,6 @@ test("keeps exact text in canonical evidence and presents it to the existing 32K
   const observed = observeExternalResult(
     { status: "executed", effect: "mixed", result, completionActions },
     "mixed",
-    true,
     selectedReferences,
   );
   const exact = observed.result.exactResult;
@@ -92,8 +91,7 @@ test("keeps exact text in canonical evidence and presents it to the existing 32K
     declaredEffect: "mixed",
     outcome: observed.result.outcome,
     observedEffect: observed.result.observedEffect,
-    summary: observed.result.summary,
-    adapterResult: exact,
+    adapterResult: exact!,
   });
   expect(
     JSON.parse(source.content).adapterResult.result.stdout === exactText,
@@ -112,7 +110,7 @@ test("keeps exact text in canonical evidence and presents it to the existing 32K
 
 test("leaves ordinary delivery unchanged and requires host support for context text", async () => {
   const { budget } = await resultContract();
-  const ordinary = { ok: true, output: "small", producedNewInformation: true };
+  const ordinary = { ok: true, content: "small", producedNewInformation: true };
   expect(enforcePluginResultByteBudget(ordinary, budget)).toBe(ordinary);
   expect(enforcePluginResultByteBudget(output).errorCode).toBe(
     "plugin_context_text_unavailable",

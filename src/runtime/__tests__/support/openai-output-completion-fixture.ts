@@ -174,7 +174,7 @@ export function createCompletionPayloadExecution(fixture: Awaited<ReturnType<typ
   };
   const execute = vi.fn<ToolRegistry["execute"]>(async (invocation) => {
     await writeFile(target, String(invocation.params.body), "utf8");
-    return { ok: true, tool: registration.toolName, output: "written", producedNewInformation: true, data: { mutationEvidence: true } };
+    return { ok: true, tool: registration.toolName, content: "written", producedNewInformation: true, data: { mutationEvidence: true } };
   });
   const registry: ToolRegistry = {
     listDefinitions: () => [registration.definition], listNormalInvocations: () => [registration],

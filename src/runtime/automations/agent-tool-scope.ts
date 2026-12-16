@@ -86,7 +86,7 @@ export function scopeToolRegistry(
       const invocationId = admission && admissions.get(admission);
       const hasScopedAdmission = names.has(call.tool) && admission && invocationId;
       if (!hasScopedAdmission) return Promise.resolve({
-        ok: false, tool: call.tool, output: "Operation unavailable to this automation.",
+        ok: false, tool: call.tool, content: "Operation unavailable to this automation.",
         producedNewInformation: false, errorCode: "automation_operation_unavailable",
       });
       admissions.delete(admission);

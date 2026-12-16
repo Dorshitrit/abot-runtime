@@ -24,7 +24,7 @@ const steering = {
 
 test("payload substitutes covered mutation bytes once and retains newly gathered raw evidence", () => {
   const f = compactedSourceFixture();
-  const fresh = { ...settledSource("fresh"), referenceData: "NEW_EVIDENCE" };
+  const fresh = settledSource("fresh", "NEW_EVIDENCE");
   const results = [...f.results, fresh];
   const context = payloadSourceContext(results);
   const before = JSON.stringify({ context, results });
@@ -38,7 +38,7 @@ test("payload substitutes covered mutation bytes once and retains newly gathered
     compactedSourceRef: "tool-result:execution-1",
   });
   expect(projection.results[0]).not.toHaveProperty("adapterResult");
-  expect(projection.results[0]).not.toHaveProperty("referenceData");
+  expect(projection.results[0]).not.toHaveProperty("content");
   expect(projection.results[1]).toBe(fresh);
   expect(projection.evidence?.sources).toHaveLength(1);
   expect(JSON.stringify(projection)).not.toContain("ROOT_CONTINUATION");
@@ -55,7 +55,7 @@ test("payload keeps an independent or changed reference body alongside the verif
     f.results,
   );
   expect(projection.results[0]).toMatchObject({
-    referenceData: "DIFFERENT_REFERENCE",
+    assessment: { content: "DIFFERENT_REFERENCE" },
     compactedSourceRef: "tool-result:execution-1",
   });
 });
@@ -96,7 +96,7 @@ test("uncompacted, target-only and delegated Worker payloads keep their preexist
 test("Controls projects selected digests with fresh results while preserving message binding", () => {
   const selected = settledSource("selected"),
     unselected = settledSource("unselected"),
-    fresh = { ...settledSource("fresh"), referenceData: "FRESH_BODY" };
+    fresh = settledSource("fresh", "FRESH_BODY");
   const f = compactedSourceFixture([selected, unselected]);
   const view = {
     sourceRevision: 8,
@@ -111,7 +111,7 @@ test("Controls projects selected digests with fresh results while preserving mes
   });
   const payload = JSON.parse(message.content);
   expect(payload.results[0]).not.toHaveProperty("adapterResult");
-  expect(payload.results[0]).not.toHaveProperty("referenceData");
+  expect(payload.results[0]).not.toHaveProperty("content");
   expect(payload.results[1]).toEqual(fresh);
   expect(
     payload.compactedSourceEvidence.sources.map(
@@ -152,27 +152,25 @@ test("Controls does not erase reference data absent from the covered adapter res
       compaction: { prompt: f.request.prompt, store: f.store },
     },
   );
-  expect(JSON.parse(message.content).results[0].referenceData).toBe(
-    result.referenceData,
-  );
+  expect(JSON.parse(message.content).results[0].assessment).toEqual({ content: "INDEPENDENT_DETAIL_NOT_IN_ADAPTER" });
 });
 
 test.each([
-  "registered-output",
-  "generic-reference",
-  "mutation-grounding",
+  "registered-content",
+  "generic-content",
+  "change",
 ] as const)(
-  "covered %s supplements are replaced once in both payload and Controls",
+  "covered %s bodies are replaced once in both payload and Controls",
   (representation) => {
     const base = settledSource();
     const adapterResult =
-      representation === "generic-reference"
+      representation === "generic-content"
         ? {
             kind: "generic_capability_result_v1" as const,
             authority: "capability_adapter" as const,
             status: "executed" as const,
             ok: true,
-            payload: { referenceData: base.referenceData! },
+            payload: { content: "COVERED_BODY" },
           }
         : {
             kind: "registered_tool_execution_result_v1" as const,
@@ -181,13 +179,13 @@ test.each([
             result: {
               ok: true,
               tool: base.capabilityId,
-              output:
-                representation === "registered-output"
-                  ? base.referenceData!
-                  : base.summary,
+              content:
+                representation === "registered-content"
+                  ? "COVERED_BODY"
+                  : "Artifact written.",
               producedNewInformation: true,
-              ...(representation === "mutation-grounding"
-                ? { data: { mutationGrounding: base.referenceData! } }
+              ...(representation === "change"
+                ? { change: { content: "COVERED_BODY" } }
                 : {}),
             },
           };
@@ -211,12 +209,13 @@ test.each([
     );
     for (const projected of [payload.results[0], controls.results[0]]) {
       expect(projected).not.toHaveProperty("adapterResult");
-      expect(projected).not.toHaveProperty("referenceData");
+      expect(projected).not.toHaveProperty("assessment");
+      expect(JSON.stringify(projected)).not.toContain("COVERED_BODY");
       expect(projected).toMatchObject({
         executionId: result.executionId,
         compactedSourceRef: `tool-result:${result.executionId}`,
       });
     }
-    expect(result.referenceData).toBe(base.referenceData);
+    expect(JSON.stringify(result).split("COVERED_BODY")).toHaveLength(2);
   },
 );

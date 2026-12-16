@@ -26,7 +26,7 @@ function tool(name: string, executionPolicies?: readonly RequestExecutionPolicyI
       }],
     },
     adapter: { normalizeCall: (input) => input },
-    implementation: vi.fn(async () => ({ ok: true, output: name, producedNewInformation: true })),
+    implementation: vi.fn(async () => ({ ok: true, content: name, producedNewInformation: true })),
   };
 }
 function declarations() {

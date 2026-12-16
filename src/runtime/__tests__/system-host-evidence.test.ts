@@ -1,3 +1,4 @@
+import { summarizeObservation } from "../orchestration/capability-adapters/observation-output.js";
 import { describe, expect, test } from "vitest";
 import { observeSystemHost } from "../../computer-access/host-observation.js";
 import { systemProcessResult } from "../../computer-access/process-result.js";
@@ -6,10 +7,6 @@ import type {
   SystemProcessResult,
   SystemTarget,
 } from "../../computer-access/contracts.js";
-import {
-  boundedSummary,
-  projectObservationOutput,
-} from "../adapters/registered-tool-worker-capabilities/result-evidence.js";
 import { ROLE_CALL_RESULT_MAX_LENGTH } from "../orchestration/role-calls/index.js";
 import { observeExternalResult } from "../adapters/registered-tool-worker-capabilities/result-observer.js";
 import type { ToolImplementationOutput } from "../../capabilities/tool-types.js";
@@ -29,9 +26,8 @@ const completed: SystemProcessResult = {
 
 function observeMixedProcessReceipt(
   receipt: ToolImplementationOutput,
-  directRoot: boolean,
 ) {
-  return observeExternalResult(
+  const result = observeExternalResult(
     {
       status: "executed",
       effect: "mixed",
@@ -39,8 +35,14 @@ function observeMixedProcessReceipt(
       completionActions: [],
     },
     "mixed",
-    directRoot,
   ).result;
+  expect(result).not.toHaveProperty("summary");
+  expect(result).not.toHaveProperty("content");
+  expect(result.exactResult).toMatchObject({
+    kind: "registered_tool_execution_result_v1",
+    result: { content: receipt.content },
+  });
+  return result;
 }
 
 describe("observed host and runtime are distinct facts", () => {
@@ -125,10 +127,9 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
     expect(receipt.data).not.toHaveProperty("mutationEvidence");
     expect(receipt.data).not.toHaveProperty("catalogApplication");
     expect(receipt.data).not.toHaveProperty("currentStateEvidence");
-    expect(observeMixedProcessReceipt(receipt, true)).toMatchObject({
+    expect(observeMixedProcessReceipt(receipt)).toMatchObject({
       outcome: "succeeded",
       observedEffect: "observation",
-      summary: receipt.output,
     });
   });
 
@@ -162,10 +163,9 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
     expect(receipt.data).not.toHaveProperty("applicationProcess");
     expect(receipt.data).not.toHaveProperty("window");
     expect(receipt.data).not.toHaveProperty("applicationRunning");
-    expect(observeMixedProcessReceipt(receipt, true)).toMatchObject({
+    expect(observeMixedProcessReceipt(receipt)).toMatchObject({
       outcome: "succeeded",
       observedEffect: "observation",
-      summary: receipt.output,
     });
   });
 
@@ -183,7 +183,7 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
     );
     expect(receipt.ok).toBe(true);
     expect(JSON.parse(receipt.stdout!)).toEqual(processObservation);
-    expect(receipt.output).toContain(stdout);
+    expect(receipt.content).toContain(stdout);
     expect(receipt.data).toMatchObject({
       independentOutcomeCheck: "not_performed",
       summaryOmittedChars: { stdout: 0, stderr: 0 },
@@ -191,9 +191,9 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
     expect(receipt.data).not.toHaveProperty("applicationRunning");
   });
 
-  test.each([false, true])(
-    "large streams preserve scoped summary through canonical projection, directRoot=%s",
-    (directRoot) => {
+  test(
+    "large streams preserve scoped summary through canonical projection",
+    () => {
       const stdout = "OUT:" + "o".repeat(15_996);
       const stderr = "ERR:" + "e".repeat(15_996);
       const application: SystemApplication = {
@@ -227,19 +227,15 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
         summaryOmittedChars: { stdout: 14_000, stderr: 14_000 },
         catalogApplication: application,
       });
-      expect(receipt.output.length).toBeLessThanOrEqual(
+      expect(receipt.content.length).toBeLessThanOrEqual(
         ROLE_CALL_RESULT_MAX_LENGTH,
       );
-      expect(receipt.output).toContain(stdout.slice(0, 2_000));
-      expect(receipt.output).toContain(stderr.slice(0, 2_000));
-      expect(boundedSummary(receipt.output, directRoot)).toBe(receipt.output);
-      expect(projectObservationOutput(receipt.output, directRoot)).toEqual({
-        summary: receipt.output,
-      });
-      expect(observeMixedProcessReceipt(receipt, directRoot)).toMatchObject({
+      expect(receipt.content).toContain(stdout.slice(0, 2_000));
+      expect(receipt.content).toContain(stderr.slice(0, 2_000));
+      expect(summarizeObservation(receipt.content)).toBe(receipt.content);
+      expect(observeMixedProcessReceipt(receipt)).toMatchObject({
         outcome: "succeeded",
         observedEffect: "observation",
-        summary: receipt.output,
         exactResult: {
           kind: "registered_tool_execution_result_v1",
           result: {

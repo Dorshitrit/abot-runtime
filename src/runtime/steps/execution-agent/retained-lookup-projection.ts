@@ -2,6 +2,44 @@ import type { ChatMessage, ModelTokenEstimationConfig } from "../../../model-gat
 import { estimateMessageTokens } from "../../context/token-estimator.js";
 import { countResultLines, safeLineTextBoundary } from "./retained-result-lines.js";
 import type { OptionalProviderContextProjection } from "../../model/context-compaction-contracts.js";
+import type { RetainedLookupResult } from "./result-range-source.js";
+
+/** Admission keeps a newest-first prefix. Only a newer reply can therefore cover an older one.
+ * Compare delivered lines, since two requests with different ends can hit the same token limit.
+ * Search results stay atomic and the original replies remain available for a later selection.
+ */
+export function distinctLookupMessages(newestFirst: readonly ChatMessage[]): readonly ChatMessage[] {
+  if (newestFirst.length < 2) return newestFirst;
+  const seen = new Map<string, Map<number, string>>();
+  return newestFirst.flatMap(message => {
+    const lookup = JSON.parse(message.content) as RetainedLookupResult;
+    if (lookup.status !== "read") return [message];
+    const channel = `${lookup.resultRef}:${lookup.field}`;
+    const covered = seen.get(channel) ?? new Map<number, string>();
+    seen.set(channel, covered);
+    const lines = lookup.text.split(/(?<=\n)/u);
+    const fragments: ChatMessage[] = [];
+    let start = 0;
+    const keep = (end: number) => {
+      if (end <= start) return;
+      fragments.push({ role: "user", content: JSON.stringify({
+        ...lookup, startLine: lookup.startLine + start, endLine: lookup.startLine + end - 1,
+        text: lines.slice(start, end).join(""), truncated: true,
+      }) });
+    };
+    for (const [offset, line] of lines.entries()) {
+      const number = lookup.startLine + offset;
+      // A single long line can be clipped mid-line. Equal offsets alone do not prove coverage.
+      if (covered.get(number) === line) {
+        keep(offset);
+        start = offset + 1;
+      } else covered.set(number, line);
+    }
+    if (!start) return [message];
+    keep(lines.length);
+    return fragments;
+  });
+}
 
 /** The boundary measures the full provider envelope. Prefer recent findings before optional summary rows. */
 export function includeEarlierLookupEvidence(

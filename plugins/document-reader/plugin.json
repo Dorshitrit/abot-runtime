@@ -23,7 +23,7 @@
               "maxChars": { "param": "max_chars", "kind": "number" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "startChar": { "path": "data.startChar", "kind": "number" },
               "endChar": { "path": "data.endChar", "kind": "number" },
               "totalCharacters": { "path": "data.totalCharacters", "kind": "number" },

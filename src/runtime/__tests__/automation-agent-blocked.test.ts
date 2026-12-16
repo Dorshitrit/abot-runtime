@@ -24,7 +24,7 @@ function writerFixture() {
     }] },
   };
   const execute = vi.fn(async () => ({ ok: true, tool: operation.toolName,
-    output: "Saved", producedNewInformation: true }));
+    content: "Saved", producedNewInformation: true }));
   const registry: ToolRegistry = {
     listDefinitions: () => [registration.definition], listNormalInvocations: () => [registration],
     getDefinition: () => registration.definition, hasToolsAvailable: () => true,

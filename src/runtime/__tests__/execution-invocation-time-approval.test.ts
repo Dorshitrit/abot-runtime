@@ -59,7 +59,7 @@ async function fixture() {
     contextWindowTokens: 32000, source: "provider_input_token_count",
   }));
   const models = { ...script, countInputTokens };
-  const execute = vi.fn(async () => successResult({ output: "The approved fixture action completed." }));
+  const execute = vi.fn(async () => successResult({ content: "The approved fixture action completed." }));
   const module: ToolModuleDeclaration = {
     definition: { name: "invocation_clock_approval", routingCapability: "semantic_mutation", catalogGroups: ["approval_fixture"] },
     normalInvocation: { version: 1, operations: [{

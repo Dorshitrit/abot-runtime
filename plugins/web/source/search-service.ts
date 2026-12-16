@@ -121,7 +121,7 @@ export function createBraveSearchService(params: {
           sourceFetches,
           hits,
           coverage: presentation.coverage,
-          output: presentation.output,
+          content: presentation.content,
           webSources: Object.freeze({
             version: 1,
             operation: "search",

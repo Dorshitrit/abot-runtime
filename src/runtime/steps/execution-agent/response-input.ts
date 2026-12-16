@@ -17,7 +17,7 @@ import { appendRequestSteeringContext } from "../../request/request-steering-con
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
 import { resolveExecutionResultBudget } from "./capability-result-budget.js";
 import { EXECUTION_AGENT_RESPONSE_MODEL_STEP } from "./contracts.js";
-import { buildExecutionAgentResponseInstructions } from "./response-prompt.js";
+import { buildExecutionAgentResponseInstructions, EXECUTION_CLARIFICATION_GUIDANCE } from "./response-prompt.js";
 import { automationResponseFormat } from "../../request/automation-output-contract.js";
 import {
   buildExecutionContinuationMessages,
@@ -39,6 +39,7 @@ export function buildExecutionAgentResponseInput(
   }>,
 ): Readonly<{
   context: RequestContextProjection;
+  referenceAnchor: ChatMessage;
   messages: ChatMessage[];
   modelStep: typeof EXECUTION_AGENT_RESPONSE_MODEL_STEP;
 }> {
@@ -80,10 +81,16 @@ export function buildExecutionAgentResponseInput(
     request,
     [buildExecutionAgentResponseInstructions(
       options.memoryAuthoringMaxResponseChars !== undefined,
-    ), ...buildSparkConversationInstructions(request.sessionKind), ...(automationFormat
+    ),
+    ...(!request.scheduledExecution && !automationFormat && request.sessionKind !== "spark"
+      ? [EXECUTION_CLARIFICATION_GUIDANCE] : []),
+    ...buildSparkConversationInstructions(request.sessionKind), ...(automationFormat
       ? ["Return one JSON object matching the automation result schema, with no surrounding text."]
       : [])].join("\n"),
     "response",
+  );
+  const assignment = buildExecutionResponseAssignmentMessage(
+    options.head, options.call, options.steeringSnapshot, options.memoryAuthoringMaxResponseChars !== undefined,
   );
   const context = projectRequestContext({
     instructions: scheduledExecution.instructions,
@@ -102,12 +109,7 @@ export function buildExecutionAgentResponseInput(
     referenceMessages: [
       ...(interactionContext ? [interactionContext] : []),
       ...scheduledExecution.referenceMessages,
-      buildExecutionResponseAssignmentMessage(
-        options.head,
-        options.call,
-        options.steeringSnapshot,
-        options.memoryAuthoringMaxResponseChars !== undefined,
-      ),
+      assignment,
       buildExecutionResponseStateMessage(
         options.head, options.call, childContinuations.map(({ resultRef }) => resultRef),
       ),
@@ -129,6 +131,7 @@ export function buildExecutionAgentResponseInput(
   });
   return Object.freeze({
     context,
+    referenceAnchor: assignment,
     messages: appendRequestSteeringContext(
       context.messages,
       options.steeringSnapshot,

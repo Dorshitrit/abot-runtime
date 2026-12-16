@@ -50,7 +50,6 @@ async function project(
         },
       },
       effect,
-      true,
     ),
   };
 }
@@ -67,7 +66,11 @@ test("an accepted native input reaches the Supervisor as dispatch evidence, not 
     observedEffect: "mutation",
   });
   expect(receipt.data?.requestedEffectVerified).toBe(false);
-  const grounding = JSON.parse(observed.result.referenceData!);
+  expect(observed.result).not.toHaveProperty("content");
+  const exact = observed.result.exactResult;
+  if (exact?.kind !== "registered_tool_execution_result_v1") throw new Error("Missing tool result");
+  expect(exact.result.content).toBe(receipt.content);
+  const grounding = JSON.parse(exact.result.change!.content);
   expect(grounding).toMatchObject({
     desktop_ref: "desktop-of-this-request",
     requestedEffectVerified: false,

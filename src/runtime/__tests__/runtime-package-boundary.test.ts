@@ -80,6 +80,7 @@ describe("runtime package boundary", () => {
     expect(Object.keys(packageJson.exports)).not.toContain("./plugin");
     expect(packageJson.files).toEqual(
       expect.arrayContaining([
+        "dist/src/agent-database/",
         "dist/src/runtime/",
         "dist/src/bridge/",
         "dist/src/sessions/",

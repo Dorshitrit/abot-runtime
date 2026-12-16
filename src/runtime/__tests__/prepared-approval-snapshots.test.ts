@@ -19,7 +19,7 @@ function fixture(rejectSecond = false) {
   const execute = vi.fn(async (call: ToolCall) => ({
     tool: call.tool,
     ok: true,
-    output: "Exact output " + call.params.query,
+    content: "Exact output " + call.params.query,
     producedNewInformation: true,
   }));
   const normalize = vi.fn((call: ToolCall) => call);

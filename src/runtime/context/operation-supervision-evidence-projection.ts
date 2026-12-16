@@ -1,4 +1,3 @@
-import { isSummaryRepresentedByRegisteredOutput } from "./capability-result-output-summary.js";
 import { isWindowedViewOfAdapterResult, matchesExecutionAdapterResultView } from "./execution-result-window.js";
 import { isDeepStrictEqual } from "node:util";
 import { readBoundRequestToolResultsView } from "./request-tool-results-message-binding.js";
@@ -147,6 +146,7 @@ function isExactNativeResult(
     payload.invocationAttempt === expected.receipt.invocationAttempt &&
     result?.executionId === executionId &&
     result.capabilityId === expected.acceptedAction.capabilityId &&
+    isDeepStrictEqual(result.assessment, expected.receipt.assessment) &&
     isExactOrWindowedAdapterResult(result, expected)
   );
 }
@@ -162,34 +162,12 @@ function isExactProjectedResult(
   result: RecordValue,
   expected: ExactEvidence,
 ): boolean {
-  const receipt = expected.receipt;
-  const matchesReceipt =
-    result.callId === receipt.callId &&
-    result.invocationAttempt === receipt.invocationAttempt &&
-    result.capabilityId === receipt.capabilityId &&
-    result.outcome === receipt.outcome &&
-    result.declaredEffect === receipt.declaredEffect &&
-    result.observedEffect === receipt.observedEffect &&
-    hasExactProjectedSummary(result.summary, expected) &&
-    result.referenceData === receipt.referenceData &&
-    isDeepStrictEqual(result.references, receipt.references);
+  const { acceptedAction, adapterResult, ...receipt } = result;
   return (
-    matchesReceipt &&
-    isDeepStrictEqual(result.acceptedAction, expected.acceptedAction) &&
-    isDeepStrictEqual(result.adapterResult, expected.adapterResult)
+    isDeepStrictEqual(receipt, expected.receipt) &&
+    isDeepStrictEqual(acceptedAction, expected.acceptedAction) &&
+    isDeepStrictEqual(adapterResult, expected.adapterResult)
   );
-}
-
-function hasExactProjectedSummary(
-  summary: unknown,
-  expected: ExactEvidence,
-): boolean {
-  if (summary === expected.receipt.summary) return true;
-  if (summary !== undefined) return false;
-  return isSummaryRepresentedByRegisteredOutput({
-    summary: expected.receipt.summary,
-    adapterResult: expected.adapterResult,
-  });
 }
 
 function assertExact(valid: boolean): asserts valid {

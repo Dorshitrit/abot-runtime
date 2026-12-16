@@ -40,7 +40,7 @@ async function prepareExecutionFilePayload(params: Preparation): Promise<Prepara
   try {
     const source = await params.projection.preparePayload!(params.controls);
     const staleBeforeAuthoring = executionFreshnessRejection(params.executionFreshness);
-    if (staleBeforeAuthoring) return reject(staleBeforeAuthoring.sourceIssueCode, staleBeforeAuthoring.result.summary);
+    if (staleBeforeAuthoring) return reject(staleBeforeAuthoring.sourceIssueCode, staleBeforeAuthoring.exactResult.message);
     const authored = normalizePayloadAuthoringResult(await params.payloadAuthor.author({
       call: params.call, executionId: params.executionId, descriptor: params.descriptor,
       authoringObjective: params.authoringObjective, controls: params.controls,
@@ -53,7 +53,7 @@ async function prepareExecutionFilePayload(params: Preparation): Promise<Prepara
         minBytes: contract.minBytes ?? 0, maxBytes: contract.maxBytes },
     }), contract.minBytes ?? 0, contract.maxBytes);
     const superseded = executionFreshnessRejection(params.executionFreshness);
-    if (superseded) return reject(superseded.sourceIssueCode, superseded.result.summary);
+    if (superseded) return reject(superseded.sourceIssueCode, superseded.exactResult.message);
     if (authored.status === "failed") {
       if (authored.code === "payload_context_budget_exceeded") {
         const budget = authored.inputBudget;
@@ -73,7 +73,7 @@ async function prepareExecutionFilePayload(params: Preparation): Promise<Prepara
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
     const superseded = executionFreshnessRejection(params.executionFreshness);
-    if (superseded) return reject(superseded.sourceIssueCode, superseded.result.summary);
+    if (superseded) return reject(superseded.sourceIssueCode, superseded.exactResult.message);
     if (error instanceof PayloadEvidenceRequiredError && params.executionFreshness?.token.kind === "request_steering_v1") {
       return rejectPayloadLifecycle({ executor: params.executor, lifecycle, code: error.code, message: error.message,
         fallback: payloadRejection(error.code, error.message, params.executionFreshness.token.version) });

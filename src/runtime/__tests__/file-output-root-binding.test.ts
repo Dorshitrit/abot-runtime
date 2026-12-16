@@ -51,7 +51,7 @@ function fixture() {
 const successfulMutation = {
   tool: "write_file",
   ok: true,
-  output: "saved",
+  content: "saved",
   producedNewInformation: true,
   data: { mutationEvidence: true },
 };

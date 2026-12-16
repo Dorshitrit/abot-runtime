@@ -23,7 +23,7 @@ describe("desktop exception protection", () => {
       });
       expect(response.ok).toBe(false);
       expect(response.errorCode).toBe("computer_native_operation_failed");
-      expect(response.output).toContain("[REDACTED]");
+      expect(response.content).toContain("[REDACTED]");
       expect(JSON.stringify(response)).not.toContain(secret);
       expect(JSON.stringify(response)).not.toContain("Diagnostic context");
     } finally {
@@ -53,7 +53,7 @@ describe("desktop exception protection", () => {
           },
           { onRequestDispose: () => {}, media: { writeImage: vi.fn() } },
         );
-        expect(response.output).toContain("[REDACTED]");
+        expect(response.content).toContain("[REDACTED]");
         expect(JSON.stringify(response)).not.toContain(secret);
         expect(JSON.stringify(response)).not.toContain("Diagnostic context");
       } finally {
@@ -113,7 +113,7 @@ describe("desktop exception protection", () => {
         target: "windows",
         request: { operation: "inspect" },
       });
-      expect(response.output).toContain("Desktop disconnected.");
+      expect(response.content).toContain("Desktop disconnected.");
     } finally {
       await harness.sessions.close();
     }

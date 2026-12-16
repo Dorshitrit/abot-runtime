@@ -79,7 +79,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       return {
         ok: true,
         tool: call.tool,
-        output: sourceBody,
+        content: sourceBody,
         producedNewInformation: true,
       };
     });

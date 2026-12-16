@@ -11,7 +11,7 @@ import { successResult } from "../../plugin-sdk/index.js";
 const pathFor = (id: string) => createRuntimeToolPathResolver({ agentWorkDir: join(tmpdir(), id), workspaceDir: join(tmpdir(), id, "workspace") });
 async function fixture(id?: string, modern = false) {
   const host = systemRequestPluginFixture();
-  const native = vi.fn(async () => successResult({ output: "native" }));
+  const native = vi.fn(async () => successResult({ content: "native" }));
   if (modern) host.readHostStatus.mockResolvedValue({ ...connectedSystemHost,
     capabilities: [HOST_SECRET_PROTECTION_CAPABILITY, SYSTEM_OUTPUT_CAPABILITY, SYSTEM_SANDBOX_CAPABILITY] });
   const modules = await prepareSystemRequestModules("/runtime", selectedSystemModules(["system_command", "system_launch"]), {
@@ -42,7 +42,7 @@ test("supported remote commands send only the required wire operation and cannot
   expect(f.launch.normalInvocation.operations[0]!.summary).not.toContain("Bash");
   expect(await f.command.implementation({ ...params, cwd: "/somewhere" })).toMatchObject({ ok: false });
   expect(f.executeHostOperation).not.toHaveBeenCalled();
-  f.executeHostOperation.mockResolvedValueOnce({ ok: false, output: "unavailable", producedNewInformation: false, errorCode: "sandbox_backend_unavailable" });
+  f.executeHostOperation.mockResolvedValueOnce({ ok: false, content: "unavailable", producedNewInformation: false, errorCode: "sandbox_backend_unavailable" });
   expect(await f.command.implementation(params)).toMatchObject({ ok: false, errorCode: "sandbox_backend_unavailable" });
   expect(f.executeHostOperation.mock.calls.map(([, request]) => request.operation)).toEqual(["system_command_sandbox_capture"]);
 });

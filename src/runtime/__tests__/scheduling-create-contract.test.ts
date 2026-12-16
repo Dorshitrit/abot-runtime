@@ -111,7 +111,7 @@ describe.each(variants)(
           },
         },
       });
-      expect(result.ok, result.output).toBe(true);
+      expect(result.ok, result.content).toBe(true);
       expect(create).toHaveBeenCalledOnce();
       expect(create.mock.calls[0][0]).toMatchObject({
         sessionId: "current-session",

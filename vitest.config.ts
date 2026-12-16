@@ -1,7 +1,13 @@
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { defineConfig } from "vitest/config";
+
+const tempRoot = realpathSync(tmpdir());
 
 export default defineConfig({
   test: {
+    // Start fixtures under the same physical root used by filesystem checks (e.g. /var on macOS).
+    env: tempRoot === tmpdir() ? {} : { TMPDIR: tempRoot },
     include: [
       "src/runtime/__tests__/**/*.test.ts",
       "src/capabilities/__tests__/**/*.test.ts",

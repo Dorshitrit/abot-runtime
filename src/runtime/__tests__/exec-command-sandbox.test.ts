@@ -51,7 +51,8 @@ test("isolated EXEC delegates the lexical cwd and returns staged edits for revie
   });
   expect((await result).data).not.toHaveProperty("mutationEvidence");
   expect((await result).data).not.toHaveProperty("filesystemObservation");
-  expect((await result).output).toContain("pending-review");
+  expect((await result).change?.content).toContain("pending-review");
+  expect((await result).content).not.toContain("pending-review");
   expect(start).toHaveBeenCalledExactlyOnceWith({ command: "example", cwd, timeoutMs: fixture.settings.hardTimeoutMs }, paths);
 });
 
@@ -78,23 +79,23 @@ test("a patch-only edit reports download as the sole disposition even with a suc
   child.finish({exitCode: 0, changeSetId: "patch", workspace: {includedFiles: 1, excludedInputs: 0,
     excludedOutputs: 0, remainingChanges: {patchOnly: 1, other: 0}}});
   const receipt = await result;
-  expect(receipt.output).toContain("1 file change was not applied to the project and is available only as a downloadable patch.");
-  expect(receipt.output).not.toContain("Review the changed files");
+  expect(receipt.change?.content).toContain("1 file change was not applied to the project and is available only as a downloadable patch.");
+  expect(receipt.change?.content).not.toContain("Review the changed files");
   expect(receipt.data).not.toHaveProperty("mutationEvidence");
 });
 
 test("an old aggregate or malformed write receipt never categorizes an unknown original as definitely untouched", () => {
   const workspace = {includedFiles: 1, excludedInputs: 0, excludedOutputs: 0};
   const legacy = projectSandboxWriteReceipt({changeSetId: "staged", workspace: {...workspace, remainingChanges: {patchOnly: 0, other: 1}}});
-  expect(legacy.summary).toContain("status of 1 other change");
-  expect(legacy.summary).not.toContain("not been applied");
+  expect(legacy.change?.content).toContain("status of 1 other change");
+  expect(legacy.change?.content).not.toContain("not been applied");
   const counts = {patchOnly: 0, other: 1, unconfirmed: 0};
   for (const paths of [{pending: ["/absolute"]}, {pending: ["../escape"]}, {pending: ["file\nname"]},
     {unconfirmed: ["wrong-count"]}, {pending: ["a", "b", "c"]}, {applied: ["duplicate"], pending: ["duplicate"]}]) {
     expect(isSandboxRemainingChanges({...counts, paths}, 1)).toBe(false);
     const receipt = projectSandboxWriteReceipt({appliedFiles: 1, changeSetId: "staged", workspace: {...workspace, remainingChanges: {...counts, paths}}});
-    expect(receipt.summary).toContain("host has not confirmed");
-    expect(receipt.summary).not.toContain("not been applied");
+    expect(receipt.change?.content).toContain("host has not confirmed");
+    expect(receipt.change?.content).not.toContain("not been applied");
   }
 });
 
@@ -107,10 +108,10 @@ test("a silent confirmed project write is a settled mutation without inventing f
   child.finish({ exitCode: 0, appliedFiles: 2 });
   const receipt = await result;
   expect(receipt).toMatchObject({ ok: true, progress: true, producedNewInformation: true, actions: [],
-    data: { sandboxed: true, appliedFiles: 2, mutationEvidence: true, mutationGrounding: "ABot wrote 2 files to the selected project." } });
+    data: { sandboxed: true, appliedFiles: 2, mutationEvidence: true }, change: { content: "ABot wrote 2 files to the selected project." } });
   expect(receipt.data).not.toHaveProperty("changeSetId");
-  expect(receipt.output).toContain("ABot wrote 2 files to the selected project.");
-  expect(receipt.output).not.toContain("await user review");
+  expect(receipt.content).not.toContain("ABot wrote 2 files to the selected project.");
+  expect(receipt.change?.content).not.toContain("await user review");
 });
 
 test("output delivery failure preserves confirmed writes and pending review without rerunning", async () => {
@@ -125,7 +126,7 @@ test("output delivery failure preserves confirmed writes and pending review with
   const result = await run;
   expect(result).toMatchObject({ ok: false, errorCode: "exec_output_delivery_pending", data: {
     appliedFiles: 1, changeSetId: "remaining", mutationEvidence: true, outputDelivery: "pending" } });
-  expect(result.output).toContain("ABot wrote 1 file to the selected project.");
+  expect(result.change?.content).toContain("ABot wrote 1 file to the selected project.");
   expect(start).toHaveBeenCalledOnce();
 });
 
@@ -145,7 +146,9 @@ test.each([0, 1])("temporary files survive wait/restore as exports on a complete
   expect(receipt).toMatchObject({ ok: exitCode === 0, exitCode, progress: false, actions: [],
     data: { changeSetId: "download-snapshot", workspace: temporary } });
   if (exitCode !== 0) expect(receipt.errorCode).toBe("non_zero_exit");
-  expect(receipt.output).not.toContain("await user review");
+  expect(receipt.change?.content).toContain("download-snapshot");
+  expect(receipt.content).not.toContain("download-snapshot");
+  expect(receipt.change?.content).not.toContain("await user review");
   expect(receipt.data).not.toHaveProperty("appliedFiles");
   expect(receipt.data).not.toHaveProperty("mutationEvidence");
 });
@@ -158,7 +161,8 @@ test("a timeout in a temporary workspace has no completion or download claim", a
   child.finish({ exitCode: null, timedOut: true });
   const receipt = await result;
   expect(receipt).toMatchObject({ ok: false, errorCode: "exec_hard_timeout" });
-  expect(receipt.output).not.toContain("Files were saved");
+  expect(receipt.content).not.toContain("Files were saved");
+  expect(receipt.change).toBeUndefined();
   expect(receipt.data).not.toHaveProperty("changeSetId");
   expect(receipt.data).not.toHaveProperty("mutationEvidence");
 });
@@ -211,14 +215,14 @@ test.each([{ exitCode: 1, appliedFiles: undefined }, { exitCode: 0, appliedFiles
   });
   expect(waited.data?.eventMeta).toMatchObject({sandboxFiles: {source: "local", changeSetId: "pending-review"}});
   if (appliedFiles) {
-    expect(waited.data?.mutationGrounding).toContain("ABot wrote 3 files");
-    expect(waited.output).toContain("2 file changes were not applied");
-    expect(waited.output).toContain('("protected.txt", others in the file panel)');
-    expect(waited.output).toContain('The host could not confirm the write outcome for 1 file change ("uncertain.txt")');
-    expect(waited.output).toContain('("saved.txt", others in the file panel)');
+    expect(waited.change?.content).toContain("ABot wrote 3 files");
+    expect(waited.change?.content).toContain("2 file changes were not applied");
+    expect(waited.change?.content).toContain('("protected.txt", others in the file panel)');
+    expect(waited.change?.content).toContain('The host could not confirm the write outcome for 1 file change ("uncertain.txt")');
+    expect(waited.change?.content).toContain('("saved.txt", others in the file panel)');
     expect(waited.data?.workspace).toEqual(workspace);
   } else {
-    expect(waited.output).toContain("Review the changed files");
+    expect(waited.change?.content).toContain("Review the changed files");
     expect(waited.data).not.toHaveProperty("appliedFiles");
   }
   delete fixture.context.commandSandbox;

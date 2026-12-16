@@ -33,7 +33,7 @@ export const SKILL_COMPACTION_PROMPT = "Explain the documented procedure without
 export const SKILL_COMPACTION_ANSWER = "The documented procedure starts with observing the current state.";
 
 /** A real registered tool and ledger; only model generation and token counts are scripted. */
-export async function createKnowledgeSkillsCompactionFixture(policy: RequestExecutionPolicyId) {
+export async function createKnowledgeSkillsCompactionFixture(policy: RequestExecutionPolicyId, contextWindowTokens = 64_000) {
   const requestId = `skills-compaction-${policy}`;
   const sessionId = `session-${requestId}`;
   const profileId = "skills-compaction-model";
@@ -94,7 +94,7 @@ export async function createKnowledgeSkillsCompactionFixture(policy: RequestExec
     measuredInputs.push({ step: input.modelStep!, inputTokens });
     return {
       inputTokens, profileId, provider: "openai", model: "scripted",
-      contextWindowTokens: 64_000, source: "provider_input_token_count",
+      contextWindowTokens, source: "provider_input_token_count",
     };
   });
   const steps = ["execution.decision", "execution.response", "worker.evidence", "worker.decision", "worker.result", ...compactionSteps];
@@ -109,7 +109,7 @@ export async function createKnowledgeSkillsCompactionFixture(policy: RequestExec
     },
     modelPolicy: {
       providers: { openai: { type: "openai" } },
-      profiles: { [profileId]: { provider: "openai", model: "scripted", contextWindowTokens: 64_000 } },
+      profiles: { [profileId]: { provider: "openai", model: "scripted", contextWindowTokens } },
       defaults: { profileId, steps: {} },
     },
     modelGatewayClient: { invoke, invokeRaw: vi.fn(), countInputTokens },
@@ -118,9 +118,11 @@ export async function createKnowledgeSkillsCompactionFixture(policy: RequestExec
     onAcknowledgement: vi.fn(), onSessionTitle: vi.fn(), onThinkingDelta: vi.fn(),
     onThinkingTrace: vi.fn(), onAnswerToken: vi.fn(), onEvent: vi.fn(),
   });
-  const request = policy === "execution-agent-v1" ? baseRequest : createRequestExecutionScope({
+  const request = createRequestExecutionScope({
     seed: baseRequest, executionPolicy: baseRequest.executionPolicy, knowledgeSkillStore: store,
-    createWorkerCapabilities: () => baseRequest.workerCapabilities.provider,
+    createWorkerCapabilities: () => policy === "execution-agent-v1"
+      ? { ...baseRequest.workerCapabilities.provider, getAvailableSkills: store.list }
+      : baseRequest.workerCapabilities.provider,
   });
   const ledger = createRoleCallLedger({ requestId, policy: createRequestRoleCallPolicy(request.executionPolicy) });
   const commit = async (command: unknown) => {

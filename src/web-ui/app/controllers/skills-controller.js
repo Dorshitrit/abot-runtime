@@ -1,4 +1,13 @@
 import { confirmDialog } from "../components/confirmation-dialog.js";
+
+function skillMutationError(error, action) {
+  if (error.code === "knowledge_skill_revision_conflict")
+    return "This Skill changed elsewhere. Your draft is kept. Copy it before reloading the latest version.";
+  if (error.code !== "knowledge_skill_name_duplicate") return error.message || String(error);
+  if (action === "restore") return "An active Skill already uses this name. This Skill remains archived.";
+  return "A Skill already uses this name. Choose a different name. Your draft is kept.";
+}
+
 /** Owns personal Skill drafts and environment-bound reads/mutations. */
 export function createSkillsController({ client, getEnvironmentId, render,
   confirmDiscard = (message) => confirmDialog(message, { title: "Unsaved Skill", confirmLabel: "Discard changes", tone: "danger" }) }) {
@@ -174,7 +183,7 @@ export function createSkillsController({ client, getEnvironmentId, render,
       return true;
     } catch (error) {
       if (!isCurrent(scope)) return false;
-      state.error = error.message || String(error);
+      state.error = skillMutationError(error, "create");
       return false;
     } finally {
       if (isCurrent(scope)) { state.mutation = ""; publish(); }
@@ -226,9 +235,7 @@ export function createSkillsController({ client, getEnvironmentId, render,
       return true;
     } catch (error) {
       if (!isCurrent(scope)) return false;
-      state.error = error.code === "knowledge_skill_revision_conflict"
-        ? "This Skill changed elsewhere. Your draft is kept. Copy it before reloading the latest version."
-        : error.message || String(error);
+      state.error = skillMutationError(error, action);
       return false;
     } finally {
       if (isCurrent(scope)) { state.mutation = ""; publish(); }

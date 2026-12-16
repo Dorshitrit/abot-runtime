@@ -54,7 +54,7 @@ function fixture() {
 
 function output(result: Awaited<ReturnType<ReturnType<typeof createAutomationDraftToolModule>["implementation"]>>) {
   expect(result.ok).toBe(true);
-  return JSON.parse(result.output) as Record<string, unknown>;
+  return JSON.parse(result.content) as Record<string, unknown>;
 }
 
 describe("automation draft model tool", () => {

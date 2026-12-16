@@ -24,6 +24,8 @@ import type {
 } from "../ports.js";
 import type { ToolRequestAttachment } from "../../capabilities/tool-types.js";
 import type { WorkerCapabilityAdapterProvider, WorkerCapabilityPayloadAuthor } from "../orchestration/worker-capabilities/index.js";
+import { extendRequestRegistry, type RequestToolExtension } from "../capabilities/request-extension.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createRequestRuntimeToolRegistry } from "../capabilities/request-runtime-tool-registry.js";
 import { getCodeModeOperationIds, getCodeModeOperationSpecs } from "../capabilities/code-mode/request-registry.js";
 import { routeFilePayloadAuthor } from "./execution-file-payload/author.js";
@@ -48,6 +50,7 @@ type RequestWorkerCapabilityProviderParams<TRequest> = Readonly<{
   requestAttachments?: readonly ToolRequestAttachment[];
   runtimeConfig?: RuntimeConfig;
   toolRegistryOverride?: ToolRegistry;
+  extension?: RequestToolExtension;
   knowledgeSkillStore?: KnowledgeSkillStore;
   informationBasket?: InformationBasketService;
 }>;
@@ -65,6 +68,10 @@ export function createRequestWorkerCapabilityProvider(
 
   function getRequestToolRegistry(): ToolRegistry {
     if (requestToolRegistry) return requestToolRegistry;
+    const toolRegistryOverride = params.extension
+      ? extendRequestRegistry(params.toolRegistryOverride ?? createConfiguredToolRegistry(params.runtimeConfig, []),
+        params.extension.module, params.extension.automatic)
+      : params.toolRegistryOverride;
     const registryInput = {
       request: params.request,
       scheduled: params.scheduled,
@@ -76,9 +83,7 @@ export function createRequestWorkerCapabilityProvider(
         ? { requestAttachments: params.requestAttachments }
         : {}),
       ...(params.runtimeConfig ? { runtimeConfig: params.runtimeConfig } : {}),
-      ...(params.toolRegistryOverride
-        ? { toolRegistryOverride: params.toolRegistryOverride }
-        : {}),
+      ...(toolRegistryOverride ? { toolRegistryOverride } : {}),
     };
     requestToolRegistry ??= createRequestRuntimeToolRegistry(registryInput);
     return requestToolRegistry;
@@ -153,10 +158,20 @@ export function createRequestWorkerCapabilityProvider(
   const candidates = createInformationBasketCandidateSource({
     request: params.request, service: params.informationBasket, getAvailableTools: () => getAvailableTools() ?? [],
   });
+  const extension = params.extension;
+  const extensionIds = extension?.module.normalInvocation.operations.map(item => item.operationId) ?? [];
   return Object.freeze({
     ...provider,
     ...candidates,
     getAvailableTools,
+    ...(extension ? {
+      getDecisionReference: async (selected?: readonly string[]) => {
+        if (!getRequestToolRegistry().getDefinition(extension.module.definition.name)) return;
+        const reference = await extension.reference(selected);
+        // The registry is request-scoped, but a grant can end between discovery and use.
+        return reference ?? (selected ? { unavailableOperationIds: extensionIds } : undefined);
+      },
+    } : {}),
     getCodeModeOperationIds: () => getCodeModeOperationIds(getRequestToolRegistry(), params.request.toolPermissionMode),
     getCodeModeOperationSpecs: (ids: readonly string[]) =>
       getCodeModeOperationSpecs(getRequestToolRegistry(), params.request.toolPermissionMode, ids),

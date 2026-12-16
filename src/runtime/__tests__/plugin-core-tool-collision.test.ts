@@ -71,8 +71,8 @@ async function fixture(
   await writeFile(entrypoint, throwingEntrypoint
     ? 'throw new Error("colliding plugin entrypoint executed");'
     : `module.exports = { handlers: {
-        ${JSON.stringify(capabilityName)}: async () => ({ ok: true, output: "plugin-owned", producedNewInformation: true }),
-        collision_sibling: async () => ({ ok: true, output: "sibling", producedNewInformation: true })
+        ${JSON.stringify(capabilityName)}: async () => ({ ok: true, content: "plugin-owned", producedNewInformation: true }),
+        collision_sibling: async () => ({ ok: true, content: "sibling", producedNewInformation: true })
       } };`);
   await rename(join(pluginRoot, "skills", "fixture-skill"), join(pluginRoot, "skills", "collision-skill"));
   const skillPath = join(pluginRoot, "skills", "collision-skill", "SKILL.md");
@@ -112,7 +112,7 @@ describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMo
       expect(tools.listDefinitions().map(({ name: toolName }) => toolName))
         .toEqual(["abot_skills", "fixture_ping"]);
       await expect(tools.execute({ tool: "fixture_ping", params: {} }))
-        .resolves.toMatchObject({ ok: true, output: "fixture:1" });
+        .resolves.toMatchObject({ ok: true, content: "fixture:1" });
       await expect(tools.execute({ tool: "abot_skills", params: { action: "list_skills" } }))
         .resolves.toMatchObject({ ok: true });
       const skills = createDefaultSkillProvider(skillConfig(f.config), { toolRegistry: tools });
@@ -142,7 +142,7 @@ describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMo
       expect(available.selected.filter(({ operation }) => operation.operationId === "list_skills")
         .map(({ registration }) => registration.toolName)).toEqual(["abot_skills"]);
       await expect(tools.execute({ tool: "fixture_ping", params: {} }))
-        .resolves.toMatchObject({ ok: true, output: "fixture:1" });
+        .resolves.toMatchObject({ ok: true, content: "fixture:1" });
       const skills = createDefaultSkillProvider(skillConfig(f.config), { toolRegistry: tools });
       await expect(skills.getActionContext("custom_skill_lookup")).resolves.toBe("");
       await expect(skills.getActionContext("collision_sibling")).resolves.toBe("");
@@ -157,7 +157,7 @@ describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMo
     expect(available.selected.find(({ operation }) => operation.operationId === "list_skills_custom")
       ?.registration.toolName).toBe("custom_skill_lookup");
     await expect(tools.execute({ tool: "custom_skill_lookup", params: {} }))
-      .resolves.toMatchObject({ ok: true, output: "plugin-owned" });
+      .resolves.toMatchObject({ ok: true, content: "plugin-owned" });
   });
 
   test("skips a colliding package before resolving a missing entrypoint", async () => {
@@ -173,9 +173,9 @@ describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMo
       .toEqual(["fixture-active", collisionId]);
     const tools = registry(f.config);
     await expect(tools.execute({ tool: "abot_skills_extension", params: {} }))
-      .resolves.toMatchObject({ ok: true, output: "plugin-owned" });
+      .resolves.toMatchObject({ ok: true, content: "plugin-owned" });
     await expect(tools.execute({ tool: "collision_sibling", params: {} }))
-      .resolves.toMatchObject({ ok: true, output: "sibling" });
+      .resolves.toMatchObject({ ok: true, content: "sibling" });
   });
 
   test("allows a plugin package named like a native tool when its capabilities do not collide", async () => {
@@ -186,7 +186,7 @@ describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMo
     expect(tools.getDefinition("safe_custom")?.pluginName).toBe("schedules");
     expect(tools.getDefinition("abot_skills")?.pluginName).toBeUndefined();
     await expect(tools.execute({ tool: "safe_custom", params: {} }))
-      .resolves.toMatchObject({ ok: true, output: "plugin-owned" });
+      .resolves.toMatchObject({ ok: true, content: "plugin-owned" });
   });
 
   test("does not hide an unrelated plugin load error", async () => {

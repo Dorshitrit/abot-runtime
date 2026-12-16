@@ -8,6 +8,7 @@ import { CORE_SKILL_READ_MESSAGE_KIND, coreSkillReadSourceRef } from "./core-ski
 import { projectCoreSkillReadAction } from "./core-skill-read-continuation.js";
 import { OPERATION_SUPERVISION_EVIDENCE_MESSAGE_KIND } from "./operation-supervision-evidence.js";
 import { projectRequestToolResultsCheckpointMessage } from "./request-tool-results-checkpoint.js";
+import { projectCheckpointCapabilityReceipt } from "./compacted-capability-result-receipt.js";
 import { CompactionSourceInvariantError } from "./compaction-source-invariant.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { SuperWorkerCompactionSidecar } from "./super-worker-compaction-sidecar.js";
@@ -44,6 +45,7 @@ export function projectCheckpointMessages(
   const removable = new Set<number>();
   let insertionIndex = messages.length;
   const checkpointEmbedded = messages.some(isCheckpointCarrierMessage);
+  let hasUncoveredEvidence = false;
   for (const { index, source } of scanned) {
     const exact = covered.get(source.sourceRef);
     if (exact?.sourceFingerprint === source.sourceFingerprint) {
@@ -51,6 +53,9 @@ export function projectCheckpointMessages(
         removable.add(index);
         insertionIndex = Math.min(insertionIndex, index);
       }
+    } else if (!messages[index]!.toolCalls) {
+      // Native call headers are paired separately. Only their results carry observations.
+      hasUncoveredEvidence = true;
     }
   }
   messages.forEach((message, index) => {
@@ -64,7 +69,7 @@ export function projectCheckpointMessages(
     }
   });
   const replacedMessages = new Set([...removable].map((index) => messages[index]!));
-  const checkpointMessage = buildCheckpointMessage(checkpoint, options);
+  const checkpointMessage = buildCheckpointMessage(checkpoint, options, hasUncoveredEvidence);
   if (!checkpointEmbedded) options.recordStandaloneCheckpoint?.(checkpointMessage);
   if (checkpoint.sourceDigests.length > 0 && !checkpointEmbedded)
     recordVerifiedProjection?.(checkpointMessage);
@@ -307,7 +312,10 @@ function projectPayloadContextCheckpointMessage(
     ) {
       throw new Error("context_compaction_checkpoint_receipt_invalid");
     }
-    coveredResults.set(executionId, receipt);
+    coveredResults.set(
+      executionId,
+      projectCheckpointCapabilityReceipt(receipt, checkpoint.callId, source, fingerprint),
+    );
   }
   const remainingResults: Record<string, unknown>[] = [];
   for (const result of readRecordArray(context.settledCapabilityResults)) {
@@ -331,17 +339,9 @@ function projectPayloadContextCheckpointMessage(
       }
       throw new Error("context_compaction_source_identity_conflict");
     }
-    const {
-      referenceData: _referenceData,
-      adapterResult: _adapterResult,
-      ...receipt
-    } = result;
     coveredResults.set(
       executionId,
-      Object.freeze({
-        ...receipt,
-        sourceFingerprint: exact.sourceFingerprint,
-      }),
+      projectCheckpointCapabilityReceipt(result, checkpoint.callId, source, exact.sourceFingerprint),
     );
   }
   return Object.freeze({
@@ -449,7 +449,6 @@ function resolveScannableResultSource(
   if (
     !overrides.has(executionId) &&
     !overrides.has(sourceRef) &&
-    !readNonEmptyString(result.referenceData) &&
     !parseRecord(result.adapterResult)
   ) {
     return undefined;

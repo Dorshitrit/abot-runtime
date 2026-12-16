@@ -291,12 +291,12 @@ export function createAutomationDraftToolModule(
           return prepareAutomationDraftReceipt(result, { tool: "automations", operation, params, mutationEvidence: false });
         }
         const isDraftMutation = !["list_drafts", "read_draft", "catalog", "browse_catalog", "prepare_draft", "validate_draft"].includes(String(params.action));
-        return { ok: true, output: JSON.stringify(result), producedNewInformation: true,
+        return { ok: true, content: JSON.stringify(result), producedNewInformation: true,
           data: { mutationEvidence: isDraftMutation, currentStateEvidence: true } };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const output = error instanceof AutomationDraftReceiptCapacityError ? JSON.stringify(error.details) : message;
-        return { ok: false, output, error: message, producedNewInformation: false };
+        return { ok: false, content: output, error: message, producedNewInformation: false };
       }
     },
   };

@@ -1,7 +1,7 @@
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import {
   ROLE_CALL_OBJECTIVE_MAX_LENGTH,
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH,
+  ROLE_CAPABILITY_CONTENT_MAX_LENGTH,
   ROLE_CALL_RESULT_MAX_LENGTH,
   ROLE_CALL_REVIEWER_VERDICT_GAP_SUMMARY_MAX_LENGTH,
   ROLE_CALL_REVIEWER_VERDICT_KIND_MAX_LENGTH,
@@ -34,8 +34,8 @@ export const REVIEWER_KIND_MAX_LENGTH =
 export const REVIEWER_ITEM_SUMMARY_MAX_LENGTH = 2_048;
 export const REVIEWER_COMPLETION_TARGET_MAX_LENGTH =
   ROLE_CALL_OBJECTIVE_MAX_LENGTH;
-export const REVIEWER_EVIDENCE_REFERENCE_DATA_MAX_LENGTH =
-  ROLE_CAPABILITY_REFERENCE_DATA_MAX_LENGTH;
+export const REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH =
+  ROLE_CAPABILITY_CONTENT_MAX_LENGTH;
 export const REVIEWER_DECISION_SUMMARY_MAX_LENGTH = 256;
 export const REVIEWER_GAP_SUMMARY_MAX_LENGTH =
   ROLE_CALL_REVIEWER_VERDICT_GAP_SUMMARY_MAX_LENGTH;
@@ -82,7 +82,7 @@ export type ReviewerEvidence = Readonly<{
   subjectRefs: readonly string[];
   summary: string;
   references?: readonly RoleCapabilityResultReference[];
-  referenceData?: string;
+  content?: string;
 }>;
 
 export type ReviewerFact = Readonly<{

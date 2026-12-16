@@ -118,6 +118,8 @@ export async function invokeStructuredModelStep<T>(params: {
   let previousRejectedOutput: string | undefined;
   let structuredOutputRepair: ModelStructuredOutputRepair | undefined;
   let attemptFormat = params.format;
+  let attemptCompaction = params.contextCompaction;
+  const variant = params.contextCompaction?.optionalReference?.variant;
   let repairLimit = STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS;
 
   for (
@@ -145,8 +147,8 @@ export async function invokeStructuredModelStep<T>(params: {
       ...(params.optionalContextProjection
         ? { optionalContextProjection: params.optionalContextProjection }
         : {}),
-      ...(params.contextCompaction
-        ? { contextCompaction: params.contextCompaction }
+      ...(attemptCompaction
+        ? { contextCompaction: attemptCompaction }
         : {}),
       async accept(text, outputDiagnostics, abortSignal) {
         const incompleteError = resolveOutputIncompleteError(
@@ -221,14 +223,27 @@ export async function invokeStructuredModelStep<T>(params: {
       return attempt.value;
     }
 
-    structuredOutputRepair = resolveStructuredOutputRepair(
-      attempt.rejectedOutput,
-      params.format,
-    );
-    const repairFormat = structuredOutputRepair === "json_schema_violation"
-      ? params.resolveRepairFormat?.(attempt.rejectedOutput, params.format)
-      : undefined;
-    attemptFormat = repairFormat ? { ...params.format, enforceableSubsets: repairFormat.subsets } : params.format;
+    // Classify the rejected output against its actual offer. A fresh admission can
+    // add or drop the reference, so each candidate needs its own repair subsets.
+    const deliveredVariant = variant?.wasDelivered() ? variant : undefined;
+    const checkpoint = params.contextCompaction?.checkpointVariant;
+    const deliveredCheckpoint = checkpoint?.wasDelivered() ? checkpoint.format(!!deliveredVariant) : undefined;
+    structuredOutputRepair = resolveStructuredOutputRepair(attempt.rejectedOutput, deliveredCheckpoint ?? deliveredVariant?.format ?? params.format);
+    const repair = structuredOutputRepair === "json_schema_violation" ? params.resolveRepairFormat : undefined;
+    const baseRepair = repair?.(attempt.rejectedOutput, params.format);
+    const variantRepair = variant && repair?.(attempt.rejectedOutput, variant.format);
+    const repairFormat = deliveredCheckpoint ? repair?.(attempt.rejectedOutput, deliveredCheckpoint)
+      : deliveredVariant ? variantRepair : baseRepair;
+    attemptFormat = baseRepair ? { ...params.format, enforceableSubsets: baseRepair.subsets } : params.format;
+    attemptCompaction = withOptionalRepair(params.contextCompaction, variantRepair);
+    if (checkpoint && repair && attemptCompaction) {
+      const rejected = attempt.rejectedOutput;
+      attemptCompaction = { ...attemptCompaction, checkpointVariant: { ...checkpoint, format(withReference) {
+        const format = checkpoint.format(withReference);
+        const subset = repair(rejected, format);
+        return subset ? { ...format, enforceableSubsets: subset.subsets } : format;
+      } } };
+    }
     const repairHint = buildStructuredModelRepairHint({
       repairAttempt: repairAttempt + 1,
       stage: attempt.error.validationStage,
@@ -256,6 +271,16 @@ export async function invokeStructuredModelStep<T>(params: {
   }
 
   throw new Error("structured_model_repair_state_invalid");
+}
+
+function withOptionalRepair(
+  controller: ModelStepContextCompactionController | undefined,
+  repair: StructuredModelRepairFormat | undefined,
+): ModelStepContextCompactionController | undefined {
+  if (!repair || !controller?.optionalReference?.variant) return controller;
+  const variant = controller.optionalReference.variant;
+  const format = { ...variant.format, enforceableSubsets: repair.subsets };
+  return { ...controller, optionalReference: { ...controller.optionalReference, variant: { ...variant, format } } };
 }
 
 type StructuredModelAttempt<T> =

@@ -1,3 +1,4 @@
+import type { ResultContent } from "./result-content.js";
 import type { ToolResultBudget } from "./result-budget.js";
 import type { ToolControlsRefinement } from "./controls-refinement.js";
 import type { ToolExecutionAuthority, ToolExecutionBinding, ToolExecutionBindingContext } from "./tool-execution-binding.js";
@@ -102,7 +103,7 @@ export type ToolEventLifecycleCopy = Readonly<{
 
 export type ToolEventResultMetadataProjection = Readonly<{
   path: string;
-  /** Optional bounded own-property selector within JSON output; requires path "output". */
+  /** Optional bounded own-property selector within JSON content; requires path "content". */
   jsonPath?: string;
   kind: "preview" | "number" | "boolean";
 }>;
@@ -428,44 +429,16 @@ export type ToolEventMetadata = {
   [key: string]: unknown;
 };
 
-export type ToolExecutionResult = {
-  /** Exact text remains in its field; the runtime owns its context budget. */
-  contextTextFields?: readonly ToolContextTextField[];
-  /** Definite caller interruption; does not prove that a mutating effect was undone. */
-  interruption?: "aborted";
-  media?: readonly ToolImageEvidence[];
-  ok: boolean;
-  tool: string;
-  output: string;
-  progress?: boolean;
-  producedNewInformation: boolean;
-  actions?: ToolActionSummary[];
-  exitCode?: number;
-  stdout?: string;
-  stderr?: string;
-  data?: {
-    hasData?: boolean;
-    itemCount?: number;
-    mutationEvidence?: boolean;
-    mutationGrounding?: string;
-    currentStateEvidence?: boolean;
-    stateAlreadySatisfied?: boolean;
-    observationMeta?: ToolObservationMeta;
-    eventMeta?: ToolEventMetadata;
-    [key: string]: unknown;
-  };
-  error?: string;
-  errorCode?: string;
-};
+export type ToolExecutionResult = ToolImplementationOutput & { tool: string };
 
-export type ToolImplementationOutput = {
+export type ToolImplementationOutput = ResultContent & {
+  change?: Readonly<ResultContent>;
   /** Opt-in delivery contract, supported only by a context-aware host. */
   contextTextFields?: readonly ToolContextTextField[];
   /** Set only when this failed operation was interrupted by its caller's signal. */
   interruption?: "aborted";
   media?: readonly ToolImageEvidence[];
   ok: boolean;
-  output: string;
   progress?: boolean;
   producedNewInformation: boolean;
   actions?: ToolActionSummary[];
@@ -476,7 +449,6 @@ export type ToolImplementationOutput = {
     hasData?: boolean;
     itemCount?: number;
     mutationEvidence?: boolean;
-    mutationGrounding?: string;
     currentStateEvidence?: boolean;
     stateAlreadySatisfied?: boolean;
     observationMeta?: ToolObservationMeta;

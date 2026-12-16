@@ -80,7 +80,7 @@ test.each([
     return { text: JSON.stringify({ decision: {
       assessment: { requiresExecution: true, established: "No observation yet.",
         remaining: "Look up the requested release summary.", evidenceRefs: [] },
-      selection: { action: "invoke_capability", capabilityId: "lookup_release_summary", intent, selectionControls: controls },
+      selection: { action: "continue", capabilityId: "lookup_release_summary", intent, selectionControls: controls },
     } }), meta: {} };
   });
   const onEvent = vi.fn();
@@ -149,6 +149,6 @@ test("the compact guide preserves selection field names, enum literals, bounds a
   expect(guide).toContain('target:(string[1..64]|null)');
   expect(guide).toContain('evidenceRefs:Array<"execution-1">[0..1] unique');
   expect(guide).toContain('selectionControls:');
-  expect(guide).toContain('action:"invoke_capability"');
+  expect(guide).toContain('action:"continue"');
   expect(format).toEqual(original);
 });

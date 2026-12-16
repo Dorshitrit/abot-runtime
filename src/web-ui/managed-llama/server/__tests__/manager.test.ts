@@ -68,6 +68,16 @@ test("configuration validates without launching and stale revisions cannot repla
   await expect(f.manager.configure(f.settings, "a".repeat(32))).rejects.toMatchObject({ code: "server_settings_changed" });
   expect(f.manager.status().settings?.sleepIdleSeconds).toBe(-1);
 });
+test("parallelism reaches the preset without multiplying the context reported to ABot", async () => {
+  const f = await fixture();
+  await f.manager.initialize();
+  const model = { ...f.settings.models[0]!, contextTokens: 32768, parallelSlots: 4 };
+  await f.manager.configure({ ...f.settings, models: [model] }, "a".repeat(32));
+  await f.manager.start();
+  expect(f.dependencies.createPresets).toHaveBeenCalledWith(expect.any(String),
+    expect.objectContaining({ models: [model] }));
+  expect(f.manager.connection(model.alias)?.contextWindowTokens).toBe(32768);
+});
 test("stop during validation fences a late launch, including permanent application close", async () => {
   const f = await fixture(), wait = deferred<typeof f.settings>();
   f.dependencies.validateModels = vi.fn(() => wait.promise);

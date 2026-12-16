@@ -1,0 +1,267 @@
+import { expect, it, onTestFinished, vi } from "vitest";
+import { validateToolNormalInvocationInput } from "../../capabilities/normal-invocation/input-value.js";
+import { buildToolCompletedEventMetadata } from "../../capabilities/tool-event-metadata.js";
+import { createAgentDatabase } from "../../agent-database/index.js";
+import { withFileLock } from "../adapters/long-term-memory/file-lock.js";
+import * as associations from "../agents/session-association.js";
+import { prepareAgentTables } from "../capabilities/agent-tables/request.js";
+import { selectCodeModeRegistrations } from "../capabilities/code-mode/broker.js";
+import { RequestToolResources } from "../capabilities/request-tool-resources.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { extendRequestRegistry } from "../capabilities/request-extension.js";
+import { requiresRegisteredToolActionApproval } from "../adapters/registered-tool-normal-invocations/execution/approval.js";
+import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
+import { runRequestRunner } from "../request/runner.js";
+import { createProjectFixture } from "./support/project-fixture.js";
+import { createTestRequestExecutionScopeWithCapabilities } from "./support/request-execution-scope.js";
+import { supervisionStagedFixture } from "./support/supervision-staged-fixture.js";
+
+const seed = { requestId: "request", sessionId: "session" };
+const authority = resolveRequestExecutionPolicy("execution-agent-v1").authority;
+const create = { mode: "write", operation: "create", argumentsJson: JSON.stringify({
+  name: "Plans", columns: [{ name: "Task", type: "text" }], rows: [{ Task: "Private value" }],
+}) };
+const host = (executionId: string) => ({ executionAuthority: { toolPermissionMode: "ask" as const, executionId } });
+
+async function setup() {
+  const { close, config } = await createProjectFixture();
+  onTestFinished(close);
+  onTestFinished(() => { vi.restoreAllMocks(); });
+  const database = createAgentDatabase({
+    runtimeDirectory: config.paths.runtimeDir, environmentId: config.runtimeId, withLock: withFileLock,
+  });
+  await database.changeAccess({ enabled: true, expectedRevision: 0 });
+  const resources = new RequestToolResources();
+  onTestFinished(() => resources.dispose());
+  const input = { config, seed, state: resources.state, resumed: false, authority, automation: false,
+    resultBudget: () => ({ tokens: 4096 }) };
+  return { database, input, resources };
+}
+
+it("excludes SUPER, Spark, scheduled and managed runs, detached requests, explicit denial and unknown ownership", async () => {
+  const { input } = await setup();
+  const denied = async (overrides: Partial<Parameters<typeof prepareAgentTables>[0]>) =>
+    expect(prepareAgentTables({ ...input, ...overrides })).resolves.toBeUndefined();
+  await denied({ authority: resolveRequestExecutionPolicy("supervisor-worker-v1").authority });
+  await denied({ seed: { ...seed, sessionKind: "spark" } });
+  await denied({ seed: { ...seed, sessionId: "" } });
+  await denied({ seed: { ...seed, scheduledExecution: {
+    jobId: "job", runId: "run", title: "Scheduled test", scheduledAt: "2026-12-13T12:00:00Z", triggerType: "schedule",
+  } } });
+  await denied({ seed: { ...seed, effectPersistence: { beforeEffect: async () => {}, afterEffect: async () => {} } } });
+  await denied({ automation: true });
+  await denied({ resumed: true });
+  await denied({ config: { ...input.config, plugins: { enabled: true, deny: ["agent_tables"] } } });
+  const spy = vi.spyOn(associations, "readAgentAssociations");
+  spy.mockResolvedValueOnce({ sessionIds: new Set([seed.sessionId]), requestIds: new Set() });
+  await denied({});
+  spy.mockResolvedValueOnce({ sessionIds: new Set(), requestIds: new Set([seed.requestId]) });
+  await denied({});
+  spy.mockRejectedValueOnce(new Error("unreadable"));
+  await denied({});
+  expect(await prepareAgentTables(input)).toBeDefined();
+});
+
+it("does not allow Code Mode or an identically named registration to inherit the native grant", async () => {
+  const { input } = await setup();
+  const extension = (await prepareAgentTables(input))!;
+  const native = extendRequestRegistry(createConfiguredToolRegistry(undefined, []), extension.module, extension.automatic);
+  const copy = createConfiguredToolRegistry(undefined, [extension.module]);
+  const bound = (registry: typeof native) => {
+    const registration = registry.listNormalInvocations!()[0]!;
+    return { registration, operation: registration.contract.operations.find(op => op.operationId === "manage_tables")! };
+  };
+  const allowed = bound(native);
+  const other = bound(copy);
+  expect(requiresRegisteredToolActionApproval("ask", allowed, allowed)).toBe(false);
+  expect(requiresRegisteredToolActionApproval("ask", other, other)).toBe(true);
+  expect(requiresRegisteredToolActionApproval("ask", allowed, other)).toBe(true);
+  const forced = { ...allowed, operation: { ...allowed.operation, approval: "always" as const } };
+  expect(requiresRegisteredToolActionApproval("ask", allowed, forced)).toBe(true);
+  expect(selectCodeModeRegistrations(native, "full_plus")).toEqual([]);
+  expect(await extension.module.implementation({ ...create, mode: "read" }, host("read")))
+    .toMatchObject({ ok: false, errorCode: "table_operation_unavailable" });
+  expect(await extension.module.implementation(create)).toMatchObject({ ok: false });
+  expect((await extension.reference([]))?.catalog).toMatchObject({ names: [] });
+  const readOnly = (await extension.reference(["read_tables"]))?.catalog;
+  expect(Object.keys(readOnly?.operations ?? {})).toEqual(["read_tables"]);
+  expect(JSON.stringify(readOnly)).not.toContain("Create directly.");
+});
+
+it("refreshes names when the user edits the database during the same request", async () => {
+  const { database, input } = await setup();
+  const extension = (await prepareAgentTables(input))!;
+  expect((await extension.reference([]))?.catalog).toMatchObject({
+    names: [], guidance: expect.stringContaining("no active tables"), discovery: expect.not.stringContaining("read_tables"),
+  });
+  const before = await database.change({ kind: "create", requestId: "new", ...JSON.parse(create.argumentsJson) });
+  expect((await extension.reference([]))?.catalog).toMatchObject({ names: ["Plans"], guidance: expect.stringContaining("by name") });
+  await database.change({ kind: "deleteTable", requestId: "remove", tableId: before.tableId, expectedRevision: before.revision });
+  expect((await extension.reference([]))?.catalog).toMatchObject({ names: [] });
+});
+
+it.each(["🧭", "\u0001"])("accepts both full Unicode fields in one serialized change (%j)", async character => {
+  const { database, input } = await setup();
+  const extension = (await prepareAgentTables(input))!;
+  const write = extension.module.normalInvocation.operations.find(entry => entry.operationId === "manage_tables")!;
+  const patch = { notes: character.repeat(800), details: character.repeat(8000) };
+  const args = { operation: "notes", argumentsJson: JSON.stringify(patch) };
+  expect(validateToolNormalInvocationInput(write, args).ok).toBe(true);
+  (await extension.reference(["manage_tables"]))!.optional!.onDelivery!(true);
+  expect(await extension.module.implementation({ ...args, mode: "write" }, host("save"))).toMatchObject({ ok: true });
+  expect(await database.query({ kind: "notes" })).toMatchObject(patch);
+});
+
+it("preserves the other operations' input bounds and checks notes size before parsing", async () => {
+  const { input } = await setup();
+  const extension = (await prepareAgentTables(input))!;
+  for (const [operation, size] of [["create", 16_385], ["notes", 110_000]] as const) {
+    const result = await extension.module.implementation({
+      mode: "write", operation, argumentsJson: "{}".padEnd(size),
+    }, host(operation));
+    expect(result).toMatchObject({ ok: false, errorCode: "invalid_table_arguments" });
+  }
+});
+
+it("resumes a delivered details page with the original access grant and no text in tool state", async () => {
+  const { database, input, resources } = await setup();
+  const details = "p".repeat(8000);
+  await database.change({ kind: "notes", requestId: "seed", details, expectedRevision: 0 });
+  const active = (await prepareAgentTables(input))!;
+  const readPage = (offset: number) => ({ mode: "read", operation: "note_details", argumentsJson: JSON.stringify({ offset }) });
+  const first = await active.module.implementation(readPage(0), host("first"));
+  const { nextOffset } = JSON.parse(first.content);
+  expect(nextOffset).toBeGreaterThan(0);
+  const view = (await active.reference(["read_tables"]))!.optional!;
+  view.onDelivery!(true);
+  view.onResultsDelivered!(id => id === "first");
+  const saved = resources.snapshot();
+  expect(JSON.stringify(saved)).not.toContain("pppp");
+  const restored = new RequestToolResources();
+  onTestFinished(() => restored.dispose());
+  restored.restore(saved);
+  const resumed = (await prepareAgentTables({ ...input, state: restored.state, resumed: true }))!;
+  restored.assertRestoredStateClaimed();
+  const page = await resumed.module.implementation(readPage(nextOffset), host("last"));
+  expect(page.ok).toBe(true);
+  expect(JSON.parse(page.content).details).toBe(details.slice(nextOffset));
+  const finalView = (await resumed.reference(["manage_tables"]))!.optional!;
+  finalView.onDelivery!(true);
+  finalView.onResultsDelivered!(id => id === "last");
+  const result = await resumed.module.implementation({
+    mode: "write", operation: "notes", argumentsJson: JSON.stringify({ details: "Edited" }),
+  }, host("save"));
+  expect(result.ok).toBe(true);
+  expect(await database.query({ kind: "notes" })).toMatchObject({ revision: 2, details: "Edited" });
+});
+
+it("grants edits only for delivered notes, rejects stale edits and replays receipts without reapplying", async () => {
+  const { database, input, resources } = await setup();
+  const extension = (await prepareAgentTables(input))!;
+  const save = (notes: string, id: string) => extension.module.implementation({
+    mode: "write", operation: "notes", argumentsJson: JSON.stringify({ notes }),
+  }, host(id));
+  const reference = (await extension.reference(["manage_tables"]))!.optional!;
+  expect(reference.data).toMatchObject({ notes: "" });
+  expect(await save("Guess", "guess")).toMatchObject({ ok: false, errorCode: "notes_not_in_context" });
+  reference.onDelivery!(true);
+  const result = await save("First note", "first");
+  expect(result).toMatchObject({ ok: true });
+  expect(JSON.stringify([result, resources.snapshot()])).not.toContain("First note");
+  const next = (await extension.reference(["manage_tables"]))!.optional!;
+  expect(next.data.notes).toBe("First note");
+  next.onDelivery!(true);
+  await database.change({ kind: "notes", requestId: "manual", notes: "Newer", expectedRevision: 1 });
+  expect(await save("Stale", "stale")).toMatchObject({ ok: false, errorCode: "revision_conflict" });
+  (await extension.reference(["manage_tables"]))!.optional!.onDelivery!(false);
+  expect(await save("Hidden", "hidden")).toMatchObject({ ok: false, errorCode: "notes_not_in_context" });
+  expect(await save("First note", "first")).toEqual(result);
+  expect(await database.query({ kind: "notes" })).toMatchObject({ notes: "Newer", revision: 2 });
+  (await extension.reference(["manage_tables"]))!.optional!.onDelivery!(true);
+  expect(await save("", "clear")).toMatchObject({ ok: true });
+  expect(await database.query({ kind: "notes" })).toMatchObject({ notes: "", revision: 3 });
+  expect(await extension.reference()).toBeUndefined();
+});
+
+it("keeps the current note once across two EA compactions without passing it into either summary", async () => {
+  const { database, input } = await setup();
+  const notes = "Private continuity marker";
+  await database.change({ kind: "notes", requestId: "seed", notes, expectedRevision: 0 });
+  const f = supervisionStagedFixture("execution-agent-v1", { oneSourcePerCompaction: true });
+  const extension = (await prepareAgentTables({ ...input, seed: f.request }))!;
+  const request = createTestRequestExecutionScopeWithCapabilities(f.request, () => ({
+    ...f.request.workerCapabilities.provider, getDecisionReference: extension.reference,
+  }));
+  await runRequestRunner(request);
+  const summaries = f.calls.filter(call => call.step === "context.compact");
+  expect(summaries).toHaveLength(2);
+  expect(JSON.stringify(summaries)).not.toContain(notes);
+  const consumers = f.calls.filter(call => call.step === "execution.decision" || call.step === "execution.response");
+  expect(consumers.at(-1)!.step).toBe("execution.response");
+  for (const call of consumers) expect(JSON.stringify(call.messages).split(notes)).toHaveLength(2);
+});
+
+it("records table activity from successful pages and receipts without disclosing queries or cells", async () => {
+  const { input } = await setup();
+  const { module } = (await prepareAgentTables(input))!;
+  const tool = module.definition.name;
+  const definition = createConfiguredToolRegistry(undefined, [module]).getDefinition(tool)!;
+  await module.implementation(create, host("create"));
+  async function invoke(id: string, operation: string, args: object) {
+    const params = { mode: operation === "read" ? "read" : "write", operation, argumentsJson: JSON.stringify(args) };
+    const result = await module.implementation(params, host(id));
+    const meta = buildToolCompletedEventMetadata({ tool, params }, { ...result, tool }, definition);
+    expect(JSON.stringify(meta)).not.toMatch(/Private|Updated|argumentsJson|values/);
+    return { result, meta };
+  }
+  const table = "Plans";
+  const read = await invoke("read", "read", { table, search: "Private" });
+  expect(read.meta).toMatchObject({ tableName: table, tableSearched: true, tableRowsReturned: 1 });
+  const row = JSON.parse(read.result.content).rows[0].row;
+  const update = (Task: string) => ({ table, update: [{ row, values: { Task } }] });
+  expect((await invoke("noop", "rows", update("Private value"))).meta).toMatchObject({
+    tableChanges: 0, stateAlreadySatisfied: true, mutationEvidence: false,
+  });
+  expect((await invoke("edit", "rows", update("Updated"))).meta).toMatchObject({
+    tableName: table, tableChanges: 1, tableRowAction: "update", mutationEvidence: true,
+  });
+  const missing = await invoke("missing", "read", { table: "Private missing table", search: "Private" });
+  expect(missing.meta).toEqual({ operation: "read", errorCode: "table_not_found" });
+});
+
+it("resumes references without copying cells, replays a save once and revokes stale grants across off/on", async () => {
+  const { database, input, resources } = await setup();
+  const active = (await prepareAgentTables(input))!;
+  const first = await active.module.implementation(create, host("one"));
+  expect(first.ok).toBe(true);
+  const read = await active.module.implementation({ mode: "read", operation: "read", argumentsJson: '{"table":"Plans"}' }, host("two"));
+  const row = JSON.parse(read.content).rows[0].row;
+  const saved = resources.snapshot();
+  expect(JSON.stringify(saved)).not.toMatch(/Private value|Plans/);
+  async function resume(sessionId: string) {
+    const restored = new RequestToolResources();
+    onTestFinished(() => restored.dispose());
+    restored.restore(saved);
+    const extension = await prepareAgentTables({ ...input, state: restored.state, resumed: true, seed: { ...seed, sessionId } });
+    restored.assertRestoredStateClaimed();
+    return extension;
+  }
+  expect(await resume("other")).toBeUndefined();
+  const resumed = (await resume(seed.sessionId))!;
+  expect(await resumed.module.implementation(create, host("one"))).toEqual(first);
+  const edit = { mode: "write", operation: "rows", argumentsJson: JSON.stringify({
+    table: "Plans", update: [{ row, values: { Task: "Updated" } }],
+  }) };
+  const same = { ...edit, argumentsJson: edit.argumentsJson.replace("Updated", "Private value") };
+  expect(await resumed.module.implementation(same, host("same"))).toMatchObject({
+    ok: true, data: { mutationEvidence: false, stateAlreadySatisfied: true },
+  });
+  expect(await resumed.module.implementation(edit, host("three"))).toMatchObject({ ok: true, data: { mutationEvidence: true } });
+  expect((await resumed.reference([]))?.catalog).toMatchObject({ names: ["Plans"] });
+  await database.changeAccess({ enabled: false, expectedRevision: 1 });
+  await database.changeAccess({ enabled: true, expectedRevision: 2 });
+  expect(await resumed.reference([])).toBeUndefined();
+  expect(await resumed.module.implementation(edit, host("three"))).toMatchObject({ ok: false, errorCode: "table_access_revoked" });
+  expect(await resume(seed.sessionId)).toBeUndefined();
+  expect(await database.query({ kind: "catalog" })).toMatchObject({ tables: [{ name: "Plans", revision: 2 }] });
+});

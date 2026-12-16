@@ -51,7 +51,7 @@ describe("delegated registered-tool evidence flow", () => {
       async (): Promise<ToolExecutionResult> => ({
         ok: true,
         tool: "record_reader",
-        output: AGGREGATE_OUTPUT,
+        content: AGGREGATE_OUTPUT,
         producedNewInformation: true,
         data: {
           records: [{ id: STRUCTURED_RECORD_ID, visibility: "public" }],
@@ -138,9 +138,10 @@ describe("delegated registered-tool evidence flow", () => {
       callId: workerCall.callId,
       status: "settled",
       outcome: "succeeded",
-      summary: AGGREGATE_OUTPUT,
       exactResult: expectedExactResult(),
     });
+    expect(execution).not.toHaveProperty("summary");
+    expect(execution).not.toHaveProperty("assessment");
 
     const settledEvidence = projectWorkerSettledCapabilityResults({
       ledger,
@@ -243,7 +244,7 @@ describe("delegated registered-tool evidence flow", () => {
       async (): Promise<ToolExecutionResult> => ({
         ok: true,
         tool: "record_reader",
-        output: AGGREGATE_OUTPUT,
+        content: AGGREGATE_OUTPUT,
         producedNewInformation: true,
         data: { oversizedBody },
       }),
@@ -302,8 +303,6 @@ describe("delegated registered-tool evidence flow", () => {
       status: "settled",
       outcome: "failed",
       observedEffect: "indeterminate",
-      summary:
-        "The capability result exceeded the Runtime evidence size limit.",
       exactResult: {
         kind: "generic_capability_result_v1",
         authority: "capability_adapter",
@@ -312,7 +311,7 @@ describe("delegated registered-tool evidence flow", () => {
         payload: {
           outcome: "failed",
           observedEffect: "indeterminate",
-          summary:
+          content:
             "The capability result exceeded the Runtime evidence size limit.",
         },
       },
@@ -372,7 +371,7 @@ function expectedExactResult() {
     result: {
       ok: true,
       tool: "record_reader",
-      output: AGGREGATE_OUTPUT,
+      content: AGGREGATE_OUTPUT,
       producedNewInformation: true,
       data: {
         records: [{ id: STRUCTURED_RECORD_ID, visibility: "public" }],

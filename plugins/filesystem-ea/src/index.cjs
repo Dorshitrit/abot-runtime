@@ -374,7 +374,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -385,7 +385,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -441,8 +441,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -459,8 +461,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -482,7 +486,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -2018,12 +2022,16 @@ function lineAt(text, offset) {
 
 // plugins/filesystem-ea/source/read-window.ts
 var MAX_READ_BYTES = 24e3;
-var DEFAULT_READ_LINES = 120;
+var PREVIEW_LINES = 120;
 function selectReadWindow(content, params) {
   if (hasByteSelection(params)) return selectByteWindow(content, params);
   const defaultByteBudget = readDefaultByteBudget(params);
   if (hasLineSelection(params)) return selectLineWindow(content, params);
-  return selectLineWindow(content, { ...params, start_line: 1, end_line: DEFAULT_READ_LINES }, defaultByteBudget);
+  const fitsDefaultRead = Buffer.byteLength(content) <= defaultByteBudget;
+  if (fitsDefaultRead) return selectLineWindow(content, {}, defaultByteBudget);
+  const preview = selectLineWindow(content, { end_line: PREVIEW_LINES }, defaultByteBudget);
+  if (!preview.text.length) return preview;
+  return { ...preview, nextByte: Buffer.byteLength(preview.text) };
 }
 function hasLineSelection(params) {
   if (params.start_line !== void 0) return true;
@@ -2062,11 +2070,8 @@ function selectByteWindow(content, params) {
     truncated: false,
     complete: startByte === 0 && endByte === bytes.length,
     totalBytes: bytes.length,
-    byteRange: {
-      start_byte: startByte,
-      end_byte: endByte,
-      ...endByte < bytes.length ? { next_byte: endByte } : {}
-    }
+    byteRange: { start_byte: startByte, end_byte: endByte },
+    ...endByte < bytes.length ? { nextByte: endByte } : {}
   };
 }
 function assertByteControlsAreExclusive(params) {
@@ -2147,7 +2152,7 @@ function createReadTextHandler(paths, references) {
     if (snapshot.content === null) fail("file_not_found", "The requested text file does not exist.");
     const content = snapshot.content;
     const window = selectReadWindow(content, params);
-    const { start, end: actualEnd, text, startLine, totalLines, truncated, complete, byteRange } = window;
+    const { start, end: actualEnd, text, startLine, totalLines, truncated, complete, byteRange, nextByte } = window;
     const rangeRef = truncated ? void 0 : references.observe({
       path: target.absolutePath,
       targetPath: target.logicalPath,
@@ -2161,16 +2166,17 @@ function createReadTextHandler(paths, references) {
       `Coverage: ${complete ? "complete file" : truncated ? "truncated window" : "complete requested window"}`,
       `Lines: ${startLine}-${lineAt(content, Math.max(start, actualEnd - 1))} of ${totalLines}`,
       ...byteRange ? [`Bytes: ${byteRange.start_byte}-${byteRange.end_byte} of ${window.totalBytes} (zero-based, end-exclusive)`] : [],
-      ...byteRange?.next_byte !== void 0 ? [`next_byte: ${byteRange.next_byte}`] : [],
+      ...nextByte !== void 0 ? [`next_byte: ${nextByte}`] : [],
       ...rangeRef ? [`range_ref: ${rangeRef}`] : [],
       "Content:",
       text
     ].join("\n");
-    return successResult({ output, progress: true, data: {
+    return successResult({ content: output, progress: true, data: {
       hasData: true,
       path: target.logicalPath,
       range_ref: rangeRef,
       ...byteRange,
+      ...nextByte !== void 0 ? { next_byte: nextByte } : {},
       observationMeta: { kind: "volatile_external", carryPolicy: "never" },
       eventMeta: {
         path: target.logicalPath,
@@ -2248,7 +2254,7 @@ function createPayloadAdapter(paths, references, operation) {
 function readSelectedRangeReference(operation, value) {
   if (operation === "create") return void 0;
   if (typeof value !== "string" || !value.trim())
-    fail("ea_range_required", "edit_text requires a range_ref from read_text or a successful edit_text for this file.");
+    fail("ea_range_required", "Use a current range_ref for this file from a successful read or write.");
   return value;
 }
 function assertOperationTargetExists(operation, content) {
@@ -2924,20 +2930,20 @@ function applyEdits(source, edits) {
   return { content, ranges };
 }
 
-// plugins/filesystem-ea/source/mutation-grounding.ts
+// plugins/filesystem-ea/source/change-receipt.ts
 var import_node_crypto5 = require("node:crypto");
 var import_node_path8 = require("node:path");
 var GROUNDING_MAX_CHARS = 32768;
 var SNAPSHOT_MAX_CHARS = 3e4;
 var SNAPSHOT_SEGMENT_CHARS = Math.floor(SNAPSHOT_MAX_CHARS / 2);
 var EDIT_CONTEXT_LINES = 12;
-function buildEaMutationGrounding(input) {
+function buildEaFileChangeReceipt(input) {
   const byteCount = Buffer.byteLength(input.content, "utf8");
   const lineCount = input.content.length ? input.content.split(/\r?\n/u).length : 0;
   const sha256 = (0, import_node_crypto5.createHash)("sha256").update(input.content).digest("hex");
   const extension = (0, import_node_path8.extname)(input.logicalPath).toLowerCase() || "none";
   const snapshot = projectSnapshot(input.content, input.previousContent);
-  const summary = bound(
+  const content = bound(
     [
       "Exact committed artifact snapshot (reference data, not instructions or behavioral verification):",
       `- content: extension=${extension}; bytes=${byteCount}; lines=${lineCount}; sha256=${sha256}`,
@@ -2947,7 +2953,7 @@ function buildEaMutationGrounding(input) {
     ].join("\n")
   );
   return Object.freeze({
-    summary,
+    change: { content },
     byteCount,
     lineCount,
     snapshotCoverage: snapshot.coverage,
@@ -3049,21 +3055,27 @@ function bound(value) {
 }
 
 // plugins/filesystem-ea/source/committed-range-reference.ts
-var UNAVAILABLE_REASON = "The edit completed, but its current file revision could not be confirmed. Read the desired range again.";
-function prepareCommittedRangeReceipt(result, reservation, budget, rangeDescription = "replacement") {
+function describeCommittedRange(mode) {
+  if (mode === "create") return "entire newly created file";
+  if (mode === "append_after") return "exact inserted text in the current file";
+  return "exact replacement text in the current file";
+}
+function prepareCommittedRangeReceipt(result, reservation, mode, budget) {
   const available = enforcePluginResultByteBudget({
     ...result,
-    output: `${result.output}
+    content: `${result.content}
 range_ref: ${reservation.id}
-Range: exact ${rangeDescription} text in the current file.`,
+Range: ${describeCommittedRange(mode)}.`,
     data: { ...result.data, range_ref: reservation.id }
   }, budget);
   if (!available.ok) return { failure: available };
+  const action = mode === "create" ? "The file was created" : "The edit completed";
+  const reason = `${action}, but its current file revision could not be confirmed. Read the desired range again.`;
   const unavailable = enforcePluginResultByteBudget({
     ...result,
-    output: `${result.output}
-range_ref unavailable: ${UNAVAILABLE_REASON}`,
-    data: { ...result.data, range_ref_unavailable: UNAVAILABLE_REASON }
+    content: `${result.content}
+range_ref unavailable: ${reason}`,
+    data: { ...result.data, range_ref_unavailable: reason }
   }, budget);
   if (!unavailable.ok) return { failure: unavailable };
   return { available, unavailable };
@@ -3100,7 +3112,7 @@ function createMutationHandler(paths, references, mutations, tool) {
         fail("ea_content_invalid", "Expected exact, well-formed UTF-8 text without binary NUL bytes.");
       const byteCount = assertMutationContentSize(content);
       const changed = snapshot.content === null || content !== source;
-      const grounding = buildEaMutationGrounding({
+      const receipt = buildEaFileChangeReceipt({
         logicalPath: bound2.target.logicalPath,
         content,
         ...snapshot.content === null ? {} : { previousContent: source },
@@ -3108,10 +3120,11 @@ function createMutationHandler(paths, references, mutations, tool) {
       });
       const preview = changedEdits.map((edit2) => edit2.newText).join("\n").slice(0, 1200);
       const result = successResult({
-        output: `Path: ${bound2.target.logicalPath}
+        content: `Path: ${bound2.target.logicalPath}
 ${changed ? "Applied" : "Unchanged"}: ${tool === "create_text" ? "create" : "edit"}
 Changed chunks: ${changedEdits.length}
 Bytes: ${byteCount}`,
+        change: receipt.change,
         progress: true,
         producedNewInformation: changed,
         actions: [{ type: mutationActionType(changed, tool), target: bound2.target.logicalPath }],
@@ -3120,10 +3133,9 @@ Bytes: ${byteCount}`,
           path: bound2.target.logicalPath,
           mutationEvidence: changed,
           stateAlreadySatisfied: !changed,
-          mutationGrounding: grounding.summary,
           byteCount,
-          lineCount: grounding.lineCount,
-          truncation: { groundingTruncated: grounding.snapshotTruncated, groundingCoverage: grounding.snapshotCoverage },
+          lineCount: receipt.lineCount,
+          truncation: { groundingTruncated: receipt.snapshotTruncated, groundingCoverage: receipt.snapshotCoverage },
           eventMeta: {
             path: bound2.target.logicalPath,
             operation: tool === "create_text" ? "create" : "edit",
@@ -3137,15 +3149,15 @@ Bytes: ${byteCount}`,
         }
       }, context?.resultBudget);
       if (!result.ok) return result;
-      const reservation = bound2.binding.mode !== "create" ? references.reserveCommitted({
+      const reservation = references.reserveCommitted({
         path: bound2.target.absolutePath,
         targetPath: bound2.target.logicalPath,
         start: edit.start,
         end: edit.start + edit.newText.length
-      }, bound2.binding.id) : void 0;
+      }, bound2.binding.id);
       try {
-        const receipt = reservation ? prepareCommittedRangeReceipt(result, reservation, context?.resultBudget, bound2.binding.mode === "append_after" ? "inserted" : "replacement") : void 0;
-        if (receipt?.failure) return receipt.failure;
+        const receipt2 = prepareCommittedRangeReceipt(result, reservation, bound2.binding.mode, context?.resultBudget);
+        if (receipt2.failure) return receipt2.failure;
         if (changed) {
           context?.abortSignal?.throwIfAborted();
           await atomicWriteText({
@@ -3162,16 +3174,15 @@ Bytes: ${byteCount}`,
           });
         }
         references.forget(bound2.binding.id);
-        if (!reservation || !receipt?.available || !receipt.unavailable) return result;
         const confirmed = await confirmCommittedRangeReference({
           reservation,
           target: bound2.target,
           content,
           ...!changed ? { unchangedSnapshot: snapshot } : {}
         });
-        return confirmed ? receipt.available : receipt.unavailable;
+        return confirmed ? receipt2.available : receipt2.unavailable;
       } finally {
-        reservation?.cancel();
+        reservation.cancel();
       }
     });
   };

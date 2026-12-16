@@ -55,11 +55,10 @@ export function fileWindowResult(
   return {
     executionId, callId: "call-1", invocationAttempt: 2, capabilityId: "read_text",
     declaredEffect: "observation", outcome: "succeeded", observedEffect: "observation",
-    summary: "Read the selected file window.", referenceData: text,
     references: [{ kind: "tool_target", target: "selected.txt" }],
     adapterResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: true, tool: "read_text", output: text, producedNewInformation: true,
+      result: { ok: true, tool: "read_text", content: text, summary: "Read the selected file window.", producedNewInformation: true,
         data: { path: "selected.txt", complete: false } },
     },
   };

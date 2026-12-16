@@ -24,7 +24,7 @@
               "maxDepth": { "param": "maxDepth", "kind": "number" }
             },
             "resultMetadata": {
-              "outputPreview": { "path": "output", "kind": "preview" },
+              "outputPreview": { "path": "content", "kind": "preview" },
               "maxDepth": { "path": "data.maxDepth", "kind": "number" },
               "syntaxValid": { "path": "data.syntaxValid", "kind": "boolean" },
               "outputTruncated": { "path": "data.truncation.output.truncated", "kind": "boolean" }

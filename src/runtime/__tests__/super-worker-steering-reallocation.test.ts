@@ -79,10 +79,13 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
         extension: { items: [{ workerCapabilityScope: { catalogGroupIds: ["write"] }, title: "Newest", objective: "Create only the newest artifact." }] },
       });
       expect(capsules(input, "runtime_child_result").map((value) => value.outcome)).toEqual(["yielded", "completed"]);
-      const report = JSON.parse(capsules(input, "runtime_child_result").at(-1)!.summary as string);
+      const child = capsules(input, "runtime_child_result").at(-1)!;
+      const report = JSON.parse(child.summary as string);
       expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1", callId: "call-4",
         executionOutcomes: [{ capabilityId: "fixture.write", outcome: "succeeded", observedEffect: "mutation" }] });
-      expect(report.evidence.requestToolResults.results[0].adapterResult.payload).toEqual({ artifact: "newest" });
+      expect(child.evidence).toMatchObject({ requestToolResults: { results: [
+        expect.objectContaining({ adapterResult: expect.objectContaining({ payload: { artifact: "newest" } }) }),
+      ] } });
       expect(JSON.stringify(input.messages)).not.toContain("STALE_PLANNER_TARGET");
       return reply({ action: "return_result", result: "The newest artifact was created." });
     }

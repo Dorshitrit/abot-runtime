@@ -77,7 +77,7 @@ export async function createExecApprovalFixture(disabled = false) {
   });
   const ordinaryRead = vi.fn(async () =>
     successResult({
-      output: await readFile(
+      content: await readFile(
         join(config.paths.agentWorkDir, "ordinary.txt"),
         "utf8",
       ),

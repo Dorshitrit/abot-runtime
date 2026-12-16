@@ -395,7 +395,7 @@ function hasValidToolContextText(carrier) {
   return true;
 }
 function isContextTextField(value) {
-  return value === "output" || value === "stdout" || value === "stderr";
+  return value === "content" || value === "stdout" || value === "stderr";
 }
 
 // src/capabilities/result-budget.ts
@@ -406,7 +406,7 @@ var PLUGIN_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 function resultBoundsFailure(code, message) {
   return {
     ok: false,
-    output: message,
+    content: message,
     producedNewInformation: false,
     error: message,
     errorCode: code
@@ -462,8 +462,10 @@ function successResult(input, resultBudget) {
   return enforcePluginResultByteBudget(
     {
       ok: true,
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output,
+      content: input.content,
       producedNewInformation: input.producedNewInformation ?? true,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -480,8 +482,10 @@ function failureResult(input, resultBudget) {
     {
       ok: false,
       ...input.interruption ? { interruption: input.interruption } : {},
+      ...input.summary !== void 0 ? { summary: input.summary } : {},
+      ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
-      output: input.output ?? input.message,
+      content: input.content ?? input.message,
       producedNewInformation: false,
       ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
@@ -503,7 +507,7 @@ function failureFromError(error, options) {
   return failureResult({
     errorCode,
     message,
-    output: options.operation ? `${options.operation} failed: ${message}` : message
+    content: options.operation ? `${options.operation} failed: ${message}` : message
   });
 }
 
@@ -552,7 +556,7 @@ function budgetSearchOutput(query, mode, candidates, sourceTruncated, fitsSerial
   const build = (entries2) => {
     const truncated = sourceTruncated || entries2.length < candidates.length;
     return Object.freeze({
-      output: render({ query, mode, entries: entries2, truncated }),
+      content: render({ query, mode, entries: entries2, truncated }),
       entries: Object.freeze([...entries2]),
       metadata: Object.freeze({
         truncated,
@@ -567,7 +571,7 @@ function budgetSearchOutput(query, mode, candidates, sourceTruncated, fitsSerial
   for (const candidate of candidates) {
     const tentative = [...entries, candidate];
     const budgeted = build(tentative);
-    if (budgeted.output.length > MAX_OUTPUT_CHARS || !fitsSerializedResult(budgeted)) {
+    if (budgeted.content.length > MAX_OUTPUT_CHARS || !fitsSerializedResult(budgeted)) {
       break;
     }
     entries.push(candidate);
@@ -1699,7 +1703,7 @@ var index_default = defineRuntimePlugin((context) => ({
           }
         }
         const buildResult = (bounded2) => successResult({
-          output: bounded2.output,
+          content: bounded2.content,
           producedNewInformation: true,
           actions: [
             {

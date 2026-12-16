@@ -123,7 +123,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)("saved %s app
     return response;
   });
   const execute = vi.fn(async () =>
-    successResult({ output: "The approved fixture action completed." }),
+    successResult({ content: "The approved fixture action completed." }),
   );
   const module: ToolModuleDeclaration = {
     definition: {

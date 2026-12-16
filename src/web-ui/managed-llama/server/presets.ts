@@ -12,8 +12,12 @@ export function renderServerPresets(input: ServerSettings): string {
   const lines = ["version = 1", "", "[*]", "load-on-startup = false", "parallel = 1", "jinja = true",
     "sleep-idle-seconds = " + settings.sleepIdleSeconds];
   for (const model of settings.models) {
+    const slots = model.parallelSlots ?? 1;
+    // With explicit parallelism llama.cpp divides the context across slots.
+    const totalContext = model.contextTokens * slots;
     lines.push("", "[" + presetId(model.alias) + "]", "model = " + model.modelPath,
-      "alias = " + model.alias, "ctx-size = " + model.contextTokens, "n-gpu-layers = " + model.gpuLayers);
+      "alias = " + model.alias, "ctx-size = " + totalContext, "n-gpu-layers = " + model.gpuLayers);
+    if (slots > 1) lines.push("parallel = " + slots);
     if (model.templatePath) lines.push("chat-template-file = " + model.templatePath);
     if (model.projectorPath) lines.push("mmproj = " + model.projectorPath);
   }

@@ -28,7 +28,7 @@ test("authoring receives attachments, history, captured guidance and canonical s
   await commitSkillFixture(fixture.ledger, {
     authority: "runtime", type: "settle_capability_execution", callId: worker.callId,
     executionId: "capability-execution-1", outcome: "succeeded", observedEffect: "observation",
-    summary: "CANONICAL_TOOL_FACT", referenceData: "PRIVATE_EXACT_WORKER_OUTPUT",
+    summary: "CANONICAL_TOOL_FACT", content: "PRIVATE_EXACT_WORKER_OUTPUT",
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true,
       payload: { fact: "PRIVATE_EXACT_WORKER_OUTPUT" } },
   });

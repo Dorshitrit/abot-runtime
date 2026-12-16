@@ -1,5 +1,6 @@
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import { createModelStepCompactionController } from "../../context/model-step-compaction.js";
+import { withWriterLookups } from "../../steps/execution-agent/writer-lookup-evidence.js";
 import { createExecutionHistoryReferenceCompactionController } from "../../context/session-memory/execution-reference-memory.js";
 import type { FilePayloadInput } from "./binding.js";
 import type { buildFilePayloadInput, FilePayloadRequest } from "./context.js";
@@ -20,5 +21,6 @@ export function createFilePayloadCompactionController(
     resultSourceOverrides: projection.resultSourceOverrides,
     hasVerifiedCompactedEvidence: projection.hasVerifiedCompactedEvidence,
   });
-  return createExecutionHistoryReferenceCompactionController(request, projection.historyMemory, active);
+  const controller = createExecutionHistoryReferenceCompactionController(request, projection.historyMemory, active);
+  return withWriterLookups(request, input.call, input.requestSteering!.version, projection, controller);
 }

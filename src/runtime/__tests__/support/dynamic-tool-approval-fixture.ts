@@ -22,7 +22,7 @@ export function dynamicApprovalFixture(options: {
   const state = { identity: "target:revision-1", demand: options.demand };
   const abort = new AbortController();
   const implementation = vi.fn<ToolImplementation>(async () => ({
-    ok: true, output: "Observation", producedNewInformation: true,
+    ok: true, content: "Observation", producedNewInformation: true,
   }));
   const binding = vi.fn<ExecutionBinding>(options.binding ?? (async () => ({
     identity: state.identity,

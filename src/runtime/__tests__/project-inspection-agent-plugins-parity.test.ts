@@ -261,7 +261,7 @@ describe("project inspection Agent Plugins parity", () => {
 
     await expect(handler?.({ path: "src/app.ts" })).resolves.toMatchObject({
       ok: true,
-      output: expect.stringContaining("Code outline: src/app.ts"),
+      content: expect.stringContaining("Code outline: src/app.ts"),
       producedNewInformation: true,
       data: {
         location: "agent_work",

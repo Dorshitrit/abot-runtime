@@ -10,7 +10,7 @@ import { loadBundledPluginEntrypoint } from "./public-plugin-test-support.js";
 
 type PluginToolResult = {
   ok: boolean;
-  output: string;
+  content: string;
   data?: {
     location?: string;
     target?: string;
@@ -75,8 +75,8 @@ describe("project orientation plugin", () => {
     expect(result.data?.tree?.files).toContain("generated.txt");
     expect(result.data?.tree?.files).not.toContain("runtime-only.txt");
     expect(result.data?.manifests?.[0]?.scripts).toEqual(["build", "validate"]);
-    expect(result.output).not.toContain("generated.txt");
-    expect(result.output).not.toContain("Package scripts:");
+    expect(result.content).not.toContain("generated.txt");
+    expect(result.content).not.toContain("Package scripts:");
     expect(JSON.stringify(result).length).toBeLessThanOrEqual(4_000);
   });
 

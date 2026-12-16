@@ -7,7 +7,7 @@ import { WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS } from "../orche
 import { buildCompactedRequestToolResultsMessage, buildRequestToolResultsMessage, projectRequestToolResults } from "../context/request-tool-results.js";
 import { createCapabilityResultCompactionSource } from "../context/capability-result-compaction-source.js";
 import { readSuperWorkerCompactionSidecar } from "../context/super-worker-compaction-sidecar.js";
-import { bindRequestToolResultsMessage } from "../context/request-tool-results-message-binding.js";
+import { bindRequestToolResultsMessage, readBoundRequestToolResultsView } from "../context/request-tool-results-message-binding.js";
 import { buildImmediateOperationSupervisionEvidenceMessage } from "../context/operation-supervision-evidence.js";
 import { projectOperationSupervisionEvidenceClosure } from "../context/operation-supervision-evidence-projection.js";
 import { createSemanticCompactionSha256Fingerprint as hash, type SemanticCompactionCheckpoint } from "../context/semantic-compaction/contracts.js";
@@ -15,6 +15,7 @@ import { createRequestContextCompactionStore } from "../context/semantic-compact
 import { captureRequestContextCompaction, restoreRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
 import { createSuperContinuation } from "../context/super-compaction/continuation.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
+import { createAdmissionFixture } from "./support/compaction-admission-fixture.js";
 import { commit } from "./support/super-mixed-compaction-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -24,7 +25,7 @@ const OUTPUT = "WORKER_EXACT_OUTPUT:" + "observed detail ".repeat(30).trim();
 const REFERENCE = "Independent supplementary reference.";
 const PROMPT = "Read the assigned evidence.";
 
-test("a bound Worker projects one exact output without rewriting its canonical summary", async () => {
+test("a bound Worker and the compactor receive one exact output and an independent assessment", async () => {
   const f = await fixture();
   expect(readSuperWorkerCompactionSidecar(f.view)).toBeDefined();
   const before = JSON.stringify({ head: f.head, results: f.view.results, sources: f.sources });
@@ -33,17 +34,17 @@ test("a bound Worker projects one exact output without rewriting its canonical s
   expect(results).toHaveLength(2);
   for (const [index, result] of results.entries()) {
     const canonical = f.view.results[index]!;
-    const { summary: _summary, ...remaining } = canonical;
-    expect(result).toEqual(remaining);
+    expect(result).toEqual(canonical);
     expect(result).not.toHaveProperty("summary");
-    expect(result.referenceData).toBe(REFERENCE);
+    expect(result.assessment).toEqual({ content: REFERENCE });
     expect(JSON.stringify(result).split(OUTPUT)).toHaveLength(2);
-    expect(canonical.summary).toBe(OUTPUT);
+    expect(canonical).not.toHaveProperty("summary");
   }
   expect(buildRequestToolResultsMessage(f.view).content).toBe(message.content);
   expect(JSON.stringify({ head: f.head, results: f.view.results, sources: f.sources })).toBe(before);
   for (const source of f.sources) {
-    expect(JSON.parse(source.content).summary).toBe(OUTPUT);
+    expect(JSON.parse(source.content)).not.toHaveProperty("summary");
+    expect(JSON.parse(source.content).adapterResult.result.content).toBe(OUTPUT);
     expect(source.sourceFingerprint).toBe(hash(source.content));
   }
 });
@@ -51,23 +52,26 @@ test("a bound Worker projects one exact output without rewriting its canonical s
 test("supplementary summaries and generic result envelopes stay visible", async () => {
   const supplementary = await fixture({ summary: "Additional outcome: verification is pending." });
   for (const result of readPacket(buildRequestToolResultsMessage(supplementary.view)).results)
-    expect(result.summary).toBe("Additional outcome: verification is pending.");
+    expect(result.assessment).toEqual({ content: REFERENCE, summary: "Additional outcome: verification is pending." });
   const generic = await fixture({ generic: true });
   for (const result of readPacket(buildRequestToolResultsMessage(generic.view)).results) {
-    expect(result.summary).toBe(OUTPUT);
-    expect(result.adapterResult).toBeDefined();
+    expect(result.adapterResult.payload.content).toBe(OUTPUT);
+    expect(result.assessment).toEqual({ content: REFERENCE });
   }
 });
 
 test.each([
-  { name: "leading output whitespace", output: ` ${OUTPUT}`, summary: OUTPUT },
-  { name: "trailing output whitespace", output: `${OUTPUT}\n`, summary: OUTPUT },
-  { name: "near-equal summary", output: OUTPUT, summary: `${OUTPUT}.` },
-])("preserves distinct text with $name", async (options) => {
+  { name: "leading output whitespace", content: ` ${OUTPUT}`, summary: OUTPUT },
+  { name: "trailing output whitespace", content: `${OUTPUT}\n`, summary: OUTPUT },
+  { name: "near-equal summary", content: OUTPUT, summary: `${OUTPUT}.` },
+])("preserves the producer's bytes and retains only independent claims with $name", async (options) => {
   const f = await fixture(options);
   for (const result of readPacket(buildRequestToolResultsMessage(f.view)).results) {
-    expect(result.summary).toBe(options.summary);
-    expect(result.adapterResult.result.output).toBe(options.output);
+    expect(result).not.toHaveProperty("summary");
+    expect(result.assessment).toEqual(options.summary === OUTPUT
+      ? { content: REFERENCE }
+      : { content: REFERENCE, summary: options.summary });
+    expect(result.adapterResult.result.content).toBe(options.content);
   }
 });
 
@@ -79,13 +83,118 @@ test("summary-only cross-call consumers and unbound builders retain their summar
   expect(readSuperWorkerCompactionSidecar(rootView)).toBeUndefined();
   for (const result of readPacket(buildRequestToolResultsMessage(rootView)).results) {
     expect(result.summary).toBe(OUTPUT);
+    expect(result).not.toHaveProperty("assessment");
     expect(result).not.toHaveProperty("adapterResult");
-    expect(result).not.toHaveProperty("referenceData");
+    expect(result).not.toHaveProperty("content");
   }
   const unbound = { sourceRevision: f.view.sourceRevision, results: f.view.results };
   expect(readSuperWorkerCompactionSidecar(unbound)).toBeUndefined();
   expect(readPacket(buildRequestToolResultsMessage(unbound)).results).toEqual(f.view.results);
 });
+
+test.each([false, true])("provider count and delivery use the bound results unchanged without a Worker sidecar (compacted %s)", async compacted => {
+  const f = await fixture();
+  const view = { sourceRevision: f.view.sourceRevision, results: f.view.results };
+  expect(readSuperWorkerCompactionSidecar(view)).toBeUndefined();
+  const source = compacted
+    ? buildCompactedRequestToolResultsMessage(view, checkpointForFirstResult(f).checkpoint)
+    : buildRequestToolResultsMessage(view);
+  const original = readPacket(source);
+  expect(original.results).toHaveLength(compacted ? 1 : 2);
+  expect(original.results[0]).not.toHaveProperty("summary");
+  expect(original.results).toEqual(compacted ? view.results.slice(1) : view.results);
+  expect(readPacket(await deliverControls(source))).toEqual(original);
+  expect(view.results.map(createCapabilityResultCompactionSource)).toEqual(f.sources);
+});
+
+test("controls receive exact CRLF output and its independent LF assessment without event preview repetition", async () => {
+  const lines = ["Receipt 🧾", OUTPUT, "End of observation."];
+  const output = lines.join("\r\n");
+  const summary = lines.join("\n");
+  const f = await fixture({ content: output, summary, preview: OUTPUT });
+  const source = buildRequestToolResultsMessage({ sourceRevision: f.view.sourceRevision, results: f.view.results });
+  const delivered = await deliverControls(source);
+  const packet = readPacket(delivered);
+  expect(packet.results).toHaveLength(2);
+  for (const row of packet.results) {
+    const visible = row.adapterResult.result;
+    expect(visible.content).toBe(output);
+    expect(visible.data.eventMeta).toEqual({ channel: "stdout" });
+    expect(row).not.toHaveProperty("summary");
+    expect(row.assessment).toEqual({ content: REFERENCE, summary });
+  }
+  expect((await deliverControls(delivered)).content).toBe(delivered.content);
+  expect(f.view.results.map(createCapabilityResultCompactionSource)).toEqual(f.sources);
+});
+
+test("controls receive an independent assessment alongside uncovered output and leave the checkpoint intact", async () => {
+  const removed = "Additional details. ".repeat(18) + "\n";
+  const summary = [OUTPUT, "Final " + OUTPUT].join("\n");
+  const output = [OUTPUT, removed + "Final " + OUTPUT].join("\n");
+  const f = await fixture({ content: output, summary });
+  const view = { sourceRevision: f.view.sourceRevision, results: f.view.results };
+  const source = buildCompactedRequestToolResultsMessage(view, checkpointForFirstResult(f).checkpoint);
+  const packet = readPacket(await deliverControls(source));
+  expect(packet.semanticCheckpoint).toEqual(readPacket(source).semanticCheckpoint);
+  expect(packet.results).toHaveLength(1);
+  const [row] = packet.results;
+  expect(row.executionId).toBe(view.results[1]!.executionId);
+  const visible = row.adapterResult.result.content;
+  expect(visible).toBe(output);
+  expect(row).not.toHaveProperty("summary");
+  expect(row.assessment).toEqual({ content: REFERENCE, summary });
+  expect(view.results.map(createCapabilityResultCompactionSource)).toEqual(f.sources);
+});
+
+test("controls retain a distinct summary and a preview with additional text", async () => {
+  const summary = "Independent verification remains pending.";
+  const preview = OUTPUT + "\nWarning: output was truncated.";
+  const f = await fixture({ summary, preview });
+  const source = buildRequestToolResultsMessage({ sourceRevision: f.view.sourceRevision, results: f.view.results });
+  expect(readPacket(await deliverControls(source)).results).toEqual(f.view.results);
+});
+
+test("controls drop represented previews even when the Worker already omitted its summary", async () => {
+  const f = await fixture({ preview: OUTPUT });
+  const source = buildRequestToolResultsMessage(f.view);
+  for (const row of readPacket(source).results) {
+    expect(row).not.toHaveProperty("summary");
+    expect(row.adapterResult.result.data.eventMeta.outputPreview).toBe(OUTPUT);
+  }
+  const packet = readPacket(await deliverControls(source));
+  expect(packet.results).toHaveLength(2);
+  for (const row of packet.results) {
+    expect(row).not.toHaveProperty("summary");
+    expect(row.adapterResult.result.content).toBe(OUTPUT);
+    expect(row.adapterResult.result.data.eventMeta).toEqual({ channel: "stdout" });
+  }
+  expect(f.view.results.map(createCapabilityResultCompactionSource)).toEqual(f.sources);
+});
+
+async function deliverControls(source: ChatMessage): Promise<ChatMessage> {
+  const view = readBoundRequestToolResultsView(source);
+  expect(view).toBeDefined();
+  const original = source.content;
+  const imitation: ChatMessage = { role: "user", content: original };
+  const modelStep = "capability.controls";
+  const h = createAdmissionFixture({ modelStep, counts: [1_000] });
+  await h.invoker.invoke({
+    modelStep, messages: [imitation, source], timeoutReason: "controls_timeout", accept: text => text,
+  });
+  expect(h.countInputTokens).toHaveBeenCalledOnce();
+  expect(h.invoke).toHaveBeenCalledOnce();
+  const [counted, delivered] = [...h.countInputTokens.mock.calls, ...h.invoke.mock.calls].map(([input]) => {
+    const messages = input.messages as ChatMessage[];
+    const bound = messages.filter(message => readBoundRequestToolResultsView(message) === view);
+    expect(bound).toHaveLength(1);
+    expect(messages.filter(message => !readBoundRequestToolResultsView(message) && message.content === original))
+      .toEqual([imitation]);
+    return bound[0]!;
+  });
+  expect(counted!.content).toBe(delivered!.content);
+  expect(source.content).toBe(original);
+  return delivered!;
+}
 
 test("restored canonical receipts and source hashes stay exact while the fresh uncovered result stays single-copy", async () => {
   const f = await fixture({ park: true });
@@ -114,23 +223,17 @@ test("restored canonical receipts and source hashes stay exact while the fresh u
   expect(packet.semanticCheckpoint.coveredResults[0]).not.toHaveProperty("summary");
   expect(packet.semanticCheckpoint.coveredResults[0]).not.toHaveProperty("adapterResult");
   expect(packet.results).toHaveLength(1);
-  const { summary: _summary, ...fresh } = f.view.results[1]!;
-  expect(packet.results[0]).toEqual(fresh);
+  expect(packet.results[0]).toEqual(f.view.results[1]);
   expect(JSON.stringify(packet.results[0]).split(OUTPUT)).toHaveLength(2);
   expect(captureRequestContextCompaction(restoredStore)).toEqual(snapshot);
   expect(captureRoleCallLedgerCheckpoint(restoredLedger)).toEqual(savedLedger);
   expect(restoredStore.materializeSource(f.sources[0]!.sourceRef, f.sources[0]!.sourceFingerprint)).toEqual(f.sources[0]);
 });
 
-test.each(["omitted", "canonical"] as const)("supervision closure accepts a %s summary in the same exact result lane", async (summaryForm) => {
+test("supervision closure accepts an exact result without an outer summary", async () => {
   const f = await fixture();
-  let message = buildRequestToolResultsMessage(f.view);
+  const message = buildRequestToolResultsMessage(f.view);
   expect(readPacket(message).results.at(-1)).not.toHaveProperty("summary");
-  if (summaryForm === "canonical") {
-    const packet = readPacket(message);
-    packet.results.at(-1)!.summary = OUTPUT;
-    message = bindRequestToolResultsMessage(f.view, JSON.stringify(packet));
-  }
   const notice = buildImmediateOperationSupervisionEvidenceMessage(f.head, f.call)!;
   const messages = projectOperationSupervisionEvidenceClosure([message, notice], supervisionContext(f));
   expect(messages[0]).toBe(message);
@@ -140,11 +243,12 @@ test.each(["omitted", "canonical"] as const)("supervision closure accepts a %s s
   expect(projectOperationSupervisionEvidenceClosure(messages, supervisionContext(f))).toEqual(messages);
 });
 
-test("supervision closure rejects omission of a supplementary summary", async () => {
+test.each(["add outer summary", "omit assessment summary"])("supervision rejects a changed exact result (%s)", async change => {
   const f = await fixture({ summary: "Independent verification remains pending." });
   const message = buildRequestToolResultsMessage(f.view);
   const packet = readPacket(message);
-  delete packet.results.at(-1)!.summary;
+  if (change === "add outer summary") packet.results.at(-1)!.summary = OUTPUT;
+  else delete packet.results.at(-1)!.assessment.summary;
   const malformed = bindRequestToolResultsMessage(f.view, JSON.stringify(packet));
   const notice = buildImmediateOperationSupervisionEvidenceMessage(f.head, f.call)!;
   expect(() => projectOperationSupervisionEvidenceClosure([malformed, notice], supervisionContext(f)))
@@ -155,7 +259,7 @@ test("supervision closure rejects tampered output even when the original summary
   const f = await fixture();
   const packet = readPacket(buildRequestToolResultsMessage(f.view));
   expect(packet.results.at(-1)).not.toHaveProperty("summary");
-  packet.results.at(-1)!.adapterResult.result.output = "Different evidence.";
+  packet.results.at(-1)!.adapterResult.result.content = "Different evidence.";
   const malformed = bindRequestToolResultsMessage(f.view, JSON.stringify(packet));
   const notice = buildImmediateOperationSupervisionEvidenceMessage(f.head, f.call)!;
   expect(() => projectOperationSupervisionEvidenceClosure([malformed, notice], supervisionContext(f)))
@@ -190,7 +294,7 @@ function checkpointForFirstResult(f: Awaited<ReturnType<typeof fixture>>) {
   return { store, checkpoint };
 }
 
-async function fixture(options: { summary?: string; output?: string; generic?: boolean; park?: boolean } = {}) {
+async function fixture(options: { summary?: string; content?: string; preview?: string; generic?: boolean; park?: boolean } = {}) {
   const ledger = createRoleCallLedger({
     requestId: "worker-summary-projection",
     policy: { limits: { maxDepth: 12, maxCalls: 48, maxCapabilityExecutions: 96,
@@ -210,14 +314,15 @@ async function fixture(options: { summary?: string; output?: string; generic?: b
     });
     const exactResult: CapabilityAdapterResult = options.generic
       ? { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
-          ok: true, payload: { output: options.output ?? OUTPUT } }
+          ok: true, payload: { content: options.content ?? OUTPUT } }
       : { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-          result: { ok: true, tool: "files.read", output: options.output ?? OUTPUT, producedNewInformation: true } };
+          result: { ok: true, tool: "files.read", content: options.content ?? OUTPUT, producedNewInformation: true,
+            ...(options.preview === undefined ? {} : { data: { eventMeta: { outputPreview: options.preview, channel: "stdout" } } }) } };
     await commit(ledger, {
       authority: "runtime", type: "settle_capability_execution", callId: call.callId,
       executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId,
       outcome: "succeeded", observedEffect: "observation", outcomeFingerprint: "succeeded",
-      summary: options.summary ?? OUTPUT, referenceData: REFERENCE, exactResult,
+      summary: options.summary ?? OUTPUT, content: REFERENCE, exactResult,
     });
     if (index === 0) firstRevision = ledger.current().revision;
   }

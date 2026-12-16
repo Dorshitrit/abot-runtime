@@ -30,7 +30,7 @@ function assignment(count = 2, criterionCount = 1): AuditorAssignment {
     declaredEffect: "observation" as const,
     outcome: "succeeded" as const,
     observedEffect: "observation" as const,
-    summary: "Observed.",
+    assessment: { content: "Observed." },
     adapterResult: {
       kind: "generic_capability_result_v1" as const,
       authority: "capability_adapter" as const,

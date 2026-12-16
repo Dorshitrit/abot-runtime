@@ -65,7 +65,7 @@ export function documentReaderFailure(
     return failureResult({
       errorCode: error.code,
       message: error.message,
-      output: `read_document failed: ${error.message}`,
+      content: `read_document failed: ${error.message}`,
     });
   }
   return failureFromError(error, {

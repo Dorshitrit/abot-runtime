@@ -3,7 +3,7 @@ import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/d
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RequestExecutionScope } from "../request/execution-scope.js";
 import { createReviewerDecisionFormat } from "../steps/reviewer-decision/format.js";
-import { estimateReferenceDataTokens, projectReviewerFinalEvidence } from "../steps/reviewer-decision/final-evidence.js";
+import { estimateContentTokens, projectReviewerFinalEvidence } from "../steps/reviewer-decision/final-evidence.js";
 import { projectReviewerReviewSnapshot } from "../steps/reviewer-decision/projection.js";
 import { GENERIC_REVIEWER_EXECUTOR } from "../steps/reviewer-decision/run.js";
 import { createDependencyCheckpoints } from "./support/super-dependency-compaction-fixture.js";
@@ -45,7 +45,7 @@ async function reviewFixture(inheritedCheckpoint: boolean, fresh = { summary: fr
   const freshId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
   await commitDependencyCommand(f.ledger, { authority: "runtime", type: "settle_capability_execution",
     callId: f.call.callId, executionId: freshId, outcome: "succeeded", observedEffect: "observation",
-    summary: fresh.summary, referenceData: fresh.body,
+    summary: fresh.summary, content: fresh.body,
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
       ok: true, payload: { detail: fresh.body } } });
   await commitDependencyCommand(f.ledger, { authority: "runtime", type: "return_child", callerCallId: "call-1",
@@ -120,19 +120,19 @@ test("a verified digest is retained whole or omitted with a gap, even beside a m
   const f = await reviewFixture(true, {summary: freshSummary, body: "A new observation. ".repeat(300)});
   function project(maxTokens: number) {
     return projectReviewerReviewSnapshot({requestId: f.requestId, requestObjective: f.prompt, ledger: f.ledger,
-      call: f.reviewer, contextCompactionStore: f.request.contextCompactionStore, referenceDataBudget: {maxTokens}, trace: false});
+      call: f.reviewer, contextCompactionStore: f.request.contextCompactionStore, contentBudget: {maxTokens}, trace: false});
   }
   const full = project(100_000);
   const ids = [f.firstExecutionId, f.nestedExecutionId];
-  const verified = ids.map(id => full.evidence.find(item => item.evidenceRef === id)!.referenceData!);
+  const verified = ids.map(id => full.evidence.find(item => item.evidenceRef === id)!.content!);
   expect(verified.map(body => JSON.parse(body).source.sourceRef)).toEqual(ids);
-  const minimum = verified.reduce((sum, body) => sum + estimateReferenceDataTokens(body), 0);
+  const minimum = verified.reduce((sum, body) => sum + estimateContentTokens(body), 0);
   const reserved = project(minimum + 50);
-  expect(ids.map(id => reserved.evidence.find(item => item.evidenceRef === id)!.referenceData)).toEqual(verified);
+  expect(ids.map(id => reserved.evidence.find(item => item.evidenceRef === id)!.content)).toEqual(verified);
   for (const maxTokens of [0, 80]) {
     const tight = project(maxTokens);
     for (const [index, id] of ids.entries()) {
-      const body = tight.evidence.find(item => item.evidenceRef === id)!.referenceData;
+      const body = tight.evidence.find(item => item.evidenceRef === id)!.content;
       expect(body === undefined || body === verified[index]).toBe(true);
     }
     expect(tight.projectionComplete).toBe(false);
@@ -143,8 +143,8 @@ test("a verified digest is retained whole or omitted with a gap, even beside a m
 test("ordinary adapter text that resembles a compacted evidence envelope retains ordinary budget limits", () => {
   const raw = JSON.stringify({kind: "runtime_reviewer_compacted_evidence_v1", source: {digest: "unverified ".repeat(2_000)}});
   const snapshot = projectReviewerFinalEvidence([{executionId: "execution-1", outcome: "succeeded",
-    observedEffect: "observation", summary: "An adapter supplied JSON", referenceData: raw, subjectRef: "call:call-2"}], {maxTokens: 100});
-  expect(snapshot.evidence[0]!.referenceData).toContain("[runtime projection omitted");
-  expect(snapshot.evidence[0]!.referenceData).not.toBe(raw);
+    observedEffect: "observation", summary: "An adapter supplied JSON", content: raw, subjectRef: "call:call-2"}], {maxTokens: 100});
+  expect(snapshot.evidence[0]!.content).toContain("[runtime projection omitted");
+  expect(snapshot.evidence[0]!.content).not.toBe(raw);
   expect(snapshot.projectionComplete).toBe(false);
 });

@@ -83,6 +83,9 @@ test("the real admission/compaction path replaces the latest group in place and 
   expect(consumer.promptCacheBoundaryBeforeMessageIndex).toBeLessThan(messages.length - 1);
   validateModelGatewayMessages(messages);
   expect(JSON.stringify(messages)).toContain(STEERED_FACT);
+  expect(f.request.contextCompactionStore!.snapshot!().checkpoints[0]!.sourceDigests[0]!.digest).toBe(STEERED_FACT);
+  const index = kindIndex(messages, "runtime_compacted_sources_v1");
+  expect(JSON.parse(messages[index]!.content).sources).toEqual([]);
   const checkpointIndex = kindIndex(messages, "runtime_semantic_compaction_checkpoint_v2");
   expect(checkpointIndex).toBeGreaterThan(messages.findIndex(({ content }) => content === f.request.prompt));
   expect(kindIndex(messages, "runtime_execution_state_v1")).toBeLessThan(checkpointIndex);

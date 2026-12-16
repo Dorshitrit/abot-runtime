@@ -56,7 +56,7 @@ export function createNativePermissionHandlers(
         return failureResult({ errorCode: "macos_permissions_input_invalid", message: "Choose a permission check or one explicit permission request." });
       try {
         const result = await prepare(action, context?.abortSignal);
-        return successResult({ output: "Mac permission preparation completed.", data: result });
+        return successResult({ content: "Mac permission preparation completed.", data: result });
       } catch {
         return failureResult({
           errorCode: "macos_permissions_check_failed",

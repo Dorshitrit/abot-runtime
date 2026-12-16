@@ -17,8 +17,8 @@ test("fetches readable public content through the portable transport interface",
   const plugin = createWebPlugin(context, transport);
   const result = await plugin.handlers.web_fetch!({ url: "https://portable.example/article" });
   expect(result).toMatchObject({ ok: true, data: { itemCount: 1 } });
-  expect(result.output).toContain("Public source evidence");
-  expect(result.output).toContain("BEGIN UNTRUSTED WEB CONTENT");
+  expect(result.content).toContain("Public source evidence");
+  expect(result.content).toContain("BEGIN UNTRUSTED WEB CONTENT");
   expect(transport.requests).toHaveLength(1);
 });
 
@@ -43,7 +43,7 @@ test("searches configured public sources with Light and no API key", async () =>
     ok: true,
     data: { hasData: true, eventMeta: { lightSearch: { provider: "light" } } },
   });
-  expect(result.output).toContain("Astronomy telescope evidence");
+  expect(result.content).toContain("Astronomy telescope evidence");
   expect(transport.requests.map(({ url }) => url)).toEqual([
     "https://portable.example/robots.txt", source.entryUrls[0], discoveredUrl,
   ]);

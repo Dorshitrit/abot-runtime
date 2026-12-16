@@ -139,7 +139,7 @@ describe.each(variants)(
       });
       await f.authorize(call);
       const result = await f.module.implementation(call.params, f.context);
-      expect(result.ok, result.output).toBe(true);
+      expect(result.ok, result.content).toBe(true);
       expect(f.get).toHaveBeenCalledExactlyOnceWith(f.job.id);
       expect(f.update).toHaveBeenCalledExactlyOnceWith(f.job.id, {
         schedule: { kind, ...timing },

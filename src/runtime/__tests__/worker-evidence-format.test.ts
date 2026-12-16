@@ -71,7 +71,7 @@ test.each([false, true])("projects the production evidence format with settled e
     properties: { decision: { properties: {
       established: { maxLength?: number };
       remaining: { maxLength?: number };
-      evidenceRefs: { maxItems: number; items: { enum?: string[] } };
+      evidenceRefs: { maxItems: number; uniqueItems?: boolean; items: { enum?: string[] } };
     } } };
   };
   delete expectedSchema.properties.decision.properties.established.maxLength;
@@ -84,7 +84,16 @@ test.each([false, true])("projects the production evidence format with settled e
   const refsSchema = expectedSchema.properties.decision.properties.evidenceRefs;
   expect(refsSchema.maxItems).toBe(evidenceRefs.length);
   expect(refsSchema.items.enum).toEqual(withEvidence ? evidenceRefs : undefined);
-  expect(projectOpenAIResponsesFormat(format).format).toMatchObject({ schema: format.schema });
+
+  const expectedOpenAI = structuredClone(format.schema) as typeof expectedSchema;
+  const openAIRefs = expectedOpenAI.properties.decision.properties.evidenceRefs;
+  expect(openAIRefs.uniqueItems).toBe(true);
+  delete openAIRefs.uniqueItems;
+  const openAI = projectOpenAIResponsesFormat(format);
+  expect(openAI.format?.schema).toEqual(expectedOpenAI);
+  expect(openAI.diagnostics).toEqual([expect.objectContaining({
+    action: "removed", keyword: "uniqueItems", path: "/properties/decision/properties/evidenceRefs/uniqueItems",
+  })]);
   expect(format).toEqual(canonical);
 });
 

@@ -25,6 +25,17 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 const isCompactionStep = (step: string) => step === "context.compact" || step.startsWith("super.compact.");
+const marker = "[abot-studio]: Full content already in context.";
+
+test("EA omits the marker when a read was successful but the model only sees a prefix", async () => {
+  const fixture = await createKnowledgeSkillsCompactionFixture("execution-agent-v1", 5_000);
+  await fixture.readSkill();
+  await fixture.runDecision();
+  const input = JSON.stringify(fixture.modelInputs.at(-1)!.messages);
+  expect(input).toContain("runtime_result_window_v1");
+  expect(input).toContain("[abot-studio]: A procedural reference.");
+  expect(input).not.toContain(marker);
+});
 
 test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
   "%s carries its Skill-read path through presentation, semantic compaction and serialized source restore",
@@ -40,7 +51,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         capabilityId: "read_skill", status: "settled", outcome: "succeeded", observedEffect: "observation",
         exactResult: {
           kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
-          result: { tool: "abot_skills", ok: true, output: JSON.stringify({
+          result: { tool: "abot_skills", ok: true, content: JSON.stringify({
             skillId: "abot-studio", name: "ABot Studio", content: SKILL_COMPACTION_CONTENT,
           }) },
         },
@@ -62,6 +73,8 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     expect(fixture.execute).toHaveBeenCalledTimes(expectedToolCalls);
 
     await fixture.runDecision();
+    const originalDecision = JSON.stringify(fixture.modelInputs.at(-1)!.messages);
+    expect(originalDecision.includes(marker)).toBe(policy === "execution-agent-v1");
     if (policy === "execution-agent-v1")
       await expect(fixture.runRootResponse()).resolves.toBe(SKILL_COMPACTION_ANSWER);
     const presentationStep = policy === "execution-agent-v1" ? "execution.response" : "worker.result";
@@ -69,6 +82,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     expect(originalPresentation).toBeDefined();
     expect(JSON.stringify(originalPresentation.messages)).toContain(SKILL_COMPACTION_PADDING);
     expect(JSON.stringify(originalPresentation.messages)).not.toContain(UNREQUESTED_SKILL_CONTENT);
+    expect(JSON.stringify(originalPresentation.messages)).not.toContain(marker);
     expect(() => validateModelGatewayMessages(originalPresentation.messages)).not.toThrow();
     expect(fixture.request.contextCompactionStore!.snapshot!().checkpoints).toEqual([]);
 
@@ -76,6 +90,9 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     fixture.forceCompaction();
     await fixture.runDecision();
     const compactedCalls = fixture.modelInputs.slice(startCompaction);
+    expect(JSON.stringify(compactedCalls)).not.toContain(marker);
+    if (policy === "execution-agent-v1")
+      expect(JSON.stringify(compactedCalls.at(-1)!.messages)).toContain("[abot-studio]: A procedural reference.");
     const expectedCompactionStep = policy === "execution-agent-v1" ? "context.compact" : "super.compact.whole_source";
     expect(compactedCalls.filter(({ step }) => isCompactionStep(step)).map(({ step }) => step))
       .toEqual([expectedCompactionStep]);
@@ -118,6 +135,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     if (policy === "execution-agent-v1")
       await expect(fixture.runRootResponse(restoredRequest)).resolves.toBe(SKILL_COMPACTION_ANSWER);
     const resumedCalls = fixture.modelInputs.slice(afterRestore);
+    expect(JSON.stringify(resumedCalls)).not.toContain(marker);
     expect(resumedCalls.some(({ step }) => isCompactionStep(step))).toBe(false);
     const resumedPresentation = resumedCalls.find(({ step }) => step === presentationStep)!;
     expect(resumedPresentation).toBeDefined();

@@ -1,9 +1,9 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import type { ExecutionCompactedSources } from "../../context/execution-compacted-evidence.js";
 import { createVerifiedCompactionProjection } from "../../context/verified-compaction-projection.js";
 import { projectCanonicalRequestToolResult } from "../../context/canonical-capability-result.js";
 import {
   createCapabilityResultCompactionSource,
-  projectSingleCopyCapabilityResult,
 } from "../../context/capability-result-compaction-source.js";
 import type { RequestToolResultsView } from "../../context/request-tool-results.js";
 import {
@@ -53,6 +53,7 @@ export function projectSelectedControlsEvidence(
   view: RequestToolResultsView;
   scopeId: string;
   preservationObjective: string;
+  compacted?: ExecutionCompactedSources;
   hasVerifiedCompactedEvidence(messages: readonly ChatMessage[]): boolean;
 }> {
   assertControlsEvidenceHead(params);
@@ -74,7 +75,7 @@ export function projectSelectedControlsEvidence(
     const source = createCapabilityResultCompactionSource(result);
     if (
       source.content !==
-      JSON.stringify(projectSingleCopyCapabilityResult(result))
+      JSON.stringify(result)
     ) {
       throw new Error("execution_controls_evidence_source_bytes_invalid");
     }
@@ -109,21 +110,21 @@ export function projectSelectedControlsEvidence(
       })),
     }),
   );
+  let compacted: ExecutionCompactedSources | undefined;
+  const messages = results.length ? [buildExecutionControlsEvidenceMessage(view, {
+    requestId: params.requestId,
+    callId: params.call.callId,
+    steering: params.steering,
+    compaction: params.compaction,
+    onVerifiedCompaction(message, sources) {
+      verifiedProjection.record(message);
+      compacted = sources;
+    },
+  })] : [];
   return Object.freeze({
     slots,
-    messages: Object.freeze(
-      results.length > 0
-        ? [
-            buildExecutionControlsEvidenceMessage(view, {
-              requestId: params.requestId,
-              callId: params.call.callId,
-              steering: params.steering,
-              compaction: params.compaction,
-              onVerifiedCompaction: verifiedProjection.record,
-            }),
-          ]
-        : [],
-    ),
+    messages: Object.freeze(messages),
+    compacted,
     view,
     scopeId: `role:${params.call.roleId}:${params.call.callId}:controls-refinement:${fingerprint.slice(7)}`,
     preservationObjective,
