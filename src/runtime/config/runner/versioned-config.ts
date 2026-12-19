@@ -1,7 +1,7 @@
 import type { RequestRunnerConfig } from "./contracts.js";
 import {
-  assertRegisteredModelStepKeys,
   materializeRequestRunnerConfig,
+  parseRegisteredStepMap,
   parseRequestRunnerContext,
   parseRequestRunnerModelDefaults,
 } from "./config-normalization.js";
@@ -45,8 +45,7 @@ function parseLegacyRequestRunnerConfig(
     "root",
   );
   const modelDefaults = parseRequestRunnerModelDefaults(root, configPath);
-  const rawSteps = requireConfigRecord(root.steps, configPath, "steps");
-  assertRegisteredModelStepKeys(rawSteps, configPath, "steps");
+  const rawSteps = parseRegisteredStepMap(root.steps, configPath, "steps");
   assertLegacyStepCoverage(
     modelDefaults.rawStepTargets,
     configPath,
@@ -85,8 +84,7 @@ function parseSparseRequestRunnerConfig(
     configPath,
     "stepDefaults",
   );
-  const rawSteps = requireConfigRecord(root.steps, configPath, "steps");
-  assertRegisteredModelStepKeys(rawSteps, configPath, "steps");
+  const rawSteps = parseRegisteredStepMap(root.steps, configPath, "steps");
   return materializeRequestRunnerConfig({
     configPath,
     context,

@@ -96,15 +96,18 @@ describe("shared exact-operation supervision", () => {
       await expect(executeObservation(fixture, FIRST_RANGE)).resolves.toEqual({
         executionId: "capability-execution-2",
       });
-      expect(fixture.externalExecute).toHaveBeenCalledTimes(2);
+      await expect(executeObservation(fixture, FIRST_RANGE)).resolves.toEqual({
+        executionId: "capability-execution-3",
+      });
+      expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
       expect(
         fixture.ledger.current().state.operationSupervision.entries,
       ).toEqual([
         expect.objectContaining({
           stage: "warning",
           priorOutcome: "succeeded",
-          matchingOutcomeCount: 2,
-          originExecutionId: "capability-execution-2",
+          matchingOutcomeCount: 3,
+          originExecutionId: "capability-execution-3",
         }),
       ]);
 
@@ -115,38 +118,37 @@ describe("shared exact-operation supervision", () => {
         commit: {
           effect: {
             type: "operation_supervision_intervened",
-            originExecutionId: "capability-execution-2",
+            originExecutionId: "capability-execution-3",
           },
         },
       });
-      expect(fixture.externalExecute).toHaveBeenCalledTimes(2);
-      expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(
-        2,
-      );
+      expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
+      expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(3);
 
       const beforeRejection = fixture.ledger.current();
       await expect(executeObservation(fixture, FIRST_RANGE)).rejects.toThrow(
         "worker_capability_begin_rejected:operation_supervision_limit_exceeded",
       );
-      expect(fixture.externalExecute).toHaveBeenCalledTimes(2);
+      expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
       expect(fixture.ledger.current()).toBe(beforeRejection);
     },
   );
 
-  test("tracks A/B/A request-wide without treating different ranges as duplicates", async () => {
+  test("tracks A/B/A/A request-wide without treating different ranges as duplicates", async () => {
     const fixture = await createFixture("worker");
 
     await executeObservation(fixture, FIRST_RANGE);
     await executeObservation(fixture, SECOND_RANGE);
     await executeObservation(fixture, FIRST_RANGE);
+    await executeObservation(fixture, FIRST_RANGE);
 
-    expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
+    expect(fixture.externalExecute).toHaveBeenCalledTimes(4);
     expect(fixture.ledger.current().state.operationSupervision.entries).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           actionFingerprint: fingerprint(FIRST_RANGE),
           stage: "warning",
-          matchingOutcomeCount: 2,
+          matchingOutcomeCount: 3,
         }),
         expect.objectContaining({
           actionFingerprint: fingerprint(SECOND_RANGE),
@@ -162,6 +164,7 @@ describe("shared exact-operation supervision", () => {
       failedResult("read_timeout"),
       failedResult("permission_denied"),
       failedResult("permission_denied"),
+      failedResult("permission_denied"),
     ];
     const fixture = await createFixture("worker", () => results.shift()!);
 
@@ -172,22 +175,23 @@ describe("shared exact-operation supervision", () => {
     ).toMatchObject({ stage: "tracking", matchingOutcomeCount: 1 });
 
     await executeObservation(fixture, FIRST_RANGE);
+    await executeObservation(fixture, FIRST_RANGE);
     expect(
       fixture.ledger.current().state.operationSupervision.entries[0],
     ).toMatchObject({
       stage: "warning",
       priorOutcome: "failed",
-      matchingOutcomeCount: 2,
-      originExecutionId: "capability-execution-3",
+      matchingOutcomeCount: 3,
+      originExecutionId: "capability-execution-4",
     });
-    expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
+    expect(fixture.externalExecute).toHaveBeenCalledTimes(4);
 
     await expect(
       executeObservation(fixture, FIRST_RANGE),
     ).resolves.toMatchObject({
       kind: "operation_supervision_intervened",
     });
-    expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
+    expect(fixture.externalExecute).toHaveBeenCalledTimes(4);
   });
 
   test("keeps prepared execution exceptions distinct and supervises a stable repeat", async () => {
@@ -195,6 +199,7 @@ describe("shared exact-operation supervision", () => {
       codedFailure("permission_denied", "Permission diagnostic."),
       codedFailure("read_timeout", "Timeout diagnostic one."),
       codedFailure("read_timeout", "Timeout diagnostic two."),
+      codedFailure("read_timeout", "Timeout diagnostic three."),
     ];
     const fixture = await createFixture("worker", () => {
       throw failures.shift()!;
@@ -225,21 +230,22 @@ describe("shared exact-operation supervision", () => {
     ).toMatchObject({ stage: "tracking", matchingOutcomeCount: 1 });
 
     await executeObservation(fixture, FIRST_RANGE);
+    await executeObservation(fixture, FIRST_RANGE);
 
     expect(
       fixture.ledger.current().state.operationSupervision.entries[0],
     ).toMatchObject({
       stage: "warning",
       priorOutcome: "failed",
-      matchingOutcomeCount: 2,
-      originExecutionId: "capability-execution-3",
+      matchingOutcomeCount: 3,
+      originExecutionId: "capability-execution-4",
     });
-    expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
+    expect(fixture.externalExecute).toHaveBeenCalledTimes(4);
 
     await expect(
       executeObservation(fixture, FIRST_RANGE),
     ).resolves.toMatchObject({ kind: "operation_supervision_intervened" });
-    expect(fixture.externalExecute).toHaveBeenCalledTimes(3);
+    expect(fixture.externalExecute).toHaveBeenCalledTimes(4);
   });
 
   test("uses a canonical error name and message when execution has no stable fields", async () => {
@@ -249,10 +255,11 @@ describe("shared exact-operation supervision", () => {
 
     await executeObservation(fixture, FIRST_RANGE);
     await executeObservation(fixture, FIRST_RANGE);
+    await executeObservation(fixture, FIRST_RANGE);
 
     expect(
       fixture.ledger.current().state.operationSupervision.entries[0],
-    ).toMatchObject({ stage: "warning", matchingOutcomeCount: 2 });
+    ).toMatchObject({ stage: "warning", matchingOutcomeCount: 3 });
   });
 
   test("fails open for an unsafe prepared execution exception identity", async () => {
@@ -262,13 +269,13 @@ describe("shared exact-operation supervision", () => {
       });
     });
 
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
       await expect(executeObservation(fixture, FIRST_RANGE)).resolves.toEqual({
         executionId: `capability-execution-${attempt + 1}`,
       });
     }
 
-    expect(fixture.externalExecute).toHaveBeenCalledTimes(4);
+    expect(fixture.externalExecute).toHaveBeenCalledTimes(5);
     expect(fixture.ledger.current().state.operationSupervision.entries).toEqual(
       [],
     );
@@ -300,18 +307,12 @@ describe("shared exact-operation supervision", () => {
   test("keeps distinct invalid adapter-result failures separate", async () => {
     const invalidResults = [
       Object.freeze({}),
-      Object.freeze({
+      ...Array<unknown>(3).fill(Object.freeze({
         outcome: "failed",
         observedEffect: "none",
         summary: "",
         failureOutcomeFingerprint: failureFingerprint("summary_invalid"),
-      }),
-      Object.freeze({
-        outcome: "failed",
-        observedEffect: "none",
-        summary: "",
-        failureOutcomeFingerprint: failureFingerprint("summary_invalid"),
-      }),
+      })),
     ];
     const fixture = await createFixture(
       "worker",
@@ -330,12 +331,13 @@ describe("shared exact-operation supervision", () => {
     );
 
     await executeObservation(fixture, FIRST_RANGE);
+    await executeObservation(fixture, FIRST_RANGE);
     expect(
       fixture.ledger.current().state.operationSupervision.entries[0],
     ).toMatchObject({
       stage: "warning",
       priorOutcome: "failed",
-      matchingOutcomeCount: 2,
+      matchingOutcomeCount: 3,
     });
   });
 
@@ -346,18 +348,12 @@ describe("shared exact-operation supervision", () => {
         observedEffect: "none",
         summary: "The selected read failed.",
       }),
-      Object.freeze({
+      ...Array<unknown>(3).fill(Object.freeze({
         outcome: "failed",
         observedEffect: "none",
         summary: "The selected read failed.",
         failureOutcomeFingerprint: "not-an-opaque-fingerprint",
-      }),
-      Object.freeze({
-        outcome: "failed",
-        observedEffect: "none",
-        summary: "The selected read failed.",
-        failureOutcomeFingerprint: "not-an-opaque-fingerprint",
-      }),
+      })),
     ];
     const fixture = await createFixture(
       "worker",
@@ -378,12 +374,13 @@ describe("shared exact-operation supervision", () => {
     );
 
     await executeObservation(fixture, FIRST_RANGE);
+    await executeObservation(fixture, FIRST_RANGE);
     expect(
       fixture.ledger.current().state.operationSupervision.entries[0],
     ).toMatchObject({
       stage: "warning",
       priorOutcome: "failed",
-      matchingOutcomeCount: 2,
+      matchingOutcomeCount: 3,
     });
   });
 
@@ -402,15 +399,18 @@ describe("shared exact-operation supervision", () => {
     await expect(executeObservation(fixture, FIRST_RANGE)).resolves.toEqual({
       executionId: "capability-execution-2",
     });
-    expect(fixture.prepare).toHaveBeenCalledTimes(2);
+    await expect(executeObservation(fixture, FIRST_RANGE)).resolves.toEqual({
+      executionId: "capability-execution-3",
+    });
+    expect(fixture.prepare).toHaveBeenCalledTimes(3);
     expect(fixture.externalExecute).not.toHaveBeenCalled();
     expect(fixture.ledger.current().state.operationSupervision.entries).toEqual(
       [
         expect.objectContaining({
           stage: "warning",
           priorOutcome: "failed",
-          matchingOutcomeCount: 2,
-          originExecutionId: "capability-execution-2",
+          matchingOutcomeCount: 3,
+          originExecutionId: "capability-execution-3",
         }),
       ],
     );
@@ -420,15 +420,15 @@ describe("shared exact-operation supervision", () => {
     ).resolves.toMatchObject({
       kind: "operation_supervision_intervened",
     });
-    expect(fixture.prepare).toHaveBeenCalledTimes(3);
-    expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(2);
+    expect(fixture.prepare).toHaveBeenCalledTimes(4);
+    expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(3);
 
     await expect(executeObservation(fixture, FIRST_RANGE)).rejects.toThrow(
       "worker_capability_begin_rejected:operation_supervision_limit_exceeded",
     );
-    expect(fixture.prepare).toHaveBeenCalledTimes(4);
+    expect(fixture.prepare).toHaveBeenCalledTimes(5);
     expect(fixture.externalExecute).not.toHaveBeenCalled();
-    expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(2);
+    expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(3);
   });
 
   test("ignores preparation intent while keeping error codes and controls separate", async () => {
@@ -437,18 +437,11 @@ describe("shared exact-operation supervision", () => {
       preparationFailure(errorCode, "Preparation failed."),
     );
 
-    await executeObservationWithIntent(
-      fixture,
-      FIRST_RANGE,
-      "Author the first exact payload.",
-    );
-    await executeObservationWithIntent(
-      fixture,
-      FIRST_RANGE,
-      "Presentation-only wording changed.",
-    );
+    await executeObservationWithIntent(fixture, FIRST_RANGE, "Author the first exact payload.");
+    await executeObservationWithIntent(fixture, FIRST_RANGE, "Presentation-only wording changed.");
+    await executeObservationWithIntent(fixture, FIRST_RANGE, "Same controls with a third phrasing.");
     expect(fixture.ledger.current().state.operationSupervision.entries).toEqual(
-      [expect.objectContaining({ stage: "warning", matchingOutcomeCount: 2 })],
+      [expect.objectContaining({ stage: "warning", matchingOutcomeCount: 3 })],
     );
 
     errorCode = "payload_contract_invalid";
@@ -471,7 +464,7 @@ describe("shared exact-operation supervision", () => {
     ).toBe(3);
     expect(entries).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ stage: "warning", matchingOutcomeCount: 2 }),
+        expect.objectContaining({ stage: "warning", matchingOutcomeCount: 3 }),
       ]),
     );
   });
@@ -522,15 +515,15 @@ describe("shared exact-operation supervision", () => {
       Symbol("unrepresentable-preparation-failure"),
     );
 
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
       await expect(executeObservation(fixture, FIRST_RANGE)).resolves.toEqual({
         executionId: `capability-execution-${attempt + 1}`,
       });
     }
 
-    expect(fixture.prepare).toHaveBeenCalledTimes(4);
+    expect(fixture.prepare).toHaveBeenCalledTimes(5);
     expect(fixture.externalExecute).not.toHaveBeenCalled();
-    expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(4);
+    expect(fixture.ledger.current().state.capabilityExecutions).toHaveLength(5);
     expect(fixture.ledger.current().state.operationSupervision.entries).toEqual(
       [],
     );
@@ -577,7 +570,7 @@ describe("shared exact-operation supervision", () => {
         execute: directExecute,
       });
 
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
         const binding = createRoleCapabilityBinding({
           requestId,
           context: Object.freeze({ owner: "worker" as const }),
@@ -590,14 +583,14 @@ describe("shared exact-operation supervision", () => {
         );
       }
 
-      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(prepare).toHaveBeenCalledTimes(3);
       expect(preparedExecute).not.toHaveBeenCalled();
       expect(directExecute).not.toHaveBeenCalled();
       expect(ledger.current().state.operationSupervision.entries).toEqual([
         expect.objectContaining({
           stage: "warning",
           priorOutcome: "failed",
-          matchingOutcomeCount: 2,
+          matchingOutcomeCount: 3,
         }),
       ]);
     },
@@ -702,7 +695,7 @@ describe("shared exact-operation supervision", () => {
     ).toEqual(materializedRanges);
   });
 
-  test("does not track stale root batch actions at final admission", async () => {
+  test("neither tracks nor executes stale root batch actions at final admission", async () => {
     const fixture = await createFixture("root");
     const isCurrent = vi.fn(() => false);
     const binding = createRoleCapabilityBinding({
@@ -732,8 +725,8 @@ describe("shared exact-operation supervision", () => {
       executionIds: ["capability-execution-1", "capability-execution-2"],
     });
 
-    expect(isCurrent).toHaveBeenCalledTimes(1);
-    expect(fixture.externalExecute).toHaveBeenCalledTimes(2);
+    expect(isCurrent).toHaveBeenCalledTimes(3);
+    expect(fixture.externalExecute).not.toHaveBeenCalled();
     expect(
       fixture.ledger
         .current()
@@ -824,6 +817,7 @@ describe("shared exact-operation supervision", () => {
       [FIRST_RANGE, "First direct read."],
       [SECOND_RANGE, "Different direct read."],
       [FIRST_RANGE, "Repeated direct read."],
+      [FIRST_RANGE, "Third direct read of the first range."],
     ] as const) {
       const call = requireActiveCall(ledger);
       const binding = createRoleCapabilityBinding({
@@ -836,10 +830,10 @@ describe("shared exact-operation supervision", () => {
       await binding.execute(invocation(controls, intent));
     }
 
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(4);
     expect(ledger.current().state.operationSupervision.entries).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ stage: "warning", matchingOutcomeCount: 2 }),
+        expect.objectContaining({ stage: "warning", matchingOutcomeCount: 3 }),
         expect.objectContaining({ stage: "tracking", matchingOutcomeCount: 1 }),
       ]),
     );
@@ -854,7 +848,7 @@ describe("shared exact-operation supervision", () => {
     await expect(
       binding.execute(invocation(FIRST_RANGE, "Intervene direct repeat.")),
     ).resolves.toMatchObject({ kind: "operation_supervision_intervened" });
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(4);
   });
 
   test("coalesces exact direct-adapter batch duplicates and executes different controls", async () => {

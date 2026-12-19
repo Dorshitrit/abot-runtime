@@ -8,6 +8,7 @@
     "ai.abot.runtime": {
       "version": 1,
       "entrypoint": "./src/index.cjs",
+      "executionPolicies": ["execution-agent-v1"],
       "catalogGroups": ["read"],
       "capabilities": {
         "document_reader": {

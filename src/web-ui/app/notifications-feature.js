@@ -2,7 +2,6 @@ import { mountNotificationsDom } from "./components/notifications/dom.js";
 import { createNotificationsWorkspace } from "./components/notifications/workspace.js";
 import { createNotificationsController } from "./controllers/notifications-controller.js";
 import { createNotificationPresence } from "./controllers/notification-presence.js";
-import { createHomeNotificationsEntry } from "./components/notifications/home-entry.js";
 import { createHomeErrorAttention } from "./components/notifications/home-error-attention.js";
 import { createNotificationFavicon } from "./components/notifications/favicon.js";
 import { notificationSourceUrl } from "./components/notifications/presentation.js";
@@ -27,16 +26,12 @@ export function createNotificationsFeature({ dom, state, client, shell, getEnvir
     if (!activate()) return;
     controller.setFilter("unread");
   };
-  const homeEntry = createHomeNotificationsEntry({
-    homePanel: dom.homeWorkspacePanel, onOpen: openUnread,
-  });
   const homeErrors = createHomeErrorAttention({
-    homePanel: dom.homeWorkspacePanel, onOpen: openUnread,
+    dashboardRoot: dom.homeDashboardRoot, onOpen: openUnread,
   });
   const controller = createNotificationsController({
     client, getEnvironmentId, render: (snapshot) => {
       view?.render(snapshot);
-      homeEntry.render(snapshot);
       homeErrors.render(snapshot);
       refreshAvailability();
     },
@@ -44,7 +39,7 @@ export function createNotificationsFeature({ dom, state, client, shell, getEnvir
   const presence = createNotificationPresence({
     getEnvironmentId,
     getSessionId: () => state.currentSessionId,
-    getAgentId: () => agents?.selectedId?.() || "",
+    getAgentId: () => agents?.attendedId() || "",
     getWorkspace: shell.activeWorkspace,
     isConnected: () => state.connected && client.supportsNotifications(),
     send,

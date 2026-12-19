@@ -143,6 +143,7 @@ test.each(["supervisor-worker-v1", "execution-agent-v1"] as const)(
     const nodeId = draft.definition.body.children[0]!.id;
     await studio.publish(draft.automationId, draft.revision);
     const started = await studio.runNow(draft.automationId);
+    await f.scheduler.tick();
     await vi.waitFor(async () => {
       expect((await studio.getRun(started.id)).status).toBe("succeeded");
     }, { timeout: 5000, interval: 10 });

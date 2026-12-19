@@ -26,21 +26,32 @@ type MaterializeStepParams = Readonly<{
 }>;
 
 const registeredStepIds = new Set<string>(REQUEST_INVOKED_STEP_IDS);
+// Older runner files may contain these overrides. Never resolve their instruction refs.
+const retiredStepIds = new Set([
+  "spark_home.calibration",
+  "spark_home.plan",
+  "spark_home.followup",
+  "spark_home.html",
+]);
 
-export function assertRegisteredModelStepKeys(
-  value: Record<string, unknown>,
+export function parseRegisteredStepMap(
+  value: unknown,
   configPath: string,
   field: string,
-): void {
-  for (const stepId of Object.keys(value)) {
-    if (registeredStepIds.has(stepId)) {
-      continue;
+): Record<string, unknown> {
+  const source = requireConfigRecord(value, configPath, field);
+  const steps: Record<string, unknown> = {};
+  for (const stepId of Object.keys(source)) {
+    if (retiredStepIds.has(stepId)) continue;
+    if (!registeredStepIds.has(stepId)) {
+      throw invalidRuntimeConfig(
+        configPath,
+        field + " contains unregistered model step " + stepId,
+      );
     }
-    throw invalidRuntimeConfig(
-      configPath,
-      field + " contains unregistered model step " + stepId,
-    );
+    steps[stepId] = source[stepId];
   }
+  return steps;
 }
 
 export function parseRequestRunnerModelDefaults(
@@ -60,13 +71,8 @@ export function parseRequestRunnerModelDefaults(
     configPath,
     "models.defaults",
   );
-  const rawStepTargets = requireConfigRecord(
+  const rawStepTargets = parseRegisteredStepMap(
     defaults.steps,
-    configPath,
-    "models.defaults.steps",
-  );
-  assertRegisteredModelStepKeys(
-    rawStepTargets,
     configPath,
     "models.defaults.steps",
   );

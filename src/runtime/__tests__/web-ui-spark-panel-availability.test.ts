@@ -28,6 +28,8 @@ class ElementStub extends EventTarget {
 function fixture() {
   const documentRoot: any = { activeElement: null };
   documentRoot.body = new ElementStub(documentRoot);
+  const rail = new ElementStub(documentRoot);
+  documentRoot.body.querySelector = (selector: string) => selector === "[data-spark-orbit-rail]" ? rail : null;
   const panel = new ElementStub(documentRoot), notice = new ElementStub(documentRoot);
   panel.hidden = true; notice.hidden = true;
   const names = ["launcherButton", "messagesList", "composerInput", "closeButton", "mascotButton", "noticeButton", "dismissNoticeButton", "sendNextMenu", "unreadBadge"];
@@ -43,7 +45,7 @@ function fixture() {
     return node;
   };
   const component = createSparkChatPanel({ documentRoot });
-  return { component, nodes, documentRoot };
+  return { component, nodes, documentRoot, rail };
 }
 
 beforeEach(() => { placement.hiddenAtRestore = false; });
@@ -62,4 +64,22 @@ test("a restored floating launcher stays hidden before availability is resolved"
   expect(f.nodes.launcherButton!.hidden).toBe(true);
   expect(f.component.root.hidden).toBe(true);
   expect(f.component.isOpen()).toBe(false);
+});
+
+test("the launcher, panel and rail share Orbit while the existing unread count owns its label", () => {
+  const { component, nodes, rail } = fixture();
+  expect(rail.innerHTML).toContain('class="spark-orbit"');
+  expect(component.root.innerHTML.split(rail.innerHTML)).toHaveLength(3);
+  component.setAvailable(true);
+  component.setUnread(3);
+  expect(nodes.unreadBadge!.hidden).toBe(false);
+  expect(nodes.unreadBadge!.textContent).toBe("3");
+  expect(nodes.launcherButton!.attributes.get("aria-label")).toBe("Open SPARK chat, 3 unread messages");
+  nodes.launcherButton!.dispatchEvent(new Event("click"));
+  expect(nodes.unreadBadge!.hidden).toBe(false);
+  component.setUnread(0);
+  expect(nodes.unreadBadge!.hidden).toBe(true);
+  expect(nodes.launcherButton!.attributes.get("aria-label")).toBe("Open SPARK chat");
+  nodes.mascotButton!.dispatchEvent(new Event("click"));
+  expect(component.isOpen()).toBe(false);
 });

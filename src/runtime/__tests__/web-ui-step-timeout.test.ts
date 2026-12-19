@@ -5,7 +5,7 @@ import { createStepTimeoutController } from "../../web-ui/app/controllers/step-t
 import { createStepTimeoutNotice } from "../../web-ui/app/components/step-timeout-notice.js";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
 import { isLowValueActivityEvent } from "../../web-ui/app/lib/event-presentation.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const identity = { environment: "dev", sessionId: "session", requestId: "request", invocationId: "call" };
 const event = { type: "event", name: "model.step.timed_out", environment: "dev", sessionId: "session", requestId: "request", payload: { invocationId: "call", modelStep: "tool_payload.raw" } };

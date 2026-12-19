@@ -142,6 +142,47 @@ describe("request runner config versioning", () => {
     );
   });
 
+  test.each(["legacy-v1", "v2"])(
+    "%s ignores only retired step keys without reading their instructions or rewriting the file",
+    (version) => {
+      const config =
+        version === "legacy-v1"
+          ? readPublicV1Fixture().parsed
+          : createSparseV2Config();
+      const expected = loadRequestRunnerConfig({
+        configPath: createConfigPath(config),
+      });
+      const steps = config.steps as Record<string, unknown>;
+      const models = config.models as {
+        defaults: { steps: Record<string, unknown> };
+      };
+      const targets = models.defaults.steps;
+      for (const id of [
+        "spark_home.calibration",
+        "spark_home.plan",
+        "spark_home.followup",
+        "spark_home.html",
+      ]) {
+        steps[id] = { timeoutMs: 1_000, instructionRefs: ["./missing.md"] };
+        targets[id] = "removed-profile";
+        expect(Object.hasOwn(expected.steps, id)).toBe(false);
+        expect(Object.hasOwn(expected.models.defaults.steps, id)).toBe(false);
+      }
+      const configPath = createConfigPath(config);
+      const before = readFileSync(configPath, "utf-8");
+      expect(loadRequestRunnerConfig({ configPath })).toEqual(expected);
+      expect(readFileSync(configPath, "utf-8")).toBe(before);
+
+      for (const map of [steps, targets]) {
+        map["spark_home.plan.extra"] = "typo";
+        expect(() =>
+          loadRequestRunnerConfig({ configPath: createConfigPath(config) }),
+        ).toThrow("contains unregistered model step spark_home.plan.extra");
+        delete map["spark_home.plan.extra"];
+      }
+    },
+  );
+
   test("applies sparse timeout and instruction overrides on top of v2 defaults", () => {
     const config = createSparseV2Config();
     const steps = config.steps as Record<string, unknown>;

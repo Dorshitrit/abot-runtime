@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { releaseRuntimeOwnerWhenIdle } from "../../local-host/owner-retirement.js";
-import { createSchedulerTestGate } from "../support/scheduler-runtime-fixture.js";
+import { createSchedulerTestGate } from "../support/scheduler-test-gate.js";
 
 test("retirement releases ownership only after the idle fence without blocking closure", async () => {
   const idle = createSchedulerTestGate();

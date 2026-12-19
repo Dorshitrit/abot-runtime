@@ -25,6 +25,7 @@
       },
       "capabilities": {
         "web_search": {
+          "searchKeywords": ["online"],
           "description": "Search public Internet sources and return ranked snippets, URLs, and bounded readable source content. Uses Brave Search when BRAVE_SEARCH_API_KEY is configured; otherwise uses Light search over a limited catalog of public Hebrew and English sources. Light coverage is limited and cannot establish that information does not exist elsewhere. Cannot inspect local files, configured work paths, project state, or file URLs. Provide query for one search, or queries for up to five distinct searches.",
           "routingCapability": "web_lookup",
           "developmentRoles": ["auxiliary"],
@@ -94,6 +95,7 @@
           }
         },
         "web_fetch": {
+          "searchKeywords": ["webpage"],
           "description": "Read page content from exact public HTTP(S) URLs supplied by the user or found in search results or retrieved content. Copy URLs unchanged; never invent or repair article paths. Use web_search to discover pages when no exact URL is available. Cannot access local files, configured work paths, file URLs, localhost, or private-network targets. Provide url for one page, or urls for up to three pages.",
           "routingCapability": "web_lookup",
           "developmentRoles": ["auxiliary"],

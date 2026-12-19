@@ -38,6 +38,11 @@ export function mergeModelProfileSources(
   delete mergedFields.calibration;
   return {
     ...mergedFields,
+    // A policy-only override retains the referenced Tables setting. An empty block resets both fields.
+    ...(isRecord(referenced.execution) && isRecord(inline.execution) &&
+      Object.keys(inline.execution).length > 0
+      ? { execution: { ...referenced.execution, ...inline.execution } }
+      : {}),
     ...(isRecord(referenced.options) || isRecord(inline.options)
       ? {
           options: {

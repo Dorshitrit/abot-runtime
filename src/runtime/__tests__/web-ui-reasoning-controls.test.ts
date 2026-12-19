@@ -6,7 +6,7 @@ import { createReasoningModeController } from "../../web-ui/app/controllers/reas
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
 // @ts-expect-error Browser-only JavaScript module.
 import { createSparkChatSettings } from "../../web-ui/app/components/spark-chat/settings.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function domRoot() {
   return new FakeElement("section", { activeElement: null } as ConstructorParameters<typeof FakeElement>[1]);

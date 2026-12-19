@@ -111,13 +111,6 @@ export function createWorkspaceShell({
       dom.spacesWorkspacePanel.setAttribute("aria-hidden", String(!active));
       setCurrentPage(dom.spacesWorkspaceButton, active);
     }
-    if (dom.agentsWorkspacePanel) {
-      const agentsActive = shellState.workspace === "agents";
-      dom.agentsWorkspacePanel.hidden = !agentsActive;
-      dom.agentsWorkspacePanel.inert = !agentsActive;
-      dom.agentsWorkspacePanel.setAttribute("aria-hidden", String(!agentsActive));
-      setCurrentPage(dom.agentsWorkspaceButton, agentsActive);
-    }
     dom.app.classList.toggle("sessions-open", sessions.drawerOpen);
     dom.app.classList.toggle("sessions-docked", sessions.docked);
 
@@ -460,6 +453,7 @@ export function createWorkspaceShell({
     activeWorkspace: () => shellState.workspace,
     isWorkspaceSupportedByBackend: isWorkspaceAvailable,
     isWorkspaceAvailable: workspaceAccess.isAvailable,
+    isInitialSetup: workspaceAccess.isInitialSetup,
     runtimeAvailabilityChanged,
     workspaceUnavailableMessage: workspaceAccess.unavailableMessage,
     navigationRevision: () => navigationRevision,

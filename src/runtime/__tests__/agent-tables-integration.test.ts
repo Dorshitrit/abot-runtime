@@ -19,7 +19,8 @@ const call = (capabilityId: string, operation: string, args: unknown) => ({
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
-async function scenario(enabled: boolean, steps: FilesystemScriptCall[], stable = false, capacity = 32_000, source = first) {
+async function scenario(enabled: boolean, steps: FilesystemScriptCall[], stable = false, capacity = 32_000, source = first,
+  expectedRevision = 1) {
   const f = await filesystemScopeFixture("execution-agent-v1", capacity, ["filesystem.write_file"]);
   try {
     const database = createAgentDatabase({ runtimeDirectory: f.config.paths.runtimeDir,
@@ -46,19 +47,22 @@ async function scenario(enabled: boolean, steps: FilesystemScriptCall[], stable 
     expect(approval).not.toHaveBeenCalled();
     const catalog = await database.query({ kind: "catalog" });
     if (!("tables" in catalog)) throw new Error("Expected catalog");
-    expect(catalog.tables.find(table => table.id === original.tableId)?.revision).toBe(1);
+    expect(catalog.tables.find(table => table.id === original.tableId)?.revision).toBe(expectedRevision);
     return { tables: catalog.tables, events: f.events };
   } finally {
     await f.close();
   }
 }
 
-it.each([false, true])("offers only names then creates and reads through the EA pipeline in Ask (stable = %s)", async stable => {
+it.each([false, true])("EA discovers table names only on request and can create and read in Ask (stable = %s)", async stable => {
   const { tables, events } = await scenario(true, [
     { step: "execution.decision", output: input => {
-      expect(capsules(input, kind)).toEqual([expect.objectContaining({ names: ["Travel"] })]);
+      expect(capsules(input, kind)).toHaveLength(1);
+      expect(capsules(input, kind)[0]).not.toHaveProperty("names");
+      expect(capsules(input, kind)[0]).not.toHaveProperty("updateGuidance");
       expect(capsules(input, "runtime_execution_decision_contract_v1").length > 0).toBe(stable);
-      expect(JSON.stringify(input.messages)).not.toMatch(/HiddenCell|Hidden description|PrivateColumn|argumentsJson/);
+      expect(JSON.stringify([input.messages, input.format])).not.toMatch(/Travel|HiddenCell|Hidden description|PrivateColumn/);
+      expect(JSON.stringify(input.messages)).not.toContain("argumentsJson");
       return decision(search);
     } },
     { step: "execution.decision", output: input => {
@@ -68,6 +72,10 @@ it.each([false, true])("offers only names then creates and reads through the EA 
         expect.objectContaining({ capabilityId: "manage_tables", effect: "mixed" }),
       ]));
       const contract = JSON.stringify([input.messages, input.format]);
+      const guidance = capsules(input, kind)[0]?.updateGuidance;
+      expect(guidance).toEqual(expect.stringMatching(/\S/));
+      expect(contract.split(String(guidance))).toHaveLength(2);
+      expect(contract).not.toContain(first.name);
       expect(contract).toContain("argumentsJson");
       expect(contract).toContain("Create directly.");
       expect(contract).toContain("Read before editing existing data.");
@@ -75,12 +83,23 @@ it.each([false, true])("offers only names then creates and reads through the EA 
       return decision({ ...call("manage_tables", "create", second), workingDirectory: "." });
     } },
     { step: "execution.decision", output: input => {
-      expect(capsules(input, kind).at(-1)?.names).toEqual(expect.arrayContaining(["Travel", "Ideas"]));
-      expect(JSON.stringify(input.messages)).not.toContain("HiddenCell");
+      expect(capsules(input, kind)[0]).not.toHaveProperty("names");
+      expect(JSON.stringify([input.messages, input.format])).not.toMatch(/Travel|HiddenCell/);
       // Both table operations remain available after the write.
       expect(capsules(input, kind)).toHaveLength(1);
       expect(JSON.stringify(input.messages).split("Create directly.")).toHaveLength(2);
-      return decision(call("read_tables", "read", { table: "Travel" }));
+      return decision(call("read_tables", "catalog", {}));
+    } },
+    { step: "execution.decision", output: input => {
+      const result = capsules(input, "runtime_execution_capability_result_v1").at(-1)?.result as {
+        adapterResult: { result: { content: string } };
+      };
+      expect(JSON.parse(result.adapterResult.result.content).tables).toEqual(expect.arrayContaining([
+        expect.objectContaining({ table: first.name }), expect.objectContaining({ table: second.name }),
+      ]));
+      expect(capsules(input, kind)[0]).not.toHaveProperty("names");
+      expect(JSON.stringify(input.messages)).not.toContain("HiddenCell");
+      return decision(call("read_tables", "read", { table: first.name }));
     } },
     { step: "execution.decision", output: input => {
       expect(JSON.stringify(input.messages)).toContain("HiddenCell");
@@ -93,9 +112,56 @@ it.each([false, true])("offers only names then creates and reads through the EA 
   const receipts = events.filter(event => event.name === "tool.completed" && event.tool === "agent_tables");
   expect(receipts).toMatchObject([
     { meta: { operation: "create", tableName: "Ideas", mutationEvidence: true } },
+    { meta: { operation: "catalog", mutationEvidence: false } },
     { meta: { operation: "read", tableName: "Travel", tableRowsReturned: 1 } },
   ]);
   expect(JSON.stringify(receipts.map(event => event.meta))).not.toMatch(/HiddenCell|PrivateColumn|Keep this|argumentsJson/);
+});
+
+it.each([false, true])("EA appends from targeted discovery without reading rows or calling controls (stable = %s)", async stable => {
+  const { tables, events } = await scenario(true, [
+    { step: "execution.decision", output: input => {
+      expect(JSON.stringify(input.format)).toContain('"target"');
+      expect(JSON.stringify([input.messages, input.format])).not.toMatch(/Travel|HiddenCell|PrivateColumn|Hidden description/);
+      return decision({ action: "search_tools", query: "manage_tables", target: first.name });
+    } },
+    { step: "execution.decision", output: input => {
+      expect(capsules(input, kind)[0]?.insertSchema).toEqual({ table: first.name, columns: first.columns });
+      expect(capsules(input, kind)[0]?.updateGuidance).toEqual(expect.any(String));
+      expect(capsules(input, kind)[0]).not.toHaveProperty("names");
+      expect(JSON.stringify(input.messages)).not.toMatch(/HiddenCell|Hidden description/);
+      expect(capsules(input, "runtime_tool_search_results_v1")[0]?.matches).toMatchObject([
+        { capabilityId: "manage_tables" }, { capabilityId: "read_tables" },
+      ]);
+      return decision({ ...call("manage_tables", "rows", {
+        table: first.name, insert: [{ PrivateColumn: "Added" }],
+      }), workingDirectory: "." });
+    } },
+    { step: "execution.decision", output: input => {
+      expect(capsules(input, kind)[0]).not.toHaveProperty("insertSchema");
+      return decision({ action: "respond" });
+    } },
+  ], stable, 32_000, first, 2);
+  expect(tables).toMatchObject([{ name: first.name, rowCount: 2, updatedBy: "agent" }]);
+  expect(events.filter(event => event.name === "tool.completed")).toMatchObject([
+    { tool: "agent_tables", ok: true, meta: { operation: "rows", tableRowAction: "insert" } },
+  ]);
+});
+
+it("EA can read after a management search without exposing a structure for an unspecified target", async () => {
+  const { events } = await scenario(true, [
+    { step: "execution.decision", output: decision({ action: "search_tools", query: "manage_tables", target: null }) },
+    { step: "execution.decision", output: input => {
+      expect(capsules(input, kind)[0]).not.toHaveProperty("insertSchema");
+      expect(JSON.stringify([input.messages, input.format])).not.toMatch(/Travel|PrivateColumn|HiddenCell/);
+      return decision({ ...call("read_tables", "read", { table: first.name }), workingDirectory: "." });
+    } },
+    { step: "execution.decision", output: input => {
+      expect(JSON.stringify(input.messages)).toContain("HiddenCell");
+      return decision({ action: "respond" });
+    } },
+  ]);
+  expect(events.find(event => event.name === "tool.completed")).toMatchObject({ ok: true, meta: { operation: "read" } });
 });
 
 it("delivers complete table pages through the EA result window on an 8K model", async () => {
@@ -125,7 +191,7 @@ it("keeps personal data, references and both operations out of an ordinary EA ch
   const { tables } = await scenario(false, [
     { step: "execution.decision", output: decision(search) },
     { step: "execution.decision", output: input => {
-      expect(JSON.stringify([input.messages, input.format])).not.toMatch(/personal_tables_v1|manage_tables|read_tables|HiddenCell|Travel/);
+      expect(JSON.stringify([input.messages, input.format])).not.toMatch(/personal_tables_v1|manage_tables|read_tables|updateGuidance|HiddenCell|Travel/);
       return decision({ action: "respond" });
     } },
   ]);

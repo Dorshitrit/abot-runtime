@@ -4,6 +4,10 @@ export declare function createComposerPlan(options?: {
   container?: HTMLElement | null;
   documentRoot?: Document;
 }): {
-  render(model: ComposerPlanModel | null): void;
+  render(model: ComposerPlanModel | null, options?: {
+    live?: boolean;
+    stopped?: boolean;
+    approvalCard?: HTMLElement | null;
+  }): void;
   reset(): void;
 };

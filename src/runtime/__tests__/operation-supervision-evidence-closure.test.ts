@@ -57,14 +57,14 @@ test("S02/S11: a covered same-call origin retains its accepted operation and lin
   expect(capsule?.entries[0].evidence).toMatchObject({
     kind: "compacted_capability_result_reference",
     acceptedAction: {
-      executionId: "capability-execution-2",
+      executionId: "capability-execution-3",
       controls: { path: "target.txt" },
     },
   });
   expectCompactedSupervisionReference(
     projected,
     capsule.entries[0].evidence,
-    "capability-execution-2",
+    "capability-execution-3",
   );
 });
 
@@ -77,18 +77,18 @@ test("S03/S06: exact surviving native action/result keeps one reference and repe
   expect(projected).toEqual(f.messages);
   expect(readEvidence(projected)[0].entries[0].evidence).toEqual({
     kind: "existing_exact_capability_result_lane",
-    executionId: "capability-execution-2",
+    executionId: "capability-execution-3",
   });
   f.installCheckpoint();
   const compacted = f.controller().project(f.messages);
   expect(f.controller().project(compacted)).toEqual(compacted);
   expect(JSON.stringify(compacted)).not.toContain(
-    "EXACT_capability-execution-2",
+    "EXACT_capability-execution-3",
   );
   expectCompactedSupervisionReference(
     compacted,
     readEvidence(compacted)[0].entries[0].evidence,
-    "tool-result:capability-execution-2",
+    "tool-result:capability-execution-3",
   );
 });
 
@@ -99,14 +99,14 @@ test("supervision keeps the original once and retains its source and outcome aft
     registeredOutput: summary,
   });
   const tools = f.controller().project(f.messages).filter(({ role }) => role === "tool");
-  expect(tools).toHaveLength(2);
+  expect(tools).toHaveLength(3);
   for (const tool of tools) expect(tool.content.split(summary)).toHaveLength(2);
   const original = JSON.stringify(f.head.state);
   const checkpoint = f.installCheckpoint();
   const projected = f.controller().project(f.messages);
   const evidence = readEvidence(projected)[0].entries[0].evidence;
   expect(evidence.receipt).toMatchObject({
-    executionId: "capability-execution-2",
+    executionId: "capability-execution-3",
     outcome: "succeeded",
     observedEffect: "observation",
   });
@@ -115,21 +115,21 @@ test("supervision keeps the original once and retains its source and outcome aft
   expectCompactedSupervisionReference(
     projected,
     evidence,
-    "tool-result:capability-execution-2",
+    "tool-result:capability-execution-3",
   );
   expect(f.controller().project(projected)).toEqual(projected);
   expect(f.store.get(checkpoint.scopeId)).toEqual(checkpoint);
   expect(JSON.stringify(f.head.state)).toBe(original);
-  expect(f.head.state.capabilityExecutions[1]).not.toHaveProperty("assessment");
-  expect(f.head.state.capabilityExecutions[1]).toMatchObject({ exactResult: { result: { content: summary } } });
+  expect(f.head.state.capabilityExecutions[2]).not.toHaveProperty("assessment");
+  expect(f.head.state.capabilityExecutions[2]).toMatchObject({ exactResult: { result: { content: summary } } });
 });
 
 test.each([false, true])(
   "S05: native batch stays closed and covered notice origins link to their own digest (both=%s)",
   async (repeatBoth) => {
     const f = await supervisionClosureFixture({ batch: true, repeatBoth });
-    expect(f.native.filter(({ role }) => role === "assistant")).toHaveLength(2);
-    expect(f.native.filter(({ role }) => role === "tool")).toHaveLength(4);
+    expect(f.native.filter(({ role }) => role === "assistant")).toHaveLength(3);
+    expect(f.native.filter(({ role }) => role === "tool")).toHaveLength(6);
     const unchanged = f.controller().project(f.messages);
     expect(unchanged).toEqual(f.messages);
     f.installCheckpoint();
@@ -139,7 +139,7 @@ test.each([false, true])(
     ).toHaveLength(0);
     expect(readEvidence(projected)[0].entries).toHaveLength(repeatBoth ? 2 : 1);
     expect(JSON.stringify(projected)).not.toContain(
-      "EXACT_capability-execution-3",
+      "EXACT_capability-execution-5",
     );
     for (const entry of readEvidence(projected)[0].entries)
       expectCompactedSupervisionReference(
@@ -161,7 +161,7 @@ test("S03/S09: covered duplicate content stays in the source store without raw r
   expectCompactedSupervisionReference(
     projected,
     readEvidence(projected)[0].entries[0].evidence,
-    "tool-result:capability-execution-2",
+    "tool-result:capability-execution-3",
   );
   expect(
     f.store.snapshot!().sources.some(({ content }) =>
@@ -336,7 +336,7 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
     authority: "runtime",
     type: "settle_capability_execution",
     callId: f.call.callId,
-    executionId: "capability-execution-3",
+    executionId: "capability-execution-4",
     outcome: "succeeded",
     observedEffect: "observation",
     summary: "Read other target.",
@@ -367,8 +367,8 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
     head,
     call,
   )!;
-  expect(head.state.capabilityExecutions[1]).not.toHaveProperty("assessment");
-  expect(head.state.capabilityExecutions[1]).toMatchObject({ exactResult: { result: { content: summary } } });
+  expect(head.state.capabilityExecutions[2]).not.toHaveProperty("assessment");
+  expect(head.state.capabilityExecutions[2]).toMatchObject({ exactResult: { result: { content: summary } } });
   expect(capsule).not.toBe(f.capsule);
   expect(readOperationSupervisionEvidenceBinding(capsule)).toBeDefined();
   const projected = createModelStepCompactionController(
@@ -383,7 +383,7 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
   expectCompactedSupervisionReference(
     projected,
     readEvidence(projected)[0].entries[0].evidence,
-    "tool-result:capability-execution-2",
+    "tool-result:capability-execution-3",
   );
 });
 

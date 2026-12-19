@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { createAutomationLiveView } from "../../web-ui/app/components/automations/live-view.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 test("loading and replacing a step result preserves the scrolling workspace outside the rendered region", () => {
   const document = { activeElement: null } as ConstructorParameters<typeof FakeElement>[1];

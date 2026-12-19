@@ -26,6 +26,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     const attemptIds: string[] = [];
     for (let index = 0; index < 2; index += 1) {
       const started = await studio.runNow(draft.automationId);
+      await fixture.scheduler.tick();
       await expect.poll(async () => {
         const status = (await studio.getRun(started.id)).status;
         return status === "pending" || status === "running" ? "running" : status;

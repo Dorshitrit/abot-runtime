@@ -12,7 +12,7 @@ export function createReconnectableRuntimeConnection(
   endpoint: LocalRuntimeEndpoint,
   ownership: "owner" | "client",
   closeOwner?: () => Promise<void>,
-  isOwnerIdle: () => boolean = () => false,
+  isOwnerIdle: LocalRuntimeConnection["isOwnerIdle"] = () => false,
 ): LocalRuntimeConnection {
   let peer = initialPeer;
   let disconnected = false;
@@ -56,7 +56,7 @@ export function createReconnectableRuntimeConnection(
   bind(peer);
   return Object.freeze({
     ownership,
-    isOwnerIdle: () => !shutdown && isOwnerIdle(),
+    isOwnerIdle: (scope) => !shutdown && isOwnerIdle(scope),
     closeIfIdle: () => {
       if (ownership !== "owner") return Promise.resolve(false);
       if (shutdown) return shutdown.then(() => true);

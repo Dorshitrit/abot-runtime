@@ -51,7 +51,7 @@ describe("reviewing earlier results", () => {
     const h = statusHarness();
     h.send(contextSnapshotEvent());
     h.status.render();
-    expect(h.node.textContent).toBe("Making a decision");
+    expect(h.node.textContent).toBe("Thinking…");
     const usage = (eventSequence: number, invocationId: string) => ({
       type: "event", name: "context.window.provider_usage", requestId: "request-1",
       eventSequence, invocationId, inputTokens: 500,
@@ -67,16 +67,16 @@ describe("reviewing earlier results", () => {
     ]) {
       h.send(event);
       h.status.render();
-      expect(h.node.textContent).toBe("Reviewing earlier results");
+      expect(h.node.textContent).toBe("Reviewing earlier results…");
     }
     expect(h.state.events).toHaveLength(0);
     expect(h.container.children).toEqual([h.node]);
     h.send(contextSnapshotEvent({ eventSequence: 18, invocationId: "file", modelStep: "execution.file_payload.raw" }));
     h.status.render();
-    expect(h.node.textContent).toBe("Preparing file content");
+    expect(h.node.textContent).toBe("Drafting…");
     h.send(contextSnapshotEvent({ eventSequence: 19, invocationId: "answer", modelStep: "execution.response" }));
     h.status.render();
-    expect(h.node.textContent).toBe("Preparing response");
+    expect(h.node.textContent).toBe("Typing…");
   });
 
   test("a fresh decision clears review and delayed or foreign events cannot restore it", () => {
@@ -89,7 +89,7 @@ describe("reviewing earlier results", () => {
     h.send({ ...decisionActivity(16, true), generation: "other" });
     h.send({ ...decisionActivity(17, true), requestId: "other" });
     h.status.render();
-    expect(h.node.textContent).toBe("Making a decision");
+    expect(h.node.textContent).toBe("Thinking…");
   });
 
   test("compaction and active tools take priority over reviewing", () => {
@@ -98,20 +98,20 @@ describe("reviewing earlier results", () => {
     h.send(decisionActivity(11, true));
     h.send(compactionEvent("started", 12));
     h.status.render();
-    expect(h.node.textContent).toBe("Compacting context");
+    expect(h.node.textContent).toBe("Summarizing context…");
     h.send(compactionEvent("completed", 13));
     h.send(contextSnapshotEvent({ eventSequence: 14, invocationId: "after-compaction" }));
     h.status.render();
-    expect(h.node.textContent).toBe("Making a decision");
+    expect(h.node.textContent).toBe("Thinking…");
     h.send(decisionActivity(15, true));
     h.send({ type: "event", name: "tool.started", requestId: "request-1",
       eventSequence: 16, executionId: "op", tool: "example" });
     h.status.render();
-    expect(h.node.textContent).toBe("Running tool");
+    expect(h.node.textContent).toBe("Working…");
     h.send({ type: "event", name: "tool.completed", requestId: "request-1",
       eventSequence: 17, executionId: "op", tool: "example" });
     h.status.render();
-    expect(h.node.textContent).toBe("Working");
+    expect(h.node.textContent).toBe("Working…");
   });
 });
 
@@ -129,13 +129,13 @@ describe("context status accessibility acceptance", () => {
         }),
       );
       h.status.render();
-      expect(h.node.textContent).toBe("Compacting context");
+      expect(h.node.textContent).toBe("Summarizing context…");
       expect(h.node.getAttribute("role")).toBe("status");
       expect(h.node.getAttribute("aria-live")).toBe("polite");
       expect(h.node.getAttribute("aria-atomic")).toBe("true");
       h.send(compactionEvent(phase, 12));
       h.status.render();
-      expect(h.node.textContent).toBe("Working");
+      expect(h.node.textContent).toBe("Working…");
       expect(h.container.children).toEqual([h.node]);
     },
   );
@@ -151,7 +151,7 @@ describe("context status accessibility acceptance", () => {
         }),
       );
       h.status.render();
-      expect(h.node.textContent).toBe("Making a decision");
+      expect(h.node.textContent).toBe("Thinking…");
       h.send({
         type: "event",
         name: "tool.completed",
@@ -162,7 +162,7 @@ describe("context status accessibility acceptance", () => {
       });
       h.status.render();
       expect(h.node.textContent).toBe(
-        originalSnapshot ? "Making a decision" : "Working",
+        originalSnapshot ? "Thinking…" : "Working…",
       );
     },
   );
@@ -194,7 +194,7 @@ describe("context status accessibility acceptance", () => {
       contextSnapshotEvent({ eventSequence: 10, generation: "generation-2" }),
     );
     h.status.render();
-    expect(h.node.textContent).toBe("Making a decision");
+    expect(h.node.textContent).toBe("Thinking…");
     h.send({
       type: "event",
       name: "tool.completed",
@@ -204,7 +204,7 @@ describe("context status accessibility acceptance", () => {
       executionId: "foreign-tool",
     });
     h.status.render();
-    expect(h.node.textContent).toBe("Making a decision");
+    expect(h.node.textContent).toBe("Thinking…");
     h.send({
       type: "event",
       name: "tool.completed",
@@ -215,14 +215,14 @@ describe("context status accessibility acceptance", () => {
       executionId: "current-tool",
     });
     h.status.render();
-    expect(h.node.textContent).toBe("Working");
+    expect(h.node.textContent).toBe("Working…");
   });
 
   test("B14 disconnect, approval and running-tool priorities stay above compaction; cancellation never revives work", () => {
     const h = statusHarness();
     h.send(compactionEvent("started", 10));
     h.status.render();
-    expect(h.node.textContent).toBe("Compacting context");
+    expect(h.node.textContent).toBe("Summarizing context…");
     h.setConnected(false);
     h.status.render();
     expect(h.node.textContent).toBe("Reconnecting");
@@ -248,7 +248,7 @@ describe("context status accessibility acceptance", () => {
       executionId: "execution-1",
     });
     h.status.render();
-    expect(h.node.textContent).toBe("Running tool");
+    expect(h.node.textContent).toBe("Working…");
     h.send({
       type: "failed",
       requestId: "request-1",

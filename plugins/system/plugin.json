@@ -22,11 +22,10 @@
       ],
       "capabilities": {
         "system_targets": {
+          "searchKeywords": ["machines"],
           "description": "Observe the OS targets available for this request. An execution route does not prove GUI availability.",
           "routingCapability": "filesystem_inspection",
-          "catalogGroups": [
-            "system"
-          ],
+          "catalogGroups": ["system"],
           "developmentRoles": [
             "inspect",
             "establish",
@@ -185,11 +184,10 @@
           }
         },
         "system_applications": {
+          "searchKeywords": ["installed", "apps"],
           "description": "Discover application identities and any resolved executable path from declared OS registration sources on the selected target.",
           "routingCapability": "filesystem_inspection",
-          "catalogGroups": [
-            "system"
-          ],
+          "catalogGroups": ["system"],
           "developmentRoles": [
             "inspect",
             "establish",
@@ -280,11 +278,10 @@
           }
         },
         "system_launch": {
+          "searchKeywords": ["apps"],
           "description": "Launch an observed catalog app. On macOS a single HTTP or HTTPS URL argument opens in that app. Other arguments are startup arguments. Use system_command for Linux/Windows arguments. Dispatch does not prove GUI visibility.",
           "routingCapability": "filesystem_inspection",
-          "catalogGroups": [
-            "system"
-          ],
+          "catalogGroups": ["system"],
           "developmentRoles": [
             "inspect",
             "establish",
@@ -427,11 +424,10 @@
           }
         },
         "computer_observe": {
+          "searchKeywords": ["screenshot", "screen", "zoom"],
           "description": "Observe a bound user desktop with a temporary screenshot, bounded accessibility content and fresh observation/window references.",
           "routingCapability": "filesystem_inspection",
-          "catalogGroups": [
-            "desktop"
-          ],
+          "catalogGroups": ["desktop"],
           "developmentRoles": [
             "inspect",
             "establish",

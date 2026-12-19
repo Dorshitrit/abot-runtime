@@ -2,10 +2,15 @@ import { createToolApprovalCard } from "../tool-approval-card.js";
 import { formatEventDetail } from "../../lib/event-presentation.js";
 import { projectToolActivityEvent } from "../../lib/tool-activity-event.js";
 import { textOf } from "../../lib/text-format.js";
+import { approvalRejectionIdentity as approvalKey } from "../../lib/tool-approval-rejection-drafts.js";
 import { captureApprovalRejectionFocus } from "../tool-approval-rejection-input.js";
+import { dashboardIcon } from "./icons.js";
 
-const renderedApprovalCards = new WeakMap();
-const renderedApprovalViews = new WeakMap();
+const views = new WeakMap();
+
+export function dashboardApprovalIndex(root) {
+  return views.get(root)?.index ?? 0;
+}
 
 export function hasPendingDashboardApprovals(snapshot) {
   return Boolean(snapshot.approvals?.length);
@@ -24,18 +29,8 @@ function approvalConversationTitle(approval, sessions = []) {
   return textOf(session?.displayName || session?.title || approval.sessionId);
 }
 
-function approvalScopeKey(approval) {
-  return JSON.stringify([
-    approval.environmentId,
-    approval.sessionId,
-    approval.requestId,
-    approval.approvalId,
-    approval.generation,
-    approval.waitId,
-  ]);
-}
-
-function createHomeApproval(approval, title, onDecision, documentRoot) {
+function createHomeApproval(view, approval, title) {
+  const { root, documentRoot } = view;
   const section = documentRoot.createElement("section");
   section.className = "home-approval";
   const conversation = documentRoot.createElement("button");
@@ -57,8 +52,10 @@ function createHomeApproval(approval, title, onDecision, documentRoot) {
     rejectionDraft: approval.rejectionDraft,
     documentRoot,
     onDecision: (_approvalId, approved, reason) => {
-      if (reason === undefined) return onDecision(approval, approved);
-      return onDecision(approval, approved, reason);
+      // A detached control must never submit a different page's action.
+      if (approval.submitted || root.hidden || !root.contains(section)) return;
+      if (reason === undefined) return view.onDecision(approval, approved);
+      return view.onDecision(approval, approved, reason);
     },
   });
   card.querySelector(".approval-message-header").appendChild(conversation);
@@ -66,115 +63,146 @@ function createHomeApproval(approval, title, onDecision, documentRoot) {
   return section;
 }
 
-function reconcileApprovalNodes(root, nodes, retainedCards) {
-  const hasMountedCard = retainedCards.some((card) => root.contains(card));
-  if (!hasMountedCard) {
-    root.replaceChildren(...nodes);
-    return;
+function pageButton(view, label, step) {
+  const button = view.documentRoot.createElement("button");
+  button.type = "button";
+  button.className = "home-approval-page";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.textContent = step < 0 ? "‹" : "›";
+  button.addEventListener("click", () => {
+    if (button.disabled || !view.root.contains(button)) return;
+    view.index += step;
+    showSelection(view);
+    view.onSelectionChange?.();
+    if (button.disabled) view.position.focus?.({ preventScroll: true });
+  });
+  return button;
+}
+
+function createApprovalView(root, documentRoot) {
+  const view = { root, documentRoot, index: 0, cards: new Map() };
+  const header = documentRoot.createElement("header");
+  header.className = "home-panel-header";
+  const title = documentRoot.createElement("h2");
+  const icon = documentRoot.createElement("span");
+  icon.innerHTML = dashboardIcon("shield");
+  title.textContent = "Waiting for approval";
+  title.appendChild(icon);
+  const pager = documentRoot.createElement("div");
+  pager.className = "home-approval-pages";
+  const previous = pageButton(view, "Previous approval", -1);
+  const next = pageButton(view, "Next approval", 1);
+  const position = documentRoot.createElement("span");
+  position.tabIndex = -1;
+  position.setAttribute("aria-live", "polite");
+  position.setAttribute("aria-atomic", "true");
+  pager.append(previous, position, next);
+  header.append(title, pager);
+  const feedback = documentRoot.createElement("p");
+  feedback.className = "home-panel-state";
+  feedback.setAttribute("role", "alert");
+  root.replaceChildren(header, feedback);
+  Object.assign(view, { header, pager, previous, position, next, feedback });
+  views.set(root, view);
+  return view;
+}
+
+// Build only the visited pages. Keep native disclosures, editor selections
+// and command scroll positions while their exact request remains pending.
+function selectedCard(view, approval) {
+  const key = approvalKey(approval);
+  const title = approvalConversationTitle(approval, view.sessions);
+  const { rejectionDraft, ...content } = approval;
+  const signature = JSON.stringify([content, title]);
+  const cached = view.cards.get(key);
+  if (cached?.signature === signature && cached.draft === rejectionDraft)
+    return cached;
+  const node = createHomeApproval(view, approval, title);
+  const card = { key, node, signature, draft: rejectionDraft, scrollTop: 0 };
+  view.cards.set(key, card);
+  return card;
+}
+
+function showSelection(view) {
+  const { index, approvals, root, position } = view;
+  const count = approvals.length;
+  view.pager.hidden = count < 2;
+  view.previous.disabled = index === 0;
+  view.next.disabled = index >= count - 1;
+  const label = count > 1 ? `${index + 1} of ${count}` : "";
+  if (position.textContent !== label) position.textContent = label;
+
+  const selected = approvals[index];
+  const card = selected ? selectedCard(view, selected) : null;
+  if (card === view.current) return;
+  const restoreFocus = captureApprovalRejectionFocus(root, view.documentRoot);
+  const scroller = root.parentElement;
+  if (view.current) {
+    view.current.scrollTop = scroller?.scrollTop ?? 0;
+    if (card?.key === view.current.key) card.scrollTop = view.current.scrollTop;
+    view.current.node.remove();
   }
-  const nextNodes = new Set(nodes);
-  for (const child of [...root.children]) {
-    if (nextNodes.has(child)) continue;
-    root.removeChild(child);
+  view.current = card;
+  if (!card) return;
+  root.appendChild(card.node);
+  if (scroller) scroller.scrollTop = card.scrollTop;
+  restoreFocus();
+}
+
+function feedbackText(snapshot) {
+  if (snapshot.supportsToolApprovals === false)
+    return "Home approvals are unavailable with this connection. Open the conversation to review pending actions.";
+  const messages = [];
+  if (snapshot.approvalDecisionError) {
+    // The failed action may have left the queue before the list refreshed.
+    messages.push("Previous approval decision failed. " + snapshot.approvalDecisionError);
   }
-  for (const [index, node] of nodes.entries()) {
-    const current = root.children[index];
-    if (current === node) continue;
-    root.insertBefore(node, current || null);
-  }
+  if (snapshot.approvalsError)
+    messages.push(
+      "Approvals could not be refreshed. " + snapshot.approvalsError,
+    );
+  return messages.join(" ");
 }
 
 export function renderDashboardApprovals({
   root,
   snapshot,
   onDecision,
+  onSelectionChange,
   documentRoot = document,
 }) {
   root.hidden = !hasDashboardApprovalContent(snapshot);
   if (root.hidden) {
     root.replaceChildren();
-    renderedApprovalCards.delete(root);
-    renderedApprovalViews.delete(root);
+    views.delete(root);
     return;
   }
-  const signature = JSON.stringify([
-    snapshot.loadingApprovals,
-    snapshot.supportsToolApprovals,
-    snapshot.approvalDecisionError,
-    snapshot.approvalsError,
-    (snapshot.approvals || []).map((approval) => [
-      approval,
-      approvalConversationTitle(approval, snapshot.sessions),
-    ]),
-  ]);
-  const previousView = renderedApprovalViews.get(root);
-  if (
-    previousView?.signature === signature &&
-    previousView.firstChild === root.firstChild
-  )
-    return;
-  const restoreRejectionFocus = captureApprovalRejectionFocus(
-    root,
-    documentRoot,
-  );
-  const previousCards = renderedApprovalCards.get(root) || new Map();
-  const nextCards = new Map();
-  const retainedCards = [];
-  const nodes = [];
-  const header = documentRoot.createElement("header");
-  header.className = "home-panel-header";
-  const title = documentRoot.createElement("h2");
-  title.textContent = "Waiting for approval";
-  header.appendChild(title);
-  nodes.push(header);
-
-  function feedback(message, alert = false) {
-    const paragraph = documentRoot.createElement("p");
-    paragraph.className = "home-panel-state";
-    paragraph.setAttribute("role", alert ? "alert" : "status");
-    paragraph.textContent = message;
-    nodes.push(paragraph);
-  }
-
-  function publish() {
-    reconcileApprovalNodes(root, nodes, retainedCards);
-    restoreRejectionFocus();
-    renderedApprovalCards.set(root, nextCards);
-    renderedApprovalViews.set(root, { signature, firstChild: root.firstChild });
-  }
-
+  let view = views.get(root);
+  if (!view || view.header !== root.firstChild)
+    view = createApprovalView(root, documentRoot);
+  view.sessions = snapshot.sessions;
+  view.onDecision = onDecision;
+  view.onSelectionChange = onSelectionChange;
+  view.approvals =
+    snapshot.supportsToolApprovals === false ? [] : snapshot.approvals || [];
   root.setAttribute("aria-busy", String(Boolean(snapshot.loadingApprovals)));
-  if (snapshot.supportsToolApprovals === false) {
-    feedback(
-      "Home approvals are unavailable with this connection. Open the conversation to review pending actions.",
-    );
-    publish();
-    return;
+  const message = feedbackText(snapshot);
+  if (view.feedback.textContent !== message)
+    view.feedback.textContent = message;
+  view.feedback.hidden = !message;
+
+  // Keep the current action through insertions and reordering. If resolved,
+  // show its successor at the old position or the last remaining action.
+  const keys = view.approvals.map(approvalKey);
+  const pending = new Set(keys);
+  for (const key of view.cards.keys()) {
+    if (!pending.has(key)) view.cards.delete(key);
   }
-  if (snapshot.approvalDecisionError)
-    feedback(snapshot.approvalDecisionError, true);
-  if (snapshot.approvalsError)
-    feedback(
-      "Approvals could not be refreshed. " + snapshot.approvalsError,
-      true,
-    );
-  const approvals = snapshot.approvals || [];
-  if (!approvals.length) {
-    publish();
-    return;
-  }
-  for (const approval of approvals) {
-    const key = approvalScopeKey(approval);
-    const title = approvalConversationTitle(approval, snapshot.sessions);
-    const signature = JSON.stringify([approval, title]);
-    const previous = previousCards.get(key);
-    const unchanged = previous?.signature === signature;
-    const node = unchanged
-      ? previous.node
-      : createHomeApproval(approval, title, onDecision, documentRoot);
-    if (unchanged) retainedCards.push(node);
-    nextCards.set(key, { signature, node });
-    nodes.push(node);
-  }
-  publish();
+  const retained = keys.indexOf(view.current?.key);
+  view.index =
+    retained >= 0
+      ? retained
+      : Math.max(0, Math.min(view.index, keys.length - 1));
+  showSelection(view);
 }

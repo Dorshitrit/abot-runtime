@@ -155,9 +155,19 @@ removes its Jobs and run records; late completion cannot recreate them.
 Pausing again cancels a pending manual run even when the Job is already paused.
 It leaves an already-started run alone; a later explicit Run now is still allowed.
 
-Jobs accept explicit `full_access` or `full_plus` tool permission. Omitted create
-input defaults to Full; edits preserve the saved permission unless explicitly
-changed. Unsupported values are rejected.
+Request Jobs accept `ask`, `full_access` or `full_plus`. Chat creation captures
+the permission of the creating request. Approving creation does not approve
+future tool use. An Ask run can answer without tools. When a tool requires
+approval, the ordinary approval policy applies, including rejection if there
+is no approval controller. A later change of chat mode leaves the Job unchanged.
+Direct service creation without a permission still defaults to Full. Edits
+preserve the saved permission unless explicitly changed. Unsupported values
+are rejected. Automation grants remain limited to Full and Full+.
+
+A Web schedule PATCH may include `expectedRevision`. The owner checks it in
+the same transaction as the edit. A stale revision returns HTTP 409
+(`scheduler_job_revision_conflict`) and leaves the Job and pending runs intact.
+The caller must review the current task before raising its permissions.
 
 Request Job creation and editing call the executor's optional synchronous
 `validateRequestJob` policy inside the storage transaction before changing Jobs

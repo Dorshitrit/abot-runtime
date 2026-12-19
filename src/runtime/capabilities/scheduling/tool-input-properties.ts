@@ -1,5 +1,10 @@
 import type { ToolNormalInvocationPropertyInput } from "../../../capabilities/tool-types.js";
 
+export function requireScheduleText(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`schedule_${field}_required`);
+  return value.trim();
+}
+
 export const scheduleTextField = (
   maxLength: number,
 ): ToolNormalInvocationPropertyInput => ({
@@ -7,6 +12,11 @@ export const scheduleTextField = (
   minLength: 1,
   maxLength,
 });
+
+export const scheduleJobId = {
+  ...scheduleTextField(200),
+  description: "Copy the intended schedule's exact id from list or a confirmed result. Never guess from a title.",
+} satisfies ToolNormalInvocationPropertyInput;
 
 export const scheduleTimingProperties = {
   scheduleKind: {

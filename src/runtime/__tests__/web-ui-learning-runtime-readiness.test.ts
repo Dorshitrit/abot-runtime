@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createPassiveLearningController } from "../../web-ui/app/controllers/passive-learning-controller.js";
 // @ts-expect-error Browser-only feature has no declaration surface.
 import { createPassiveLearningFeature } from "../../web-ui/app/passive-learning-feature.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 afterEach(() => vi.unstubAllGlobals());
 

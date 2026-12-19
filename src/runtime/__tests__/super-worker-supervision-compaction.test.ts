@@ -31,7 +31,7 @@ test.each([
       registeredResult,
     });
     await expect(f.run()).resolves.toMatchObject({ output: STAGED_FACT });
-    expect(f.execute).toHaveBeenCalledTimes(2);
+    expect(f.execute).toHaveBeenCalledTimes(3);
     expect(
       f.calls.filter(({ step }) => step === "context.compact"),
     ).toHaveLength(0);
@@ -58,7 +58,7 @@ test.each([
         expectCompactedSupervisionReference(
           call.messages,
           capsule.entries[0].evidence,
-          "capability-execution-2",
+          "capability-execution-3",
           STAGED_FACT,
         );
         const evidence = capsule.entries[0].evidence;
@@ -121,12 +121,12 @@ test.each([
       }).find(child => JSON.parse(child.summary).kind === "runtime_worker_execution_report_v1");
     expect(handoff.evidence.operationSupervision.entries[0].notice.stage).toBe("intervention");
     expect(handoff.evidence.operationSupervision.entries[0].evidence).toMatchObject({
-      kind: "compacted_capability_result_reference", sourceRef: "capability-execution-2",
+      kind: "compacted_capability_result_reference", sourceRef: "capability-execution-3",
     });
     expect(JSON.stringify(handoff)).not.toContain(STAGED_RAW_MARKER);
     expect(
       f.calls.filter(({ step }) => step === "capability.controls"),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     for (const [input] of f.invoke.mock.calls.filter(([input]) => input.modelStep === "capability.controls")) {
       expect(JSON.stringify(input.format)).not.toContain('"capabilityId"');
       expect(JSON.stringify(input.format)).not.toContain('"intent"');
@@ -140,6 +140,7 @@ test.each([
     expect(f.execute.mock.calls.map(([input]) => input.controls)).toEqual([
       { query: "same-observation" },
       { query: "same-observation" },
+      { query: "same-observation" },
     ]);
     const chain = f.calls
       .map(({ step }) => step)
@@ -150,6 +151,7 @@ test.each([
       "supervisor.decision",
       "supervisor.decision",
       "planner.decision",
+      "worker.decision",
       "worker.decision",
       "worker.decision",
       "worker.decision",

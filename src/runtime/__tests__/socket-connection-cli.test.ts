@@ -114,6 +114,28 @@ test("status is read-only, and management uses the current revision of the chose
   expect(output.join("\n")).not.toContain(bundle.runtimeToken);
 });
 
+test("status explains how to match the running configuration without retrying or exposing it", async () => {
+  const mismatch = new Error("local_runtime_identity_mismatch");
+  mocks.manage.mockRejectedValueOnce(mismatch);
+  const url = `http://127.0.0.1:38001/?token=${bundle.runtimeToken}`;
+  vi.stubEnv("MODEL_GATEWAY_URL", url);
+  mocks.configure.mockReturnValueOnce({ runtimeId: "dev", modelGatewayUrl: url });
+  const result = runSocketConnectionCli(["status"]);
+  await expect(result).rejects.toThrow("local_runtime_identity_mismatch");
+  await expect(result).rejects.toThrow("abot start");
+  await expect(result).rejects.toThrow("MODEL_GATEWAY_URL");
+  await expect(result).rejects.not.toThrow(bundle.runtimeToken);
+  expect(mocks.manage).toHaveBeenCalledTimes(1);
+  expect(client.status).not.toHaveBeenCalled();
+  expect(output).toEqual([]);
+});
+
+test("status passes through unrelated connection errors unchanged", async () => {
+  const failure = new Error("local_runtime_owner_start_timeout");
+  mocks.manage.mockRejectedValueOnce(failure);
+  await expect(runSocketConnectionCli(["status"])).rejects.toBe(failure);
+});
+
 test("unknown flags, repeated arguments and malformed file content are never echoed as errors", async () => {
   for (const args of [
     ["connect", "--token", bundle.runtimeToken], ["pause", "--file", file], ["resume", "--yes"],

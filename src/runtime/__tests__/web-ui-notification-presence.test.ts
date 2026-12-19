@@ -11,6 +11,7 @@ function fixture() {
   let focused = true;
   let sessionId = "session-a";
   let workspace = "chat";
+  let agentId = "";
   let connected = true;
   let environment = "prod";
   const send = vi.fn();
@@ -18,7 +19,7 @@ function fixture() {
     getEnvironmentId: () => environment,
     getSessionId: () => sessionId,
     getWorkspace: () => workspace,
-    getAgentId: () => "agent-a",
+    getAgentId: () => agentId,
     isConnected: () => connected,
     send,
     documentRoot,
@@ -29,6 +30,7 @@ function fixture() {
     setFocus: (value: boolean) => { focused = value; },
     setSession: (value: string) => { sessionId = value; },
     setWorkspace: (value: string) => { workspace = value; },
+    setAgent: (value: string) => { agentId = value; },
     setEnvironment: (value: string) => { environment = value; },
     setConnected: (value: boolean) => { connected = value; },
   };
@@ -99,11 +101,20 @@ describe("notification viewing presence", () => {
   });
 });
 
-test("a focused Agent sends its own address and never reports an active ordinary session", () => {
+test("Home presence follows the attended agent independently of its ordinary chat composer", () => {
   vi.useFakeTimers();
-  const f = fixture(); f.setWorkspace("agents"); f.presence.bind();
+  const f = fixture(); f.setWorkspace("home"); f.presence.bind();
+  expect(f.send.mock.lastCall?.[0].active).toBe(false);
+  f.setAgent("agent-a"); f.presence.changed();
   expect(f.send).toHaveBeenLastCalledWith({ type: "notification_presence", environment: "prod", agentId: "agent-a", active: true });
   f.setFocus(false); f.page.dispatchEvent(new Event("blur"));
+  expect(f.send.mock.lastCall?.[0].active).toBe(false);
+  f.setFocus(true); f.page.dispatchEvent(new Event("focus"));
+  f.setAgent("agent-b"); f.presence.changed();
+  expect(f.send).toHaveBeenLastCalledWith({ type: "notification_presence", environment: "prod", agentId: "agent-b", active: true });
+  f.setWorkspace("chat"); f.presence.changed();
+  expect(f.send).toHaveBeenLastCalledWith({ type: "notification_presence", environment: "prod", sessionId: "session-a", active: true });
+  f.setWorkspace("home"); f.setAgent(""); f.presence.changed();
   expect(f.send.mock.lastCall?.[0].active).toBe(false);
   f.presence.dispose();
 });

@@ -85,7 +85,7 @@ export function createExecutionAgentDecisionFormat(
       action: literal("read_skills"), ...skillReadProperties(options.skillRead), ...presentation,
     })] : []),
     ...(options.allowToolSearch ? [exactObject({
-      action: literal("search_tools"), ...toolSearchProperties, ...presentation,
+      action: literal("search_tools"), ...toolSearchProperties(options.searchTargetDescription), ...presentation,
     })] : []),
     ...(options.referenceAction ? [exactObject({
       action: literal(options.referenceAction.name), ...referenceActionProperties(options.referenceAction), ...presentation,

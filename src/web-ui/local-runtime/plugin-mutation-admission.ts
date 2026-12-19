@@ -21,7 +21,7 @@ export function requirePluginOwnersIdle(options: {
         "This Web UI cannot verify that the owning Runtime is idle. Open Plugins in the Web UI that owns this Runtime.",
         409,
       );
-    if (!environment.isOwnerIdle()) throw busyPluginMutation();
+    if (!environment.isOwnerIdle("exclude-passive-polls")) throw busyPluginMutation();
   }
 }
 

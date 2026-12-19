@@ -1,4 +1,5 @@
 import { canChooseReasoningBudget, readReasoningPreferenceField, reasoningPreferenceLabel, renderReasoningPreferenceField, syncReasoningPreferenceField } from "../lib/reasoning-preference.js";
+import { escapeHtml } from "../lib/text-format.js";
 
 export function createReasoningBudgetController({ state, dom, preferences, getScope, getProfile, recordControlEvent, onApplied, isModeBusy = () => false, getSelectedPreference = (preference) => preference, getRunReasoningDisplay = () => null, onPreferenceSelected = () => {} }) {
   let renderedKey;
@@ -34,12 +35,12 @@ export function createReasoningBudgetController({ state, dom, preferences, getSc
     button.hidden = !available;
     if (!available) { renderedKey = undefined; state.reasoningBudgetMenuOpen = false; menu.hidden = true; return false; }
     const labels = { off: "Off", "server-default": "Server default" };
-    const label = observed?.budgetLabel || (preference?.mode === "budget" ? `${preference.budgetTokens} tokens` : labels[preference?.mode] || "Profile default");
+    const label = observed?.budgetLabel || (preference?.mode === "budget" ? `${preference.budgetTokens} tokens` : labels[preference?.mode] || "Default");
     button.title = observed?.budgetTitle || `Thinking budget: ${reasoningPreferenceLabel(preference)}`;
     button.setAttribute("aria-label", button.title);
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-expanded", String(Boolean(state.reasoningBudgetMenuOpen)));
-    button.textContent = label;
+    button.innerHTML = `<span>${escapeHtml(label)}</span>`;
     button.classList.toggle("open", state.reasoningBudgetMenuOpen);
     menu.classList.toggle("open", state.reasoningBudgetMenuOpen);
     menu.hidden = !state.reasoningBudgetMenuOpen;

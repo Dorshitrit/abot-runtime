@@ -3,7 +3,7 @@ import {
   createMemoryEmbeddingConnectionDialog,
   type MemoryEmbeddingDialogDependencies,
 } from "../../../web-ui/app/components/long-term-memory/embedding-connection-dialog.js";
-import { FakeElement } from "./model-setup-wizard-harness.js";
+import { FakeElement } from "./fake-element.js";
 
 export const memoryEmbeddingProviders = [
   { id: "cloud", type: "openai", credentialConfigured: true },

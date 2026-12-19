@@ -121,7 +121,7 @@ export type ExecutionAgentInvokeAuditorDecision = Readonly<
 
 type ExecutionAgentAction =
   | MemoryRecallDecision
-  | (ExecutionAgentDecisionPresentation & { readonly action: "search_tools"; readonly query: string })
+  | (ExecutionAgentDecisionPresentation & { readonly action: "search_tools"; readonly query: string; readonly target?: string })
   | (ExecutionAgentDecisionPresentation & { readonly action: "enter_code_mode"; readonly operationIds: readonly string[] })
   | (ExecutionAgentDecisionPresentation & ExecutionResultLineSelection & { readonly action: "read_result_lines" })
   | (ExecutionAgentDecisionPresentation & ExecutionResultSearchSelection & { readonly action: "search_result_text" })
@@ -209,6 +209,7 @@ export type ExecutionAgentDecisionParseResult =
 
 export type ExecutionAgentDecisionContractOptions = Readonly<{
   allowToolSearch?: boolean;
+  searchTargetDescription?: string;
   referenceAction?: ReferenceTextAction;
   skillRead?: SkillReadOffer;
   /** Eligible reads offered for entry on this decision only. Omitted while authoring the script. */

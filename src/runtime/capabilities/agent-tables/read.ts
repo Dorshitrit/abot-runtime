@@ -1,7 +1,7 @@
 import type { AgentTableAccess } from "../../../agent-database/index.js";
 import { TableError, type Column, type Fields, type RowView, type TableView } from "../../../agent-database/contracts.js";
 import { fields, label, list } from "../../../agent-database/validation.js";
-import { TABLE_READ_PAGE_SIZE } from "./documentation.js";
+import { TABLE_READ_PAGE_SIZE, TABLE_SCHEMA_PAGE_CHARS } from "./documentation.js";
 import { newReference, staleTable, type TableReferences } from "./references.js";
 
 type ByName = (name: unknown) => Promise<TableView>;
@@ -109,7 +109,7 @@ function columnPage(table: TableView, input: Fields) {
       ...(end < options.length ? { nextOptionOffset: end } : {}) } : {};
     const entry = { name, type, ...choice };
     // Each name can also appear as a key in both values and nextStart.
-    if (length([...columns, entry]) > 1_600) break;
+    if (length([...columns, entry]) > TABLE_SCHEMA_PAGE_CHARS) break;
     columns.push(entry);
     ids.push(id);
   }

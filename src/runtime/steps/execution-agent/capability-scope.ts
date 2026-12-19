@@ -7,12 +7,13 @@ export const codeModeId = CORE_TOOL_CONTRACTS.codeMode.normalInvocation.operatio
 
 export type ExecutionCapabilityScope = Readonly<{
   capabilities: readonly CapabilityDescriptor[];
+  indexedReadIds?: readonly string[];
   authorizedCapabilities: readonly CapabilityDescriptor[];
   codeModeEntryOperationIds: readonly string[];
   codeModeOperationIds: readonly string[];
   remainingExecutions: number;
   allowToolSearch: boolean;
-  initialCatalog?: readonly CapabilityDescriptor[];
+  searchCatalog: Readonly<{ descriptors: readonly CapabilityDescriptor[]; codeModeEnabled: boolean }>;
 }>;
 
 export function resolveExecutionCapabilityScope(request: RequestExecutionScope,
@@ -22,14 +23,15 @@ export function resolveExecutionCapabilityScope(request: RequestExecutionScope,
   const remainingExecutions = head.policy.limits.maxCapabilityExecutions - head.state.capabilityExecutions.length;
   const registry = resolveRequestWorkerCapabilities(request).provider;
   const catalog = remainingExecutions > 0 ? registry.getDescriptors() : [];
-  const discovery = projectDiscoveredCapabilityScope(call, catalog, registry.getCodeModeOperationIds?.(), options.codeModeOperationIds);
+  const eligible = registry.getCodeModeOperationIds?.() ?? [];
+  const discovery = projectDiscoveredCapabilityScope(call, catalog, eligible, options.codeModeOperationIds);
   return { ...discovery, remainingExecutions, allowToolSearch: catalog.length > 0,
-    ...(call.activationCount === 1 && !call.capabilityDiscovery ? { initialCatalog: catalog } : {}),
+    searchCatalog: { descriptors: catalog, codeModeEnabled: eligible.length > 0 },
   };
 }
 
 export function projectDiscoveredCapabilityScope(call: RoleCallFrame, catalog: readonly CapabilityDescriptor[],
-  eligible: readonly string[] = [], selected: readonly string[] = []): Omit<ExecutionCapabilityScope, "remainingExecutions" | "allowToolSearch"> {
+  eligible: readonly string[] = [], selected: readonly string[] = []): Omit<ExecutionCapabilityScope, "remainingExecutions" | "allowToolSearch" | "searchCatalog"> {
   if (!call.workerCapabilityScope || catalog.length === 0) {
     return { capabilities: [], authorizedCapabilities: [], codeModeEntryOperationIds: [], codeModeOperationIds: [] };
   }

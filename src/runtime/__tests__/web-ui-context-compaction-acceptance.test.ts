@@ -44,7 +44,7 @@ describe("compaction cycle acceptance", () => {
         measuredInputTokens: 11680,
       }),
     );
-    expect(phase(h)?.label).toBe("Compacting context");
+    expect(phase(h)?.label).toBe("Summarizing context…");
     expect(h.current()?.lastCompaction?.invocationId).toBe("first");
     h.send(
       compactionEvent("completed", 40, "second", {
@@ -303,7 +303,7 @@ describe("compaction cycle acceptance", () => {
           modelStep: "context.compact",
         }),
       );
-      expect(phase(h)?.label).toBe("Compacting context");
+      expect(phase(h)?.label).toBe("Summarizing context…");
       h.send(
         contextSnapshotEvent({
           eventSequence: 12,
@@ -312,9 +312,9 @@ describe("compaction cycle acceptance", () => {
         }),
       );
       expect(h.current()?.snapshot).toBeNull();
-      expect(phase(h)?.label).toBe("Compacting context");
+      expect(phase(h)?.label).toBe("Summarizing context…");
       h.send(compactionEvent(terminal, 13));
-      expect(phase(h)?.label).toBe("Working");
+      expect(phase(h)?.label).toBe("Working…");
     },
   );
 });

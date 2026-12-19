@@ -19,6 +19,7 @@ const SCHEDULE_KINDS = Object.freeze({
 });
 
 const TOOL_ACCESS_LABELS = Object.freeze({
+  ask: "Ask",
   full_access: "FULL",
   full_plus: "FULL+",
 });
@@ -36,6 +37,24 @@ function hasKnownScheduleValue(meta, key, values) {
   if (meta[`${key}Truncated`] === true) return false;
   if (typeof meta[key] !== "string") return false;
   return Object.hasOwn(values, meta[key]);
+}
+
+/** Only the committed creation result supplies the navigable id. Never parse the prompt or answer. */
+export function scheduleCreationReceipt(meta, tool, completed, ok) {
+  if (tool !== "schedules" || !completed || ok !== true) return null;
+  if (meta.scheduleAction !== "create" || meta.scheduleActionTruncated) return null;
+  if (!hasKnownScheduleValue(meta, "scheduleToolPermissionMode", TOOL_ACCESS_LABELS)) return null;
+  if (meta.scheduleCreatedJobIdTruncated) return null;
+  const id = meta.scheduleCreatedJobId;
+  if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,200}$/.test(id)) return null;
+  return {
+    id,
+    title: boundedScheduleText(meta, "scheduleTitle", 200) || "Scheduled task",
+    mode: meta.scheduleToolPermissionMode,
+    kind: hasKnownScheduleValue(meta, "scheduleKind", SCHEDULE_KINDS) ? SCHEDULE_KINDS[meta.scheduleKind] : "",
+    firstRunAt: boundedScheduleText(meta, "scheduleNextRunAt", 64),
+    timeZone: boundedScheduleText(meta, "scheduleTimeZone", 128),
+  };
 }
 
 /** Decode only schedules' declared input metadata; never infer from task or result text. */

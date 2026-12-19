@@ -12,6 +12,7 @@ import { resolveRequestModelStepInvoker } from "./invoke-step.js";
 import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "./model-step-port.js";
 import { resolveOutputIncompleteError } from "./provider-completion.js";
 import { resolveStructuredOutputRepair } from "./structured-output-repair.js";
+import type { StreamRepetitionPolicy } from "./stream-array-repetition.js";
 import {
   STRUCTURED_MODEL_MAX_REPAIR_ATTEMPTS,
   buildModelRepairAttemptMessages,
@@ -80,6 +81,7 @@ export async function invokeStructuredModelStep<T>(params: {
   request: BoundRequestModelInvocationContext;
   modelStep: ModelStep;
   format: ModelGatewayJsonSchemaFormat;
+  streamRepetition?: StreamRepetitionPolicy;
   messages: ChatMessage[];
   promptCacheBoundaryBeforeMessage?: ChatMessage;
   createInvocationTailMessages?: () => readonly ChatMessage[];
@@ -139,6 +141,7 @@ export async function invokeStructuredModelStep<T>(params: {
       boundSteeringVersion: params.boundSteeringVersion,
       ...(params.callerSteering ? { callerSteering: params.callerSteering } : {}),
       format: attemptFormat,
+      ...(params.streamRepetition ? { streamRepetition: params.streamRepetition } : {}),
       ...(outputHeadroomRetryAvailable ? { takeOutputHeadroomRetry } : {}),
       ...(controlsTimeoutRetryAvailable ? { takeTimeoutRetry } : {}),
       ...(structuredOutputRepair ? { structuredOutputRepair } : {}),

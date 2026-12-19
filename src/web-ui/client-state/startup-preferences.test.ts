@@ -5,11 +5,19 @@ import { createClientPreferences } from "../app/services/client-preferences.js";
 import { createRuntimeSelectionController } from "../app/controllers/runtime-selection-controller.js";
 // @ts-expect-error Internal browser startup.
 import { bootstrapWebApp } from "../app/app-bootstrap.js";
+// @ts-expect-error Internal browser navigation.
+import { createEnvironmentTransition } from "../app/controllers/environment-transition.js";
 // @ts-expect-error Internal browser transport.
 import { createWorkspaceStateStorage } from "../app/services/workspace-state-storage.js";
 
-vi.mock("../app/spark-chat-feature.js", () => ({ createSparkChatFeature: () => ({ bind() {}, environmentChanged() {} }) }));
-vi.mock("../app/spark-home-feature.js", () => ({ createSparkHomeFeature: () => ({ environmentChanged() {} }) }));
+const companion = vi.hoisted(() => ({
+  bind() {}, environmentChanged() {}, open: vi.fn(),
+  prepareEnvironmentChange: vi.fn(async () => false),
+}));
+vi.mock("../app/spark-chat-feature.js", () => ({ createSparkChatFeature: () => companion }));
+vi.mock("../app/controllers/workspace-route-controller.js", () => ({
+  createWorkspaceRouteController: () => ({ bind() {}, bootstrapEnvironment: () => "dev", restoreInitial() {} }),
+}));
 vi.mock("../app/automations-feature.js", () => ({ createAutomationsFeature: () => ({ refreshAvailability() {} }) }));
 vi.mock("../app/controllers/spark-handoff-navigation.js", () => ({ createSparkHandoffNavigation: () => ({}) }));
 afterEach(() => vi.unstubAllGlobals());
@@ -80,4 +88,34 @@ test.each(["environment acknowledgement", "refresh"])("startup retains another w
     remote: { toolPermissionMode: "ask", savedAt: 1 }, local: { toolPermissionMode: "full_access", savedAt: 2 },
   });
   expect(storage.error()).toBeNull();
+});
+
+test("a Home notification opens Spark chat and its draft can veto an environment change", async () => {
+  vi.stubGlobal("window", { location: { href: "http://localhost/home?environment=dev&spark=1&message=7&messageCreatedAt=20&request=reply" } });
+  const dom = { environmentSelect: { value: "dev" } };
+  const state = { currentSessionId: "existing-chat" };
+  const dashboard = { setActive: vi.fn(), setReady: vi.fn(), refresh: vi.fn() };
+  const actions = { renderAgentPicker: vi.fn(), refreshComposerSubmissionState: vi.fn() };
+  const prepareQueueRecovery = vi.fn(() => true);
+  const bindings = createEnvironmentTransition({ state, dom, actions, prepareQueueRecovery, onNavigationChange: vi.fn() });
+  await bootstrapWebApp({
+    state, dom, dashboard, navigation: { bindings, conversation: { loadSessions: vi.fn() } },
+    preferences: { environmentId: () => "dev", saveEnvironmentId: vi.fn(), loadPinnedSessions: () => [], loadSessionSidebar: () => ({}) },
+    selection: { ...actions, loadPreferences: vi.fn(), renderPermissionMode: vi.fn(), renderEnvironmentOptions: vi.fn(),
+      environmentOptions: () => [{ value: "dev" }, { value: "prod" }], loadModels: vi.fn(), loadAgentMode: vi.fn(), applyModelSelection: vi.fn() },
+    shell: { load: vi.fn(), activeWorkspace: () => "home", bind: vi.fn() },
+    homeComposer: { setWorkspace: vi.fn(), environmentChanged: vi.fn() },
+    schedules: { refreshAvailability: vi.fn() }, client: { loadWebConfig: async () => ({ defaultEnvironmentId: "dev" }) },
+    bindables: [], bindEvents: vi.fn(), renderComposer: vi.fn(), renderMessages: vi.fn(),
+    operations: { loadRuntimeStatus: vi.fn(), loadSystemHealth: vi.fn() },
+    configuration: { load: vi.fn() }, realtime: { connect: vi.fn() },
+  });
+  expect(dashboard.setReady).toHaveBeenCalledOnce();
+  expect(companion.open).toHaveBeenCalledExactlyOnceWith("7", { createdAt: 20, requestId: "reply" });
+  expect(await bindings.changeEnvironment("prod")).toBe(false);
+  expect(companion.prepareEnvironmentChange).toHaveBeenCalledOnce();
+  expect(actions.refreshComposerSubmissionState).toHaveBeenCalledTimes(2);
+  expect(prepareQueueRecovery).not.toHaveBeenCalled();
+  expect(dom.environmentSelect.value).toBe("dev");
+  expect(state.currentSessionId).toBe("existing-chat");
 });

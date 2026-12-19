@@ -1,0 +1,114 @@
+.home-workspace-panel {
+  --home-gap: 18px;
+  --home-bottom: 18px;
+  --home-inset: 22px;
+  --home-radius: 17px;
+  --home-top: clamp(14px, 2.3dvh, 28px);
+  --workspace-content-width: 1200px;
+  --workspace-page-gutter: clamp(24px, 3.8vw, 74px);
+  background: var(--bg);
+  color: var(--text-strong);
+}
+.home-workspace-panel { padding-block-start: var(--home-top); }
+.home-setup-active .home-agents { display: none; }
+.home-workspace-panel .home-error-attention {
+  flex: none;
+  margin-block: 0 13px;
+  padding: 6px 17px;
+  border-inline-start-width: 1px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--danger) 9%, var(--bg));
+  color: color-mix(in srgb, var(--danger) 75%, var(--text-strong));
+}
+.home-error-attention .home-error-attention-label { font-size: var(--font-size-lg); }
+.home-workspace-panel .home-error-attention button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: var(--font-size-md);
+}
+.home-workspace-panel .home-error-attention button:hover { text-decoration: underline; }
+.home-workspace-content { scrollbar-width: thin; padding-bottom: 3px; }
+.home-workspace-content:has(.home-resources-panel:not([hidden]), + .home-approval-dock:not([hidden])) {
+  --home-gap: 13px;
+}
+
+/* Every section takes a row unless two live, related panels can share it. */
+@media (min-width: 1131px) {
+  .home-workspace-content {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+  }
+  .home-workspace-content > * { grid-column: 1 / -1; min-width: 0; }
+  .home-workspace-content > .home-resources-panel:has(+ .home-automation-status:not([hidden])),
+  .home-workspace-content > .home-resources-panel:not([hidden]) + .home-automation-status,
+  .home-workspace-content:not(:has(> .home-resources-panel:not([hidden]))) > .home-automation-status:has(+ .home-memory-review:not([hidden])),
+  .home-workspace-content:not(:has(> .home-resources-panel:not([hidden]))) > .home-automation-status:not([hidden]) + .home-memory-review {
+    grid-column: auto;
+  }
+}
+@media (max-height: 985px) {
+  .home-workspace-panel { --home-gap: 15px; --home-bottom: 10px; }
+}
+@media (max-width: 1330px) {
+  .home-workspace-panel { --workspace-page-gutter: 30px; --home-gap: 15px; --home-inset: 17px; }
+}
+@media (max-width: 1130px) {
+  .home-workspace-panel { --workspace-page-gutter: 22px; }
+}
+@media (max-width: 985px) {
+  .home-overview { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 795px) {
+  .home-workspace-panel { --workspace-page-gutter: 16px; --home-gap: 13px; --home-top: 13px; }
+  .home-workspace-panel .home-workspace-body { padding-top: 0; }
+  .home-workspace-panel .home-widget {
+    background: var(--panel);
+    border-color: var(--line);
+    border-radius: var(--home-radius);
+  }
+  .home-workspace-panel .home-widget:hover { border-color: var(--accent); }
+  .home-workspace-panel [data-home-widget="learning"] .home-widget-metric { color: var(--text); }
+  .home-workspace-panel .home-widget-grid:has(> [data-home-widget="approvals"][data-tone="attention"]),
+  .home-workspace-panel [data-home-widget="approvals"][data-tone="attention"] {
+    order: -1;
+  }
+}
+@media (max-width: 560px) {
+  .home-workspace-panel { --workspace-page-gutter: 12px; --home-inset: 14px; }
+  .home-workspace-panel .home-error-attention { gap: 6px; padding: 5px 9px; }
+  .home-workspace-panel .home-error-attention button { margin-inline-start: auto; }
+}
+@media (max-height: 720px) {
+  .home-workspace-panel { --home-top: 8px; --home-bottom: 8px; }
+  .home-workspace-panel .home-workspace-body { gap: 7px; padding-block: 0 var(--home-bottom); }
+  .home-workspace-panel .home-error-attention { margin-bottom: 6px; }
+}
+
+/* A first launch replaces the dashboard. Leave the wizard as the single form. */
+.home-setup-host .runtime-setup-panel {
+  width: min(850px, 100%);
+  align-self: center;
+  margin-inline: auto;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: clamp(16px, 3vw, 32px);
+}
+.home-setup-host .runtime-setup-heading {
+  padding: clamp(18px, 3vw, 32px);
+  border-radius: var(--home-radius);
+}
+.home-setup-host .runtime-setup-heading h3 {
+  color: var(--text-strong);
+  font-size: clamp(1.4rem, 2.4vw, 2rem);
+  font-weight: 550;
+  letter-spacing: -.035em;
+}
+.home-setup-host .runtime-setup-heading p {
+  color: var(--text);
+  text-wrap: balance;
+  text-shadow: 0 1px 4px var(--bg);
+}

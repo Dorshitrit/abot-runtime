@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import type { AutomationRevision, WorkflowNode } from "../automations/definition-contracts.js";
 import { applyDraftMutation, createEmptyAutomationDefinition, parseDraftMutation } from "../automations/draft-mutations.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.

@@ -131,37 +131,24 @@ describe("role-call capability-selection supervision diagnostics", () => {
     const ledger = createExecutionAgentLedger();
     const logs = await captureRoleCallLogs(async () => {
       await prepareActiveRoot(ledger);
-      await commit(
-        ledger,
-        reconsiderationCommand({
-          invocationAttempt: 2,
-          intentSuffix: "ONE",
-          reasonSuffix: "ONE",
-        }),
-      );
-      await commit(
-        ledger,
-        reconsiderationCommand({
-          invocationAttempt: 3,
-          intentSuffix: "TWO",
-          reasonSuffix: "TWO",
-        }),
-      );
-      await commit(
-        ledger,
-        reconsiderationCommand({
-          invocationAttempt: 4,
-          intentSuffix: "THREE",
-          reasonSuffix: "THREE",
-        }),
-      );
+      const suffixes = ["ONE", "TWO", "THREE", "FOUR"];
+      for (const [index, suffix] of suffixes.entries()) {
+        await commit(
+          ledger,
+          reconsiderationCommand({
+            invocationAttempt: index + 2,
+            intentSuffix: suffix,
+            reasonSuffix: suffix,
+          }),
+        );
+      }
 
       const rejected = await ledger.apply({
         expectedHead: ledger.current(),
         command: reconsiderationCommand({
-          invocationAttempt: 5,
-          intentSuffix: "FOUR",
-          reasonSuffix: "FOUR",
+          invocationAttempt: 6,
+          intentSuffix: "FIVE",
+          reasonSuffix: "FIVE",
         }),
       });
       expect(rejected).toMatchObject({
@@ -183,27 +170,27 @@ describe("role-call capability-selection supervision diagnostics", () => {
     expect(warning).toMatchObject({
       scope: "runtime.role_calls",
       callId: "call-1",
-      invocationAttempt: 3,
+      invocationAttempt: 4,
       steeringVersion: 0,
       selectionReceiptFingerprint: expect.stringMatching(HASH_PATTERN),
       selectionSupervisionFingerprint: expect.stringMatching(HASH_PATTERN),
       selectionSupervisionStage: "warning",
       selectionSupervisionTrigger: "repeat_identity",
-      matchingSelectionCount: 2,
-      totalReconsiderationCount: 2,
+      matchingSelectionCount: 3,
+      totalReconsiderationCount: 3,
       causeKind: "refinement_declined",
       declinedInvocationCount: 1,
     });
     expect(intervened).toMatchObject({
       scope: "runtime.role_calls",
       callId: "call-1",
-      invocationAttempt: 4,
+      invocationAttempt: 5,
       selectionReceiptFingerprint: expect.stringMatching(HASH_PATTERN),
       selectionSupervisionFingerprint: expect.stringMatching(HASH_PATTERN),
       selectionSupervisionStage: "intervened",
       selectionSupervisionTrigger: "repeat_identity",
-      matchingSelectionCount: 3,
-      totalReconsiderationCount: 3,
+      matchingSelectionCount: 4,
+      totalReconsiderationCount: 4,
     });
     expect(intervened?.selectionSupervisionFingerprint).toBe(
       warning?.selectionSupervisionFingerprint,
@@ -220,15 +207,15 @@ describe("role-call capability-selection supervision diagnostics", () => {
       commandType: "reconsider_capability_selection",
       rejectionCode: "capability_selection_supervision_limit_exceeded",
       attemptedCallId: "call-1",
-      attemptedInvocationAttempt: 5,
+      attemptedInvocationAttempt: 6,
       attemptedSteeringVersion: 0,
       attemptedSelectionReceiptFingerprint: expect.stringMatching(HASH_PATTERN),
       attemptedSelectionSupervisionFingerprint:
         warning?.selectionSupervisionFingerprint,
       selectionSupervisionStage: "terminal",
       selectionSupervisionTrigger: "repeat_identity",
-      matchingSelectionCount: 4,
-      totalReconsiderationCount: 4,
+      matchingSelectionCount: 5,
+      totalReconsiderationCount: 5,
       issueCount: 1,
       issues: [
         {

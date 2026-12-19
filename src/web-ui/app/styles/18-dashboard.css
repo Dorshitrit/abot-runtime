@@ -10,32 +10,6 @@
   overflow: hidden;
 }
 
-.home-workspace-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  min-height: 94px;
-  padding: 18px var(--workspace-page-gutter);
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-
-.home-workspace-header h1 {
-  margin: 0;
-  color: var(--text);
-  font-size: 26px;
-  font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
-}
-
-.home-workspace-header p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.5;
-}
-
 .home-workspace-panel .home-workspace {
   display: flex;
   flex: 1;
@@ -44,6 +18,7 @@
 }
 
 .home-workspace-body {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -55,19 +30,15 @@
   min-width: 0;
   min-height: 0;
   margin: 0 auto;
-  padding: 22px var(--workspace-page-gutter) 24px;
+  padding: 0 var(--workspace-page-gutter) var(--home-bottom);
   overflow: hidden;
-}
-
-.home-computer-access:not([hidden]) + .home-workspace .home-workspace-body {
-  padding-top: 8px;
 }
 
 .home-workspace-content {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--home-gap);
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -75,6 +46,39 @@
 
 .home-workspace-content > * {
   flex-shrink: 0;
+}
+
+/* Share the scroll row without masking the agent windows inside it. */
+@supports (timeline-scope: --home-scroll) and (animation-range: calc(100% - 24px) 100%) {
+  .home-workspace:not(.home-setup-active) .home-workspace-body {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    timeline-scope: --home-scroll;
+  }
+
+  .home-workspace-content {
+    grid-area: 1 / 1;
+    scroll-timeline: --home-scroll block;
+  }
+
+  .home-workspace:not(.home-setup-active) .home-workspace-body::before {
+    content: "";
+    grid-area: 1 / 1;
+    align-self: end;
+    z-index: 1;
+    pointer-events: none;
+    height: min(24px, 100%);
+    background: linear-gradient(transparent, var(--bg));
+    opacity: 0;
+    animation: home-scroll-edge linear both;
+    animation-timeline: --home-scroll;
+    animation-range: calc(100% - 24px) 100%;
+  }
+
+  @keyframes home-scroll-edge {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
 }
 
 .home-setup-active .home-workspace-start {
@@ -85,11 +89,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  gap: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
+  gap: var(--home-gap);
 }
 
 .home-panel {
@@ -105,25 +105,16 @@
 .home-account-cards {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--home-gap);
   align-items: stretch;
 }
 .home-account-cards > div { display: contents; }
-.home-account-cards [data-home-calendar] > .home-panel { flex: 1 1 max(min(100%, 16rem), calc(44% - 6px)); }
-.home-account-cards [data-home-gmail] > .home-panel { flex: 1 1 max(min(100%, 20rem), calc(56% - 6px)); }
+.home-account-cards .home-panel { flex: 1 1 min(100%, 22rem); }
 .home-account-cards:not(:has(.home-panel:not([hidden]))) { display: none; }
 .home-account-cards:has(.home-account-expanded:not([hidden])) .home-panel:not(.home-account-expanded) { display: none; }
 
 .home-overview > .home-panel {
-  height: auto;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.home-overview > .home-panel + .home-panel {
-  border-inline-start: 1px solid var(--line);
+  padding-block-end: 9px;
 }
 
 .home-overview .home-panel-header {
@@ -220,7 +211,7 @@
 }
 
 .home-recent-row {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: 16px minmax(0, 1fr);
 }
 
 .home-job-suggestion {
@@ -396,12 +387,6 @@
 
 .home-composer-host .composer {
   width: 100%;
-}
-
-.home-composer-note {
-  margin: 8px 3px 0;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
 }
 
 .home-composer-host .composer-context-window {

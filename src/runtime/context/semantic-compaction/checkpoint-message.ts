@@ -9,15 +9,20 @@ import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./evidence-scope.js";
 export type CheckpointProjectionOptions = Readonly<{
   recordStandaloneCheckpoint?(message: ChatMessage): void;
   includeContinuation?: boolean;
-  /** Optional policy for a standalone checkpoint followed by uncovered evidence. */
+  /** Optional policy for a standalone checkpoint superseded by evidence or an inherited scope. */
   onUncoveredEvidence?: "historical_evidence";
   replacesScopeId?: string;
   projectContinuation?: CheckpointContinuationProjector;
 }>;
 
-function useHistoricalEvidence(options: CheckpointProjectionOptions, hasUncoveredEvidence: boolean) {
-  if (!hasUncoveredEvidence || options.includeContinuation === false) return false;
-  return options.onUncoveredEvidence === "historical_evidence";
+function useHistoricalEvidence(
+  options: CheckpointProjectionOptions, checkpoint: SemanticCompactionCheckpoint, hasUncoveredEvidence: boolean,
+) {
+  if (options.onUncoveredEvidence !== "historical_evidence") return false;
+  // An inherited checkpoint can describe prior observations even without a new receipt.
+  // Other consumers that suppress continuation still receive sources only.
+  if (options.includeContinuation === false) return options.replacesScopeId === checkpoint.scopeId;
+  return hasUncoveredEvidence;
 }
 
 export function buildCheckpointMessage(
@@ -25,7 +30,7 @@ export function buildCheckpointMessage(
   options: CheckpointProjectionOptions = {},
   hasUncoveredEvidence = false,
 ): ChatMessage {
-  const historical = useHistoricalEvidence(options, hasUncoveredEvidence);
+  const historical = useHistoricalEvidence(options, checkpoint, hasUncoveredEvidence);
   const passive = historical || options.includeContinuation === false;
   return Object.freeze({
     role: "user" as const,
@@ -67,19 +72,30 @@ export function buildCheckpointMessage(
   });
 }
 
-/** Only for a bound checkpoint message. Count the findings actually projected, never reopen hidden ones. */
-export function planHistoricalFindings(message: ChatMessage) {
+/** Budget only the history actually projected. Drop findings before the record of completed work. */
+export function planHistoricalEvidence(message: ChatMessage) {
   if (message.role !== "user") return;
-  const { historicalFindings }: { historicalFindings?: readonly string[] } = JSON.parse(message.content);
-  if (!historicalFindings?.length) return;
+  let record: {
+    historicalFindings?: readonly string[]; historicalCompleted?: readonly string[];
+  } | null;
+  try { record = JSON.parse(message.content); } catch { return; }
+  if (!record) return;
+  const { historicalFindings = [], historicalCompleted = [] } = record;
+  if (!Array.isArray(historicalFindings) || !Array.isArray(historicalCompleted)) return;
+  const rowCount = historicalCompleted.length + historicalFindings.length;
+  if (!rowCount) return;
   return {
-    rowCount: historicalFindings.length,
+    rowCount,
     render(carrier: ChatMessage, admitted: number): ChatMessage {
-      if (carrier.role !== "user" || admitted >= historicalFindings.length) return carrier;
+      if (carrier.role !== "user" || admitted >= rowCount) return carrier;
+      const findings = Math.max(0, admitted - historicalCompleted.length);
       return { ...carrier, content: JSON.stringify({
         ...JSON.parse(carrier.content),
-        historicalFindings: historicalFindings.slice(0, admitted),
-        omittedHistoricalFindingCount: historicalFindings.length - admitted,
+        ...(admitted < historicalCompleted.length && { historicalCompleted: historicalCompleted.slice(0, admitted) }),
+        ...(historicalFindings.length > 0 && {
+          historicalFindings: historicalFindings.slice(0, findings),
+          omittedHistoricalFindingCount: historicalFindings.length - findings,
+        }),
       }) };
     },
   };

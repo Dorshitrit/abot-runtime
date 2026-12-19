@@ -1,6 +1,6 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { projectAcceptedCapabilityAction } from "../../context/accepted-capability-action.js";
-import { planHistoricalFindings } from "../../context/semantic-compaction/checkpoint-message.js";
+import { planHistoricalEvidence } from "../../context/semantic-compaction/checkpoint-message.js";
 import type { SemanticCompactionCheckpoint, SemanticCompactionSource } from "../../context/semantic-compaction/contracts.js";
 import type { OptionalProviderContextProjection } from "../../model/context-compaction-contracts.js";
 import type { CapabilityJsonObject } from "../../orchestration/capability-adapters/result.js";
@@ -77,14 +77,15 @@ export function createExecutionOperationInputProjection(
     const summaryIndex = retainedIndex && bindRetainedCheckpointIndex(retainedIndex, checkpoint, sourceFingerprints, messages);
     const catalogRows = catalog && planRetainedIndexRows(catalog, summaryIndex?.message);
     const excerpts = requestedExcerpts?.(checkpoint, visible) ?? [];
-    const findings = checkpoint.continuation.findings.length ? planHistoricalFindings(messages[index]!) : undefined;
-    if (!rows.length && !summaryIndex && !catalogRows && !excerpts.length && !findings) return;
+    const { completed, findings } = checkpoint.continuation;
+    const history = completed.length || findings.length ? planHistoricalEvidence(messages[index]!) : undefined;
+    if (!rows.length && !summaryIndex && !catalogRows && !excerpts.length && !history) return;
     const evidence = rows.length ? projectOperationInputCheckpointExcerpts(messages[index]!, checkpoint, sourceFingerprints) : undefined;
     const referenceRowCount = rows.length + (catalogRows?.rowCount ?? 0);
-    // Older findings use the remaining space after exact references and requested excerpts.
-    const findingStart = referenceRowCount + excerpts.length;
+    // Historical evidence uses the remaining space after exact references and requested excerpts.
+    const historyStart = referenceRowCount + excerpts.length;
     return {
-      rowCount: findingStart + (findings?.rowCount ?? 0), maximumEvidenceCharacters: evidence?.maximumCharacters,
+      rowCount: historyStart + (history?.rowCount ?? 0), maximumEvidenceCharacters: evidence?.maximumCharacters,
       render(admitted, maximumEvidenceCharacters) {
         const retainedRows = Math.min(admitted, rows.length);
         const excerptCount = Math.min(excerpts.length, Math.max(0, admitted - referenceRowCount));
@@ -92,7 +93,7 @@ export function createExecutionOperationInputProjection(
         let carrier = maximumEvidenceCharacters === undefined || !evidence ? original : evidence.render(maximumEvidenceCharacters);
         // Fixed-cost measurement removes this exact carrier by identity and counts the displayed index.
         if (summaryIndex && !fixedBudget) carrier = summaryIndex.projectCarrier(carrier);
-        if (findings) carrier = findings.render(carrier, Math.max(0, admitted - findingStart));
+        if (history) carrier = history.render(carrier, Math.max(0, admitted - historyStart));
         if (!summaryIndex && !catalogRows && !retainedRows && !excerptCount && carrier === original) return messages;
         const view = [...messages];
         view[index] = carrier;

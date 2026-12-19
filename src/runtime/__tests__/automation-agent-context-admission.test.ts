@@ -31,6 +31,7 @@ async function runAgent(fixture: RuntimeFixture, source: string) {
   });
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status,
     { timeout: 8_000, interval: 10 }).toMatch(/^(succeeded|failed)$/u);
   return studio.getRun(run.id);

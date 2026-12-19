@@ -1,3 +1,5 @@
+import { PluginUpdateRoutes } from "./plugin-update-routes.js";
+import type { ApplyPluginUpdate } from "../plugin-update-service.js";
 import { PluginConfigurationRoutes } from "./plugin-configuration-routes.js";
 import { PluginRemovalRoutes } from "./plugin-removal-routes.js";
 import type { PluginRemovalRuntime } from "../plugin-removal-service.js";
@@ -16,6 +18,7 @@ import { isSetupConnectionRevision, RuntimeSetupError } from "./runtime-setup-in
 export class PluginManagementRoutes {
   private readonly configuration: PluginConfigurationRoutes;
   private readonly removal: PluginRemovalRoutes;
+  private readonly updates: PluginUpdateRoutes;
   private readonly installation: PluginInstallationRoutes;
   constructor(
     private readonly options: {
@@ -23,11 +26,13 @@ export class PluginManagementRoutes {
       requireMutationIdle?: () => void;
       requireSetupSelectionIdle?: () => void;
       removalRuntime?: PluginRemovalRuntime;
+      applyPluginUpdate?: ApplyPluginUpdate;
       getConfigPath?: () => string | undefined;
     },
   ) {
     this.configuration = new PluginConfigurationRoutes(options);
     this.removal = new PluginRemovalRoutes(options);
+    this.updates = new PluginUpdateRoutes(options);
     this.installation = new PluginInstallationRoutes(options);
   }
 
@@ -40,6 +45,7 @@ export class PluginManagementRoutes {
   }): Promise<boolean> {
     if (await this.configuration.handle(params)) return true;
     if (await this.installation.handle(params)) return true;
+    if (await this.updates.handle(params)) return true;
     if (await this.removal.handle(params)) return true;
     if (params.route !== "runtime/plugins") return false;
     const options = {

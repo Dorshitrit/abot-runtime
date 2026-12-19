@@ -87,7 +87,9 @@ test("catalogue previews only this Agent's last message to the user", async () =
     const result = await f.call("GET", "agents");
     expect(result.status).toBe(200);
     expect(result.payload.agents[0]).not.toHaveProperty("messages");
-    return result.payload.agents[0].latestAgentMessage;
+    const { latestAgentMessage, latestAgentMessageAt } = result.payload.agents[0];
+    expect(latestAgentMessageAt).toBe(latestAgentMessage ? "2040-01-01T00:00:00Z" : null);
+    return latestAgentMessage;
   };
 
   append("user1", "user", "How are you?", { purpose: "conversation" });

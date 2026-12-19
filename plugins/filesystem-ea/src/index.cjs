@@ -1143,6 +1143,41 @@ function hasSameDestinationAccess(before, after) {
   return before.device === after.device && before.inode === after.inode && before.mode === after.mode;
 }
 
+// plugins/filesystem-ea/source/insert-placement.ts
+function isInsertPlacement(value) {
+  return value === "inline" || value === "new_line";
+}
+function prepareInsertion(content, offset, placement) {
+  if (!isInsertPlacement(placement))
+    return fail("ea_placement_invalid", "Choose inline or new_line for the insertion.");
+  if (placement === "inline") return { placement, end: offset, compose: (body) => body };
+  const newline = content.match(/\r?\n/)?.[0] ?? "\n";
+  const splitsPair = content[offset - 1] === "\r" && content[offset] === "\n";
+  const end = splitsPair ? offset + 1 : offset;
+  const lineStart = end === 0 || end === 1 && content[0] === "\uFEFF" || content[end - 1] === "\n";
+  const prefix = lineStart ? "" : newline;
+  const suffix = insertionSuffix(content, end, lineStart, newline);
+  return {
+    placement,
+    end,
+    compose(body) {
+      const normalized = body.replaceAll("\r\n", "\n");
+      let start = 0;
+      let last = normalized.length;
+      while (normalized[start] === "\n") start++;
+      while (last > start && normalized[last - 1] === "\n") last--;
+      if (last === start) return "";
+      return prefix + normalized.slice(start, last).replaceAll("\n", newline) + suffix;
+    }
+  };
+}
+function insertionSuffix(content, end, lineStart, newline) {
+  if (end === content.length) return content.endsWith("\n") ? newline : "";
+  if (lineStart) return newline;
+  if (content.startsWith("\n", end) || content.startsWith("\r\n", end)) return "";
+  return newline;
+}
+
 // plugins/filesystem-ea/source/range-references.ts
 var STATE_KEY = "filesystem-ea.v1";
 var MAX_RANGES = 32;
@@ -1167,7 +1202,7 @@ function createRangeReferences(context) {
       ranges.set(range.id, Object.freeze(range));
     }
     for (const binding of restored.bindings) {
-      if (!isRecord(binding) || !validBase(binding) || !["create", "exact", "range", "append_after"].includes(String(binding.mode)) || (binding.mode === "range" || binding.mode === "append_after") && !validOffsets(binding) || binding.mode === "append_after" && (typeof binding.rangeRef !== "string" || !binding.rangeRef.startsWith("range:")) || binding.bodyDigest !== void 0 && !/^[a-f0-9]{64}$/.test(String(binding.bodyDigest))) invalidState();
+      if (!isRecord(binding) || !validBase(binding) || !["create", "exact", "range", "append_after"].includes(String(binding.mode)) || (binding.mode === "range" || binding.mode === "append_after") && !validOffsets(binding) || !hasValidInsertionState(binding) || binding.bodyDigest !== void 0 && !/^[a-f0-9]{64}$/.test(String(binding.bodyDigest))) invalidState();
       if (bindings.has(binding.id)) invalidState();
       bindings.set(binding.id, Object.freeze(binding));
     }
@@ -1274,6 +1309,11 @@ function createRangeReferences(context) {
       bindings.delete(id);
     }
   });
+}
+function hasValidInsertionState(binding) {
+  if (binding.mode !== "append_after") return binding.placement === void 0;
+  if (typeof binding.rangeRef !== "string" || !binding.rangeRef.startsWith("range:")) return false;
+  return binding.placement === void 0 || isInsertPlacement(binding.placement);
 }
 function assertRangeReferenceForPath(range, path) {
   if (!range) fail("ea_range_invalid", "The range reference is not available for this request. Read the desired range again.");
@@ -2203,6 +2243,10 @@ function createPayloadAdapter(paths, references, operation) {
     payloadContent(input) {
       return boundPayload(input, paths, references).body;
     },
+    savedPayloadOmissions(input) {
+      const { binding } = boundPayload(input, paths, references);
+      return binding.mode === "append_after" && binding.placement === void 0 ? ["placement"] : [];
+    },
     async preparePayload(input, context) {
       context.abortSignal?.throwIfAborted();
       const rangeRef = readSelectedRangeReference(operation, input.params.range_ref);
@@ -2211,20 +2255,21 @@ function createPayloadAdapter(paths, references, operation) {
       assertOperationTargetExists(operation, snapshot.content);
       const version = versionKey(snapshot.version);
       const range = rangeRef === void 0 ? void 0 : references.resolve(rangeRef, target.absolutePath, version);
-      const source = selectPayloadSource(operation, range, snapshot.content, input.params.edit_mode);
+      const { source, insertion } = selectPayloadSource(operation, range, snapshot.content, input.params);
       const binding = references.bind({
         path: target.absolutePath,
         version,
         mode: source.mode,
-        ...range ? { start: range.start, end: range.end } : {},
-        ...source.mode === "append_after" ? { rangeRef } : {}
+        ...range ? { start: range.start, end: insertion?.end ?? range.end } : {},
+        ...insertion ? { rangeRef, placement: insertion.placement } : {}
       });
       return Object.freeze({
         authoringContract: EA_FILE_PAYLOAD_CONTRACT,
         context: Object.freeze({ path: target.logicalPath, ...source, maxBytes: MAX_AUTHORED_BYTES }),
-        bind(body) {
-          if (Buffer.byteLength(body) > MAX_AUTHORED_BYTES)
-            fail("ea_payload_too_large", "The authored payload exceeds the file payload limit.");
+        bind(authored) {
+          assertPayloadLimit(authored);
+          const body = insertion ? insertion.compose(authored) : authored;
+          if (body !== authored) assertPayloadLimit(body);
           references.seal(binding.id, digest2(body));
           return JSON.stringify({ binding: binding.id, body });
         }
@@ -2251,6 +2296,10 @@ function createPayloadAdapter(paths, references, operation) {
     }
   };
 }
+function assertPayloadLimit(body) {
+  if (Buffer.byteLength(body) > MAX_AUTHORED_BYTES)
+    fail("ea_payload_too_large", "The authored payload exceeds the file payload limit.");
+}
 function readSelectedRangeReference(operation, value) {
   if (operation === "create") return void 0;
   if (typeof value !== "string" || !value.trim())
@@ -2264,17 +2313,20 @@ function assertOperationTargetExists(operation, content) {
     fail("ea_file_exists", "create_text only creates a new file; use edit_text for an existing file.");
   fail("file_not_found", "edit_text requires an existing file.");
 }
-function selectPayloadSource(operation, range, content, editMode) {
-  if (operation === "create") return { mode: "create" };
+function selectPayloadSource(operation, range, content, params) {
+  if (operation === "create") return { source: { mode: "create" } };
   if (!range) return fail("ea_range_required", "edit_text requires a selected source range.");
-  if (editMode === "append_after") {
+  if (params.edit_mode === "append_after") {
     if (content === null || range.end > content.length || !isCompleteTextBoundary(content, range.end))
       return fail("ea_range_invalid", "The insertion anchor is unavailable in the current file.");
     let start = Math.max(range.start, range.end - 256);
     if (!isCompleteTextBoundary(content, start)) start++;
-    return { mode: "append_after", anchorSuffix: content.slice(start, range.end) };
+    return {
+      source: { mode: "append_after", anchorSuffix: content.slice(start, range.end) },
+      insertion: prepareInsertion(content, range.end, params.placement)
+    };
   }
-  if ("text" in range) return { mode: "range", sourceText: range.text };
+  if ("text" in range) return { source: { mode: "range", sourceText: range.text } };
   if (content === null || range.end > content.length)
     return fail("ea_range_invalid", "The committed range is not available in the current file.");
   if (!isCompleteTextBoundary(content, range.start) || !isCompleteTextBoundary(content, range.end))
@@ -2282,7 +2334,7 @@ function selectPayloadSource(operation, range, content, editMode) {
   const sourceText = content.slice(range.start, range.end);
   if (Buffer.byteLength(sourceText) > MAX_AUTHORED_BYTES)
     return fail("ea_range_invalid", "The committed range exceeds the replacement byte limit.");
-  return { mode: "range", sourceText };
+  return { source: { mode: "range", sourceText } };
 }
 function isCompleteTextBoundary(content, offset) {
   const code = content.charCodeAt(offset);
@@ -2319,7 +2371,7 @@ function matchesPreparedFileBinding(binding, path, input, body) {
   if (binding.bodyDigest !== digest2(body)) return false;
   if (input.tool === "create_text") return binding.mode === "create";
   if (input.params.edit_mode === "append_after")
-    return binding.mode === "append_after" && input.params.range_ref === binding.rangeRef;
+    return binding.mode === "append_after" && input.params.range_ref === binding.rangeRef && input.params.placement === binding.placement;
   return input.params.edit_mode === void 0 && binding.mode === "range";
 }
 function bindingIdentity(binding) {

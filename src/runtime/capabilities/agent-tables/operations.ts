@@ -6,7 +6,7 @@ import type { ExecutionResultBudget } from "../../steps/execution-agent/capabili
 import { runTableChange } from "./changes.js";
 import { readPage, searchCatalog, trashPage } from "./read.js";
 import { tableReferences } from "./references.js";
-import { TABLE_OPERATIONS } from "./documentation.js";
+import { TABLE_OPERATIONS, TABLE_SCHEMA_PAGE_CHARS } from "./documentation.js";
 import { readNoteDetails } from "./note-details.js";
 
 async function catalog(database: AgentTableAccess, search?: unknown) {
@@ -50,13 +50,28 @@ export function createTableOperations(database: AgentTableAccess, budget: Execut
     return runTableChange(database, refs, byName, operation, input, invocationId, digest);
   }
 
+  async function insertStructure(target: string | undefined, names: readonly string[]) {
+    if (!target || !names.includes(target)) return;
+    const table = (await catalog(database)).tables.find(item => item.name === target);
+    if (!table) return;
+    const columns = table.columns.map(({ name, type, options }) => ({ name, type, ...(options ? { options } : {}) }));
+    const schema = { table: table.name, columns };
+    // Same bound as one read-page schema. A partial set of column names or choices cannot authorize an insert.
+    if (JSON.stringify(columns).length > TABLE_SCHEMA_PAGE_CHARS || !fits(schema)) return;
+    return { table, schema };
+  }
+
   return {
-    async context() {
+    async context(insertInto?: string) {
       refs.observeNotes(undefined);
+      refs.observeInsertTarget(undefined);
       const { names, agentNotes } = await database.context(50);
+      const target = await insertStructure(insertInto, names);
       return {
+        insertSchema: target?.schema,
         names, notes: agentNotes.notes, revision: agentNotes.revision, hasDetails: agentNotes.hasDetails,
         onDelivery: (included: boolean) => refs.observeNotes(included ? agentNotes : undefined),
+        onCatalogDelivery: (included: boolean) => refs.observeInsertTarget(included ? target?.table : undefined),
         onResultsDelivered: refs.confirmDetailPages,
       };
     },

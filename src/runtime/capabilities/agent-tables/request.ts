@@ -4,6 +4,8 @@ import type { ToolRequestState } from "../../../capabilities/tool-request-resour
 import { matchesToolSelectionId } from "../../../shared/tool-selection.js";
 import { readAgentAssociations } from "../../agents/session-association.js";
 import { withFileLock } from "../../adapters/long-term-memory/file-lock.js";
+import { DEFAULT_REQUEST_EXECUTION_POLICY_ID, type RuntimeModelExecutionPolicy } from "../../config/model-execution-policy.js";
+import { hasSuperContextContract } from "../../context/super-context-policy.js";
 import type { RuntimeConfig } from "../../ports.js";
 import type { RequestExecutionSeed } from "../../request/contracts.js";
 import type { ExecutionResultBudget } from "../../steps/execution-agent/capability-result-budget.js";
@@ -25,20 +27,33 @@ type Request = Readonly<{
   state: ToolRequestState;
   resultBudget(): ExecutionResultBudget;
   resumed: boolean;
+  currentProfile?: RuntimeModelExecutionPolicy;
   automation: boolean;
 }>;
 
+function tablePolicy({ seed, authority, resumed, currentProfile }: Request) {
+  const selected = seed.executionPolicySelection;
+  if (selected?.tables === "disabled" || currentProfile?.tables === "disabled") return;
+  if (authority.id === "execution-agent-v1" && authority.rootContractId === "execution_agent") return authority.id;
+  if (selected?.policy !== "supervisor-worker-v1" || !selected.primaryProfileId?.trim() ||
+      selected.tables !== "enabled" || !hasSuperContextContract(authority, "delegated.worker")) return;
+  if (resumed && (currentProfile?.tables !== "enabled" ||
+      (currentProfile.policy ?? DEFAULT_REQUEST_EXECUTION_POLICY_ID) !== selected.policy)) return;
+  return selected.policy;
+}
+
 /** Bind after selection, including on approval resume. A new opt-in cannot revive an old grant. */
 export async function prepareAgentTables(input: Request): Promise<RequestToolExtension | undefined> {
-  const { config, seed, state, authority } = input;
+  const { config, seed, state } = input;
   const saved = state.read(key);
   let snapshot = (): unknown => null;
   if (saved !== undefined) state.register(key, { snapshot: () => snapshot() });
-  if (!config?.runtimeId || !seed.sessionId.trim() || !seed.requestId.trim() ||
-      authority.id !== "execution-agent-v1" || authority.rootContractId !== "execution_agent" ||
+  const policy = tablePolicy(input);
+  if (!policy || !config?.runtimeId || !seed.sessionId.trim() || !seed.requestId.trim() ||
       seed.sessionKind || seed.scheduledExecution || input.automation || seed.automationOutputContract ||
       seed.effectPersistence || (input.resumed && !saved)) return;
   const deny = [...(config.plugins?.deny ?? []), ...(seed.executionPolicySelection?.plugins?.deny ?? [])];
+  if (policy === "supervisor-worker-v1") deny.push(...(input.currentProfile?.plugins?.deny ?? []));
   if (deny.some(id => matchesToolSelectionId("", CORE_TOOL_CONTRACTS.agentTables.name, id))) return;
   try {
     const options = { environmentId: config.runtimeId, runtimeDirectory: config.paths.runtimeDir, withLock: withFileLock };
@@ -47,23 +62,44 @@ export async function prepareAgentTables(input: Request): Promise<RequestToolExt
     if (!access.enabled) return;
     const agents = await readAgentAssociations(options.runtimeDirectory);
     if (agents.sessionIds.has(seed.sessionId.trim()) || agents.requestIds.has(seed.requestId.trim())) return;
-    const owner = JSON.stringify([config.runtimeId, seed.sessionId, seed.requestId, access.revision]);
+    const owner = JSON.stringify([config.runtimeId, seed.sessionId, seed.requestId, access.revision,
+      ...(policy === "supervisor-worker-v1" ? [policy, seed.executionPolicySelection?.primaryProfileId] : [])]);
     if (input.resumed && (!saved || typeof saved !== "object" || !("owner" in saved) ||
         saved.owner !== owner || !("references" in saved))) return;
     const operations = createTableOperations(createAgentTableAccess(options, access.revision), input.resultBudget(),
       saved && typeof saved === "object" && "references" in saved ? saved.references : undefined);
     snapshot = () => ({ owner, references: operations.snapshot() });
     if (saved === undefined) state.register(key, { snapshot });
+    const module = tableModule(operations, owner, policy);
+    if (policy === "supervisor-worker-v1") {
+      // Delegated requests only see stored data via explicit tool calls.
+      return { automatic: true, module };
+    }
 
+    // Only the next decision can receive a structure selected during discovery.
+    let searchTarget: string | undefined;
     return {
       automatic: true,
-      module: tableModule(operations, owner),
+      module,
       async reference(selected) {
+        const target = searchTarget;
+        searchTarget = undefined;
         try {
-          const { names, notes, revision, hasDetails, onDelivery, onResultsDelivered } = await operations.context();
+          const insertInto = selected?.includes("manage_tables") ? target : undefined;
+          const { names, notes, revision, hasDetails, onDelivery, onCatalogDelivery, onResultsDelivered, insertSchema } =
+            await operations.context(insertInto);
           if (!selected && !notes && !hasDetails) return;
           return {
-            ...(selected ? { catalog: tableReference(names, selected) } : {}),
+            ...(selected ? {
+              catalog: { ...tableReference(names.length, selected), ...(insertSchema ? { insertSchema } : {}) },
+              search: {
+                operationId: "manage_tables", relatedRead: "read_tables",
+                targetDescription: names.length
+                  ? "For appending to an existing table, search manage_tables and set target to its exact name. Otherwise null."
+                  : undefined,
+                selectTarget(name: string) { if (names.includes(name)) searchTarget = name; },
+              },
+            } : {}),
             optional: {
               data: {
                 kind: "agent_notes_v1", authority: "passive_reference",
@@ -78,6 +114,7 @@ export async function prepareAgentTables(input: Request): Promise<RequestToolExt
                 notes,
               },
               ...(notes ? { representedWrite: representedSummaryWrite(notes, revision) } : {}),
+              ...(insertSchema ? { onCatalogDelivery } : {}),
               ...(selected ? { action: summaryAction, onDelivery, onResultsDelivered } : {}),
             },
           };

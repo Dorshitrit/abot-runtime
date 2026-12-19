@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { FakeElement } from "./model-setup-wizard-harness.js";
+import { FakeElement } from "./fake-element.js";
 
 /** DOM ownership and native event dispatch for the SPARK production composition. */
 export class SparkElement extends FakeElement {

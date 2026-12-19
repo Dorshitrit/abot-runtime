@@ -3,6 +3,7 @@ import { clearReasoningOffForMode, renderReasoningModeField, syncReasoningModeFi
 import { escapeHtml } from "../../lib/text-format.js";
 import { SCHEDULE_WEEKDAYS } from "../../lib/schedule-presentation.js";
 import { scheduleErrorMessage } from "../../lib/schedule-errors.js";
+import { scheduleAccess } from "../../lib/schedule-access.js";
 import { scheduleConversationOptions } from "../../lib/schedule-conversation-presentation.js";
 
 function deviceDateTime(instant) {
@@ -93,16 +94,27 @@ export function createScheduleForm({
     ${renderReasoningModeField(values.agentMode || "reasoning", models.find((model) => model.id === values.modelProfileId), modes.filter((mode) => mode !== "auto"), values.reasoningPreference)}</div>
     <label>Tool access<select name="toolPermissionMode">${options(
       [
+        { value: "ask", label: "Ask" },
         { value: "full_access", label: "Full" },
         { value: "full_plus", label: "FULL+" },
       ],
       values.toolPermissionMode || "full_access",
-    )}</select><small>FULL+ includes system actions without approval prompts. OS permissions still apply.</small></label>
-    <p class="schedule-permission-note">This task runs in its conversation using the saved model, mode and tool access.</p>
+    )}</select></label>
+    <p class="schedule-permission-note" id="schedule-tool-access-note" aria-live="polite"></p>
     <p class="schedule-form-feedback" role="alert" hidden></p>
     <div class="schedule-action-row"><button type="submit" class="primary-button">${job ? "Save changes" : "Create schedule"}</button><button type="button" data-cancel>Cancel</button></div>`;
   const fields = form.elements;
   const feedback = form.querySelector(".schedule-form-feedback");
+  const permission = fields.namedItem("toolPermissionMode");
+  const note = form.querySelector(".schedule-permission-note");
+  function explainAccess() {
+    const access = scheduleAccess(permission.value);
+    note.dataset.warning = String(access.warning);
+    note.textContent = access.explanation;
+  }
+  permission.setAttribute("aria-describedby", note.id);
+  permission.addEventListener("change", explainAccess);
+  explainAccess();
 
   function syncKind() {
     const kind = fields.namedItem("kind").value;
@@ -136,7 +148,7 @@ export function createScheduleForm({
     try {
       const currentInput = readInput();
       const input = job
-        ? scheduleUpdateInput(currentInput, initialInput)
+        ? scheduleUpdateInput(currentInput, initialInput, job.revision)
         : currentInput;
       await onSave(input);
     } catch (error) {
@@ -252,12 +264,14 @@ function parseDeviceScheduleInstant(value) {
   return instant;
 }
 
-export function scheduleUpdateInput(current, initial) {
+export function scheduleUpdateInput(current, initial, revision) {
   const patch = {};
   for (const [key, value] of Object.entries(current)) {
     if (key === "sessionId") continue;
     if (JSON.stringify(value) === JSON.stringify(initial[key])) continue;
     patch[key] = value;
   }
-  return patch;
+  if (patch.toolPermissionMode === undefined) return patch;
+  if (!Number.isSafeInteger(revision)) throw new Error("scheduler_job_revision_conflict");
+  return { ...patch, expectedRevision: revision };
 }

@@ -891,7 +891,7 @@ describe("Execution Agent bounded context", () => {
       }),
     });
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       const activeWorker = activeRootCall(ledger.current());
       const begun = await commit(ledger, {
         authority: "active_role",
@@ -984,7 +984,7 @@ describe("Execution Agent bounded context", () => {
       operationSupervision: [
         {
           stage: "intervention",
-          originExecutionId: "capability-execution-2",
+          originExecutionId: "capability-execution-3",
         },
       ],
     });
@@ -1006,22 +1006,22 @@ describe("Execution Agent bounded context", () => {
         },
         entries: [
           {
-            originExecutionId: "capability-execution-2",
+            originExecutionId: "capability-execution-3",
             notice: {
               stage: "intervention",
-              originExecutionId: "capability-execution-2",
+              originExecutionId: "capability-execution-3",
             },
             evidence: {
               kind: "embedded_cross_call_exact_result",
               acceptedAction: {
-                executionId: "capability-execution-2",
+                executionId: "capability-execution-3",
                 capabilityId: observePrimary.capabilityId,
                 controls: exactControls,
                 declaredEffect: "observation",
                 workingDirectory: "project",
               },
               receipt: {
-                executionId: "capability-execution-2",
+                executionId: "capability-execution-3",
                 callId: warnedWorker.callId,
                 assessment: { content: "Observed the exact prior Worker value." },
               },
@@ -1029,7 +1029,7 @@ describe("Execution Agent bounded context", () => {
                 kind: "generic_capability_result_v1",
                 payload: {
                   marker: exactContent,
-                  attempt: 1,
+                  attempt: 2,
                 },
               },
             },

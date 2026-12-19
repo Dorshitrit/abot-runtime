@@ -58,7 +58,7 @@ test.runIf(process.platform === "linux")("native output is durable before the re
   const transfer = readSystemOutputTransfer(result.data!.outputTransfer);
   const directory = join(f.root, "command-output", transfer.id);
   const bytes = await readFile(join(directory, "stdout.bytes"));
-  expect(bytes).toEqual(Buffer.from(stdout));
+  expect(bytes.equals(Buffer.from(stdout))).toBe(true);
   expect(transfer.stdoutSha256).toBe(createHash("sha256").update(bytes).digest("hex"));
   expect(transfer.stderrSha256).toBe(createHash("sha256").update(stderr).digest("hex"));
   expect(JSON.parse(await readFile(join(directory, "receipt.json"), "utf8"))).toMatchObject({ complete: true, stdoutBytes: bytes.length });
@@ -66,7 +66,7 @@ test.runIf(process.platform === "linux")("native output is durable before the re
   expect(f.connection.hasTransfers()).toBe(true);
   const read = { captureId: transfer.id, stream: "stdout", offset: 0 };
   const first = await f.handlers.system_command_output!(read);
-  expect(Buffer.from(first.data!.bytes as string, "base64")).toEqual(bytes.subarray(0, SYSTEM_OUTPUT_CHUNK_BYTES));
+  expect(Buffer.from(first.data!.bytes as string, "base64").equals(bytes.subarray(0, SYSTEM_OUTPUT_CHUNK_BYTES))).toBe(true);
   const stranger = new CompanionCommandOutput(f.root); connections.push(stranger);
   expect(await stranger.handlers().system_command_output!(read)).toMatchObject({ ok: false, errorCode: "system_output_unavailable" });
   for (const invalid of [{ captureId: "../receipt.json" }, { captureId: randomUUID() }, { stream: "file" }, { offset: -1 }, { offset: bytes.length + 1 }]) {
@@ -77,7 +77,7 @@ test.runIf(process.platform === "linux")("native output is durable before the re
   expect(f.connection.hasTransfers()).toBe(false);
   expect(activeSystemCaptures.has(directory)).toBe(false);
   expect(await f.handlers.system_command_output!(read)).toMatchObject({ errorCode: "system_output_unavailable" });
-  expect(await readFile(join(directory, "stdout.bytes"))).toEqual(bytes);
+  expect((await readFile(join(directory, "stdout.bytes"))).equals(bytes)).toBe(true);
 });
 
 test.runIf(process.platform === "linux")("disconnect releases completed transfers and keeps their disk output", async () => {

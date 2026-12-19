@@ -13,12 +13,12 @@ export function createNotificationPresence({
   let timer;
   let lastPresence = "";
   let bound = false;
-  function hasActiveConversation() {
+  function hasActiveConversation(workspace, agentId, sessionId) {
     if (documentRoot.visibilityState !== "visible") return false;
     if (!documentRoot.hasFocus()) return false;
-    if (getWorkspace() === "agents") return Boolean(getAgentId());
-    if (getWorkspace() !== "chat") return false;
-    return Boolean(getSessionId());
+    if (workspace === "home") return Boolean(agentId);
+    if (workspace !== "chat") return false;
+    return Boolean(sessionId);
   }
   function publish(force = false, leaving = false) {
     if (!isConnected()) {
@@ -29,11 +29,14 @@ export function createNotificationPresence({
     }
     const environment = getEnvironmentId();
     if (!environment) return;
+    const workspace = getWorkspace();
+    const agentId = workspace === "home" ? getAgentId() : "";
+    const sessionId = agentId ? "" : getSessionId() || "";
     const payload = {
       type: "notification_presence",
       environment,
-      ...(getWorkspace() === "agents" && getAgentId() ? { agentId: getAgentId() } : { sessionId: getSessionId() || "" }),
-      active: leaving ? false : hasActiveConversation(),
+      ...(agentId ? { agentId } : { sessionId }),
+      active: !leaving && hasActiveConversation(workspace, agentId, sessionId),
     };
     const serialized = JSON.stringify(payload);
     if (!force && serialized === lastPresence) return;

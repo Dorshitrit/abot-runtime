@@ -4,12 +4,15 @@ import type {
   RoleCallLedgerHead,
   RoleCapabilityObservedEffect,
 } from "./contracts.js";
+import {
+  isRecordedOperationWarningCount,
+  ROLE_OPERATION_INTERVENTION_LIMIT,
+  SUPERVISION_LIMITS,
+} from "./supervision-thresholds.js";
 
 export const ROLE_OPERATION_FINGERPRINT_PATTERN = /^sha256:[a-f0-9]{64}$/;
 export const ROLE_OPERATION_FAILURE_FINGERPRINT_PATTERN =
   /^sha256:[a-f0-9]{64}$/;
-export const ROLE_OPERATION_REPEAT_EXECUTION_LIMIT = 2 as const;
-export const ROLE_OPERATION_INTERVENTION_LIMIT = 1 as const;
 
 export type RoleOperationFingerprint = string;
 export type RoleOperationOutcome = "succeeded" | "failed";
@@ -30,7 +33,7 @@ type RoleOperationSupervisionEntryBase = RoleOperationIdentity &
 export type RoleOperationSupervisionInterventionRecord =
   RoleOperationSupervisionEntryBase &
     Readonly<{
-      matchingOutcomeCount: typeof ROLE_OPERATION_REPEAT_EXECUTION_LIMIT;
+      matchingOutcomeCount: number;
       interventionCount: typeof ROLE_OPERATION_INTERVENTION_LIMIT;
       interventionCallId: string;
       interventionInvocationAttempt: number;
@@ -40,12 +43,12 @@ export type RoleOperationSupervisionEntry =
   | (RoleOperationSupervisionEntryBase &
       Readonly<{
         stage: "tracking";
-        matchingOutcomeCount: 1;
+        matchingOutcomeCount: number;
       }>)
   | (RoleOperationSupervisionEntryBase &
       Readonly<{
         stage: "warning";
-        matchingOutcomeCount: typeof ROLE_OPERATION_REPEAT_EXECUTION_LIMIT;
+        matchingOutcomeCount: number;
       }>)
   | (RoleOperationSupervisionInterventionRecord &
       Readonly<{
@@ -144,13 +147,7 @@ export function assessRoleOperationSupervisionAttempt(input: {
     interventionCallId: input.callId,
     interventionInvocationAttempt: input.invocationAttempt,
   });
-  const intervenedState = advanceRoleOperationSupervisionIntervention(
-    input.state,
-    intervention,
-  );
-  if (!intervenedState) {
-    throw new Error("role_operation_supervision_intervention_state_invalid");
-  }
+  const intervenedState = recordIntervention(input.state, intervention);
   const intervenedEntry = findRoleOperationSupervisionEntry(intervenedState, {
     capabilityId: entry.capabilityId,
     actionFingerprint: entry.actionFingerprint,
@@ -236,27 +233,17 @@ export function advanceRoleOperationSupervisionSettlement(
   if (!existing) {
     return appendRoleOperationSupervisionEntry(
       current,
-      createTrackingEntry(trackedSettlement),
+      createSettlementEntry(trackedSettlement, 1),
     );
   }
   if (existing.stage === "intervened") return current;
-  if (existing.outcomeFingerprint !== trackedSettlement.outcomeFingerprint) {
-    return replaceRoleOperationSupervisionEntry(
-      current,
-      createTrackingEntry(trackedSettlement),
-    );
-  }
+  const count =
+    existing.outcomeFingerprint === trackedSettlement.outcomeFingerprint
+      ? existing.matchingOutcomeCount + 1
+      : 1;
   return replaceRoleOperationSupervisionEntry(
     current,
-    Object.freeze({
-      stage: "warning" as const,
-      capabilityId: trackedSettlement.capabilityId,
-      actionFingerprint: trackedSettlement.actionFingerprint,
-      priorOutcome: trackedSettlement.outcome,
-      outcomeFingerprint: trackedSettlement.outcomeFingerprint,
-      originExecutionId: trackedSettlement.originExecutionId,
-      matchingOutcomeCount: ROLE_OPERATION_REPEAT_EXECUTION_LIMIT,
-    }),
+    createSettlementEntry(trackedSettlement, count),
   );
 }
 
@@ -284,27 +271,20 @@ export function replayRoleOperationSupervisionEvidence(input: {
 }): RoleOperationSupervisionState | undefined {
   let state = replayRoleOperationSupervisionSettlements(input.settlements);
   for (const intervention of input.interventions) {
-    const next = advanceRoleOperationSupervisionIntervention(
-      state,
-      intervention,
-    );
-    if (!next) return undefined;
-    state = next;
+    const origin = findRoleOperationSupervisionEntry(state, intervention);
+    // An intervention issued before the limit changed is still binding.
+    if (!origin || !isRecordedInterventionBoundToOrigin(intervention, origin)) {
+      return undefined;
+    }
+    state = recordIntervention(state, intervention);
   }
   return state;
 }
 
-export function advanceRoleOperationSupervisionIntervention(
+function recordIntervention(
   current: RoleOperationSupervisionState,
   intervention: RoleOperationSupervisionInterventionRecord,
-): RoleOperationSupervisionState | undefined {
-  const warning = findRoleOperationSupervisionEntry(current, intervention);
-  if (
-    warning?.stage !== "warning" ||
-    !isInterventionBoundToWarning(intervention, warning)
-  ) {
-    return undefined;
-  }
+): RoleOperationSupervisionState {
   const intervenedEntry = Object.freeze({
     stage: "intervened" as const,
     ...intervention,
@@ -367,21 +347,41 @@ export function requireRoleCallOperationSupervisionInterventionCommit(
   return commit as RoleCallOperationSupervisionInterventionCommit;
 }
 
-function createTrackingEntry(
+export function isRoleOperationTrackingCount(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value < SUPERVISION_LIMITS.repeat.warningAt
+  );
+}
+
+function createSettlementEntry(
   settlement: RoleOperationSupervisionSettlement &
     Readonly<{
       actionFingerprint: RoleOperationFingerprint;
       outcomeFingerprint: RoleOperationOutcomeFingerprint;
     }>,
-): Extract<RoleOperationSupervisionEntry, { stage: "tracking" }> {
-  return Object.freeze({
-    stage: "tracking",
+  count: number,
+): RoleOperationSupervisionEntry {
+  const entry = {
     capabilityId: settlement.capabilityId,
     actionFingerprint: settlement.actionFingerprint,
     priorOutcome: settlement.outcome,
     outcomeFingerprint: settlement.outcomeFingerprint,
     originExecutionId: settlement.originExecutionId,
-    matchingOutcomeCount: 1,
+  };
+  if (isRoleOperationTrackingCount(count)) {
+    return Object.freeze({
+      ...entry,
+      stage: "tracking",
+      matchingOutcomeCount: count,
+    });
+  }
+  return Object.freeze({
+    ...entry,
+    stage: "warning",
+    matchingOutcomeCount: SUPERVISION_LIMITS.repeat.warningAt,
   });
 }
 
@@ -409,14 +409,16 @@ function replaceRoleOperationSupervisionEntry(
   });
 }
 
-function isInterventionBoundToWarning(
+function isRecordedInterventionBoundToOrigin(
   intervention: RoleOperationSupervisionInterventionRecord,
-  warning: Extract<RoleOperationSupervisionEntry, { stage: "warning" }>,
+  origin: RoleOperationSupervisionEntry,
 ): boolean {
   return (
-    intervention.priorOutcome === warning.priorOutcome &&
-    intervention.outcomeFingerprint === warning.outcomeFingerprint &&
-    intervention.originExecutionId === warning.originExecutionId &&
-    intervention.matchingOutcomeCount === warning.matchingOutcomeCount
+    origin.stage !== "intervened" &&
+    isRecordedOperationWarningCount(origin.matchingOutcomeCount) &&
+    intervention.priorOutcome === origin.priorOutcome &&
+    intervention.outcomeFingerprint === origin.outcomeFingerprint &&
+    intervention.originExecutionId === origin.originExecutionId &&
+    intervention.matchingOutcomeCount === origin.matchingOutcomeCount
   );
 }

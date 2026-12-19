@@ -11,9 +11,7 @@ import { renderAgentOnboarding } from "../../web-ui/app/components/agents/onboar
 // @ts-expect-error Browser-only module.
 import { createAgentDrafts } from "../../web-ui/app/components/agents/drafts.js";
 // @ts-expect-error Browser-only module.
-import { agentOrbitPoint } from "../../web-ui/app/components/agents/orbits.js";
-// @ts-expect-error Browser-only module.
-import { agentHoverWork, agentPortrait, agentColor } from "../../web-ui/app/components/agents/appearance.js";
+import { agentHoverWork, renderAgentPortrait, agentColor } from "../../web-ui/app/components/agents/appearance.js";
 // @ts-expect-error Browser-only module.
 import { renderAgentMessages, renderAgentApprovals, renderAgentConversation, renderAgentTaskState, renderTaskControls, renderAgentSessions } from "../../web-ui/app/components/agents/conversation.js";
 // @ts-expect-error Browser-only module.
@@ -85,20 +83,14 @@ describe("Agents UI contracts", () => {
     expect(() => assertAgentDraftPreference({ 'unscoped': { text: "x" } })).toThrow();
     expect(() => assertAgentDraftPreference({ '["dev","a"]': { text: "x", pendingId: "", onboarding: "", intent: "task", modelCall: true } })).toThrow();
   });
-  test("the space route never leaks a selected user conversation", () => {
-    const address = workspaceRouteUrl({ workspace: "agents", agent: "agent/a", environment: "dev", session: "user-chat" });
-    expect(address).toBe("/agents?environment=dev&agent=agent%2Fa");
-    expect(readWorkspaceRoute(new URL(address, "http://localhost"))).toMatchObject({ workspace: "agents", agent: "agent/a", session: "" });
-  });
-  test("orbits keep ABot centered and move slowly with finite mobile positions", () => {
-    expect(agentOrbitPoint(0, 13, 0, 1200, 800)).toEqual(agentOrbitPoint(0, 13, 60, 1200, 800));
-    const before = agentOrbitPoint(1, 13, 0, 1200, 800), after = agentOrbitPoint(1, 13, 1, 1200, 800);
-    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(4);
-    for (let index = 0; index < 22; index++) { const point = agentOrbitPoint(index, 22, 0, 375, 700); expect(Number.isFinite(point.x)).toBe(true); expect(point.x).toBeGreaterThan(0); expect(point.x).toBeLessThan(375); }
+  test.each(["agents", "home"])("the %s agent address never leaks a selected user conversation", (workspace) => {
+    const address = workspaceRouteUrl({ workspace, agent: "agent/a", environment: "dev", session: "user-chat" });
+    expect(address).toBe("/home?environment=dev&agent=agent%2Fa");
+    expect(readWorkspaceRoute(new URL(address, "http://localhost"))).toMatchObject({ workspace: "home", agent: "agent/a", session: "" });
   });
   test("ABot is a round mint Pebbles coordinator, separate from the existing Spark feature", () => {
-    expect(agentPortrait({ id: "abot" })).toContain("agents-eyes");
-    expect(agentPortrait({ id: "abot" })).not.toContain("<img");
+    expect(renderAgentPortrait({ id: "abot" })).toContain("agents-eyes");
+    expect(renderAgentPortrait({ id: "abot" })).not.toContain("<img");
     expect(agentColor({ id: "abot" })).toBe("#91efde");
     expect(renderAgentMessages([{ id: "1", role: "abot", text: "Ready" }])).toContain(">ABot</span>");
   });
@@ -129,7 +121,7 @@ describe("Agents UI contracts", () => {
     expect(renderTaskControls(detail)).toContain('data-agents-action="cancel">End turn');
     expect(state).not.toMatch(/agents_plan_rejected|Stop task/);
   });
-  test("orbit preview adds work detail only when there is something current to show", () => {
+  test("agent preview adds work detail only when there is something current to show", () => {
     const current = { hasWork: true, mission: { status: "active", objective: "Check the three offers" }, latestAgentMessage: "I found the first offer." };
     expect(agentHoverWork({ ...current, workStatus: "working" })).toEqual({ label: "Working on", text: current.mission.objective });
     expect(agentHoverWork({ ...current, workStatus: "awaiting_approval" })).toEqual({ label: "Waiting for approval", text: "" });

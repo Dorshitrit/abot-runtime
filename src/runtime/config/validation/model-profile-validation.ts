@@ -1,6 +1,8 @@
 import { validateModelPluginConfig } from "../model-plugin-config.js";
 import {
+  isModelTableAccess,
   isRequestExecutionPolicyId,
+  MODEL_TABLE_ACCESS_SETTINGS,
   REQUEST_EXECUTION_POLICY_IDS,
 } from "../model-execution-policy.js";
 import { hasOwnValue, isRecord } from "../utils.js";
@@ -111,10 +113,13 @@ function validateModelExecutionPolicy(
   displayKey: string,
 ): void {
   const hasUnsupportedExecutionField = Object.keys(execution).some(
-    (key) => key !== "policy",
+    (key) => key !== "policy" && key !== "tables",
   );
   if (hasUnsupportedExecutionField) {
-    issues.push(`${displayKey} may contain only: policy`);
+    issues.push(`${displayKey} may contain only: policy, tables`);
+  }
+  if (hasOwnValue(execution, "tables") && !isModelTableAccess(execution.tables)) {
+    issues.push(`${displayKey}.tables must be one of: ${MODEL_TABLE_ACCESS_SETTINGS.join(", ")}`);
   }
   const hasUnsupportedExecutionPolicy =
     hasOwnValue(execution, "policy") &&

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { MODEL_STEPS } from "../../shared/model-steps.js";
 import type { ModelGatewayClient } from "../ports.js";
+import type { WorkerCapabilityDescriptor } from "../orchestration/worker-capabilities/index.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { SUPERVISOR_WORKER_V1_EXECUTION_POLICY } from "../request/role-executor-composition.js";
 import { runWorkerDecision } from "../steps/worker-decision/run.js";
@@ -40,10 +41,10 @@ function output(value: unknown) {
   return { text: JSON.stringify({ decision: value }), meta: {} };
 }
 
-async function fixture() {
+async function fixture(capability: WorkerCapabilityDescriptor = descriptor) {
   const base = await createSuperCompactionSourceFixture("worker-fusion-request", RAW_EVIDENCE);
   const invoke = vi.fn<ModelGatewayClient["invoke"]>();
-  const capabilities = Object.freeze([descriptor]);
+  const capabilities = Object.freeze([capability]);
   const request = createTestRequestExecutionScope({
     ...base.request,
     runnerConfig: {
@@ -110,6 +111,7 @@ test("default SUPER assesses evidence and selects once, then discloses controls 
       } });
     }
     expect(input.modelStep).toBe(MODEL_STEPS.CAPABILITY_CONTROLS);
+    expect(input.onToken).toBeUndefined();
     expect(JSON.stringify(input.messages)).toContain("Observe the remaining requested range.");
     return output({ action: "invoke_capability", controls: { start: 10_000 } });
   });
@@ -121,6 +123,31 @@ test("default SUPER assesses evidence and selects once, then discloses controls 
   expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
     MODEL_STEPS.WORKER_DECISION, MODEL_STEPS.CAPABILITY_CONTROLS,
   ]);
+});
+
+test("SUPER discards the entire looping selection and only accepts the replacement decision", async () => {
+  const f = await fixture(Object.freeze({ ...descriptor, selectionControlIds: ["start"] }));
+  const item = (start: number) => ({
+    capabilityId: descriptor.capabilityId, intent: "Inspect this range.", selectionControls: { start },
+  });
+  f.invoke.mockImplementationOnce(async input => {
+    input.onToken?.('{"decision":{"selection":{"action":"continue","invocations":[');
+    input.onToken?.(JSON.stringify(item(12)));
+    for (let i = 0; i < 8; i++) input.onToken?.("," + JSON.stringify(item(23)));
+    expect(input.abortSignal.aborted).toBe(true);
+    // Even a gateway that resolves after local cancellation must lose its whole response.
+    return output({ assessment: assessment(true), selection: { action: "continue", ...item(12) } });
+  }).mockResolvedValueOnce(output({ assessment: assessment(false), selection: { action: "task_completed" } }));
+
+  const result = await runWorkerDecision(f.request, f.options);
+  expect(result.action).toBe("return_result");
+  expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
+    MODEL_STEPS.WORKER_DECISION, MODEL_STEPS.WORKER_DECISION,
+  ]);
+  const [[first], [second]] = f.invoke.mock.calls;
+  expect(second.messages).toBe(first.messages);
+  expect(second.abortSignal.aborted).toBe(false);
+  expect(f.request.abortSignal.aborted).toBe(false);
 });
 
 test("default SUPER ready evidence returns a factual report without another model call", async () => {

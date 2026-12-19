@@ -93,6 +93,8 @@ export function tableReferences(restored?: unknown) {
   // Never checkpoint the text or grant access to a new version through an old page.
   type Summary = { revision: number; hasDetails: boolean };
   let summary: Summary | undefined;
+  // A delivered structure is valid for this decision only. It is never checkpointed as a read.
+  let insertTarget: Pick<TableIdentity, "id" | "name" | "schemaRevision"> | undefined;
   // Pending results cannot authorize another operation in their batch or survive a checkpoint.
   const pending = new Map<string, DetailProgress>();
 
@@ -108,6 +110,13 @@ export function tableReferences(restored?: unknown) {
     if (!seen || seen.schemaRevision !== table.schemaRevision) staleTable();
     if (seen.nameDigest !== digestName(table.name)) staleTable();
     if (wholeTable && seen.revision !== table.revision) staleTable();
+  }
+
+  function requireInsert(table: TableView) {
+    const target = insertTarget;
+    insertTarget = undefined;
+    if (!target) return requireTable(table, false);
+    if (target.id !== table.id || target.name !== table.name || target.schemaRevision !== table.schemaRevision) staleTable();
   }
 
   function rememberRow(ref: string, table: TableView, row: RowView, offsets: Record<string, number>) {
@@ -138,7 +147,10 @@ export function tableReferences(restored?: unknown) {
     return { id, tableId, target, deletedAt };
   }
 
-  return { rememberTable, requireTable, rememberRow, requireRow, rememberTrash, requireTrash,
+  return { rememberTable, requireTable, requireInsert, rememberRow, requireRow, rememberTrash, requireTrash,
+    observeInsertTarget(table: TableView | undefined) {
+      insertTarget = table && { id: table.id, name: table.name, schemaRevision: table.schemaRevision };
+    },
     observeNotes(current: Summary | undefined) {
       summary = current && { revision: current.revision, hasDetails: current.hasDetails };
     },

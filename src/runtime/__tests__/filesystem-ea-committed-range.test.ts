@@ -56,7 +56,7 @@ test.each([false, true])("append after creation checks the current version (chan
   const created = await create.prepared.execute();
   if (created.status !== "executed") throw new Error("expected_creation");
   const controls = { path, range_ref: created.result.data?.range_ref };
-  const insert = await request.prepareBody("insert_text_after", controls, "last\n");
+  const insert = await request.prepareBody("insert_text_after", { ...controls, placement: "inline" }, "last\n");
   expect(insert.source.context).toMatchObject({ mode: "append_after", anchorSuffix: "first\n" });
   if (!changed) {
     expect(await insert.prepared.execute()).toMatchObject({ result: { ok: true } });

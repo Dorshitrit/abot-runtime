@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { applyDraftMutation, createEmptyAutomationDefinition, parseDraftMutation } from "../automations/draft-mutations.js";
 import type { ToolNode } from "../automations/definition-contracts.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { readAutomationNodePatch, renderAutomationNodeInspector, renderAutomationToolInputs, operationIdentity } from "../../web-ui/app/components/automations/node-inspector.js";
 

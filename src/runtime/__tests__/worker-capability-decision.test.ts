@@ -1509,14 +1509,14 @@ describe("generic Worker capability decision boundary", () => {
       intent: "Observe once.",
       controls: {},
     });
-    const secondCall = ledger
-      .current()
-      .state.calls.find((candidate) => candidate.callId === firstCall.callId);
-    if (!secondCall) throw new Error("resumed Worker call missing");
-    const secondBinding = createBinding(ledger, secondCall, adapter);
-    await secondBinding.execute({
+    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute({
       capabilityId: adapter.descriptor.capabilityId,
       intent: "Observe again.",
+      controls: {},
+    });
+    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute({
+      capabilityId: adapter.descriptor.capabilityId,
+      intent: "Observe a third time.",
       controls: {},
     });
     const warningHead = ledger.current();
@@ -1541,7 +1541,7 @@ describe("generic Worker capability decision boundary", () => {
       expect.objectContaining({
         kind: "runtime_operation_supervision_v1",
         stage: "warning",
-        originExecutionId: "capability-execution-2",
+        originExecutionId: "capability-execution-3",
       }),
     ]);
     const supervisionEvidence = runtimeMessageByKind(
@@ -1559,14 +1559,14 @@ describe("generic Worker capability decision boundary", () => {
       },
       entries: [
         {
-          originExecutionId: "capability-execution-2",
+          originExecutionId: "capability-execution-3",
           notice: {
             stage: "warning",
-            originExecutionId: "capability-execution-2",
+            originExecutionId: "capability-execution-3",
           },
           evidence: {
             kind: "existing_exact_capability_result_lane",
-            executionId: "capability-execution-2",
+            executionId: "capability-execution-3",
           },
         },
       ],
@@ -1579,7 +1579,7 @@ describe("generic Worker capability decision boundary", () => {
     );
     expect(
       requestResults.results.find(
-        ({ executionId }) => executionId === "capability-execution-2",
+        ({ executionId }) => executionId === "capability-execution-3",
       ),
     ).toMatchObject({
       adapterResult: {
@@ -1594,7 +1594,7 @@ describe("generic Worker capability decision boundary", () => {
       capabilitySource: capabilitySource(ledger, warningBinding, warningHead),
       selectedCapabilityExecution: {
         capabilityId: adapter.descriptor.capabilityId,
-        intent: "Observe a third time.",
+        intent: "Observe a fourth time.",
         guidance: "",
       },
     });
@@ -1632,17 +1632,17 @@ describe("generic Worker capability decision boundary", () => {
       ),
     };
 
-    const firstBinding = createBinding(ledger, firstCall, adapter);
-    await firstBinding.execute({
-      capabilityId: adapter.descriptor.capabilityId,
+    await createBinding(ledger, firstCall, adapter).execute({
+      capabilityId: adapter.descriptor.capabilityId, controls: {},
       intent: "Observe the bounded value once.",
-      controls: {},
     });
-    const firstCallSecondActivation = requireActiveWorkerCall(ledger);
-    await createBinding(ledger, firstCallSecondActivation, adapter).execute({
-      capabilityId: adapter.descriptor.capabilityId,
+    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute({
+      capabilityId: adapter.descriptor.capabilityId, controls: {},
+      intent: "Observe the bounded value twice.",
+    });
+    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute({
+      capabilityId: adapter.descriptor.capabilityId, controls: {},
       intent: "Observe the bounded value again.",
-      controls: {},
     });
     const warnedFirstCall = requireActiveWorkerCall(ledger);
     await commit(ledger, {
@@ -1689,7 +1689,7 @@ describe("generic Worker capability decision boundary", () => {
       intervenedCall,
     );
     const originResult = results.results.find(
-      ({ executionId }) => executionId === "capability-execution-2",
+      ({ executionId }) => executionId === "capability-execution-3",
     );
     if (!originResult) throw new Error("supervision origin summary missing");
     expect(originResult).not.toHaveProperty("adapterResult");
@@ -1739,7 +1739,7 @@ describe("generic Worker capability decision boundary", () => {
 
     const invoke = createWorkerEvidenceModel(async (input) => {
       expect(input.modelStep).toBe(WORKER_RESULT_MODEL_STEP);
-      return { text: "Returned the exact value established by capability-execution-2.", meta: {} };
+      return { text: "Returned the exact value established by capability-execution-3.", meta: {} };
     });
     invoke.withEvidenceDecisions(false);
     const request = createRequest(invoke, { contextWindowTokens: 32_000 });
@@ -1775,22 +1775,22 @@ describe("generic Worker capability decision boundary", () => {
         },
         entries: [
           {
-            originExecutionId: "capability-execution-2",
+            originExecutionId: "capability-execution-3",
             notice: {
               stage: "intervention",
-              originExecutionId: "capability-execution-2",
+              originExecutionId: "capability-execution-3",
             },
             evidence: {
               kind: "embedded_cross_call_exact_result",
               acceptedAction: {
-                executionId: "capability-execution-2",
+                executionId: "capability-execution-3",
                 capabilityId: adapter.descriptor.capabilityId,
                 controls: {},
                 declaredEffect: "observation",
                 workingDirectory: "project",
               },
               receipt: {
-                executionId: "capability-execution-2",
+                executionId: "capability-execution-3",
                 callId: firstCall.callId,
               },
               adapterResult: {

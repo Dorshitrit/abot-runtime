@@ -46,6 +46,7 @@
           }
         },
         "calendar_list_events": {
+          "searchKeywords": ["appointments"],
           "description": "List events in a Google calendar by start time.",
           "routingCapability": "semantic_lookup",
           "skills": [],
@@ -95,6 +96,7 @@
           }
         },
         "calendar_get_event": {
+          "searchKeywords": ["appointment", "meeting"],
           "description": "Read details of one Google Calendar event.",
           "routingCapability": "semantic_lookup",
           "skills": [],
@@ -127,6 +129,7 @@
           }
         },
         "calendar_search_events": {
+          "searchKeywords": ["appointments", "meetings"],
           "description": "Search visible Google Calendar events by text.",
           "routingCapability": "semantic_lookup",
           "skills": [],
@@ -159,6 +162,7 @@
           }
         },
         "calendar_suggest_time": {
+          "searchKeywords": ["slots"],
           "description": "Find times that are free for the requested attendees.",
           "routingCapability": "semantic_lookup",
           "skills": [],

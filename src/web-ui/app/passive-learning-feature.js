@@ -3,12 +3,15 @@ import { createCollectionConsentGate } from "./components/passive-learning/colle
 import { createPassiveLearningController } from "./controllers/passive-learning-controller.js";
 import { createPassiveLearningHome } from "./components/passive-learning/home.js";
 import { createPassiveLearningMemory } from "./components/passive-learning/memory.js";
+import { mountMemoryCandidates } from "./components/long-term-memory/candidates.js";
 import { selectLearningView } from "./components/passive-learning/workspace-view.js";
 
 export function createPassiveLearningFeature({
   client,
   getEnvironmentId,
   learningRoot,
+  memoryRoot,
+  onMemoryPromoted,
   openLearning,
   showActivityMemories,
   openComputerAccess,
@@ -17,6 +20,7 @@ export function createPassiveLearningFeature({
 }) {
   let home;
   let memory;
+  let candidates;
   let collectionConsent;
   let macConsent;
   function renderViews(snapshot) {
@@ -24,11 +28,13 @@ export function createPassiveLearningFeature({
     macConsent?.update(snapshot);
     home?.render(snapshot);
     memory?.render(snapshot);
+    candidates?.render(snapshot);
   }
   const controller = createPassiveLearningController({
     client,
     getEnvironmentId,
     isRuntimeReady,
+    onMemoryPromoted,
     render: (snapshot) => {
       renderViews(snapshot);
       onChange();
@@ -58,6 +64,7 @@ export function createPassiveLearningFeature({
     openComputerAccess,
   });
   memory.mount(learningRoot);
+  candidates = mountMemoryCandidates(memoryRoot, actions);
   return Object.freeze({
     ...actions,
     setWorkspace(workspace) {

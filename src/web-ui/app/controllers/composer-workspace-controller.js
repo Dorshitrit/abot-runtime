@@ -8,6 +8,7 @@ export function createComposerWorkspaceController({
   createSessionId = createWebSessionId, onSessionCreated = () => {},
   drafts = createComposerDrafts(),
 }) {
+  const chatPlaceholder = dom.composerInput.placeholder;
   const surfaces = [{ element: dom.composerForm, homeHost: homeComposerHost,
     chatHost: dom.composerForm.parentElement, nextSibling: dom.composerForm.nextSibling }];
   if (homeSetupHost && dom.runtimeSetupGuide) surfaces.push({
@@ -48,6 +49,7 @@ export function createComposerWorkspaceController({
     if (isHome()) homeView.detach();
     else chatView.detach();
     workspace = next;
+    dom.composerInput.placeholder = isHome() ? "Start a conversation with ABot…" : chatPlaceholder;
     if (isHome()) homeView.display();
     else chatView.display();
     for (const surface of surfaces) moveSurface(surface);

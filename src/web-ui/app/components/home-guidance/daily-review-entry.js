@@ -7,7 +7,9 @@ export function createDailyReviewEntry({ container, onOpen }) {
   root.innerHTML = `<div class="home-guidance-copy"><h3 class="home-row-title">Saved memories</h3>
     <p class="home-row-detail"></p></div>
     <button type="button" class="home-text-button" data-review-open>Review memories</button>`;
-  container.prepend(root);
+  const overview = container.querySelector(".home-overview");
+  if (overview) container.insertBefore(root, overview);
+  else container.prepend(root);
   const button = root.querySelector("[data-review-open]");
   button.addEventListener("click", () => void onOpen());
   return {

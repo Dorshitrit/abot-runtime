@@ -44,7 +44,7 @@ function createFixture() {
   };
   const job: SchedulerJob = {
     id: "job",
-    environmentId: "environment",
+    environmentId: config.runtimeId,
     sessionId: "current-session",
     title: "Reminder",
     prompt: "Future active request",
@@ -115,10 +115,10 @@ function createFixture() {
     },
   };
   const module = createSchedulingToolModule(service, config, ready);
-  const authorize = async (action: string) => {
+  const authorize = async (action: string, toolPermissionMode: "ask" | "full_access" = "full_access") => {
     const binding = await module.adapter!.executionBinding!({ tool: "schedules", params: { action, jobId: job.id } },
-      { toolPermissionMode: "ask", sessionId: job.sessionId });
-    context.executionAuthority = { toolPermissionMode: "ask", executionIdentity: binding.identity };
+      { toolPermissionMode, sessionId: "current-session" });
+    context.executionAuthority = { toolPermissionMode, executionIdentity: binding.identity };
     service.get.mockClear();
     ready.mockClear();
   };
@@ -137,14 +137,15 @@ const createParams = {
 
 describe("native scheduling tool binding", () => {
   test("binds creation to the current request session, selected model and mode without accepting a permission override", async () => {
-    const { module, service, context, ready } = createFixture();
+    const { module, service, context, ready, authorize } = createFixture();
+    await authorize("create", "ask");
     const result = await module.implementation(
       {
         ...createParams,
         sessionId: "foreign-session",
         modelProfileId: "foreign-model",
         agentMode: "fast",
-        toolPermissionMode: "ask",
+        toolPermissionMode: "full_plus",
       },
       context,
     );
@@ -156,12 +157,10 @@ describe("native scheduling tool binding", () => {
       prompt: "Future active request",
       modelProfileId: "selected",
       agentMode: "deep",
+      toolPermissionMode: "ask",
       timeZone: "Asia/Jerusalem",
       schedule: { kind: "weekly", at: "09:00", weekdays: [3, 6] },
     });
-    expect(service.create.mock.calls[0][0]).not.toHaveProperty(
-      "toolPermissionMode",
-    );
     for (const operation of module.normalInvocation.operations) {
       expect(operation.input.properties).not.toHaveProperty(
         "toolPermissionMode",
@@ -175,7 +174,8 @@ describe("native scheduling tool binding", () => {
   });
 
   test("uses the effective default model when runtime configuration overrides the client preference", async () => {
-    const { config, service, context, ready } = createFixture();
+    const { config, service, context, ready, authorize } = createFixture();
+    await authorize("create");
     config.models!.defaults!.overrideClientPreference = true;
     const module = createSchedulingToolModule(service, config, ready);
     expect((await module.implementation(createParams, context)).ok).toBe(true);
@@ -185,7 +185,8 @@ describe("native scheduling tool binding", () => {
   test.each(["once", "daily", "weekly", "monthly"])(
     "requires an exact time before creating a %s schedule",
     async (scheduleKind) => {
-      const { module, service, context } = createFixture();
+      const { module, service, context, authorize } = createFixture();
+      await authorize("create");
       const result = await module.implementation(
         { ...createParams, scheduleKind, at: undefined },
         context,
@@ -201,7 +202,8 @@ describe("native scheduling tool binding", () => {
   test.each(["daily", "weekly", "monthly"])(
     "requires an explicit time zone before creating a %s schedule",
     async (scheduleKind) => {
-      const { module, service, context } = createFixture();
+      const { module, service, context, authorize } = createFixture();
+      await authorize("create");
       for (const timeZone of [undefined, "", "   "]) {
         const result = await module.implementation(
           { ...createParams, scheduleKind, dayOfMonth: 5, timeZone },
@@ -221,7 +223,8 @@ describe("native scheduling tool binding", () => {
     { scheduleKind: "once", at: "2026-09-07T09:00:00+03:00" },
     { scheduleKind: "interval", everyMs: 60_000 },
   ])("allows $scheduleKind without a calendar time zone", async (timing) => {
-    const { module, service, context } = createFixture();
+    const { module, service, context, authorize } = createFixture();
+    await authorize("create");
     const result = await module.implementation(
       { ...createParams, ...timing, timeZone: undefined },
       context,
@@ -235,8 +238,8 @@ describe("native scheduling tool binding", () => {
     });
   });
 
-  test.each(["get", "update", "pause", "resume", "cancel", "run_now"])(
-    "does not allow %s to access another conversation's Job",
+  test.each(["list", "get", "update", "pause", "resume", "cancel", "run_now"])(
+    "does not allow unbound %s to access schedules",
     async (action) => {
       const { module, service, context, job } = createFixture();
       service.get.mockResolvedValue({ ...job, sessionId: "another-session" });
@@ -246,8 +249,9 @@ describe("native scheduling tool binding", () => {
       );
       expect(result).toMatchObject({
         ok: false,
-        error: "schedule_job_not_found",
+        error: "schedule_execution_authority_required",
       });
+      expect(service.list).not.toHaveBeenCalled();
       expect(service.update).not.toHaveBeenCalled();
       expect(service.pause).not.toHaveBeenCalled();
       expect(service.resume).not.toHaveBeenCalled();
@@ -257,8 +261,9 @@ describe("native scheduling tool binding", () => {
     },
   );
 
-  test("listing is session-bound passive data without exposing future prompts or running jobs", async () => {
-    const { module, service, context, job } = createFixture();
+  test("lists accessible schedules without exposing future prompts or running jobs", async () => {
+    const { module, service, context, job, authorize } = createFixture();
+    await authorize("list");
     service.list.mockResolvedValue(
       Array.from({ length: 103 }, (_, index) => ({
         ...job,
@@ -270,9 +275,7 @@ describe("native scheduling tool binding", () => {
       context,
     );
     expect(result.ok).toBe(true);
-    expect(service.list).toHaveBeenCalledExactlyOnceWith({
-      sessionId: "current-session",
-    });
+    expect(service.list).toHaveBeenCalledExactlyOnceWith();
     const output = JSON.parse(result.content);
     expect(output.jobs).toHaveLength(100);
     expect(output.omittedCount).toBe(3);
@@ -291,8 +294,9 @@ describe("native scheduling tool binding", () => {
     ).toBe("read_only");
   });
 
-  test("details expose the exact owned Job and its run history as passive data", async () => {
-    const { module, service, context, job, run } = createFixture();
+  test("details expose the selected Job and its run history as passive data", async () => {
+    const { module, service, context, job, run, authorize } = createFixture();
+    await authorize("get");
     const older = { ...run, id: "older-run", scheduledAt: job.createdAt };
     const newestFirst = [run, older];
     service.listRuns.mockResolvedValue(newestFirst);
@@ -300,7 +304,15 @@ describe("native scheduling tool binding", () => {
       { action: "get", jobId: "job" },
       context,
     );
-    expect(JSON.parse(result.content)).toEqual({ job, runs: [older, run] });
+    const details = JSON.parse(result.content);
+    expect(details.job).toMatchObject({
+      id: job.id, prompt: job.prompt, schedule: job.schedule, nextRunAt: "2026-09-06T09:00:00.000+03:00",
+    });
+    expect(details.runs).toMatchObject([
+      { id: older.id, scheduledAt: "2026-09-05T03:00:00.000+03:00" },
+      { id: run.id, scheduledAt: "2026-09-06T09:00:00.000+03:00" },
+    ]);
+    expect(result.content).not.toMatch(/"sessionId"|"requestId"/);
     expect(newestFirst).toEqual([run, older]);
     expect(service.listRuns).toHaveBeenCalledExactlyOnceWith("job", {
       limit: 20,
@@ -310,7 +322,7 @@ describe("native scheduling tool binding", () => {
   });
 
   test.each(["pause", "resume", "cancel", "run_now"])(
-    "dispatches %s only after checking the owned Job",
+    "dispatches %s only after checking the selected Job",
     async (action) => {
       const { module, service, context, authorize } = createFixture();
       await authorize(action);

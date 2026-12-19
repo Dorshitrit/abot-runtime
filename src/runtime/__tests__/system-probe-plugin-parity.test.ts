@@ -1,7 +1,7 @@
 import { expectLegacyAndFullPlusInventories } from "./full-plus-inventory-fixture.js";
 import { describe, expect, test, vi } from "vitest";
 
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { createDefaultToolRegistry } from "../default-environment-adapters.js";
 import { loadPublicRuntimeConfig } from "./public-runtime-config-fixture.js";
 import { loadBundledPluginEntrypoint } from "./public-plugin-test-support.js";
 

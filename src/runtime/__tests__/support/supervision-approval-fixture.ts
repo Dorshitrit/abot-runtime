@@ -159,7 +159,7 @@ export function supervisionApprovalFixture() {
         });
       if (steering.snapshot().version > 0 || selected)
         return encode({ action: "respond" });
-      if (needsSource && (rootTurns === 2 || rootTurns === 3))
+      if (needsSource && rootTurns <= 4)
         return encode({
           action: "invoke_capability",
           capabilityId: "read_source",
@@ -171,7 +171,7 @@ export function supervisionApprovalFixture() {
         capabilityId: descriptor.capabilityId,
         operationObjective: `Apply only ${TARGET}.`,
         controlsEvidenceExecutionIds: needsSource
-          ? ["capability-execution-2"]
+          ? ["capability-execution-3"]
           : [],
         ...(!needsSource ? { workingDirectory: "." } : {}),
       });

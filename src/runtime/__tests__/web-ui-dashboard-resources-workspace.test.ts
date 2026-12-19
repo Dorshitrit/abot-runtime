@@ -21,7 +21,7 @@ const attention = {
   error: "", mutation: "", mutationError: "", message: "", loading: false,
   picker: { open: false },
 };
-function createWorkspace(width = 1280) {
+function createWorkspace(width = 720) {
   const h = createHomeWidgetsHarness(width);
   const actions = {
     createJob: vi.fn(), continueConversation: vi.fn(), openJobs: vi.fn(),

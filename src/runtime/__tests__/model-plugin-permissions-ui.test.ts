@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { createConfigWorkspace } from "../../web-ui/app/components/config-workspace.js";
 // prettier-ignore
@@ -132,6 +133,134 @@ function harness(
   workspace.bind();
   return { configDashboard, saveFile, workspace };
 }
+
+describe("Supervisor access to Tables", () => {
+  function controls(panel: ReturnType<typeof element>) {
+    const root = new FakeElement("section", {} as ConstructorParameters<typeof FakeElement>[1]);
+    root.innerHTML = panel.innerHTML;
+    return {
+      route: root.querySelector('select[data-value-type="execution-policy"]')!,
+      tables: root.querySelector('select[aria-describedby="configModelTablesHelp"]'),
+    };
+  }
+
+  test.each([undefined, "supervisor-worker-v1"])("opts one model in and out on the %s route", async (policy) => {
+    const original = model("alpha", {
+      ...(policy ? { execution: { policy } } : {}),
+      plugins: { deny: ["memory"] },
+    });
+    const payload = dashboard([structuredClone(original), model("beta")]);
+    const { workspace, configDashboard, saveFile } = harness({
+      loadDashboard: async () => structuredClone(payload),
+    });
+    await workspace.load();
+    const { tables } = controls(configDashboard);
+    expect(tables?.disabled).toBe(false);
+    expect(tables?.querySelector("option[selected]")?.textContent).toBe("Off");
+    expect(tables?.querySelectorAll("option").map((item) => item.value)).toEqual(["", "enabled"]);
+    expect(configDashboard.innerHTML).toContain("Requires Agent access in Tables for this environment");
+    expect(configDashboard.innerHTML).toContain("read, create, edit, delete and restore lists and tables without approval");
+    expect(configDashboard.innerHTML).toContain("Supervisor models cannot access Agent Notes");
+    expect(configDashboard.innerHTML).toContain("Data may go to cloud models.");
+    tables!.value = "enabled";
+    configDashboard.dispatch("change", tables);
+    configDashboard.dispatch("click", action("save-file", "alpha"));
+    await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
+    const updated = {
+      ...original.config,
+      execution: { ...(policy ? { policy } : {}), tables: "enabled" },
+    };
+    expect(saveFile.mock.calls[0]![0]).toEqual({
+      kind: "model", id: "alpha", expectedRevision: "alpha-revision", config: updated,
+    });
+    payload.dashboard.files.models[0]!.config = updated;
+    await vi.waitFor(() => expect(workspace.hasUnsavedChanges()).toBe(false));
+    await workspace.load();
+    workspace.selectModel("beta");
+    expect(controls(configDashboard).tables?.querySelector("option[selected]")?.value).toBe("");
+    workspace.selectModel("alpha");
+    const saved = controls(configDashboard).tables!;
+    expect(saved.querySelector("option[selected]")?.textContent).toBe("On");
+    saved.value = "";
+    configDashboard.dispatch("change", saved);
+    configDashboard.dispatch("click", action("save-file", "alpha"));
+    await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(2));
+    expect(saveFile.mock.calls[1]![0].config).toEqual(original.config);
+  });
+
+  test.each([
+    { tables: "enabled", label: "On" },
+    { tables: "disabled", label: "Off" },
+  ])("changing routes preserves the saved $tables setting", async ({ tables, label }) => {
+    const payload = dashboard([model("alpha", { execution: { tables } })]);
+    const { workspace, configDashboard, saveFile } = harness({ loadDashboard: async () => payload });
+    await workspace.load();
+    const current = controls(configDashboard);
+    expect(current.tables?.querySelector("option[selected]")?.textContent).toBe(label);
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+    current.route.value = "execution-agent-v1";
+    configDashboard.dispatch("change", current.route);
+    expect(controls(configDashboard).tables).toBeNull();
+    configDashboard.dispatch("click", action("save-file", "alpha"));
+    await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
+    expect(saveFile.mock.calls[0]![0].config).toMatchObject({
+      execution: { policy: "execution-agent-v1", tables },
+    });
+  });
+
+  test("reverting a draft opt-in preserves a saved opt-out even after a redraw", async () => {
+    const payload = dashboard([model("alpha", { execution: { tables: "disabled" } }), model("beta")]);
+    const { workspace, configDashboard } = harness({ loadDashboard: async () => payload });
+    await workspace.load();
+    const initial = controls(configDashboard).tables!;
+    initial.value = "enabled";
+    configDashboard.dispatch("change", initial);
+    expect(workspace.hasUnsavedChanges()).toBe(true);
+    workspace.selectModel("beta");
+    workspace.selectModel("alpha");
+    const draft = controls(configDashboard).tables!;
+    draft.value = draft.querySelectorAll("option").find((item) => item.textContent === "Off")!.value;
+    configDashboard.dispatch("change", draft);
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+  });
+
+  test("uses the current route draft and retains the Supervisor setting across a route switch", async () => {
+    const payload = dashboard([model("alpha", { execution: { tables: "enabled" } })]);
+    const { workspace, configDashboard } = harness({ loadDashboard: async () => payload });
+    await workspace.load();
+    const { route } = controls(configDashboard);
+    route.value = "execution-agent-v1";
+    configDashboard.dispatch("change", route);
+    const ea = controls(configDashboard);
+    expect(ea.tables).toBeNull();
+    ea.route.value = "supervisor-worker-v1";
+    configDashboard.dispatch("change", ea.route);
+    expect(controls(configDashboard).tables?.querySelector("option[selected]")?.value).toBe("enabled");
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+  });
+
+  test.each([
+    { execution: { tables: "disabled" }, selected: "Off", locked: true, routeLocked: false },
+    { execution: { tables: "enabled" }, selected: "On", locked: true, routeLocked: false },
+    { execution: {}, selected: "Off", locked: true, routeLocked: true },
+    { execution: { policy: "supervisor-worker-v1" }, selected: "On", locked: false, routeLocked: true },
+    { execution: { policy: "execution-agent-v1" }, selected: undefined, locked: undefined, routeLocked: true },
+  ])("respects inline execution overrides on a linked model $execution", async ({ execution, selected, locked, routeLocked }) => {
+    const payload = dashboard([model("alpha", {
+      execution: { tables: execution.tables === "enabled" ? "disabled" : "enabled" },
+    })]);
+    Object.assign(payload.dashboard.files.runtime.config, {
+      models: { profiles: { alpha: { configRef: "./models/alpha.json", execution } } },
+    });
+    const { workspace, configDashboard } = harness({ loadDashboard: async () => payload });
+    await workspace.load();
+    const { tables, route } = controls(configDashboard);
+    expect(tables?.disabled).toBe(locked);
+    expect(tables?.querySelector("option[selected]")?.textContent).toBe(selected);
+    expect(route.disabled).toBe(routeLocked);
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+  });
+});
 
 describe("model plugin restrictions", () => {
   test("starts collapsed and exposes granular switches with read-only broad rules", () => {

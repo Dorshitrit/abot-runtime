@@ -1,23 +1,29 @@
-.spark-companion { position: fixed; left: calc(var(--workspace-rail-width, 166px) + 12px); bottom: 70px; z-index: 45; color: var(--text); }
+.spark-companion { position: fixed; left: calc(var(--workspace-rail-width) + 12px); bottom: 70px; z-index: 45; color: var(--text); }
 .spark-companion button, .spark-companion select, .spark-companion textarea { font: inherit; }
-.spark-pet { --pet-size: 43px; display: block; width: var(--pet-size); height: var(--pet-size); flex-shrink: 0; transform: rotate(-3deg); filter: drop-shadow(0 3px 4px #0002); }
+.spark-launcher .spark-orbit { width: 43px; height: 43px; }
 .spark-launcher { position: relative; display: grid; place-items: center; width: 60px; height: 60px; padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); }
 .spark-launcher:hover { background: var(--panel); border-color: var(--line-strong); }
 .spark-rail-launcher { width: 100%; flex: none; }
+@media (min-width: 761px) {
+  :root:not([data-navigation="icons"]) .spark-rail-launcher { padding-top: 10px; border-top: 1px solid var(--line); }
+}
 .spark-rail-launcher:empty { display: none; }
 .spark-launcher { touch-action: none; user-select: none; }
 .spark-launcher-dragging { cursor: grabbing; }
-.workspace-rail button.spark-launcher { display: flex; width: 100%; height: 52px; padding: 5px 10px; gap: 14px; border-radius: 8px; }
 .spark-launcher-floating { position: fixed; z-index: 45; touch-action: none; }
 .spark-launcher-floating, .spark-launcher-floating:hover { border: 0; background: transparent; box-shadow: none; }
 .spark-launcher-floating .spark-launcher-label { display: none; }
-.spark-rail-launcher .spark-pet { --pet-size: 34px; }
-.spark-launcher-label { font-size: 12px; }
+.spark-rail-launcher .spark-orbit { width: 25px; height: 25px; }
+.spark-launcher-label { font-size: var(--font-size-md); font-weight: 550; letter-spacing: .04em; }
 .spark-rail-launcher .spark-unread { top: 3px; right: 5px; }
+:root[data-navigation="icons"] .spark-rail-launcher .spark-unread { top: auto; bottom: -1px; right: -3px; }
+@media (max-width: 760px) {
+  .spark-rail-launcher .spark-unread { top: -2px; right: -2px; }
+}
 .spark-unread { position: absolute; right: -5px; top: -5px; min-width: 22px; height: 22px; display: grid; place-items: center; padding: 0 5px; background: var(--accent); color: var(--bg); border: 2px solid var(--bg); border-radius: 20px; font-size: 11px; font-weight: 600; }
 .spark-chat-panel { position: absolute; left: 0; bottom: 0; width: min(410px, calc(100vw - 24px)); height: min(560px, calc(100dvh - 32px)); min-height: 250px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px #0003; display: flex; flex-direction: column; overflow: hidden; }
 .spark-chat-header { display: flex; flex-shrink: 0; align-items: center; gap: 9px; padding: 9px 12px; border-bottom: 1px solid var(--line); background: transparent; }
-.spark-chat-header .spark-pet { --pet-size: 27px; filter: none; }
+.spark-chat-header .spark-orbit { width: 27px; height: 27px; }
 .spark-chat-header .spark-header-mascot { flex: 0 0 32px; width: 32px; height: 32px; overflow: visible; }
 .spark-chat-identity { flex: 1; min-width: 0; }
 .spark-chat-identity strong { color: var(--text-strong); font-size: 13px; font-weight: 550; }
@@ -140,18 +146,9 @@
 .spark-chat-settings [data-spark-clear] { color: var(--muted); background: transparent; }
 .spark-chat-settings .spark-settings-model-note { padding-top: 12px; border-top: 1px solid var(--line); }
 .spark-chat-settings [data-spark-settings-feedback]:empty { display: none; }
-.spark-is-working .spark-pet { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 45%, transparent)); }
-@keyframes spark-mascot-working {
-  0%, 100% { transform: translateX(0) rotate(-3deg); }
-  20%, 35% { transform: translateX(-2px) rotate(-8deg); }
-  65%, 80% { transform: translateX(2px) rotate(4deg); }
-}
 @keyframes spark-chat-enter { from { opacity: 0; transform: translateY(var(--spark-open-shift, 10px)); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: no-preference) {
   .spark-chat-panel:not([hidden]) { animation: spark-chat-enter .22s cubic-bezier(.2,.8,.2,1); }
-  .spark-launcher .spark-pet { transition: transform .18s ease; }
-  .spark-launcher:hover .spark-pet { transform: rotate(4deg) translateY(-2px); }
-  .spark-is-working .spark-pet { animation: spark-mascot-working 2.8s ease-in-out infinite; }
 }
 
 @media (max-width: 420px) {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { renderAutomationEditor } from "../../web-ui/app/components/automations/editor.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { renderAutomationToolIdentity } from "../../web-ui/app/components/automations/tool-identity.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const reference = { toolName: "web_search", operationId: "search_one", contractVersion: 2 };
 const operation = { ...reference, label: "Search real public Internet domains and return matching pages for one query", pluginName: "web_research",

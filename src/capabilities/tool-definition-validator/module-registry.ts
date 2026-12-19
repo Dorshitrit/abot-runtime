@@ -117,6 +117,11 @@ function parseToolAdapter(
     );
   }
   const adapter: ToolCallAdapter = {};
+  if (raw.savedPayloadOmissions !== undefined) {
+    if (typeof raw.savedPayloadOmissions !== "function" || typeof payloadContent !== "function")
+      throw new Error(`Invalid tool module for ${toolName} (adapter.savedPayloadOmissions)`);
+    adapter.savedPayloadOmissions = raw.savedPayloadOmissions as ToolCallAdapter["savedPayloadOmissions"];
+  }
   if (payloadContent !== undefined && typeof payloadContent !== "function") {
     throw new Error(`Invalid tool module for ${toolName} (adapter.payloadContent)`);
   }

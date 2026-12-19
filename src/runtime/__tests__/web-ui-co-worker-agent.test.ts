@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { transform } from "lightningcss";
 import { describe, expect, test, vi } from "vitest";
 import { DEFAULT_LEARNING_PREFERENCES } from "../passive-learning/store.js";
 // @ts-expect-error Browser component has no declarations.
@@ -6,7 +8,7 @@ import { coWorkerAgentState, coWorkerActivityStates } from "../../web-ui/app/com
 import { agentMarkup, renderAgent } from "../../web-ui/app/components/passive-learning/agent-view.js";
 // @ts-expect-error Browser component has no declarations.
 import { createAgentMotion } from "../../web-ui/app/components/passive-learning/agent-motion.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function status() {
   return { preferences: { enabled: false, processingPaused: true, proactiveEnabled: true, modelProfileId: "model" },
@@ -24,12 +26,39 @@ function rootFixture(compact = false) {
 }
 
 function expectPhaseState(root: FakeElement, phase: string, state: string) {
-  expect(root.querySelector(`[data-orbit-phase="${phase}"]`)?.attributes.get("data-phase-state")).toBe(state);
+  if (root.querySelector(".home-spark"))
+    expect(root.querySelector(`[data-orbit-phase="${phase}"]`)?.attributes.get("data-phase-state")).toBe(state);
+  else expect(root.querySelector(`[data-agent-phase="${phase}"]`)?.querySelector("summary")).toBeTruthy();
   expect(root.querySelector(`[data-agent-phase="${phase}"]`)?.attributes.get("data-phase-state")).toBe(state);
   expect(root.querySelector(`[data-agent-${phase}]`)?.attributes.get("data-phase-state")).toBe(state);
 }
 
 describe("Co-worker state and motion", () => {
+  test("Spark uses the current Appearance tokens for controls, statuses and knowledge", () => {
+    for (const filename of ["41-co-worker-agent.css", "39-passive-learning.css"]) {
+      const url = new URL(`../../web-ui/app/styles/${filename}`, import.meta.url);
+      const css = readFileSync(url, "utf8");
+      expect(() => transform({ filename, code: Buffer.from(css) })).not.toThrow();
+      expect(css).toContain("var(--accent)");
+      expect(css).toContain("var(--muted)");
+      expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i);
+    }
+  });
+
+  test("a visible budget warning survives the compact header and clears on recovery", () => {
+    const { root } = rootFixture();
+    const current = status();
+    current.proactive.state = "budget_limited";
+    renderAgent(root, { status: current });
+    const notice = root.querySelector("[data-agent-description]")!;
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toContain("Budget reached");
+    expect(root.querySelector('[data-activity-summary="proactive"]')?.textContent).toBe("Budget reached");
+    current.proactive.state = "waiting";
+    renderAgent(root, { status: current });
+    expect(notice.hidden).toBe(true);
+    expect(root.querySelector('[data-activity-summary="proactive"]')?.textContent).toBe("On");
+  });
   test("fresh learning requests a model before offering processing", () => {
     const fresh = { ...status(), preferences: DEFAULT_LEARNING_PREFERENCES };
     expect(coWorkerActivityStates(fresh).processing[0]).toBe("Choose a model");
@@ -75,14 +104,16 @@ describe("Co-worker state and motion", () => {
     const { root } = rootFixture();
     const snapshot = { status: status() };
     renderAgent(root, snapshot);
-    const core = root.querySelector(".co-worker-core");
+    const core = root.querySelector(".spark-orbit");
+    expect(core).toBeTruthy();
     renderAgent(root, { ...snapshot, saving: true });
-    expect(root.querySelector(".co-worker-core")).toBe(core);
+    expect(root.querySelector(".spark-orbit")).toBe(core);
   });
-  test.each([false, true])("each orbit marker matches its named phase in compact=%s", (compact) => {
+  test.each([false, true])("only Home retains orbit markers and both views reflect named phases in compact=%s", (compact) => {
     const { root } = rootFixture(compact);
     renderAgent(root, { status: status() });
-    expect(root.querySelectorAll("[data-orbit-phase]")).toHaveLength(3);
+    expect(root.querySelectorAll("[data-orbit-phase]")).toHaveLength(compact ? 3 : 0);
+    expect(root.querySelectorAll("[data-activity-summary]")).toHaveLength(compact ? 0 : 3);
     expect(root.querySelector('[data-agent-phase="collection"]')?.querySelector("span")?.textContent).toBe("Collection");
     expect(root.querySelector('[data-agent-phase="processing"]')?.querySelector("span")?.textContent).toBe("Learning");
     expect(root.querySelector('[data-agent-phase="proactive"]')?.querySelector("span")?.textContent).toBe("Proactive");
@@ -90,12 +121,31 @@ describe("Co-worker state and motion", () => {
     expectPhaseState(root, "processing", "off");
     expectPhaseState(root, "proactive", "ready");
   });
-  test("simultaneous activity updates each marker independently and settles without replacing it", () => {
-    const { root } = rootFixture();
+  test("the Home collection caption appears once across on, off and reconnecting states", () => {
+    const { root } = rootFixture(true);
+    const current = status();
+    const phase = root.querySelector('[data-agent-phase="collection"]')!;
+    const caption = phase.querySelector("span")!;
+    renderAgent(root, { status: current });
+    expect(caption.hidden).toBe(true);
+    expect(phase.querySelector("p")?.textContent).toBe("Collection stopped");
+    current.preferences.enabled = true;
+    current.state = "collecting";
+    renderAgent(root, { status: current });
+    expect(caption.hidden).toBe(false);
+    expect(phase.querySelector("p")?.textContent).toBe("Collecting");
+    renderAgent(root, {});
+    expect(caption.hidden).toBe(false);
+    expect(phase.querySelector("p")?.textContent).toBe("—");
+  });
+  test.each([false, true])("simultaneous activity updates independently without replacing markers in compact=%s", (compact) => {
+    const { root } = rootFixture(compact);
     const current = { ...status(), collectionState: "collecting", processing: true,
       preferences: { ...status().preferences, enabled: true, processingPaused: false },
       proactive: { state: "reviewing", proposals: [] } };
-    const markers = root.querySelectorAll("[data-orbit-phase]");
+    const selector = compact ? "[data-orbit-phase]" : "[data-activity-summary]";
+    const markers = root.querySelectorAll(selector);
+    expect(markers).toHaveLength(3);
     renderAgent(root, { status: current });
     for (const phase of ["collection", "processing", "proactive"]) expectPhaseState(root, phase, "active");
     current.collectionState = "disconnected";
@@ -111,7 +161,7 @@ describe("Co-worker state and motion", () => {
     renderAgent(root, { status: current });
     expectPhaseState(root, "collection", "waiting");
     expectPhaseState(root, "proactive", "attention");
-    for (const [index, marker] of root.querySelectorAll("[data-orbit-phase]").entries()) expect(marker).toBe(markers[index]);
+    for (const [index, marker] of root.querySelectorAll(selector).entries()) expect(marker).toBe(markers[index]);
   });
   test("an already running observation review remains active after processing is paused", () => {
     const { root } = rootFixture();
@@ -131,7 +181,10 @@ describe("Co-worker state and motion", () => {
     renderAgent(root, { status: current, statusError: "Disconnected" });
     for (const phase of ["collection", "processing", "proactive"]) expectPhaseState(root, phase, "attention");
     expect(root.querySelector("[data-agent-description]")?.textContent).toContain("last known");
+    expect(root.querySelectorAll("[data-activity-summary]").map(node => node.textContent)).toEqual(["Unknown", "Unknown", "Unknown"]);
     renderAgent(root, { status: current });
+    expect(root.querySelector("[data-agent-description]")?.hidden).toBe(true);
+    expect(root.querySelectorAll("[data-activity-summary]").map(node => node.textContent)).toEqual(["Stopped", "Paused", "Reviewing"]);
     expectPhaseState(root, "collection", "off");
     expectPhaseState(root, "processing", "off");
     expectPhaseState(root, "proactive", "active");

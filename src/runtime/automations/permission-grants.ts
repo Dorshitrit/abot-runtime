@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { requireUnarchivedAutomation } from "./archive-management.js";
-import type { SchedulerToolPermissionMode } from "../scheduler/tool-permission-mode.js";
 import type { OperationRef } from "./definition-contracts.js";
 import type { AutomationPersistence } from "./persistence.js";
 import type { AutomationGrantRecord } from "./storage-records.js";
@@ -13,7 +12,7 @@ export function sameOperation(left: OperationRef, right: OperationRef): boolean 
 
 export type GrantableAutomationOperation = Readonly<{
   operation: OperationRef;
-  requiredMode: SchedulerToolPermissionMode;
+  requiredMode: AutomationGrantRecord["mode"];
 }>;
 
 function operationKey(ref: OperationRef): string {
@@ -36,7 +35,7 @@ export function permitsAutomationOperation(
   environmentId: string,
   automationId: string,
   selected: OperationRef,
-  requiredMode: SchedulerToolPermissionMode,
+  requiredMode: AutomationGrantRecord["mode"],
 ): boolean {
   if (!grant || grant.environmentId !== environmentId || grant.automationId !== automationId)
     return false;
@@ -60,7 +59,7 @@ export function createAutomationGrantManager(options: {
   async function replace(input: {
     automationId: string;
     expectedGrantRevision: number;
-    mode: SchedulerToolPermissionMode;
+    mode: AutomationGrantRecord["mode"];
     operations: readonly OperationRef[];
     actionId: string;
   }): Promise<AutomationGrantRecord> {

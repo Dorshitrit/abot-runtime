@@ -64,8 +64,8 @@ describe("runtime operation supervision context topology", () => {
         actionFingerprint: ACTION_FINGERPRINT,
         priorOutcome: "succeeded",
         outcomeFingerprint: OUTCOME_FINGERPRINT,
-        originExecutionId: "capability-execution-2",
-        matchingOutcomeCount: 2,
+        originExecutionId: "capability-execution-3",
+        matchingOutcomeCount: 3,
         interventionCount: 0,
       }),
     ]);
@@ -78,15 +78,12 @@ describe("runtime operation supervision context topology", () => {
 
     const continuation = buildExecutionContinuationMessages(head, call);
     const toolResults = continuation.filter(({ role }) => role === "tool");
-    expect(toolResults).toHaveLength(2);
-    expect(toolResults.map(({ content }) => JSON.parse(content))).toEqual([
-      expect.objectContaining({
-        result: expect.objectContaining({ adapterResult: exactResult() }),
-      }),
-      expect.objectContaining({
-        result: expect.objectContaining({ adapterResult: exactResult() }),
-      }),
-    ]);
+    expect(toolResults).toHaveLength(3);
+    for (const result of toolResults) {
+      expect(JSON.parse(result.content)).toMatchObject({
+        result: { adapterResult: exactResult() },
+      });
+    }
   });
 
   test("projects an immediate intervention without inventing a capability result", async () => {
@@ -118,7 +115,7 @@ describe("runtime operation supervision context topology", () => {
         stage: "intervention",
         actionFingerprint: ACTION_FINGERPRINT,
         outcomeFingerprint: OUTCOME_FINGERPRINT,
-        originExecutionId: "capability-execution-2",
+        originExecutionId: "capability-execution-3",
         interventionCount: 1,
       }),
     ]);
@@ -253,8 +250,7 @@ async function createWarningLedger(
       workerCapabilityScope: { catalogGroupIds: ["files"] },
     });
   }
-  await commitObservation(ledger);
-  await commitObservation(ledger);
+  for (let attempt = 1; attempt <= 3; attempt++) await commitObservation(ledger);
   return ledger;
 }
 

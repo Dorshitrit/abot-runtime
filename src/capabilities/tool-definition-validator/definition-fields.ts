@@ -52,6 +52,21 @@ export function isExecutionEffect(
   return EXECUTION_EFFECTS.includes(value as ToolExecutionEffect);
 }
 
+export function parseToolSearchKeywords(value: unknown, owner: string): readonly string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 16) {
+    throw new Error(`${owner}.searchKeywords must be an array of at most 16 entries`);
+  }
+  const words = new Set<string>();
+  for (const term of value) {
+    if (typeof term !== "string" || !term.trim() || term.length > 64) {
+      throw new Error(`${owner}.searchKeywords entries must be nonempty strings of at most 64 characters`);
+    }
+    words.add(term.trim());
+  }
+  return words.size ? Object.freeze([...words]) : undefined;
+}
+
 export function parseToolCatalogGroups(
   toolName: string,
   value: unknown,

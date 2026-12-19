@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { FakeElement } from "./model-setup-wizard-harness.js";
+import { FakeElement } from "./fake-element.js";
 
 export class HomeWidgetElement extends FakeElement {
   get type() { return super.type; }
@@ -99,11 +99,11 @@ function upgradeWidgetDescendants(root: FakeElement) {
   }
 }
 
-export function createHomeWidgetsHarness(width = 1280, hasMatchMedia = true) {
+export function createHomeWidgetsHarness(width = 720, hasMatchMedia = true) {
   type MediaListener = (event: { matches: boolean }) => void;
   const mediaListeners = new Set<MediaListener>();
   const media = {
-    get matches() { return width <= 1440; },
+    get matches() { return width <= 795; },
     addEventListener: vi.fn((event: string, listener: MediaListener) => {
       if (event === "change") mediaListeners.add(listener);
     }),

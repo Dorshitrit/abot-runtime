@@ -94,7 +94,7 @@ async function recall(ledger: RoleCallLedger) {
 
 test("memory reads preserve pre-execution repeat supervision through the terminal bound", async () => {
   const ledger = await createScopedRoot();
-  for (let index = 1; index <= 3; index += 1) {
+  for (let index = 1; index <= 4; index += 1) {
     const result = await reconsider(ledger);
     expect(result.ok).toBe(true);
     const before = ledger.current().state.capabilitySelectionSupervision;
@@ -115,13 +115,14 @@ test("the next decision retains its latest reconsideration warning across contex
   const ledger = await createScopedRoot();
   expect((await reconsider(ledger)).ok).toBe(true);
   expect((await reconsider(ledger)).ok).toBe(true);
+  expect((await reconsider(ledger)).ok).toBe(true);
   await recall(ledger);
   const head = ledger.current();
   expect(
     projectImmediateCapabilityReconsideration(head, head.state.calls[0]!, 0),
   ).toMatchObject({
     outcome: "reconsidered_before_execution",
-    supervision: { stage: "warning", matchingSelectionCount: 2 },
+    supervision: { stage: "warning", matchingSelectionCount: 3 },
   });
   expect(
     projectImmediateCapabilityReconsideration(head, head.state.calls[0]!, 1),

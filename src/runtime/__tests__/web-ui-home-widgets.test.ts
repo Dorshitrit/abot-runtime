@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { createCompactHomeLayout } from "../../web-ui/app/components/dashboard/compact-layout.js";
 import { createHomeWidgetsHarness } from "./support/home-widgets-harness.js";
 
-function createLayout(width = 1280, hasMatchMedia = true) {
+function createLayout(width = 720, hasMatchMedia = true) {
   const harness = createHomeWidgetsHarness(width, hasMatchMedia);
   const layout = createCompactHomeLayout(harness);
   let available = true;
@@ -24,9 +24,9 @@ function createLayout(width = 1280, hasMatchMedia = true) {
 }
 
 describe("compact Home widgets reuse mounted components", () => {
-  test("leaves desktop DOM and the shared composer in place", () => {
-    const h = createLayout(1441);
-    expect(h.viewport.matchMedia).toHaveBeenCalledWith("(max-width: 1440px)");
+  test.each([796, 1280, 1440, 1490])("leaves desktop DOM and the shared composer in place at %ipx", (width) => {
+    const h = createLayout(width);
+    expect(h.viewport.matchMedia).toHaveBeenCalledWith("(max-width: 795px)");
     expect(h.homeRegion.classList.contains("home-widgets-compact")).toBe(false);
     expect(h.source.parentElement).toBe(h.sourceParent);
     expect(h.sourceParent.children).toEqual([h.source, h.following]);
@@ -37,7 +37,7 @@ describe("compact Home widgets reuse mounted components", () => {
   });
 
   test("uses compact widgets at the exact breakpoint without hiding the live source from its owner", () => {
-    const h = createLayout(1440);
+    const h = createLayout(795);
     expect(h.homeRegion.classList.contains("home-widgets-compact")).toBe(true);
     expect(h.button()).not.toBeNull();
     expect(h.button()?.hidden).toBe(false);
@@ -99,14 +99,14 @@ describe("compact Home widgets reuse mounted components", () => {
   test("resizing to desktop closes expansion and restores source order without modifying the draft", () => {
     const h = createLayout();
     h.layout.open("computer");
-    h.resize(1441);
+    h.resize(796);
     expect(h.homeRegion.classList.contains("home-widgets-compact")).toBe(false);
     expect(h.dialog()?.open).toBe(false);
     expect(h.layout.isExpanded(h.source)).toBe(false);
     expect(h.sourceParent.children).toEqual([h.source, h.following]);
     expect(h.layout.open("computer")).toBe(false);
     expect(h.composer.value).toBe("Keep my unsent draft");
-    h.resize(1440);
+    h.resize(795);
     expect(h.layout.open("computer")).toBe(true);
     expect(h.dialog()?.contains(h.source)).toBe(true);
     expect(h.onOpen).toHaveBeenCalledTimes(2);
@@ -133,7 +133,7 @@ describe("compact Home widgets reuse mounted components", () => {
     const h = createLayout();
     if (hidden) h.source.setAttribute("hidden", "");
     h.button()!.focus();
-    h.resize(1441);
+    h.resize(796);
     expect(h.documentRoot.activeElement).toBe(hidden ? h.composer : h.action);
     h.layout.dispose();
   });
@@ -233,13 +233,13 @@ describe("compact Home widgets reuse mounted components", () => {
     expect(h.sourceParent.children).toEqual([h.source, h.following]);
     expect(h.mediaListeners.size).toBe(0);
     expect(h.dialog()?.open).not.toBe(true);
-    h.resize(1441);
-    h.resize(1280);
+    h.resize(796);
+    h.resize(720);
     expect(h.sourceParent.children).toEqual([h.source, h.following]);
   });
 
   test("keeps the existing desktop layout when matchMedia is unavailable", () => {
-    const h = createLayout(1280, false);
+    const h = createLayout(720, false);
     expect(h.layout.open("computer")).toBe(false);
     expect(h.sourceParent.children).toEqual([h.source, h.following]);
     h.layout.dispose();

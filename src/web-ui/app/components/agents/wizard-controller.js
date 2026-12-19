@@ -122,6 +122,5 @@ export function createAgentWizard({ client, drafts, view, getScope, getModels, g
     close() { if (state?.busy) return false; state = null; render(); return true; },
     reset() { state = null; render(); },
     back() { if (state && !state.busy) { state.step = Math.max(0, state.step - 1); state.error = ""; render(); } },
-    refresh: render,
   };
 }

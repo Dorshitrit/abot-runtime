@@ -88,10 +88,14 @@ export async function prepareBoundInvocation<TContext>(
         "prepared_accepted_controls_invalid",
       );
     }
+    // The root's dispatch fence retains adapter-owned rejection events and target evidence.
+    const rootRejection = params.call.parentCallId === null
+      ? prepared.rejectBeforeExecution : undefined;
     return Object.freeze({
       actionFingerprint: prepared.actionFingerprint,
       acceptedControls: acceptedControls.value,
       execute: prepared.execute,
+      ...(rootRejection ? { rejectBeforeExecution: rootRejection } : {}),
       ...(prepared.snapshot !== undefined
         ? { snapshot: prepared.snapshot }
         : {}),

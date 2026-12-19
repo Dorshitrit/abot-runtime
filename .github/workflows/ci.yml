@@ -129,10 +129,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        # Only private PRs use extra runners. Release and public validation keep two shards.
+        shard: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && github.event.repository.private == true
+            && '[1,2,3,4,5,6]' || '[1,2]') }}
     env:
       SHARD: ${{ matrix.shard }}
-      SHARD_COUNT: 2
+      SHARD_COUNT: &shard-count >-
+        ${{ github.event_name == 'pull_request' && github.event.repository.private == true && '6' || '2' }}
       REPORT_DIR: .codex/artifacts/ci-validation
     steps:
       - name: Checkout
@@ -241,7 +245,7 @@ jobs:
         if: env.RUN_FULL_VALIDATION == 'true'
         env:
           REPORT_DIR: .codex/artifacts/ci-validation
-          SHARD_COUNT: 2
+          SHARD_COUNT: *shard-count
         run: |
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';

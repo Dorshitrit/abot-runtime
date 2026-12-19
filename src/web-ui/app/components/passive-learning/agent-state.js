@@ -27,6 +27,13 @@ function isBudgetLimited(status) {
   if (status.reassessment?.state === "budget_limited") return true;
   return String(status.reason || "").includes("budget_exhausted");
 }
+export function workspaceActivityNotice(snapshot) {
+  if (!snapshot.status) return "";
+  if (snapshot.statusError) return "Connection interrupted. Open a control to see its last known status.";
+  if (snapshot.status.maintenanceReason) return "Maintenance needs attention. See Activity for details.";
+  if (isBudgetLimited(snapshot.status)) return "Budget reached. Eligible work can continue after the limit resets.";
+  return "";
+}
 function isCompletelyPaused(status) {
   if (status.preferences?.enabled || status.preferences?.proactiveEnabled) return false;
   return status.preferences?.processingPaused || !status.preferences?.modelProfileId;
@@ -51,13 +58,14 @@ function nextLabel(value, window) {
   if (!value) return window ? `${window.start}–${window.end} · ${window.timeZone}` : "No hours restriction";
   return `Next ${learningTimeLabel(value)}${window ? ` · ${window.timeZone}` : ""}`;
 }
-export function coWorkerActivityStates(status) {
+export function coWorkerActivityStates(status, { collectionCaption = false } = {}) {
   if (!status) return { collection: ["—", ""], processing: ["—", ""], proactive: ["—", ""] };
   const p = status.preferences;
+  const collection = collectionCaption && !p.enabled ? "Stopped" : learningStateLabel(status);
   const processing = processingLabel(status);
   const proactive = proactiveLabel(status);
   return {
-    collection: [learningStateLabel(status), p.enabled ? nextLabel(status.nextCollectionAt, p.collectionWindow) : "No new activity collected"],
+    collection: [collection, p.enabled ? nextLabel(status.nextCollectionAt, p.collectionWindow) : "No new activity collected"],
     processing: [processing, processingDetail(status)],
     proactive: [proactive, p.proactiveEnabled ? nextLabel(status.proactive?.nextReviewAt, p.proactiveWindow) : "No unsolicited messages"],
   };
@@ -82,23 +90,36 @@ export function learningCadenceLabel(preferences) {
   if (preferences.analysisTrigger === "observations") return `Review at ${preferences.analysisObservationCount ?? 100} observations`;
   return `Every ${preferences.analysisIntervalMinutes ?? 15} min`;
 }
-function processingLabel(status) {
-  if (isObservationReviewActive(status)) return "Processing now";
+export function activitySummaryLabels(snapshot, states) {
+  const { status } = snapshot;
+  if (!status || snapshot.statusError) {
+    const unknown = snapshot.statusError ? "Unknown" : "—";
+    return { collection: unknown, processing: unknown, proactive: unknown };
+  }
+  return {
+    collection: states.collection[0],
+    processing: processingLabel(status, true),
+    proactive: proactiveLabel(status, true),
+  };
+}
+
+function processingLabel(status, brief = false) {
+  if (isObservationReviewActive(status)) return brief ? "Processing" : "Processing now";
   if (!status.preferences.modelProfileId) return "Choose a model";
   if (status.preferences.processingPaused) return "Paused";
-  if (status.reassessment?.state === "reviewing") return "Reviewing knowledge";
+  if (status.reassessment?.state === "reviewing") return brief ? "Reviewing" : "Reviewing knowledge";
   if (hasLearningProcessingFailure(status)) return "Needs attention";
   if (status.reassessment?.state === "failed") return "Needs attention";
   if (status.reassessment?.state === "budget_limited") return "Budget reached";
-  if (status.pendingObservations > 0) return `${status.pendingObservations} observations waiting`;
-  return "Waiting for useful activity";
+  if (status.pendingObservations > 0) return brief ? `${status.pendingObservations} waiting` : `${status.pendingObservations} observations waiting`;
+  return brief ? "Waiting" : "Waiting for useful activity";
 }
-function proactiveLabel(status) {
+function proactiveLabel(status, brief = false) {
   if (!status.preferences.proactiveEnabled) return "Off";
-  if (status.proactive?.state === "reviewing") return "Considering an idea";
+  if (status.proactive?.state === "reviewing") return brief ? "Reviewing" : "Considering an idea";
   if (status.proactive?.state === "budget_limited") return "Budget reached";
   if (status.proactive?.state === "failed") return "Needs attention";
-  return "Enabled · waiting";
+  return brief ? "On" : "Enabled · waiting";
 }
 
 export function coWorkerActivityTones(status) {

@@ -104,6 +104,22 @@ describe("notification presentation and navigation", () => {
     expect(notificationSourceUrl({ ...notice, sourceUrl: "/notifications?environment=prod" })).toContain("/notifications");
   });
 
+  test("agent notifications validate their stored source and link to the matching Home window", () => {
+    const agent = {
+      environmentId: "prod",
+      agentSource: { agentId: "agent/a", missionId: "mission", messageId: "reply" },
+      sourceUrl: "/agents?environment=prod&agent=agent%2Fa",
+    };
+    const source = notificationSourceUrl(agent);
+    expect(source).toBe("/home?environment=prod&agent=agent%2Fa");
+    expect(renderNotificationItem({ ...notice, ...agent }, false)).toContain('href="/home?environment=prod&amp;agent=agent%2Fa"');
+    expect(readWorkspaceRoute(new URL(source, "https://abot.invalid"))).toMatchObject({
+      workspace: "home", environment: "prod", agent: "agent/a",
+    });
+    expect(notificationSourceUrl({ ...agent, sourceUrl: "/agents?environment=prod&agent=b" })).toBe("");
+    expect(notificationSourceUrl({ ...notice, sourceUrl: "/home?environment=prod&agent=agent%2Fa" })).toBe("");
+  });
+
   test("automation alerts present a run link only when every source identity matches", async () => {
     const { sessionId: _sessionId, ...base } = notice;
     const automation = {

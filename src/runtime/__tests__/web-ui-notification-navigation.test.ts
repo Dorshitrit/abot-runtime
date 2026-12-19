@@ -14,9 +14,6 @@ vi.mock("../../web-ui/app/components/notifications/dom.js", () => ({
 vi.mock("../../web-ui/app/components/notifications/workspace.js", () => ({
   createNotificationsWorkspace: workspace.create,
 }));
-vi.mock("../../web-ui/app/components/notifications/home-entry.js", () => ({
-  createHomeNotificationsEntry: () => ({ render: vi.fn() }),
-}));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -32,8 +29,10 @@ function createFixture(backend: string | undefined = "runtime") {
   let environment = "dev";
   let available = backend === "runtime";
   const assign = vi.fn();
+  const send = vi.fn();
+  const state = { connected: false };
   vi.stubGlobal("window", { location: { assign } });
-  vi.stubGlobal("document", { visibilityState: "visible" });
+  vi.stubGlobal("document", { visibilityState: "visible", hasFocus: () => true });
   workspace.create.mockReturnValue({ render: workspace.render });
   const client = {
     supportsNotifications: () => available,
@@ -49,13 +48,13 @@ function createFixture(backend: string | undefined = "runtime") {
     onWorkspaceChange: (destination: string) => feature.workspaceChanged(destination),
   });
   feature = createNotificationsFeature({
-    dom: harness.dom, state: { connected: false }, client, shell,
-    getEnvironmentId: () => environment, send: vi.fn(),
+    dom: harness.dom, state, client, shell,
+    getEnvironmentId: () => environment, send,
   });
   shell.load();
   shell.bind();
   return {
-    ...harness, client, shell, feature, assign,
+    ...harness, client, shell, feature, assign, send, state,
     open: (item = notice) => workspace.create.mock.calls.at(-1)![0].actions.openSource(item),
     environment: () => environment,
     setBackend(value: string) {
@@ -68,6 +67,27 @@ function createFixture(backend: string | undefined = "runtime") {
     },
   };
 }
+
+test("only an attended Home window suppresses its agent's notifications", () => {
+  const f = createFixture();
+  f.state.connected = true;
+  let attended = "";
+  f.feature.setAgents({ selectedId: () => "selected", attendedId: () => attended });
+  f.feature.presenceChanged();
+  attended = "selected";
+  f.feature.presenceChanged();
+  attended = "";
+  f.feature.presenceChanged();
+  attended = "selected";
+  f.feature.presenceChanged();
+  const scope = { type: "notification_presence", environment: "dev" };
+  expect(f.send.mock.calls).toEqual([
+    [{ ...scope, active: false, sessionId: "" }],
+    [{ ...scope, active: true, agentId: "selected" }],
+    [{ ...scope, active: false, sessionId: "" }],
+    [{ ...scope, active: true, agentId: "selected" }],
+  ]);
+});
 
 describe("notification backend navigation", () => {
   test.each(["bridge", "unconfigured"])("%s hides and rejects the notification workspace", async (backend) => {

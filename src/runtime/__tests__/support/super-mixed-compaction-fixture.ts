@@ -68,7 +68,7 @@ export async function mixedWorkerFixture(
         }
       : {}),
   });
-  for (let index = 0; index < 2; index++) {
+  for (let index = 0; index < 3; index++) {
     const call = ledger.current().state.calls.at(-1)!;
     await commit(ledger, {
       authority: "active_role",

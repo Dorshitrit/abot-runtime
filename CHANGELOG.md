@@ -4,6 +4,78 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 2.9.0 - 2026-12-19
+
+ABot 2.9.0 brings your agents and their conversations together on Home.
+You can manage schedules from other chats and update community plugins
+without reinstalling them. See the upgrade notes below if you use Node.js 26
+or integrate the Runtime into another application.
+
+### Added
+
+- In Chat and Spark, follow the current step above the composer, expand
+  the plan to see the checklist, or jump to the matching approval card.
+- In Memory, review learning candidates alongside saved memories. You can
+  see which details ABot is still evaluating and decide what to save.
+- Opening **Plugins → Installed** checks the Marketplace for updates to
+  community plugins installed through ABot. Successful checks are cached
+  for 24 hours. Use **Check for updates** to refresh sooner. Review changes
+  and approve the exact revision before installation. Updates preserve
+  compatible settings, secret references, disabled tools and environment data.
+- SUPER Workers can read and manage Tables when you enable agent access
+  in Tables and turn on Tables access for the Supervisor model. The model
+  setting defaults to off. Enabled Workers can change records without
+  per-action approval. Agent Notes remain exclusive to the Execution Agent.
+
+### Changed
+
+- Home now opens the Dashboard. Manage agents and open their conversations
+  from the agent bar. Home and Chat share a composer with file names and
+  sizes above the draft. Navigation and Spark follow your Appearance palette.
+- Review pending tool approvals one at a time. You can move between
+  requests without losing a draft rejection message.
+- New schedules inherit the creating chat's permission level. You can
+  manage schedules across chats and projects in the same environment
+  at your permission level or below. The schedule keeps its original
+  permissions when edited. Chat shows the local time and access level.
+- The Execution Agent discovers table names on demand. When updating a
+  list, it is prompted to respect the source you chose and ask if several
+  sources fit. It can append a row using a current table schema without
+  reading existing rows. Editing or deleting rows still requires a read.
+- Plugins can supply optional `searchKeywords` to help the Execution Agent
+  find tools. The agent can reuse prior matches without carrying every
+  unused read operation's full instructions in each decision.
+- Agents get one more attempt before repeated tool selections or operations
+  stop a run.
+
+### Fixed
+
+- Steering an active Execution Agent request keeps relevant results
+  available and prevents superseded actions from starting. Actions already
+  running can finish before the next decision.
+- SUPER can interrupt and retry a Worker decision that repeatedly selects
+  the same operation for a known target while streaming.
+- Moving a schedule preserves its reasoning settings. New schedules
+  inherit the target model's settings. You can change reasoning separately
+  for models that support it.
+- Table results in chat history omit temporary row and Trash references.
+  When a reference expires, the agent gets instructions to read the
+  affected records again.
+- If the Socket CLI detects a configuration mismatch, it explains how to
+  reconnect using the working directory and settings from `abot start`.
+
+### Upgrade notes
+
+- If you use Node.js 26, upgrade to 26.15.1 or later before starting ABot.
+- The generated SPARK HOME screen and its API have been removed. Spark
+  chat and learning remain available. Existing screen files stay on disk.
+  Restart Web and Runtime together. If you embed ABot, see the
+  [Runtime library migration guide](docs/runtime-library.md#upgrading-from-spark-home).
+- Document Reader is available only to the Execution Agent. New
+  `insert_text_after` calls require `placement`. Choose `inline` for an
+  exact insertion or `new_line` to preserve line endings and the file's
+  final newline state. Pending approvals keep their original content.
+
 ## 2.8.0 - 2026-12-16
 
 ABot 2.8.0 adds Tables and Agent Notes, improves how agents reuse earlier

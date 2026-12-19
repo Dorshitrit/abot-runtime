@@ -45,6 +45,7 @@ export function distinctLookupMessages(newestFirst: readonly ChatMessage[]): rea
 export function includeEarlierLookupEvidence(
   messages: readonly ChatMessage[], newestFirst: readonly ChatMessage[], other: OptionalProviderContextProjection | undefined,
   budget: { availableInputTokens: number; tokenEstimation?: ModelTokenEstimationConfig },
+  before?: ChatMessage,
 ): OptionalProviderContextProjection | undefined {
   if (!newestFirst.length) return other;
   let remaining = budget.availableInputTokens;
@@ -60,12 +61,14 @@ export function includeEarlierLookupEvidence(
     render(rows, characters) {
       const visible = Math.min(rows, candidates);
       const base = other?.render(rows - visible, characters) ?? messages;
-      const result = [...base, ...newestFirst.slice(0, visible).reverse()];
-      if (visible < newestFirst.length) result.push({ role: "user", content: JSON.stringify({
+      const selected = newestFirst.slice(0, visible).reverse();
+      if (visible < newestFirst.length) selected.push({ role: "user", content: JSON.stringify({
         kind: "runtime_retained_result_coverage_v1", authority: "canonical_role_call_ledger",
         omittedLookupCount: newestFirst.length - visible, reason: "input_budget",
       }) });
-      return result;
+      const index = before ? base.indexOf(before) : -1;
+      if (index < 0) return [...base, ...selected];
+      return [...base.slice(0, index), ...selected, ...base.slice(index)];
     },
   };
 }

@@ -3,22 +3,22 @@ import { isEventAfterContextWindowSnapshot } from "./context-window-snapshot-ord
 import { textOf } from "./text-format.js";
 
 const MODEL_STEP_LABELS = Object.freeze({
-  "supervisor.decision": "Making a decision",
-  "execution.decision": "Making a decision",
-  "worker.evidence": "Verifying",
-  "worker.decision": "Making a decision",
-  "capability.controls": "Preparing tool",
+  "supervisor.decision": "Thinking",
+  "execution.decision": "Thinking",
+  "worker.evidence": "Checking",
+  "worker.decision": "Thinking",
+  "capability.controls": "Preparing",
   "planner.decision": "Planning",
-  "planner.graph": "Building a plan",
+  "planner.graph": "Planning",
   "reviewer.decision": "Reviewing",
   "auditor.decision": "Reviewing",
-  "worker.result": "Summarizing results",
-  "supervisor.response": "Preparing response",
-  "execution.response": "Preparing response",
-  "degraded.finalization": "Preparing response",
-  "context.compact": "Compacting context",
+  "worker.result": "Summarizing",
+  "supervisor.response": "Typing",
+  "execution.response": "Typing",
+  "degraded.finalization": "Typing",
+  "context.compact": "Summarizing context",
   "tool_payload.raw": "Working",
-  "execution.file_payload.raw": "Preparing file content",
+  "execution.file_payload.raw": "Drafting",
 });
 
 const SETTLED_TOOL_EVENTS = new Set([
@@ -82,7 +82,7 @@ function hasUsageForCurrentInvocation(contextWindow) {
 }
 
 function activeStatus(label) {
-  return { label, animate: true };
+  return { label: `${label}…`, animate: true };
 }
 
 function modelStepLabel(modelStep) {
@@ -113,9 +113,9 @@ export function buildConversationStatus({
   if (hasToolStatus(tools, "awaiting_approval")) {
     return { label: "Waiting for approval", animate: false };
   }
-  if (hasToolStatus(tools, "running")) return activeStatus("Running tool");
+  if (hasToolStatus(tools, "running")) return activeStatus("Working");
   if (hasPendingRequestCompaction(contextWindow, activeRequestId)) {
-    return activeStatus("Compacting context");
+    return activeStatus(MODEL_STEP_LABELS["context.compact"]);
   }
   if (hasToolStatus(tools, "preparing")) return activeStatus("Working");
   if (!hasAcceptedRequestSnapshot(contextWindow, activeRequestId)) {

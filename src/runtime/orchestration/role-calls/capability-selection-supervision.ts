@@ -6,22 +6,11 @@ import {
   ROLE_CAPABILITY_INVOCATION_CONTROLS_JSON_MAX_LENGTH,
   ROLE_CAPABILITY_SELECTION_INVOCATION_LIMIT_MAX,
 } from "./contracts.js";
+import { SUPERVISION_LIMITS } from "./supervision-thresholds.js";
 import { normalizeEstablishedRoleCallWorkingDirectory } from "./working-directory.js";
 
 export const ROLE_CAPABILITY_SELECTION_SUPERVISION_FINGERPRINT_PATTERN =
   /^sha256:[a-f0-9]{64}$/;
-export const ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_WARNING_COUNT =
-  2 as const;
-export const ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_INTERVENTION_COUNT =
-  3 as const;
-export const ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_LIMIT = 4 as const;
-export const ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_WARNING_COUNT =
-  6 as const;
-export const ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_INTERVENTION_COUNT =
-  7 as const;
-export const ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_LIMIT = 8 as const;
-export const ROLE_CAPABILITY_SELECTION_SUPERVISION_RECORD_LIMIT =
-  ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_LIMIT - 1;
 
 export type RoleCapabilitySelectionSupervisionFingerprint = string;
 export type RoleCapabilitySelectionSupervisionStage =
@@ -223,7 +212,7 @@ export function replayRoleCapabilitySelectionSupervisionRecords(input: {
   if (!isRoleCapabilitySelectionSupervisionEpoch(input.epoch)) return undefined;
   if (
     input.records.length < 1 ||
-    input.records.length > ROLE_CAPABILITY_SELECTION_SUPERVISION_RECORD_LIMIT
+    input.records.length >= SUPERVISION_LIMITS.total.terminalAt
   ) {
     return undefined;
   }
@@ -333,13 +322,12 @@ function strongestStageDecision(
   stage: RoleCapabilitySelectionSupervisionStage | "reject";
   trigger: RoleCapabilitySelectionSupervisionTrigger;
 }> {
-  const repeatStage = repeatStageForCount(identityCount);
-  const totalStage = totalStageForCount(totalCount);
+  const repeatStage = stageForCount(identityCount, SUPERVISION_LIMITS.repeat);
+  const totalStage = stageForCount(totalCount, SUPERVISION_LIMITS.total);
   const repeatRank = stageRank(repeatStage);
   const totalRank = stageRank(totalStage);
   const trigger =
-    totalCount >= ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_WARNING_COUNT &&
-    repeatRank === totalRank
+    totalCount >= SUPERVISION_LIMITS.total.warningAt && repeatRank === totalRank
       ? "repeat_and_total"
       : totalRank > repeatRank
         ? "total_budget"
@@ -350,34 +338,13 @@ function strongestStageDecision(
   });
 }
 
-function repeatStageForCount(
+function stageForCount(
   count: number,
+  limits: typeof SUPERVISION_LIMITS.repeat,
 ): RoleCapabilitySelectionSupervisionStage | "reject" {
-  if (count >= ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_LIMIT) {
-    return "reject";
-  }
-  if (
-    count >= ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_INTERVENTION_COUNT
-  ) {
-    return "intervened";
-  }
-  return count >= ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_WARNING_COUNT
-    ? "warning"
-    : "tracking";
-}
-
-function totalStageForCount(
-  count: number,
-): RoleCapabilitySelectionSupervisionStage | "reject" {
-  if (count >= ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_LIMIT) {
-    return "reject";
-  }
-  if (count >= ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_INTERVENTION_COUNT) {
-    return "intervened";
-  }
-  return count >= ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_WARNING_COUNT
-    ? "warning"
-    : "tracking";
+  if (count >= limits.terminalAt) return "reject";
+  if (count >= limits.intervenedAt) return "intervened";
+  return count >= limits.warningAt ? "warning" : "tracking";
 }
 
 function stageRank(

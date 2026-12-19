@@ -1,5 +1,4 @@
 #appearanceRoot { display: contents; }
-.appearance-launcher { flex-shrink: 0; }
 .appearance-dialog {
   width: min(610px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);

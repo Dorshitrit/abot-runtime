@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   createDefaultSkillProvider,
   createDefaultToolRegistry,
-} from "../default-adapters.js";
+} from "../default-environment-adapters.js";
 import type { AutomationService } from "../automations/service.js";
 import type { SchedulerService } from "../scheduler/contracts.js";
 import type { RuntimeConfig } from "../ports.js";

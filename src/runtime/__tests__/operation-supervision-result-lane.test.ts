@@ -19,7 +19,7 @@ const REFERENCES = [{ kind: "tool_target" as const, target: "referenced.txt" }];
 
 async function resultLaneFixture() {
   const { ledger } = await mixedWorkerFixture();
-  for (let index = 0; index < 2; index++) {
+  for (let index = 0; index < 3; index++) {
     const call = ledger.current().state.calls.at(-1)!;
     await commit(ledger, {
       authority: "active_role",

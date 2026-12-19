@@ -149,7 +149,7 @@ test("SUPER Worker canonical source overrides take precedence over displayed pay
     mixed.view.results as readonly WorkerSettledCapabilityResult[],
     row => ({ ...row, contentRef: "runtime_payload_target_content_v1" }),
   );
-  expect(representation.resultSourceOverrides).toHaveLength(2);
+  expect(representation.resultSourceOverrides).toHaveLength(3);
   const snapshot = captureRequestContextCompaction(mixed.store);
   const restored = restoreRequestContextCompaction(JSON.parse(JSON.stringify(snapshot)));
   const request = deriveTestRequestExecutionScope(fixture.request, {

@@ -9,6 +9,9 @@ export type LocalRuntimePeer = Readonly<{
   onClose: (listener: () => void) => () => void;
 }>;
 
+/** Lifecycle checks always include reads. Only a work check may omit passive polling. */
+export type LocalRuntimeIdleScope = "all" | "exclude-passive-polls";
+
 export type LocalRuntimeOwner = Readonly<{
   call: (
     method: string,
@@ -18,7 +21,7 @@ export type LocalRuntimeOwner = Readonly<{
   subscribe: (listener: (event: unknown) => void) => () => void;
   stop: () => Promise<void>;
   /** Synchronous activity snapshot; stable after stop has closed intake. */
-  isIdle?: () => boolean;
+  isIdle?: (scope?: LocalRuntimeIdleScope) => boolean;
   /** Settles only after stopped-owner execution and persistence have finished. */
   whenIdle?: () => Promise<void>;
 }>;
@@ -33,7 +36,7 @@ export type LocalRuntimeConnection = Readonly<{
   /** Explicit attachment to the same live owner; never elects or replays work. */
   reconnect: () => Promise<boolean>;
   /** Only the owning connection can synchronously observe its idle fence. */
-  isOwnerIdle: () => boolean;
+  isOwnerIdle: (scope?: LocalRuntimeIdleScope) => boolean;
   /** Closes intake in the same turn as the idle check; clients never close owners. */
   closeIfIdle: () => Promise<boolean>;
 }>;

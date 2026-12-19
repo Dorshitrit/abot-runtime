@@ -5,7 +5,6 @@ import type { RuntimeAttachmentStore } from "../attachments/store.js";
 import type { SessionStore } from "../ports.js";
 import type { RuntimeProjectService } from "../projects/contracts.js";
 import type { SchedulerService } from "../scheduler/contracts.js";
-import { dispatchLocalSparkHomeService, isLocalSparkHomeService } from "./app-spark-home-services.js";
 import { listOrdinarySessionPage } from "./ordinary-session-page.js";
 import type { AutomationService } from "../automations/service.js";
 
@@ -128,7 +127,6 @@ export async function dispatchLocalServiceCall(
   args: readonly unknown[],
   customSessions?: Pick<SessionStore, "getAllSessions">,
 ): Promise<unknown> {
-  if (isLocalSparkHomeService(method)) return dispatchLocalSparkHomeService(services, method, args);
   const [service, operation, extra] = method.split(".");
   if (!operation || extra) throw new Error("local_runtime_method_unknown");
   if (service === "informationBasket")

@@ -1,13 +1,15 @@
-const mascot = '<img class="spark-pet" src="/spark-mascot.svg" alt="" aria-hidden="true" draggable="false" />';
+import { mountSparkOrbit, sparkOrbit } from "../spark-orbit.js";
+import { createSparkChatPlacement } from "./placement.js";
 
 export function createSparkChatPanel({ documentRoot = document, launcherAnchor }) {
+  mountSparkOrbit(documentRoot);
   const root = documentRoot.createElement("aside");
   root.className = "spark-companion";
   root.hidden = true;
   root.innerHTML = `
     <section class="spark-chat-panel" role="dialog" aria-label="ABot SPARK chat" hidden>
       <header class="spark-chat-header">
-        <button type="button" class="spark-header-mascot" data-spark="mascotButton" aria-label="Minimize SPARK chat" title="Minimize SPARK chat">${mascot}</button>
+        <button type="button" class="spark-header-mascot" data-spark="mascotButton" aria-label="Minimize SPARK chat" title="Minimize SPARK chat">${sparkOrbit}</button>
         <div class="spark-chat-identity"><strong>ABot SPARK</strong></div>
         <div class="spark-header-actions">
           <button type="button" data-spark="settingsButton" aria-label="SPARK settings" title="SPARK settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="3" /><circle cx="15" cy="17" r="3" /></svg></button>
@@ -18,7 +20,6 @@ export function createSparkChatPanel({ documentRoot = document, launcherAnchor }
         <div class="messages-list spark-messages" data-spark="messagesList" role="log" aria-label="SPARK messages" tabindex="0"></div>
         <button type="button" class="jump-to-latest" data-spark="jumpToLatestButton" hidden>Latest ↓</button>
       </div>
-      <div data-spark="homeActivity" hidden></div>
       <div class="spark-chat-composer-dock">
         <div data-spark="composerPlan"></div><div data-spark="composerContextWindow"></div>
         <form class="spark-compose" data-spark="composerForm">
@@ -42,7 +43,7 @@ export function createSparkChatPanel({ documentRoot = document, launcherAnchor }
       <button type="button" data-spark="noticeButton" dir="auto"></button>
       <button type="button" data-spark="dismissNoticeButton" aria-label="Dismiss message preview">×</button>
     </div>
-    <button type="button" class="spark-launcher" data-spark="launcherButton" aria-label="Open SPARK chat" aria-expanded="false">${mascot}<span class="spark-unread" data-spark="unreadBadge" hidden></span></button>`;
+    <button type="button" class="spark-launcher" data-spark="launcherButton" aria-label="Open SPARK chat" aria-expanded="false">${sparkOrbit}<span class="spark-unread" data-spark="unreadBadge" hidden></span></button>`;
   documentRoot.body.append(root);
   const dom = Object.fromEntries([...root.querySelectorAll("[data-spark]")].map((node) => [node.dataset.spark, node]));
   const launcherSlot = documentRoot.createElement("div");
@@ -112,4 +113,3 @@ export function createSparkChatPanel({ documentRoot = document, launcherAnchor }
     },
   };
 }
-import { createSparkChatPlacement } from "./placement.js";

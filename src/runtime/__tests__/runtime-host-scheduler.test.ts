@@ -42,19 +42,29 @@ async function stoppedFixture(
   return fixture;
 }
 
+async function listSchedules(tools: RuntimeEnvironmentServices["tools"], sessionId: string) {
+  const params = { action: "list" };
+  const toolPermissionMode = "full_access";
+  const binding = await tools.getAdapter!("schedules")!.executionBinding!(
+    { tool: "schedules", params }, { sessionId, toolPermissionMode },
+  );
+  return tools.getImplementations().schedules(params, {
+    sharedState: { currentSessionId: sessionId },
+    executionAuthority: { toolPermissionMode, executionIdentity: binding.identity },
+  });
+}
+
 describe("compatibility host scheduler ownership", () => {
   test("lazy schedule management stays stopped until the application explicitly restarts", async () => {
     const fixture = await stoppedFixture();
     await fixture.application.stop();
-    const schedules =
-      fixture.application.services.tools.getImplementations().schedules;
-    const context = { sharedState: { currentSessionId: "session" } };
-    expect(await schedules({ action: "list" }, context)).toMatchObject({
+    const tools = fixture.application.services.tools;
+    expect(await listSchedules(tools, "session")).toMatchObject({
       ok: false,
       error: "scheduler_stopped",
     });
     await fixture.application.start();
-    expect(await schedules({ action: "list" }, context)).toMatchObject({
+    expect(await listSchedules(tools, "session")).toMatchObject({
       ok: true,
     });
   });
@@ -174,12 +184,7 @@ describe("compatibility host scheduler ownership", () => {
     expect(bridge.start.mock.calls.at(-1)![0].sessionStore).toBe(
       effective.sessions,
     );
-    const listed = await effective.tools
-      .getImplementations()
-      .schedules(
-        { action: "list" },
-        { sharedState: { currentSessionId: "custom-session" } },
-      );
+    const listed = await listSchedules(effective.tools, "custom-session");
     expect(listed.ok).toBe(true);
     expect(JSON.parse(listed.content)).toMatchObject({ jobs: [{ id: job.id }] });
 

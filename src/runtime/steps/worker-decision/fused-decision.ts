@@ -15,6 +15,7 @@ import { workerCompactionIntegrityInput } from "./compaction-integrity.js";
 import type { WorkerControlDecision } from "./contracts.js";
 import { acceptWorkerEvidenceAssessment, prepareWorkerEvidenceAssessment, type WorkerEvidenceAssessmentReceipt } from "./evidence-assessment.js";
 import { traceWorkerModelFailed } from "./diagnostics.js";
+import { workerSelectionStreamPolicy } from "./selection-stream.js";
 import { createWorkerFusedDecisionFormat, parseWorkerFusedDecision, type WorkerFusedDecision } from "./fused-decision-format.js";
 import { projectWorkerFusedOutputContract } from "./fused-output-contract.js";
 import type { buildWorkerDecisionInput } from "./input.js";
@@ -90,6 +91,7 @@ export async function runWorkerFusedDecision(
   let hasParsedOutput = false;
   try {
     result = await invokeStructuredModelStep({
+      streamRepetition: workerSelectionStreamPolicy(input, "fused"),
       request, modelStep: MODEL_STEPS.WORKER_DECISION, format, messages: context.messages,
       ...(controlsFusion ? { optionalContextProjection: (messages) => {
         if (hasParsedOutput) return messages;

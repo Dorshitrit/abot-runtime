@@ -12,6 +12,7 @@ import { classifyRuntimeErrorType } from "../../observability/error-type.js";
 import { type WorkerControlDecision, type WorkerDecisionStepResult, type WorkerDecisionDiagnosticContext, WORKER_DECISION_MODEL_STEP } from "./contracts.js";
 import { traceWorkerModelCompleted, traceWorkerModelFailed, traceWorkerModelStarted } from "./diagnostics.js";
 import { buildWorkerDecisionInput } from "./input.js";
+import { workerSelectionStreamPolicy } from "./selection-stream.js";
 import type { WorkerDecisionInputOptions } from "./input/types.js";
 import { parseWorkerDecisionOutput } from "./parser.js";
 import { runWorkerResultAuthor } from "./result-author.js";
@@ -79,6 +80,7 @@ export async function runWorkerDecisionPhase(
       request,
       modelStep: input.modelStep,
       format: input.format,
+      streamRepetition: workerSelectionStreamPolicy(input, "direct"),
       messages: input.context.messages,
       contextCompaction: createPolicyModelStepCompactionController(request, {
         projectForCompaction: input.projectForCompaction,

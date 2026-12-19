@@ -6,8 +6,9 @@ import { escapeHtml as html, escapeAttribute as attr, renderMarkdown } from "../
 import { isPausedAgentTask, isStandaloneAgentConversation, pausedAgentChatBlock, requiresAgentRecoveryBudget } from "./recovery.js";
 export function renderAgentConversation() {
   return `<header class="agents-conversation-head">
-    <span class="agents-status-dot" aria-hidden="true"></span>
-    <strong data-agents-chat-name></strong><small data-agents-chat-status></small>
+    <svg class="agents-drag" viewBox="0 0 6 12" aria-hidden="true"><path d="M1 1h.1M5 1h.1M1 6h.1M5 6h.1M1 11h.1M5 11h.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    <span data-agent-portrait aria-hidden="true"></span>
+    <div class="agents-chat-identity"><strong data-agents-chat-name dir="auto"></strong><small data-agents-chat-status></small></div>
     <details class="agents-manage" data-agents-manage>
       <summary>Manage</summary>
       <div class="agents-manage-panel">
@@ -25,7 +26,7 @@ export function renderAgentConversation() {
         <button type="button" class="agents-plain agents-recovered-drafts" data-agents-action="recovered-drafts" hidden>Saved drafts</button>
       </div>
     </details>
-    <button type="button" class="agents-close" data-agents-action="close-chat" aria-label="Return agent to orbit">×</button>
+    <button type="button" class="agents-close" data-agents-action="close-chat" aria-label="Close agent conversation">×</button>
   </header>
   <section class="agents-session-preview" data-agents-session-preview hidden aria-label="Work session preview"></section>
   <div class="agents-conversation-messages" data-agents-messages role="log" aria-label="Agent conversation"></div>

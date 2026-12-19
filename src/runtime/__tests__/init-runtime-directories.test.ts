@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
   mkdir,
-  mkdtemp,
   readFile,
   rm,
   stat,
@@ -9,9 +8,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { loadRuntimeConfig } from "../config.js";
+import { createInitRuntimeValidationFixture } from "./support/init-runtime-validation-fixture.js";
 
 type SetupConfig = Record<string, unknown> & {
   environment?: {
@@ -23,13 +23,7 @@ type SetupConfig = Record<string, unknown> & {
 };
 
 const sourceRoot = resolve(import.meta.dirname, "../../..");
-const temporaryRoots: string[] = [];
-
-async function createConsumer(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "abot-init-directories-"));
-  temporaryRoots.push(root);
-  return root;
-}
+const fixtures = createInitRuntimeValidationFixture(tmpdir());
 
 function initialize(root: string, overrides: NodeJS.ProcessEnv = {}) {
   const inherited = Object.fromEntries(
@@ -89,17 +83,18 @@ async function expectConfiguredDirectories(root: string, profileId?: string) {
   return paths;
 }
 
-afterEach(async () => {
-  await Promise.all(
-    temporaryRoots
-      .splice(0)
-      .map((root) => rm(root, { recursive: true, force: true })),
-  );
-});
+beforeAll(() =>
+  fixtures.initializeSeed((root) => {
+    const initialized = initialize(root);
+    expect(initialized.status, initialized.stderr).toBe(0);
+  }),
+);
+afterEach(fixtures.cleanupConsumers);
+afterAll(fixtures.cleanupSeed);
 
 describe("init-runtime configured directories", () => {
   it("creates the configured work and state directories for every fresh environment", async () => {
-    const root = await createConsumer();
+    const root = await fixtures.createConsumer();
     const result = initialize(root);
     expect(result.status, result.stderr).toBe(0);
     await expectConfiguredDirectories(root, "prod");
@@ -113,8 +108,7 @@ describe("init-runtime configured directories", () => {
   });
 
   it("uses preserved custom, inherited and absolute paths without modifying existing data", async () => {
-    const root = await createConsumer();
-    expect(initialize(root).status).toBe(0);
+    const root = await fixtures.createInitializedConsumer();
     const config = await readConfig(root);
     config.environment = {
       default: "blue",
@@ -151,8 +145,7 @@ describe("init-runtime configured directories", () => {
   });
 
   it("repairs a missing configured work directory on an idempotent rerun", async () => {
-    const root = await createConsumer();
-    expect(initialize(root).status).toBe(0);
+    const root = await fixtures.createInitializedConsumer();
     const content = await readFile(configPath(root), "utf-8");
     const work = join(root, ".runtime/prod/agent-work");
     await rm(work, { recursive: true, force: true });
@@ -163,8 +156,7 @@ describe("init-runtime configured directories", () => {
   });
 
   it("retains a legacy single-environment sandbox configured as the work root", async () => {
-    const root = await createConsumer();
-    expect(initialize(root).status).toBe(0);
+    const root = await fixtures.createInitializedConsumer();
     const config = await readConfig(root);
     delete config.environment;
     config.paths = {
@@ -180,7 +172,7 @@ describe("init-runtime configured directories", () => {
   });
 
   it("honors runtime work-directory overrides in the consumer environment", async () => {
-    const root = await createConsumer();
+    const root = await fixtures.createConsumer();
     const work = join(root, "override-work");
     const result = initialize(root, { LLM_RUNTIME_AGENT_WORK_DIR: work });
     expect(result.status, result.stderr).toBe(0);
@@ -191,8 +183,7 @@ describe("init-runtime configured directories", () => {
   });
 
   it("reports a file occupying the configured directory without replacing it", async () => {
-    const root = await createConsumer();
-    expect(initialize(root).status).toBe(0);
+    const root = await fixtures.createInitializedConsumer();
     const config = await readConfig(root);
     config.environment!.profiles!.prod!.paths!.agentWorkDir = "occupied-work";
     const content = await saveConfig(root, config);
@@ -207,8 +198,7 @@ describe("init-runtime configured directories", () => {
   });
 
   it("loads work-directory overrides from the consumer dotenv file", async () => {
-    const root = await createConsumer();
-    expect(initialize(root).status).toBe(0);
+    const root = await fixtures.createInitializedConsumer();
     const envPath = join(root, ".env");
     const content = await readFile(envPath, "utf-8");
     await writeFile(
@@ -221,8 +211,7 @@ describe("init-runtime configured directories", () => {
   });
 
   it("resolves all environment storage assignments before creating new output roots", async () => {
-    const root = await createConsumer();
-    expect(initialize(root).status).toBe(0);
+    const root = await fixtures.createInitializedConsumer();
     const config = await readConfig(root);
     config.environment = {
       default: "first",

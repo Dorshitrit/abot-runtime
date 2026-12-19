@@ -117,6 +117,24 @@ export function createConfigurationRequests({ requestApi, environmentQuery, getC
         body: JSON.stringify(input),
       });
     },
+    checkPluginUpdates(input, environmentId) {
+      return requestApi(scoped("/runtime/plugins/updates/check", environmentId), {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    reviewPluginUpdate(input, environmentId) {
+      return requestApi(scoped("/runtime/plugins/updates/review", environmentId), {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    applyPluginUpdate(input, environmentId) {
+      return requestApi(scoped("/runtime/plugins/updates/apply", environmentId), {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
     removeRuntimePlugin(input, environmentId) {
       return requestApi(scoped("/runtime/plugins/remove", environmentId), {
         method: "POST",

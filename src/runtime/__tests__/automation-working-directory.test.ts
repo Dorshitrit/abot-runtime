@@ -115,6 +115,7 @@ test("admission rejects a legacy relative directory before either agent or tool 
   await studio.publish(draft.automationId, draft.revision);
   legacyPublisher.mockRestore();
   const run = await studio.runNow(draft.automationId);
+  await runtime.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status, { timeout: 8_000, interval: 10 }).toBe("failed");
   expect(await studio.getRun(run.id)).toMatchObject({ error: "automation_working_directory_invalid" });
   expect(runtime.invoke).not.toHaveBeenCalled();
@@ -129,6 +130,7 @@ test.each(["default", "absolute"])("%s directory still permits agent and tool ex
   const draft = await draftWithAgentAndTool(runtime, directory);
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await runtime.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status, { timeout: 8_000, interval: 10 }).toBe("succeeded");
   expect(runtime.invoke).toHaveBeenCalled();
   expect(runtime.execute).toHaveBeenCalledOnce();

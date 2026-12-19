@@ -10,4 +10,5 @@ export declare function scheduleFormInput(
 export declare function scheduleUpdateInput(
   current: Record<string, unknown>,
   initial: Record<string, unknown>,
+  revision?: number,
 ): Record<string, unknown>;

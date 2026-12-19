@@ -83,6 +83,8 @@ export function supervisionStagedFixture(
     },
   };
   const registeredOutput = `${STAGED_RAW_MARKER}:${"registered source detail ".repeat(240)}${STAGED_FACT}`;
+  // Three registered EA results carry both bodies. Keep history in budget until warning compaction.
+  const sourceDetails = policy === "execution-agent-v1" && options.registeredResult ? 350 : 700;
   const execute = vi.fn(
     async (_input: { controls: Readonly<Record<string, unknown>> }) => ({
       outcome: "succeeded" as const,
@@ -93,7 +95,7 @@ export function supervisionStagedFixture(
           : STAGED_FACT,
       content: options.estimated
         ? "Estimator source reference."
-        : `${STAGED_RAW_MARKER}:${"source detail ".repeat(700)}${STAGED_FACT}`,
+        : `${STAGED_RAW_MARKER}:${"source detail ".repeat(sourceDetails)}${STAGED_FACT}`,
       references: [{ kind: "tool_target" as const, target: "report.txt" }],
       exactResult: options.registeredResult
         ? {
@@ -157,7 +159,7 @@ export function supervisionStagedFixture(
       return decision({ action: "return_result", result: STAGED_FACT });
     }
     if (step === "worker.decision") {
-      if (workerTurns === 3) return workerFusedReply(input, { action: "return_result" }, STAGED_FACT);
+      if (workerTurns === 4) return workerFusedReply(input, { action: "return_result" }, STAGED_FACT);
       workerTurns += 1;
       return workerFusedReply(input, {
           action: "invoke_capability",
@@ -172,7 +174,7 @@ export function supervisionStagedFixture(
           action: "search_tools",
           query: descriptor.capabilityId,
         });
-      if (executionTurns <= 4)
+      if (executionTurns <= 5)
         return decision({
           action: "invoke_capability",
           capabilityId: descriptor.capabilityId,

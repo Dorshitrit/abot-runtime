@@ -1,9 +1,8 @@
 import { createHomeWidgetCard } from "./widget-card.js";
 import { createHomeWidgetDialog } from "./widget-dialog.js";
-import { createDashboardWidgetMounts } from "./widget-mounts.js";
 
-export const HOME_WIDGET_MEDIA_QUERY = "(max-width: 1440px)";
-const widgetOrder = ["learning", "conversations", "approvals", "activity", "automations", "resources", "computer"];
+export const HOME_WIDGET_MEDIA_QUERY = "(max-width: 795px)";
+const widgetOrder = ["learning", "conversations", "approvals", "activity", "automations", "resources"];
 
 /** Home-only presentation; component owners keep their data, DOM and actions. */
 export function createCompactHomeLayout({
@@ -17,12 +16,6 @@ export function createCompactHomeLayout({
   let compact = false;
   let grid;
   let dialog;
-  const mounts = createDashboardWidgetMounts({
-    getEntry: id => entries.get(id), canUseDashboardWidgetHost: () => enabled && workspace === "home",
-    open(entry) { activateEntry(entry, { host: homeRegion || root }); },
-    close(element, button) { if (dialog?.isExpanded(element, button)) dialog.close({ restoreFocus: false }); },
-    isExpanded: (element, button) => dialog?.isExpanded(element, button) === true,
-  });
 
   function canShowCompactHome() {
     if (!enabled) return false;
@@ -35,17 +28,6 @@ export function createCompactHomeLayout({
     return Boolean(entry?.isAvailable());
   }
 
-  function ensureDialog() {
-    if (dialog) return;
-    dialog = createHomeWidgetDialog({
-      root,
-      onClosed(entry, restoreFocus) {
-        const canFocus = entry.canRestoreFocus ? entry.canRestoreFocus() : canOpenWidget(entry);
-        if (restoreFocus && canFocus) entry.button.focus({ preventScroll: true });
-      },
-    });
-  }
-
   function ensureSurface() {
     if (grid || !media) return;
     grid = root.ownerDocument.createElement("div");
@@ -53,26 +35,25 @@ export function createCompactHomeLayout({
     grid.setAttribute("aria-label", "Home overview");
     grid.hidden = true;
     content.appendChild(grid);
-    ensureDialog();
-  }
-
-  function activateEntry(entry, options) {
-    const preview = entry.getSummary().preview;
-    if (preview?.kind === "action") {
-      preview.activate();
-      return;
-    }
-    ensureDialog();
-    entry.onBeforeOpen?.();
-    dialog.open(entry, options);
-    entry.onOpen?.();
-    dialog.refresh();
+    dialog = createHomeWidgetDialog({
+      root,
+      onClosed(entry, restoreFocus) {
+        if (restoreFocus && canOpenWidget(entry)) entry.button.focus({ preventScroll: true });
+      },
+    });
   }
 
   function open(id) {
     const entry = entries.get(id);
     if (!canOpenWidget(entry)) return false;
-    activateEntry(entry);
+    const preview = entry.getSummary().preview;
+    if (preview?.kind === "action") {
+      preview.activate();
+      return true;
+    }
+    dialog.open(entry);
+    entry.onOpen?.();
+    dialog.refresh();
     return true;
   }
 
@@ -84,7 +65,6 @@ export function createCompactHomeLayout({
       const summary = entry.getSummary();
       entry.render?.(summary);
     }
-    mounts.refresh();
     dialog?.refresh();
   }
 
@@ -92,15 +72,13 @@ export function createCompactHomeLayout({
     const next = canShowCompactHome();
     if (next === compact) return;
     const focused = root.ownerDocument.activeElement;
-    const externalExpanded = mounts.isExpanded();
     const focusedEntry = [...entries.values()].find((entry) => entry.element.contains(focused) || entry.button === focused);
     const expandedEntry = [...entries.values()].find((entry) => dialog?.isExpanded(entry.element));
-    if (!externalExpanded) dialog?.close({ restoreFocus: false });
+    dialog?.close({ restoreFocus: false });
     compact = next;
     homeRegion?.classList.toggle("home-widgets-compact", compact);
     if (grid) grid.hidden = !compact;
     refresh();
-    if (externalExpanded) return;
     if (!enabled || workspace !== "home") return;
     if (compact && focusedEntry?.isAvailable()) {
       focusedEntry.button?.focus({ preventScroll: true });
@@ -123,11 +101,11 @@ export function createCompactHomeLayout({
   }
 
   function register({ id, label, icon = "neutral", element, getSummary,
-    isAvailable = () => true, emptyMessage, onOpen, onBeforeOpen, getReturnParent, homeCard = true, after }) {
+    isAvailable = () => true, emptyMessage, onOpen, getReturnParent, after }) {
     if (!element) return () => {};
     ensureSurface();
-    const { button, render } = grid && homeCard ? createHomeWidgetCard({ documentRoot: root.ownerDocument, id, label, icon }) : {};
-    const entry = { id, label, icon, element, getSummary, isAvailable, emptyMessage, onOpen, onBeforeOpen, getReturnParent, button, render };
+    const { button, render } = grid ? createHomeWidgetCard({ documentRoot: root.ownerDocument, id, label, icon }) : {};
+    const entry = { id, label, element, getSummary, isAvailable, emptyMessage, onOpen, getReturnParent, button, render };
     entries.set(id, entry);
     if (button) element.classList.add("home-widget-source");
     const position = widgetOrder.indexOf(after || id);
@@ -140,23 +118,20 @@ export function createCompactHomeLayout({
       if (button) element.classList.remove("home-widget-source");
       button?.remove();
       entries.delete(id);
-      mounts.refresh();
     };
   }
 
   media?.addEventListener("change", reconcileViewport);
   return {
-    register, refresh, open, mount: mounts.mount,
+    register, refresh, open,
     isExpanded: (element) => dialog?.isExpanded(element) === true,
     close: (options) => dialog?.close(options),
-    setEnabled(value) { enabled = value; reconcileViewport(); mounts.refresh(); },
+    setEnabled(value) { enabled = value; reconcileViewport(); },
     setWorkspace(value) {
       workspace = value;
       if (value !== "home") dialog?.close({ restoreFocus: false });
-      mounts.refresh();
     },
     dispose() {
-      mounts.dispose();
       dialog?.dispose();
       for (const entry of entries.values()) {
         if (entry.button) entry.element.classList.remove("home-widget-source");

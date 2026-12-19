@@ -2,7 +2,7 @@ import { test, expect, vi } from "vitest";
 import { createTableService } from "../../agent-database/service.js";
 import { AGENT_NOTES_DETAILS_LIMIT, AGENT_NOTES_LIMIT } from "../../agent-database/index.js";
 import type { DatabaseSnapshot } from "../../agent-database/contracts.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only module.
 import { createTablesController } from "../../web-ui/app/controllers/tables-controller.js";
 // @ts-expect-error Browser-only module.

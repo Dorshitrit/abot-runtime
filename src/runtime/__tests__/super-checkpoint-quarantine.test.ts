@@ -276,5 +276,5 @@ test("F2: the next canonical activation returns failure before invoking the exec
   expect(result.summary).toContain("context_compaction_scope_invalidated");
   expect(execute).not.toHaveBeenCalled();
   expect(ledger.current()).toBe(before);
-  expect(ledger.current().state.capabilityExecutions).toHaveLength(2);
+  expect(ledger.current().state.capabilityExecutions).toHaveLength(3);
 });

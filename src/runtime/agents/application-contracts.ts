@@ -6,6 +6,9 @@ import type { FileAgentStateStore } from "./file-store.js";
 import type { ModelGatewayClient, RuntimeConfig } from "../ports.js";
 import type { AgentConversationMessage, AgentWorkAttempt, AgentPeerUsage } from "./workspace-records.js";
 
+/** A poll stays passive until it starts processing a receipt or a due schedule. */
+export type AgentPollRunner = (poll: (beginWork: () => void) => Promise<void>) => Promise<void>;
+
 /** External client of the existing runtime. Implementations must not change the looper. */
 export type AgentWorkRequest = Readonly<{
   agentId: string; missionId: string; attemptId: string; requestId: string; sessionId: string;

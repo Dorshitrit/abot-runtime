@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error Browser-only module.
 import { renderSystemHostConnection } from "../../web-ui/app/components/system-host/rendering.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function render(snapshot: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];

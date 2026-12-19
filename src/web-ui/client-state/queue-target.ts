@@ -20,7 +20,7 @@ export async function validateRuntimeQueueTarget(
     catch (error) {
       const owned = error instanceof Error && error.message === "agent_session_requires_agents_workspace";
       throw new ClientStateError(owned ? "agent_session_requires_agents_workspace" : "agent_session_index_unavailable",
-        owned ? "Open this agent in the Agents workspace." : "The agent session index is unavailable.", owned ? 409 : 503);
+        owned ? "Open this agent on Home." : "The agent session index is unavailable.", owned ? 409 : 503);
     }
   }
   if (typeof item?.waitForRequestId !== "string" || !item.waitForRequestId) return;

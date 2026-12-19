@@ -10,6 +10,7 @@ import {
   parseParamsByCommand,
   parseRuntimePathBindings,
   parseToolCatalogGroups,
+  parseToolSearchKeywords,
 } from "./definition-fields.js";
 import { parseEventPresentation } from "./event-presentation.js";
 import { parsePayloadChannelSpec } from "./payload-channel-spec.js";
@@ -36,6 +37,7 @@ export function parseToolDefinition(raw: unknown): ToolDefinition {
   }
   const executionPolicies = parseRequestExecutionPolicies(raw.executionPolicies, `${name}.executionPolicies`);
   const requiresRequestBinding = parseRequestBindingRequirement(raw.requiresRequestBinding, `${name}.requiresRequestBinding`);
+  const searchKeywords = parseToolSearchKeywords(raw.searchKeywords, name);
 
   if (description !== undefined && typeof description !== "string") {
     throw new Error(`Invalid tool definition for ${name} (description)`);
@@ -94,6 +96,7 @@ export function parseToolDefinition(raw: unknown): ToolDefinition {
     ...(requiresRequestBinding ? { requiresRequestBinding } : {}),
     ...(typeof pluginName === "string" ? { pluginName } : {}),
     ...(typeof pluginDescription === "string" ? { pluginDescription } : {}),
+    ...(searchKeywords ? { searchKeywords } : {}),
     requiredPermissionMode: parseRequiredToolPermissionMode(
       raw.requiredPermissionMode,
       `${name}.requiredPermissionMode`,

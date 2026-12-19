@@ -29,13 +29,13 @@ export function selectAgentActivity(agents) {
 
 export function renderAgentActivity(agents) {
   const events = selectAgentActivity(agents);
-  const heading = '<h2>Recent activity</h2>';
+  const heading = '<h2>Agent activity</h2>';
   if (!events.length) return heading + '<p class="agents-activity-empty">No recent activity.</p>';
   const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   return heading + '<ol>' + events.map(event => {
     const date = new Date(event.timestamp).toISOString();
     const source = event.sourceAgentName ? '<small dir="auto">From ' + html(event.sourceAgentName) + '</small>' : '';
-    return '<li><button type="button" class="agents-activity-item" data-agent-id="' + attr(event.agentId) + '" style="--agent-color:' + attr(event.color) + '"><strong dir="auto">' + html(event.agentName) + '</strong>' + source +
+    return '<li><button type="button" class="agents-activity-item" data-agent-id="' + attr(event.agentId) + '" data-activity-id="' + attr(event.id) + '" style="--agent-color:' + attr(event.color) + '"><strong dir="auto">' + html(event.agentName) + '</strong>' + source +
       '<span class="agents-activity-text" dir="auto">' + html(event.text) + '</span><time dir="auto" datetime="' + date + '" title="' + date + '">' + html(dateTime.format(event.timestamp)) + '</time></button></li>';
   }).join('') + '</ol>';
 }

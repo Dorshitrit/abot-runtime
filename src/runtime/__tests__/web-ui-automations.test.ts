@@ -11,7 +11,7 @@ import { renderAutomationNodeInspector } from "../../web-ui/app/components/autom
 import { createAutomationsWorkspace, paletteNode } from "../../web-ui/app/components/automations/workspace.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { selectedAutomationOperations } from "../../web-ui/app/components/automations/permission-selection.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { createAutomationsController } from "../../web-ui/app/controllers/automations-controller.js";
 import { createAutomationRequests } from "../../web-ui/app/services/runtime-web-client/automations.js";

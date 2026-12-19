@@ -3,6 +3,7 @@ import { ModelGatewayInvocationError } from "../../model-gateway/client/invocati
 import { ProviderContextOverflowError } from "../../model-gateway/protocol/provider-context-overflow.js";
 import { ProviderStreamDisconnectionError } from "../../model-gateway/protocol/provider-stream-disconnection.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
+import type { ModelGatewayInvokeParams } from "../ports.js";
 import { ModelStepSteeringSupersededError } from "../model/model-step-steering.js";
 import { traceDebug } from "../observability/debug-logger.js";
 import {
@@ -30,6 +31,96 @@ function streamFixture(modelStep: "execution.decision" | "supervisor.decision" =
   };
   return { ...fixture, accept, input, start: () => fixture.invoker.invoke(input) };
 }
+
+const repeated = JSON.stringify({ choices: Array.from({ length: 9 }, () => ({ value: "private target" })) });
+
+function repetitionFixture(bound = true) {
+  const f = createAdmissionFixture({ modelStep: "worker.decision", counts: [1_000] });
+  const accept = vi.fn((text: string) => text);
+  const start = () => f.invoker.invoke({
+    modelStep: "worker.decision", messages: ADMISSION_MESSAGES,
+    streamRepetition: { arrayPath: ["choices"], hasBoundTarget: () => bound },
+    timeoutReason: "stream_recovery_timeout", boundSteeringVersion: 0, accept,
+  });
+  return { ...f, start, accept };
+}
+
+async function loopingStream(input: ModelGatewayInvokeParams): Promise<never> {
+  input.onToken?.(repeated);
+  // A transport may translate local cancellation to an opaque abort.
+  throw new DOMException("Connection cancelled", "AbortError");
+}
+
+test("after cutoff, late deltas and partial output cannot enter the replacement attempt", async () => {
+  const f = repetitionFixture();
+  f.invoke.mockImplementationOnce(async input => {
+    input.onThinking?.("Initial trace");
+    input.onToken?.(repeated);
+    input.onThinking?.("Late trace");
+    return { text: repeated, meta: {} };
+  }).mockImplementationOnce(async input => {
+    input.onThinking?.("New trace");
+    return { text: "Replacement", meta: {} };
+  });
+  const result = f.start();
+  await vi.advanceTimersByTimeAsync(250);
+  await expect(result).resolves.toBe("Replacement");
+  expect(f.accept).toHaveBeenCalledOnce();
+  expect(f.accept.mock.calls[0]![0]).toBe("Replacement");
+  expect(f.request.onThinkingDelta).toHaveBeenCalledTimes(2);
+  expect(f.request.onThinkingDelta).not.toHaveBeenCalledWith("Late trace");
+  expect(f.request.onThinkingTrace).toHaveBeenLastCalledWith({
+    step: "worker.decision", status: "completed", text: "New trace",
+  });
+});
+
+test("an unbound repetition is logged once without disclosing the selection or interrupting it", async () => {
+  const f = repetitionFixture(false);
+  f.invoke.mockImplementationOnce(async input => {
+    input.onToken?.(repeated);
+    expect(input.abortSignal.aborted).toBe(false);
+    return { text: repeated, meta: {} };
+  });
+  await expect(f.start()).resolves.toBe(repeated);
+  expect(f.invoke).toHaveBeenCalledOnce();
+  const events = vi.mocked(traceDebug).mock.calls.filter(([, event]) => event === "provider_stream.repetition");
+  expect(events).toHaveLength(1);
+  expect(events[0]![2]).toMatchObject({ count: 8, action: "observe", elapsedMs: expect.any(Number) });
+  expect(JSON.stringify(events)).not.toContain("private target");
+});
+
+test.each(["loop-loop", "loop-disconnect", "disconnect-loop"])("one shared retry budget for %s", async order => {
+  const f = repetitionFixture();
+  for (const kind of order.split("-")) {
+    if (kind === "loop") f.invoke.mockImplementationOnce(loopingStream);
+    else f.invoke.mockRejectedValueOnce(disconnected());
+  }
+  const result = f.start().catch(error => error);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(await result).toMatchObject({ name: "ModelProviderFailure", stage: "model_provider_stream" });
+  expect(f.invoke).toHaveBeenCalledTimes(2);
+  expect(f.accept).not.toHaveBeenCalled();
+  expect(f.abort.signal.aborted).toBe(false);
+  expect(f.invoke.mock.calls[1]![0].abortSignal).not.toBe(f.invoke.mock.calls[0]![0].abortSignal);
+});
+
+test.each(["cancel", "steer", "timeout"])("a loop retry respects %s during the original step", async cause => {
+  const f = repetitionFixture();
+  if (cause === "timeout") f.request.runnerConfig.steps["worker.decision"] = { timeoutMs: 100 };
+  f.invoke.mockImplementationOnce(loopingStream);
+  const result = f.start().catch(error => error);
+  await vi.advanceTimersByTimeAsync(50);
+  const cancellation = new Error("request_cancelled");
+  if (cause === "cancel") f.abort.abort(cancellation);
+  if (cause === "steer") f.steering.append({ steerId: "new", text: "New direction." });
+  await vi.advanceTimersByTimeAsync(250);
+  const error = await result;
+  if (cause === "cancel") expect(error).toBe(cancellation);
+  if (cause === "steer") expect(error).toBeInstanceOf(ModelStepSteeringSupersededError);
+  if (cause === "timeout") expect(error).toMatchObject({ name: "ModelStepTimeoutError" });
+  expect(f.invoke).toHaveBeenCalledOnce();
+  expect(f.accept).not.toHaveBeenCalled();
+});
 
 test("an uninterrupted step retains one provider call and one acceptance", async () => {
   const f = streamFixture();

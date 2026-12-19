@@ -114,6 +114,7 @@ describe("Execution Agent operation supervision context", () => {
     const exactResults = [
       "exact-adapter-result-one",
       "exact-adapter-result-two",
+      "exact-adapter-result-three",
     ] as const;
     let executionCount = 0;
     const executedControls: unknown[] = [];
@@ -147,7 +148,7 @@ describe("Execution Agent operation supervision context", () => {
     const adapter: WorkerCapabilityAdapter<RequestCapabilityExecutionView> =
       Object.freeze({ descriptor, prepare, execute });
     let invocationIndex = 0;
-    let warningSecondResult = "";
+    let warningThirdResult = "";
     let warningFingerprint = "";
     const invokeRaw = vi.fn<ModelGatewayClient["invokeRaw"]>();
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
@@ -165,59 +166,59 @@ describe("Execution Agent operation supervision context", () => {
           ).not.toHaveLength(0);
           return invokeCapabilityDecision(true);
         case 3:
+        case 5:
+        case 7:
+        case 9:
           expectSelectionBoundRefinement(input.format, messages);
           return refinementDecision("first body");
         case 4:
           expectOperationSupervisionContext(messages, undefined, 1);
           return invokeCapabilityDecision(false);
-        case 5:
-          expectSelectionBoundRefinement(input.format, messages);
-          return refinementDecision("first body");
-        case 6: {
+        case 6:
+          expectOperationSupervisionContext(messages, undefined, 2);
+          return invokeCapabilityDecision(false);
+        case 8: {
           const warning = expectOperationSupervisionContext(
             messages,
             "warning",
-            2,
+            3,
           );
           const resultMessages = warning.results;
           warningFingerprint = warning.fingerprint;
-          warningSecondResult = resultMessages[1]!.content;
-          expect(JSON.parse(warningSecondResult)).toMatchObject({
+          warningThirdResult = resultMessages[2]!.content;
+          expect(JSON.parse(warningThirdResult)).toMatchObject({
             kind: EXECUTION_CAPABILITY_RESULT_MESSAGE_KIND,
-            invocationAttempt: 3,
+            invocationAttempt: 4,
             result: {
-              executionId: "capability-execution-2",
+              executionId: "capability-execution-3",
               capabilityId: descriptor.capabilityId,
               adapterResult: {
                 status: "executed",
                 payload: {
                   outcome: "succeeded",
                   observedEffect: "observation",
-                  summary: exactResults[1],
-                  content: `${exactResults[1]}-reference`,
+                  summary: exactResults[2],
+                  content: `${exactResults[2]}-reference`,
                 },
               },
             },
           });
           return invokeCapabilityDecision(false);
         }
-        case 7:
-          expectSelectionBoundRefinement(input.format, messages);
-          return refinementDecision("first body");
-        case 8: {
+        case 10: {
           const intervention = expectOperationSupervisionContext(
             messages,
             "intervention",
-            2,
+            3,
           );
           const resultMessages = intervention.results;
           expect(intervention.fingerprint).toBe(warningFingerprint);
-          expect(resultMessages[1]!.content).toBe(warningSecondResult);
+          expect(resultMessages[2]!.content).toBe(warningThirdResult);
           return decision({ action: "respond" });
         }
-        case 9:
+        case 11:
           expect(input.modelStep).toBe(EXECUTION_AGENT_RESPONSE_MODEL_STEP);
-          expectOperationSupervisionContext(messages, "intervention", 2, true);
+          expectOperationSupervisionContext(messages, "intervention", 3, true);
           return { text: "Updated the exact file.", meta: {} };
         default:
           throw new Error(`unexpected model invocation: ${invocationIndex}`);
@@ -270,9 +271,10 @@ describe("Execution Agent operation supervision context", () => {
       adapterResult: expect.objectContaining({ payload: { outcome: "succeeded", observedEffect: "observation",
         summary, content: `${summary}-reference` } }),
     })));
-    expect(execute).toHaveBeenCalledTimes(2);
-    expect(prepare).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(prepare).toHaveBeenCalledTimes(4);
     expect(executedControls).toEqual([
+      { path: TARGET_PATH, content: "first body" },
       { path: TARGET_PATH, content: "first body" },
       { path: TARGET_PATH, content: "first body" },
     ]);
@@ -413,7 +415,7 @@ function expectOperationSupervisionContext(
           actionFingerprint: ACTION_FINGERPRINT,
           priorOutcome: "succeeded",
           outcomeFingerprint: "succeeded",
-          matchingOutcomeCount: 2,
+          matchingOutcomeCount: 3,
           interventionCount: stage === "warning" ? 0 : 1,
         },
       ],
@@ -448,21 +450,21 @@ function expectOperationSupervisionContext(
       },
       entries: [
         {
-          originExecutionId: "capability-execution-2",
+          originExecutionId: "capability-execution-3",
           notice: {
             stage,
-            originExecutionId: "capability-execution-2",
+            originExecutionId: "capability-execution-3",
             actionFingerprint: ACTION_FINGERPRINT,
           },
           evidence: {
             kind: "existing_exact_capability_result_lane",
-            executionId: "capability-execution-2",
+            executionId: "capability-execution-3",
           },
         },
       ],
     });
     expect(JSON.stringify(evidence)).not.toContain("adapterResult");
-    expect(JSON.stringify(evidence)).not.toContain("exact-adapter-result-two");
+    expect(JSON.stringify(evidence)).not.toContain("exact-adapter-result-three");
   }
   const evidenceEntries = evidence?.entries as
     | readonly Record<string, unknown>[]

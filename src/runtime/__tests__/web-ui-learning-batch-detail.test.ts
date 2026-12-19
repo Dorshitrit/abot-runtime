@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 // @ts-ignore Browser-only component has no declaration surface.
 import { learningBatchStatusLabel, renderLearningBatchDetail } from "../../web-ui/app/components/passive-learning/batch-detail.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function detailContainer() {
   const documentRoot: { createElement?: (tag: string) => FakeElement } = {};

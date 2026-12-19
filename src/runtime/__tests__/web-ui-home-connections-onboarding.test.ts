@@ -206,7 +206,7 @@ test("a delayed llama status cannot update or restart Home polling after onboard
   expect(h.client.getManagedLlamaServer).toHaveBeenCalledTimes(calls + 1);
 });
 
-test.each([1280, 1600])("Home Connections stay hidden during onboarding at width %s even if a child unhides", async width => {
+test.each([720, 1280, 1600])("Home Connections stay hidden during onboarding at width %s even if a child unhides", async width => {
   const h = fixture(false, width);
   expect(h.connections.hidden).toBe(true);
   await h.start();
@@ -306,6 +306,9 @@ test.each([
   if (status === "On") {
     expect(h.sandboxStatus().dataset.tone).toBe("success");
     expect(h.sandbox.textContent).toContain("hasn’t been checked");
+    expect(h.sandbox.querySelector("[data-connection-hint]")?.textContent).toBe("Not checked");
+  } else {
+    expect(h.sandbox.querySelector("[data-connection-hint]")?.hidden).toBe(true);
   }
   expect(h.client.getToolSandboxHost).not.toHaveBeenCalled();
   expect(h.client.prepareToolSandboxHost).not.toHaveBeenCalled();

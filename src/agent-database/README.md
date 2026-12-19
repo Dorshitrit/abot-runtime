@@ -41,12 +41,22 @@ in Ask, Full and Full+. Names, Agent Notes and requested results can reach
 the selected model, including a cloud model. Turning access off blocks subsequent operations.
 It cannot withdraw content already included in a conversation or sent to a model.
 
-The request adapter in `src/runtime/capabilities/agent-tables/` contributes up
-to 50 active names. The regular tool search offers `read_tables` and
-`manage_tables` with operation-specific argument help. A catalog search can
-reach the remaining tables. Creation needs no prior lookup. There is no content
-deduplication or embedding dependency. SUPER, scheduled work, background
+The request adapter in `src/runtime/capabilities/agent-tables/` advertises Tables
+without automatically listing table names. Tool search offers `read_tables` and
+`manage_tables` with operation-specific argument help. While those operations
+are available, EA receives guidance to respect the chosen source and ask
+before writing if several sources fit or none match. The agent can discover
+names through the `catalog` operation of `read_tables`. Creation needs no prior
+lookup. There is no content
+deduplication or embedding dependency. Scheduled work, background
 agents, Spark and Code Mode have no table operations.
+
+For an append, EA can search for `manage_tables` with an exact name as
+`target`. The adapter checks it internally against up to 50 active names.
+For a match, the next decision receives `insertSchema` with column names, types and
+choices only. A complete, current schema allows one insert-only operation.
+If it cannot fit, read the table first. This shortcut never survives a checkpoint.
+Edits and deletions still require a read.
 
 Agent reads default to 10 rows per page. Larger requests return at most 10 rows.
 If more rows match, pass `nextOffset` as `offset` to continue. Catalog and Trash pages contain
@@ -56,6 +66,23 @@ complete read of the edited cells at their observed revision. A checkpoint
 retains bounded identities, revisions and offsets separately from the normal
 execution evidence. An approval resume verifies the request, environment and
 access revision before restoring references.
+
+## Supervisor and Worker
+
+Enable **Tables → Agent access** for the environment and set **Tables access → On**
+on the primary Supervisor model profile in Models (`execution.tables` set to
+`enabled`). Access defaults to off for Supervisor profiles. The environment
+grant and the profile setting must both be active. Once enabled, reads and
+changes do not require per-action approval. Results may reach cloud models.
+
+The Supervisor and Planner can assign the standalone `tables` group to a Worker.
+It provides `read_tables` and `manage_tables` for saved lists and records, including
+Trash and restore. File read and write groups do not include these tools.
+The Worker receives table names and rows through tool results. It can create
+a table directly. To append, read the table first or use one created in this
+request. Updates and deletes require current references. The system Agent Notes
+record is unavailable. Resuming requires the original profile and an
+uninterrupted environment grant.
 
 ## Agent Notes
 

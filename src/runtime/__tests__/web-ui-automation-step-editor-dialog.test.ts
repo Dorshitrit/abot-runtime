@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAutomationsWorkspace } from "../../web-ui/app/components/automations/workspace.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { renderAutomationStepPreview } from "../../web-ui/app/components/automations/step-preview.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const agent = { id: "agent-one", kind: "agent", title: "Summarize", modelProfileId: "local",
   agentMode: "fast", onFailure: "stop", inputs: {}, tools: [], result: { kind: "text" },

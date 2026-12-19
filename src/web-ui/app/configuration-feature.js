@@ -88,11 +88,13 @@ export function createConfigurationFeature({
     endRuntimeMutation: () => configWorkspace?.endExternalRuntimeMutation(),
   });
 
+  const memoryWorkspace = createMemoryWorkspace({ root: dom.memoryWorkspacePanel });
   let longTermMemoryManager;
   const longTermMemoryController = createLongTermMemoryController({
     client: runtimeClient,
     getEnvironmentId: selectedEnvironmentId,
     render: (snapshot) => longTermMemoryManager?.render(snapshot),
+    onSavedCount: memoryWorkspace.renderSavedCount,
   });
   longTermMemoryManager = createLongTermMemoryManager({
     actions: longTermMemoryController,
@@ -100,9 +102,6 @@ export function createConfigurationFeature({
   });
   longTermMemorySetup.mount(dom.memorySetupRoot);
   longTermMemoryManager.mount(dom.memoryManagementRoot);
-  const memoryWorkspace = createMemoryWorkspace({
-    root: dom.memoryWorkspacePanel,
-  });
 
   const pluginManager = createPluginManager({
     onSummaryChange: () => configWorkspace?.syncSummary(),
@@ -116,6 +115,12 @@ export function createConfigurationFeature({
     loadPlugins: () => runtimeClient.getRuntimePlugins(),
     inspectPlugin: (input, environment) =>
       runtimeClient.inspectRuntimePlugin(input, environment),
+    checkPluginUpdates: (input, environment) =>
+      runtimeClient.checkPluginUpdates(input, environment),
+    reviewPluginUpdate: (input, environment) =>
+      runtimeClient.reviewPluginUpdate(input, environment),
+    applyPluginUpdate: (input, environment) =>
+      runtimeClient.applyPluginUpdate(input, environment),
     removePlugin: (input, environment) =>
       runtimeClient.removeRuntimePlugin(input, environment),
     onConfigurationApplied: async () => {
@@ -304,6 +309,7 @@ export function createConfigurationFeature({
   const prepareDiscardChanges = configWorkspace.prepareDiscardChanges;
   return {
     ...configWorkspace,
+    onMemoryPromoted: longTermMemoryController.refreshAfterPromotion,
     activePluginTab: pluginManager.activeTab,
     openPluginRoute: pluginManager.openRoute,
     openComputerSetup: computerAccess.open,

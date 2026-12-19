@@ -3,10 +3,14 @@ import { TOOL_QUERY_MAX_LENGTH, TOOL_SEARCH_RESULT_LIMIT } from "../role-calls/c
 import type { CapabilityDescriptor } from "./index.js";
 
 export { TOOL_QUERY_MAX_LENGTH, TOOL_SEARCH_RESULT_LIMIT };
-export const toolSearchProperties = {
-  query: { type: "string", minLength: 1, maxLength: TOOL_QUERY_MAX_LENGTH,
-    description: "Tool name or short English keywords for the action and source. Save the actual search terms for the tool." },
-};
+export function toolSearchProperties(targetDescription?: string) {
+  return {
+    query: { type: "string", minLength: 1, maxLength: TOOL_QUERY_MAX_LENGTH,
+      description: "Tool name or short English keywords for the action and source. Save the actual search terms for the tool." },
+    ...(targetDescription ? { target: { description: targetDescription,
+      anyOf: [{ type: "string", minLength: 1, maxLength: TOOL_QUERY_MAX_LENGTH }, { type: "null" }] } } : {}),
+  };
+}
 
 function terms(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

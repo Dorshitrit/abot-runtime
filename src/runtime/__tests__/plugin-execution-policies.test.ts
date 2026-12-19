@@ -86,6 +86,7 @@ test("preserves arbitrary plugin route metadata through projection, loading and 
 });
 
 test.each([
+  ["document-reader", ["execution-agent-v1"]],
   ["filesystem", ["supervisor-worker-v1"]],
   ["filesystem-ea", ["execution-agent-v1"]],
   ["system", ["execution-agent-v1"]],

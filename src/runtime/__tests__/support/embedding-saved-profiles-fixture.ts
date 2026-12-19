@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 // @ts-expect-error Browser JavaScript module.
 import { createLongTermMemorySetup } from "../../../web-ui/app/components/long-term-memory-setup.js";
-import { FakeElement } from "./model-setup-wizard-harness.js";
+import { FakeElement } from "./fake-element.js";
 
 export const embeddingProfiles = [
   { id: "cloud-small", label: "OpenAI small", providerId: "cloud", model: "text-embedding-3-small" },

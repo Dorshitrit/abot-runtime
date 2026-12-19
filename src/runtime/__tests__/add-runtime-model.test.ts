@@ -1,20 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { createInitRuntimeValidationFixture } from "./support/init-runtime-validation-fixture.js";
 
 const rootDir = resolve(import.meta.dirname, "../../..");
 const initScript = join(rootDir, "scripts", "init-runtime.ts");
 const addModelScript = join(rootDir, "scripts", "add-runtime-model.ts");
 const tsxCli = join(rootDir, "node_modules", "tsx", "dist", "cli.mjs");
-const temporaryRoots: string[] = [];
-
-async function createTargetRoot(): Promise<string> {
-  const targetRoot = await mkdtemp(join(tmpdir(), "abot-add-model-"));
-  temporaryRoots.push(targetRoot);
-  return targetRoot;
-}
+const fixtures = createInitRuntimeValidationFixture(tmpdir());
 
 function runScript(script: string, args: string[]) {
   return spawnSync(process.execPath, [tsxCli, script, ...args], {
@@ -50,17 +46,18 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-afterEach(async () => {
-  await Promise.all(
-    temporaryRoots.splice(0).map((path) => rm(path, { recursive: true })),
-  );
-});
+beforeAll(() =>
+  fixtures.initializeSeed((root) => {
+    const initialized = runInit(root);
+    expect(initialized.status, initialized.stderr).toBe(0);
+  }),
+);
+afterEach(fixtures.cleanupConsumers);
+afterAll(fixtures.cleanupSeed);
 
 describe("add-runtime-model", () => {
   it("adds an OpenAI provider and profile without changing the existing default", async () => {
-    const targetRoot = await createTargetRoot();
-    const initialized = runInit(targetRoot);
-    expect(initialized.status, initialized.stderr).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
     const existingModelPath = join(
       targetRoot,
       "local",
@@ -121,8 +118,7 @@ describe("add-runtime-model", () => {
   });
 
   it("changes only the selected default when --default is explicit", async () => {
-    const targetRoot = await createTargetRoot();
-    expect(runInit(targetRoot).status).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
     const runnerPath = join(targetRoot, "local", "request-runner.config.json");
     const runnerBefore = await readJson(runnerPath);
 
@@ -167,8 +163,7 @@ describe("add-runtime-model", () => {
   });
 
   it("updates a legacy v1 default without adding schema or step declarations", async () => {
-    const targetRoot = await createTargetRoot();
-    expect(runInit(targetRoot).status).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
     const runnerPath = join(targetRoot, "local", "request-runner.config.json");
     const publishedV1 = await readFile(
       join(
@@ -214,8 +209,7 @@ describe("add-runtime-model", () => {
   });
 
   it("fails closed on a profile collision without changing any config", async () => {
-    const targetRoot = await createTargetRoot();
-    expect(runInit(targetRoot).status).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
     expect(
       runAdd(targetRoot, [
         "--profile",
@@ -254,8 +248,7 @@ describe("add-runtime-model", () => {
   });
 
   it("rejects an unsupported runner version before --default changes files", async () => {
-    const targetRoot = await createTargetRoot();
-    expect(runInit(targetRoot).status).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
     const runtimePath = join(targetRoot, "local", "runtime.config.json");
     const runnerPath = join(targetRoot, "local", "request-runner.config.json");
     const runner = await readJson(runnerPath);
@@ -295,8 +288,7 @@ describe("add-runtime-model", () => {
   });
 
   it("rejects a malformed supported runner config before --default changes files", async () => {
-    const targetRoot = await createTargetRoot();
-    expect(runInit(targetRoot).status).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
     const runtimePath = join(targetRoot, "local", "runtime.config.json");
     const runnerPath = join(targetRoot, "local", "request-runner.config.json");
     await writeFile(runnerPath, '{"schemaVersion":2}\n', "utf-8");
@@ -329,7 +321,7 @@ describe("add-runtime-model", () => {
   });
 
   it("reuses an existing provider without replacing its configuration", async () => {
-    const targetRoot = await createTargetRoot();
+    const targetRoot = await fixtures.createConsumer();
     expect(
       runInit(targetRoot, "http://host.docker.internal:11434").status,
     ).toBe(0);
@@ -379,8 +371,7 @@ describe("add-runtime-model", () => {
 
 describe("add-runtime-model with the Anthropic provider", () => {
   it("adds the provider, a usable profile and the credential hint", async () => {
-    const targetRoot = await createTargetRoot();
-    expect(runInit(targetRoot).status).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
 
     const added = runAdd(targetRoot, [
       "--profile", "claude", "--provider", "anthropic", "--model", "claude-haiku-5-5", "--prompt-cache", "true",
@@ -402,8 +393,7 @@ describe("add-runtime-model with the Anthropic provider", () => {
   });
 
   it("rejects an unsupported model and a provider address without changing files", async () => {
-    const targetRoot = await createTargetRoot();
-    expect(runInit(targetRoot).status).toBe(0);
+    const targetRoot = await fixtures.createInitializedConsumer();
     const runtimePath = join(targetRoot, "local", "runtime.config.json");
     const before = await readFile(runtimePath, "utf-8");
 

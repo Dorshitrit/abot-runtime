@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { hashPluginFile } from "./package-integrity.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import JSZip from "jszip";
@@ -106,12 +107,7 @@ export async function extractPluginArchive(
       flag: "wx",
       mode: mode & 0o111 ? 0o700 : 0o600,
     });
-    hash
-      .update(target)
-      .update("\0")
-      .update(String(bytes.length))
-      .update("\0")
-      .update(bytes);
+    hashPluginFile(hash, target, bytes);
     written += 1;
   }
   if (!written)

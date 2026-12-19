@@ -1,51 +1,98 @@
 .home-approval-dock {
-  flex: none;
+  --approval-surface: color-mix(in srgb, var(--amber) 6%, var(--panel));
+  flex: 0 1 auto;
   min-width: 0;
-  max-height: min(30dvh, 280px);
+  min-height: 0;
+  max-height: min(26dvh, 260px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--line));
-  border-radius: 10px;
-  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--amber) 24%, var(--line));
+  border-radius: 13px;
+  background: var(--approval-surface);
+  scroll-padding-top: 46px;
 }
 
 .home-approval-dock > .home-approvals-panel {
   overflow: visible;
   border: 0;
   border-radius: 0;
-}
-
-.home-approval-dock .home-panel-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--panel);
-}
-
-.home-approval-dock .home-panel-header h2 {
-  color: var(--amber);
+  background: transparent;
 }
 
 .home-approvals-panel {
   min-width: 0;
 }
 
-.home-approval {
-  min-width: 0;
-  padding: 12px 16px;
+.home-approvals-panel > .home-panel-header {
+  min-height: 0;
+  padding: 9px 18px 4px;
+  flex-wrap: wrap;
 }
 
-.home-approval + .home-approval {
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+.home-approval-dock .home-panel-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--approval-surface);
+}
+
+.home-approvals-panel .home-panel-header h2 {
+  font-size: var(--font-size-lg);
+  font-weight: 550;
+}
+
+.home-approvals-panel .home-panel-header h2 span {
+  display: flex;
+  order: -1;
+  color: var(--amber);
+}
+
+.home-approvals-panel .home-panel-header h2 svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.home-approval-pages {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-approval-page {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: var(--font-size-4xl);
+  line-height: 1;
+}
+
+.home-approval {
+  min-width: 0;
+  padding: 0 18px 12px;
 }
 
 .home-approval-conversation {
+  min-width: 0;
+  min-height: 0;
   max-width: 100%;
   margin: 0;
-  font-size: var(--font-size-sm);
+  padding: 0;
+  font-size: var(--font-size-md);
   line-height: 1.5;
   color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
   overflow-wrap: anywhere;
   text-align: start;
 }
@@ -60,6 +107,7 @@
   padding: 0;
   border: 0;
   background: transparent;
+  gap: 6px 16px;
 }
 
 .home-approval .conversation-tool-preview {
@@ -67,23 +115,34 @@
   overflow: auto;
 }
 
-.home-approvals-panel > .home-panel-header {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-
 .home-approval .approval-message-header {
-  display: grid;
-  justify-items: start;
-  gap: 3px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .home-approval .tool-approval-actions {
   align-self: center;
 }
 
+.home-approval .tool-approval-button {
+  border-radius: 9px;
+  font-size: var(--font-size-md);
+}
+
 .home-approval .approval-message-explanation > summary {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+}
+
+.home-approval .approval-message-explanation[open] > summary {
+  margin-bottom: 3px;
+}
+
+.home-approvals-panel > .home-panel-state {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 4px 18px 10px;
 }
 
 .home-approvals-panel:not(:has(.home-approval)) {
@@ -102,7 +161,32 @@
 
 .home-approvals-panel:not(:has(.home-approval)) > .home-panel-state {
   flex: 1 1 220px;
-  min-width: 0;
   padding: 0;
-  overflow-wrap: anywhere;
+}
+
+@container tool-approval (min-width: 760px) {
+  .home-approval .approval-message-bubble .conversation-tool-fields {
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 4px 16px;
+  }
+
+  .home-approval .approval-message-bubble > .approval-message-explanation {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .home-approval .tool-approval-actions {
+    grid-row: 1 / 3;
+  }
+}
+
+@media (max-height: 550px) {
+  .home-approval-dock { scroll-padding-top: 0; }
+  .home-approval-dock .home-panel-header { position: static; }
+}
+
+@media (max-width: 795px) {
+  .home-approvals-panel > .home-panel-header { padding: 0 0 12px; }
+  .home-approval { padding: 0; }
+  .home-approval-page { width: 40px; min-height: 40px; }
 }

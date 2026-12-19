@@ -2,15 +2,17 @@ import { createConversationApprovalPresentation } from "./conversation-approval-
 import { createConversationInteraction, projectConversationInteractionEntries } from "./conversation-interaction.js";
 import { isUserInteractionMessage } from "../lib/user-interaction-event.js";
 import { createConversationSchedule } from "./conversation-schedule.js";
+import { appendScheduleCards } from "./schedules/creation-card.js";
 import { createConversationStatus } from "./conversation-status.js";
 import { createConversationCommandStatus } from "./conversation-command-status.js";
 import { createConversationReasoning } from "./conversation-reasoning.js";
-import { isNearScrollEnd, pinScrollToEnd } from "../ui-behavior.js";
+import { createConversationScroll } from "./conversation-scroll.js";
 import { applyTextDirection, renderMarkdown } from "../lib/text-format.js";
 import { createConversationWorkTimeline } from "./conversation-work-timeline.js";
 import { hasCompletedConversationAnswer } from "../lib/conversation-final-answer.js";
 import { createComposerPlan } from "./composer-plan.js";
 import { buildComposerPlanModel } from "../lib/composer-plan-model.js";
+import { planRunState } from "../lib/composer-plan-presentation.js";
 import {
   buildComposerContextWindowModel,
   createComposerContextWindow,
@@ -35,6 +37,7 @@ export function createConversationView({
   notify,
   resolveAttachmentUrl = () => "",
   onOpenSchedule = () => {},
+  onEditScheduleAccess = onOpenSchedule,
   canOpenSchedule = () => true,
   filePreview = { reset() {}, syncScope() {}, setWorkspace() {} },
   projectChanges, files,
@@ -86,59 +89,22 @@ export function createConversationView({
     documentRoot,
     resolveAttachmentUrl,
   });
+  let historyPager;
+  const scroll = createConversationScroll({
+    dom, viewport, scrollBehavior, getHistoryPager: () => historyPager, notify,
+  });
   const messageLinkPreviews = createMessageLinkPreviews({
     documentRoot,
     viewport,
     scrollRoot: dom.messagesList,
-    onLayoutChange: () => {
-      if (scrollBehavior) { scrollBehavior.onLayoutChange?.(); return; }
-      if (viewState.followMessages) scrollToEnd();
-    },
+    onLayoutChange: scroll.onLayoutChange,
   });
-  let historyPager;
-  let holdingPosition = false;
   let renderedMessageLayout = "";
   const outsideReasoningBubbles = new Map();
   const viewState = {
-    followMessages: true,
     messageRenderTimer: 0,
     thinkingRenderTimer: 0,
-    scrollSettleVersion: 0,
-    bound: false,
   };
-
-  function updateJumpToLatest() {
-    const hasOverflow =
-      dom.messagesList.scrollHeight > dom.messagesList.clientHeight + 24;
-    dom.jumpToLatestButton.hidden = !historyPager?.hasNewer() && (viewState.followMessages || !hasOverflow);
-  }
-
-  function scrollToEnd() {
-    if (scrollBehavior) return scrollBehavior.toEnd();
-    viewState.followMessages = true;
-    pinScrollToEnd(dom.messagesList);
-    updateJumpToLatest();
-    const settleVersion = ++viewState.scrollSettleVersion;
-    viewport.requestAnimationFrame(() => {
-      if (
-        !viewState.followMessages ||
-        settleVersion !== viewState.scrollSettleVersion
-      ) {
-        return;
-      }
-      pinScrollToEnd(dom.messagesList);
-      viewport.requestAnimationFrame(() => {
-        if (
-          !viewState.followMessages ||
-          settleVersion !== viewState.scrollSettleVersion
-        ) {
-          return;
-        }
-        pinScrollToEnd(dom.messagesList);
-        updateJumpToLatest();
-      });
-    });
-  }
 
   function renderEmptyState() {
     if (emptyState.render) return emptyState.render(dom.messagesList);
@@ -152,11 +118,11 @@ export function createConversationView({
     dom.messagesList.querySelector(".mode-empty-copy").textContent = emptyState.copy;
   }
 
-  function createActivityNode(message, updates) {
+  function createActivityNode(message, updates, activity = getActivityForMessage(message)) {
     const input = {
       requestId: message.requestId,
       streaming: Boolean(message.streaming),
-      ...getActivityForMessage(message),
+      ...activity,
       updates,
     };
     input.hasFinalAnswer = hasCompletedConversationAnswer(message, input.events);
@@ -218,8 +184,10 @@ export function createConversationView({
     if (attachments) bubble.appendChild(attachments);
 
     let activity = null;
+    let evidence;
     if (message.role !== "user" && message.requestId) {
-      activity = createActivityNode(message, updates);
+      evidence = getActivityForMessage(message);
+      activity = createActivityNode(message, updates, evidence);
       if (activity) bubble.appendChild(activity);
     }
 
@@ -228,6 +196,10 @@ export function createConversationView({
 
     if (progress) bubble.appendChild(progress);
     bubble.appendChild(body);
+    if (evidence?.events) appendScheduleCards({
+      container: bubble, message, events: evidence.events, documentRoot,
+      canOpen: canOpenSchedule, onOpen: onOpenSchedule, onEdit: onEditScheduleAccess,
+    });
     if (message.role === "assistant" && !message.streaming && message.outputStopReason === "max_output_tokens") {
       const note = documentRoot.createElement("p");
       note.className = "message-output-limit";
@@ -283,18 +255,13 @@ export function createConversationView({
   }
 
   function render() {
+    const position = scroll.capture();
     filePreview.syncScope();
     renderContextWindow();
-    composerPlan.render(
-      buildComposerPlanModel({
-        messages: getMessages(),
-        activeRequestId: getActiveRequestId(),
-        getActivityForMessage,
-      }),
-    );
-    const previousScrollTop = dom.messagesList.scrollTop;
-    const shouldFollow = shouldFollowMessageUpdates();
-    const messages = preserveMessageHistory ? getMessages() : projectApprovalContinuations(getMessages());
+    const history = getMessages();
+    const activeRequestId = getActiveRequestId();
+    const plan = buildComposerPlanModel({ messages: history, activeRequestId, getActivityForMessage });
+    const messages = preserveMessageHistory ? history : projectApprovalContinuations(history);
     renderedMessageLayout = messageLayoutKey(messages);
     files?.sync(messages, getActivityForMessage);
     outsideReasoningBubbles.clear();
@@ -308,12 +275,11 @@ export function createConversationView({
     );
     dom.messagesList.innerHTML = "";
     if (messages.length === 0) {
+      composerPlan.render(plan);
       projectChanges?.finishRender();
       renderEmptyState();
       commandStatus.render();
-      viewState.followMessages = true;
-      updateJumpToLatest();
-      scrollBehavior?.afterRender();
+      scroll.empty();
       return;
     }
     for (const { message, updates } of projectConversationInteractionEntries(messages)) {
@@ -322,41 +288,26 @@ export function createConversationView({
       dom.messagesList.appendChild(row);
     }
     projectChanges?.finishRender();
+    let approvalCard = null;
     for (const pendingApproval of getPendingApprovals()) {
-      dom.messagesList.appendChild(createApprovalCard(pendingApproval));
+      const card = createApprovalCard(pendingApproval);
+      dom.messagesList.appendChild(card);
+      if (!approvalCard && pendingApproval.requestId === plan?.requestId) approvalCard = card;
     }
+    composerPlan.render(plan, {
+      ...planRunState(plan, history, activeRequestId),
+      approvalCard,
+    });
     restoreRejectionFocus();
     commandStatus.render();
     historyPager?.renderControls(dom.messagesList);
-    restoreScrollAfterRender(previousScrollTop, shouldFollow);
-  }
-
-  function shouldFollowMessageUpdates() {
-    if (holdingPosition) return false;
-    if (historyPager?.hasNewer()) return false;
-    return viewState.followMessages || isNearScrollEnd(dom.messagesList);
+    scroll.restore(position);
   }
 
   function renderActivityStatus() {
-    const previousScrollTop = dom.messagesList.scrollTop;
-    const shouldFollow = shouldFollowMessageUpdates();
+    const position = scroll.capture();
     conversationStatus.render();
-    if (commandStatus.render()) restoreScrollAfterRender(previousScrollTop, shouldFollow);
-  }
-
-  function restoreScrollAfterRender(previousScrollTop, shouldFollow) {
-    if (scrollBehavior) {
-      scrollBehavior.afterRender();
-      if (historyPager?.hasNewer()) dom.jumpToLatestButton.hidden = false;
-      return;
-    }
-    if (shouldFollow) {
-      scrollToEnd();
-      return;
-    }
-    dom.messagesList.scrollTop = previousScrollTop;
-    viewState.followMessages = false;
-    updateJumpToLatest();
+    if (commandStatus.render()) scroll.restore(position);
   }
 
   function messageLayoutKey(messages) {
@@ -371,15 +322,14 @@ export function createConversationView({
       render();
       return;
     }
-    const previousScrollTop = dom.messagesList.scrollTop;
-    const shouldFollow = shouldFollowMessageUpdates();
+    const position = scroll.capture();
     if (!conversationReasoning.update(messages)) return;
     for (const message of messages) {
       const host = outsideReasoningBubbles.get(message.id);
       if (!host) continue;
       host.bubble.hidden = !host.hasOtherVisibleContent && !message.thinkingText;
     }
-    restoreScrollAfterRender(previousScrollTop, shouldFollow);
+    scroll.restore(position);
   }
 
   function scheduleThinkingRender() {
@@ -410,30 +360,12 @@ export function createConversationView({
     viewState.thinkingRenderTimer = 0;
   }
 
-  function preserveScroll(change) {
-    const root = dom.messagesList;
-    const bounds = root.getBoundingClientRect();
-    const anchor = [...root.querySelectorAll("[data-message-id]")].find((node) => node.getBoundingClientRect().bottom > bounds.top);
-    const id = anchor?.dataset.messageId;
-    const offset = anchor?.getBoundingClientRect().top ?? 0;
-    const previousTop = root.scrollTop;
-    holdingPosition = true; viewState.followMessages = false; viewState.scrollSettleVersion += 1;
-    change();
-    const restored = [...root.querySelectorAll("[data-message-id]")].find((node) => node.dataset.messageId === id);
-    root.scrollTop = restored ? root.scrollTop + restored.getBoundingClientRect().top - offset : previousTop;
-    scrollBehavior?.preservePosition?.();
-    updateJumpToLatest();
-  }
-
   function reset({ preserveProjectChanges = false } = {}) {
-    holdingPosition = false;
     renderedMessageLayout = "";
     outsideReasoningBubbles.clear();
     filePreview.reset();
     files?.reset();
     if (!preserveProjectChanges) projectChanges?.reset();
-    viewState.followMessages = true;
-    viewState.scrollSettleVersion += 1;
     cancelScheduledMessageRender();
     cancelScheduledThinkingRender();
     conversationActivity.reset();
@@ -442,29 +374,12 @@ export function createConversationView({
     conversationSchedule.reset();
     composerContextWindow.reset();
     composerPlan.reset();
+    scroll.reset();
     messageLinkPreviews.reset();
   }
 
-  function jumpToLatest() {
-    if (!historyPager?.hasNewer()) { scrollToEnd(); return; }
-    void historyPager.latest().then(scrollToEnd).catch(() => notify("Could not load latest messages", "failed"));
-  }
-
-  function bind() {
-    if (viewState.bound) return;
-    viewState.bound = true;
-    dom.jumpToLatestButton.addEventListener("click", jumpToLatest);
-    dom.messagesList.addEventListener("scroll", () => {
-      holdingPosition = false;
-      if (scrollBehavior) return;
-      viewState.followMessages = !historyPager?.hasNewer() && isNearScrollEnd(dom.messagesList);
-      if (!viewState.followMessages) viewState.scrollSettleVersion += 1;
-      updateJumpToLatest();
-    });
-  }
-
   return {
-    preserveScroll,
+    preserveScroll: scroll.preserveScroll,
     setHistoryPager: (pager) => { historyPager = pager; },
     setWorkspace(workspace) {
       filePreview.setWorkspace(workspace);
@@ -472,7 +387,7 @@ export function createConversationView({
       files?.setWorkspace(workspace);
     },
     closeFilePreview: () => { filePreview.reset(); projectChanges?.reset(); },
-    bind,
+    bind: scroll.bind,
     cancelScheduledMessageRender,
     cancelScheduledThinkingRender,
     render,

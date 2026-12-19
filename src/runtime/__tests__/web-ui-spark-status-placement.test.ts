@@ -45,7 +45,7 @@ describe("SPARK working status placement", () => {
     const status = row.querySelector(".conversation-status")!;
     expect(status.parentElement).toBe(row);
     expect(status.hidden).toBe(false);
-    expect(status.textContent).toBe("Working");
+    expect(status.textContent).toBe("Working…");
     expect(status.classList.contains("is-animated")).toBe(true);
     expect(row.querySelector(".message-bubble")!.hidden).toBe(true);
 
@@ -102,7 +102,7 @@ describe("SPARK working status placement", () => {
     f.state.events.push({ requestId: "r", name: "tool.started", executionId: "e", tool: "write_file", eventSequence: 2 });
     f.view.renderActivityStatus();
     expect(row.querySelector(".conversation-status")).toBe(status);
-    expect(status.textContent).toBe("Running tool");
+    expect(status.textContent).toBe("Working…");
     expect(status.classList.contains("is-animated")).toBe(true);
   });
 

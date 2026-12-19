@@ -118,6 +118,7 @@ type BuildExecutionAgentInputOptions = Readonly<{
   capabilityScope?: ExecutionCapabilityScope;
   observationGuidance?: readonly ExecutionObservationGuidance[];
   decisionReference?: Record<string, unknown>;
+  searchTargetDescription?: string;
   unavailableOperationIds?: readonly string[];
 }>;
 
@@ -186,6 +187,7 @@ export function buildExecutionAgentInput(
     }),
     capabilities,
     allowToolSearch,
+    ...(options.searchTargetDescription ? { searchTargetDescription: options.searchTargetDescription } : {}),
     codeModeEntryOperationIds: scope.codeModeEntryOperationIds,
     codeModeOperationIds: scope.codeModeOperationIds,
     eligibleControlsEvidenceExecutionIds:

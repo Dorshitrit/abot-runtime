@@ -18,7 +18,7 @@ export function appendRequestAttachmentManifest(
   return [
     prompt,
     "",
-    "Attached files available through the document reader tool:",
+    "Attached files:",
     ...manifest.map((entry) => `- ${entry}`),
   ].join("\n");
 }

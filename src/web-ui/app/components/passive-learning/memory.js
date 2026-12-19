@@ -7,6 +7,7 @@ import { learningCadenceLabel } from "./agent-state.js";
 import { renderLearningDiagnostics } from "./diagnostics-view.js";
 import { isObservationReviewActive } from "./processing-state.js";
 import { createAgentMotion } from "./agent-motion.js";
+import { bindActivityDisclosures } from "./activity-disclosures.js";
 import { createLearningSettings } from "./settings.js";
 import { handleActivityControlClick, renderActivityControls } from "./activity-controls.js";
 import { createLearningApplications } from "./applications-view.js";
@@ -35,6 +36,7 @@ export function createPassiveLearningMemory({
   let settings;
   let applications;
   let motion;
+  let disclosures;
   let displayedBatch = null;
   let displayedBatchId = "";
   let displayedDetailError = "";
@@ -44,6 +46,7 @@ export function createPassiveLearningMemory({
   function mount(nextRoot) {
     if (root === nextRoot) return;
     motion?.dispose();
+    disclosures?.dispose();
     root?.removeEventListener("click", handleClick);
     root?.removeEventListener("submit", handleSubmit);
     root?.removeEventListener("change", handleChange);
@@ -58,6 +61,7 @@ export function createPassiveLearningMemory({
     settings = createLearningSettings({ root, actions, openSettings: () => selectLearningView(root, "settings") });
     applications = createLearningApplications({ root, actions });
     motion = createAgentMotion(root);
+    disclosures = bindActivityDisclosures(root);
     root.addEventListener("click", handleClick);
     root.addEventListener("submit", handleSubmit);
     root.addEventListener("change", handleChange);
@@ -156,7 +160,7 @@ export function createPassiveLearningMemory({
     const modelId = status?.preferences?.modelProfileId;
     const model = snapshot.models.find((profile) => profile.id === modelId);
     root.querySelector("[data-learning-schedule-summary]").textContent = modelId
-      ? `${model?.label || modelId} · ${learningCadenceLabel(status.preferences)}`
+      ? `${model?.label || modelId}\n${learningCadenceLabel(status.preferences)}`
       : "Choose a model in Settings to get started.";
     root.querySelector("[data-learning-coverage]").textContent = coverage.label;
     root.querySelector("[data-learning-coverage-detail]").textContent = coverage.detail;
@@ -222,6 +226,7 @@ export function createPassiveLearningMemory({
     applications.render(snapshot);
     renderControls(snapshot);
     renderAgent(root, snapshot);
+    disclosures.update(snapshot);
     motion.update(snapshot);
     renderStatus(snapshot);
     renderBatches(snapshot);

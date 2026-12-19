@@ -1,0 +1,66 @@
+.plugin-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.plugin-card .plugin-update-bar {
+  border-top: 1px solid var(--config-line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+.plugin-update-bar [data-update-status="available"] {
+  color: var(--green);
+  font-weight: 500;
+}
+
+.plugin-update-dialog {
+  overflow-wrap: anywhere;
+}
+
+.plugin-update-dialog .plugin-update-bar {
+  margin-top: 8px;
+}
+
+.plugin-update-dialog input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.plugin-update-dialog dl {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.plugin-update-dialog dd {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.plugin-update-dialog dt + dd + dt {
+  margin-top: 12px;
+}
+
+.plugin-update-dialog li,
+.plugin-update-dialog p {
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.plugin-update-dialog h3 {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.plugin-update-dialog [role="status"]:empty {
+  display: none;
+}

@@ -33,6 +33,8 @@ import { referenceDecision, refinementCapabilities } from "./reference-decision.
 import { resolveToolSearch } from "./tool-search.js";
 import { isExecutionMemoryAuthoringDeferred, shouldDeferExecutionMemoryAuthoring } from "./decision-context-pressure.js";
 import { resolveExecutionCapabilityScope } from "./capability-scope.js";
+import { projectDecisionToolOffer } from "./decision-tool-offer.js";
+import { resolveExecutionDecisionContextBudget } from "./capability-result-budget.js";
 import { resolveExecutionAgentNestedOperationAdmission } from "./code-mode-scope.js";
 import { resolveExecutionDecisionRepairFormat } from "./decision-repair-format.js";
 import { loadExecutionObservationGuidance } from "./observation-guidance.js";
@@ -89,14 +91,20 @@ export async function runExecutionAgentDecision(
     ? scope.capabilities.map(item => item.capabilityId) : undefined;
   const reference = await request.workerCapabilities.provider.getDecisionReference?.(selected);
   const unavailable = reference?.unavailableOperationIds;
-  const capabilityScope = unavailable?.length ? {
+  const availableScope = unavailable?.length ? {
     ...scope,
     capabilities: scope.capabilities.filter(item => !unavailable.includes(item.capabilityId)),
     authorizedCapabilities: scope.authorizedCapabilities.filter(item => !unavailable.includes(item.capabilityId)),
     codeModeEntryOperationIds: scope.codeModeEntryOperationIds.filter(id => !unavailable.includes(id)),
   } : scope;
-  const observationGuidance = await loadExecutionObservationGuidance(request, capabilityScope);
+  const observationGuidance = await loadExecutionObservationGuidance(request, availableScope);
+  const capabilityScope = projectDecisionToolOffer(availableScope, {
+    call: options.call, executions: options.head.state.capabilityExecutions,
+    metadata: request.workerCapabilities.provider.getAvailableTools?.(),
+    search: reference?.search, guidance: observationGuidance, budget: resolveExecutionDecisionContextBudget(request),
+  });
   const inputOptions = { ...scopeOptions, capabilityScope, observationGuidance,
+    searchTargetDescription: reference?.search?.targetDescription,
     decisionReference: reference?.catalog, unavailableOperationIds: unavailable };
   let input = buildExecutionAgentInput(request, inputOptions);
   if (!deferPassiveMemoryAuthoring && await shouldDeferExecutionMemoryAuthoring(
@@ -129,6 +137,7 @@ export async function runExecutionAgentDecision(
           consumer: input.modelStep,
           retainedIndex: input.retainedIndex,
           runNotes: input.runNotes,
+          steeringMessage: options.steeringSnapshot.updates.length ? input.messages.at(-1) : undefined,
           lookup,
           call: options.call,
           steeringSnapshot: options.steeringSnapshot,
@@ -193,7 +202,7 @@ export async function runExecutionAgentDecision(
     }, "reviewing_earlier_results");
   }
   if (acceptedDecision.action === "search_tools") {
-    return { decision: resolveToolSearch(request, acceptedDecision, input.contract.skillRead?.reader),
+    return { decision: resolveToolSearch(request, acceptedDecision, input.contract.skillRead?.reader, reference?.search),
       steeringVersion: accepted.steeringVersion };
   }
   const decision = await refineExecutionAgentDecision(

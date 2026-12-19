@@ -13,8 +13,10 @@ export function pendingAgentApprovalTargets(agents = []) {
   }
   return [...targets.values()];
 }
-export function renderAgentApprovalTray(agents = []) {
-  return pendingAgentApprovalTargets(agents).map(target => `<div class="agents-approval-alert">
+/** Never suppress an approval just because its coordinator is visible. */
+export function renderAgentApprovalTray(agents = [], inlineOwners = new Set()) {
+  const outsideBar = pendingAgentApprovalTargets(agents).filter(target => !inlineOwners.has(target.agentId));
+  return outsideBar.map(target => `<div class="agents-approval-alert">
     <span><strong dir="auto">${html(target.agentName)}</strong><small>Waiting for your approval</small></span>
     <button type="button" class="agents-plain" data-agent-id="${attr(target.agentId)}">Review</button>
   </div>`).join("") + renderAgentBudgetAttention(agents);
@@ -27,6 +29,6 @@ export function renderDelegatedApprovalAttention(detail) {
   return `<section class="agents-delegated-approval" role="status" aria-label="Delegated work needs approval">
     <strong>Delegated work needs your approval</strong>
     ${targets.map(target => `<button type="button" class="agents-plain" data-agent-id="${attr(target.agentId)}">Review <bdi dir="auto">${html(target.agentName)}</bdi></button>`).join("")}
-    ${omitted ? `<small>${omitted} more agents need approval. Check the Agents space.</small>` : ""}
+    ${omitted ? `<small>${omitted} more agents need approval. Check the agent list on Home.</small>` : ""}
   </section>`;
 }

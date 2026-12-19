@@ -5,7 +5,7 @@ import { createAutomationsWorkspace } from "../../web-ui/app/components/automati
 import { createAutomationLiveView } from "../../web-ui/app/components/automations/live-view.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { renderAutomationStepEvidence } from "../../web-ui/app/components/automations/run-report-view.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function fixture() {
   const document = { activeElement: null } as ConstructorParameters<typeof FakeElement>[1];

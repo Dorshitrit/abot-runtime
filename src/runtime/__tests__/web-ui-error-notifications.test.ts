@@ -7,7 +7,7 @@ import { createHomeErrorAttention } from "../../web-ui/app/components/notificati
 import { renderNotificationItem } from "../../web-ui/app/components/notifications/presentation.js";
 // @ts-expect-error Browser-only module.
 import { createStepTimeoutController } from "../../web-ui/app/controllers/step-timeout-controller.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import { isLowValueActivityEvent } from "../../web-ui/app/lib/event-presentation.js";
 
 const reference = { environment: "dev", sessionId: "old-session", requestId: "request", invocationId: "call" };
@@ -102,10 +102,9 @@ test("Home attention uses all stored unread groups, opens without marking read, 
   const document = {} as ConstructorParameters<typeof FakeElement>[1];
   document.createElement = (tag) => new FakeElement(tag, document);
   const panel = document.createElement("section");
-  panel.innerHTML = '<header class="home-workspace-header"></header>';
-  const header = panel.querySelector("header")!;
-  Object.assign(header, { after: (node: FakeElement) => panel.append(node) });
-  const onOpen = vi.fn(); const home = createHomeErrorAttention({ homePanel: panel, onOpen });
+  const dashboardRoot = document.createElement("div");
+  Object.assign(dashboardRoot, { before: (node: FakeElement) => panel.append(node) });
+  const onOpen = vi.fn(); const home = createHomeErrorAttention({ dashboardRoot, onOpen });
   const region = panel.querySelector(".home-error-attention")!;
   const button = region.querySelector("button")!;
   home.render({ supported: true, unreadErrorCount: 3, items: [] });

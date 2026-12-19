@@ -13,11 +13,6 @@ import { createEmptyAutomationDefinition } from "../automations/draft-mutations.
 import type { AutomationPersistence } from "../automations/persistence.js";
 import { emptyAutomationJournalState } from "../automations/storage-records.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
-import {
-  homePlanFormat,
-  parseHomePlan,
-} from "../spark-home/generation/model-contracts.js";
-import { createSparkHomeReadTools } from "../spark-home/generation/read-tools.js";
 
 const operationRef = {
   toolName: "documented_web",
@@ -189,49 +184,5 @@ describe("plugin argument documentation stays outside non-SUPER consumers", () =
     expect(fingerprint(inputSchema(true, 101))).not.toBe(
       fingerprint(inputSchema(false)),
     );
-  });
-
-  test("SPARK read descriptors, provider format, and optional omission remain unchanged", async () => {
-    const plain = toolModule(false);
-    const documented = toolModule(true);
-    const prepare = (module: ToolModuleDeclaration) =>
-      createSparkHomeReadTools({
-        registry: createConfiguredToolRegistry(undefined, [module]),
-        runId: "documentation-isolation",
-        signal: new AbortController().signal,
-        mode: "full_access",
-        approvals: { requestToolApproval: vi.fn() },
-      });
-    const baseline = await prepare(plain);
-    const enriched = await prepare(documented);
-    try {
-      expect(enriched.descriptors).toHaveLength(1);
-      expect(enriched.descriptors).toEqual(baseline.descriptors);
-      expect(enriched.planning()).toEqual(baseline.planning());
-      expect(homePlanFormat(enriched.descriptors)).toEqual(
-        homePlanFormat(baseline.descriptors),
-      );
-      const plan = JSON.stringify({
-        direction: "Read all entries",
-        reads: [
-          {
-            operation: "documented_web:lookup",
-            purpose: "Inspect",
-            controls: { query: null, limit: null },
-          },
-        ],
-      });
-      expect(parseHomePlan(plan, enriched.descriptors)).toEqual(
-        parseHomePlan(plan, baseline.descriptors),
-      );
-      expect(
-        parseHomePlan(plan, enriched.descriptors).reads[0]!.controls,
-      ).toEqual({});
-      expect(plain.implementation).not.toHaveBeenCalled();
-      expect(documented.implementation).not.toHaveBeenCalled();
-    } finally {
-      await enriched.dispose();
-      await baseline.dispose();
-    }
   });
 });

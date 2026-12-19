@@ -22,7 +22,7 @@ const loaded = {
 };
 const pending = { ...loaded, approvals: [approval] };
 
-function createWorkspace(width = 1280, passiveLearning?: { mountHome: ReturnType<typeof vi.fn>; snapshot?: () => unknown }) {
+function createWorkspace(width = 720, passiveLearning?: { mountHome: ReturnType<typeof vi.fn>; snapshot?: () => unknown }) {
   const h = createHomeWidgetsHarness(width);
   const actions = {
     createJob: vi.fn(), continueConversation: vi.fn(), openJobs: vi.fn(),
@@ -109,7 +109,7 @@ describe("Home widgets share existing dashboard owners", () => {
       root.textContent = "Existing live Spark view";
       refreshWidget = refresh;
     });
-    const h = createWorkspace(1280, { mountHome, snapshot: () => ({ environmentId: "dev", statusError }) });
+    const h = createWorkspace(720, { mountHome, snapshot: () => ({ environmentId: "dev", statusError }) });
     const learning = h.panel("learning");
     h.workspace.compactWidgets.open("learning");
     await Promise.resolve();
@@ -172,20 +172,14 @@ test("computer access opens the existing manager from its connection card and ke
   expect(trigger.textContent).toContain("MacBook");
   expect(h.documentRoot.activeElement).toBe(trigger);
 
-  const sparkSlot = h.createElement("div");
-  h.homeRegion.append(sparkSlot);
-  const mounted = h.workspace.compactWidgets.mount(sparkSlot, "computer");
-  mounted.setActive(true);
-  trigger.dispatch("click");
-  expect(computerDialog.open).toBe(true);
-  const sparkTrigger = sparkSlot.querySelector("button")!;
-  sparkTrigger.dispatch("click");
   const sharedDialog = h.homeRegion.querySelector('dialog[aria-labelledby="home-widget-detail-title"]')!;
-  expect(computerDialog.open).toBe(false);
+  h.workspace.compactWidgets.open("conversations");
   expect(sharedDialog.open).toBe(true);
-  expect(sharedDialog.contains(card)).toBe(true);
-  sharedDialog.dispatch("cancel");
+  trigger.dispatch("click");
+  expect(sharedDialog.open).toBe(false);
+  expect(computerDialog.open).toBe(true);
+  expect(computerDialog.contains(card)).toBe(true);
+  computerDialog.dispatch("cancel");
   expect(card.parentElement).toBe(h.homeRegion);
-  expect(h.documentRoot.activeElement).toBe(sparkTrigger);
-  mounted.dispose();
+  expect(h.documentRoot.activeElement).toBe(trigger);
 });

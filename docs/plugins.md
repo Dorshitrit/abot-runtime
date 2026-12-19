@@ -104,7 +104,7 @@ commits, and failed selection saves roll back the local configuration and packag
 
 ## Install Community Plugins
 
-The **Installed** tab manages the existing catalog. **Discover** links to the
+The **Installed** tab manages the existing catalog and [community plugin updates](plugin-updates.md). **Discover** links to the
 [ABot Marketplace](https://abot-ai.com/marketplace/) and installs public GitHub packages independently of that directory.
 The Marketplace is a directory of community-owned repositories; listing approval
 does not grant a repository permission to run on a user's machine.
@@ -370,7 +370,7 @@ enum choices, and requiredness continue to come from the same input schema.
 
 SUPER presents the input reference when authoring the remaining controls of a selected invocation. Each invocation in a batch gets its own binding.
 The reference includes structural constraints even when a plugin omits descriptions and examples. Selection catalogs, response schemas, payload authoring, and execution parameters keep their existing contracts.
-EA, SPARK HOME, and automation catalogs use the structural projection. After explicit Code Mode entry, the EA receives the input reference for the selected operations.
+EA and automation catalogs use the structural projection. After explicit Code Mode entry, the EA receives the input reference for the selected operations.
 
 In a controls response, `null` omits an optional argument before execution. Required arguments must have a value.
 Describe omission behavior in the argument's `description`. Examples illustrate valid values. They supply no defaults or permissions and do not change the user's objective.

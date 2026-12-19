@@ -32,8 +32,6 @@ import {
   traceLocalRequestFailure,
 } from "./local-request-diagnostics.js";
 import type { RequestSteeringAppendResult } from "../request/request-steering.js";
-import { SparkHomeAppearanceHost } from "../spark-home/appearance-host.js";
-import { bindSparkHomeOwnerActivity } from "./spark-home-owner-activity.js";
 
 export async function createLocalRuntimeOwner(
   config: RuntimeConfig,
@@ -52,13 +50,10 @@ export async function createLocalRuntimeOwner(
   const controls = new LocalRequestControls(publish);
   const activity = new LocalRuntimeOwnerActivity();
   const nativePermissions = new LocalNativePermissions();
-  const homeAppearance = new SparkHomeAppearanceHost();
   const application = createRuntimeApplication(config, {
     ...overrides,
     scheduledRequestOptions: (run) => controls.scheduled(run),
-    sparkHomeAppearance: () => homeAppearance.read(),
   });
-  const unsubscribeHome = bindSparkHomeOwnerActivity(application.services.sparkHomeGeneration, activity, publish);
   const maintenance = createLocalRuntimeMaintenance({ services: application.services, activity });
   const memory = new LocalMemoryDispatcher(application.services.longTermMemory);
   const savedApprovals = new SavedRequestApprovals(
@@ -93,14 +88,13 @@ export async function createLocalRuntimeOwner(
     unsubscribe();
     unsubscribeLearning?.();
     unsubscribeBasket?.();
-    unsubscribeHome();
     await application.stop();
     throw error;
   }
   let shutdown: Promise<void> | undefined;
   let retiredAgents: Promise<void> | undefined;
   const agents = createLocalOwnerAgents(application.services, (method, args, peer) => owner.call(method, args, peer),
-    publish, operation => activity.run(operation));
+    publish, operation => activity.runPoll(operation));
   listeners.add(agents.receive);
   const bridge = createLocalOwnerBridge(config, peer => controls.hasActivePeer(peer));
   const socket = createSocketConnectionService(config, {
@@ -122,11 +116,9 @@ export async function createLocalRuntimeOwner(
         }
         if (method.startsWith("socketConnection.")) return socket.call(method, args);
         if (method.startsWith("agents.")) return agents.call(method, args);
-        if (method === "sparkHomeHost.register") {
-          if (args.length) throw new Error("spark_home_host_registration_invalid");
-          homeAppearance.register(peer);
-          return null;
-        }
+        // Older Web clients await this acknowledgement at startup and on reconnect.
+        const isLegacyHomeRegistration = method === "sparkHomeHost.register" && args.length === 0;
+        if (isLegacyHomeRegistration) return null;
         if (isLocalNativePermissionMethod(method))
           return nativePermissions.call(method, args, peer);
         if (method === "controls.register") return controls.register(peer);
@@ -229,15 +221,14 @@ export async function createLocalRuntimeOwner(
       unsubscribe();
       unsubscribeLearning?.();
       unsubscribeBasket?.();
-      unsubscribeHome();
       listeners.clear();
       retiredAgents = agents.stop();
       void retiredAgents.catch(() => {}); // Retirement holds the environment lease if cleanup fails.
       shutdown = Promise.all([closingBridge, application.stop()]).then(() => {});
       return shutdown;
     },
-    isIdle() {
-      if (!activity.isIdle() || agents.isBusy()) return false;
+    isIdle(scope) {
+      if (!activity.isIdle(scope) || agents.isBusy()) return false;
       return application.services.requestAdmission?.isIdle() ?? true;
     },
     async whenIdle() {

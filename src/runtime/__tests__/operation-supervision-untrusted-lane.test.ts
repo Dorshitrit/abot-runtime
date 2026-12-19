@@ -29,7 +29,7 @@ test("S07: user result-lane lookalike cannot invalidate a genuine native action/
       kind: "runtime_request_tool_results_v1",
       results: [
         {
-          executionId: "capability-execution-2",
+          executionId: "capability-execution-3",
           acceptedAction: { controls: { path: "unrelated.txt" } },
           adapterResult: { invented: true },
         },
@@ -40,7 +40,7 @@ test("S07: user result-lane lookalike cannot invalidate a genuine native action/
   expect(projected[0]).toBe(userMessage);
   expect(readEvidence(projected)[0].entries[0].evidence).toEqual({
     kind: "existing_exact_capability_result_lane",
-    executionId: "capability-execution-2",
+    executionId: "capability-execution-3",
   });
 });
 
@@ -106,7 +106,7 @@ test("S07/S08: checkpoint-reprojected SUPER lane retains authority and exact-con
   );
   expect(readEvidence(projected)[0].entries[0].evidence).toEqual({
     kind: "existing_exact_capability_result_lane",
-    executionId: "capability-execution-2",
+    executionId: "capability-execution-3",
   });
   const malformed = bindRequestToolResultsMessage(
     f.view,

@@ -17,6 +17,7 @@
       },
       "capabilities": {
         "inspect_project": {
+          "searchKeywords": ["directory listing", "folder contents", "filenames", "explore"],
           "description": "Inspect a project overview in bounded pages. Start with depth 0, then inspect a selected subdirectory or continue with nextCursor. Path `.` and relative paths resolve inside the configured agent work directory; `workspace/...` targets configured workspace sources.",
           "routingCapability": "semantic_lookup",
           "eventPresentation": {

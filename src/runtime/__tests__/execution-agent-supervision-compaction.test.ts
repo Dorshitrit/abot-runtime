@@ -21,12 +21,12 @@ test.each([undefined, "aliased-summary", "independent-summary"] as const)(
       registeredResult,
     });
     await expect(f.run()).resolves.toMatchObject({ output: STAGED_FACT });
-    expect(f.execute).toHaveBeenCalledTimes(2);
+    expect(f.execute).toHaveBeenCalledTimes(3);
     const compactCalls = f.calls.filter(
       ({ step }) => step === "context.compact",
     );
     expect(compactCalls.map(call => readCompactionEnvelope(call.messages).newSources?.map(source => source.sourceRef))).toEqual([
-      ["tool-result:capability-execution-1", "tool-result:capability-execution-2"],
+      ["tool-result:capability-execution-1", "tool-result:capability-execution-2", "tool-result:capability-execution-3"],
     ]);
     // Protected notices never enter the compactor, even when their native results do.
     expect(JSON.stringify(compactCalls)).not.toContain(
@@ -68,16 +68,16 @@ test.each([undefined, "aliased-summary", "independent-summary"] as const)(
       expect(capsule.entries[0].evidence).toMatchObject({
         kind: "compacted_capability_result_reference",
         acceptedAction: {
-          executionId: "capability-execution-2",
+          executionId: "capability-execution-3",
           controls: { query: "same-observation" },
         },
-        receipt: { executionId: "capability-execution-2" },
+        receipt: { executionId: "capability-execution-3" },
       });
       expectCompactedSupervisionReference(
         call.messages,
         capsule.entries[0].evidence,
-        "tool-result:capability-execution-2",
-        registeredResult && call.step === "execution.decision" ? "#2" : STAGED_FACT,
+        "tool-result:capability-execution-3",
+        registeredResult && call.step === "execution.decision" ? "#3" : STAGED_FACT,
       );
       if (registeredResult) {
         expect(JSON.stringify(call.messages)).not.toContain(f.registeredOutput);
@@ -114,10 +114,10 @@ test.each([undefined, "aliased-summary", "independent-summary"] as const)(
 test("S09: an oversized protected exact original cannot commit a candidate or dispatch the decision", async () => {
   const f = supervisionStagedFixture("execution-agent-v1", { oversized: true });
   await expect(f.run()).rejects.toThrow(/context_compaction/);
-  expect(f.execute).toHaveBeenCalledTimes(2);
+  expect(f.execute).toHaveBeenCalledTimes(3);
   expect(
     f.calls.filter(({ step }) => step === "execution.decision"),
-  ).toHaveLength(3);
+  ).toHaveLength(4);
   expect(
     f.request.contextCompactionStore!.get(
       "role:supervisor:call-1:continuation",
@@ -131,7 +131,7 @@ test("S09: an oversized protected exact original cannot commit a candidate or di
 test("S09: estimator-only admission counts the protected exact original after compaction", async () => {
   const f = supervisionStagedFixture("execution-agent-v1", { estimated: true });
   await expect(f.run()).resolves.toMatchObject({ output: STAGED_FACT });
-  expect(f.execute).toHaveBeenCalledTimes(2);
+  expect(f.execute).toHaveBeenCalledTimes(3);
   expect(f.calls.some(({ step }) => step === "context.compact")).toBe(true);
   const projected = f.calls
     .filter(({ step }) => step === "execution.decision")

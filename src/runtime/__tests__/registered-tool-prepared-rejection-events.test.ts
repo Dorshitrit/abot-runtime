@@ -9,6 +9,7 @@ import { createRegisteredToolWorkerCapabilityProvider } from "../adapters/regist
 import { createRegisteredToolWorkerFailureOutcomeFingerprint } from "../adapters/registered-tool-worker-capabilities/failure-outcome-fingerprint.js";
 import type { RoleCallFrame } from "../orchestration/role-calls/index.js";
 import type { WorkerCapabilityPayloadAuthor } from "../orchestration/worker-capabilities/index.js";
+import { fencePreparedExecution } from "../orchestration/worker-capabilities/execution/execution-freshness.js";
 import type { ToolRegistry } from "../ports.js";
 import {
   configureDebugLogger,
@@ -283,15 +284,16 @@ describe("registered tool prepared rejection events", () => {
     },
   );
 
-  test("stale payload preparation retains its single existing failure event", async () => {
+  test.each([false, true])("stale payload preparation emits one failure (fenced=%s)", async (fenced) => {
     const fixture = createFixture();
     fixture.setFreshness("stale");
     const prepared = await fixture.prepare();
     expect(fixture.onEvent).not.toHaveBeenCalled();
 
-    const result = await prepared.execute(EXECUTION_ID);
-
-    expectCanonicalRejection(result);
+    const invocation = fenced
+      ? fencePreparedExecution(prepared, fixture.executionFreshness)
+      : prepared;
+    expectCanonicalRejection(await invocation.execute(EXECUTION_ID));
     expect(fixture.execute).not.toHaveBeenCalled();
     expect(fixture.onEvent.mock.calls.map(([name]) => name)).toEqual([
       "tool.payload.started",
@@ -432,6 +434,7 @@ function createFixture(
   };
   return {
     registration,
+    executionFreshness,
     execute,
     author,
     onEvent,

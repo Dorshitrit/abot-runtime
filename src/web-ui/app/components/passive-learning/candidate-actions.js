@@ -4,10 +4,17 @@ import { escapeAttribute } from "../../lib/text-format.js";
 export function candidateActionsMarkup(candidate, pendingCandidateId = "") {
   if (!Number.isSafeInteger(candidate.revision) || candidate.revision < 1) return "";
   const saving = pendingCandidateId === candidate.id;
-  const label = candidate.replacement ? "Update memory" : "Save to memory";
+  const [verb, target] = candidate.replacement ? ["Update", " memory"] : ["Save", " to memory"];
+  const label = saving ? "Working…" : verb + target;
   return `<div class="co-worker-candidate-actions">
-    <button type="button" data-candidate-action="promote" data-candidate-id="${escapeAttribute(candidate.id)}" data-candidate-revision="${candidate.revision}"${pendingCandidateId ? " disabled" : ""}>${saving ? "Working…" : label}</button>
-    <button type="button" data-candidate-action="delete" data-candidate-id="${escapeAttribute(candidate.id)}" data-candidate-revision="${candidate.revision}"${pendingCandidateId ? " disabled" : ""}>Delete</button>
+    <button type="button" data-candidate-action="promote" data-candidate-id="${escapeAttribute(candidate.id)}" data-candidate-revision="${candidate.revision}" aria-label="${label}"${pendingCandidateId ? " disabled" : ""}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4z"></path></svg>
+      <span>${saving ? label : `${verb}<span>${target}</span>`}</span>
+    </button>
+    <button type="button" data-candidate-action="delete" data-candidate-id="${escapeAttribute(candidate.id)}" data-candidate-revision="${candidate.revision}" aria-label="Delete candidate" title="Delete candidate"${pendingCandidateId ? " disabled" : ""}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"></path></svg>
+      <span>Delete</span>
+    </button>
   </div>`;
 }
 

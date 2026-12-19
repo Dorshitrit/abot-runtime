@@ -91,95 +91,6 @@
     overflow: hidden;
   }
 
-  .workspace-rail {
-    position: relative;
-    inset: auto;
-    z-index: 80;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
-    grid-column: 1;
-    grid-row: 2;
-    width: 100%;
-    height: var(--mobile-rail-height);
-    min-height: var(--mobile-rail-height);
-    padding: 7px max(10px, env(safe-area-inset-right))
-      max(7px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-    border-top: 1px solid var(--line);
-    border-right: 0;
-    background: var(--panel);
-    box-shadow: 0 -14px 34px rgba(0, 7, 18, 0.22);
-    backdrop-filter: blur(20px);
-  }
-
-  .app-shell.config-workspace .workspace-rail {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .workspace-brand,
-  .rail-spacer,
-  .rail-runtime {
-    display: none;
-  }
-
-  .rail-actions {
-    display: contents;
-  }
-
-  .rail-history-button {
-    margin: 0;
-    order: 3;
-  }
-
-  #chatWorkspaceButton {
-    order: 1;
-  }
-
-  #newSessionButton {
-    order: 2;
-  }
-
-  #configWorkspaceButton {
-    order: 4;
-  }
-
-  .workspace-rail button.rail-button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    justify-content: center;
-    width: 100%;
-    min-width: 0;
-    min-height: 52px;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: 8px;
-  }
-
-  .rail-button svg {
-    width: 19px;
-    height: 19px;
-  }
-
-  .workspace-rail .rail-button .rail-button-label {
-    position: static;
-    left: auto;
-    display: block;
-    max-width: 100%;
-    padding: 0;
-    overflow: hidden;
-    border: 0;
-    background: transparent;
-    color: currentColor;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--font-size-xs);
-    line-height: 1.2;
-    opacity: 1;
-    pointer-events: none;
-    transform: none;
-  }
-
   .chat-panel,
   .workspace-page-panel {
     grid-column: 1;
@@ -287,35 +198,6 @@
 
   .composer-dock {
     padding: 8px 10px 10px;
-  }
-
-  .composer {
-    padding: 10px;
-    border-radius: 15px;
-  }
-
-  .composer-submit-control.split .send-button {
-    width: 32px;
-    min-width: 32px;
-    height: 32px;
-    min-height: 32px;
-  }
-
-  .attachment-button,
-  .send-button {
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    min-height: 36px;
-  }
-
-  .attachment-preview {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .composer-hint {
-    display: none;
   }
 
   .operations-tabs {

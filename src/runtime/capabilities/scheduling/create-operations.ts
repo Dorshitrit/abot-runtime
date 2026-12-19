@@ -14,7 +14,7 @@ function createScheduleOperation(
 ): ToolNormalInvocationOperation {
   return {
     operationId: `create_${kind}`,
-    summary: `Schedule a future request in this conversation with the current model. The prompt must fully instruct the assistant: explicitly remind the user of the exact action/target, or retain the delegated work. Put timing in schedule fields; ask if missing. Omit reasoningMode or use inherit for profile defaults; other modes require numeric reasoning support. ${timingSummary}`,
+    summary: `Schedule a future request in this chat with its current model and tool access. The prompt must explicitly remind the user of the exact action and target or fully specify the delegated work. Set timing fields and ask if missing. ${timingSummary}`,
     effect: "mutating",
     approval: "request_policy",
     fixedParams: { action: "create", scheduleKind: kind },
@@ -23,7 +23,7 @@ function createScheduleOperation(
       additionalProperties: false,
       properties: {
         ...scheduleDetailProperties,
-  ...modelReasoningControlProperties,
+        ...modelReasoningControlProperties,
         timeZone: scheduleTimingProperties.timeZone,
         ...Object.fromEntries(
           timingFields.map((field) => [field, scheduleTimingProperties[field]]),

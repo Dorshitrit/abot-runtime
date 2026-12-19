@@ -1,4 +1,6 @@
 const SCHEDULE_ERRORS = {
+  scheduler_job_revision_conflict:
+    "This schedule changed. Reopen it and review the current task before changing permissions.",
   scheduler_store_in_use:
     "Schedules are being managed by another ABot process. This window cannot access them right now.",
   scheduler_unavailable: "The scheduling service is not available right now.",

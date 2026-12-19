@@ -6,7 +6,7 @@ import { learningFailureCopy } from "../../web-ui/app/components/passive-learnin
 import { learningFailurePresentation } from "../../web-ui/app/components/passive-learning/presentation.js";
 // @ts-expect-error Browser-only component has no declaration surface.
 import { renderLearningBatchDetail } from "../../web-ui/app/components/passive-learning/batch-detail.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only controller has no declaration surface.
 import { createPassiveLearningController } from "../../web-ui/app/controllers/passive-learning-controller.js";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";

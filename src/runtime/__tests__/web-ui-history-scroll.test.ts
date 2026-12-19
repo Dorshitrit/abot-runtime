@@ -77,3 +77,147 @@ test.each(["wheel", "touchmove", "pointerdown", "keydown"])("target positioning 
   for (let i = 0; i < 5; i++) await Promise.resolve();
   expect(client.loadSession).toHaveBeenCalledOnce();
 });
+
+function planViewport(scrollBehavior?: object) {
+  const documentRoot = { createElement: (tag: string) => new ViewElement(tag) };
+  const messagesList = documentRoot.createElement("section");
+  const jumpToLatestButton = documentRoot.createElement("button");
+  const composerPlan = documentRoot.createElement("div");
+  const frames: Array<() => void> = [];
+  const observe = vi.fn();
+  let resize: () => void;
+  const viewport = {
+    requestAnimationFrame: (callback: () => void) => frames.push(callback),
+    ResizeObserver: class {
+      constructor(callback: () => void) { resize = callback; }
+      observe = observe;
+    },
+  };
+  let planVisible = true;
+  const requestId = "current";
+  const view = createConversationView({
+    dom: { messagesList, jumpToLatestButton, composerPlan }, documentRoot, viewport, scrollBehavior,
+    getMessages: () => [{ id: "reply", role: "assistant", requestId, text: "Working", createdAt: 1 }],
+    getActivityForMessage: () => ({
+      events: [], taskProgress: planVisible ? { requestId, summary: "Build the catalog" } : null,
+    }),
+    showContextWindow: false,
+    createActivityView: () => ({ createNode: () => null, reset() {} }),
+    notify: vi.fn(),
+  });
+  view.bind();
+  return {
+    view, list: messagesList, jump: jumpToLatestButton, plan: composerPlan, observe,
+    resize(height: number) { messagesList.clientHeight = height; resize(); },
+    settle() { while (frames.length) frames.shift()!(); },
+    hidePlan() { planVisible = false; view.render(); },
+  };
+}
+
+test("plan disclosure follows the final line through resize frames and delayed scroll events", async () => {
+  const { view, list, resize, settle, observe } = planViewport();
+  view.bind();
+  expect(observe).toHaveBeenCalledExactlyOnceWith(list);
+  view.render();
+  settle();
+  expect(list.scrollTop).toBe(800);
+  resize(160);
+  expect(list.scrollTop).toBe(840);
+  // The readback from our pin can arrive after the next layout has started.
+  list.clientHeight = 100;
+  await Promise.resolve();
+  resize(100);
+  expect(list.scrollTop).toBe(900);
+  resize(200);
+  expect(list.scrollTop).toBe(800);
+  expect(list.classList.contains("has-content-above")).toBe(true);
+  expect(list.classList.contains("has-content-below")).toBe(false);
+  list.scrollHeight = 200;
+  resize(200);
+  expect(list.scrollTop).toBe(0);
+  expect(list.classList.contains("has-content-above")).toBe(false);
+  expect(list.classList.contains("has-content-below")).toBe(false);
+});
+
+test("reading a few pixels back survives pending frames, plan resizing and streamed messages", async () => {
+  const { view, list, jump, settle, resize } = planViewport();
+  view.render();
+  list.scrollTop = 788;
+  settle();
+  expect(list.scrollTop).toBe(788);
+  await Promise.resolve();
+  expect(jump.hidden).toBe(false);
+  expect(list.classList.contains("has-content-below")).toBe(true);
+  resize(90);
+  list.scrollHeight += 150;
+  view.render();
+  settle();
+  expect(list.scrollTop).toBe(788);
+  expect(list.classList.contains("has-content-above")).toBe(true);
+  jump.dispatch("click");
+  expect(list.scrollTop).toBe(1060);
+  expect(list.classList.contains("has-content-below")).toBe(false);
+  expect(jump.hidden).toBe(true);
+  list.scrollTop = 0;
+  await Promise.resolve();
+  expect(list.classList.contains("has-content-above")).toBe(false);
+  expect(list.classList.contains("has-content-below")).toBe(true);
+  view.reset();
+  expect(list.classList.contains("has-content-below")).toBe(false);
+});
+
+test("the current reading position is captured before the plan disappears", async () => {
+  const { view, list, hidePlan, settle } = planViewport();
+  view.render();
+  list.scrollTop = 784;
+  await Promise.resolve();
+  hidePlan();
+  settle();
+  expect(list.scrollTop).toBe(784);
+  expect(list.classList.contains("has-content-above")).toBe(false);
+  expect(list.classList.contains("has-content-below")).toBe(false);
+});
+
+test("a hidden plan clears both fades before the next message render", async () => {
+  const { view, list, plan, resize, settle } = planViewport();
+  view.render();
+  list.scrollTop = 240;
+  await Promise.resolve();
+  expect(list.classList.contains("has-content-above")).toBe(true);
+  expect(list.classList.contains("has-content-below")).toBe(true);
+  plan.hidden = true;
+  resize(280);
+  settle();
+  expect(list.classList.contains("has-content-above")).toBe(false);
+  expect(list.classList.contains("has-content-below")).toBe(false);
+  expect(list.scrollTop).toBe(240);
+});
+
+test("resizing a plan never jumps out of a paged history window", () => {
+  const { view, list, jump, resize, settle } = planViewport();
+  const latest = vi.fn();
+  view.setHistoryPager({ hasNewer: () => true, renderControls() {}, latest });
+  list.scrollTop = 800;
+  view.render();
+  resize(70);
+  settle();
+  expect(list.scrollTop).toBe(800);
+  expect(jump.hidden).toBe(false);
+  expect(latest).not.toHaveBeenCalled();
+});
+
+test("a custom reader owns plan resizing without a second scroll listener", () => {
+  const reader = { onLayoutChange: vi.fn(), afterRender: vi.fn(), toEnd: vi.fn() };
+  const { view, list, jump, resize } = planViewport(reader);
+  view.render();
+  expect(reader.afterRender).toHaveBeenCalledOnce();
+  resize(0);
+  expect(reader.onLayoutChange).not.toHaveBeenCalled();
+  resize(145);
+  expect(reader.onLayoutChange).toHaveBeenCalledOnce();
+  expect(list.listeners.has("scroll")).toBe(false);
+  expect(list.scrollTop).toBe(0);
+  expect(list.classList.contains("has-content-below")).toBe(false);
+  jump.dispatch("click");
+  expect(reader.toEnd).toHaveBeenCalledOnce();
+});

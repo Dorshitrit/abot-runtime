@@ -10,6 +10,8 @@ import { projectCapabilityBriefAtHeadroom } from "../context/capability-brief.js
 import { projectCapabilityCatalogGroups } from "../orchestration/capability-adapters/index.js";
 import { discoverAgentPluginManifests } from "../plugins/manifest-discovery.js";
 import { projectManifestRuntimeContract } from "../plugins/manifest-projection.js";
+import { parseAgentPluginManifest } from "../plugins/manifest-validator.js";
+import { ABOT_RUNTIME_EXTENSION } from "../../plugin-contract/manifest.js";
 
 function pluginModules(name: string, capabilityIds: string[], omitDescription = false) {
   const discovered = discoverAgentPluginManifests(process.cwd())
@@ -31,6 +33,39 @@ function pluginModules(name: string, capabilityIds: string[], omitDescription = 
 }
 
 describe("plugin discovery metadata", () => {
+  it("retains search keywords only for the opted-in capability and only for search", () => {
+    const { registry, entries } = pluginModules("project-orientation", ["inspect_project"]);
+    const registrations = registry.listNormalInvocations?.();
+    const terms = ["directory listing", "folder contents", "filenames", "explore"];
+    const indexed = projectAvailableTools(registrations, "search")!;
+    expect(indexed[0].summary).toBe([entries[0].summary, ...terms].join(" "));
+    expect(projectAvailableTools(registrations, "delegation")).toEqual(entries);
+    expect(terms.every(term => !JSON.stringify(entries).includes(term))).toBe(true);
+    expect(projectAvailableTools(registrations)).toEqual(entries);
+  });
+
+  it("validates optional keywords at both the manifest and tool boundaries", () => {
+    const { manifest } = discoverAgentPluginManifests(process.cwd())
+      .find(({ manifest }) => manifest.name === "project-orientation")!;
+    const { registry } = pluginModules(manifest.name, ["inspect_project"]);
+    const definition = registry.listNormalInvocations!()[0].definition;
+    const extension = manifest.extensions[ABOT_RUNTIME_EXTENSION];
+    const parse = (searchKeywords: unknown) => parseAgentPluginManifest({
+      ...manifest,
+      extensions: { ...manifest.extensions, [ABOT_RUNTIME_EXTENSION]: { ...extension, capabilities: {
+        inspect_project: { ...extension.capabilities.inspect_project, searchKeywords },
+      } } },
+    }, manifest.name);
+    for (const invalid of ["word", [" "], [true], ["x".repeat(65)], Array(17).fill("word")]) {
+      expect(() => parse(invalid)).toThrow(/searchKeywords/);
+      expect(() => parseToolDefinition({ ...definition, searchKeywords: invalid })).toThrow(/searchKeywords/);
+    }
+    expect(parse(undefined).extensions[ABOT_RUNTIME_EXTENSION].capabilities.inspect_project)
+      .not.toHaveProperty("searchKeywords");
+    expect(parse([" folder ", "folder"]).extensions[ABOT_RUNTIME_EXTENSION].capabilities.inspect_project.searchKeywords)
+      .toEqual(["folder"]);
+  });
+
   it("preserves optional real manifest descriptions through repeated registry validation", () => {
     const current = pluginModules("system", ["system_targets", "system_command"]);
     const legacy = pluginModules("system", ["system_targets", "system_command"], true);

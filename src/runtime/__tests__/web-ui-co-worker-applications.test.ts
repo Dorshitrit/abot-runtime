@@ -5,7 +5,7 @@ import { createLearningApplications, learningApplicationsMarkup } from "../../we
 import { learningApplicationPreferenceChange } from "../../web-ui/app/components/passive-learning/application-actions.js";
 // @ts-expect-error Browser-only workspace view has no declaration surface.
 import { learningWorkspaceMarkup, navigateLearningTabs } from "../../web-ui/app/components/passive-learning/workspace-view.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import { learningApplicationCatalog } from "../passive-learning/application-catalog.js";
 import { DEFAULT_LEARNING_PREFERENCES } from "../passive-learning/store.js";
 
@@ -160,7 +160,7 @@ describe("Co-worker application preference patches", () => {
 
 test("Applications participates in keyboard tab navigation and exposes one selected panel", () => {
   const root = rootElement(learningWorkspaceMarkup("UTC"));
-  expect(root.querySelectorAll("[data-learning-tab]")).toHaveLength(7);
+  expect(root.querySelectorAll("[data-learning-tab]")).toHaveLength(6);
   const event = { target: root.querySelector('[data-learning-tab="activity"]'), key: "ArrowRight", preventDefault: vi.fn() };
   navigateLearningTabs(root, event);
   const tab = root.querySelector('[data-learning-tab="applications"]')!;
@@ -173,10 +173,10 @@ test("Applications participates in keyboard tab navigation and exposes one selec
   expect(chatTab.attributes.get("aria-selected")).toBe("true");
   expect(root.querySelector('[data-learning-panel="chat"]')?.hidden).toBe(false);
   navigateLearningTabs(root, { ...event, target: chatTab, key: "ArrowRight" });
-  const homeTab = root.querySelector('[data-learning-tab="home"]')!;
-  expect(homeTab.attributes.get("aria-selected")).toBe("true");
-  expect(root.querySelector('[data-learning-panel="home"]')?.hidden).toBe(false);
+  const settingsTab = root.querySelector('[data-learning-tab="settings"]')!;
+  expect(settingsTab.attributes.get("aria-selected")).toBe("true");
+  expect(root.querySelector('[data-learning-panel="settings"]')?.hidden).toBe(false);
   expect(root.querySelectorAll("[data-learning-panel]").filter(panel => !panel.hidden)).toHaveLength(1);
-  navigateLearningTabs(root, { ...event, target: homeTab, key: "ArrowRight" });
-  expect(root.querySelector('[data-learning-tab="settings"]')?.attributes.get("aria-selected")).toBe("true");
+  navigateLearningTabs(root, { ...event, target: settingsTab, key: "ArrowLeft" });
+  expect(root.ownerDocument.activeElement).toBe(chatTab);
 });

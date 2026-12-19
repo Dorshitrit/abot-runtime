@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { createToolRegistry } from "../../capabilities/registry.js";
 import { createRegisteredToolWorkerCapabilityProvider } from "../adapters/registered-tool-worker-capabilities.js";
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { createDefaultToolRegistry } from "../default-environment-adapters.js";
 import type { RoleCallFrame } from "../orchestration/role-calls/index.js";
 import {
   loadConfiguredRuntimePlugins,

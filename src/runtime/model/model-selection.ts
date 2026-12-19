@@ -73,10 +73,12 @@ function resolveRequestExecutionPolicy(params: {
     ? params.modelExecutionPolicies?.[primary.profileId]
     : undefined;
   const plugins = captureModelPluginConfig(configuredExecution?.plugins);
+  const tables = configuredExecution?.tables;
 
   return Object.freeze({
     policy: configuredExecution?.policy ?? DEFAULT_REQUEST_EXECUTION_POLICY_ID,
     ...(primary ? { primaryProfileId: primary.profileId } : {}),
+    ...(tables ? { tables } : {}),
     ...(plugins ? { plugins } : {}),
     source: configuredExecution?.policy ? "model_profile" : "default",
   });

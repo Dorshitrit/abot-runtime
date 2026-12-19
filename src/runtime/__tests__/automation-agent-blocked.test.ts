@@ -63,6 +63,7 @@ test(
       mode: "full_access", operations: [operation], actionId: "explicit-test-grant" });
     await studio.publish(draft.automationId, draft.revision);
     const run = await studio.runNow(draft.automationId);
+    await f.scheduler.tick();
     await expect.poll(async () => {
       const status = (await studio.getRun(run.id)).status;
       return ["pending", "running", "stopping"].includes(status) ? "active" : status;
@@ -115,6 +116,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       mode: "full_access", operations: [operation], actionId: "explicit-test-grant" });
     await studio.publish(draft.automationId, draft.revision);
     const run = await studio.runNow(draft.automationId);
+    await f.scheduler.tick();
     await expect.poll(async () => (await studio.getRun(run.id)).status,
       { timeout: 5_000, interval: 10 }).toBe("succeeded");
     const evidence = await studio.getStepEvidence(run.id, draft.definition.body.children[0]!.id, true);

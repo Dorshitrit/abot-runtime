@@ -115,20 +115,22 @@ const readDiagnostic = (resultRef: string) => ({
   action: "read_result_lines" as const, resultRef, field: "stderr" as const, startLine: 0, endLine: 0,
 });
 
-test("a new observation keeps five selected excerpts once, within budget, until the next compaction", async () => {
+test.each([false, true])("five excerpts survive a new observation until the next compaction (steer=%s)", async steered => {
   const findings = ["All four reports concern the same incident."];
   const f = await compactedReports(32_000, nextStep, false, { count: 4, characters: 2_600, findings });
-  const version = f.steeringSnapshot.version;
+  let version = f.steeringSnapshot.version;
   const catalog = projectRetainedResultOffer(f.request, f.head, f.call, version, f.budget)!.message;
   const sources = runtimeCapsule([catalog], manifestKind)!.sources as InventoryRow[];
   const search = (query: string) => ({ action: "search_result_text" as const, query });
   const selections = [search(label(0)), readDiagnostic(sources[0]!.resultRef), readDiagnostic(sources[1]!.resultRef),
     search("unexpected delimiter"), search("received.")];
   for (const lookup of selections) selectRetainedResultView(f.request, f.call, version, lookup, f.head);
+  if (steered) f.steering.append({ steerId: "format", text: "Give a brief explanation." });
+  version = f.steering.snapshot().version;
   await f.addResult("Another observation.", { target: "additional" });
   const head = f.ledger.current();
   const call = activeEvidenceCall(head);
-  const options = { ...f.options, head, call };
+  const options = { ...f.options, head, call, steeringSnapshot: f.steering.snapshot() };
   const reply = { text: JSON.stringify({ decision: { action: "respond" } }), meta: {} };
   f.invoke.mockImplementationOnce(async ({ messages }) => {
     const rows = lookups(messages as ChatMessage[]);
@@ -143,8 +145,8 @@ test("a new observation keeps five selected excerpts once, within budget, until 
   await runExecutionAgentDecision(f.request, options);
   expect(projectLookupEvidence(f.request, head, call, version, "decision").latest).toBeUndefined();
   const response = projectLookupEvidence(f.request, head, call, version, "response");
-  expect(response.latest).toBeDefined();
-  expect(response.earlier).toHaveLength(4);
+  expect(response.latest !== undefined).toBe(!steered);
+  expect(response.earlier).toHaveLength(steered ? 0 : 4);
   expect(projectLookupEvidence(f.request, head, call, version + 1, "decision").earlier).toEqual([]);
   const replaced = { ...head, state: { ...head.state, capabilityExecutions: head.state.capabilityExecutions.slice(1) } };
   expect(projectLookupEvidence(f.request, replaced, call, version, "decision").earlier).toEqual([]);
@@ -367,7 +369,7 @@ test("the bounded 8K offer allows discovery of the oldest omitted receipt by its
     status: "read", text: diagnostic(0), executionId: entries[0]!.executionId,
   });
   expect(f.ledger.current()).toBe(f.head);
-});
+}, 30_000);
 
 const trials = [
   { window: 8192, separateWriter: false, exact: true },

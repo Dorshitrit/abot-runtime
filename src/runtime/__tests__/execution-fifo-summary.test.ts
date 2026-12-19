@@ -242,14 +242,10 @@ test.each(["sources", "notes"] as const)("a new result preserves prior work with
   expect(read([...input, search])).toEqual(read(input));
   expect(read([...later, search, ...recall, otherSource])).toEqual(history);
   steering.append({ steerId: "clarification", text: "Write the answer in Hebrew." });
-  const inherited = read(later);
-  expect(inherited.coveredSources).toEqual(history.coveredSources);
-  expect(inherited.historicalFindings).toBeUndefined();
-  expect(inherited.continuation).toBeUndefined();
+  expect(read(input)).toEqual(history);
+  expect(read(later)).toEqual(history);
   steering.append({ steerId: "switch", text: "Change the objective." });
-  expect(read(later).historicalCompleted).toBeUndefined();
-  expect(read(later).historicalFindings).toBeUndefined();
-  expect(read(later).continuation).toBeUndefined();
+  expect(read(later)).toEqual(history);
 });
 
 test.each(["recall_memory", "runtime_role"])("summarizes %s with its original arguments and keeps the native suffix valid", async name => {

@@ -1,4 +1,4 @@
-/** User-owned candidate actions shared by Knowledge and native HOME widgets. */
+/** User-owned candidate actions in Knowledge. */
 export function createKnowledgeCandidateActions({ client, getEnvironmentId, getCandidates,
   isRuntimeReady = () => true, onChange = () => {}, onCommitted = () => {} }) {
   let epoch = 0;

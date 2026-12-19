@@ -97,10 +97,10 @@ describe("pre-execution capability-selection supervision", () => {
     ).not.toBe(fingerprint);
   });
 
-  test("tracks, warns, intervenes, then atomically rejects the fourth repeat", () => {
+  test("tracks, warns, intervenes, then atomically rejects the fifth matching selection", () => {
     let state = createInitialRoleCapabilitySelectionSupervisionState();
     const dispositions: string[] = [];
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
       const assessment = assess({
         state,
         attempt,
@@ -114,7 +114,12 @@ describe("pre-execution capability-selection supervision", () => {
       expect(assessment.identityCount).toBe(attempt);
       state = assessment.state;
     }
-    expect(dispositions).toEqual(["tracking", "warning", "intervened"]);
+    expect(dispositions).toEqual([
+      "tracking",
+      "tracking",
+      "warning",
+      "intervened",
+    ]);
     expect(
       new Set(state.records.map((record) => record.receiptFingerprint)),
     ).toEqual(new Set([RECEIPT_A, RECEIPT_B]));
@@ -124,16 +129,16 @@ describe("pre-execution capability-selection supervision", () => {
     ).toBe(1);
 
     const before = state;
-    const rejected = assess({ state, attempt: 4, selection: selection() });
+    const rejected = assess({ state, attempt: 5, selection: selection() });
     expect(rejected).toMatchObject({
       disposition: "reject",
       issueCode: "capability_selection_supervision_limit_exceeded",
-      identityCount: 4,
-      totalCount: 4,
+      identityCount: 5,
+      totalCount: 5,
       trigger: "repeat_identity",
     });
     expect(state).toBe(before);
-    expect(state.records).toHaveLength(3);
+    expect(state.records).toHaveLength(4);
   });
 
   test("retains identity counts across A-B-A", () => {
@@ -151,9 +156,18 @@ describe("pre-execution capability-selection supervision", () => {
     const secondA = assess({ state, attempt: 3, selection: selection() });
 
     expect(secondA).toMatchObject({
-      disposition: "warning",
+      disposition: "tracking",
       identityCount: 2,
       totalCount: 3,
+      trigger: "repeat_identity",
+    });
+    if (secondA.disposition === "reject") throw new Error("unexpected reject");
+    expect(
+      assess({ state: secondA.state, attempt: 4, selection: selection() }),
+    ).toMatchObject({
+      disposition: "warning",
+      identityCount: 3,
+      totalCount: 4,
       trigger: "repeat_identity",
     });
   });
@@ -161,7 +175,7 @@ describe("pre-execution capability-selection supervision", () => {
   test("contains unique-identity churn at the total budget", () => {
     let state = createInitialRoleCapabilitySelectionSupervisionState();
     const acceptedStages: string[] = [];
-    for (let attempt = 1; attempt <= 7; attempt += 1) {
+    for (let attempt = 1; attempt <= 8; attempt += 1) {
       const assessment = assess({
         state,
         attempt,
@@ -179,31 +193,32 @@ describe("pre-execution capability-selection supervision", () => {
       "tracking",
       "tracking",
       "tracking",
+      "tracking",
       "warning",
       "intervened",
     ]);
     expect(
       assess({
         state,
-        attempt: 8,
-        selection: selection({ capabilityId: "memory.choice-8" }),
+        attempt: 9,
+        selection: selection({ capabilityId: "memory.choice-9" }),
       }),
     ).toMatchObject({
       disposition: "reject",
       identityCount: 1,
-      totalCount: 8,
+      totalCount: 9,
       trigger: "total_budget",
     });
-    expect(state.records).toHaveLength(7);
+    expect(state.records).toHaveLength(8);
   });
 
   test("uses the strongest applicable repeat or total stage", () => {
     let state = createInitialRoleCapabilitySelectionSupervisionState();
-    for (let attempt = 1; attempt <= 5; attempt += 1) {
+    for (const [index, choice] of [1, 2, 3, 4, 5, 1].entries()) {
       const candidate = assess({
         state,
-        attempt,
-        selection: selection({ capabilityId: `memory.unique-${attempt}` }),
+        attempt: index + 1,
+        selection: selection({ capabilityId: `memory.unique-${choice}` }),
       });
       if (candidate.disposition === "reject")
         throw new Error("unexpected reject");
@@ -211,26 +226,26 @@ describe("pre-execution capability-selection supervision", () => {
     }
     const totalWarning = assess({
       state,
-      attempt: 6,
+      attempt: 7,
       selection: selection({ capabilityId: "memory.unique-1" }),
     });
     expect(totalWarning).toMatchObject({
       disposition: "warning",
-      identityCount: 2,
-      totalCount: 6,
+      identityCount: 3,
+      totalCount: 7,
       trigger: "repeat_and_total",
     });
     if (totalWarning.disposition === "reject")
       throw new Error("unexpected reject");
     const repeatIntervention = assess({
       state: totalWarning.state,
-      attempt: 7,
+      attempt: 8,
       selection: selection({ capabilityId: "memory.unique-1" }),
     });
     expect(repeatIntervention).toMatchObject({
       disposition: "intervened",
-      identityCount: 3,
-      totalCount: 7,
+      identityCount: 4,
+      totalCount: 8,
       trigger: "repeat_and_total",
     });
   });
@@ -286,7 +301,7 @@ describe("pre-execution capability-selection supervision", () => {
 
   test("replays valid bounded state and rejects forged evidence", () => {
     let state = createInitialRoleCapabilitySelectionSupervisionState();
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
       const assessment = assess({ state, attempt, selection: selection() });
       if (assessment.disposition === "reject")
         throw new Error("unexpected reject");
@@ -302,13 +317,13 @@ describe("pre-execution capability-selection supervision", () => {
 
     const forgedStage = forgeState(state, {
       records: state.records.map((record, index) =>
-        index === 1 ? { ...record, stage: "tracking" as const } : record,
+        index === 2 ? { ...record, stage: "tracking" as const } : record,
       ),
     });
     expect(isRoleCapabilitySelectionSupervisionState(forgedStage)).toBe(false);
 
     const forgedOrder = forgeState(state, {
-      records: [state.records[1]!, state.records[0]!, state.records[2]!],
+      records: [state.records[1]!, state.records[0]!, ...state.records.slice(2)],
     });
     expect(isRoleCapabilitySelectionSupervisionState(forgedOrder)).toBe(false);
 
@@ -322,21 +337,22 @@ describe("pre-execution capability-selection supervision", () => {
       false,
     );
 
-    const forgedEighthRecord = forgeState(churnState(7), {
+    const fullState = churnState(8);
+    const forgedNinthRecord = forgeState(fullState, {
       records: [
-        ...churnState(7).records,
+        ...fullState.records,
         {
-          invocationAttempt: 8,
+          invocationAttempt: 9,
           receiptFingerprint: RECEIPT_A,
           supervisionFingerprint: `sha256:${"f".repeat(64)}`,
           identityCount: 1,
-          totalCount: 8,
+          totalCount: 9,
           stage: "intervened",
           trigger: "total_budget",
         },
       ],
     });
-    expect(isRoleCapabilitySelectionSupervisionState(forgedEighthRecord)).toBe(
+    expect(isRoleCapabilitySelectionSupervisionState(forgedNinthRecord)).toBe(
       false,
     );
   });

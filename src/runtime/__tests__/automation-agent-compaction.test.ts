@@ -148,6 +148,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     });
     await studio.publish(draft.automationId, draft.revision);
     const started = await studio.runNow(draft.automationId);
+    await fixture.scheduler.tick();
     await expect
       .poll(async () => (await studio.getRun(started.id)).status, {
         timeout: 10_000,

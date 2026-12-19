@@ -8,7 +8,7 @@ import type { ConfigFileTransaction } from "../../adapters/config-file-transacti
 import { inspectRuntimeConfigFileWithMeta } from "../../config/loader.js";
 import { publishPluginPackage } from "./publication.js";
 import { withFileLock } from "../../adapters/long-term-memory/file-lock.js";
-import { preparePluginPackage, requireNewPluginIdentity } from "./package.js";
+import { preparePluginPackage, requireAvailablePluginIdentity } from "./package.js";
 import type { PluginSourceFetcher } from "./github-download.js";
 
 function isAbsentPath(error: unknown): boolean {
@@ -45,6 +45,21 @@ export async function inspectPluginPackage(
   } finally {
     await rm(prepared.staging, { recursive: true, force: true });
   }
+}
+
+export async function writeInstallationReceipt(
+  prepared: Awaited<ReturnType<typeof preparePluginPackage>>,
+): Promise<void> {
+  await writeFile(
+    join(prepared.staging, ".abot-install.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      source: prepared.review.source,
+      digest: prepared.review.digest,
+      installedAt: new Date().toISOString(),
+    }) + "\n",
+    { flag: "wx", mode: 0o600 },
+  );
 }
 
 export async function installPluginPackage<T>(options: {
@@ -94,7 +109,7 @@ export async function installPluginPackage<T>(options: {
       join(root, ".abot-plugin-installation"),
       async () => {
         const directory = await installationDirectory(root);
-        requireNewPluginIdentity(
+        requireAvailablePluginIdentity(
           root,
           prepared.manifest.name,
           prepared.review.capabilities.map((capability) => capability.id),
@@ -110,16 +125,7 @@ export async function installPluginPackage<T>(options: {
             "The destination already exists; it will not be overwritten.",
             409,
           );
-        await writeFile(
-          join(prepared.staging, ".abot-install.json"),
-          JSON.stringify({
-            schemaVersion: 1,
-            source: prepared.review.source,
-            digest: prepared.review.digest,
-            installedAt: new Date().toISOString(),
-          }) + "\n",
-          { flag: "wx", mode: 0o600 },
-        );
+        await writeInstallationReceipt(prepared);
         const snapshot = await publishPluginPackage({
           staging: prepared.staging,
           target,

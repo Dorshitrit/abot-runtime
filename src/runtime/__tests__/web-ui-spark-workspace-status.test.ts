@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only feature has no declaration surface.
 import { createPassiveLearningFeature } from "../../web-ui/app/passive-learning-feature.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -57,7 +57,7 @@ describe("SPARK workspace status without duplicate proposal surfaces", () => {
     expectNoProposalSurface(f);
     for (const view of [f.homeRoot, f.learningRoot]) {
       expect(view.querySelector("[data-agent-proactive]")?.textContent).toContain("Enabled");
-      expect(view.querySelector("[data-agent-collection]")?.textContent).toContain("stopped");
+      expect(view.querySelector("[data-agent-collection]")?.textContent).toBe(view === f.homeRoot ? "Collection stopped" : "Stopped");
       expect(view.querySelector("[data-coworker-agent]")?.dataset.agentMode).toBe("waiting");
     }
     f.homeRoot.querySelector("[data-learning-open]")!.dispatch("click");

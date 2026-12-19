@@ -3,6 +3,8 @@ import { describe, expect, test, vi } from "vitest";
 import { createHomeWidgetCard } from "../../web-ui/app/components/dashboard/widget-card.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { dashboardWidgetSummaries } from "../../web-ui/app/components/dashboard/widget-summaries.js";
+// @ts-expect-error Browser-only JavaScript module has no declaration surface.
+import { createDashboardWorkspace } from "../../web-ui/app/components/dashboard/workspace.js";
 import { createHomeWidgetsHarness, type HomeWidgetElement } from "./support/home-widgets-harness.js";
 
 function createCard(id = "conversations", label = "Conversations") {
@@ -122,29 +124,54 @@ describe("Home widget read-only previews", () => {
       { sessionId: "two", event: { name: "tool.approval.required", tool: "exec" } },
       { sessionId: "three", event: { name: "tool.approval.required", tool: "web_fetch" } },
     ];
-    h.render(dashboardWidgetSummaries({ approvals, sessions: [{ id: "two", displayName: "Budget review" }] }).approvals);
-    const rows = h.button.querySelectorAll(".home-widget-row");
-    expect(rows).toHaveLength(2);
-    expect(rows.map((row) => row.querySelector(".home-widget-item-title")?.textContent)).toEqual(["file writer", "terminal"]);
-    expect(rows.map((row) => row.querySelector(".home-widget-meta")?.textContent)).toEqual(["/reports/draft.txt", "Budget review"]);
-    expect(rows.every((row) => row.querySelector('[role="img"]')?.attributes.get("aria-label") === "Awaiting approval")).toBe(true);
-    expect(h.button.querySelector(".home-widget-badge")?.textContent).toBe("3");
+    const snapshot = { approvals, sessions: [{ id: "two", displayName: "Budget review" }] };
+    for (const [index, tool, detail] of [[0, "file writer", "/reports/draft.txt"], [1, "terminal", "Budget review"]]) {
+      h.render(dashboardWidgetSummaries(snapshot, undefined, index).approvals);
+      const rows = h.button.querySelectorAll(".home-widget-row");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.querySelector(".home-widget-item-title")?.textContent).toBe(tool);
+      expect(rows[0]?.querySelector(".home-widget-meta")?.textContent).toBe(detail);
+      expect(rows[0]?.querySelector('[role="img"]')?.attributes.get("aria-label")).toBe("Awaiting approval");
+      expect(h.button.querySelector(".home-widget-badge")?.textContent).toBe("3");
+    }
   });
 
-  test("renders metrics, computer checks and the active automation without losing accessible status", () => {
-    const h = createCard("computer", "Your computer");
-    const indicator = { icon: "success", label: "Connected", tone: "success" };
-    h.render({ title: "Spark", preview: { kind: "metrics", items: [{ label: "Memories", indicator: { ...indicator, value: 4 } }] } });
+  test("compact preview and the borrowed approval panel agree after navigation, reordering and reopening", () => {
+    const h = createHomeWidgetsHarness(640);
+    const decideApproval = vi.fn();
+    const workspace = createDashboardWorkspace({ root: h.root, actions: { decideApproval } });
+    const approvals = ["first", "second", "third"].map((id) => ({
+      environmentId: "dev", sessionId: id, requestId: "request-" + id, approvalId: "approval-" + id,
+      event: { name: "tool.approval.required", tool: "write_file", meta: { path: id + ".txt" } },
+    }));
+    const snapshot = { approvals, sessions: [], runs: [], composerAvailable: true };
+    workspace.render(snapshot);
+    const preview = h.button("approvals")!;
+    expect(preview.querySelectorAll(".home-widget-row")).toHaveLength(1);
+    expect(preview.textContent).toContain("first.txt");
+    workspace.compactWidgets.open("approvals");
+    h.dialog()!.querySelector('[aria-label="Next approval"]')!.dispatch("click");
+    expect(preview.textContent).toContain("second.txt");
+    expect(preview.textContent).not.toContain("first.txt");
+    workspace.compactWidgets.close();
+    workspace.render({ ...snapshot, approvals: [approvals[1], approvals[0], approvals[2]] });
+    expect(preview.textContent).toContain("second.txt");
+    workspace.compactWidgets.open("approvals");
+    expect(h.dialog()!.querySelectorAll(".home-approval")).toHaveLength(1);
+    h.dialog()!.querySelector(".approve")!.dispatch("click");
+    expect(decideApproval).toHaveBeenCalledExactlyOnceWith(approvals[1], true);
+    workspace.compactWidgets.dispose();
+  });
+
+  test("renders Spark metrics and the active automation without losing accessible status", () => {
+    const h = createCard("learning", "ABot Spark");
+    const indicator = { icon: "success", label: "4 memories", tone: "success", value: 4 };
+    h.render({ title: "Spark", preview: { kind: "metrics", items: [{ label: "Memories", indicator }] } });
     expect(h.button.querySelector(".home-widget-metric")?.textContent).toBe("4Memories");
-    h.render({ title: "Your computer", preview: { kind: "computer", title: "Work laptop", detail: "macOS",
-      items: [{ label: "Connection", indicator }] } });
-    expect(h.button.querySelector(".home-widget-device")?.textContent).toBe("Work laptopmacOS");
-    expect(h.button.attributes.get("aria-description")).toContain("Work laptop");
-    expect(h.button.attributes.get("aria-description")).toContain("macOS");
-    expect(h.button.querySelector(".home-widget-check")?.querySelector('[role="img"]')?.attributes.get("aria-label")).toBe("Connected");
+    expect(h.button.attributes.get("aria-description")).toContain("4 memories");
     h.render(dashboardWidgetSummaries({ activeAutomations: [{ title: "Daily briefing" }, { title: "Backup" }] }).automations);
     expect(h.button.querySelector(".home-widget-automation")?.textContent).toContain("Daily briefing");
     expect(h.button.querySelector('[role="img"]')?.attributes.get("aria-label")).toBe("2 automations in progress");
-    expect(h.button.querySelector(".home-widget-device")).toBeNull();
+    expect(h.button.querySelector(".home-widget-metric")).toBeNull();
   });
 });

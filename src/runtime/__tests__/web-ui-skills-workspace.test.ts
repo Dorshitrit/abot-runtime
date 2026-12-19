@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only module.
 import { createSkillsWorkspace, renderSkillRows } from "../../web-ui/app/components/skills/workspace.js";
 // @ts-expect-error Browser-only module.

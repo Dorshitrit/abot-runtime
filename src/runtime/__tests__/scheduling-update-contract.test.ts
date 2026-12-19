@@ -69,7 +69,7 @@ function fixture() {
   const get = vi.fn(async () => job);
   const module = createSchedulingToolModule(
     { get, update } as unknown as SchedulerService,
-    loadPublicRuntimeConfig([]),
+    { ...loadPublicRuntimeConfig([]), runtimeId: job.environmentId },
     async () => {},
   );
   const registrations = createToolRegistry({
@@ -121,7 +121,7 @@ describe.each(variants)(
       expect(f.update).not.toHaveBeenCalled();
     });
 
-    it("binds exact kind and owned Job while retaining saved zone and model", async () => {
+    it("binds exact kind and selected Job while retaining saved zone and model", async () => {
       const f = fixture();
       const operation = operationById(`update_${kind}`);
       const call = materializeCall(
@@ -168,11 +168,11 @@ describe.each(variants)(
   },
 );
 
-it("registers all 19 operations and preserves unrelated management bindings", () => {
+it("registers all 20 operations and preserves unrelated management bindings", () => {
   const f = fixture();
   const operations = f.registrations[0].contract.operations;
-  expect(operations).toHaveLength(19);
-  expect(new Set(operations.map((entry) => entry.operationId)).size).toBe(19);
+  expect(operations).toHaveLength(20);
+  expect(new Set(operations.map((entry) => entry.operationId)).size).toBe(20);
   expect(
     operations
       .filter((entry) => entry.fixedParams?.action === "update")
@@ -221,7 +221,7 @@ it.each([
     ).toBe(false);
 });
 
-it("still rejects a correctly bound update of another conversation's Job", async () => {
+it("updates another chat's recurrence with the original owner and revision", async () => {
   const f = fixture();
   f.job.sessionId = "foreign";
   const operation = operationById("update_weekly");
@@ -230,11 +230,13 @@ it("still rejects a correctly bound update of another conversation's Job", async
     { jobId: f.job.id, at: "09:00", weekdays: [6] },
     undefined,
   );
-  expect(await f.module.implementation(call.params, f.context)).toMatchObject({
-    ok: false,
-    error: "schedule_job_not_found",
-  });
-  expect(f.update).not.toHaveBeenCalled();
+  await f.authorize(call);
+  expect((await f.module.implementation(call.params, f.context)).ok).toBe(true);
+  expect(f.update).toHaveBeenCalledExactlyOnceWith(
+    f.job.id,
+    { schedule: { kind: "weekly", at: "09:00", weekdays: [6] } },
+    { sessionId: "foreign", expectedRevision: f.job.revision },
+  );
 });
 
 it("allows an explicit interval anchor and zone without introducing unrelated timing", async () => {

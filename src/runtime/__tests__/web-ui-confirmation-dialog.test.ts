@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only module.
 import { createConfirmationDialog, confirmDialog } from "../../web-ui/app/components/confirmation-dialog.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function harness() {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];

@@ -13,6 +13,7 @@ import type {
   RoleOperationOutcomeFingerprint,
   RoleOperationSupervisionState,
 } from "./operation-supervision.js";
+import type { ROLE_OPERATION_INTERVENTION_LIMIT } from "./supervision-thresholds.js";
 import type {
   RoleCapabilitySelectionSupervisionStage,
   RoleCapabilitySelectionSupervisionState,
@@ -463,8 +464,8 @@ export type RoleCallCommitEffect =
       priorOutcome: RoleCapabilityExecutionOutcome;
       outcomeFingerprint: RoleOperationOutcomeFingerprint;
       originExecutionId: string;
-      matchingOutcomeCount: 2;
-      interventionCount: 1;
+      matchingOutcomeCount: number;
+      interventionCount: typeof ROLE_OPERATION_INTERVENTION_LIMIT;
     }>
   | Readonly<{
       type: "capability_execution_settled";

@@ -5,7 +5,7 @@ import { isNativeWindowsLocalAccess } from "../../web-ui/app/components/system-h
 import { hostSetupIsReady, renderSystemHostConnection } from "../../web-ui/app/components/system-host/rendering.js";
 // @ts-expect-error Browser-only module.
 import { macCompanionPermissionPath } from "../../web-ui/app/components/system-host/macos-permissions.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function nativeSnapshot(directAccessReady = true) {
   return { paired: false, connected: false,

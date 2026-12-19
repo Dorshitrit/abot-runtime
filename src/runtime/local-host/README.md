@@ -160,3 +160,8 @@ stopIfIdle closes intake in the same JavaScript turn as that check. Busy owners
 and attached clients return false without stopping work. This allows a local
 host to explicitly replace its own idle application after a configuration edit
 without using a browser activity list as shutdown authority.
+
+Plugin changes can exclude the read phase of the Agent schedule and receipt
+polls from their idle check. Both polls count as work before processing a due
+schedule, reconciling a receipt or reporting progress. Maintenance and shutdown
+always wait for the entire poll, including its initial read.

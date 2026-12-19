@@ -39,6 +39,7 @@ test("a source-free Agent automation uses the selected policy and writes a Run r
   });
   await studio.publish(created.automationId, draft.revision);
   const launched = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   let report;
   await expect.poll(async () => {
     const current = await studio.getRun(launched.id);
@@ -76,6 +77,7 @@ test("a settled Run keeps its actual outcome when only the compact report exceed
   });
   await studio.publish(created.automationId, draft.revision);
   const launched = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(launched.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   expect(await studio.getRun(launched.id)).toMatchObject({
@@ -101,6 +103,7 @@ test("a published Agent refuses a changed model profile before making a call", a
   await studio.publish(created.automationId, draft.revision);
   fixture.config.models!.profiles!["scheduled-model"]!.model = "different-model";
   const launched = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(launched.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("failed");
   expect(await studio.getRun(launched.id)).toMatchObject({
@@ -155,6 +158,7 @@ test("a manual tool-only automation records one operation and uses no model", as
   });
   await studio.publish(created.automationId, draft.revision);
   const launched = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(launched.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   expect(await studio.getRun(launched.id)).toMatchObject({
@@ -181,6 +185,7 @@ test("Run again creates a separate reported run of the published revision", asyn
   });
   await studio.publish(created.automationId, draft.revision);
   const first = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(first.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   const second = await studio.rerun(first.id, "confirmed-repeat-1", true);
@@ -190,6 +195,7 @@ test("Run again creates a separate reported run of the published revision", asyn
     replayOf: first.id,
     target: { definitionRevision: draft.revision },
   });
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(second.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   expect((await studio.getRun(first.id)).report).toMatchObject({ outcome: "succeeded" });
@@ -235,6 +241,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     });
     await studio.publish(created.automationId, draft.revision);
     const launched = await studio.runNow(created.automationId);
+    await fixture.scheduler.tick();
     await expect.poll(async () => (await studio.getRun(launched.id)).status,
       { timeout: 8_000, interval: 10 }).toBe("succeeded");
     const response = fixture.invoke.mock.calls.find(([input]) =>

@@ -7,9 +7,6 @@ import { createNotificationsFeature } from "../../web-ui/app/notifications-featu
 
 const capture = vi.hoisted(() => ({ panel: null as any, conversation: null as any, notificationActions: null as any }));
 vi.mock("../../web-ui/app/components/notifications/dom.js", () => ({ mountNotificationsDom: vi.fn() }));
-vi.mock("../../web-ui/app/components/notifications/home-entry.js", () => ({
-  createHomeNotificationsEntry: () => ({ render: vi.fn() }),
-}));
 vi.mock("../../web-ui/app/components/notifications/workspace.js", () => ({
   createNotificationsWorkspace: ({ actions }: any) => {
     capture.notificationActions = actions;

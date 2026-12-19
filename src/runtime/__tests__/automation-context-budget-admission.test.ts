@@ -28,6 +28,7 @@ test.each(reserves)("changing %s requires republish before normal or replay Agen
   });
   await studio.publish(created.automationId, draft.revision);
   const first = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(first.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   fixture.invoke.mockClear();
@@ -39,6 +40,7 @@ test.each(reserves)("changing %s requires republish before normal or replay Agen
   await writeFile(configPath, JSON.stringify(runner));
   invalidateRequestRunnerConfig({ configPath });
   const changed = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(changed.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("failed");
   expect(await studio.getRun(changed.id)).toMatchObject({ error: "automation_contract_changed" });
@@ -52,6 +54,7 @@ test.each(reserves)("changing %s requires republish before normal or replay Agen
   });
   await studio.publish(created.automationId, draft.revision);
   const republished = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(republished.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   expect(fixture.invoke).toHaveBeenCalled();

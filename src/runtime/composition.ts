@@ -1,5 +1,4 @@
 import type { InformationBasketService } from "./information-basket/contracts.js";
-import type { SparkHomeApplicationServices, SparkHomeAppearanceOptions } from "./spark-home/application-contracts.js";
 import type { PersonalSkillManagementService } from "./knowledge-skills/personal-contracts.js";
 import type { KnowledgeSkillStore } from "./knowledge-skills/store.js";
 import type WebSocket from "ws";
@@ -39,7 +38,7 @@ import type { PassiveLearningService } from "./passive-learning/contracts.js";
 import type { AutomationService } from "./automations/service.js";
 import type { SparkChatAccess } from "./spark-chat/contracts.js";
 
-export type RuntimeEnvironmentServices = SessionMemoryCompactorComposition & SparkHomeApplicationServices & Readonly<{
+export type RuntimeEnvironmentServices = SessionMemoryCompactorComposition & Readonly<{
   config: RuntimeConfig;
   sessions: SessionStore;
   projects?: RuntimeProjectService;
@@ -137,7 +136,7 @@ export type RuntimeDependencyOverrides = Partial<
   >
 >;
 
-export type RuntimeApplicationOverrides = RuntimeDependencyOverrides & SparkHomeAppearanceOptions & {
+export type RuntimeApplicationOverrides = RuntimeDependencyOverrides & {
   scheduledRequestOptions?: (run: SchedulerRun) => RuntimeRequestOptions;
 };
 

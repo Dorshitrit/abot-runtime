@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error Browser-only presentation has no declaration surface.
 import { renderLearningDiagnostics } from "../../web-ui/app/components/passive-learning/diagnostics-view.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function container() {
   const documentRoot: { createElement?: (tag: string) => FakeElement } = {};

@@ -100,12 +100,11 @@ export function createPreparedWorkerInvocation(
           executionId,
           input.call,
           selectedTargetReferences,
-          input.executionFreshness?.token.kind === "worker_steering_v1"
-            ? input.executionFreshness : undefined,
+          input.executionFreshness,
           input.admittedOperationIds,
         );
         if (
-          input.executionFreshness?.token.kind === "worker_steering_v1" &&
+          input.executionFreshness &&
           externalResult.status === "rejected" &&
           externalResult.code === STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION
         ) return rejectBeforeExecution(

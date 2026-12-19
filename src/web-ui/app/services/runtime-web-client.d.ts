@@ -9,7 +9,6 @@ import type { ModelParameterRequests } from "./runtime-web-client/model-paramete
 import type { NotificationRequests } from "./runtime-web-client/notifications.js";
 import type { SparkChatRequests } from "./runtime-web-client/spark-chat.js";
 import type { SandboxHostPreparation, SandboxHostStatus, SandboxObservation } from "../../../runtime/command-sandbox/host/readiness.js";
-import type { SparkHomeRequests } from "./runtime-web-client/spark-home.js";
 import type { ProjectRestoreClient } from "./runtime-web-client/project-restore.js";
 import type { ProjectChangesClient } from "./runtime-web-client/project-changes.js";
 import type { ProjectRequests } from "./runtime-web-client/projects.js";
@@ -99,7 +98,7 @@ export declare function createRuntimeWebClient(options: {
   fetchImpl?: typeof fetch;
   origin?: string;
   onMemoryDeleted?: (environmentId: string, id: string) => Promise<unknown> | void;
-}): SparkHomeRequests & AgentRequests & TableRequests & {
+}): AgentRequests & TableRequests & {
   supportsSparkChat: SparkChatRequests["supportsSparkChat"];
   loadSparkChat: SparkChatRequests["loadSparkChat"];
   configureSparkChat: SparkChatRequests["configureSparkChat"];
@@ -179,6 +178,9 @@ export declare function createRuntimeWebClient(options: {
   getRuntimePlugins(environmentId?: string): Promise<Record<string, unknown>>;
   inspectRuntimePlugin(input: Record<string, unknown>, environmentId?: string): Promise<Record<string, unknown>>;
   installRuntimePlugin(input: Record<string, unknown>, environmentId?: string): Promise<Record<string, unknown>>;
+  checkPluginUpdates(input: { manual: boolean }, environmentId?: string): Promise<Record<string, unknown>>;
+  reviewPluginUpdate(input: { pluginId: string; ref: string }, environmentId?: string): Promise<Record<string, unknown>>;
+  applyPluginUpdate(input: { pluginId: string; ref: string; digest: string; reviewId: string; confirmed: true }, environmentId?: string): Promise<Record<string, unknown>>;
   removeRuntimePlugin(input: { pluginId: string }, environmentId?: string): Promise<Record<string, unknown>>;
   setRuntimePlugin(
     input: { pluginId: string; capabilityId?: string; enabled: boolean },

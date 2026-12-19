@@ -14,9 +14,10 @@ export function createRootExecutionFreshness(params: {
     params.requestSteering,
     params.steeringVersion,
   );
-  return Object.freeze({
-    token: Object.freeze({
-      kind: "request_steering_v1" as const,
+  return bindExecutionFreshness(
+    params.requestSteering,
+    Object.freeze({
+      kind: "request_steering_v1",
       version: snapshot.version,
       updates: Object.freeze(
         snapshot.updates.map(({ sequence, text }) =>
@@ -24,8 +25,7 @@ export function createRootExecutionFreshness(params: {
         ),
       ),
     }),
-    isCurrent: () => params.requestSteering.isCurrent(snapshot.version),
-  });
+  );
 }
 
 /** Rebind the persisted token itself after verifying the exact accepted steering prefix. */
@@ -43,7 +43,7 @@ export function restoreApprovalExecutionFreshness(
       throw new Error("request_approval_steering_mismatch");
     if (!hasLiveSteeringInbox(inbox))
       throw new Error("request_approval_steering_superseded");
-    return bindWorkerExecutionFreshness(inbox, token);
+    return bindExecutionFreshness(inbox, token);
   }
   const current = createRootExecutionFreshness({
     requestSteering: inbox,
@@ -68,7 +68,7 @@ export function createWorkerExecutionFreshness(params: {
   requestSteering: ReturnType<typeof resolveRequestSteeringInbox>;
   call: RoleCallFrame;
 }): WorkerCapabilityExecutionFreshness {
-  return bindWorkerExecutionFreshness(
+  return bindExecutionFreshness(
     params.requestSteering,
     Object.freeze({
       kind: "worker_steering_v1",
@@ -78,20 +78,20 @@ export function createWorkerExecutionFreshness(params: {
   );
 }
 
-function bindWorkerExecutionFreshness(
+function bindExecutionFreshness(
   inbox: ReturnType<typeof resolveRequestSteeringInbox>,
-  token: Extract<
-    WorkerCapabilityExecutionFreshness["token"], { kind: "worker_steering_v1" }
-  >,
+  token: WorkerCapabilityExecutionFreshness["token"],
 ): WorkerCapabilityExecutionFreshness {
+  const binding = { token, isCurrent: () => inbox.isCurrent(token.version) };
+  const subscribe = inbox.subscribe?.bind(inbox);
+  if (!subscribe) return Object.freeze(binding);
   return Object.freeze({
-    token,
-    isCurrent: () => inbox.isCurrent(token.version),
+    ...binding,
     subscribe(listener: () => void) {
       const notify = () => {
-        if (!inbox.isCurrent(token.version)) listener();
+        if (!binding.isCurrent()) listener();
       };
-      const unsubscribe = inbox.subscribe?.(notify) ?? (() => {});
+      const unsubscribe = subscribe(notify);
       notify();
       return unsubscribe;
     },

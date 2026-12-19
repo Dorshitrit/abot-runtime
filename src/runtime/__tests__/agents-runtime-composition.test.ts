@@ -36,7 +36,7 @@ afterEach(async () => {
     await Promise.all(recomposed.splice(0).map(async (services) => {
       await Promise.all([
         services.stopScheduler?.(), services.passiveLearning?.stop(),
-        services.informationBasket?.stop(), services.sparkHomeGeneration?.stop(),
+        services.informationBasket?.stop(),
         services.longTermMemory.retention?.stop(),
       ]);
     }));

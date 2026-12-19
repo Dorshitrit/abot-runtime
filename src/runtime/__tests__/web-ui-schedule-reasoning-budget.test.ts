@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Existing browser factory is not declared in the form input declaration.
 import { createScheduleForm } from "../../web-ui/app/components/schedules/form.js";
 

@@ -1,8 +1,7 @@
 /** Uses the shared server count, including issues outside the loaded inbox page. */
-export function createHomeErrorAttention({ homePanel, onOpen }) {
-  const header = homePanel?.querySelector(".home-workspace-header");
-  if (!header) return { render() {} };
-  const region = homePanel.ownerDocument.createElement("div");
+export function createHomeErrorAttention({ dashboardRoot, onOpen }) {
+  if (!dashboardRoot) return { render() {} };
+  const region = dashboardRoot.ownerDocument.createElement("div");
   region.className = "home-error-attention";
   region.hidden = true;
   region.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 18H2L12 3Z"/><path d="M12 9v5M12 17h.01"/></svg>
@@ -12,7 +11,7 @@ export function createHomeErrorAttention({ homePanel, onOpen }) {
   region.querySelector("button").addEventListener("click", () => {
     if (!region.hidden) onOpen();
   });
-  header.after(region);
+  dashboardRoot.before(region);
   let previous = "";
   return {
     render(snapshot) {

@@ -95,7 +95,7 @@ export function createModelSelector({
     button.classList.toggle("open", open);
     const label = selected?.label || "No models configured";
     renderSelectedModelLabel({
-      valueLabel, button, documentRoot, provider: selected?.providerLabel, model: label,
+      valueLabel, button, documentRoot, provider: selected?.providerLabel, model: label, options,
       executionPolicy: button.disabled ? undefined : selected?.executionPolicy,
     });
     menu.hidden = !open;

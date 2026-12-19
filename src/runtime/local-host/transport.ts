@@ -85,7 +85,7 @@ async function establishRuntimeOwner(
           }
         }
       },
-      () => owner?.isIdle?.() === true,
+      (scope) => owner?.isIdle?.(scope) === true,
     );
   } catch (error) {
     try {

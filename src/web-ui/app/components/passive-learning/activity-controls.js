@@ -47,13 +47,13 @@ export function activityControl(activity, snapshot) {
   if (activity === "collection" && needsCollectionConsentReview(snapshot.status))
     return { action: "start", label: "Review collection access", tone: "setup" };
   if (isActivityRunning(activity, preferences))
-    return { action: "stop", label: `Stop ${definition.label}`, tone: "danger" };
+    return { action: "stop", label: activity === "learning" ? "Pause learning" : `Stop ${definition.label}`, tone: "danger" };
   if (!hasActivityModel(activity, preferences, snapshot.models))
     return { action: "setup", label: `Set up ${definition.label}`, tone: "setup",
       field: activity === "proactive" ? "proactiveModelProfileId" : "modelProfileId" };
   if (!readActivityPermissions(preferences)[activity])
     return { action: "setup", label: `Set up ${definition.label}`, tone: "setup", field: definition.permissionField };
-  return { action: "start", label: `Start ${definition.label}`, tone: "default" };
+  return { action: "start", label: activity === "learning" ? "Resume learning" : `Start ${definition.label}`, tone: "default" };
 }
 
 export function homeActivityStartPatch(snapshot) {

@@ -136,8 +136,8 @@ describe("root operation-supervision terminal behavior", () => {
       output: expectedOutput,
       outputTextMode: "exact",
     });
-    expect(decisionCount).toBe(4);
-    expect(physicalExecution).toHaveBeenCalledTimes(2);
+    expect(decisionCount).toBe(5);
+    expect(physicalExecution).toHaveBeenCalledTimes(3);
     expect(ledger.current().state).toMatchObject({
       phase: "completed",
       activeCallId: null,
@@ -145,12 +145,14 @@ describe("root operation-supervision terminal behavior", () => {
       capabilityExecutions: [
         { status: "settled", outcome: "succeeded" },
         { status: "settled", outcome: "succeeded" },
+        { status: "settled", outcome: "succeeded" },
       ],
       operationSupervision: {
         entries: [
           {
             stage: "intervened",
-            matchingOutcomeCount: 2,
+            matchingOutcomeCount: 3,
+            interventionInvocationAttempt: 4,
             priorOutcome: "succeeded",
           },
         ],

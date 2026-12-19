@@ -3,6 +3,11 @@ import { describe, expect, test, vi } from "vitest";
 import { createDashboardApprovalsController } from "../../web-ui/app/controllers/dashboard-approvals-controller.js";
 // @ts-expect-error Browser-only module has no declaration surface.
 import { renderDashboardApprovals } from "../../web-ui/app/components/dashboard/approvals.js";
+import {
+  ApprovalRejectionDocument,
+  rejectionButton,
+  rejectionInput,
+} from "./support/approval-rejection-dom.js";
 import { ContextElement } from "./support/composer-context-window-dom.js";
 
 class ApprovalElement extends ContextElement {
@@ -187,6 +192,29 @@ function descendants(root: ContextElement): ContextElement[] {
   return [root, ...root.children.flatMap(descendants)];
 }
 
+test("a failed decision on a removed request is separate from the next pending action", () => {
+  const root = new ApprovalElement("section");
+  const view = {
+    root,
+    documentRoot: { createElement: (tag: string) => new ApprovalElement(tag) },
+    onDecision: vi.fn(),
+  };
+  const second = pending("second");
+  renderDashboardApprovals({ ...view, snapshot: { approvals: [pending(), second] } });
+  renderDashboardApprovals({
+    ...view,
+    snapshot: {
+      approvals: [second],
+      approvalDecisionError: "This action is no longer waiting.",
+    },
+  });
+  expect(root.querySelector(".home-panel-state")?.textContent).toBe(
+    "Previous approval decision failed. This action is no longer waiting.",
+  );
+  descendants(root).find((node) => node.textContent === "Approve")!.dispatch("click");
+  expect(view.onDecision).toHaveBeenCalledExactlyOnceWith(second, true);
+});
+
 test("routine Home refreshes preserve the approval DOM and command scroll while a user reviews it", () => {
   const root = new ApprovalElement("section");
   const options = {
@@ -283,8 +311,157 @@ test("Home reuses inert command evidence, session titles and explicit approval/r
   const buttons = descendants(root).filter((node) => node.tagName === "button");
   buttons.find((button) => button.textContent === "Approve")!.dispatch("click");
   expect(onDecision).toHaveBeenLastCalledWith(first, true);
+  expect(
+    buttons.filter((button) => button.textContent === "Reject"),
+  ).toHaveLength(1);
   buttons
-    .filter((button) => button.textContent === "Reject")[1]!
+    .find((button) => button.getAttribute("aria-label") === "Next approval")!
+    .dispatch("click");
+  expect(root.textContent).not.toContain("My conversation");
+  expect(root.textContent).toContain("2 of 2");
+  descendants(root)
+    .find((node) => node.textContent === "Reject")!
     .dispatch("click");
   expect(onDecision).toHaveBeenLastCalledWith(second, false);
+});
+
+test("pages one action at a time without mixing decisions or rejection drafts across waits", () => {
+  const documentRoot = new ApprovalRejectionDocument();
+  const dock = documentRoot.createElement("div");
+  const root = documentRoot.createElement("section");
+  dock.appendChild(root);
+  const onDecision = vi.fn();
+  const approvals = Array.from({ length: 20 }, (_, n) => ({
+    ...pending(),
+    generation: "same-generation",
+    waitId: String(n),
+    rejectionDraft: { text: "", expanded: false },
+  }));
+  function render(pendingItems: typeof approvals) {
+    renderDashboardApprovals({
+      root,
+      onDecision,
+      documentRoot,
+      snapshot: { approvals: pendingItems },
+    });
+    expect(root.querySelectorAll(".home-approval")).toHaveLength(1);
+  }
+  render(approvals);
+  const [prev, next] = root.querySelectorAll(".home-approval-page");
+  expect(prev!.disabled).toBe(true);
+  expect(root.textContent).toContain("1 of 20");
+  const first = root.querySelector(".home-approval")!;
+  const oldApprove = rejectionButton(root, "Approve");
+  const details = Object.assign(first.querySelector("details")!, {
+    open: false,
+  });
+  rejectionButton(root, "Reject with message").dispatch("click");
+  const input = rejectionInput(root);
+  input.value = "Keep my file";
+  input.dispatch("input");
+  input.setSelectionRange(2, 5);
+  const command = Object.assign(first.querySelector("pre")!, { scrollTop: 42 });
+  dock.scrollTop = 50;
+  render(approvals.map((pending) => ({ ...pending })));
+  expect(documentRoot.activeElement).toBe(input);
+  expect(rejectionInput(root)).toBe(input);
+
+  next!.dispatch("click");
+  expect(root.textContent).toContain("2 of 20");
+  expect(root.contains(first)).toBe(false);
+  expect(dock.scrollTop).toBe(0);
+  expect(rejectionInput(root).value).toBe("");
+  expect(root.querySelector(".tool-approval-rejection-editor")?.hidden).toBe(
+    true,
+  );
+  oldApprove.dispatch("click");
+  expect(onDecision).not.toHaveBeenCalled();
+
+  const second = root.querySelector(".home-approval");
+  render([approvals[2]!, approvals[0]!, approvals[1]!]);
+  expect(root.textContent).toContain("3 of 3");
+  expect(root.querySelector(".home-approval")).toBe(second);
+  expect(next!.disabled).toBe(true);
+  rejectionButton(root, "Approve").dispatch("click");
+  expect(onDecision).toHaveBeenCalledExactlyOnceWith(approvals[1], true);
+
+  prev!.dispatch("click");
+  expect(root.querySelector(".home-approval")).toBe(first);
+  expect(first.querySelector("details")).toBe(details);
+  expect(details.open).toBe(false);
+  expect(command.scrollTop).toBe(42);
+  expect(dock.scrollTop).toBe(50);
+  expect(rejectionInput(root)).toBe(input);
+  expect(input.value).toBe("Keep my file");
+  expect(input.selectionStart).toBe(2);
+  rejectionButton(root, "Reject and send message").dispatch("click");
+  expect(onDecision).toHaveBeenLastCalledWith(
+    approvals[0],
+    false,
+    expect.stringContaining("Keep my file"),
+  );
+
+  render([approvals[2]!, approvals[1]!]);
+  expect(root.textContent).toContain("2 of 2");
+  expect(root.querySelector(".home-approval")).toBe(second);
+  render([approvals[2]!]);
+  expect(root.querySelector(".home-approval-pages")?.hidden).toBe(true);
+  expect(root.querySelector(".home-approval")).not.toBe(second);
+  render([
+    approvals[2]!,
+    { ...approvals[0]!, rejectionDraft: { text: "", expanded: false } },
+  ]);
+  next!.dispatch("click");
+  expect(rejectionInput(root).value).toBe("");
+  expect(root.querySelector(".home-approval")).not.toBe(first);
+});
+
+test("approval actions advance only after successful removal and submit the exact selected request", async () => {
+  const f = fixture();
+  const documentRoot = new ApprovalRejectionDocument();
+  const root = documentRoot.createElement("section");
+  const all = [pending(), pending("second"), pending("third")];
+  f.client.listToolApprovals.mockResolvedValue({ approvals: all });
+  f.render.mockImplementation(() =>
+    renderDashboardApprovals({
+      root,
+      documentRoot,
+      snapshot: f.controller.snapshot(),
+      onDecision: f.controller.submit,
+    }),
+  );
+  await f.controller.refresh();
+  rejectionButton(root, "›").dispatch("click");
+  expect(root.querySelector(".home-approval-conversation")?.textContent).toBe(
+    "second",
+  );
+  f.client.decideToolApproval.mockRejectedValueOnce(new Error("Offline"));
+  rejectionButton(root, "Approve").dispatch("click");
+  await vi.waitFor(() => expect(root.textContent).toContain("Offline"));
+  expect(root.querySelector(".home-approval-conversation")?.textContent).toBe(
+    "second",
+  );
+  expect(root.textContent).toContain("2 of 3");
+  f.client.listToolApprovals.mockResolvedValue({
+    approvals: [all[0]!, all[2]!],
+  });
+  rejectionButton(root, "Reject").dispatch("click");
+  await vi.waitFor(() => expect(root.textContent).toContain("2 of 2"));
+  expect(root.querySelector(".home-approval-conversation")?.textContent).toBe(
+    "third",
+  );
+  expect(f.client.decideToolApproval.mock.calls.map(([d]) => d)).toMatchObject([
+    {
+      sessionId: "second",
+      requestId: "second-request",
+      approvalId: "second-approval",
+      approved: true,
+    },
+    {
+      sessionId: "second",
+      requestId: "second-request",
+      approvalId: "second-approval",
+      approved: false,
+    },
+  ]);
 });

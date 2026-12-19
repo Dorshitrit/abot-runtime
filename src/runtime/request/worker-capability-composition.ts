@@ -153,21 +153,22 @@ export function createRequestWorkerCapabilityProvider(
     if (params.executionPolicyAuthority?.rootContractId !== "execution_agent") return legacy;
     return routeFilePayloadAuthor(params.request, legacy, params.executionPolicyAuthority, () => provider);
   }
-  const getAvailableTools = () =>
-    projectAvailableTools(getRequestToolRegistry().listNormalInvocations?.());
+  const getAvailableTools: ToolAvailabilitySource["getAvailableTools"] = purpose =>
+    projectAvailableTools(getRequestToolRegistry().listNormalInvocations?.(), purpose);
   const candidates = createInformationBasketCandidateSource({
     request: params.request, service: params.informationBasket, getAvailableTools: () => getAvailableTools() ?? [],
   });
   const extension = params.extension;
+  const referenceFor = extension?.reference;
   const extensionIds = extension?.module.normalInvocation.operations.map(item => item.operationId) ?? [];
   return Object.freeze({
     ...provider,
     ...candidates,
     getAvailableTools,
-    ...(extension ? {
+    ...(extension && referenceFor ? {
       getDecisionReference: async (selected?: readonly string[]) => {
         if (!getRequestToolRegistry().getDefinition(extension.module.definition.name)) return;
-        const reference = await extension.reference(selected);
+        const reference = await referenceFor(selected);
         // The registry is request-scoped, but a grant can end between discovery and use.
         return reference ?? (selected ? { unavailableOperationIds: extensionIds } : undefined);
       },

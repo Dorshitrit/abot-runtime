@@ -6,7 +6,7 @@ import { resolveRegisteredToolCapabilityCatalog } from "../adapters/registered-t
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createKnowledgeSkillsToolModule } from "../capabilities/knowledge-skills/tool-module.js";
 import { restrictToolRegistryToRequestMode } from "../capabilities/request-permission-tool-registry.js";
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { createDefaultToolRegistry } from "../default-environment-adapters.js";
 import { createKnowledgeSkillStore } from "../knowledge-skills/store.js";
 import { projectWorkerCapabilityScope } from "../orchestration/worker-capabilities/scope.js";
 import type { ToolApprovalController, ToolPermissionMode } from "../ports.js";

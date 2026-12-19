@@ -1,5 +1,6 @@
 import { createEventRefresh } from "../lib/event-refresh.js";
 import {
+  canManageSchedule,
   matchesScheduleFilter,
   scheduleErrorMessage,
 } from "../lib/schedule-presentation.js";
@@ -139,6 +140,11 @@ export function createSchedulesController({
     return readSelectionRevision === selectionRevision;
   }
 
+  function canEditRequestedJob(id, selection) {
+    if (!canRestoreRequestedJob(id, selection)) return false;
+    return canManageSchedule(state.jobs.find((item) => item.id === id));
+  }
+
   function shouldPreserveMissingSelection(selected, readSelectionRevision) {
     if (selected) return false;
     return readSelectionRevision === selectionRevision;
@@ -211,6 +217,7 @@ export function createSchedulesController({
     background = false,
     selectFirstJob = false,
     targetJobId = "",
+    editPermissions = false,
     waitForHistory = false,
   } = {}) {
     let historyRead;
@@ -259,6 +266,8 @@ export function createSchedulesController({
         targetJobId,
         readSelectionRevision,
       );
+      if (editPermissions && canEditRequestedJob(targetJobId, readSelectionRevision))
+        beginEdit(targetJobId, null, true);
       if (state.selectedId)
         historyRead = select(state.selectedId, {
           background: true,
@@ -358,12 +367,13 @@ export function createSchedulesController({
     await moveRunPage(null, []);
   }
 
-  function beginEdit(jobId = "", initialValues = null) {
+  function beginEdit(jobId = "", initialValues = null, focusPermissions = false) {
     selectionRevision += 1;
     state.editor = {
       job: state.jobs.find((job) => job.id === jobId) || null,
       environmentId: getEnvironmentId(),
       initialValues,
+      focusPermissions,
     };
     publish();
   }
@@ -413,11 +423,11 @@ export function createSchedulesController({
     }
   }
 
-  async function openJob(jobId) {
+  async function openJob(jobId, { editPermissions = false } = {}) {
     selectionRevision += 1;
     Object.assign(state, { query: "", filter: scheduleEntryFilter(jobId), editor: null });
     selectJobIdentity(jobId, { routeNavigation: true });
-    await load({ targetJobId: jobId, selectFirstJob: !jobId });
+    await load({ targetJobId: jobId, selectFirstJob: !jobId, editPermissions });
   }
 
   async function openCreate(initialValues = {}) {

@@ -70,6 +70,11 @@ requests locally; historical schedule cards still show their saved content,
 with the Job navigation disabled. There is no scheduling adapter for the
 external bridge.
 
+After an assistant reply, the chat shows a receipt for each confirmed schedule
+creation. It explains tool access at creation, including unattended actions.
+Change permissions opens the current task in the editor. A permission change
+requires an explicit save against the reviewed revision of that task.
+
 Run history shows one newest-first page at a time, with Newest, Newer and Older
 navigation. Refresh and server change events keep the current page; selecting a
 different Job or environment starts at the newest page. The HTTP endpoint

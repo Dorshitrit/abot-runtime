@@ -26,6 +26,20 @@ connection from consumer configuration; SDK/test callers must opt in.
 
 For current limitations, see [known-limitations.md](known-limitations.md).
 
+## Upgrading from SPARK HOME
+
+Home now opens the Dashboard. SPARK chat, learning and the Dashboard cards
+remain available. Hosts that used the generated screen should remove calls to
+the `sparkHome*` services, the `sparkHomeAppearance` option and the
+`subscribeSparkHomeEvents` subscription. The Web API no longer serves
+`/runtime/spark-home` or its subroutes. Restart the Web and Runtime processes
+together after upgrading.
+
+Existing screen files under each environment's `spark-home/` directory stay
+on disk. The request runner ignores the retired `spark_home.calibration`,
+`spark_home.plan`, `spark_home.followup` and `spark_home.html` overrides
+in both configuration formats. Upgrading leaves the source JSON intact.
+
 ## Basic Composition
 
 For a minimal composition example, see

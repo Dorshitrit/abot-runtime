@@ -48,14 +48,13 @@ export function createConfigWorkspaceEvents({
     return element.matches("select, input[type=checkbox]");
   }
 
-  function applyConfigFieldValue(config, element, path, value) {
+  function applyConfigFieldValue(config, path, value) {
     if (value !== undefined && value !== "") {
       setConfigPathValue(config, path, value);
       return;
     }
     deleteConfigPathValue(config, path);
-    if (element.dataset.valueType !== "execution-policy") return;
-    pruneEmptyExecutionConfig(config);
+    if (path[0] === "execution") pruneEmptyExecutionConfig(config);
   }
 
   function syncExecutionRouteDescription(select) {
@@ -88,7 +87,7 @@ export function createConfigWorkspaceEvents({
         : parseConfigInputValue(element, file, path);
     let activatedGeneration;
     mutateConfigFile(element.dataset.kind, element.dataset.id, (config) => {
-      applyConfigFieldValue(config, element, path, value);
+      applyConfigFieldValue(config, path, value);
       cleanupModelPromptCache(file, state.configDashboard, path);
       activatedGeneration = activateEditedReasoningBudget(
         file, state.configDashboard, path, value, setConfigPathValue,

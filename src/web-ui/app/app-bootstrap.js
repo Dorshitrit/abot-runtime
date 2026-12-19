@@ -6,10 +6,8 @@ import { createAgentsFeature } from "./agents-feature.js";
 import { createSpacesFeature } from "./spaces-feature.js";
 import { createAutomationsFeature } from "./automations-feature.js";
 import { createSparkChatFeature } from "./spark-chat-feature.js";
-import { createSparkHomeFeature } from "./spark-home-feature.js";
 import { canRestoreSparkAddress, sparkNotificationReference } from "./lib/spark-chat-address.js";
 import { createSparkHandoffNavigation } from "./controllers/spark-handoff-navigation.js";
-import { prepareSystemWidgetEnvironmentChange } from "./components/system-widgets/management-leave.js";
 
 export async function bootstrapWebApp({
   state,
@@ -44,11 +42,8 @@ export async function bootstrapWebApp({
     captureHandoffNavigation: createSparkHandoffNavigation({ state, getEnvironmentId: () => dom.environmentSelect.value,
       shell, conversation: navigation?.conversation, onNavigationChange: () => routes?.sync() }),
     onOpenSchedule: (jobId) => schedules.openJob(jobId) });
-  const sparkHome = createSparkHomeFeature({ dom, dashboard, spark, client, shell, realtime,
-    getEnvironmentId: () => dom.environmentSelect.value });
   navigation?.bindings.setEnvironmentChangePreparation(
-    () => prepareSystemWidgetEnvironmentChange(spark.prepareEnvironmentChange, sparkHome.prepareEnvironmentChange),
-    spark.refreshComposerSubmissionState);
+    spark.prepareEnvironmentChange, spark.refreshComposerSubmissionState);
   notifications?.setCompanionChat?.(spark);
   operations.setCompanionResetHandler?.(spark.sessionsReset);
   const automations = createAutomationsFeature({
@@ -58,7 +53,8 @@ export async function bootstrapWebApp({
     onNavigationChange: () => routes?.sync(),
   });
   const agents = createAgentsFeature({ dom, client, shell, getEnvironmentId: () => dom.environmentSelect.value,
-    onNavigationChange: () => { routes?.sync(); notifications?.presenceChanged?.(); } });
+    onNavigationChange: () => routes?.sync(),
+    onAttendanceChange: () => notifications?.presenceChanged?.() });
   createSpacesFeature({ dom, shell });
   notifications?.setAgents?.(agents);
   routes = navigation
@@ -102,7 +98,6 @@ export async function bootstrapWebApp({
   void configuration.refreshComputerAccess?.();
   schedules.refreshAvailability();
   automations.refreshAvailability();
-  agents.refreshAvailability();
   notifications?.refreshAvailability();
   skills?.refreshAvailability();
   informationBasket?.refreshAvailability();
@@ -123,8 +118,6 @@ export async function bootstrapWebApp({
   tables?.refreshAvailability();
   learning?.environmentChanged();
   spark.environmentChanged();
-  void agents.environmentChanged();
-  sparkHome.environmentChanged();
   learning?.setWorkspace(shell.activeWorkspace());
   homeComposer.environmentChanged();
   selection.renderAgentPicker();
@@ -137,6 +130,7 @@ export async function bootstrapWebApp({
     operations.loadSystemHealth(),
     configuration.load(),
   ]);
+  agents.refreshAvailability();
   if (routes) await routes.restoreInitial();
   else await restoreLastSession();
   if (canRestoreSparkAddress(initialAddress, dom.environmentSelect.value))
@@ -151,6 +145,7 @@ export async function startWebApp(options) {
   try {
     await bootstrapWebApp(options);
     startup.ready();
+    options.notifications?.presenceChanged?.();
   } catch (error) {
     startup.fail(error);
   }

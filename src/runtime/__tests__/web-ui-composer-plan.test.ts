@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 
 import { createComposerPlan } from "../../web-ui/app/components/composer-plan.js";
+// @ts-expect-error Browser view.
+import { createConversationView } from "../../web-ui/app/components/conversation-view.js";
 import {
   buildComposerPlanModel,
   type ComposerPlanMessage,
@@ -194,7 +196,9 @@ describe("composer plan drawer presentation", () => {
     expect(container.hidden).toBe(false);
     expect(details.open).toBe(false);
     expect(details.children[0].tagName).toBe("summary");
-    expect(container.textContent).toContain("2/5 completed");
+    expect(container.querySelector(".composer-plan-counter")?.textContent).toBe("2 of 5 done");
+    expect(container.querySelector(".composer-plan-compact")?.textContent).toBe("2/5");
+    expect(container.querySelector(".composer-plan-fill")?.style.getPropertyValue("--plan-complete")).toBe("40%");
     expect(container.textContent).toContain("In progress");
     expect(container.textContent).toContain("Pending");
     expect(
@@ -226,7 +230,7 @@ describe("composer plan drawer presentation", () => {
     expect(container.querySelector("details")).toBe(details);
     expect(details.open).toBe(true);
     expect(body.scrollTop).toBe(73);
-    expect(container.textContent).toContain("3/5 completed");
+    expect(container.querySelector(".composer-plan-counter")?.textContent).toBe("3 of 5 done");
 
     drawer.render(modelFor([updated], steeredMessages));
     expect(details.open).toBe(true);
@@ -261,6 +265,104 @@ describe("composer plan drawer presentation", () => {
       expect(container.textContent).not.toContain("Read sources");
     },
   );
+
+  test("shows each canonical step once and retains its status when the live run ends", () => {
+    const { container, drawer, model, details } = renderPlan();
+    const current = {
+      ...model, total: 4, completed: 1, summary: "קטלוג",
+      preview: "Build the page · index.html",
+      items: [
+        { id: "a", order: 1, status: "done", title: "Prepare data · data.json" },
+        { id: "b", order: 2, status: "active", title: "Build the page · index.html" },
+        { id: "c", order: 3, status: "pending", title: "Create style.css for responsive design" },
+        { id: "d", order: 4, status: "pending", title: "הוספת חיפוש · script.js" },
+      ],
+    } as const;
+    const plan = { ...current, items: [...current.items] };
+    drawer.render(plan, { live: true });
+    expect(details.classList.contains("is-live")).toBe(true);
+    const rows = container.querySelector(".composer-plan-items")!.children;
+    const segments = container.querySelector(".composer-plan-progress")!.children;
+    expect(segments.map(s => s.className)).toEqual(["is-done", "is-active", "is-pending", "is-pending"]);
+    expect(container.querySelector(".composer-plan-preview")?.textContent).toBe("Build the page");
+    expect(rows[1]!.querySelector(".composer-plan-file")?.textContent).toBe("index.html");
+    expect(rows[1]!.getAttribute("aria-current")).toBe("step");
+    expect(rows[2]!.querySelector(".composer-plan-item-title")?.textContent).toBe(plan.items[2]!.title);
+    expect(rows[3]!.querySelector(".composer-plan-file")?.textContent).toBe("script.js");
+    const row = rows[1];
+    drawer.render(plan, { live: false });
+    expect(details.classList.contains("is-live")).toBe(false);
+    expect(rows[1]).toBe(row);
+    expect(container.querySelector(".composer-plan-preview")?.textContent).toBe("קטלוג");
+  });
+
+  test("announces completion only when the canonical projection agrees and keeps a long goal readable", () => {
+    const { container, drawer, model } = renderPlan();
+    const summary = "Create a responsive offline explorer with four local files and category filters";
+    const items = model.items.map(item => ({ ...item, status: "done" }));
+    drawer.render(modelFor([progress("current", { summary, items, total: 2, completed: 2 })]));
+    expect(container.querySelector(".composer-plan-description")?.textContent).toBe(summary);
+    expect(container.querySelector(".composer-plan-preview")?.textContent).toBe("All steps complete");
+    drawer.render(modelFor([progress("current", { summary, items, total: 4, completed: 2 })]));
+    expect(container.textContent).not.toContain("All steps complete");
+    drawer.render(modelFor([progress("current", { items: [], total: 0, completed: 0 })]));
+    expect(container.querySelector(".composer-plan-progress")?.hidden).toBe(true);
+    expect(container.querySelector(".composer-plan-counter")?.hidden).toBe(true);
+    expect(container.querySelector(".composer-plan-placeholder")?.hidden).toBe(false);
+  });
+
+  test("Review focuses only the current request's full approval card and never submits a decision", () => {
+    const { documentRoot, container } = createComposerContextDom();
+    const messagesList = documentRoot.createElement("div");
+    const pending = ["other", "current"];
+    const response = { ...assistant, text: "", createdAt: 10, streaming: true, failedResponse: undefined as boolean | undefined };
+    const makeCard = () => Object.assign(documentRoot.createElement("article"), {
+      focus: vi.fn(), scrollIntoView: vi.fn(), click: vi.fn(), isConnected: true,
+    });
+    const cards = new Map<string, ReturnType<typeof makeCard>>();
+    const view = createConversationView({
+      dom: { messagesList, composerPlan: container, jumpToLatestButton: documentRoot.createElement("button") },
+      documentRoot, viewport: { requestAnimationFrame: vi.fn() },
+      getMessages: () => [response],
+      getActiveRequestId: () => "current",
+      getActivityForMessage: () => ({ events: [], taskProgress: progress("current") }),
+      getPendingApprovals: () => pending.map(requestId => ({ requestId })),
+      createApprovalCard: ({ requestId }: { requestId: string }) => {
+        const card = makeCard();
+        cards.set(requestId, card);
+        return card;
+      },
+      showContextWindow: false,
+      createActivityView: () => ({ createNode: () => null, reset() {} }),
+    });
+    view.render();
+    const review = container.querySelector(".composer-plan-review")!;
+    const current = cards.get("current")!;
+    expect(container.querySelector(".composer-plan-preview")?.textContent).toBe("Waiting for approval");
+    expect(container.querySelector(".composer-plan-decision")?.hidden).toBe(false);
+    const details = container.querySelector("details") as PlanElement;
+    details.open = true;
+    review.dispatch("click");
+    expect(details.open).toBe(false);
+    expect(current.focus).toHaveBeenCalledOnce();
+    expect(current.scrollIntoView).toHaveBeenCalledOnce();
+    expect(current.click).not.toHaveBeenCalled();
+    expect(cards.get("other")!.focus).not.toHaveBeenCalled();
+    pending.pop();
+    view.render();
+    expect(container.querySelector(".composer-plan-decision")?.hidden).toBe(true);
+    expect(container.querySelector(".composer-plan-preview")?.textContent).toBe("Read sources");
+    review.dispatch("click");
+    expect(current.focus).toHaveBeenCalledOnce();
+    response.streaming = false;
+    view.render();
+    expect(container.textContent).not.toContain("Run stopped");
+    response.failedResponse = false;
+    view.render();
+    expect(container.querySelector(".composer-plan-preview")?.textContent).toBe("Run stopped");
+    expect(container.querySelector(".composer-plan-item")?.classList.contains("is-pending")).toBe(true);
+    expect(container.querySelector(".composer-plan-counter")?.textContent).toBe("2 of 5 done");
+  });
 
   test("renders user-controlled plan titles as text and tolerates absent containers", () => {
     const { container, drawer, model } = renderPlan();

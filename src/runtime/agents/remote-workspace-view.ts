@@ -47,6 +47,7 @@ export async function remoteAgentSummary(detail: AgentApplicationDetail, command
     workStatus, ...(detail.approvalAttention && { approvalAttention: detail.approvalAttention }),
     ...(detail.mission && detail.recovery.budgetStopReason && { budgetStop: { missionId: detail.mission.id,
       reason: detail.recovery.budgetStopReason, stopping: detail.recovery.budgetStopping === true } }), mission: visibleMission(detail), activity: latestWorkUpdate?.text ?? null, latestWorkUpdate, recentWorkUpdates, latestAgentMessage: reply?.text ?? null,
+    latestAgentMessageAt: reply?.createdAt ?? null,
     limits: agent.definition.defaultLimits ?? null };
   return { id: agent.id, name: agent.definition.name, icon: agent.definition.icon, modelProfileId: agent.definition.modelProfileId,
     toolPermissionMode: agent.definition.toolPermissionMode, status: agent.status, workStatus, sessionCount: detail.sessions.length,

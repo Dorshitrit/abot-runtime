@@ -49,7 +49,7 @@ export function createPassiveLearningHome({
     root.innerHTML = `${macCollectionRestartNoticeMarkup()}
     <div class="home-learning-agent">${agentMarkup({
       compact: true,
-      actionMarkup: '<button type="button" class="home-text-button" data-learning-open>Open ABot Spark</button>',
+      actionMarkup: '<button type="button" class="home-text-button" data-learning-open><span>Open ABot Spark</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"></path></svg></button>',
     })}</div>
     <p class="home-learning-status" data-learning-status hidden></p>`;
     root.addEventListener("click", handleClick);
@@ -85,7 +85,7 @@ export function createPassiveLearningHome({
     motion?.update(snapshot);
     root.hidden = false;
     const action = root.querySelector("[data-learning-open]");
-    action.textContent = homeLearningActionLabel(snapshot);
+    action.querySelector("span").textContent = homeLearningActionLabel(snapshot);
     action.disabled = Boolean(snapshot.saving || snapshot.loadingStatus);
     const error = root.querySelector("[data-learning-status]");
     error.textContent = snapshot.statusError || "";

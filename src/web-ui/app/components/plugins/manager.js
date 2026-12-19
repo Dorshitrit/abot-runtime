@@ -1,4 +1,5 @@
 import { createPluginConfigurationEditor } from "./configuration-editor.js";
+import { createPluginUpdates } from "./updates.js";
 import { createPluginRemoval } from "./removal.js";
 import { renderPluginManager } from "./rendering.js";
 import { createPluginViewState } from "./view-state.js";
@@ -12,6 +13,9 @@ export function createPluginManager({
   saveConfiguration,
   inspectPlugin,
   installPlugin,
+  checkPluginUpdates,
+  reviewPluginUpdate,
+  applyPluginUpdate,
   removePlugin,
   confirmRemoval,
   onConfigurationApplied = async () => {},
@@ -38,6 +42,27 @@ export function createPluginManager({
     mutationGeneration: 0,
     environmentId: getEnvironmentId(),
   };
+
+  const updates = createPluginUpdates({
+    checkPluginUpdates,
+    reviewPluginUpdate,
+    applyPluginUpdate,
+    getEnvironmentId,
+    beginRuntimeMutation,
+    endRuntimeMutation,
+    refreshRuntimeConfig,
+    onConfigurationApplied,
+    onConfigurationSettled,
+    render,
+    onUpdated: (snapshot, message) => {
+      state.snapshot = snapshot;
+      state.message = message;
+      state.error = "";
+      removal.state.error = "";
+      removal.state.message = "";
+      installation.state.installedPluginId = null;
+    },
+  });
 
   const configurationEditor = createPluginConfigurationEditor({
     loadConfiguration,
@@ -126,6 +151,7 @@ export function createPluginManager({
   function render({ capture = true } = {}) {
     installation.resetEnvironment();
     removal.resetEnvironment();
+    updates.sync(state);
     onSummaryChange();
     if (!state.root) return;
     if (capture) viewState.capture(state.root);
@@ -134,6 +160,7 @@ export function createPluginManager({
       renderPluginManager({
         ...state,
         busy: state.busy || installation.state.busy || removal.state.busy,
+        updates: updates.state,
         canRemove: typeof removePlugin === "function",
         canConfigure: typeof loadConfiguration === "function",
         message:
@@ -163,6 +190,7 @@ export function createPluginManager({
       );
     bindPluginTabs(state.root, activateTab);
     installation.bind(state.root);
+    updates.bind(state.root);
     viewState.bind(state.root, () => render({ capture: false }));
     state.root
       .querySelector("[data-plugin-refresh]")
@@ -345,7 +373,8 @@ export function createPluginManager({
         getEnvironmentId(),
       ),
     hasConfigurationDraft: () =>
-      configurationEditor.isOpen() || installation.state.dirty,
+      configurationEditor.isOpen() || updates.isOpen() || installation.state.dirty,
+    setActive: updates.setActive,
     activeTab: () => state.activeTab,
     openRoute: (route) => {
       activateTab(route.pluginSource ? "discover" : route.tab || "installed");

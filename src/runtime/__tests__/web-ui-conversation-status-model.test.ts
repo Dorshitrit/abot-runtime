@@ -48,22 +48,24 @@ function status(extra: Record<string, unknown> = {}) {
 
 describe("conversation status model phases", () => {
   test.each([
-    ["supervisor.decision", "Making a decision"],
-    ["execution.decision", "Making a decision"],
-    ["worker.decision", "Making a decision"],
-    ["capability.controls", "Preparing tool"],
-    ["planner.decision", "Planning"],
-    ["planner.graph", "Building a plan"],
-    ["reviewer.decision", "Reviewing"],
-    ["auditor.decision", "Reviewing"],
-    ["worker.result", "Summarizing results"],
-    ["supervisor.response", "Preparing response"],
-    ["execution.response", "Preparing response"],
-    ["degraded.finalization", "Preparing response"],
-    ["context.compact", "Compacting context"],
-    ["tool_payload.raw", "Working"],
-    ["future.decision", "Working"],
-    ["constructor", "Working"],
+    ["supervisor.decision", "Thinking…"],
+    ["execution.decision", "Thinking…"],
+    ["worker.evidence", "Checking…"],
+    ["worker.decision", "Thinking…"],
+    ["capability.controls", "Preparing…"],
+    ["planner.decision", "Planning…"],
+    ["planner.graph", "Planning…"],
+    ["reviewer.decision", "Reviewing…"],
+    ["auditor.decision", "Reviewing…"],
+    ["worker.result", "Summarizing…"],
+    ["supervisor.response", "Typing…"],
+    ["execution.response", "Typing…"],
+    ["degraded.finalization", "Typing…"],
+    ["context.compact", "Summarizing context…"],
+    ["tool_payload.raw", "Working…"],
+    ["execution.file_payload.raw", "Drafting…"],
+    ["future.decision", "Working…"],
+    ["constructor", "Working…"],
   ])("presents %s without inferring an unknown role", (modelStep, label) => {
     expect(status({ contextWindow: context(modelStep) })).toEqual({
       label,
@@ -96,7 +98,7 @@ describe("conversation status model phases", () => {
     ];
     for (const contextWindow of invalid) {
       expect(status({ contextWindow })).toEqual({
-        label: "Working",
+        label: "Working…",
         animate: true,
       });
     }
@@ -107,7 +109,7 @@ describe("conversation status model phases", () => {
       label: "Reconnecting",
       animate: false,
     });
-    expect(status({ connected: true })?.label).toBe("Making a decision");
+    expect(status({ connected: true })?.label).toBe("Thinking…");
   });
 
   test("matching provider usage settles only its current invocation", () => {
@@ -117,14 +119,14 @@ describe("conversation status model phases", () => {
           providerUsage: { invocationId: "earlier-invocation" },
         }),
       })?.label,
-    ).toBe("Preparing response");
+    ).toBe("Typing…");
     expect(
       status({
         contextWindow: context("supervisor.response", 10, {
           providerUsage: { invocationId: "invocation-1" },
         }),
       })?.label,
-    ).toBe("Working");
+    ).toBe("Working…");
   });
 });
 
@@ -132,11 +134,11 @@ describe("conversation status tool and compaction precedence", () => {
   test("follows correlated preparation, approval, execution, and model continuation", () => {
     const events: Record<string, unknown>[] = [];
     const expected = [
-      "Working",
+      "Working…",
       "Waiting for approval",
-      "Working",
-      "Running tool",
-      "Working",
+      "Working…",
+      "Working…",
+      "Working…",
     ];
     const phases = [
       "tool.payload.started",
@@ -155,7 +157,7 @@ describe("conversation status tool and compaction precedence", () => {
     expect(
       status({ events, contextWindow: context("reviewer.decision", 16) })
         ?.label,
-    ).toBe("Reviewing");
+    ).toBe("Reviewing…");
   });
 
   test("uses tool lifecycle ordering for replay and isolated executions", () => {
@@ -164,7 +166,7 @@ describe("conversation status tool and compaction precedence", () => {
     const required = toolEvent("tool.approval.required", 12);
     expect(
       status({ events: [completed, started, required, completed] })?.label,
-    ).toBe("Working");
+    ).toBe("Working…");
     expect(
       status({
         events: [
@@ -173,7 +175,7 @@ describe("conversation status tool and compaction precedence", () => {
           started,
         ],
       })?.label,
-    ).toBe("Running tool");
+    ).toBe("Working…");
     expect(
       status({
         events: [
@@ -192,7 +194,7 @@ describe("conversation status tool and compaction precedence", () => {
       toolEvent("tool.approval.required", 12, { requestId: "other" }),
       toolEvent("tool.started", 13, { executionId: undefined }),
     ];
-    expect(status({ events })?.label).toBe("Making a decision");
+    expect(status({ events })?.label).toBe("Thinking…");
   });
 
   test("settled tool evidence clears an older model phase in the matching sequence domain", () => {
@@ -200,13 +202,13 @@ describe("conversation status tool and compaction precedence", () => {
       ok: true,
       lastSeqNo: 1,
     });
-    expect(status({ events: [completed] })?.label).toBe("Working");
+    expect(status({ events: [completed] })?.label).toBe("Working…");
     expect(
       status({
         events: [completed],
         contextWindow: context("reviewer.decision", 12),
       })?.label,
-    ).toBe("Reviewing");
+    ).toBe("Reviewing…");
     const transportContext = context("worker.decision", 10, {
       snapshot: { ...context().snapshot, eventSequence: undefined, seqNo: 8 },
     });
@@ -220,10 +222,10 @@ describe("conversation status tool and compaction precedence", () => {
           }),
         ],
       })?.label,
-    ).toBe("Working");
+    ).toBe("Working…");
     expect(
       status({ contextWindow: transportContext, events: [completed] })?.label,
-    ).toBe("Making a decision");
+    ).toBe("Thinking…");
   });
 
   test("active tool and compaction work survives provider usage from a completed model call", () => {
@@ -231,10 +233,10 @@ describe("conversation status tool and compaction precedence", () => {
       providerUsage: { invocationId: "invocation-1" },
       pendingCompaction: { beforePercent: 80 },
     });
-    expect(status({ contextWindow })?.label).toBe("Compacting context");
+    expect(status({ contextWindow })?.label).toBe("Summarizing context…");
     expect(
       status({ contextWindow, events: [toolEvent("tool.started", 11)] })?.label,
-    ).toBe("Running tool");
+    ).toBe("Working…");
     expect(
       status({
         contextWindow,
@@ -244,7 +246,7 @@ describe("conversation status tool and compaction precedence", () => {
     expect(
       status({ contextWindow: { ...contextWindow, requestId: "other" } })
         ?.label,
-    ).toBe("Working");
+    ).toBe("Working…");
   });
 });
 

@@ -4,7 +4,7 @@ import { createReasoningBudgetController } from "../../web-ui/app/controllers/re
 import { createConversationReasoningPreferences } from "../../web-ui/app/services/conversation-reasoning-preferences.js";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
 import { createSessionComposerQueue } from "../../web-ui/app/lib/session-composer-queue.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser form renderer.
 import { renderAutomationNodeInspector, readAutomationNodePatch } from "../../web-ui/app/components/automations/node-inspector.js";
 // @ts-expect-error Browser SPARK renderer.
@@ -67,6 +67,10 @@ describe("thinking budget controls", () => {
       dom: { reasoningBudgetButton: button as unknown as HTMLButtonElement, reasoningBudgetMenu: menu as unknown as HTMLElement },
       preferences, getScope: () => scope, getProfile: () => profile });
     expect(controller.render()).toBe(true); defaults(menu);
+    expect(button.querySelector("span")?.textContent).toBe("Default");
+    expect(button.getAttribute("aria-label")).toBe("Thinking budget: Profile default");
+    expect(button).toHaveProperty("title", "Thinking budget: Profile default");
+    expect(menu.querySelector('option[value="inherit"]')?.textContent).toBe("Profile default");
     menu.querySelector("[data-reasoning-preference-mode]")!.value = "budget";
     menu.querySelector("[data-reasoning-preference-mode]")!.dispatch("change");
     menu.querySelector("[data-reasoning-budget]")!.value = "96";
@@ -75,6 +79,8 @@ describe("thinking budget controls", () => {
     menu.querySelector("[data-save-budget]")!.dispatch("click");
     await vi.waitFor(() => expect(state.reasoningBudgetMenuOpen).toBe(false));
     expect(controller.selectedPreference()).toEqual({ ...budget, budgetTokens: 96 });
+    expect(button.querySelector("span")?.textContent).toBe("96 tokens");
+    expect(button.getAttribute("aria-label")).toBe("Thinking budget: 96 thinking tokens");
     expect(preferences.loadReasoningPreference({ ...scope, sessionId: "other" }, "gemma")).toBeUndefined();
   });
   test("the composer refuses a saved override when its model loses budget support", () => {

@@ -1,5 +1,5 @@
 import type { AgentMissionLimits, AgentRecord } from "./agent-records.js";
-import type { AgentApplicationService } from "./application-contracts.js";
+import type { AgentApplicationService, AgentPollRunner } from "./application-contracts.js";
 
 export type AgentScheduleInput = Readonly<{
   id: string; agentId: string; title: string; text: string; startAt: string;
@@ -31,7 +31,7 @@ export type AgentScheduleService = Readonly<{
 }>;
 export type AgentScheduleDependencies = Readonly<{
   filename: string; application: Pick<AgentApplicationService, "detail" | "send">;
-  runTick?: (operation: () => Promise<void>) => Promise<void>;
+  runTick?: AgentPollRunner;
   now?: () => number; onError?: (error: unknown) => void;
 }>;
 /** Online timer jitter allowance only. Startup always skips elapsed deadlines. */

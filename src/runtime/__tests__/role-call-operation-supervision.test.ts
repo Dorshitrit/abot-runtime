@@ -33,14 +33,11 @@ afterEach(() => {
 });
 
 describe("canonical operation supervision", () => {
-  test("warns after a repeated success, intervenes without execution, then rejects insistence", async () => {
+  test("warns after three matching successes, intervenes without execution, then rejects insistence", async () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
 
-    const firstExecutionId = await executeSingle(
-      ledger,
-      observationAttempt(FINGERPRINT_A),
-    );
+    const firstExecutionId = await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     expect(ledger.current().state.operationSupervision.entries).toEqual([
       {
         stage: "tracking",
@@ -52,14 +49,13 @@ describe("canonical operation supervision", () => {
         matchingOutcomeCount: 1,
       },
     ]);
-    expect(ledger.current().state.operationSupervision.interventions).toEqual(
-      [],
-    );
+    expect(ledger.current().state.operationSupervision.interventions).toEqual([]);
 
-    const secondExecutionId = await executeSingle(
-      ledger,
-      observationAttempt(FINGERPRINT_A),
-    );
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "tracking", matchingOutcomeCount: 2, originExecutionId: "capability-execution-2" },
+    ]);
+    const thirdExecutionId = await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     expect(ledger.current().state.operationSupervision.entries).toEqual([
       {
         stage: "warning",
@@ -67,8 +63,8 @@ describe("canonical operation supervision", () => {
         actionFingerprint: FINGERPRINT_A,
         priorOutcome: "succeeded",
         outcomeFingerprint: "succeeded",
-        originExecutionId: secondExecutionId,
-        matchingOutcomeCount: 2,
+        originExecutionId: thirdExecutionId,
+        matchingOutcomeCount: 3,
       },
     ]);
 
@@ -95,8 +91,8 @@ describe("canonical operation supervision", () => {
       actionFingerprint: FINGERPRINT_A,
       priorOutcome: "succeeded",
       outcomeFingerprint: "succeeded",
-      originExecutionId: secondExecutionId,
-      matchingOutcomeCount: 2,
+      originExecutionId: thirdExecutionId,
+      matchingOutcomeCount: 3,
       interventionCount: 1,
     });
     expect(intervention.head.state.capabilityExecutions).toHaveLength(
@@ -111,8 +107,8 @@ describe("canonical operation supervision", () => {
         actionFingerprint: FINGERPRINT_A,
         priorOutcome: "succeeded",
         outcomeFingerprint: "succeeded",
-        originExecutionId: secondExecutionId,
-        matchingOutcomeCount: 2,
+        originExecutionId: thirdExecutionId,
+        matchingOutcomeCount: 3,
         interventionCount: 1,
         interventionCallId: call.callId,
         interventionInvocationAttempt: call.activationCount,
@@ -145,13 +141,9 @@ describe("canonical operation supervision", () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
 
-    await executeSingle(
-      ledger,
-      mutationAttempt(FINGERPRINT_A),
-      "failed",
-      "none",
-    );
-    const secondExecutionId = await executeSingle(
+    await executeSingle(ledger, mutationAttempt(FINGERPRINT_A), "failed", "none");
+    await executeSingle(ledger, mutationAttempt(FINGERPRINT_A), "failed", "none");
+    const thirdExecutionId = await executeSingle(
       ledger,
       mutationAttempt(FINGERPRINT_A),
       "failed",
@@ -172,7 +164,7 @@ describe("canonical operation supervision", () => {
       type: "operation_supervision_intervened",
       priorOutcome: "failed",
       outcomeFingerprint: FAILURE_FINGERPRINT_A,
-      originExecutionId: secondExecutionId,
+      originExecutionId: thirdExecutionId,
       actionFingerprint: FINGERPRINT_A,
     });
     expect(activeCall(result.commit.head).status).toBe("active");
@@ -181,6 +173,7 @@ describe("canonical operation supervision", () => {
   test("opens a new supervision epoch after a successful observed mutation", async () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
 
@@ -253,6 +246,7 @@ describe("canonical operation supervision", () => {
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
 
     await executeSingle(
       ledger,
@@ -267,7 +261,7 @@ describe("canonical operation supervision", () => {
         stage: "warning",
         capabilityId: "files.read",
         actionFingerprint: FINGERPRINT_A,
-        matchingOutcomeCount: 2,
+        matchingOutcomeCount: 3,
       },
       {
         stage: "tracking",
@@ -292,10 +286,11 @@ describe("canonical operation supervision", () => {
     });
   });
 
-  test("keeps independent fingerprints so A-B-A cannot bypass supervision", async () => {
+  test("keeps independent fingerprints so A-A-A-B-A cannot bypass supervision", async () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
 
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_B));
@@ -304,7 +299,7 @@ describe("canonical operation supervision", () => {
       {
         stage: "warning",
         actionFingerprint: FINGERPRINT_A,
-        matchingOutcomeCount: 2,
+        matchingOutcomeCount: 3,
       },
       {
         stage: "tracking",
@@ -336,12 +331,7 @@ describe("canonical operation supervision", () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
 
-    await executeSingle(
-      ledger,
-      observationAttempt(FINGERPRINT_A),
-      "failed",
-      "none",
-    );
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A), "failed", "none");
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     expect(
       ledger.current().state.operationSupervision.entries[0],
@@ -364,12 +354,13 @@ describe("canonical operation supervision", () => {
     expect(ledger.current().state.operationSupervision.entries).toHaveLength(1);
 
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     expect(
       ledger.current().state.operationSupervision.entries[0],
     ).toMatchObject({
       stage: "warning",
       priorOutcome: "succeeded",
-      matchingOutcomeCount: 2,
+      matchingOutcomeCount: 3,
     });
   });
 
@@ -407,6 +398,7 @@ describe("canonical operation supervision", () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
 
+    await executeObservationBatch(ledger);
     await executeObservationBatch(ledger);
     await executeObservationBatch(ledger);
     expect(ledger.current().state.operationSupervision.entries).toMatchObject([
@@ -452,6 +444,7 @@ describe("canonical operation supervision", () => {
   test("rejects structurally perfect intervention evidence forged over a child activation", async () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
 
@@ -503,6 +496,7 @@ describe("canonical operation supervision", () => {
     const ledger = createDelegatedCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
     await openWorker(ledger, "Observe the first bounded target.");
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
     await returnActiveWorker(ledger);

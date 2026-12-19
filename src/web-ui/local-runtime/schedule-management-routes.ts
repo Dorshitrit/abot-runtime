@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 import type { RuntimeConfig } from "../../runtime/ports.js";
 import type {
+  SchedulerJob,
   SchedulerService,
   UpdateSchedulerJobInput,
 } from "../../runtime/scheduler/contracts.js";
@@ -36,6 +37,20 @@ function isScheduleRunCollection(segments: readonly string[]): boolean {
   return segments[1] === "runs";
 }
 
+function updateReviewedSchedule(
+  service: Pick<SchedulerService, "update">,
+  job: SchedulerJob,
+  body: JsonObject | null,
+) {
+  const { expectedRevision, ...fields } = body ?? {};
+  const patch = fields as UpdateSchedulerJobInput;
+  if (expectedRevision === undefined) return service.update(job.id, patch);
+  if (typeof expectedRevision !== "number" || !Number.isSafeInteger(expectedRevision))
+    throw new Error("scheduler_invalid_revision");
+  // The owner checks the reviewed revision inside the scheduler transaction.
+  return service.update(job.id, patch, { sessionId: job.sessionId, expectedRevision });
+}
+
 function sendScheduleError(response: ServerResponse, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   const code =
@@ -47,7 +62,7 @@ function sendScheduleError(response: ServerResponse, error: unknown): void {
     sendJson(response, 404, { ok: false, error: code, message });
     return;
   }
-  if (isUnavailable) {
+  if (isUnavailable || code === "scheduler_job_revision_conflict") {
     sendJson(response, 409, { ok: false, error: code, message });
     return;
   }
@@ -115,7 +130,7 @@ export class ScheduleManagementRoutes {
         );
       sendJson(response, 200, {
         ok: true,
-        job: await service.update(id, (body ?? {}) as UpdateSchedulerJobInput),
+        job: await updateReviewedSchedule(service, job, body),
       });
       return;
     }

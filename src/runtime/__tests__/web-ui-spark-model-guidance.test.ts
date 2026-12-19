@@ -9,7 +9,7 @@ import { createConversationView } from "../../web-ui/app/components/conversation
 import { createSparkChatEmptyState } from "../../web-ui/app/components/spark-chat/empty-state.js";
 // @ts-expect-error Browser-only workspace view has no declaration surface.
 import { learningWorkspaceMarkup } from "../../web-ui/app/components/passive-learning/workspace-view.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const capture = vi.hoisted(() => ({ conversation: null as any, queue: null as any, panel: null as any, empty: null as any }));
 vi.mock("../../web-ui/app/services/workspace-state.js", () => ({ workspaceQueue: () => capture.queue, workspaceStorage: () => undefined }));

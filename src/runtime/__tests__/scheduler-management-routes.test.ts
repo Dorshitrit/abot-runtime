@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RuntimeApplication } from "../composition.js";
+import { dispatchLocalServiceCall } from "../local-host/app-service-dispatch.js";
+import { createLocalServiceClients } from "../local-host/client-services.js";
 import type { SchedulerJob, SchedulerService } from "../scheduler/contracts.js";
 import { createFileSchedulerStore } from "../scheduler/file-store.js";
 import { createSchedulerService } from "../scheduler/scheduler-service.js";
@@ -53,7 +55,7 @@ async function createRoutes() {
     if (id !== "development") throw new Error("unknown_environment");
     return application;
   });
-  return { service, routes };
+  return { service, routes, application };
 }
 async function request(
   routes: ScheduleManagementRoutes,
@@ -114,7 +116,68 @@ describe("scheduler management routes with persisted domain service", () => {
     );
   });
 
-  it.each(["ask", "FULL+", " full_plus ", "unknown", null])(
+  it("persists Ask through creation, restart, edits and manual dispatch", async () => {
+    const { routes, service } = await createRoutes();
+    const created = await request(routes, "POST", undefined, {
+      ...jobInput, toolPermissionMode: "ask",
+    });
+    expect(created.status).toBe(201);
+    const path = `/web-api/schedules/${created.data.job.id}`;
+    await service.stop();
+    await service.start();
+    const edited = await request(routes, "PATCH", path, { title: "Reminder" });
+    expect(edited.data.job.toolPermissionMode).toBe("ask");
+    expect((await service.runNow(edited.data.job.id)).toolPermissionMode).toBe("ask");
+  });
+
+  it("requires the reviewed revision for a guarded permission change at the owner", async () => {
+    const { application, service } = await createRoutes();
+    const { scheduler } = createLocalServiceClients((method, args) =>
+      dispatchLocalServiceCall(application.services, method, args),
+    );
+    const routes = new ScheduleManagementRoutes(() => ({
+      start: application.start,
+      services: { scheduler, config: application.services.config },
+    }));
+    const created = await request(routes, "POST", undefined, {
+      ...jobInput, toolPermissionMode: "ask",
+    });
+    const { id, revision } = created.data.job;
+    const path = `/web-api/schedules/${id}`;
+    const concurrent = await service.update(id, { prompt: "Another task" });
+    const stale = await request(routes, "PATCH", path, {
+      toolPermissionMode: "full_plus", expectedRevision: revision,
+    });
+    expect(stale).toMatchObject({
+      status: 409, data: { error: "scheduler_job_revision_conflict" },
+    });
+    expect(await service.get(id)).toEqual(concurrent);
+    const accepted = await request(routes, "PATCH", path, {
+      sessionId: "chat-b", toolPermissionMode: "full_plus", expectedRevision: concurrent.revision,
+    });
+    expect(accepted).toMatchObject({
+      status: 200, data: { job: { sessionId: "chat-a", toolPermissionMode: "full_plus" } },
+    });
+    expect(accepted.data.job).not.toHaveProperty("expectedRevision");
+    const reduced = await request(routes, "PATCH", path, {
+      toolPermissionMode: "ask", expectedRevision: accepted.data.job.revision,
+    });
+    expect(reduced.data.job.toolPermissionMode).toBe("ask");
+  });
+
+  it("never falls back to an unguarded permission grant on an invalid revision", async () => {
+    const { routes, service } = await createRoutes();
+    const created = await request(routes, "POST", undefined, jobInput);
+    const { id, revision } = created.data.job;
+    const path = `/web-api/schedules/${id}`;
+    const response = await request(routes, "PATCH", path, {
+      toolPermissionMode: "full_plus", expectedRevision: String(revision),
+    });
+    expect(response).toMatchObject({ status: 400, data: { error: "scheduler_invalid_revision" } });
+    expect(await service.get(id)).toEqual(created.data.job);
+  });
+
+  it.each(["ASK", "FULL+", " full_plus ", "unknown", null])(
     "rejects unsupported authority %s on create and edit without changing saved permission",
     async (mode) => {
       const { routes } = await createRoutes();

@@ -26,13 +26,13 @@ test("S14: warning compaction then ASK reload resumes exactly one approved prepa
   const waiting = await runRequestRunner(initial, { durableApproval: true });
   if (waiting.kind !== "awaiting_approval")
     throw new Error("expected_prepared_approval");
-  expect(f.sourceExecute).toHaveBeenCalledTimes(2);
+  expect(f.sourceExecute).toHaveBeenCalledTimes(3);
   expect(f.prepare).toHaveBeenCalledOnce();
   expect(f.performed).not.toHaveBeenCalled();
   const compactCalls = () => f.calls.filter(({ step }) => step === "context.compact");
   const beforeApproval = compactCalls();
   expect(beforeApproval.map(call => readCompactionEnvelope(call.messages).newSources?.map(source => source.sourceRef))).toEqual([
-    ["tool-result:capability-execution-1", "tool-result:capability-execution-2"],
+    ["tool-result:capability-execution-1", "tool-result:capability-execution-2", "tool-result:capability-execution-3"],
   ]);
   const warning = f.calls.find(
     ({ step, messages }) =>
@@ -41,7 +41,7 @@ test("S14: warning compaction then ASK reload resumes exactly one approved prepa
   expectCompactedSupervisionReference(
     warning.messages,
     readEvidence(warning.messages)[0].entries[0].evidence,
-    "tool-result:capability-execution-2",
+    "tool-result:capability-execution-3",
   );
   const checkpoint = initial.contextCompactionStore!.snapshot!();
   expect(checkpoint.checkpoints).toHaveLength(1);
@@ -80,12 +80,12 @@ test("S14: warning compaction then ASK reload resumes exactly one approved prepa
   });
   expect(f.restore).toHaveBeenCalledOnce();
   expect(f.prepare).toHaveBeenCalledOnce();
-  expect(f.sourceExecute).toHaveBeenCalledTimes(2);
+  expect(f.sourceExecute).toHaveBeenCalledTimes(3);
   expect(
     f.calls.filter(({ step }) => step === "capability.controls"),
   ).toHaveLength(controlsBefore);
   expect(f.performed).toHaveBeenCalledExactlyOnceWith(
-    "capability-execution-3",
+    "capability-execution-4",
     { target: "chosen/report.txt" },
   );
   expect(compactCalls()).toEqual(beforeApproval);
@@ -117,13 +117,13 @@ test("S15: cancellation during protected-evidence compaction does not commit or 
     abortDuringCompaction: true,
   });
   await expect(f.run()).rejects.toThrow("cancel_supervision_compaction");
-  expect(f.execute).toHaveBeenCalledTimes(2);
+  expect(f.execute).toHaveBeenCalledTimes(3);
   expect(
     f.request.contextCompactionStore!.snapshot!().checkpoints,
   ).toHaveLength(0);
   expect(
     f.calls.filter(({ step }) => step === "execution.decision"),
-  ).toHaveLength(3);
+  ).toHaveLength(4);
   expect(
     f.calls.filter(({ step }) => step === "execution.response"),
   ).toHaveLength(0);

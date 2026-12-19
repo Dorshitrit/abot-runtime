@@ -1,6 +1,9 @@
+import type { LocalRuntimeIdleScope } from "./contracts.js";
+
 /** Keeps accepted RPC effects under the owner's lease until they settle. */
 export class LocalRuntimeOwnerActivity {
   private readonly active = new Set<Promise<unknown>>();
+  private readonly passivePolls = new Set<Promise<unknown>>();
   private stopped = false;
   private exclusive = false;
 
@@ -16,8 +19,19 @@ export class LocalRuntimeOwnerActivity {
     try {
       return await pending;
     } finally {
+      this.passivePolls.delete(pending);
       this.active.delete(pending);
     }
+  }
+
+  /** Keep the whole poll under the lease, including reads before any work is discovered. */
+  runPoll(operation: (beginWork: () => void) => Promise<void>): Promise<void> {
+    return this.run(() => {
+      const beginWork = () => { this.passivePolls.delete(pending); };
+      const pending = Promise.resolve().then(() => operation(beginWork));
+      this.passivePolls.add(pending);
+      return pending;
+    });
   }
 
   async runExclusive<T>(operation: () => Promise<T>): Promise<T> {
@@ -37,7 +51,8 @@ export class LocalRuntimeOwnerActivity {
     this.stopped = true;
   }
 
-  isIdle(): boolean {
+  isIdle(scope?: LocalRuntimeIdleScope): boolean {
+    if (scope === "exclude-passive-polls") return this.active.size === this.passivePolls.size;
     return this.active.size === 0;
   }
 

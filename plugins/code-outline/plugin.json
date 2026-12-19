@@ -16,6 +16,7 @@
       },
       "capabilities": {
         "inspect_code_outline": {
+          "searchKeywords": ["functions", "classes", "imports"],
           "description": "Extract a bounded outline of symbols, selectors, elements, and imports from one source file beneath the configured agent work directory or configured workspace sources, without returning the full file.",
           "routingCapability": "semantic_lookup",
           "eventPresentation": {

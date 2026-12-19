@@ -5,8 +5,6 @@ export function createAgentMotion(root) {
   const Observer = doc.defaultView?.IntersectionObserver;
   let inViewport = true;
   let workspaceVisible = true;
-  let previousObservation;
-  let pulse = false;
   function sync() {
     const visible = doc.visibilityState !== "hidden" && workspaceVisible && inViewport;
     agent?.setAttribute("data-motion", visible ? "on" : "off");
@@ -20,12 +18,6 @@ export function createAgentMotion(root) {
   return {
     update(snapshot) {
       workspaceVisible = snapshot.learningActive !== false || snapshot.homeActive === true;
-      const observation = snapshot.status?.lastObservationAt;
-      if (previousObservation && observation && previousObservation !== observation) {
-        pulse = !pulse;
-        agent?.setAttribute("data-observation-pulse", pulse ? "a" : "b");
-      }
-      previousObservation = observation;
       sync();
     },
     dispose() {

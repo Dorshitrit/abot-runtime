@@ -624,7 +624,7 @@ describe("runtime config", () => {
         "model profile.context.formatTokenAccounting.fixedOverheadTokens must be a non-negative integer",
         "model profile.context.tokenEstimation.asciiCharactersPerToken must be a positive number",
         "model profile.context.compaction is not supported; context compaction uses the runtime-owned 70 percent trigger",
-        "model profile.execution may contain only: policy",
+        "model profile.execution may contain only: policy, tables",
         "model profile.execution.policy must be one of: supervisor-worker-v1, execution-agent-v1",
         "model profile.calibration.toolPayload.raw.timeoutMs must be a positive integer",
         "model profile.calibration.toolPayload.raw.context.artifactContextMode is not supported; artifact projection is owned by the capability context contract",

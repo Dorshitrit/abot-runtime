@@ -15,8 +15,10 @@ import {
 import { runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
 import {
   executionCompactionSteeringFixture,
+  STEERED_COMPLETED,
   STEERED_CONTINUATION,
   STEERED_FACT,
+  STEERED_FINDING,
   STEERED_RAW,
 } from "./support/execution-compaction-steering-fixture.js";
 import {
@@ -30,7 +32,7 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
 test.each([false, true])(
-  "consecutive steering retains exact evidence and current user authority without new compaction (response=%s)",
+  "clarification and goal change keep historical findings only in EA decisions without new compaction (response=%s)",
   async (response) => {
     const f = await executionCompactionSteeringFixture();
     await f.run(response);
@@ -39,9 +41,16 @@ test.each([false, true])(
     // Same-objective reuse still includes its own continuation.
     f.invoke.mockClear();
     await f.run(response);
-    expect(JSON.stringify(consumerMessages(f))).toContain(STEERED_CONTINUATION);
+    const current = runtimeCapsule(consumerMessages(f), original.kind);
+    expect(current?.continuation).toMatchObject({
+      currentState: STEERED_CONTINUATION,
+      completed: [STEERED_COMPLETED],
+      findings: [STEERED_FINDING],
+    });
+    expect(current).not.toHaveProperty("historicalCompleted");
+    expect(current).not.toHaveProperty("historicalFindings");
     for (const [index, text] of [
-      "Compare the verified values.",
+      "Use metric units for all comparisons.",
       "Stop implementation and report the evidence only.",
     ].entries()) {
       f.steering.append({ steerId: `steer-${index}`, text });
@@ -85,6 +94,41 @@ test.each([false, true])(
     assertInheritedEvidence(f, snapshot.checkpoints[0]!);
   },
 );
+
+test.each([false, true])("inherited history yields to the decision budget (omit completed=%s)", async omitCompleted => {
+  const f = await executionCompactionSteeringFixture();
+  await f.run();
+  const store = f.request.contextCompactionStore!;
+  const snapshot = store.snapshot!();
+  const original = snapshot.checkpoints[0]!;
+  f.steering.append({ steerId: "changed", text: "Report only the evidence." });
+  f.invoke.mockClear();
+  const count = f.countInputTokens.getMockImplementation()!;
+  f.countInputTokens.mockImplementation(async input => {
+    const measured = await count(input);
+    if (!measured || input.modelStep !== "execution.decision") return measured;
+    const wire = JSON.stringify(input.messages);
+    if (!wire.includes(STEERED_FINDING) && !(omitCompleted && wire.includes(STEERED_COMPLETED))) return measured;
+    return { ...measured, inputTokens: measured.contextWindowTokens };
+  });
+  await f.run();
+  const messages = consumerMessages(f);
+  expect(runtimeCapsule(messages, original.kind)).toMatchObject({
+    coveredSources: original.sourceDigests,
+    historicalCompleted: omitCompleted ? [] : [STEERED_COMPLETED],
+    omittedHistoricalFindingCount: 1,
+  });
+  expect(JSON.stringify(messages)).not.toContain(STEERED_FINDING);
+  expect(JSON.stringify(messages)).not.toContain(STEERED_CONTINUATION);
+  expect(store.snapshot!()).toEqual(snapshot);
+
+  f.countInputTokens.mockImplementation(count);
+  await f.run();
+  expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
+    "execution.decision", "execution.decision",
+  ]);
+  assertInheritedEvidence(f, original);
+});
 
 test("restored checkpoints retain their original binding and canonical sources across steering", async () => {
   const initial = await executionCompactionSteeringFixture();
@@ -131,8 +175,11 @@ test("new evidence compacts with inherited coverage under the new objective with
   expect(envelope.newSources?.some(({ sourceRef }) =>
     old.sourceDigests.some((source) => source.sourceRef === sourceRef),
   )).toBe(false);
-  expect(JSON.stringify(messages)).not.toContain(STEERED_RAW);
-  expect(JSON.stringify(messages)).not.toContain(STEERED_CONTINUATION);
+  const compactorInput = JSON.stringify(messages);
+  expect(compactorInput).not.toContain(STEERED_RAW);
+  expect(compactorInput).not.toContain(STEERED_CONTINUATION);
+  expect(compactorInput).not.toContain(STEERED_COMPLETED);
+  expect(compactorInput).not.toContain(STEERED_FINDING);
   const checkpoints = store.snapshot!().checkpoints;
   expect(checkpoints).toHaveLength(2);
   expect(checkpoints).toContainEqual(old);
@@ -167,6 +214,10 @@ test.each([
     const foreign = {
       ...snapshot.checkpoints[0]!,
       ...changes,
+      continuation: compactContinuation({
+        completed: ["FOREIGN_COMPLETED"],
+        findings: ["FOREIGN_FINDING"],
+      }),
       sourceDigests: snapshot.checkpoints[0]!.sourceDigests.map((source) => ({
         ...source, digest: "FOREIGN_EVIDENCE_MUST_NOT_TRANSFER",
       })),
@@ -180,7 +231,10 @@ test.each([
     expect(envelope.previousSourceDigests ?? []).toEqual([]);
     expect(envelope.newSources?.some(({ content }) => content.includes(STEERED_RAW)))
       .toBe(true);
-    expect(JSON.stringify(consumerMessages(f))).not.toContain("FOREIGN_EVIDENCE_MUST_NOT_TRANSFER");
+    const input = JSON.stringify(consumerMessages(f));
+    expect(input).not.toContain("FOREIGN_EVIDENCE_MUST_NOT_TRANSFER");
+    expect(input).not.toContain("FOREIGN_COMPLETED");
+    expect(input).not.toContain("FOREIGN_FINDING");
   },
 );
 
@@ -266,13 +320,31 @@ function assertInheritedEvidence(f: Fixture, checkpoint: SemanticCompactionCheck
     } catch { return []; }
   });
   expect(covered).toEqual(checkpoint.sourceDigests);
+  const inherited = runtimeCapsule(messages, checkpoint.kind);
+  expect(inherited).toMatchObject({
+    scopeId: checkpoint.scopeId,
+    authority: "passive_source_evidence",
+    presenceEffect: "passive_source_evidence_not_current_intent_or_completion",
+  });
+  expect(inherited).not.toHaveProperty("continuation");
   if (f.invoke.mock.calls.at(-1)![0].modelStep === "execution.decision") {
     expect(runtimeCapsule(messages, "runtime_compacted_sources_v1")?.sources).toEqual([]);
     expect(serialized).toContain(STEERED_FACT);
+    expect(inherited).toMatchObject({
+      historicalCompleted: [STEERED_COMPLETED],
+      historicalFindings: [STEERED_FINDING],
+    });
+    expect(serialized.split(STEERED_COMPLETED)).toHaveLength(2);
+    expect(serialized.split(STEERED_FINDING)).toHaveLength(2);
+  } else {
+    expect(serialized).not.toContain(STEERED_COMPLETED);
+    expect(serialized).not.toContain(STEERED_FINDING);
   }
-  expect(messages.some(({ role, content }) => role === "user" && content.includes(f.request.prompt)))
-    .toBe(true);
+  expect(messages.filter(({ role, content }) => role === "user" && content.includes(f.request.prompt)))
+    .toHaveLength(1);
   const snapshot = f.steering.snapshot();
+  expect(messages.filter(({ role, content }) => role === "user" && content.includes(REQUEST_STEERING_MESSAGE_KIND)))
+    .toHaveLength(1);
   expect(runtimeCapsule(messages, REQUEST_STEERING_MESSAGE_KIND)).toMatchObject({
     authority: "user", version: snapshot.version,
     updates: snapshot.updates.map(({ sequence, text }) => ({ sequence, text })),

@@ -9,7 +9,7 @@ export const STEERING_SUPERSEDED_SUMMARY =
   "steering_superseded_before_external_execution: No external execution occurred because a newer active-request update superseded this capability invocation.";
 
 /** Preserve the admitted identity and decision binding; only fence its dispatch. */
-export function fenceRestoredApprovalExecution(
+export function fencePreparedExecution(
   prepared: WorkerCapabilityPreparedExecution,
   freshness: WorkerCapabilityExecutionFreshness | undefined,
 ): WorkerCapabilityPreparedExecution {

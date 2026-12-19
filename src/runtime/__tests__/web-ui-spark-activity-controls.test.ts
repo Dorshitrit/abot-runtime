@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { createPassiveLearningMemory } from "../../web-ui/app/components/passive-learning/memory.js";
 // @ts-expect-error Browser-only component.
 import { createPassiveLearningHome } from "../../web-ui/app/components/passive-learning/home.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const allAllowed = { collection: true, learning: true, proactive: true };
 const noneAllowed = { collection: false, learning: false, proactive: false };
@@ -44,11 +44,60 @@ function fixture(preferences: Record<string, unknown> = {}) {
 }
 
 describe("Spark permissions and independent activity controls", () => {
+  test("each disclosure contains its own status and action, with cadence only under Learning", () => {
+    const f = fixture({ analysisTrigger: "observations", analysisObservationCount: 60 });
+    const panels = f.root.querySelectorAll(".spark-activity");
+    expect(panels.map(panel => panel.querySelector("[data-activity-summary]")?.textContent)).toEqual(["Stopped", "Paused", "Off"]);
+    for (const [i, panel] of panels.entries()) {
+      expect(panel.tagName).toBe("DETAILS");
+      expect(panel.getAttribute("name")).toBe("spark-activities");
+      expect(panel.querySelectorAll("button")).toHaveLength(1);
+      expect(panel.querySelector(controls[i]!.selector)).toBeTruthy();
+      panel.querySelector("summary")!.dispatch("click");
+      expect(f.configure).not.toHaveBeenCalled();
+    }
+    const cadence = f.root.querySelector("[data-learning-schedule-summary]")!;
+    expect(cadence.textContent).toContain("60 observations");
+    expect(panels[1]!.contains(cadence)).toBe(true);
+  });
+
+  test("realtime changes retain an open panel, but Escape, workspace and environment switches dismiss it", () => {
+    const f = fixture();
+    const panel = f.root.querySelector('[data-agent-phase="processing"]')!;
+    const summary = panel.querySelector("summary")!;
+    panel.open = true;
+    f.snapshot.status.activeBatches = 1;
+    f.render();
+    expect(panel.open).toBe(true);
+    expect(summary.textContent).toContain("Processing");
+    const event = { key: "Escape", target: summary, preventDefault: vi.fn() };
+    const escape = () => f.root.listeners.get("keydown")!.forEach(listener => listener(event));
+    escape();
+    expect(panel.open).toBe(false);
+    expect(f.root.ownerDocument.activeElement).toBe(summary);
+    escape();
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    panel.open = true;
+    f.snapshot.learningActive = false;
+    f.render();
+    expect(panel.open).toBe(false);
+    panel.open = true;
+    f.snapshot.learningActive = true;
+    f.snapshot.environmentId = "second";
+    f.render();
+    expect(panel.open).toBe(false);
+    expect(f.configure).not.toHaveBeenCalled();
+  });
+
   test.each(controls)("starts and stops only $name while retaining its permission and pending work", (control) => {
     const f = fixture();
     const before = structuredClone(f.snapshot.status.preferences);
     const button = f.root.querySelector(control.selector)!;
+    const panel = button.closest(".spark-activity")!;
+    panel.open = true;
     button.dispatch("click");
+    expect(panel.open).toBe(false);
+    expect(f.root.ownerDocument.activeElement).toBe(panel.querySelector("summary"));
     expect(f.configure).toHaveBeenCalledExactlyOnceWith({ [control.key]: control.start });
     Object.assign(f.snapshot.status.preferences, f.configure.mock.calls[0]![0]);
     f.render();
@@ -75,7 +124,10 @@ describe("Spark permissions and independent activity controls", () => {
     const button = f.root.querySelector(control.selector)!;
     expect(button.dataset.actionTone).toBe("setup");
     expect(button.disabled).toBe(false);
+    const panel = button.closest(".spark-activity")!;
+    panel.open = true;
     button.dispatch("click");
+    expect(panel.open).toBe(false);
     expect(f.root.querySelector('[data-learning-panel="settings"]')!.hidden).toBe(false);
     expect(f.root.ownerDocument.activeElement).toBe(f.root.querySelector(`[data-learning-setting="${control.permission}"]`));
     expect(f.configure).not.toHaveBeenCalled();

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ToolRequestPreparationContext } from "../../../src/capabilities/tool-request-resources.js";
 import { fail } from "../../filesystem/source/errors.js";
 import { sameSourceVersion } from "./source-version.js";
+import { isInsertPlacement, type InsertPlacement } from "./insert-placement.js";
 
 export type ObservedRange = Readonly<{
   id: string; path: string; targetPath: string; version: string; start: number; end: number; text: string;
@@ -16,6 +17,8 @@ export type CommittedRangeReservation = Readonly<{
 export type PayloadBinding = Readonly<{
   id: string; path: string; version: string; mode: "create" | "exact" | "range" | "append_after";
   rangeRef?: string;
+  /** Absent for other operations and pre-placement snapshots. */
+  placement?: InsertPlacement;
   start?: number; end?: number; bodyDigest?: string;
 }>;
 const STATE_KEY = "filesystem-ea.v1";
@@ -49,7 +52,7 @@ export function createRangeReferences(context?: ToolRequestPreparationContext) {
       if (!isRecord(binding) || !validBase(binding) ||
         !["create", "exact", "range", "append_after"].includes(String(binding.mode)) ||
         ((binding.mode === "range" || binding.mode === "append_after") && !validOffsets(binding)) ||
-        (binding.mode === "append_after" && (typeof binding.rangeRef !== "string" || !binding.rangeRef.startsWith("range:"))) ||
+        !hasValidInsertionState(binding) ||
         (binding.bodyDigest !== undefined && !/^[a-f0-9]{64}$/.test(String(binding.bodyDigest)))) invalidState();
       if (bindings.has(binding.id as string)) invalidState();
       bindings.set(binding.id as string, Object.freeze(binding as PayloadBinding));
@@ -153,6 +156,14 @@ export function createRangeReferences(context?: ToolRequestPreparationContext) {
   });
 }
 export type RangeReferences = ReturnType<typeof createRangeReferences>;
+
+function hasValidInsertionState(binding: Record<string, unknown>): boolean {
+  if (binding.mode !== "append_after") return binding.placement === undefined;
+  if (typeof binding.rangeRef !== "string" || !binding.rangeRef.startsWith("range:")) return false;
+  // Older requests can also contain abandoned, unsealed preparations. Only a
+  // matching digest and execution identity can restore a pending approval.
+  return binding.placement === undefined || isInsertPlacement(binding.placement);
+}
 
 function assertRangeReferenceForPath(range: StoredRange | undefined, path: string): asserts range is StoredRange {
   if (!range) fail("ea_range_invalid", "The range reference is not available for this request. Read the desired range again.");

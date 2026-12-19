@@ -236,6 +236,7 @@ export function createConfigWorkspace({
     setWorkspace: (workspace) => {
       const category = configurationCategoryForWorkspace(workspace);
       calibrationDisclosure.setActive(Boolean(category));
+      pluginManagement?.setActive?.(category === "plugins");
       if (category) workspaceView.activateCategory(category);
       else workspaceView.leaveWorkspace();
     },

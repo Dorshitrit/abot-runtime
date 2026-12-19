@@ -1,5 +1,6 @@
 import { malformedConfigRaw } from "./raw-config-repair.js";
 import { escapeAttribute, escapeHtml, textOf } from "../../lib/text-format.js";
+import { tablesAccessScope } from "../tables/access.js";
 import {
   isConfigObject,
   MODEL_EXECUTION_ROUTES,
@@ -65,10 +66,52 @@ export function createConfigFieldRendering({
     >${escapeHtml(value ?? "")}</textarea>`;
   }
 
+  function executionField(file, key) {
+    const profile = state.configDashboard?.files?.runtime?.config?.models?.profiles?.[file.id];
+    const inline = textOf(profile?.configRef).trim() && profile.execution;
+    // As in mergeModelProfileSources, an empty inline block resets both fields.
+    const overridden = isConfigObject(inline) &&
+      (Object.hasOwn(inline, key) || Object.keys(inline).length === 0);
+    return {
+      value: overridden ? inline[key] : file.config?.execution?.[key],
+      overridden,
+    };
+  }
+
+  function renderSupervisorTablesAccess(file) {
+    const { value, overridden } = executionField(file, "tables");
+    const enabled = value === "enabled";
+    // Reverting an unsaved opt-in must also restore an existing Execution Agent opt-out.
+    const saved = state.baselinesByKey.get(configFileKey(file))?.execution?.tables;
+    const offValue = saved === "disabled" ? "disabled" : "";
+    return `
+      <label>
+        <span>Tables access</span>
+        <select
+          aria-describedby="configModelTablesHelp"
+          data-config-action="field"
+          data-kind="${escapeAttribute(file.kind)}"
+          data-id="${escapeAttribute(file.id)}"
+          data-path="${escapeAttribute(JSON.stringify(["execution", "tables"]))}"
+          data-value-type="select"
+          ${overridden ? "disabled" : ""}
+        >
+          <option value="${offValue}" ${enabled ? "" : "selected"}>Off</option>
+          <option value="enabled" ${enabled ? "selected" : ""}>On</option>
+        </select>
+      </label>
+      <div id="configModelTablesHelp" class="config-execution-route-copy">
+        <strong>Requires Agent access in Tables for this environment.</strong>
+        <p>${escapeHtml(tablesAccessScope)} Supervisor models cannot access Agent Notes.</p>
+        ${overridden ? "<p>The Runtime profile controls this setting. Edit it in Raw JSON.</p>" : ""}
+      </div>
+    `;
+  }
+
   function renderExecutionRoute(file) {
     const path = ["execution", "policy"];
-    const configuredPolicy = getConfigPathValue(file.config, path);
-    const route = resolveModelExecutionRoute(configuredPolicy);
+    const { value, overridden } = executionField(file, "policy");
+    const route = resolveModelExecutionRoute(value);
     const unsupportedOption = route.supported
       ? ""
       : `<option value="${escapeAttribute(route.policy)}" selected disabled>Unsupported · ${escapeHtml(
@@ -94,6 +137,7 @@ export function createConfigFieldRendering({
             data-id="${escapeAttribute(file.id)}"
             data-path="${escapeAttribute(JSON.stringify(path))}"
             data-value-type="execution-policy"
+            ${overridden ? "disabled" : ""}
           >${unsupportedOption}${options}</select>
         </label>
         <div
@@ -108,7 +152,9 @@ export function createConfigFieldRendering({
           <p data-config-execution-route-copy>${escapeHtml(
             route.description,
           )}</p>
+          ${overridden ? "<p>The Runtime profile controls this route. Edit it in Raw JSON.</p>" : ""}
         </div>
+        ${route.policy === "supervisor-worker-v1" ? renderSupervisorTablesAccess(file) : ""}
       </div>
     `;
   }
@@ -137,15 +183,12 @@ export function createConfigFieldRendering({
   }
 
   function configStepOptions() {
-    const files = state.configDashboard?.files;
+    const { modelSteps, files } = state.configDashboard ?? {};
+    if (Array.isArray(modelSteps)) return uniqueSorted(modelSteps);
     const runnerSteps = files?.requestRunner?.config?.models?.defaults?.steps;
-    const registeredSteps = Array.isArray(state.configDashboard?.modelSteps)
-      ? state.configDashboard.modelSteps
-      : [];
-    return uniqueSorted([
-      ...registeredSteps,
-      ...(isConfigObject(runnerSteps) ? Object.keys(runnerSteps) : []),
-    ]);
+    return uniqueSorted(
+      isConfigObject(runnerSteps) ? Object.keys(runnerSteps) : [],
+    );
   }
 
   function configStepTargetOptions() {

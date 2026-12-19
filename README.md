@@ -66,7 +66,7 @@ names, defaults, and model calibration.
 
 You need:
 
-- Node.js `^20.19.0` or `>=22.12.0`; Node.js 21 is not supported
+- Node.js `^20.19.0` or `>=22.12.0`, with [26.15.1 or later required on Node.js 26](docs/installation.md#prerequisites)
 - npm
 - An OpenAI, Anthropic, Ollama or llama.cpp model connection
 

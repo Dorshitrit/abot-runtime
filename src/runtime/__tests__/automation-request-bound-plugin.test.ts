@@ -110,6 +110,7 @@ test("real EA file operations are discoverable without binding and execute only 
     return { text: JSON.stringify({ decision }), meta: {} };
   });
   const launched = await studio.runNow(draft.automationId);
+  await runtime.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(launched.id)).status,
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   expect(await studio.getRun(launched.id)).toMatchObject({

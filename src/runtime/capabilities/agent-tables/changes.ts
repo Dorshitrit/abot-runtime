@@ -83,6 +83,11 @@ function schemaColumns(table: TableView, input: Fields) {
 }
 
 function tableChange(operation: string, table: TableView, input: Fields, refs: TableReferences) {
+  if (operation === "rows" && Object.hasOwn(input, "insert") &&
+      !Object.hasOwn(input, "update") && !Object.hasOwn(input, "delete")) {
+    refs.requireInsert(table);
+    return rowActions(table, input, refs);
+  }
   refs.requireTable(table, operation !== "rows");
   if (operation === "rows") return rowActions(table, input, refs);
   const target = { tableId: table.id, expectedRevision: table.revision };

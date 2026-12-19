@@ -33,6 +33,7 @@ import { RuntimeSetupService } from "./runtime-setup-service.js";
 import {
   pendingRuntimeSetupCatalog,
 } from "./runtime-setup-completion.js";
+import type { ConfigurationActivationPreparation } from "./configuration-activation-source.js";
 import { PluginManagementRoutes } from "./plugin-management-routes.js";
 import { handleToolSandboxHost } from "./tool-sandbox-host-routes.js";
 import { acceptConfigMutationRequest } from "./config-mutation-request.js";
@@ -78,7 +79,6 @@ import { RuntimeMaintenanceRoutes } from "./runtime-maintenance-routes.js";
 import { createAgentDraftCleanup, createRuntimeSessionResetClientState } from "../client-state/session-reset.js";
 import { AutomationRoutes } from "./automation-routes.js";
 import { SparkChatRoutes } from "./spark-chat-routes.js";
-import { createSparkHomeApi } from "./spark-home-api.js";
 
 function sendRuntimeSetupRequired(
   res: ServerResponse,
@@ -121,7 +121,6 @@ export class LocalRuntimeApiRouter {
   private readonly maintenance: RuntimeMaintenanceRoutes;
   private readonly automations: AutomationRoutes;
   private readonly sparkChat: SparkChatRoutes;
-  private readonly sparkHome: ReturnType<typeof createSparkHomeApi>;
 
   constructor(
     private readonly options: ResolvedLocalRuntimeBackendOptions,
@@ -216,6 +215,7 @@ export class LocalRuntimeApiRouter {
       requireSetupSelectionIdle: () => this.environments.requirePluginMutationIdle(
         this.setup.isApplying || this.requests.healthDetails().length > 0, true,
       ),
+      applyPluginUpdate: (revision, change) => this.applyWhenRequestsIdle(revision, change),
       removalRuntime: {
         applyConfiguration: (revision) => this.applyWhenRequestsIdle(revision),
         requireInactive: (pluginId, capabilities) => this.environments.requirePluginInactive(pluginId, capabilities),
@@ -239,7 +239,6 @@ export class LocalRuntimeApiRouter {
       onSessionRead,
     );
     this.sparkChat = new SparkChatRoutes((id) => this.environments.get(id), this.readStates, notifyWorkspaceChanged, onSessionRead);
-    this.sparkHome = createSparkHomeApi(id => this.environments.get(id).services);
     this.schedules = new ScheduleManagementRoutes((id) =>
       this.environments.get(id),
     );
@@ -271,7 +270,7 @@ export class LocalRuntimeApiRouter {
   }
   async stopAgents(): Promise<void> { await this.agents.registry.stop(); }
 
-  private async applyWhenRequestsIdle(expectedRevision?: string) {
+  private async applyWhenRequestsIdle(expectedRevision?: string, change?: ConfigurationActivationPreparation) {
     const hasAcknowledgedRequests = this.requests.healthDetails().length > 0;
     if (hasAcknowledgedRequests || await this.agents.registry.isBusy()) {
       return {
@@ -280,7 +279,7 @@ export class LocalRuntimeApiRouter {
           "Your agent is working. Wait for active conversations and Jobs to finish, then apply again.",
       };
     }
-    return this.agents.registry.reconfigure(() => this.environments.applyConfiguration(expectedRevision));
+    return this.agents.registry.reconfigure(() => this.environments.applyConfiguration(expectedRevision, change));
   }
 
   async initializeSessionReadState(
@@ -425,7 +424,6 @@ export class LocalRuntimeApiRouter {
       return;
     }
     if (await this.sparkChat.handle({ method, route, body, environmentId, request: req, response: res })) return;
-    if (await this.sparkHome.handle({ method, route, body, environmentId, request: req, response: res })) return;
 
     if (
       await this.learning.handle({

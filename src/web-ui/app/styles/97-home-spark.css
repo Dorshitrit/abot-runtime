@@ -1,0 +1,223 @@
+/* Spark's panoramic Home treatment also fits in the compact widget dialog. */
+.home-panel.home-learning-panel {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.home-learning-panel .co-worker-computer-update { margin: 0 0 14px; }
+
+.home-learning-status {
+  margin: 12px 0 0;
+  color: var(--danger);
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+
+.home-learning-agent { container: spark-card / inline-size; }
+
+/* A single image layer follows Appearance in every Home presentation. */
+.home-spark,
+.home-setup-host .runtime-setup-heading,
+.home-workspace-panel [data-home-widget="learning"] {
+  --spark-tint: color-mix(in srgb, var(--accent) 55%, transparent);
+  --spark-shade: linear-gradient(90deg, color-mix(in srgb, var(--bg) 84%, transparent), transparent 72%);
+  background-color: var(--bg);
+  background-image:
+    var(--spark-shade),
+    linear-gradient(0deg, color-mix(in srgb, var(--bg) 48%, transparent), transparent 45%),
+    linear-gradient(var(--spark-tint), var(--spark-tint)),
+    url("/home-mountains.jpg");
+  background-blend-mode: normal, normal, color, normal;
+  background-position: 50% 43%;
+  background-size: cover;
+}
+
+.home-workspace-panel [data-home-widget="learning"] {
+  --spark-shade: linear-gradient(color-mix(in srgb, var(--bg) 55%, transparent), color-mix(in srgb, var(--bg) 70%, transparent));
+}
+
+.home-spark {
+  --spark-title: clamp(2rem, 2.65vw, 2.75rem);
+  --spark-gap: 12px;
+  --spark-height: clamp(180px, 19dvh, 220px);
+  --spark-inset: 22px 30px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  align-items: end;
+  gap: var(--spark-gap);
+  min-height: var(--spark-height);
+  padding: var(--spark-inset);
+  border: 0;
+  border-radius: 20px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-strong) 9%, transparent);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.home-spark-copy {
+  grid-column: 1 / -1;
+  align-self: start;
+  max-width: 56%;
+}
+
+.home-spark-brand, .home-spark-badge, .home-spark-phase {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.home-spark-brand {
+  gap: 10px;
+  font-weight: 550;
+  font-size: var(--font-size-xl);
+  color: var(--text-strong);
+  letter-spacing: -.01em;
+}
+
+.home-spark .co-worker-art, .home-spark .co-worker-core, .home-spark .spark-orbit {
+  width: 29px;
+  height: 29px;
+}
+.home-spark .co-worker-art { margin-inline-start: -3px; }
+.home-spark .co-worker-core { border: 0; background: none; }
+.home-spark .co-worker-orbit { display: none; }
+
+.home-spark-badge {
+  gap: 6px;
+  margin-inline-start: 3px;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 24px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent-soft) 80%, transparent);
+  font-size: var(--font-size-sm);
+  font-weight: 450;
+  letter-spacing: 0;
+}
+.home-spark-badge svg { width: 13px; height: 13px; }
+.home-spark-badge path { display: none; }
+.home-spark[data-agent-mode="quiet"] .home-spark-pause,
+.home-spark[data-agent-mode="attention"] .home-spark-alert,
+.home-spark:is([data-agent-mode="collecting"], [data-agent-mode="reviewing"], [data-agent-mode="waiting"]) .home-spark-pulse {
+  display: inline;
+}
+
+.home-spark-copy h3 {
+  margin: var(--spark-gap) 0 calc(var(--spark-gap) / 2);
+  font-family: inherit;
+  font-size: var(--spark-title);
+  font-weight: 530;
+  letter-spacing: -.039em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.home-spark-copy p {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  line-height: 1.5;
+}
+
+.home-spark-phases {
+  --phase-spacing: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  align-items: start;
+  max-width: 76%;
+  font-size: var(--font-size-md);
+  color: var(--text);
+  text-shadow: 0 1px 4px var(--bg);
+}
+
+.home-spark-phase {
+  min-width: 0;
+  gap: 2px 7px;
+}
+
+.home-spark-phase + .home-spark-phase {
+  border-inline-start: 1px solid color-mix(in srgb, var(--text) 30%, transparent);
+  margin-inline-start: var(--phase-spacing);
+  padding-inline-start: var(--phase-spacing);
+}
+
+.home-spark-phase svg { color: var(--accent); width: 16px; height: 16px; }
+.home-spark-phase p { margin: 0; color: var(--text); }
+.home-spark-phase small { display: none; }
+.home-spark-phase[data-processing-active="true"] {
+  max-width: 22em;
+}
+.home-spark-phase[data-processing-active="true"] small {
+  display: block;
+  flex-basis: 100%;
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+.home-spark-phase [data-phase-state="active"] { color: var(--accent-strong); }
+.home-spark-phase [data-phase-state="attention"],
+.home-spark[data-agent-mode="attention"] .home-spark-badge { color: var(--amber); }
+
+.home-spark [data-learning-open] {
+  padding: 10px 16px;
+  gap: 12px;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  font-size: var(--font-size-md);
+  font-weight: 550;
+  line-height: 1.45;
+}
+.home-spark [data-learning-open] svg { width: 16px; height: 16px; }
+.home-spark [data-learning-open]:hover:not(:disabled) { background: var(--accent-strong); color: var(--bg); }
+.home-spark [data-learning-open]:focus-visible { outline-color: var(--text-strong); outline-offset: 3px; }
+
+@media (max-height: 985px) {
+  .home-spark {
+    --spark-height: 162px;
+    --spark-inset: 16px 24px;
+    --spark-title: 1.875rem;
+    --spark-gap: 10px;
+  }
+}
+
+/* Leave space for active runs and sources needing attention. */
+.home-workspace-content:has(.home-automation-status:not([hidden]), .home-resources-panel:not([hidden])) .home-spark {
+  --spark-height: 160px;
+  --spark-inset: 20px 32px;
+  --spark-title: 1.9375rem;
+  --spark-gap: 8px;
+}
+
+@container spark-card (max-width: 1000px) {
+  .home-spark { padding-inline: 23px; }
+  .home-spark-phases { --phase-spacing: 12px; max-width: 88%; }
+}
+
+@container spark-card (max-width: 780px) {
+  .home-spark { grid-template-columns: minmax(0, 1fr); padding: 20px; gap: 18px; }
+  .home-spark-copy { max-width: 70%; }
+  .home-spark-copy h3 { font-size: 1.8125rem; }
+  .home-spark [data-learning-open] { justify-self: start; padding: 8px 12px; }
+  .home-spark-phases { max-width: none; font-size: var(--font-size-sm); }
+  .home-spark {
+    --spark-shade: linear-gradient(90deg, color-mix(in srgb, var(--bg) 90%, transparent), color-mix(in srgb, var(--bg) 55%, transparent));
+  }
+}
+
+@container spark-card (max-width: 560px) {
+  .home-spark { padding: 18px 16px; background-position: 70% center; }
+  .home-spark-copy { max-width: 100%; }
+  .home-spark-copy h3 { font-size: 1.6875rem; }
+  .home-spark-copy p { max-width: 85%; font-size: var(--font-size-md); }
+  .home-spark-phases { --phase-spacing: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-spark-phase { display: block; }
+  .home-spark-phase svg { display: none; }
+  .home-spark-phase p { margin-top: 2px; }
+}

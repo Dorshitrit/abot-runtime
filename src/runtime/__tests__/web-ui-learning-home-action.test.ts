@@ -4,7 +4,7 @@ import { readHostReadiness } from "../../web-ui/system-host-setup/readiness.js";
 import { createPassiveLearningHome } from "../../web-ui/app/components/passive-learning/home.js";
 // @ts-expect-error Browser-only feature has no declaration surface.
 import { createPassiveLearningFeature } from "../../web-ui/app/passive-learning-feature.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function stoppedStatus() {
   return {

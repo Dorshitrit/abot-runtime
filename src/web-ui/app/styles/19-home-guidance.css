@@ -7,27 +7,6 @@
   border-bottom: 1px solid var(--line);
 }
 .home-guidance-copy { min-width: 0; }
-.home-notifications-entry {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  margin-inline-start: auto;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  text-align: start;
-  line-height: 1.4;
-}
-.home-notifications-entry[hidden] { display: none; }
-.home-notifications-entry svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.home-notifications-entry:hover { background: var(--control-bg); color: var(--text); }
-.home-notifications-entry:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .home-guidance h3 { margin: 0 0 3px; }
 .home-guidance p { margin: 0; }
 .home-guidance [data-guidance-open] { white-space: nowrap; }
@@ -99,7 +78,6 @@
 .daily-review-later:hover:not(:disabled) { background: var(--control-bg-hover); }
 .daily-memory-review :is(button, [data-review-card]):focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 @media (max-width: 620px) {
-  .home-notifications-entry { max-width: 160px; gap: 6px; margin-inline-start: 12px; }
   .home-guidance { grid-template-columns: minmax(0, 1fr) 28px; gap: 6px 8px; }
   .home-guidance-copy { grid-column: 1; grid-row: 1; }
   .home-guidance [data-guidance-open] { grid-column: 1; grid-row: 2; justify-self: start; max-width: 100%; }

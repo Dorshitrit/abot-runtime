@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only feature.
 import { createPassiveLearningFeature } from "../../web-ui/app/passive-learning-feature.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 type Entry = "Home" | "Spark" | "Settings";
 async function fixture(entry: Entry, os = "macos", enabled = false) {

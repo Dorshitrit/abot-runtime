@@ -48,7 +48,7 @@ function fixture(kind: "socket" | "llama") {
   return { ...h, panel, client, feature, button, status, dialog,
     setEnvironment(value: string) { environment = value; feature.sync(); },
     async start() { feature.setActive(true); await settle(); },
-    async open() { button.focus(); button.querySelector("[data-connection-detail]")!.dispatch("click"); await settle(); },
+    async open() { button.focus(); status().dispatch("click"); await settle(); },
   };
 }
 
@@ -59,6 +59,10 @@ test.each(["socket", "llama"] as const)("%s renders one stable whole-card popup 
   expect(h.button.getAttribute("aria-haspopup")).toBe("dialog");
   expect(h.button.hasAttribute("aria-expanded")).toBe(false);
   expect(h.status().dataset.tone).toBe("success");
+  expect(h.button.querySelector("[data-connection-detail]")!.hidden).toBe(true);
+  const detail = kind === "llama" ? "1 sleeping" : "wss://socket.test";
+  expect(h.button.getAttribute("aria-label")).toContain(detail);
+  expect(h.button.getAttribute("title")).toContain(detail);
   await h.open();
   expect(h.dialog().open).toBe(true);
   expect(h.panel.querySelector("button")).toBe(h.button);
@@ -85,11 +89,15 @@ test.each([
 test.each(["socket", "llama"] as const)("%s clears a stale healthy badge when its status request fails", async kind => {
   const h = fixture(kind);
   await h.start();
+  const hint = h.button.querySelector("[data-connection-hint]")!;
+  if (kind === "llama") expect(hint.textContent).toBe("1 model");
   const read = kind === "socket" ? h.client.getSocketConnection : h.client.getManagedLlamaServer;
   read.mockRejectedValueOnce({ status: 503 });
   await vi.advanceTimersByTimeAsync(10_000);
   expect(h.status().textContent).toBe("Status unavailable");
   expect(h.status().dataset.tone).toBe("attention");
+  expect(hint.hidden).toBe(true);
+  expect(h.button.querySelector("[data-connection-detail]")!.hidden).toBe(false);
   expect(h.button.disabled).toBe(false);
   read.mockRejectedValueOnce({ status: 403 });
   await vi.advanceTimersByTimeAsync(10_000);

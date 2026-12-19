@@ -22,19 +22,14 @@ export const SCHEDULED_PROMPT =
 export const SCHEDULED_ANSWER =
   "The scheduled answer preserves the earlier preference.";
 
-export function createSchedulerTestGate() {
-  let open!: () => void;
-  const waiting = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { waiting, open };
-}
+export { createSchedulerTestGate } from "./scheduler-test-gate.js";
 
 export async function createSchedulerRuntimeFixture(
   policy: RequestExecutionPolicyId = "supervisor-worker-v1",
   beforeModel?: (input: ScheduledModelInput) => Promise<void>,
   tools?: ToolRegistry,
   knowledgeSkillStore?: RuntimeApplicationOverrides["knowledgeSkillStore"],
+  scheduledRequestOptions?: RuntimeApplicationOverrides["scheduledRequestOptions"],
 ) {
   const rootDir = await mkdtemp(
     join(tmpdir(), "scheduler-runtime-integration-"),
@@ -124,6 +119,7 @@ export async function createSchedulerRuntimeFixture(
       models: { invoke, invokeRaw },
       ...(tools ? { tools } : {}),
       ...(knowledgeSkillStore ? { knowledgeSkillStore } : {}),
+      ...(scheduledRequestOptions ? { scheduledRequestOptions } : {}),
     });
     application.subscribeScheduledEvents((event) => events.push(event));
     await application.start();

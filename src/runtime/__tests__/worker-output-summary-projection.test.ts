@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { CapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
-import { createRoleCallLedger } from "../orchestration/role-calls/index.js";
+import { assessRoleOperationSupervisionAttempt, createRoleCallLedger } from "../orchestration/role-calls/index.js";
 import { captureRoleCallLedgerCheckpoint, restoreRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS } from "../orchestration/worker-capabilities/index.js";
 import { buildCompactedRequestToolResultsMessage, buildRequestToolResultsMessage, projectRequestToolResults } from "../context/request-tool-results.js";
@@ -230,8 +230,44 @@ test("restored canonical receipts and source hashes stay exact while the fresh u
   expect(restoredStore.materializeSource(f.sources[0]!.sourceRef, f.sources[0]!.sourceFingerprint)).toEqual(f.sources[0]);
 });
 
+test.each(["warning", "intervened"])("restores a parked Worker with a prior two-result %s", async stage => {
+  const f = await fixture({ park: true });
+  const checkpoint = JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(f.ledger)));
+  const expected = { requestId: f.head.state.requestId, policy: f.head.policy };
+  const { operationSupervision, calls, capabilityExecutions } = checkpoint.state;
+  const [entry] = operationSupervision.entries;
+  expect(entry).toMatchObject({ stage: "tracking", matchingOutcomeCount: 2 });
+  entry.stage = stage;
+  if (stage === "intervened") {
+    // The old guard consumed one activation without executing the third read.
+    const worker = calls.at(-1);
+    const { stage: _, ...origin } = entry;
+    const record = { ...origin, interventionCount: 1, interventionCallId: worker.callId,
+      interventionInvocationAttempt: worker.activationCount };
+    operationSupervision.interventions.push(record);
+    Object.assign(entry, record);
+    worker.activationCount++;
+    capabilityExecutions.at(-1).invocationAttempt++;
+    checkpoint.revision++;
+  }
+  const restored = restoreRoleCallLedgerCheckpoint(checkpoint, expected).current().state;
+  expect(restored.capabilityExecutions).toEqual(capabilityExecutions);
+  expect(restored.operationSupervision.entries[0]).toMatchObject({
+    stage: stage === "warning" ? "tracking" : "intervened", matchingOutcomeCount: 2,
+  });
+  const decision = assessRoleOperationSupervisionAttempt({
+    state: restored.operationSupervision, callId: f.call.callId,
+    invocationAttempt: calls.at(-1).activationCount + 1,
+    capabilityId: entry.capabilityId, actionFingerprint: entry.actionFingerprint,
+  });
+  expect(decision.disposition).toBe(stage === "warning" ? "execute" : "reject");
+  expect(entry.stage).toBe(stage);
+  entry.originExecutionId = "capability-execution-1";
+  expect(() => restoreRoleCallLedgerCheckpoint(checkpoint, expected)).toThrow("role_call_checkpoint_state_invalid");
+});
+
 test("supervision closure accepts an exact result without an outer summary", async () => {
-  const f = await fixture();
+  const f = await fixture({ reads: 3 });
   const message = buildRequestToolResultsMessage(f.view);
   expect(readPacket(message).results.at(-1)).not.toHaveProperty("summary");
   const notice = buildImmediateOperationSupervisionEvidenceMessage(f.head, f.call)!;
@@ -244,7 +280,7 @@ test("supervision closure accepts an exact result without an outer summary", asy
 });
 
 test.each(["add outer summary", "omit assessment summary"])("supervision rejects a changed exact result (%s)", async change => {
-  const f = await fixture({ summary: "Independent verification remains pending." });
+  const f = await fixture({ reads: 3, summary: "Independent verification remains pending." });
   const message = buildRequestToolResultsMessage(f.view);
   const packet = readPacket(message);
   if (change === "add outer summary") packet.results.at(-1)!.summary = OUTPUT;
@@ -256,7 +292,7 @@ test.each(["add outer summary", "omit assessment summary"])("supervision rejects
 });
 
 test("supervision closure rejects tampered output even when the original summary was omitted", async () => {
-  const f = await fixture();
+  const f = await fixture({ reads: 3 });
   const packet = readPacket(buildRequestToolResultsMessage(f.view));
   expect(packet.results.at(-1)).not.toHaveProperty("summary");
   packet.results.at(-1)!.adapterResult.result.content = "Different evidence.";
@@ -294,7 +330,9 @@ function checkpointForFirstResult(f: Awaited<ReturnType<typeof fixture>>) {
   return { store, checkpoint };
 }
 
-async function fixture(options: { summary?: string; content?: string; preview?: string; generic?: boolean; park?: boolean } = {}) {
+async function fixture(options: {
+  summary?: string; content?: string; preview?: string; generic?: boolean; park?: boolean; reads?: number;
+} = {}) {
   const ledger = createRoleCallLedger({
     requestId: "worker-summary-projection",
     policy: { limits: { maxDepth: 12, maxCalls: 48, maxCapabilityExecutions: 96,
@@ -304,7 +342,7 @@ async function fixture(options: { summary?: string; content?: string; preview?: 
   await commit(ledger, { authority: "active_role", type: "open_child",
     callerCallId: "call-1", roleId: "worker", objective: PROMPT });
   let firstRevision = 0;
-  for (let index = 0; index < 2; index++) {
+  for (let index = 0; index < (options.reads ?? 2); index++) {
     const call = ledger.current().state.calls.at(-1)!;
     await commit(ledger, {
       authority: "active_role", type: "begin_capability_execution", callId: call.callId,

@@ -15,7 +15,8 @@ test.each([
     defaults: { profileId: "test" },
   };
   const catalog = loadFullExecutionCatalog();
-  const createFixture = () => createFullCatalogDecisionFixture(catalog.descriptors, modelPolicy, catalog.availableTools);
+  const createFixture = () => createFullCatalogDecisionFixture(catalog.descriptors, modelPolicy, catalog.availableTools,
+    { searchTools: catalog.searchTools });
   const fixture = await createFixture();
   function providerInput(current = fixture) {
     const input = current.input();
@@ -35,11 +36,13 @@ test.each([
   }
   const initial = providerInput();
   expect(fixture.input().capabilities).toEqual([]);
-  expect(initial).toContain("Search the catalog before declaring a needed operation unavailable");
+  expect(initial).toMatch(/three search_tools calls per distinct capability/);
+  expect(initial).not.toContain("catalogHint");
   expect(JSON.stringify(fixture.input().format.schema)).toContain('"respond"');
   await fixture.search("absent_fixture_xyz");
   expect(fixture.input().capabilities).toEqual([]);
   expect(providerInput()).toContain("no_matches");
+  expect(providerInput().match(/catalogHint/g)).toHaveLength(1);
   expect(JSON.stringify(fixture.input().format.schema)).toContain('"blocked"');
   for (const id of ["read_text", "create_text"]) expect(initial).not.toContain(id);
   const shellFixture = await createFixture();
@@ -55,6 +58,7 @@ test.each([
     .toMatchObject([{ operationId: "execute_command", priority: 1 }]);
   await fixture.search("read_text");
   const offered = providerInput();
+  expect(offered.match(/catalogHint/g)).toHaveLength(1);
   expect(offered).toContain("read_text");
   expect(offered).not.toContain("create_text");
   await fixture.search("create_text");
@@ -90,5 +94,6 @@ test("an empty registry gives the EA no instruction to search", async () => {
   expect(input.contract.allowToolSearch).toBe(false);
   const instructions = input.messages.filter(message => message.role === "system").map(message => message.content).join("\n");
   expect(instructions).toContain("No capability execution is available");
-  expect(instructions).not.toContain("Search the catalog before declaring a needed operation unavailable");
+  expect(instructions).not.toContain("search_tools");
+  expect(JSON.stringify(input.messages)).not.toContain("catalogHint");
 });

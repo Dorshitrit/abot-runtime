@@ -1,7 +1,7 @@
 /* Co-worker workspace: shared controls, knowledge and review history. */
 .learning-workspace-body > * { width: min(var(--workspace-content-width), 100%); }
 .passive-learning-card { min-width: 0; color: var(--text); font-size: var(--font-size-sm); }
-.co-worker-workspace { border: 0; background: transparent; overflow: visible; }
+.co-worker-workspace { container: spark / inline-size; border: 0; background: transparent; overflow: visible; }
 .passive-learning-card button, .memory-origin-filter {
   min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: 6px;
   background: transparent; color: var(--text); font: inherit; font-weight: 400; box-shadow: none;
@@ -14,20 +14,20 @@
 .passive-learning-card [data-learning-save], .memory-origin-filter[aria-pressed="true"] {
   border-color: var(--line); background: var(--panel-raised);
 }
-.co-worker-quick-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 13px 0 26px; }
-.passive-learning-control-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.passive-learning-card .passive-learning-control-actions button { font-size: var(--font-size-xs); color: var(--text); background: var(--panel); border-color: color-mix(in srgb, var(--line) 55%, transparent); }
-.passive-learning-card .passive-learning-control-actions [data-learning-proactive-toggle] { color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
-.passive-learning-card .passive-learning-control-actions button[data-action-tone="danger"] { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--panel)); border-color: color-mix(in srgb, var(--danger) 20%, transparent); }
-.passive-learning-card .passive-learning-control-actions button[data-action-tone="danger"]:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 14%, var(--panel)); border-color: color-mix(in srgb, var(--danger) 32%, transparent); }
-.passive-learning-card .passive-learning-control-actions button[data-action-tone="setup"] { color: var(--muted); background: var(--control-bg); border-color: var(--line); }
-.passive-learning-card .passive-learning-control-actions button[data-action-tone="setup"]:hover:not(:disabled) { color: var(--text); background: var(--control-bg-hover); }
-.passive-learning-schedule-summary { margin: 0; color: var(--muted); font-size: var(--font-size-xs); }
-.passive-learning-tabs { display: flex; gap: 26px; padding: 0; border-bottom: 1px solid var(--line); margin-bottom: 24px; overflow-x: auto; }
-.passive-learning-tabs [data-learning-tab] { position: relative; padding: 10px 0 13px; flex: none; border: 0; border-radius: 0; color: var(--muted); }
-.passive-learning-tabs [data-learning-tab][aria-selected="true"] { color: var(--text-strong); }
+.passive-learning-tabs { display: flex; gap: clamp(16px, 3.3cqi, 34px); padding: 0; border-bottom: 1px solid var(--line); margin-bottom: 26px; }
+.passive-learning-tabs [data-learning-tab] { position: relative; min-height: 43px; padding: 0; border: 0; border-radius: 0; color: var(--muted); font-size: var(--font-size-md); }
+.passive-learning-tabs [data-learning-tab][aria-selected="true"] { color: var(--text-strong); font-weight: 550; }
 .passive-learning-tabs [data-learning-tab][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--accent); }
 .passive-learning-card .passive-learning-tabs button:hover:not(:disabled) { background: transparent; color: var(--text-strong); }
+@container spark (max-width: 570px) {
+  .passive-learning-tabs { justify-content: space-between; gap: 4px; margin-bottom: 20px; }
+  .passive-learning-tabs [data-learning-tab] { font-size: var(--font-size-sm); }
+}
+@container spark (max-width: 440px) {
+  .passive-learning-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; }
+  .passive-learning-tabs [data-learning-tab] { min-height: 34px; overflow-wrap: anywhere; }
+  .passive-learning-tabs [data-learning-tab][aria-selected="true"]::after { inset-inline: 12%; }
+}
 .passive-learning-panel { min-width: 0; padding: 0 0 24px; }
 .passive-learning-section-heading { display: flex; justify-content: space-between; align-items: start; gap: 18px; margin-bottom: 22px; }
 .passive-learning-section-heading h4 { margin: 0; font-size: var(--font-size-lg); font-weight: 400; }
@@ -62,14 +62,29 @@
 .passive-learning-diagnostic-row code { margin: 0; color: var(--text); font-size: var(--font-size-xs); }
 .passive-learning-diagnostic-row dd { margin: 0; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .passive-learning-diagnostic-row { grid-template-columns: minmax(0, 1fr); } }
-.co-worker-knowledge { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; font-weight: 400; }
+.co-worker-knowledge { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(24px, 3.7cqw, 44px); font-weight: 400; }
 .co-worker-knowledge-column { min-width: 0; }
+.spark-knowledge-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 18px; }
+.spark-knowledge-heading h4 { display: flex; align-items: center; gap: 9px; min-height: 30px; margin: 0; color: var(--text-strong); font-size: 1.0625rem; font-weight: 550; letter-spacing: -.35px; line-height: 1.35; }
+.spark-knowledge-heading h4 span:not(:empty) { min-width: 21px; padding: 0 4px; border-radius: 6px; background: var(--control-bg); color: var(--muted); font-size: var(--font-size-sm); font-weight: 500; text-align: center; line-height: 20px; letter-spacing: 0; }
+.spark-knowledge-heading p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: var(--font-size-md); line-height: 1.5; }
+.spark-knowledge-heading [data-learning-promotion-note] { padding: 12px; margin: 2px 0 8px; background: var(--control-bg); border-radius: 8px; }
+.spark-knowledge-heading [data-learning-promotion-info], .spark-recent-memories [data-learning-memories] {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0; border: 0; color: var(--muted);
+}
+.spark-knowledge-heading [data-learning-promotion-info] { margin-inline-start: auto; }
+.spark-recent-memories [data-learning-memories] { font-size: var(--font-size-md); }
+.co-worker-knowledge :is([data-learning-promotion-info], [data-learning-memories]):hover:not(:disabled) { background: transparent; color: var(--text-strong); }
+.co-worker-knowledge svg { display: block; width: 16px; height: auto; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.spark-recent-memories { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.spark-recent-memories:has([data-learning-saved] > p) { align-items: center; justify-content: center; min-height: 236px; padding: 20px; border-radius: 10px; border: 1px solid var(--line); gap: 5px; }
+.spark-recent-memories [data-learning-saved] { width: 100%; }
+.spark-recent-memories [data-learning-saved] > p { margin: 0; text-align: center; color: var(--text); font-size: var(--font-size-lg); font-weight: 500; }
+.spark-recent-memories [data-learning-saved] > svg { width: 45px; justify-self: center; color: var(--muted-2); }
 .co-worker-knowledge-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .co-worker-knowledge-heading h4 { margin: 0; color: var(--text-strong); font-size: 1rem; font-weight: 400; line-height: 1.4; }
 .co-worker-knowledge-heading button { flex: none; color: var(--muted); font-size: var(--font-size-md); }
-.co-worker-knowledge-heading :is([data-learning-candidate-count],[data-learning-saved-count]) { color: var(--muted); font-size: var(--font-size-sm); margin-inline-start: 6px; }
 .co-worker-knowledge-heading p { margin: 5px 0 0; color: var(--muted); font-size: var(--font-size-md); line-height: 1.6; }
-.co-worker-knowledge-heading [data-learning-threshold] { color: var(--muted); font-size: var(--font-size-sm); white-space: nowrap; padding-top: 4px; }
 .co-worker-knowledge-note { max-width: 58ch; color: var(--muted); font-size: var(--font-size-sm); line-height: 1.65; margin: 14px 2px 0; }
 .co-worker-knowledge-note[role="status"] { margin: 0 0 14px; }
 .co-worker-knowledge-list { display: grid; gap: 12px; }
@@ -95,6 +110,52 @@
 .co-worker-record summary:hover { color: var(--text); }
 .co-worker-knowledge-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; color: var(--muted); font-size: var(--font-size-sm); }
 .co-worker-knowledge-empty { margin: 0; padding: 24px 20px; border: 1px solid color-mix(in srgb, var(--line) 55%, transparent); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: var(--font-size-md); line-height: 1.8; }
+/* Spark and Memory share candidate records. Only Spark places actions beside the score. */
+.co-worker-knowledge .co-worker-record { padding: 18px; border-color: var(--line); }
+.co-worker-knowledge .co-worker-record-content { max-width: none; line-height: 1.6; }
+.co-worker-knowledge [data-learning-candidate-id] {
+  display: flex; flex-wrap: wrap; align-items: center; align-content: space-between; gap: 18px 17px;
+  min-height: 112px; padding-bottom: 13px; container: spark-candidate / inline-size;
+}
+.co-worker-knowledge [data-learning-candidate-id] > :is(.co-worker-record-content, .co-worker-record-reading, .co-worker-knowledge-note) { flex: 1 1 100%; min-width: 0; margin: 0; }
+.co-worker-knowledge .co-worker-record-footer { display: contents; }
+.co-worker-knowledge .co-worker-record-score { position: static; white-space: nowrap; }
+.co-worker-knowledge .co-worker-record-score meter { width: 45px; height: 4px; }
+.co-worker-knowledge .co-worker-record-score meter::-webkit-meter-bar { height: 4px; }
+.co-worker-knowledge .co-worker-record-details summary { display: flex; align-items: center; min-height: 30px; max-width: none; list-style: none; }
+.co-worker-knowledge .co-worker-record-details summary span { white-space: pre; }
+.co-worker-knowledge .co-worker-record-details summary::-webkit-details-marker { display: none; }
+.co-worker-knowledge .co-worker-record-details summary::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; margin: -3px 2px 0 7px; transform: rotate(45deg); }
+.co-worker-knowledge .co-worker-record-details[open] { order: 1; flex: 1 1 100%; min-width: 0; border-top: 1px solid var(--line); padding-top: 6px; }
+.co-worker-knowledge .co-worker-record-details[open] summary::after { transform: rotate(225deg); margin-top: 3px; }
+.memory-candidates .co-worker-candidate-actions svg, .co-worker-knowledge [data-candidate-action="delete"] span { display: none; }
+.co-worker-knowledge .co-worker-candidate-actions { gap: 4px; margin: 0 -6px 0 auto; }
+.co-worker-knowledge .co-worker-candidate-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; min-height: 30px; border-radius: 6px; font-size: var(--font-size-sm); }
+.co-worker-knowledge .co-worker-candidate-actions [data-candidate-action="promote"] { padding-inline: 8px; color: var(--text); font-weight: 500; }
+.co-worker-knowledge .co-worker-candidate-actions button:hover:not(:disabled) { background: var(--panel-raised); color: var(--text-strong); text-decoration: none; }
+.co-worker-knowledge .co-worker-candidate-actions [data-candidate-action="delete"]:hover:not(:disabled) { color: var(--danger); }
+@container spark-candidate (max-width: 460px) {
+  .co-worker-knowledge [data-candidate-action="promote"] span span { display: none; }
+}
+@container spark-candidate (max-width: 380px) {
+  .co-worker-knowledge .co-worker-record-details summary span { display: none; }
+}
+@container spark-candidate (max-width: 290px) {
+  .co-worker-knowledge .co-worker-record-score meter { display: none; }
+  .co-worker-knowledge .co-worker-candidate-actions [data-candidate-action="promote"] { padding-inline: 4px; }
+}
+@container spark (max-width: 699px) {
+  .co-worker-knowledge { grid-template-columns: minmax(0, 1fr); }
+  .spark-knowledge-heading { margin-bottom: 13px; }
+  .spark-knowledge-heading h4 { font-size: var(--font-size-2xl); }
+  .spark-recent-memories:has([data-learning-saved] > p) { min-height: 176px; }
+}
+@container spark (max-width: 820px) {
+  .co-worker-knowledge [data-learning-candidate-id] { padding: 16px 14px 12px; gap: 12px 10px; }
+}
+@media (pointer: coarse) {
+  .co-worker-knowledge :is(.co-worker-candidate-actions button, [data-learning-promotion-info], [data-learning-memories], .co-worker-record-details summary) { min-height: 44px; min-width: 44px; }
+}
 .co-worker-activity-overview { padding: 18px 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; margin-bottom: 28px; }
 .co-worker-activity-overview > p { color: var(--muted); margin: 0 0 18px; }
 .passive-learning-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 24px; margin: 0; }
@@ -206,12 +267,9 @@
 
 .memory-management-toolbar { flex-wrap: wrap; }
 @media (max-width: 780px) {
-  .co-worker-knowledge { grid-template-columns: 1fr; gap: 32px; }
   .passive-learning-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .co-worker-activity-overview { padding: 18px 16px; }
   .passive-learning-pending-controls { align-items: start; flex-direction: column; }
-  .passive-learning-tabs { gap: 22px; }
-  .co-worker-quick-controls { margin-bottom: 18px; }
 }
 @media (max-width: 460px) {
   .co-worker-knowledge-heading { flex-wrap: wrap; gap: 8px 12px; }

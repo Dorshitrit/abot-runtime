@@ -76,6 +76,7 @@ export interface LongTermMemoryController {
   dispose(): void;
   load(): Promise<void>;
   refresh(): Promise<void>;
+  refreshAfterPromotion(): Promise<void>;
   save(input: { content: string; tags: readonly string[] }): Promise<void>;
   search(query: string): Promise<void>;
   setOriginFilter(origin: "passive_observation" | ""): Promise<void>;
@@ -86,5 +87,6 @@ export declare function createLongTermMemoryController(options: {
   client: LongTermMemoryClient;
   getEnvironmentId: () => string;
   render: (snapshot: LongTermMemorySnapshot) => void;
+  onSavedCount?: (total: number | null) => void;
   pageSize?: number;
 }): LongTermMemoryController;

@@ -1,4 +1,5 @@
 import type { WorkerCapabilityExecutionFreshness } from "../../orchestration/worker-capabilities/contracts.js";
+import { STEERING_SUPERSEDED_SUMMARY } from "../../orchestration/worker-capabilities/execution/execution-freshness.js";
 import type {
   CapabilityApprovalGate,
   BoundApprovalDecision,
@@ -18,7 +19,7 @@ export function createRequestApprovalGate(params: {
   return {
     async resolve(group, freshness) {
       params.signal.throwIfAborted();
-      if (isWorkerSteeringSuperseded(freshness)) return { kind: "superseded" };
+      if (isApprovalSuperseded(freshness)) return { kind: "superseded" };
       if (!params.resources.hasActiveWork())
         return { kind: "awaiting_approval" };
       return resolveWhileWorkIsActive(group, params, freshness);
@@ -65,7 +66,7 @@ async function resolveWhileWorkIsActive(
   });
   let unsubscribe = () => {};
   const superseded = new Promise<"superseded">((resolve) => {
-    if (freshness?.token.kind !== "worker_steering_v1") return;
+    if (!freshness) return;
     unsubscribe =
       freshness.subscribe?.(() => resolve("superseded")) ?? unsubscribe;
     if (!freshness.isCurrent()) resolve("superseded");
@@ -77,8 +78,10 @@ async function resolveWhileWorkIsActive(
   try {
     const result = await Promise.race([allDecided, quiescent, superseded]);
     params.signal.throwIfAborted();
-    if (result === "superseded" || isWorkerSteeringSuperseded(freshness))
+    if (result === "superseded" || isApprovalSuperseded(freshness)) {
+      closeSupersededRootApprovals(freshness, entries, params.onEvent);
       return { kind: "superseded" };
+    }
     if (result === "decided") return { kind: "decisions", decisions };
     if (
       decisions.length ===
@@ -95,9 +98,27 @@ async function resolveWhileWorkIsActive(
   }
 }
 
-function isWorkerSteeringSuperseded(
+function isApprovalSuperseded(
   freshness: WorkerCapabilityExecutionFreshness | undefined,
 ): boolean {
-  if (freshness?.token.kind !== "worker_steering_v1") return false;
+  if (!freshness) return false;
   return !freshness.isCurrent();
+}
+
+/** Close only the live cards opened here. No decision was committed for this group. */
+function closeSupersededRootApprovals(
+  freshness: WorkerCapabilityExecutionFreshness | undefined,
+  entries: PreparedApprovalGroup["entries"],
+  onEvent: Parameters<typeof createRequestApprovalGate>[0]["onEvent"],
+) {
+  if (freshness?.token.kind !== "request_steering_v1") return;
+  for (const entry of entries) {
+    const request = entry.approvalRequest!;
+    onEvent("tool.approval.rejected", {
+      approvalId: request.approvalId,
+      executionId: entry.executionId,
+      tool: request.call.tool,
+      reason: STEERING_SUPERSEDED_SUMMARY,
+    });
+  }
 }

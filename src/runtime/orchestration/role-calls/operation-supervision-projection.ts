@@ -7,6 +7,7 @@ import {
   isSameRoleOperationIdentity,
   type RoleOperationSupervisionEntry,
 } from "./operation-supervision.js";
+import type { ROLE_OPERATION_INTERVENTION_LIMIT } from "./supervision-thresholds.js";
 
 export const ROLE_OPERATION_SUPERVISION_NOTICE_KIND =
   "runtime_operation_supervision_v1" as const;
@@ -20,8 +21,8 @@ export type RoleOperationSupervisionNotice = Readonly<{
   priorOutcome: "succeeded" | "failed";
   outcomeFingerprint: string;
   originExecutionId: string;
-  matchingOutcomeCount: 2;
-  interventionCount: 0 | 1;
+  matchingOutcomeCount: number;
+  interventionCount: 0 | typeof ROLE_OPERATION_INTERVENTION_LIMIT;
 }>;
 
 /** Projects only supervision evidence created for this exact activation. */

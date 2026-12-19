@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createPassiveLearningMemory } from "../../web-ui/app/components/passive-learning/memory.js";
 // @ts-expect-error Browser-only feature has no declaration surface.
 import { createPassiveLearningFeature } from "../../web-ui/app/passive-learning-feature.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function createRoot() {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];

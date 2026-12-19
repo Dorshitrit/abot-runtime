@@ -6,7 +6,6 @@ const WORKSPACE_PATHS = Object.freeze({
   chat: "/chat",
   schedules: "/schedules",
   automations: "/automations",
-  agents: "/agents",
   spaces: "/spaces",
   learning: "/learning",
   memory: "/memory",
@@ -23,6 +22,22 @@ function routeParameter(parameters, name) {
   return value.length <= 512 ? value : "";
 }
 
+function routeEnvironment(workspace, parameters) {
+  if (workspace === "spaces") return "";
+  if (workspace === "home" && parameters.has("agent") && parameters.getAll("environment").length > 1) return "";
+  return routeParameter(parameters, "environment");
+}
+
+// Stored notifications and bookmarks still point to /agents. Only explicit
+// Home/agent addresses can select a window in the dashboard.
+function homeAgentId(path, parameters, environment) {
+  if (path !== WORKSPACE_PATHS.home && path !== "/agents") return "";
+  if (parameters.get("spark") === "1") return "";
+  if (parameters.getAll("agent").length !== 1) return "";
+  if (parameters.has("environment") && !environment) return "";
+  return routeParameter(parameters, "agent");
+}
+
 export function readWorkspaceRoute(location) {
   const path = location.pathname.replace(/\/$/, "") || "/";
   const requestedWorkspace = Object.keys(WORKSPACE_PATHS).find(
@@ -34,12 +49,14 @@ export function readWorkspaceRoute(location) {
     ? legacyConfigurationWorkspace(requestedCategory)
     : requestedWorkspace || "home";
   const automationRun = workspace === "chat" ? routeParameter(parameters, "automationRun") : "";
+  const environment = routeEnvironment(workspace, parameters);
+  const agent = homeAgentId(path, parameters, environment);
   return {
     workspace,
-    environment: workspace === "spaces" ? "" : routeParameter(parameters, "environment"),
-    session: automationRun ? "" : routeParameter(parameters, "session"),
+    environment,
+    session: automationRun || agent ? "" : routeParameter(parameters, "session"),
     automationRun,
-    ...(workspace === "agents" ? { agent: routeParameter(parameters, "agent") } : {}),
+    ...(agent ? { agent } : {}),
     category: configurationCategoryForWorkspace(workspace) || "",
     tab: routeParameter(parameters, "tab"),
     job: routeParameter(parameters, "job"),
@@ -49,10 +66,15 @@ export function readWorkspaceRoute(location) {
   };
 }
 
+function canonicalWorkspace(route) {
+  if (route.workspace === "agents") return "home";
+  if (route.workspace === "config" && route.category)
+    return legacyConfigurationWorkspace(route.category);
+  return route.workspace;
+}
+
 export function workspaceRouteUrl(route) {
-  const workspace = route.workspace === "config" && route.category
-    ? legacyConfigurationWorkspace(route.category)
-    : route.workspace;
+  const workspace = canonicalWorkspace(route);
   const path = WORKSPACE_PATHS[workspace] || WORKSPACE_PATHS.home;
   const parameters = new URLSearchParams();
   if (workspace !== "spaces" && route.environment) parameters.set("environment", route.environment);
@@ -60,7 +82,7 @@ export function workspaceRouteUrl(route) {
     parameters.set("automationRun", route.automationRun);
   else if (workspace === "chat" && route.session)
     parameters.set("session", route.session);
-  if (workspace === "agents" && route.agent) parameters.set("agent", route.agent);
+  if (workspace === "home" && route.agent) parameters.set("agent", route.agent);
   if (workspace === "plugins") {
     if (route.tab === "discover") parameters.set("tab", "discover");
   }

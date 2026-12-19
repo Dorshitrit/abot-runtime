@@ -190,6 +190,8 @@ export type ToolDefinition = {
   pluginName?: string;
   /** Optional manifest-owned plugin description for passive discovery. */
   pluginDescription?: string;
+  /** Search-only vocabulary. Never used as an instruction or to authorize an operation. */
+  searchKeywords?: readonly string[];
   description?: string;
   routingCapability: ToolRoutingCapability;
   controlsRefinement?: ToolControlsRefinement;
@@ -350,6 +352,8 @@ export type ToolCallAdapter = {
   preparePayload?: import("./tool-payload-preparation.js").ToolPayloadPreparation;
   /** Unwrap a verified host-bound payload for the declared content-byte limit. */
   payloadContent?: (input: ToolCallAdapterInput) => string;
+  /** Fields introduced after an already sealed payload was prepared. Restore validation only. */
+  savedPayloadOmissions?: (input: ToolCallAdapterInput) => readonly string[];
   normalizeCall?: (input: ToolCallAdapterInput) => ToolCall;
   validateCall?: (
     input: ToolCallAdapterInput,

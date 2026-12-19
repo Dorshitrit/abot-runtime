@@ -10,7 +10,7 @@ import { learningCoveragePresentation, learningStateLabel } from "../../web-ui/a
 // @ts-expect-error Browser-only workspace view has no declaration surface.
 import { navigateLearningTabs } from "../../web-ui/app/components/passive-learning/workspace-view.js";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const readyStatus = (enabled = true) => ({
   preferences: {
@@ -228,8 +228,8 @@ describe("passive learning Home card", () => {
       recentMemories: [{ id: "one", content: "<img src=x onerror=alert(1)>", createdAt: "2026-09-23T10:00:00Z" }],
     } } as never);
     expect(root.hidden).toBe(false);
-    expect(root.querySelectorAll("img").map((image) => image.attributes.get("src")))
-      .toEqual(["/spark-mascot.svg"]);
+    expect(root.querySelectorAll("img")).toHaveLength(0);
+    expect(root.querySelectorAll(".spark-orbit")).toHaveLength(1);
     expect(root.querySelector("[data-learning-memories]")).toBeNull();
     root.querySelector("[data-learning-open]")?.dispatch("click");
     expect(openLearning).toHaveBeenCalledTimes(1);
@@ -456,10 +456,10 @@ describe("passive learning agent form", () => {
       ...readyStatus(false),
       recentMemories: [{ id: "saved", content: "<img src=x onerror=alert(1)>", createdAt: "2026-09-23T10:00:00Z" }],
     } });
-    expect(root.querySelector("[data-learning-state]")?.textContent).toBe("Collection stopped");
+    expect(root.querySelector("[data-learning-state]")?.textContent).toBe("Stopped");
     expect(root.querySelector("[data-learning-saved]")?.textContent).toContain("<img src=x");
-    expect(root.querySelectorAll("img").map((image) => image.attributes.get("src")))
-      .toEqual(["/spark-mascot.svg"]);
+    expect(root.querySelectorAll("img")).toHaveLength(0);
+    expect(root.querySelectorAll(".spark-orbit")).toHaveLength(1);
     expect(root.querySelector("[data-learning-saved]")?.querySelector("img")).toBeNull();
 
     view.render({ ...snapshot, status: null, loadingStatus: true });

@@ -36,3 +36,21 @@ test("checking and unsupported backends do not render as successful connections"
   expect(computerConnectionCardSummary({ ...connected, busy: true }, true)).toMatchObject({ status: "Checking", tone: "neutral" });
   expect(computerConnectionCardSummary(connected, false)).toMatchObject({ status: "Unavailable", tone: "neutral" });
 });
+
+test("the compact direct access hint follows the current native owner and yields to feedback", () => {
+  const owner = { scope: "native_runtime", environmentId: "dev", ownerId: "test-mac" };
+  const snapshot = { readiness: { ready: false, directAccessReady: true }, nativePermissions: { ...owner, available: true } };
+  const current = { ...owner, permissions: { screenRecording: "granted", accessibility: "granted" } };
+  const stale = { ...current, ownerId: "previous-mac" };
+  expect(computerConnectionCardSummary({ snapshot, nativeMacPermissions: stale }, true)).toMatchObject({
+    status: "Direct access", hint: "Not checked", detail: "SYSTEM · not checked", tone: "neutral",
+  });
+  const checked = computerConnectionCardSummary({ snapshot, nativeMacPermissions: current }, true);
+  expect(checked.detail).toBe("SYSTEM · granted");
+  expect(checked.hint).toBeUndefined();
+  const interrupted = computerConnectionCardSummary({ snapshot, actionError: "Check failed." }, true);
+  expect(interrupted).toMatchObject({ detail: "Check failed.", tone: "attention" });
+  expect(interrupted.hint).toBeUndefined();
+  expect(computerConnectionCardSummary({ snapshot, busy: true }, true).hint).toBeUndefined();
+  expect(computerConnectionCardSummary({ snapshot }, false).hint).toBeUndefined();
+});

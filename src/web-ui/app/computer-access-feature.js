@@ -20,7 +20,6 @@ export function createComputerAccessFeature({
   const card = documentRoot ? createConnectionCard({ documentRoot, id: "computer", label: "Computer access", icon: "computer" }) : null;
   let notice;
   let homeDialog;
-  let unregisterWidget = () => {};
   const connection = createSystemHostConnectionManager({
     documentRoot,
     compact: false,
@@ -38,7 +37,6 @@ export function createComputerAccessFeature({
       card?.render(computerConnectionCardSummary(connection.state, runtimeClient.supportsSystemHostConnection()));
       homeDialog?.refresh();
       notice?.render();
-      compactHomeWidgets?.refresh();
       onChange();
     },
   });
@@ -56,7 +54,6 @@ export function createComputerAccessFeature({
     if (root) root.hidden = !ready;
     homeDialog?.sync();
     connection.setActive(ready);
-    compactHomeWidgets?.refresh();
     notice?.render();
   }
 
@@ -93,14 +90,6 @@ export function createComputerAccessFeature({
     });
     card.button.addEventListener("click", open);
     connection.mount(root);
-    unregisterWidget = compactHomeWidgets?.register({
-      id: "computer", label: "Computer access", icon: "computer", element: root,
-      homeCard: false,
-      isAvailable: isComputerAccessAvailable,
-      getSummary: () => computerAccessWidgetSummary(connection.state, runtimeClient.supportsSystemHostConnection()),
-      onOpen: connection.openManagement,
-      onBeforeOpen: () => homeDialog.close({ restoreFocus: false }),
-    }) || unregisterWidget;
     runtimeAvailabilityChanged();
   }
   function environmentChanged() {
@@ -114,7 +103,6 @@ export function createComputerAccessFeature({
     open,
     runtimeAvailabilityChanged,
     dispose() {
-      unregisterWidget();
       dom.environmentSelect?.removeEventListener("change", environmentChanged);
       homeDialog?.dispose();
       notice.dispose();

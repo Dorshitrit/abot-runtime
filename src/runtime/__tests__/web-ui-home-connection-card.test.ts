@@ -2,8 +2,6 @@ import { expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only presentation module has no declaration surface.
 import { createConnectionCard } from "../../web-ui/app/components/home-connections/card.js";
 // @ts-expect-error Browser-only presentation module has no declaration surface.
-import { createCompactHomeLayout } from "../../web-ui/app/components/dashboard/compact-layout.js";
-// @ts-expect-error Browser-only presentation module has no declaration surface.
 import { createHomeWidgetDialog } from "../../web-ui/app/components/dashboard/widget-dialog.js";
 import { createHomeWidgetsHarness } from "./support/home-widgets-harness.js";
 
@@ -36,30 +34,6 @@ test("server-supplied labels stay text and disabled states do not remove the pre
   expect(card.button.querySelector("img")).toBeNull();
   expect(card.button.querySelector("script")).toBeNull();
   expect(card.button.querySelector("[data-connection-status]").dataset.tone).toBe("neutral");
-});
-
-test("a dedicated service keeps its external widget mount without a duplicate compact Home card", () => {
-  const h = createHomeWidgetsHarness(1200);
-  const layout = createCompactHomeLayout({ root: h.root, content: h.content });
-  const beforeOpen = vi.fn(() => expect(h.source.parentElement).toBe(h.sourceParent));
-  layout.register({ id: "computer", label: "Computer access", icon: "computer", element: h.source,
-    homeCard: false, onBeforeOpen: beforeOpen, getSummary: () => ({ title: "Mac", status: "Connected" }) });
-  layout.setEnabled(true);
-  expect(h.button("computer")).toBeNull();
-  const mountRoot = h.createElement("section");
-  h.homeRegion.append(mountRoot);
-  const mount = layout.mount(mountRoot, "computer");
-  mount.setActive(true);
-  const trigger = mountRoot.querySelector("button")!;
-  trigger.focus();
-  trigger.dispatch("click");
-  expect(beforeOpen).toHaveBeenCalledOnce();
-  expect(h.homeRegion.querySelector("dialog")!.contains(h.source)).toBe(true);
-  layout.close();
-  expect(h.source.parentElement).toBe(h.sourceParent);
-  expect(h.documentRoot.activeElement).toBe(trigger);
-  mount.dispose();
-  layout.dispose();
 });
 
 test("independent detail dialogs retain distinct accessible titles", () => {

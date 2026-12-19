@@ -69,17 +69,17 @@ describe("pre-execution capability-selection supervision context topology", () =
       authority: "canonical_role_call_ledger",
       presenceEffect: "passive_mechanical_supervision_not_next_action",
       callId: "call-1",
-      invocationAttempt: 3,
+      invocationAttempt: 4,
       steeringVersion: 0,
       executionOccurred: false,
       stage: "warning",
       trigger: "repeat_identity",
       selectionFingerprint: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
-      matchingSelectionCount: 2,
-      totalReconsiderationCount: 2,
+      matchingSelectionCount: 3,
+      totalReconsiderationCount: 3,
       limits: {
-        repeat: { warningAt: 2, intervenedAt: 3, terminalAt: 4 },
-        total: { warningAt: 6, intervenedAt: 7, terminalAt: 8 },
+        repeat: { warningAt: 3, intervenedAt: 4, terminalAt: 5 },
+        total: { warningAt: 7, intervenedAt: 8, terminalAt: 9 },
       },
     });
     expect(decisionState).not.toHaveProperty("capabilitySelectionSupervision");
@@ -157,6 +157,11 @@ async function createWarningLedger(): Promise<RoleCallLedger> {
     intent: RAW_SECOND_INTENT,
     reason: RAW_SECOND_REASON,
     workingDirectory: ".",
+  });
+  await commitReconsideration(ledger, {
+    intent: RAW_FIRST_INTENT,
+    reason: RAW_FIRST_REASON,
+    workingDirectory: null,
   });
   return ledger;
 }

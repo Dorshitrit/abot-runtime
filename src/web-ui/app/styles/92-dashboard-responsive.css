@@ -1,35 +1,9 @@
-/* Home dashboard and navigation at narrow widths. */
+/* Home dashboard at narrow widths. */
 
 @media (max-width: 760px) {
   .home-workspace-panel {
     grid-column: 1;
     grid-row: 1;
-  }
-
-  .home-workspace-header {
-    min-height: 86px;
-    padding: 14px var(--workspace-page-gutter);
-  }
-
-  .app-shell .workspace-rail,
-  .app-shell.config-workspace .workspace-rail,
-  .app-shell.schedules-workspace .workspace-rail {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(112px, 1fr);
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .workspace-rail #homeWorkspaceButton,
-  .workspace-rail #chatWorkspaceButton,
-  .workspace-rail #newSessionButton,
-  .workspace-rail #sessionsToggleButton,
-  .workspace-rail #schedulesWorkspaceButton,
-  .workspace-rail #memoryWorkspaceButton,
-  .workspace-rail #learningWorkspaceButton,
-  .workspace-rail #configWorkspaceButton {
-    order: 0;
   }
 
   .home-workspace-body {

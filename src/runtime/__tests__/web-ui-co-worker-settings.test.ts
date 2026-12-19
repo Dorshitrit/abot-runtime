@@ -6,7 +6,7 @@ import { createLearningSettings } from "../../web-ui/app/components/passive-lear
 import { learningSettingsMarkup } from "../../web-ui/app/components/passive-learning/settings-view.js";
 // @ts-expect-error Browser-only view.
 import { learningUsageMarkup, renderResourceUsage } from "../../web-ui/app/components/passive-learning/usage-view.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function fixture() {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];

@@ -23,6 +23,7 @@ describe("web ui Home composer lifecycle", () => {
     const messages = h.state.messages;
     h.feature.setWorkspace("home");
     expect(h.dom.composerForm.parentElement).toBe(h.homeHost);
+    expect(h.dom.composerInput.placeholder).toBe("Start a conversation with ABot…");
     expect(h.dom.runtimeSetupGuide.parentElement).toBe(h.homeSetupHost);
     expect(h.dom.composerInput.value).toBe("");
     expect(h.workspace.composerSessionId()).toBe("home-session-1");
@@ -33,6 +34,7 @@ describe("web ui Home composer lifecycle", () => {
     h.type("A separate Home draft");
     h.feature.setWorkspace("chat");
     expect(h.dom.composerForm.parentElement).toBe(h.chatHost);
+    expect(h.dom.composerInput.placeholder).toBe("Ask ABot anything…");
     expect(h.dom.composerInput.value).toBe("Existing chat draft");
     h.feature.setWorkspace("home");
     expect(h.dom.composerInput.value).toBe("A separate Home draft");

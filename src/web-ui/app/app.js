@@ -125,7 +125,6 @@ const shell = createWorkspaceShell({
   onNavigationChange: () => { configWorkspace?.syncSummary(); workspaceRoutes?.sync(); },
   isWorkspaceAvailable: (destination) => {
     if (destination === "spaces") return true;
-    if (destination === "agents") return runtimeClient.supportsAgents();
     if (skills?.isWorkspaceAvailable(destination) === false) return false;
     if (tables?.isWorkspaceAvailable(destination) === false) return false;
     if (informationBasket?.isWorkspaceAvailable(destination) === false) return false;
@@ -212,6 +211,8 @@ passiveLearning = createPassiveLearningFeature({
   client: runtimeClient,
   getEnvironmentId: selectedEnvironmentId,
   learningRoot: dom.learningRoot,
+  memoryRoot: dom.memoryWorkspacePanel,
+  onMemoryPromoted: () => configWorkspace?.onMemoryPromoted(),
   openLearning: () => shell.activateWorkspace("learning"),
   openComputerAccess: () => configWorkspace?.openComputerSetup(),
   showActivityMemories: async () => {
@@ -320,6 +321,7 @@ conversationView = createConversationView({
   notify: (message, tone) => shell.showToast(message, tone),
   resolveAttachmentUrl: attachmentPreviewUrl,
   onOpenSchedule: (jobId) => schedulesFeature.openJob(jobId),
+  onEditScheduleAccess: (jobId) => schedulesFeature.openJob(jobId, { editPermissions: true }),
   canOpenSchedule: runtimeClient.supportsSchedules,
 });
 conversationView.setWorkspace(shell.activeWorkspace());

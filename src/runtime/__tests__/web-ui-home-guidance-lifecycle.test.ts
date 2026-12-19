@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createHomeGuidance } from "../../web-ui/app/components/home-guidance/home-guidance.js";
 // @ts-expect-error Browser-only component.
 import { createDailyReviewDialog } from "../../web-ui/app/components/home-guidance/daily-review.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 vi.mock("../../web-ui/app/components/home-guidance/daily-review.js", () => ({
   createDailyReviewDialog: vi.fn(() => {

@@ -5,10 +5,10 @@ const phases = {
   restoring: ["Checking", "active"], saving: ["Saving", "active"],
 };
 
-function modelSummary(server) {
+function modelSummary(server, count) {
   const sleeping = (server.models || []).filter(model => model.state === "sleeping").length;
   return [
-    (server.settings?.models?.length || 0) + " chat models",
+    count + (count === 1 ? " chat model" : " chat models"),
     sleeping ? sleeping + " sleeping" : "",
     server.settings?.embedding ? "Embeddings configured" : "",
   ].filter(Boolean).join(" · ");
@@ -34,5 +34,7 @@ export function managedServerHomeStatus(server, unavailable = false, localOnly =
     detail: "Set up local models without a terminal",
   };
   const [status, tone] = phases[server.phase] || ["Status unavailable", "neutral"];
-  return { status, tone, detail: modelSummary(server), actionLabel: server.configured ? "Manage" : "Set up" };
+  const count = server.settings?.models?.length || 0;
+  const hint = count + (count === 1 ? " model" : " models");
+  return { status, tone, hint, detail: modelSummary(server, count), actionLabel: server.configured ? "Manage" : "Set up" };
 }

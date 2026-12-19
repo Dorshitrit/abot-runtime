@@ -36,7 +36,7 @@ test("live/replayed progress updates one cycle without replacing lifecycle or re
   controller.handle(progress);
   const current = () => state.contextWindowByRequest.get("request-1") as ContextWindowState;
   expect(current().pendingCompaction!.progress).toMatchObject({ completedUnits: 2, totalUnits: 5 });
-  expect(buildConversationStatus({ requestId: "request-1", streaming: true, contextWindow: current() })).toMatchObject({ label: "Compacting context" });
+  expect(buildConversationStatus({ requestId: "request-1", streaming: true, contextWindow: current() })).toMatchObject({ label: "Summarizing context…" });
   controller.handle({ ...progress, eventSequence: 1, seqNo: 99, completedUnits: 0 });
   controller.handle({ ...progress, seqNo: 100 });
   controller.handle({ ...progress, eventSequence: 3, requestId: "another" });
@@ -71,16 +71,16 @@ test("one compaction indicator stays active across FIFO source resets until the 
     getActivityForMessage: () => ({ contextWindow: state.contextWindowByRequest.get(message.requestId) }),
     documentRoot: dom.documentRoot });
   const node = status.createNode(message); dom.container.appendChild(node);
-  expect(node.textContent).toBe("Compacting context");
+  expect(node.textContent).toBe("Summarizing context…");
   for (const [index, completedUnits] of [0, 1, 0, 1].entries()) {
     controller.handle({ ...progress, eventSequence: 2 + index, completedUnits, totalUnits: 1,
       status: `Compacting context · ${completedUnits}/1 sources processed` });
     status.render();
     vi.advanceTimersByTime(3000);
-    expect(node.textContent).toBe("Compacting context");
+    expect(node.textContent).toBe("Summarizing context…");
     expect(dom.container.children).toEqual([node]);
   }
   controller.handle({ ...base, name: "context.compaction.completed", eventSequence: 6 });
   status.render();
-  expect(node.textContent).toBe("Working");
+  expect(node.textContent).toBe("Working…");
 });

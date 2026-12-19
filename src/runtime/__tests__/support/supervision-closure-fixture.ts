@@ -53,7 +53,7 @@ export async function supervisionClosureFixture(
     },
   });
   await commit(ledger, { authority: "runtime", type: "create_root" });
-  for (let round = 0; round < 2; round++) {
+  for (let round = 0; round < 3; round++) {
     const call = ledger.current().state.calls[0]!;
     const entries = Array.from(
       { length: options.batch ? 2 : 1 },

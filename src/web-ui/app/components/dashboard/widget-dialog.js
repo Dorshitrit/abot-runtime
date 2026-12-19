@@ -85,7 +85,7 @@ export function createHomeWidgetDialog({ root, onClosed, titleId = "home-widget-
   });
   return {
     open, close, refresh,
-    isExpanded: (element, button) => borrowed?.entry.element === element && (!button || borrowed.entry.button === button),
+    isExpanded: (element) => borrowed?.entry.element === element,
     dispose() { close({ restoreFocus: false }); dialog.remove(); },
   };
 }

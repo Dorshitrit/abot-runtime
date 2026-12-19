@@ -23,6 +23,25 @@ function controllerHarness() {
 }
 
 describe("Co-worker candidate loading", () => {
+  test("Memory reads candidates without SPARK activity, models or settings and rejects stale results", async () => {
+    const h = controllerHarness();
+    let resolve!: (value: { items: { id: string }[] }) => void;
+    h.client.listPassiveLearningCandidates.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    h.controller.setWorkspace("memory");
+    expect(h.controller.snapshot()).toMatchObject({ loadingCandidates: true, candidatesLoaded: false });
+    h.setEnvironment("prod");
+    await vi.waitFor(() => expect(h.controller.snapshot().candidatesLoaded).toBe(true));
+    resolve({ items: [{ id: "dev-only" }] });
+    await new Promise<void>(done => setImmediate(done));
+    expect(h.controller.snapshot().candidates).toEqual([{ id: "candidate" }]);
+    expect(h.client.loadPassiveLearning).not.toHaveBeenCalled();
+    expect(h.client.listPassiveLearningBatches).not.toHaveBeenCalled();
+    expect(h.client.listModels).not.toHaveBeenCalled();
+    h.controller.setWorkspace("learning");
+    await vi.waitFor(() => expect(h.client.listPassiveLearningBatches).toHaveBeenCalledOnce());
+    expect(h.client.listModels).toHaveBeenCalledOnce();
+  });
+
   test("loads only for the visible workspace and ignores previous-environment results", async () => {
     const h = controllerHarness();
     h.controller.setWorkspace("home");

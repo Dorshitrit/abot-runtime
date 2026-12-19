@@ -101,7 +101,11 @@ describe.each(variants)(
         action: "create",
         scheduleKind: kind,
       });
+      const binding = await module.adapter!.executionBinding!(call, {
+        sessionId: "current-session", toolPermissionMode: "ask",
+      });
       const result = await module.implementation(call.params, {
+        executionAuthority: { toolPermissionMode: "ask", executionIdentity: binding.identity },
         sharedState: {
           currentSessionId: "current-session",
           requestContext: {
@@ -115,6 +119,7 @@ describe.each(variants)(
       expect(create).toHaveBeenCalledOnce();
       expect(create.mock.calls[0][0]).toMatchObject({
         sessionId: "current-session",
+        toolPermissionMode: "ask",
         modelProfileId: "default",
         agentMode: "fast",
         ...details,
@@ -154,7 +159,7 @@ it("advertises only the six closed create variants and preserves management oper
       .filter((entry) => entry.fixedParams?.action !== "create")
       .filter((entry) => !entry.operationId.startsWith("update_"))
       .map((entry) => entry.operationId),
-  ).toEqual(["list", "get", "update", "pause", "resume", "cancel", "run_now"]);
+  ).toEqual(["list", "get", "update", "set_schedule_reasoning", "pause", "resume", "cancel", "run_now"]);
   for (const operation of operations) {
     expect(operation.approval).toBe("request_policy");
     expect(operation.input.additionalProperties).toBe(false);

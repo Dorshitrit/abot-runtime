@@ -14,6 +14,25 @@ function valueAtPath(config: Record<string, any>, path: string[]) {
 }
 
 describe("Config Workspace request-runner v2", () => {
+  test("offers only registered calibration steps when raw JSON still names a retired step", () => {
+    const steps = { "spark_home.html": "old-model", "worker.result": "default" };
+    const files = {
+      requestRunner: { config: { models: { defaults: { steps } } } },
+    };
+    const rendering = createConfigFieldRendering({
+      state: {
+        configDashboard: {
+          modelSteps: ["worker.result", "supervisor.response"],
+          files,
+        },
+      },
+    });
+    expect(rendering.configStepOptions()).toEqual([
+      "supervisor.response",
+      "worker.result",
+    ]);
+  });
+
   test("offers raw targets, model profiles, invocation profiles, and calibration slots", () => {
     const state = {
       configDashboard: {
@@ -65,6 +84,10 @@ describe("Config Workspace request-runner v2", () => {
 
     const targets = rendering.configStepTargetOptions();
 
+    expect(rendering.configStepOptions()).toEqual([
+      "supervisor.response",
+      "tool_payload.raw",
+    ]);
     expect(targets).toEqual([...new Set(targets)]);
     expect(targets).toEqual(
       expect.arrayContaining([

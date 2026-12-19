@@ -5,7 +5,7 @@ import { renderAutomationRunHistory, revealSelectedAutomationRun } from "../../w
 import { createAutomationLiveView } from "../../web-ui/app/components/automations/live-view.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { createAutomationRunHistoryControls } from "../../web-ui/app/components/automations/run-history-controls.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function historyFixture() {
   const document = { activeElement: null } as ConstructorParameters<typeof FakeElement>[1];

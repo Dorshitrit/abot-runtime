@@ -67,7 +67,8 @@ export class ModelStepAttempt {
           assertCurrent: this.input.assertCurrent,
           onRetry: this.input.onProviderRetry,
           identity: { requestId: request.requestId, modelStep: params.modelStep, invocationId: this.identity.invocationId },
-          invoke: () => request.modelGatewayClient.invoke({
+          streamRepetition: params.streamRepetition,
+          invoke: (stream) => request.modelGatewayClient.invoke({
             onIssue: modelIssueObserver({ requestId: request.requestId,
               invocationId: this.identity.invocationId, modelStep: params.modelStep,
               onEvent: this.input.onContextEvent }),
@@ -80,14 +81,18 @@ export class ModelStepAttempt {
               ? { modelPreference: request.modelPreference }
               : {}),
             ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
-            abortSignal: this.input.stepAbort.signal,
+            ...stream,
             debugRequestId: request.requestId,
             ...(request.sessionId ? { promptCacheScope: request.sessionId } : {}),
             ...projectProviderFormat(params, messages),
             ...(params.structuredOutputRepair
               ? { structuredOutputRepair: params.structuredOutputRepair }
               : {}),
-            onThinking: this.input.onThinking,
+            onThinking: params.streamRepetition
+              ? (delta) => {
+                  if (!stream.abortSignal.aborted) this.input.onThinking(delta);
+                }
+              : this.input.onThinking,
           }),
         }),
       ),

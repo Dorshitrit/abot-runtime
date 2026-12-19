@@ -1,8 +1,9 @@
 import { agentTablesContract, isRequestOnlyTableResult } from "./agent-tables/tool-contract.js";
+import { tableHistoryProjection } from "./agent-tables/history-projection.js";
 import { codeModeContract } from "./code-mode/tool-contract.js";
 import { informationBasketToolContract } from "./information-basket/tool-contract.js";
 import type { ToolNormalInvocationContract, ToolNormalInvocationOperation } from "../../capabilities/tool-types.js";
-import { schedulingToolContract } from "./scheduling/tool-contract.js";
+import { scheduleTargetOperations, schedulingModelInput, schedulingToolContract } from "./scheduling/tool-contract.js";
 import { automationModelToolContract } from "./automations/model-tool-contract.js";
 import { automationBuilderToolContract } from "./automation-builder/tool-contract.js";
 import { knowledgeSkillsToolContract } from "./knowledge-skills/tool-contract.js";
@@ -11,27 +12,72 @@ type CoreToolContract = Readonly<{
   name: string;
   normalInvocation: ToolNormalInvocationContract;
   readApproval: "request_policy" | "automatic";
+  delegationDescription?: string;
+  operationSearchTerms?: ReadonlyMap<string, string>;
+  relatedReads?: ReadonlyMap<string, string>;
+  modelInput?(operation: ToolNormalInvocationOperation): ToolNormalInvocationOperation["input"];
   requestOnlyResult?(controls: Readonly<Record<string, unknown>>): boolean;
+  history?: Readonly<{ content(text: string): string; target(text: string): string }>;
 }>;
 
 function coreToolContract(
   name: string,
   normalInvocation: ToolNormalInvocationContract,
-  readApproval: CoreToolContract["readApproval"] = "request_policy",
-  requestOnlyResult?: CoreToolContract["requestOnlyResult"],
+  options: Partial<Omit<CoreToolContract, "name" | "normalInvocation">> = {},
 ): CoreToolContract {
-  return Object.freeze({ name, normalInvocation, readApproval, requestOnlyResult });
+  return Object.freeze({ name, normalInvocation, ...options, readApproval: options.readApproval ?? "request_policy" });
 }
 
 /** One source for native definitions and their reserved plugin identities. */
 export const CORE_TOOL_CONTRACTS = Object.freeze({
   codeMode: coreToolContract("code_mode", codeModeContract),
-  informationBasket: coreToolContract("information_basket", informationBasketToolContract, "automatic"),
-  skills: coreToolContract("abot_skills", knowledgeSkillsToolContract, "automatic"),
-  agentTables: coreToolContract("agent_tables", agentTablesContract, "request_policy", isRequestOnlyTableResult),
-  scheduling: coreToolContract("schedules", schedulingToolContract),
-  automations: coreToolContract("automations", automationModelToolContract),
-  automationBuilder: coreToolContract("automation_builder", automationBuilderToolContract),
+  informationBasket: coreToolContract("information_basket", informationBasketToolContract, { readApproval: "automatic" }),
+  skills: coreToolContract("abot_skills", knowledgeSkillsToolContract, {
+    readApproval: "automatic",
+    operationSearchTerms: new Map([["list_skills", "procedures"]]),
+  }),
+  agentTables: coreToolContract("agent_tables", agentTablesContract, {
+    requestOnlyResult: isRequestOnlyTableResult, history: tableHistoryProjection,
+  }),
+  scheduling: coreToolContract("schedules", schedulingToolContract, {
+    modelInput: schedulingModelInput,
+    operationSearchTerms: new Map([
+      ["create_timer", "countdown"],
+      ["create_once", "one single"],
+      ["create_interval", "periodic"],
+      ["create_daily", "day everyday"],
+      ["create_weekly", "week"],
+      ["create_monthly", "month"],
+      ["list", "show view upcoming"],
+      ["get", "history"],
+      ["update_timer", "reschedule countdown"],
+      ["update_once", "reschedule one single"],
+      ["update_interval", "reschedule periodic"],
+      ["update_daily", "reschedule day everyday"],
+      ["update_weekly", "reschedule week"],
+      ["update_monthly", "reschedule month"],
+      ["set_schedule_reasoning", "thinking"],
+      ["pause", "suspend disable recurring"],
+      ["resume", "reactivate unpause"],
+      ["cancel", "remove delete stop"],
+      ["run_now", "trigger immediately"],
+    ]),
+    relatedReads: new Map(scheduleTargetOperations.map(operation => [operation.operationId, "list"])),
+    delegationDescription: "Run tasks and reminders once or on a recurring schedule. Calendar events belong to calendar tools.",
+  }),
+  automations: coreToolContract("automations", automationModelToolContract, {
+    operationSearchTerms: new Map([
+      ["list_drafts", "saved"],
+      ["read_draft", "workflow"],
+      ["validate_draft", "workflow"],
+    ]),
+  }),
+  automationBuilder: coreToolContract("automation_builder", automationBuilderToolContract, {
+    operationSearchTerms: new Map([
+      ["create_automation_draft", "build workflow"],
+      ["apply_automation_draft_changes", "edit workflow"],
+    ]),
+  }),
 });
 
 const coreTools = Object.values(CORE_TOOL_CONTRACTS);
@@ -40,9 +86,41 @@ const coreByOperation: ReadonlyMap<string, CoreToolContract> = new Map(coreTools
   core => core.normalInvocation.operations.map(({ operationId }) => [operationId, core] as const),
 ));
 
+function coreOperationOwner(toolName: string, operationId: string) {
+  const core = coreByOperation.get(operationId);
+  if (core?.name !== toolName) return undefined;
+  return core;
+}
+
+/** Only the native owner of an offered operation can describe it for delegation. */
+export function coreToolDelegationDescription(toolName: string, operationId: string): string | undefined {
+  return coreOperationOwner(toolName, operationId)?.delegationDescription;
+}
+
+export function coreToolSearchTerms(toolName: string, operationId: string): string | undefined {
+  return coreOperationOwner(toolName, operationId)?.operationSearchTerms?.get(operationId);
+}
+
+export function coreToolRelatedRead(toolName: string, operationId: string): string | undefined {
+  return coreOperationOwner(toolName, operationId)?.relatedReads?.get(operationId);
+}
+
+/** The execution contract stays intact for calls already awaiting approval. */
+export function projectCoreModelInput(toolName: string, operation: ToolNormalInvocationOperation) {
+  const core = coreOperationOwner(toolName, operation.operationId);
+  return core?.modelInput?.(operation) ?? operation.input;
+}
+
 /** A settled execution retains its policy even if approval resume no longer grants this tool. */
 export function isRequestOnlyToolResult(operationId: string, controlsJson: string): boolean {
   return coreByOperation.get(operationId)?.requestOnlyResult?.(JSON.parse(controlsJson)) ?? false;
+}
+
+/** Compacted receipts retain the reserved operation ID but no adapter. */
+export function coreToolHistoryProjection(operationId: unknown, toolName?: string) {
+  if (typeof operationId !== "string") return undefined;
+  const owner = toolName === undefined ? coreByOperation.get(operationId) : coreOperationOwner(toolName, operationId);
+  return owner?.history;
 }
 
 /** Core policy only; public plugins cannot opt out of request approval. */

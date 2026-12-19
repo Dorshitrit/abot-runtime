@@ -20,7 +20,6 @@
   }
   :root[data-navigation="icons"] .rail-scroll-frame .rail-actions::-webkit-scrollbar { display: none; }
   :root[data-navigation="icons"] .workspace-rail:has(.rail-scroll-frame) .rail-spacer { display: none; }
-  :root[data-navigation="icons"] .workspace-rail .rail-button .rail-icon { background: transparent; }
 
   :root[data-navigation="icons"] .workspace-rail .rail-scroll-frame[data-rail-overflow="true"] > .rail-scroll-button {
     display: flex;

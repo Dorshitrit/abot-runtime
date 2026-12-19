@@ -42,6 +42,7 @@ test("a blocked agent with an uncertain effect cannot skip into an independent s
     mode: "full_access", operations: [operation], actionId: "test-grant" });
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await f.scheduler.tick();
   await expect.poll(async () => {
     const status = (await studio.getRun(run.id)).status;
     return ["pending", "running", "stopping"].includes(status) ? "active" : status;

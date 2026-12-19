@@ -47,6 +47,8 @@ export type AgentPluginOperationManifest = Readonly<{
 export type AgentPluginCapabilityManifest = Readonly<{
   requiredPermissionMode?: import("../capabilities/tool-permission-mode.js").ToolRequiredPermissionMode;
   description: string;
+  /** Optional search metadata for this capability. Up to 16 nonempty terms or phrases of up to 64 characters each. */
+  searchKeywords?: readonly string[];
   routingCapability: ToolRoutingCapability;
   controlsRefinement?: ToolControlsRefinement;
   catalogGroups?: readonly ToolCatalogGroup[];

@@ -15,7 +15,14 @@ type WorkflowJob = Readonly<{
   name?: string;
   needs?: readonly string[];
   env?: Readonly<Record<string, string>>;
-  steps: readonly Readonly<{ name?: string; run?: string; if?: string; "timeout-minutes"?: number }>[];
+  strategy?: { matrix: { shard: string } };
+  steps: readonly Readonly<{
+    name?: string;
+    run?: string;
+    if?: string;
+    "timeout-minutes"?: number;
+    env?: Readonly<Record<string, string>>;
+  }>[];
 }>;
 const workflow = parse(
   readFileSync(resolve(".github/workflows/ci.yml"), "utf8"),
@@ -132,6 +139,28 @@ describe("CI workflow execution policy", () => {
     expect(workflow.on.push.branches).toEqual(["main"]);
     expect([...workflow.jobs.validate.needs!].sort()).toEqual([...heavyJobs].sort());
     expect(Object.keys(workflow.jobs).sort()).toEqual([...heavyJobs, "validate", "windows-compatibility"].sort());
+  });
+
+  it.each<[CiScenario, number]>([
+    [{ action: "labeled", label: "run-ci" }, 6],
+    [{ manual: "false" }, 6],
+    [{ privateRepository: false }, 2],
+    [{ eventName: "push", ref: "refs/heads/main", privateRepository: false }, 2],
+    [{ eventName: "workflow_dispatch" }, 2],
+    [{ eventName: "workflow_dispatch", privateRepository: false }, 2],
+  ])("matches the test matrix and required evidence for %j", (scenario, count) => {
+    const tests = workflow.jobs.tests;
+    expect(expressionBoolean(tests.if, scenario)).toBe(true);
+    const shards = evaluateCiExpression(tests.strategy!.matrix.shard, scenario).value;
+    assert.ok(shards instanceof data.Array);
+    expect(shards.values().map(shard => shard.number())).toEqual(
+      Array.from({ length: count }, (_, index) => index + 1),
+    );
+    const verify = workflow.jobs.validate.steps.find(step => step.name === "Verify complete test inventory");
+    for (const env of [tests.env, verify?.env]) {
+      assert.ok(env?.SHARD_COUNT);
+      expect(evaluateCiExpression(env.SHARD_COUNT, scenario).value.number()).toBe(count);
+    }
   });
 
   it("only starts Windows when explicitly selected in Run workflow", () => {

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { createDefaultToolRegistry } from "../default-environment-adapters.js";
 import { loadPublicRuntimeConfig } from "./public-runtime-config-fixture.js";
 
 const roots: string[] = [];

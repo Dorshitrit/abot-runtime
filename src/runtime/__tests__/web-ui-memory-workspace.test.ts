@@ -59,21 +59,25 @@ class MemoryElement extends ContextElement {
 function memoryDom() {
   const root = new MemoryElement("section");
   const memoriesTab = new MemoryElement("button");
+  const candidatesTab = new MemoryElement("button");
   const setupTab = new MemoryElement("button");
   const memories = new MemoryElement("div");
+  const candidates = new MemoryElement("div");
   const setup = new MemoryElement("div");
   const recordDraft = new MemoryElement("textarea");
   const setupDraft = new MemoryElement("input");
   memoriesTab.dataset.memoryTab = "memories";
+  candidatesTab.dataset.memoryTab = "candidates";
   setupTab.dataset.memoryTab = "setup";
   memories.dataset.memoryPanel = "memories";
+  candidates.dataset.memoryPanel = "candidates";
   setup.dataset.memoryPanel = "setup";
   recordDraft.value = "Unsaved memory edit";
   setupDraft.value = "Unsubmitted embedding model";
   memories.appendChild(recordDraft);
   setup.appendChild(setupDraft);
-  root.append(memoriesTab, setupTab, memories, setup);
-  return { root, memoriesTab, setupTab, memories, setup, recordDraft, setupDraft };
+  root.append(memoriesTab, candidatesTab, setupTab, memories, candidates, setup);
+  return { root, memoriesTab, candidatesTab, setupTab, memories, candidates, setup, recordDraft, setupDraft };
 }
 
 describe("Memory workspace tabs", () => {
@@ -83,6 +87,7 @@ describe("Memory workspace tabs", () => {
     dom.recordDraft.addEventListener("change", saveDraft);
     createMemoryWorkspace({ root: dom.root });
     expect(dom.memories.hidden).toBe(false);
+    expect(dom.candidates.hidden).toBe(true);
     expect(dom.setup.hidden).toBe(true);
     expect(dom.memoriesTab.getAttribute("aria-selected")).toBe("true");
     expect(dom.memoriesTab.tabIndex).toBe(0);
@@ -111,6 +116,12 @@ describe("Memory workspace tabs", () => {
     createMemoryWorkspace({ root: dom.root });
     const preventDefault = vi.fn();
     dom.memoriesTab.dispatch("keydown", { key: "ArrowRight", preventDefault });
+    expect(dom.candidates.hidden).toBe(false);
+    expect(dom.candidatesTab.focus).toHaveBeenCalledOnce();
+    expect(dom.candidatesTab.getAttribute("aria-selected")).toBe("true");
+    expect(dom.memories.hidden).toBe(true);
+    dom.candidatesTab.dispatch("keydown", { key: "ArrowRight", preventDefault });
+    expect(dom.candidates.hidden).toBe(true);
     expect(dom.setup.hidden).toBe(false);
     expect(dom.setupTab.focus).toHaveBeenCalledOnce();
     expect(dom.setupTab.tabIndex).toBe(0);
@@ -123,9 +134,9 @@ describe("Memory workspace tabs", () => {
     expect(dom.memories.hidden).toBe(false);
     dom.memoriesTab.dispatch("keydown", { key: "End", preventDefault });
     expect(dom.setup.hidden).toBe(false);
-    expect(preventDefault).toHaveBeenCalledTimes(5);
+    expect(preventDefault).toHaveBeenCalledTimes(6);
     dom.setupTab.dispatch("keydown", { key: "Tab", preventDefault });
-    expect(preventDefault).toHaveBeenCalledTimes(5);
+    expect(preventDefault).toHaveBeenCalledTimes(6);
   });
 
   test("external activation is explicit about focus and invalid tabs leave the current panel visible", () => {

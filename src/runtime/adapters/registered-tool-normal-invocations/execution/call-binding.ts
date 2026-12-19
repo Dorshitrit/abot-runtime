@@ -35,6 +35,7 @@ export function materializeCall(
 export function resolveExactTargetOperation(
   registrations: readonly RegisteredToolNormalInvocation[],
   call: ToolCall,
+  savedApproval?: ToolNormalInvocationOperation,
 ):
   | Readonly<{ ok: true; binding: BoundOperation }>
   | Readonly<{
@@ -54,7 +55,7 @@ export function resolveExactTargetOperation(
     };
   }
   const matches = registration.contract.operations.filter((operation) =>
-    matchesMaterializedCall(operation, call, registration.adapter),
+    matchesMaterializedCall(operation, call, registration.adapter, savedApproval === operation),
   );
   if (matches.length !== 1) {
     return {
@@ -178,6 +179,7 @@ function matchesMaterializedCall(
   operation: ToolNormalInvocationOperation,
   call: ToolCall,
   adapter: ToolCallAdapter | undefined,
+  savedApproval: boolean,
 ): boolean {
   const params = call.params;
   const publicNames = Object.keys(operation.input.properties);
@@ -197,8 +199,26 @@ function matchesMaterializedCall(
       .filter((name) => Object.hasOwn(params, name))
       .map((name) => [name, params[name]]),
   );
-  if (!validateToolNormalInvocationInput(operation, publicInput).ok) {
+  const matchesCurrent = validateToolNormalInvocationInput(operation, publicInput).ok;
+  if (!matchesCurrent && !savedApproval) return false;
+  if (!matchesCurrent && !matchesPriorPayloadInput(operation, call, publicInput, adapter)) return false;
+  return validateInvocationPayload(operation, adapter, call) === undefined;
+}
+
+/** Validate an older sealed payload without changing its call, fingerprint or approval. */
+function matchesPriorPayloadInput(
+  operation: ToolNormalInvocationOperation,
+  call: ToolCall,
+  input: Record<string, unknown>,
+  adapter: ToolCallAdapter | undefined,
+): boolean {
+  if (!operation.payload || !adapter?.payloadContent || !adapter.savedPayloadOmissions) return false;
+  try {
+    const omitted = adapter.savedPayloadOmissions(call);
+    if (!omitted.length || omitted.some(name => Object.hasOwn(input, name))) return false;
+    const required = operation.input.required.filter(name => !omitted.includes(name));
+    return validateToolNormalInvocationInput({ ...operation, input: { ...operation.input, required } }, input).ok;
+  } catch {
     return false;
   }
-  return validateInvocationPayload(operation, adapter, call) === undefined;
 }

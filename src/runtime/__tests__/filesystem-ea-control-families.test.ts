@@ -25,7 +25,7 @@ test("installed EA registry declares read families and preserves mutation contra
   ]);
   expect(request.executor.operations.map(({ operation }) => operation.operationId).sort())
     .toEqual(["create_text", "edit_text", "insert_text_after", "read_text"]);
-  for (const [id, names] of [["create_text", ["path"]], ["edit_text", ["path", "range_ref"]], ["insert_text_after", ["path", "range_ref"]]] as const) {
+  for (const [id, names] of [["create_text", ["path"]], ["edit_text", ["path", "range_ref"]], ["insert_text_after", ["path", "range_ref", "placement"]]] as const) {
     const operation = request.executor.operations.find(({ operation }) => operation.operationId === id)!.operation;
     expect(operation.input).not.toHaveProperty("anyOf");
     expect(operation.input.required).toEqual(names);

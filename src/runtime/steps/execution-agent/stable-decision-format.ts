@@ -29,6 +29,7 @@ import {
 /** Structural offers follow the live contract; numeric limits and evidence remain runtime-validated. */
 export type StableExecutionAgentDecisionFormatOptions = Readonly<{
   allowToolSearch?: boolean;
+  searchTargetDescription?: string;
   referenceAction?: ExecutionAgentDecisionContractOptions["referenceAction"];
   skillRead?: ExecutionAgentDecisionContractOptions["skillRead"];
   codeModeEntryOperationIds?: readonly string[];
@@ -55,6 +56,7 @@ export function projectStableExecutionDecisionFormat(
 ): ModelGatewayJsonSchemaFormat {
   return createStableExecutionAgentDecisionFormat({
     allowToolSearch: contract.allowToolSearch === true,
+    searchTargetDescription: contract.searchTargetDescription,
     referenceAction: contract.referenceAction,
     skillRead: contract.skillRead,
     codeModeEntryOperationIds: contract.codeModeEntryOperationIds,
@@ -103,7 +105,7 @@ export function createStableExecutionAgentDecisionFormat(
     });
     variants.push(stableDecisionObject({ ...(recall.properties as ExecutionDecisionSchema), ...presentation }));
   }
-  if (options.allowToolSearch) add("search_tools", toolSearchProperties);
+  if (options.allowToolSearch) add("search_tools", toolSearchProperties(options.searchTargetDescription));
   if (options.referenceAction) add(options.referenceAction.name, referenceActionProperties(options.referenceAction));
   if (options.skillRead) add("read_skills", skillReadProperties(options.skillRead));
   add("respond");

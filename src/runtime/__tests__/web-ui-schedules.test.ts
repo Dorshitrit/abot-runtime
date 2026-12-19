@@ -28,7 +28,7 @@ function scheduleClient() {
 }
 
 describe("schedules management", () => {
-  test.each(["full_access", "full_plus"])(
+  test.each(["ask", "full_access", "full_plus"])(
     "serializes the selected %s authority for creation and permission-only editing",
     (mode) => {
       const data = new FormData();
@@ -39,11 +39,16 @@ describe("schedules management", () => {
       data.set("toolPermissionMode", mode);
       const input = scheduleFormInput(data);
       expect(input.toolPermissionMode).toBe(mode);
-      expect(scheduleUpdateInput({ ...input }, { ...initial })).toEqual(
-        mode === "full_access" ? {} : { toolPermissionMode: mode },
+      expect(scheduleUpdateInput({ ...input }, { ...initial }, 5)).toEqual(
+        mode === "full_access" ? {} : { toolPermissionMode: mode, expectedRevision: 5 },
       );
     },
   );
+
+  test("refuses a permission change without the reviewed revision", () => {
+    expect(() => scheduleUpdateInput({ toolPermissionMode: "full_plus" }, { toolPermissionMode: "ask" }))
+      .toThrow("scheduler_job_revision_conflict");
+  });
 
   test("sends explicit FULL+ on create/edit only to an advertising server", async () => {
     const requestApi = vi.fn(async () => ({}));

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only component.
 import { createDailyReviewDialog } from "../../web-ui/app/components/home-guidance/daily-review.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const savedMemory = {
   id: "memory-1",

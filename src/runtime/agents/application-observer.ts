@@ -1,11 +1,11 @@
 import { hasAgentWorkToReconcile } from "./work-reconciliation.js";
-import type { AgentApplicationDetail, AgentApplicationService } from "./application-contracts.js";
+import type { AgentApplicationDetail, AgentApplicationService, AgentPollRunner } from "./application-contracts.js";
 
 /** Poll existing receipts only. Continuation is owned by the already accepted mission. */
 export function createAgentApplicationObserver(input: {
   application: Pick<AgentApplicationService, "snapshot" | "refresh">;
   onSnapshot?: (revision: number, agents: readonly AgentApplicationDetail[]) => Promise<void>;
-  runTick?: (operation: () => Promise<void>) => Promise<void>;
+  runTick?: AgentPollRunner;
   onError?: (error: unknown) => void;
 }) {
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -14,14 +14,18 @@ export function createAgentApplicationObserver(input: {
   async function tick(): Promise<void> {
     if (stopped) return;
     if (pending) return pending;
-    const inspect = async () => {
+    const inspect = async (beginWork?: () => void) => {
       const snapshot = await input.application.snapshot();
       for (const detail of snapshot.agents) {
         if (stopped) return;
-        if (hasAgentWorkToReconcile(detail))
-          await input.application.refresh(detail.agent.id);
+        if (!hasAgentWorkToReconcile(detail)) continue;
+        beginWork?.();
+        await input.application.refresh(detail.agent.id);
       }
-      if (!stopped) await input.onSnapshot?.(snapshot.revision, snapshot.agents);
+      if (!stopped && input.onSnapshot) {
+        beginWork?.();
+        await input.onSnapshot(snapshot.revision, snapshot.agents);
+      }
       errorReported = false;
     };
     const task = input.runTick ? input.runTick(inspect) : inspect();

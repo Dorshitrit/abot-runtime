@@ -6,12 +6,13 @@ import type {
 import type { SchedulerScheduleInput } from "../../scheduler/contracts.js";
 import {
   scheduleDetailProperties,
+  scheduleJobId,
   scheduleTextField,
   scheduleTimingProperties,
 } from "./tool-input-properties.js";
 
 const editableJobProperties = {
-  jobId: scheduleTextField(200),
+  jobId: scheduleJobId,
   ...scheduleDetailProperties,
   ...modelReasoningControlProperties,
   modelProfileId: scheduleTextField(200),
@@ -27,7 +28,7 @@ function updateScheduleOperation(
 ): ToolNormalInvocationOperation {
   return {
     operationId: `update_${kind}`,
-    summary: `Replace this conversation's Job recurrence; ask for missing timing. Omit timeZone, modelProfileId and agentMode to retain saved settings. Omit reasoningMode to retain its setting for the same model; inherit clears it. Other modes require numeric reasoning support. ${timingSummary}`,
+    summary: `Change timing. Match the saved schedule kind unless the user requests a different recurrence. Ask for missing timing. Omitted settings are retained. ${timingSummary}`,
     effect: "mutating",
     approval: "request_policy",
     fixedParams: { action: "update", scheduleKind: kind },
@@ -50,7 +51,7 @@ export const scheduleUpdateOperations: readonly ToolNormalInvocationOperation[] 
     {
       operationId: "update",
       summary:
-        "Edit this conversation's Job title, prompt, model, mode or time zone, retaining recurrence. Use a kind-specific update to replace timing. modelProfileId must name an available configured model; omitted settings retain saved values. Omit reasoningMode to retain its setting for the same model; inherit clears it. Other modes require numeric reasoning support.",
+        "Edit a Job's title, prompt, model, mode or time zone, retaining recurrence. Use the matching kind-specific update to change timing. Omitted settings retain saved values. Switching models inherits the new profile's reasoning settings.",
       effect: "mutating",
       approval: "request_policy",
       fixedParams: { action: "update" },

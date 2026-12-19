@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, relative } from "node:path";
 import { LocalRuntimeWebBackend } from "../../../web-ui/local-runtime-backend.js";
+import { processDebugLogger } from "../../observability/debug-logger.js";
 import { createModelSetupFixture } from "./model-setup-fixture.js";
 
 export async function createInputValidationFixture() {
@@ -44,6 +45,7 @@ export async function createInputValidationFixture() {
       await new Promise<void>((done, reject) =>
         server.close((error) => (error ? reject(error) : done())),
       );
+      await processDebugLogger.drain();
       await fixture.cleanup();
     },
   };

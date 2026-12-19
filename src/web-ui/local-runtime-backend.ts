@@ -23,8 +23,6 @@ import { WebNotificationRoutes } from "./notifications/routes.js";
 import { WebTableRoutes } from "./local-runtime/table-routes.js";
 import { DesktopNotificationDelivery } from "./notifications/desktop-delivery.js";
 import { validateRuntimeQueueTarget } from "./client-state/queue-target.js";
-import { createSavedAppearanceReferenceReader } from "./client-state/appearance-reference.js";
-import { createSparkHomeChangeNotifier } from "./local-runtime/spark-home-notifications.js";
 
 export type { LocalRuntimeBackendOptions } from "./local-runtime/contracts.js";
 
@@ -59,11 +57,9 @@ export class LocalRuntimeWebBackend {
       unavailable: (id) => console.error(`Chat event association unavailable for ${id}.`),
     });
     this.environments = new RuntimeEnvironmentRegistry(resolvedOptions, {
-      homeAppearance: createSavedAppearanceReferenceReader(options.rootDir ?? process.cwd()),
       requestOptions: (run) => requests.scheduledRequestOptions(run),
       publish: this.ordinaryEvents.publish,
       publishLearning: createLearningChangeNotifier(clients),
-      publishSparkHome: createSparkHomeChangeNotifier(clients),
       publishInformationBasket: (environmentId) =>
         createWorkspaceChangeNotifier(clients)(environmentId, ["information-basket"]),
     });

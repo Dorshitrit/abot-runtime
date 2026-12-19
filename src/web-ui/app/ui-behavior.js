@@ -39,7 +39,6 @@ export function normalizeWorkspaceDestination(value) {
     .toLowerCase();
   if (destination === "notifications") return "notifications";
   if (destination === "schedules") return "schedules";
-  if (destination === "agents") return "agents";
   if (destination === "spaces") return "spaces";
   if (destination === "automations") return "automations";
   if (destination === "learning") return "learning";
@@ -47,7 +46,7 @@ export function normalizeWorkspaceDestination(value) {
   if (destination === "skills") return "skills";
   if (destination === "tables") return "tables";
   if (destination === "resources") return "resources";
-  if (destination === "home") return "home";
+  if (destination === "home" || destination === "agents") return "home";
   if (destination === "models") return "models";
   if (destination === "plugins") return "plugins";
   return destination === "config" ? "config" : "chat";

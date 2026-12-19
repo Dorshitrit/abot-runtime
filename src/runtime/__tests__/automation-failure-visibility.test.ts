@@ -31,6 +31,7 @@ async function runTextAgent(fixture: Fixture, limits: Partial<AutomationLimits> 
   });
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status,
     { timeout: 5_000, interval: 10 }).toMatch(/^(succeeded|failed)$/u);
   return studio.getRun(run.id);
@@ -108,6 +109,7 @@ test("a third control-authoring call is blocked before the tool and retains the 
     mode: "full_access", operations: [operation], actionId: "test-grant" });
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status,
     { timeout: 5_000, interval: 10 }).toBe("failed");
   expect(failure).toHaveBeenCalledWith("automation_model_call_limit_reached");
@@ -139,6 +141,7 @@ test("an exhausted tool limit retains attempted usage separately from verified t
     mode: "full_access", operations: [operation], actionId: "test-grant" });
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status,
     { timeout: 5_000, interval: 10 }).toBe("failed");
   const saved = await studio.getRun(run.id);

@@ -76,8 +76,19 @@ export async function runSocketConnectionCli(args: string[]): Promise<void> {
   let legacy: ReturnType<typeof resolveConfiguredRuntimeConnection>;
   try { legacy = resolveConfiguredRuntimeConnection(config, defaultConfig.runtimeId, rootDir); }
   catch { console.warn("Existing Socket connection configuration needs attention."); }
-  const manage = <T>(operation: (client: SocketConnectionManagement) => Promise<T>) =>
-    withSocketConnectionManagement(config, operation, legacy);
+  const manage = async <T>(operation: (client: SocketConnectionManagement) => Promise<T>) => {
+    try {
+      return await withSocketConnectionManagement(config, operation, legacy);
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "local_runtime_identity_mismatch") throw error;
+      throw new Error(
+        "The CLI configuration differs from the running ABot instance (local_runtime_identity_mismatch). " +
+        "Run this command from the same directory with the same settings as `abot start`. " +
+        "If you set MODEL_GATEWAY_URL, use the same URL and port here.",
+        { cause: error },
+      );
+    }
+  };
   if (options.command === "connect") {
     const bundle = readPrivateConnectionJson(resolve(rootDir, options.file!));
     const { target, current } = await manage(async client => ({

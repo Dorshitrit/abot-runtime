@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   createDefaultSkillProvider,
   createDefaultToolRegistry,
-} from "../default-adapters.js";
+} from "../default-environment-adapters.js";
 import { loadConfiguredRuntimePlugins } from "../plugins/loader.js";
 import type { RuntimeConfig } from "../ports.js";
 

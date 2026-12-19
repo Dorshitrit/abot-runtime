@@ -1,7 +1,7 @@
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { createDefaultToolRegistry } from "../default-environment-adapters.js";
 import { discoverAgentPluginManifests } from "../plugins/manifest-discovery.js";
 import { loadConfiguredRuntimePlugins } from "../plugins/loader.js";
 import {

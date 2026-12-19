@@ -7,7 +7,7 @@ import { createPassiveLearningHome } from "../../web-ui/app/components/passive-l
 // @ts-expect-error Browser-only controller has no declaration surface.
 import { createPassiveLearningController } from "../../web-ui/app/controllers/passive-learning-controller.js";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function learningStatus(enabled = true, processingPaused = false) {
   return {
@@ -73,7 +73,7 @@ describe("independent passive learning controls", () => {
     h.snapshot.status.preferences.enabled = false;
     h.snapshot.status.state = "off";
     h.view.render(h.snapshot);
-    expect(h.root.querySelector("[data-learning-state]")?.textContent).toBe("Collection stopped");
+    expect(h.root.querySelector("[data-learning-state]")?.textContent).toBe("Stopped");
     expect(h.root.querySelector("[data-learning-pending]")?.textContent).toBe("3 waiting");
     expect(h.root.querySelector("[data-learning-processing-toggle]")?.disabled).toBe(false);
     expect(h.root.querySelector("[data-learning-processing-status]")?.textContent).toContain("existing schedule");
@@ -85,7 +85,7 @@ describe("independent passive learning controls", () => {
     expect(h.configure).toHaveBeenLastCalledWith({ processingPaused: true });
     h.snapshot.status.preferences.processingPaused = true;
     h.view.render(h.snapshot);
-    expect(h.root.querySelector("[data-learning-processing-toggle]")?.textContent).toBe("Start learning");
+    expect(h.root.querySelector("[data-learning-processing-toggle]")?.textContent).toBe("Resume learning");
     expect(h.root.querySelector("[data-learning-pending]")?.textContent).toBe("3 waiting");
     expect(h.root.querySelector("[data-learning-retention]")?.textContent).toContain("24 hours");
     h.root.querySelector("[data-learning-processing-toggle]")!.dispatch("click");

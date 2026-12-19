@@ -263,7 +263,7 @@ describe("request attachment resolution", () => {
       [
         "Summarize this",
         "",
-        "Attached files available through the document reader tool:",
+        "Attached files:",
         '- id="att-brief" name="brief.pdf" mime="application/pdf" bytes=8',
       ].join("\n"),
     );

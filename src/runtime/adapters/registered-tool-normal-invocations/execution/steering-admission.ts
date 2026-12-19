@@ -6,10 +6,10 @@ import {
 import { rejectNormalInvocation } from "../shared/rejection.js";
 import { requestNormalInvocationApproval } from "./approval.js";
 
-export function workerDispatchRejection(
+export function steeringDispatchRejection(
   freshness: WorkerCapabilityExecutionFreshness | undefined,
 ) {
-  if (freshness?.token.kind !== "worker_steering_v1") return undefined;
+  if (!freshness) return undefined;
   if (freshness.isCurrent()) return undefined;
   return rejectNormalInvocation(
     STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION,
@@ -17,33 +17,32 @@ export function workerDispatchRejection(
   );
 }
 
-export async function resolveApprovalBeforeWorkerDispatch(
+export async function resolveApprovalBeforeDispatch(
   input: Parameters<typeof requestNormalInvocationApproval>[0],
   freshness?: WorkerCapabilityExecutionFreshness,
 ): ReturnType<typeof requestNormalInvocationApproval> {
-  if (freshness?.token.kind !== "worker_steering_v1")
-    return requestNormalInvocationApproval(input);
+  if (!freshness) return requestNormalInvocationApproval(input);
   input.abortSignal.throwIfAborted();
-  const initial = workerDispatchRejection(freshness);
+  const initial = steeringDispatchRejection(freshness);
   if (initial) return { ok: false, rejection: initial };
-  const waiting = new AbortController();
-  const abort = () => waiting.abort(input.abortSignal.reason);
-  input.abortSignal.addEventListener("abort", abort, { once: true });
-  const unsubscribe =
-    freshness.subscribe?.(() =>
-      waiting.abort(new Error(STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION)),
-    ) ?? (() => {});
+  // Preserve the owner's cancellation signal when there is no live steering channel.
+  const waiting = freshness.subscribe ? new AbortController() : undefined;
+  const abort = () => waiting?.abort(input.abortSignal.reason);
+  if (waiting) input.abortSignal.addEventListener("abort", abort, { once: true });
+  const unsubscribe = freshness.subscribe?.(() =>
+    waiting?.abort(new Error(STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION)),
+  );
   try {
     const result = await requestNormalInvocationApproval({
       ...input,
-      abortSignal: waiting.signal,
+      abortSignal: waiting?.signal ?? input.abortSignal,
     });
     input.abortSignal.throwIfAborted();
-    const rejection = workerDispatchRejection(freshness);
+    const rejection = steeringDispatchRejection(freshness);
     return rejection ? { ok: false, rejection } : result;
   } catch (error) {
     input.abortSignal.throwIfAborted();
-    const rejection = workerDispatchRejection(freshness);
+    const rejection = steeringDispatchRejection(freshness);
     if (!rejection) throw error;
     input.onEvent?.("tool.approval.rejected", {
       ...(input.executionId ? { executionId: input.executionId } : {}),
@@ -55,7 +54,7 @@ export async function resolveApprovalBeforeWorkerDispatch(
     });
     return { ok: false, rejection };
   } finally {
-    unsubscribe();
-    input.abortSignal.removeEventListener("abort", abort);
+    unsubscribe?.();
+    if (waiting) input.abortSignal.removeEventListener("abort", abort);
   }
 }

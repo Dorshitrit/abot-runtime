@@ -68,7 +68,7 @@ function assertAboveCompactionThreshold(input: KnowledgeModelInput) {
 
 test("EA retains discovery when opening knowledge pushes context above the compaction threshold", async () => {
   const f = await fixture("execution-agent-v1");
-  const prompt = "Consult the named reference. " + "Context detail. ".repeat(1800);
+  const prompt = "Consult the named reference. " + "Context detail. ".repeat(1760);
   await f.run(prompt, [
     { step: "execution.decision", output: input => {
       assertCatalog(input);

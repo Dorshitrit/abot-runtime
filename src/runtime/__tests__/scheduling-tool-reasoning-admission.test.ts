@@ -26,9 +26,13 @@ async function fixture() {
   f.config.models!.providers!.local.type = "openai";
   f.config.models!.profiles!["scheduled-model"].supportsThinking = true;
   const module = createSchedulingToolModule(f.scheduler, f.config, async () => undefined);
+  const binding = await module.adapter!.executionBinding!(
+    { tool: "schedules", params: { action: "create" } },
+    { sessionId: sharedState.currentSessionId, toolPermissionMode: "full_access" },
+  );
   const create = (extra: Record<string, unknown> = {}) => module.implementation({
     action: "create", scheduleKind: "timer", ...controls, ...extra,
-  }, { sharedState });
+  }, { sharedState, executionAuthority: { toolPermissionMode: "full_access", executionIdentity: binding.identity } });
   const edit = async (jobId: string, extra: Record<string, unknown>) => {
     const params = { action: "update", jobId, ...extra };
     const binding = await module.adapter!.executionBinding!({ tool: "schedules", params }, {

@@ -14,6 +14,7 @@ import { FileAgentStateStore } from "./file-store.js";
 import { createAgentModelBinding } from "./model-binding.js";
 import { createAgentApplication } from "./application-service.js";
 import { createAgentApplicationObserver } from "./application-observer.js";
+import type { AgentPollRunner } from "./application-contracts.js";
 import { createAgentChatUpdates } from "./chat-updates.js";
 import { createAgentCoordinationPort } from "./coordination-port.js";
 import { createAgentDeletion } from "./deletion.js";
@@ -44,7 +45,7 @@ async function ensureABot(store: FileAgentStateStore, config: RuntimeConfig): Pr
 
 type WorkspaceServices = Pick<RuntimeEnvironmentServices, "config" | "sessions" | "attachments">;
 export function createAgentWorkspaceHost(services: WorkspaceServices, requests: RuntimeRequestHandler,
-  changed: (revision: number) => void, runTick?: (operation: () => Promise<void>) => Promise<void>) {
+  changed: (revision: number) => void, runTick?: AgentPollRunner) {
   const config = effectiveAgentConfiguration(services.config);
   const directory = join(config.paths.runtimeDir, "agents");
   const store = new FileAgentStateStore(join(directory, "state.json"));
@@ -96,7 +97,7 @@ export function createAgentWorkspaceHost(services: WorkspaceServices, requests: 
       const { sessions } = await store.read();
       await cleanup.record(id, sessions.filter(binding => binding.agentId === id).map(binding => binding.sessionId));
     },
-    onRecoveryError: () => console.error("An Agent deletion is pending. Retry deletion in the Agents workspace."),
+    onRecoveryError: () => console.error("An Agent deletion is pending. Retry deletion from Home."),
   });
   let stopping: Promise<void> | undefined;
   const approvals = createAgentWorkspaceApprovals(application, work, services.sessions);

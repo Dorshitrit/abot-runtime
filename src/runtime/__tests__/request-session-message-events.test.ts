@@ -13,7 +13,7 @@ import {
   createRuntimeConfig,
   disposeCompositionFixtures,
 } from "./support/runtime-composition-fixture.js";
-import { createSchedulerTestGate } from "./support/scheduler-runtime-fixture.js";
+import { createSchedulerTestGate } from "./support/scheduler-test-gate.js";
 
 vi.mock("../request/runner.js", () => ({ runRequestRunner: vi.fn() }));
 

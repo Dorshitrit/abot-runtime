@@ -4,6 +4,14 @@ import type { ConversationToolAction, ToolActivityField } from "./tool-activity-
 export interface ToolActivityEvent {
   command?: ConversationToolAction["command"];
   fileReference?: ConversationFileReference;
+  scheduleCreated?: {
+    id: string;
+    title: string;
+    mode: "ask" | "full_access" | "full_plus";
+    kind: string;
+    firstRunAt: string;
+    timeZone: string;
+  };
   skillRead?: true;
   sandboxCommand?: true;
   name: string;

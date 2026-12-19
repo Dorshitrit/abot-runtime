@@ -12,20 +12,17 @@ import type {
 } from "../../scheduler/contracts.js";
 import { resolveModelSelection } from "../../model/model-selection.js";
 import { requireCreateCalendarTimeZone } from "./create-time-zone.js";
-import { requireAvailableScheduleModel } from "./model-validation.js";
+import { requireAvailableScheduleModel, scheduleReasoningPatch } from "./model-validation.js";
 import { createSchedulerJobPage } from "./job-list-page.js";
+import { scheduleCaller, ScheduleUnavailableError } from "./schedule-access.js";
+import { scheduleDetails, scheduleMutationReceipt, scheduleRunStatus } from "./schedule-receipts.js";
 import { SCHEDULING_TOOL_EVENT_PRESENTATION } from "./event-presentation.js";
+import { requireScheduleText as requireText } from "./tool-input-properties.js";
 import {
   createSchedulingExecutionAdapter,
-  isScheduleTargetMutation,
-  requireScheduleExecutionGuard,
+  requireScheduleBinding,
+  resolveScheduleTarget,
 } from "./execution-binding.js";
-
-function requireText(value: unknown, field: string): string {
-  if (typeof value !== "string") throw new Error(`schedule_${field}_required`);
-  if (!value.trim()) throw new Error(`schedule_${field}_required`);
-  return value.trim();
-}
 
 function scheduleInput(
   params: Record<string, unknown>,
@@ -100,7 +97,7 @@ export function createSchedulingToolModule(
   async function execute(
     params: Record<string, unknown>,
     context?: ToolExecutionContext,
-  ): Promise<unknown> {
+  ): Promise<{ value: unknown; eventMeta?: Record<string, unknown> }> {
     await ready();
     context?.abortSignal?.throwIfAborted();
     const sessionId = requireText(
@@ -108,10 +105,12 @@ export function createSchedulingToolModule(
       "session",
     );
     const action = requireText(params.action, "action");
-    if (action === "list") {
-      const jobs = await service.list({ sessionId });
-      return createSchedulerJobPage(jobs, params);
-    }
+    const authority = context?.executionAuthority;
+    const caller = scheduleCaller(sessionId, config.runtimeId, authority?.toolPermissionMode);
+    if (action === "list" || action === "create")
+      requireScheduleBinding(caller, action, authority);
+    if (action === "list")
+      return { value: createSchedulerJobPage(await service.list(), params, caller, config) };
     if (action === "create") {
       requireCreateCalendarTimeZone(params);
       const request = context?.sharedState?.requestContext;
@@ -120,8 +119,9 @@ export function createSchedulingToolModule(
         modelPreference: request?.modelPreference,
         modelPolicy: config.models,
       });
-      return service.create({
+      const created = await service.create({
         sessionId,
+        toolPermissionMode: caller.mode,
         title: requireText(params.title, "title"),
         prompt: requireText(params.prompt, "prompt"),
         modelProfileId: requireText(
@@ -135,31 +135,35 @@ export function createSchedulingToolModule(
           : Intl.DateTimeFormat().resolvedOptions().timeZone,
         schedule: scheduleInput(params),
       });
+      return scheduleMutationReceipt(created, config);
     }
-    const id = requireText(params.jobId, "job_id");
-    const job = await service.get(id);
-    if (!job) throw new Error("schedule_job_not_found");
-    if (job.sessionId !== sessionId) throw new Error("schedule_job_not_found");
-    if (action === "get")
-      return {
-        job,
-        runs: [...(await service.listRuns(id, { limit: 20 }))].reverse(),
-      };
-    if (!isScheduleTargetMutation(action)) throw new Error("schedule_action_unknown");
-    const guard = requireScheduleExecutionGuard(job, action, context?.executionAuthority);
-    if (action === "update")
-      return service.update(id, updateInput(params, config, job.modelProfileId), guard);
-    if (action === "pause") return service.pause(id, guard);
-    if (action === "resume") return service.resume(id, guard);
-    if (action === "cancel") return service.cancel(id, guard);
-    return service.runNow(id, guard);
+    const job = await resolveScheduleTarget(service, caller, action, params.jobId);
+    context?.abortSignal?.throwIfAborted();
+    requireScheduleBinding(caller, action, authority, job);
+    const { id } = job;
+    if (action === "get") {
+      const recent = await service.listRuns(id, { limit: 20 });
+      return { value: scheduleDetails(job, recent, caller, config) };
+    }
+    const guard = { sessionId: job.sessionId, expectedRevision: job.revision };
+    if (action === "update" || action === "set_schedule_reasoning") {
+      const patch = action === "update"
+        ? updateInput(params, config, job.modelProfileId)
+        : scheduleReasoningPatch(config, job.modelProfileId, params);
+      return scheduleMutationReceipt(await service.update(id, patch, guard), config);
+    }
+    if (action === "pause" || action === "resume" || action === "cancel")
+      return scheduleMutationReceipt(await service[action](id, guard), config);
+    if (action === "run_now") return { value: scheduleRunStatus(await service.runNow(id, guard)) };
+    throw new Error("schedule_action_unknown");
   }
 
   return {
     definition: {
       name: CORE_TOOL_CONTRACTS.scheduling.name,
+      searchKeywords: ["reminders", "alarms", "scheduled tasks"],
       description:
-        "Core local schedules for the current conversation: create, inspect, edit, pause, resume, cancel and run now. Scheduled requests run with FULL permissions using their saved model.",
+        "Create schedules with this request's model and tool access. Manage schedules across chats at equal or lower tool access. Each schedule runs in its original chat.",
       routingCapability: "semantic_mutation",
       catalogGroups: ["scheduling"],
       developmentRoles: ["auxiliary"],
@@ -167,7 +171,7 @@ export function createSchedulingToolModule(
       eventPresentation: SCHEDULING_TOOL_EVENT_PRESENTATION,
     },
     normalInvocation: CORE_TOOL_CONTRACTS.scheduling.normalInvocation,
-    adapter: createSchedulingExecutionAdapter(service, ready),
+    adapter: createSchedulingExecutionAdapter(service, ready, config.runtimeId),
     async implementation(params, context) {
       try {
         const result = await execute(params, context);
@@ -175,9 +179,10 @@ export function createSchedulingToolModule(
           params.action !== "list" && params.action !== "get";
         return {
           ok: true,
-          content: JSON.stringify(result),
+          content: JSON.stringify(result.value),
           producedNewInformation: true,
           data: {
+            ...(result.eventMeta ? { eventMeta: result.eventMeta } : {}),
             mutationEvidence: isScheduleMutation,
             currentStateEvidence: true,
           },
@@ -187,7 +192,7 @@ export function createSchedulingToolModule(
         return {
           ok: false,
           content: message,
-          error: message,
+          error: error instanceof ScheduleUnavailableError ? error.code : message,
           producedNewInformation: false,
         };
       }

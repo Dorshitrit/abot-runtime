@@ -91,9 +91,9 @@ The production path is:
    Adjacent context uses spare space within the shared search budget. Line numbers refer to saved tool output.
    The bounded source catalog includes recently selected receipts, and search also reaches
    older receipts after compaction or approval resume. Checkpoint summary matches identify sources for inspection.
-   Selected findings stay available within each model's input budget across actions in the same run
-   until the next compaction or steering update. Earlier hits require unchanged source receipts.
-   A new activation drops prior misses and repeated searches check the updated evidence.
+   Selected findings stay eligible within budget until the next compaction. After steering, EA decisions
+   can reuse unchanged hits as historical evidence. Authors require fresh selection. Earlier search
+   coverage and misses cannot establish what the new direction requires.
    File and controls authors can also receive retrieved excerpts from verified compacted
    sources already available to that author. For controls this requires explicit evidence selection.
    Optional excerpts yield to required input. Lookups read settled evidence without executing the originating capability.
@@ -129,9 +129,9 @@ may stop, change the remaining work and tool allocation, or delegate a fresh
 Worker. A Planner retires its old unfinished remainder without marking it done
 or blocked. The Worker never receives the updates as expanded authority.
 Root and resumed Planner decisions made against an older inbox version are
-discarded before dispatch and recomputed with current messages. Other role and
-EA steering behavior remains unchanged. The runtime transports updates and
-hands off control mechanically; their meaning remains the caller's decision.
+discarded before dispatch and recomputed with current messages. In EA, steering
+also wakes a live approval wait and prevents stale dispatch. Already dispatched
+actions settle before the next decision interprets the updates alongside their results.
 
 The bridge and Web UI backend call `handleRunRequest(...)` through this path.
 Do not add another runner, request classifier, profile router, or fallback
@@ -475,10 +475,10 @@ The role-call ledger separately supervises pre-execution reconsideration. Its
 stable identity is derived from steering version, single/batch shape,
 capability IDs, canonical selection controls, and the effective working
 directory; presentation intent, cause wording, and catalog scope are excluded.
-The first matching selection is tracked, the second carries a passive warning,
-the third carries a passive intervention notice, and the fourth is atomically
-rejected. A separate total budget warns at six, intervenes at seven, and
-rejects at eight so changing or alternating selections cannot evade the bound.
+The first two matching selections are tracked. The third carries a passive
+warning, the fourth an intervention notice, and the fifth is rejected atomically.
+A separate total budget warns at seven, intervenes at eight, and rejects at
+nine so changing or alternating selections cannot evade the bound.
 Only the immediately following Execution Agent decision sees warning metadata;
 capability refinement and response composition do not. New steering or an
 accepted mechanical progress transition resets this pre-execution epoch and
@@ -898,9 +898,9 @@ responsibilities to `runtime-environment`, `runtime-host-environment` and
 `runtime-host-lifecycle`; caller-supplied stores and registries remain injected.
 
 `application.services.scheduler` provides create/list/get/update/pause/resume/
-cancel/runNow and run history. Model calls bind the current conversation and
-model mechanically; the Web page selects an existing conversation and model.
-Each scheduled run enters the ordinary request handler with FULL permissions,
+cancel/runNow and run history. Tool creation binds the current chat, model
+and request permissions. The Web page lets users choose all three.
+Each scheduled run enters the ordinary request handler with its saved permissions,
 its saved model, current canonical history, and one persisted trigger message.
 The trigger's immutable `schedule` reference identifies the Job and Run; its
 message content is the exact historical prompt. Provenance comes from an internal
@@ -945,13 +945,13 @@ offline behavior, cancellation, and local ownership locking. Stopping does not
 drain active model requests or retry interrupted work. This lifecycle does not
 start a separate model loop or alter the Supervisor/Worker/Execution Agent roles.
 
-The conversation-scoped `schedules.list` tool returns at most 100 Jobs per page,
-newest first, without their stored prompts. Pass `nextCursor` as `cursor` to
-continue until it is null; `omittedCount` describes the entries after that page.
-A stale cursor fails explicitly and requires listing from the beginning. This
-passive listing never schedules or executes work; `get` resolves an exact Job ID.
-`get` requests the latest 20 runs from storage before loading their payloads and
-returns that bounded history in chronological order, without pruning older runs.
+EA offers `schedules.list` with Job ID actions. It runs on request. Pages contain
+up to 100 Jobs, newest first, without prompts. Pass `nextCursor` as `cursor` until null.
+Restart on stale cursor. Ask and Full always explain their scope. Only Jobs at or
+below caller access in this environment are counted and manageable across chats and
+projects. Edits preserve ownership and access. Receipts omit chat identifiers.
+`get` includes the saved task and permitted statuses among the last 20 runs.
+Only the original chat sees historical text. Each run retains its own access level.
 
 Creation is projected as six flat operations (`create_timer`, `create_once`,
 `create_interval`, `create_daily`, `create_weekly`, `create_monthly`). Each fixes
@@ -961,9 +961,11 @@ Missing required timing is rejected before dispatch; model and conversation
 binding remain owned by the active request. Recurrence changes use six matching
 `update_*` operations with complete required timing and fixed action/kind.
 The plain `update` operation edits metadata while retaining the recurrence;
-omitted time zone, model and mode retain their saved values. The scheduling tool
-has 19 operations under the shared 32-operation contract limit. Other management
-operations and the underlying scheduler service keep their existing contracts.
+omitted time zone, model and mode retain their saved values. Receipts show timing
+in the Job's zone with explicit offsets for instants. Storage and events keep UTC.
+Ordinary model calls inherit or retain reasoning settings. `set_schedule_reasoning`
+changes them explicitly for a supported target or clears an override with `inherit`.
+Previously prepared calls still use the full execution contract for validation.
 
 `SchedulerService.listRuns` preserves complete chronological results when no
 query is supplied. Optional cursor/limit queries return bounded newest-first

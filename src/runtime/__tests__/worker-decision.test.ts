@@ -2260,10 +2260,7 @@ describe("generic Worker no-tool decision contract", () => {
       return current;
     };
     const second = await GENERIC_WORKER_EXECUTOR.execute({
-      context: request,
-      call: activeCall(),
-      ledger,
-      availableChildRoleIds: [],
+      context: request, call: activeCall(), ledger, availableChildRoleIds: [],
       continuation: first.continuation,
     });
     expect(second).toMatchObject({
@@ -2279,12 +2276,16 @@ describe("generic Worker no-tool decision contract", () => {
     ) {
       throw new Error("second coalesced capability continuation missing");
     }
-    const intervention = await GENERIC_WORKER_EXECUTOR.execute({
-      context: request,
-      call: activeCall(),
-      ledger,
-      availableChildRoleIds: [],
+    await expect(GENERIC_WORKER_EXECUTOR.execute({
+      context: request, call: activeCall(), ledger, availableChildRoleIds: [],
       continuation: second.continuation,
+    })).resolves.toEqual({
+      kind: "continue",
+      continuation: { kind: "capability_execution", executionId: "capability-execution-3" },
+    });
+    const intervention = await GENERIC_WORKER_EXECUTOR.execute({
+      context: request, call: activeCall(), ledger, availableChildRoleIds: [],
+      continuation: { kind: "capability_execution", executionId: "capability-execution-3" },
     });
     expect(intervention).toMatchObject({
       kind: "continue",
@@ -2311,17 +2312,12 @@ describe("generic Worker no-tool decision contract", () => {
         "The runtime stopped a persistently repeated operation after intervention.",
     });
 
-    expect(prepare).toHaveBeenCalledTimes(8);
-    expect(preparedExecute).toHaveBeenNthCalledWith(
-      1,
-      "capability-execution-1",
-    );
-    expect(preparedExecute).toHaveBeenNthCalledWith(
-      2,
-      "capability-execution-2",
-    );
+    expect(prepare).toHaveBeenCalledTimes(10);
+    expect(preparedExecute).toHaveBeenNthCalledWith(1, "capability-execution-1");
+    expect(preparedExecute).toHaveBeenNthCalledWith(2, "capability-execution-2");
+    expect(preparedExecute).toHaveBeenNthCalledWith(3, "capability-execution-3");
     expect(directExecute).not.toHaveBeenCalled();
-    expect(ledger.current().state.capabilityExecutions).toHaveLength(2);
+    expect(ledger.current().state.capabilityExecutions).toHaveLength(3);
   });
 
   test("projects warning and intervention receipts while keeping the Worker on its role", async () => {
@@ -2370,20 +2366,20 @@ describe("generic Worker no-tool decision contract", () => {
         input.messages as readonly Readonly<{ content: string }>[],
         "runtime_worker_assignment",
       );
-      if (modelInvocation === 3) {
+      if (modelInvocation === 4) {
         expect(assignment.operationSupervision).toEqual([
           expect.objectContaining({
             kind: "runtime_operation_supervision_v1",
             stage: "warning",
-            originExecutionId: "capability-execution-2",
+            originExecutionId: "capability-execution-3",
           }),
         ]);
-      } else if (modelInvocation === 4) {
+      } else if (modelInvocation === 5) {
         expect(assignment.operationSupervision).toEqual([
           expect.objectContaining({
             kind: "runtime_operation_supervision_v1",
             stage: "intervention",
-            originExecutionId: "capability-execution-2",
+            originExecutionId: "capability-execution-3",
           }),
         ]);
       } else {
@@ -2418,10 +2414,7 @@ describe("generic Worker no-tool decision contract", () => {
     };
 
     const first = await GENERIC_WORKER_EXECUTOR.execute({
-      context: request,
-      call: activeCall(),
-      ledger,
-      availableChildRoleIds: [],
+      context: request, call: activeCall(), ledger, availableChildRoleIds: [],
     });
     if (
       first.kind !== "continue" ||
@@ -2430,10 +2423,7 @@ describe("generic Worker no-tool decision contract", () => {
       throw new Error("first capability continuation missing");
     }
     const second = await GENERIC_WORKER_EXECUTOR.execute({
-      context: request,
-      call: activeCall(),
-      ledger,
-      availableChildRoleIds: [],
+      context: request, call: activeCall(), ledger, availableChildRoleIds: [],
       continuation: first.continuation,
     });
     if (
@@ -2442,12 +2432,16 @@ describe("generic Worker no-tool decision contract", () => {
     ) {
       throw new Error("second capability continuation missing");
     }
-    const intervention = await GENERIC_WORKER_EXECUTOR.execute({
-      context: request,
-      call: activeCall(),
-      ledger,
-      availableChildRoleIds: [],
+    await expect(GENERIC_WORKER_EXECUTOR.execute({
+      context: request, call: activeCall(), ledger, availableChildRoleIds: [],
       continuation: second.continuation,
+    })).resolves.toEqual({
+      kind: "continue",
+      continuation: { kind: "capability_execution", executionId: "capability-execution-3" },
+    });
+    const intervention = await GENERIC_WORKER_EXECUTOR.execute({
+      context: request, call: activeCall(), ledger, availableChildRoleIds: [],
+      continuation: { kind: "capability_execution", executionId: "capability-execution-3" },
     });
     expect(intervention).toMatchObject({
       kind: "continue",
@@ -2479,8 +2473,8 @@ describe("generic Worker no-tool decision contract", () => {
       summary:
         "The runtime stopped a persistently repeated operation after intervention.",
     });
-    expect(preparedExecute).toHaveBeenCalledTimes(2);
-    expect(prepare).toHaveBeenCalledTimes(4);
-    expect(modelInvocation).toBe(4);
+    expect(preparedExecute).toHaveBeenCalledTimes(3);
+    expect(prepare).toHaveBeenCalledTimes(5);
+    expect(modelInvocation).toBe(5);
   });
 });

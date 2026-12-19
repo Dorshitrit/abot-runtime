@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createStepTimeoutFeature } from "../../web-ui/app/step-timeout-feature.js";
 import { bindContextReplayEvents, captureContextReplayScope } from "../../web-ui/app/lib/context-window-replay.js";
 import { createPlanLifecycleHarness } from "./support/web-ui-plan-lifecycle-harness.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 // Persisted runtime events intentionally contain neither environment nor sessionId.
 const timeout = {

@@ -181,7 +181,8 @@ export function createSchedulesWorkspace({
           onCancel: actions.cancelEdit,
         }),
       );
-      details.querySelector('[name="title"]').focus();
+      const focus = snapshot.editor.focusPermissions ? "toolPermissionMode" : "title";
+      details.querySelector(`[name="${focus}"]`).focus();
       return;
     }
     editorIdentity = null;

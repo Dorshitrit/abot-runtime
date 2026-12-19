@@ -9,7 +9,7 @@ import { renderAutomationNodeInspector } from "../../web-ui/app/components/autom
 import { createAutomationsWorkspace } from "../../web-ui/app/components/automations/workspace.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { changeAutomationBindingKind, handleAutomationBindingClick } from "../../web-ui/app/components/automations/binding-editor.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const step = (id: string, title: string, kind = "agent") => ({
   id, title, kind,

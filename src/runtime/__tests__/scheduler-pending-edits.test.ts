@@ -61,6 +61,8 @@ afterEach(async () => {
 });
 describe("scheduler pending edit preservation", () => {
   it.each([
+    ["ask", "full_plus"],
+    ["full_plus", "ask"],
     ["full_access", "full_plus"],
     ["full_plus", "full_access"],
   ] as const)(

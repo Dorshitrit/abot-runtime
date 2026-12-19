@@ -2,7 +2,7 @@ import type { ComposerDraft, ComposerDrafts, ComposerScope } from "./composer-dr
 import type { ComposerDraftInput, ComposerDraftView, ComposerInputSurface } from "./composer-draft-view.js";
 
 export interface ComposerWorkspaceDom {
-  composerInput: ComposerDraftInput;
+  composerInput: ComposerDraftInput & { placeholder?: string };
   composerForm: HTMLElement;
   runtimeSetupGuide?: HTMLElement;
 }

@@ -4,27 +4,46 @@ import { candidateActionsMarkup } from "./candidate-actions.js";
 
 const pageSize = 20;
 const views = new WeakMap();
+const promotionNote = "Save useful candidates yourself, or let automatic promotion wait for two independent reinforcements. Scores are model judgments, not probabilities.";
 
-export function learningKnowledgeMarkup() {
-  return `<div class="co-worker-knowledge" data-learning-knowledge>
-    <section class="co-worker-knowledge-column" aria-label="Candidates">
-      <div class="co-worker-knowledge-heading"><div><h4>Candidates <span data-learning-candidate-count></span></h4>
-        <p>Patterns from conversations and computer activity.</p></div><span data-learning-threshold></span></div>
+export function candidateListMarkup({ showPromotionNote = true } = {}) {
+  return `
       <p class="co-worker-knowledge-note" data-learning-candidate-note role="status" hidden></p>
       <div class="co-worker-knowledge-list" data-learning-candidates></div>
-      <p class="co-worker-knowledge-note">Not used as memory yet. Save useful candidates yourself, or let automatic promotion wait for two independent reinforcements. Scores are model judgments, not probabilities.</p>
+      ${showPromotionNote ? `<p class="co-worker-knowledge-note">${promotionNote}</p>` : ""}
       <nav class="co-worker-knowledge-pagination" data-learning-pagination aria-label="Candidate pages" hidden>
         <button type="button" data-learning-knowledge-page="previous" aria-label="Previous candidates">Previous</button>
         <span data-learning-page-summary aria-live="polite"></span>
         <button type="button" data-learning-knowledge-page="next" aria-label="Next candidates">Next</button>
-      </nav>
+      </nav>`;
+}
+
+export function learningKnowledgeMarkup() {
+  return `<div class="co-worker-knowledge" data-learning-knowledge>
+    <section class="co-worker-knowledge-column" aria-label="Candidates">
+      <div class="spark-knowledge-heading">
+        <h4>Candidates <span data-learning-candidate-count></span></h4>
+        <button type="button" data-learning-promotion-info aria-expanded="false" aria-controls="learning-promotion-note">
+          <span data-learning-threshold></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5m0-9v.1"></path></svg>
+        </button>
+        <p id="learning-promotion-note" data-learning-promotion-note hidden>ABot can use candidates for learning before they become saved memories. ${promotionNote}</p>
+        <p>Patterns from conversations and computer activity.</p>
+      </div>
+      ${candidateListMarkup({ showPromotionNote: false })}
     </section>
     <section class="co-worker-knowledge-column" aria-label="Established memory">
-      <div class="co-worker-knowledge-heading"><div><h4>Established memory</h4>
-        <p>Recent memories <span data-learning-saved-count></span></p></div>
-        <button type="button" data-learning-memories>Manage memories</button></div>
-      <div class="co-worker-knowledge-list" data-learning-saved></div>
-      <p class="co-worker-knowledge-note" data-learning-history-note>Recent context from your activity. Manage memories opens the full list.</p>
+      <div class="spark-knowledge-heading">
+        <h4>Established memory <span data-learning-saved-count></span></h4>
+        <p>Recent memories learned from activity.</p>
+      </div>
+      <div class="spark-recent-memories">
+        <div class="co-worker-knowledge-list" data-learning-saved></div>
+        <button type="button" data-learning-memories aria-describedby="learning-history-note">Manage memories
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"></path></svg>
+        </button>
+        <span class="sr-only" id="learning-history-note" data-learning-history-note>Manage memories opens the full list.</span>
+      </div>
     </section>
   </div>`;
 }
@@ -32,6 +51,14 @@ export function learningKnowledgeMarkup() {
 export function renderLearningKnowledge(root, snapshot) {
   const host = root.querySelector("[data-learning-knowledge]");
   if (!host) return;
+  const threshold = boundedScore(snapshot.status?.preferences?.maturation?.promotionScore) ?? 90;
+  setText(host, "[data-learning-threshold]", `Promote at ${threshold}`);
+  setText(host, "[data-learning-candidate-count]", String(snapshot.candidates?.length ?? 0));
+  const view = renderCandidateList(root, snapshot, host);
+  renderMemories(view);
+}
+
+export function renderCandidateList(root, snapshot, host = root) {
   let view = views.get(root);
   if (!view || view.host !== host || view.environmentId !== snapshot.environmentId) {
     view = { host, page: 0, environmentId: snapshot.environmentId };
@@ -39,13 +66,19 @@ export function renderLearningKnowledge(root, snapshot) {
   }
   view.snapshot = snapshot;
   renderCandidates(view);
-  renderMemories(view);
+  return view;
 }
 
 export function handleKnowledgeClick(root, event) {
-  const button = event.target.closest?.("button[data-learning-knowledge-page]");
+  const button = event.target.closest?.("button[data-learning-knowledge-page], button[data-learning-promotion-info]");
   const view = views.get(root);
   if (!button || !view || !view.host.contains(button) || button.disabled) return false;
+  if (button.hasAttribute("data-learning-promotion-info")) {
+    const note = view.host.querySelector("[data-learning-promotion-note]");
+    note.hidden = !note.hidden;
+    button.setAttribute("aria-expanded", String(!note.hidden));
+    return true;
+  }
   const direction = button.dataset.learningKnowledgePage;
   if (direction !== "previous" && direction !== "next") return false;
   event.preventDefault();
@@ -59,9 +92,6 @@ function renderCandidates(view) {
   const candidates = Array.isArray(snapshot.candidates) ? snapshot.candidates : [];
   view.page = Math.max(0, Math.min(view.page, Math.ceil(candidates.length / pageSize) - 1));
   const offset = view.page * pageSize;
-  const threshold = boundedScore(snapshot.status?.preferences?.maturation?.promotionScore) ?? 90;
-  setText(host, "[data-learning-threshold]", `Promote at ${threshold}`);
-  setText(host, "[data-learning-candidate-count]", String(candidates.length));
   const note = snapshot.candidateActionError || (snapshot.candidateError ? `Candidates could not be refreshed: ${snapshot.candidateError}` : "");
   setText(host, "[data-learning-candidate-note]", note);
   host.querySelector("[data-learning-candidate-note]").hidden = !note;
@@ -82,13 +112,20 @@ function renderMemories(view) {
   const { snapshot, host } = view;
   const memories = Array.isArray(snapshot.status?.recentMemories) ? snapshot.status.recentMemories : [];
   setText(host, "[data-learning-saved-count]", memories.length ? String(memories.length) : "");
-  const empty = !snapshot.status ? snapshot.statusError ? "Saved insights could not be loaded." : "Loading saved insights…"
-    : "No recent memories learned from activity. Open Manage memories to see everything already saved.";
   const markup = memories.length ? memories.map((memory) => `<article class="co-worker-record">
     ${recordContentMarkup(memory.content)}
     <div class="co-worker-record-meta">${timeMarkup("Saved", memory.createdAt)}</div>
-  </article>`).join("") : `<p class="co-worker-knowledge-empty">${escapeHtml(empty)}</p>`;
+  </article>`).join("") : emptyMemoryMarkup(snapshot);
   replaceList(view, "memoryMarkup", "[data-learning-saved]", markup);
+}
+
+function emptyMemoryMarkup(snapshot) {
+  if (!snapshot.status) return `<p>${snapshot.statusError ? "Saved insights could not be loaded." : "Loading saved insights…"}</p>`;
+  return `<svg viewBox="0 0 56 50" aria-hidden="true">
+    <path d="M15 8h26M10 13h36"></path>
+    <rect x="5.5" y="18" width="45" height="27" rx="5"></rect>
+    <path d="M34 18v13l4-3 4 3V18M13 29h10m-10 5h15"></path>
+  </svg><p>No recent memories<span class="sr-only"> learned from activity</span></p>`;
 }
 
 function candidateMarkup(candidate, pendingCandidateId) {
@@ -101,7 +138,7 @@ function candidateMarkup(candidate, pendingCandidateId) {
     ${recordContentMarkup(candidate.content)}
     ${candidate.replacement ? '<p class="co-worker-knowledge-note">Suggested update to an existing memory.</p>' : ""}
     <div class="co-worker-record-footer"><span class="co-worker-record-score">${scoreMarkup}</span>
-      ${dates || candidate.reason ? `<details class="co-worker-record-details"><summary>Why this candidate</summary>
+      ${dates || candidate.reason ? `<details class="co-worker-record-details"><summary aria-label="Why this candidate">Why<span> this candidate</span></summary>
         ${candidate.reason ? `<p class="co-worker-record-reason" dir="auto">${escapeHtml(candidate.reason)}</p>` : ""}
         <div class="co-worker-record-meta">${evidenceMarkup}${dates}</div></details>` : ""}
     </div>

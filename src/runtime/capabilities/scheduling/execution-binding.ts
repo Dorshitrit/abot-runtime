@@ -1,55 +1,68 @@
 import { createHash } from "node:crypto";
-import type { ToolPermissionMode } from "../../../capabilities/tool-permission-mode.js";
-import type { ToolCallAdapter, ToolExecutionContext } from "../../../capabilities/tool-types.js";
+import type { ToolCallAdapter, ToolExecutionAuthority } from "../../../capabilities/tool-types.js";
 import type { SchedulerJob, SchedulerService } from "../../scheduler/contracts.js";
-import type { SchedulerJobMutationGuard } from "../../scheduler/job-mutation-guard.js";
+import { requireAccessibleSchedule, scheduleCaller, type ScheduleCaller } from "./schedule-access.js";
+import { scheduleTargetOperations } from "./tool-contract.js";
+import { requireScheduleText } from "./tool-input-properties.js";
 
-const TARGET_MUTATIONS = new Set(["update", "pause", "resume", "cancel", "run_now"]);
-const UNTARGETED_ACTIONS = new Set(["list", "get", "create"]);
+const targetActions = new Set(scheduleTargetOperations.map(operation => operation.fixedParams?.action));
 
-function requireScheduleBindingText(value: unknown, field: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new Error(`schedule_${field}_required`);
-  return value.trim();
+/** Preserve the field order and numeric revision used to bind pending approvals. */
+function scheduleTargetIdentityParts(caller: ScheduleCaller, action: string, job: SchedulerJob) {
+  const parts = [job.sessionId, job.id, job.revision, action, job.toolPermissionMode, caller.mode];
+  if (caller.sessionId !== job.sessionId) parts.push(caller.environmentId, caller.sessionId);
+  return parts;
 }
 
-function scheduleExecutionIdentity(parts: readonly unknown[]): string {
+function scheduleExecutionIdentity(caller: ScheduleCaller, action: string, job?: SchedulerJob): string {
+  const parts = job
+    ? scheduleTargetIdentityParts(caller, action, job)
+    : [caller.sessionId, action, caller.environmentId, caller.mode];
   return createHash("sha256").update(JSON.stringify(["schedules", ...parts])).digest("hex");
 }
 
-function scheduleTargetIdentity(job: SchedulerJob, action: string, mode: ToolPermissionMode): string {
-  return scheduleExecutionIdentity([job.sessionId, job.id, job.revision, action, job.toolPermissionMode, mode]);
+/** Recheck the exact target at execution. An approval cannot replace the caller's permission level. */
+export function requireScheduleBinding(
+  caller: ScheduleCaller,
+  action: string,
+  authority: ToolExecutionAuthority | undefined,
+  job?: SchedulerJob,
+): void {
+  if (!authority?.executionIdentity) throw new Error("schedule_execution_authority_required");
+  if (authority.executionIdentity !== scheduleExecutionIdentity(caller, action, job))
+    throw new Error("schedule_execution_identity_mismatch");
 }
 
-export function isScheduleTargetMutation(action: string): boolean {
-  return TARGET_MUTATIONS.has(action);
-}
-
-function requiresScheduleTargetApproval(mode: ToolPermissionMode, job: SchedulerJob): boolean {
-  if (mode === "full_plus") return false;
-  return job.toolPermissionMode === "full_plus";
+export async function resolveScheduleTarget(
+  service: SchedulerService,
+  caller: ScheduleCaller,
+  action: string,
+  jobId: unknown,
+): Promise<SchedulerJob> {
+  if (!targetActions.has(action)) throw new Error("schedule_action_unknown");
+  const id = requireScheduleText(jobId, "job_id");
+  return requireAccessibleSchedule(caller, await service.get(id));
 }
 
 export function createSchedulingExecutionAdapter(
   service: SchedulerService,
   ready: () => Promise<void>,
+  environmentId: string,
 ): ToolCallAdapter {
   return {
     async executionBinding(call, context) {
       context.abortSignal?.throwIfAborted();
-      const sessionId = requireScheduleBindingText(context.sessionId, "session");
-      const action = requireScheduleBindingText(call.params.action, "action");
-      if (UNTARGETED_ACTIONS.has(action))
-        return { identity: scheduleExecutionIdentity([sessionId, action]) };
-      if (!isScheduleTargetMutation(action)) throw new Error("schedule_action_unknown");
-      const jobId = requireScheduleBindingText(call.params.jobId, "job_id");
+      const sessionId = requireScheduleText(context.sessionId, "session");
+      const caller = scheduleCaller(sessionId, environmentId, context.toolPermissionMode);
+      const action = requireScheduleText(call.params.action, "action");
+      if (action === "list" || action === "create")
+        return { identity: scheduleExecutionIdentity(caller, action) };
       await ready();
       context.abortSignal?.throwIfAborted();
-      const job = await service.get(jobId);
+      const job = await resolveScheduleTarget(service, caller, action, call.params.jobId);
       context.abortSignal?.throwIfAborted();
-      if (!job || job.sessionId !== sessionId) throw new Error("schedule_job_not_found");
       return {
-        identity: scheduleTargetIdentity(job, action, context.toolPermissionMode),
-        requiresApproval: requiresScheduleTargetApproval(context.toolPermissionMode, job),
+        identity: scheduleExecutionIdentity(caller, action, job),
         metadata: {
           scheduleAction: action,
           scheduleJobId: job.id,
@@ -61,24 +74,4 @@ export function createSchedulingExecutionAdapter(
       };
     },
   };
-}
-
-function hasScheduleExecutionAuthority(
-  authority: ToolExecutionContext["executionAuthority"],
-): authority is NonNullable<ToolExecutionContext["executionAuthority"]> {
-  if (!authority?.executionIdentity) return false;
-  return ["ask", "full_access", "full_plus"].includes(authority.toolPermissionMode);
-}
-
-/** Only trusted invocation context can bind a target mutation; model params are never authority. */
-export function requireScheduleExecutionGuard(
-  job: SchedulerJob,
-  action: string,
-  authority: ToolExecutionContext["executionAuthority"],
-): SchedulerJobMutationGuard {
-  if (!hasScheduleExecutionAuthority(authority))
-    throw new Error("schedule_execution_authority_required");
-  if (authority.executionIdentity !== scheduleTargetIdentity(job, action, authority.toolPermissionMode))
-    throw new Error("schedule_execution_identity_mismatch");
-  return { sessionId: job.sessionId, expectedRevision: job.revision };
 }

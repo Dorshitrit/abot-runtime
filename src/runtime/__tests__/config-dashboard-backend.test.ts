@@ -189,6 +189,38 @@ describe("config dashboard backend", () => {
     ).toEqual(updatedRunnerConfig);
   });
 
+  test("keeps retired overrides in raw JSON across saves without advertising them", async () => {
+    rootDir = await mkdtemp(join(tmpdir(), "abot-config-dashboard-retired-"));
+    const configPath = join(rootDir, "runtime.json");
+    const runnerPath = join(rootDir, "runner.json");
+    await writeFile(
+      configPath,
+      JSON.stringify({ requestRunner: { configRef: "./runner.json" } }),
+    );
+    const runner = createRunnerConfig();
+    Object.assign(runner.models.defaults.steps, {
+      "spark_home.plan": "old-model",
+    });
+    runner.steps = { "spark_home.plan": { instructionRefs: ["./missing.md"] } };
+    await writeFile(runnerPath, JSON.stringify(runner));
+
+    const snapshot = await getConfigDashboardSnapshot({ rootDir, configPath });
+    expect(snapshot.modelSteps).not.toContain("spark_home.plan");
+    const file = snapshot.files.requestRunner!;
+    expect(file.config).toEqual(runner);
+    await saveConfigDashboardFile({
+      rootDir,
+      configPath,
+      kind: "requestRunner",
+      expectedRevision: file.revision,
+      config: { ...file.config, stepDefaults: { timeoutMs: 40_000 } },
+    });
+    expect(JSON.parse(await readFile(runnerPath, "utf-8"))).toEqual({
+      ...runner,
+      stepDefaults: { timeoutMs: 40_000 },
+    });
+  });
+
   test("rejects an unsupported runner version before creating a backup", async () => {
     rootDir = await mkdtemp(join(tmpdir(), "abot-config-dashboard-version-"));
     await mkdir(join(rootDir, "local"), { recursive: true });

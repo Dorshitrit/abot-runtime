@@ -88,10 +88,10 @@ export function createSchedulesFeature({
       active = value && client.supportsSchedules();
       controller.setActive(active);
     },
-    async openJob(jobId) {
+    async openJob(jobId, options) {
       if (!client.supportsSchedules()) return false;
       if (!await commitScheduleNavigation()) return false;
-      await controller.openJob(jobId);
+      await controller.openJob(jobId, options);
       return true;
     },
     async createJob(initialValues) {

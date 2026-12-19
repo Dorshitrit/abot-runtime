@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import createCapabilityBriefSource from "../../../plugins/capability-brief/source/index.js";
 import type { ToolAvailabilityEntry } from "../../capabilities/tool-types.js";
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { createDefaultToolRegistry } from "../default-environment-adapters.js";
 import { loadBundledPluginEntrypoint } from "./public-plugin-test-support.js";
 import { loadPublicRuntimeConfig } from "./public-runtime-config-fixture.js";
 

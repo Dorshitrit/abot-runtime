@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only module.
 import { createPassiveLearningFeature } from "../../web-ui/app/passive-learning-feature.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function harness(enabled = false, collectionReason = enabled ? "collection_consent_required" : "") {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];

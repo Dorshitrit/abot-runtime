@@ -87,7 +87,7 @@ test("partial and successive saved approvals keep the remaining card and one row
     ),
   );
   expect(controller.pendingEvents()).toEqual([]);
-  expect(buildConversationStatus({ requestId: "request", streaming: true, events: state.events })?.label).toBe("Working");
+  expect(buildConversationStatus({ requestId: "request", streaming: true, events: state.events })?.label).toBe("Working…");
   current = deliver(
     accepted(
       await f.service.requestLifecycle.commitWait("conversation", {
@@ -163,7 +163,7 @@ test("older saved decisions bind by approval identity and terminal requests clos
   ]);
   expect(actions.every((action) => !action.executed)).toBe(true);
   expect(events).toEqual(original);
-  expect(buildConversationStatus({ requestId: "request", streaming: true, events: events.slice(0, 2) })?.label).toBe("Working");
+  expect(buildConversationStatus({ requestId: "request", streaming: true, events: events.slice(0, 2) })?.label).toBe("Working…");
   expect(
     buildConversationRoleCards({ requestId: "request", events }).flatMap(
       (card) => card.toolActions,

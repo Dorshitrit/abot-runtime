@@ -7,7 +7,7 @@ import type { RemoteAgentCommand } from "../agents/remote-workspace-input.js";
 // @ts-expect-error Browser-only module.
 import { pendingAgentApprovalTargets, renderAgentApprovalTray, renderDelegatedApprovalAttention } from "../../web-ui/app/components/agents/approval-attention.js";
 // @ts-expect-error Browser-only module.
-import { currentOrbitNotice } from "../../web-ui/app/components/agents/orbit-notices.js";
+import { currentAgentNotice } from "../../web-ui/app/components/agents/agent-notices.js";
 // @ts-expect-error Browser-only module.
 import { renderAgentButton } from "../../web-ui/app/components/agents/appearance.js";
 
@@ -25,18 +25,20 @@ test("the visible approval tray deduplicates parent-child attention and opens th
   const tray = renderAgentApprovalTray([parent, child]);
   expect(tray).toContain('data-agent-id="child"'); expect(tray).not.toContain('data-agent-id="parent"');
   expect(tray).toContain("Research &lt;safe&gt;"); expect(tray).toContain("Waiting for your approval");
+  expect(renderAgentApprovalTray([parent, child], new Set(["parent"]))).toBe(tray);
+  expect(renderAgentApprovalTray([parent, child], new Set(["child"]))).toBe("");
   expect(renderAgentApprovalTray([parent, { ...child, mission: { id: "new-task", status: "active" } }])).toBe("");
   expect(renderAgentApprovalTray([parent, { ...child, mission: { id: "child-task", status: "cancelled" } }])).toBe("");
 });
 
-test("parent conversation and orbit both expose the approval without granting from the parent", () => {
+test("parent conversation and Home both expose the approval without granting from the parent", () => {
   const { parent, child } = fixture();
   const markup = renderDelegatedApprovalAttention({ ...parent, agent: { id: "parent" } });
   expect(markup).toContain('data-agent-id="child"'); expect(markup).not.toContain("data-agent-approval=");
-  expect(currentOrbitNotice(parent)).toMatchObject({ kind: "approval", text: "Research <safe> needs your approval" });
-  expect(renderAgentButton(child, 0)).toContain("needs-approval");
-  expect(renderAgentButton(child, 0)).not.toContain("is-working");
-  expect(currentOrbitNotice({ ...parent, mission: { status: "cancelled" } })).toBeNull();
+  expect(currentAgentNotice(parent)).toMatchObject({ kind: "approval", text: "Research <safe> needs your approval" });
+  expect(renderAgentButton(child)).toContain("needs-approval");
+  expect(renderAgentButton(child)).not.toContain("is-working");
+  expect(currentAgentNotice({ ...parent, mission: { status: "cancelled" } })).toBeNull();
 });
 
 test("a delegated hard stop remains a canonical system tray row while the parent chat is open", async () => {

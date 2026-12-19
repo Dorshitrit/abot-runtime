@@ -2,7 +2,8 @@ import type { ToolAvailabilityEntry } from "../../../capabilities/tool-types.js"
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { CapabilityDescriptor } from "../../orchestration/capability-adapters/index.js";
 import type { RoleCallFrame } from "../../orchestration/role-calls/index.js";
-import { discoverySource, findToolMatches, hasNamedMatch } from "../../orchestration/capability-adapters/tool-search.js";
+import { discoverySource, findToolMatches, hasNamedMatch, TOOL_SEARCH_RESULT_LIMIT } from "../../orchestration/capability-adapters/tool-search.js";
+import { relatedToolReads, type ToolSearchReference } from "../../capabilities/tool-availability.js";
 import { resolveRequestWorkerCapabilities, type RequestExecutionScope } from "../../request/execution-scope.js";
 import { codeModeId, type ExecutionCapabilityScope } from "./capability-scope.js";
 import { CORE_TOOL_CONTRACTS } from "../../capabilities/core-tool-contracts.js";
@@ -14,15 +15,57 @@ function isCodeModeLookup(query: string): boolean {
   return name === codeModeId || name === "enter_code_mode" || name === CORE_TOOL_CONTRACTS.codeMode.name;
 }
 
+/** Keep the top match and the highest-ranked consumer of each eligible companion. */
+function withRelatedReads(matches: readonly CapabilityDescriptor[], catalog: readonly CapabilityDescriptor[],
+  reads: ReadonlyMap<string, string>) {
+  if (!matches.length || !reads.size) return matches;
+  let reserved = new Set([matches[0].capabilityId]);
+  const companions = new Map<string, CapabilityDescriptor>();
+  for (const { capabilityId } of matches) {
+    const id = reads.get(capabilityId);
+    if (!id || companions.has(id)) continue;
+    const read = catalog.find(tool => tool.capabilityId === id && tool.effect === "observation");
+    if (!read) continue;
+    const pair = new Set([...reserved, capabilityId, id]);
+    if (pair.size > TOOL_SEARCH_RESULT_LIMIT) continue;
+    reserved = pair;
+    companions.set(id, read);
+  }
+  for (const { capabilityId } of matches) companions.delete(capabilityId);
+  if (!companions.size) return matches;
+  for (const { capabilityId } of matches) {
+    if (reserved.size === TOOL_SEARCH_RESULT_LIMIT) break;
+    reserved.add(capabilityId);
+  }
+  return [...matches.filter(tool => reserved.has(tool.capabilityId)), ...companions.values()];
+}
+
+function directSearchCatalog(catalog: readonly CapabilityDescriptor[], codeModeEnabled: boolean) {
+  return codeModeEnabled ? catalog.filter(tool => tool.capabilityId !== codeModeId) : catalog;
+}
+
+function catalogHint(catalog: readonly CapabilityDescriptor[], unavailable: readonly string[]) {
+  const eligible = catalog.filter(tool => !unavailable.includes(tool.capabilityId));
+  const tools = new Set(eligible.map(tool => tool.capabilityId)).size;
+  if (!tools) return undefined;
+  const groups = new Set(eligible.flatMap(tool => tool.catalogGroups ?? ["other"])).size;
+  const categories = groups === 1 ? "category" : "categories";
+  const operations = tools === 1 ? "tool" : "tools";
+  return `Available catalog: ${groups} ${categories}, ${tools} ${operations}. If none fit, try different keywords.`;
+}
+
 export function resolveToolSearch(request: RequestExecutionScope,
-  { query, ...decision }: Extract<ExecutionAgentDecision, { action: "search_tools" }>,
-  directReader?: CapabilityDescriptor) {
+  { query, target, ...decision }: Extract<ExecutionAgentDecision, { action: "search_tools" }>,
+  directReader?: CapabilityDescriptor, search?: ToolSearchReference) {
   const registry = resolveRequestWorkerCapabilities(request).provider;
   const catalog = registry.getDescriptors();
   const codeModeEnabled = Boolean(registry.getCodeModeOperationIds?.().length);
-  const direct = codeModeEnabled ? catalog.filter(tool => tool.capabilityId !== codeModeId) : catalog;
+  const direct = directSearchCatalog(catalog, codeModeEnabled);
   // A lookup of the execution mode itself discovers no new resource or authority.
-  const matches = codeModeEnabled && isCodeModeLookup(query) ? [] : findToolMatches(direct, query, registry.getAvailableTools?.());
+  const metadata = registry.getAvailableTools?.("search");
+  const ranked = codeModeEnabled && isCodeModeLookup(query) ? [] : findToolMatches(direct, query, metadata);
+  const matches = withRelatedReads(ranked, direct, relatedToolReads(metadata, search));
+  if (target && search && matches.some(item => item.capabilityId === search.operationId)) search.selectTarget(target);
   // A successful search establishes a group scope. Preserve the already offered reader
   // without ranking it, retaining extra tool IDs or admitting it to a script.
   const scoped = matches.length && directReader ? [...matches, directReader] : matches;
@@ -32,7 +75,7 @@ export function resolveToolSearch(request: RequestExecutionScope,
   };
 }
 
-type DiscoveryScope = Pick<ExecutionCapabilityScope, "initialCatalog" | "capabilities" | "authorizedCapabilities" | "codeModeEntryOperationIds" | "codeModeOperationIds">;
+type DiscoveryScope = Pick<ExecutionCapabilityScope, "searchCatalog" | "capabilities" | "indexedReadIds" | "authorizedCapabilities" | "codeModeEntryOperationIds" | "codeModeOperationIds">;
 
 /** A bounded index of read sources from the current request, never an executable offer. */
 function sourceIndex(entries: readonly ToolAvailabilityEntry[], catalog: readonly CapabilityDescriptor[]): ChatMessage | undefined {
@@ -76,31 +119,40 @@ export function projectToolSearchResult(request: RequestExecutionScope, call: Ro
     }) };
   }
   const offer = call.capabilityDiscovery;
-  if (scope.initialCatalog) {
-    const eligible = scope.initialCatalog.filter(tool => !unavailable.includes(tool.capabilityId));
+  const { descriptors, codeModeEnabled } = scope.searchCatalog;
+  if (call.activationCount === 1 && !offer) {
+    const eligible = descriptors.filter(tool => !unavailable.includes(tool.capabilityId));
     return sourceIndex(registry.getAvailableTools?.() ?? [], eligible);
   }
   if (!offer) return undefined;
   const miss = offer.lastMiss;
   const latestMiss = miss?.activationCount === call.activationCount ? miss.query : undefined;
   if (miss && !latestMiss && !offer.capabilityIds.length) return undefined;
-  const modeLookup = Boolean(latestMiss && isCodeModeLookup(latestMiss) && registry.getCodeModeOperationIds?.().length);
+  const modeLookup = Boolean(latestMiss && isCodeModeLookup(latestMiss) && codeModeEnabled);
   const previous = offer.latestMatchCount === undefined ? [] : offer.capabilityIds.slice(offer.latestMatchCount);
   const fresh = scope.capabilities.filter(tool => !previous.includes(tool.capabilityId));
   const descriptionOnly = !latestMiss && fresh.length > 0 &&
     !hasNamedMatch(offer.query, fresh, registry.getAvailableTools?.() ?? []);
   return toolSearchResultMessage(offer.query, scope.capabilities, {
+    catalogHint: catalogHint(directSearchCatalog(descriptors, codeModeEnabled), unavailable),
+    indexedReadIds: scope.indexedReadIds,
     missedQuery: latestMiss, canEnterCodeMode: scope.codeModeEntryOperationIds.length > 0, modeLookup, previous, descriptionOnly,
   });
 }
 
 export function toolSearchResultMessage(query: string | undefined, capabilities: readonly CapabilityDescriptor[], options: {
+  catalogHint?: string;
+  indexedReadIds?: readonly string[];
   missedQuery?: string; canEnterCodeMode?: boolean; modeLookup?: boolean; previous?: readonly string[]; descriptionOnly?: boolean;
 } = {}): ChatMessage {
   const { missedQuery, canEnterCodeMode, modeLookup, previous = [], descriptionOnly } = options;
   return { role: "user", content: JSON.stringify({
     kind: "runtime_tool_search_results_v1", authority: "runtime_registry", query,
     purpose: "tools_available_for_the_current_decision", presenceEffect: "no_new_intent_permission_or_execution",
+    ...(options.indexedReadIds?.length ? { indexedReads: {
+      ids: options.indexedReadIds,
+      use: "For a needed read outside matches, load its controls with search_tools using its exact ID as query. This does not execute it.",
+    } } : {}),
     ...(descriptionOnly ? { matchBasis: "description_only",
       guidance: "Only descriptions matched. If these tools do not fit, search by action and source instead of the topic. Catalog matches say nothing about the user's data." } : {}),
     ...(missedQuery ? { latestSearch: { query: missedQuery, outcome: modeLookup ? "execution_mode_lookup" : "no_matches",
@@ -112,5 +164,6 @@ export function toolSearchResultMessage(query: string | undefined, capabilities:
     matches: capabilities.map(({ capabilityId, summary, effect }) => ({
       capabilityId, summary, effect, ...(previous.includes(capabilityId) ? { earlierOffer: true } : {}),
     })),
+    catalogHint: options.catalogHint,
   }) };
 }

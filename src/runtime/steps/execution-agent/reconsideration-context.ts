@@ -4,15 +4,8 @@ import type {
   RoleCallLedgerHead,
   RoleCapabilitySelectionReconsideration,
 } from "../../orchestration/role-calls/index.js";
-import {
-  isRoleCapabilityReconsiderationBoundToScope,
-  ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_INTERVENTION_COUNT,
-  ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_LIMIT,
-  ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_WARNING_COUNT,
-  ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_INTERVENTION_COUNT,
-  ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_LIMIT,
-  ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_WARNING_COUNT,
-} from "../../orchestration/role-calls/index.js";
+import { isRoleCapabilityReconsiderationBoundToScope } from "../../orchestration/role-calls/index.js";
+import { SUPERVISION_LIMITS } from "../../orchestration/role-calls/supervision-thresholds.js";
 
 export const EXECUTION_CAPABILITY_RECONSIDERATION_MESSAGE_KIND =
   "runtime_execution_capability_reconsideration_v1" as const;
@@ -106,19 +99,6 @@ function projectImmediateCapabilitySelectionSupervision(
     selectionFingerprint: record.supervisionFingerprint,
     matchingSelectionCount: record.identityCount,
     totalReconsiderationCount: record.totalCount,
-    limits: Object.freeze({
-      repeat: Object.freeze({
-        warningAt: ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_WARNING_COUNT,
-        intervenedAt:
-          ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_INTERVENTION_COUNT,
-        terminalAt: ROLE_CAPABILITY_SELECTION_SUPERVISION_REPEAT_LIMIT,
-      }),
-      total: Object.freeze({
-        warningAt: ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_WARNING_COUNT,
-        intervenedAt:
-          ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_INTERVENTION_COUNT,
-        terminalAt: ROLE_CAPABILITY_SELECTION_SUPERVISION_TOTAL_LIMIT,
-      }),
-    }),
+    limits: SUPERVISION_LIMITS,
   });
 }

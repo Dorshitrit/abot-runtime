@@ -22,6 +22,7 @@ import type {
 } from "./contracts.js";
 import { RegisteredToolWorkerCapabilityCompositionError } from "./errors.js";
 import { projectRegisteredToolCapabilityControls } from "./control-documentation.js";
+import { projectCoreModelInput } from "../../capabilities/core-tool-contracts.js";
 
 export function resolveRegisteredToolCapabilityCatalog(
   registry: ToolRegistry,
@@ -164,9 +165,8 @@ function projectWorkerDescriptor(
   stagedPayloadPlan: RegisteredToolStagedPayloadPlan | undefined,
   preparedPayloadSource: boolean,
 ): WorkerCapabilityDescriptor {
-  const controls = projectRegisteredToolCapabilityControls(
-    stagedPayloadPlan?.publicInput ?? operation.input,
-  );
+  const input = stagedPayloadPlan?.publicInput ?? projectCoreModelInput(definition.name, operation);
+  const controls = projectRegisteredToolCapabilityControls(input);
   if (!controls.ok) {
     throw new RegisteredToolWorkerCapabilityCompositionError(
       "operation_controls_unsupported",

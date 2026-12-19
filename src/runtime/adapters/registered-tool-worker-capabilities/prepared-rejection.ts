@@ -65,38 +65,53 @@ export function preparedRuntimeRejection<TContext>(input: {
       ),
     ),
     onAdmitted: input.payloadObservability.release,
-    execute: async (executionId: string) => {
-      try {
-        input.payloadObservability.release(executionId);
-        traceRegisteredToolWorkerCapabilityExecutionStarted(
-          input.params.diagnostic,
-          input.operationId,
-          input.input.call,
-          executionId,
-          input.input.intent?.length ?? 0,
-          Object.keys(input.input.controls).length,
-        );
-        input.emitRejection?.({
-          executionId,
-          executorIdentity: input.input.call,
-          errorCode: input.rejectedExecution.sourceIssueCode,
-        });
-        return completeRuntimeRejection({ ...input, executionId });
-      } catch (error: unknown) {
-        traceRegisteredToolWorkerCapabilityExecutionFailed(
-          input.params.diagnostic,
-          input.operationId,
-          input.input.call,
-          executionId,
-          error,
-          error instanceof RegisteredToolWorkerCapabilityExecutionError
-            ? error.issueCode
-            : "execution_failed",
-        );
-        throw error;
-      }
-    },
+    rejectBeforeExecution: (
+      executionId: string,
+      code: string,
+      message: string,
+    ) => settleRejection(executionId, payloadRejection(code, message)),
+    execute: async (executionId: string) =>
+      settleRejection(executionId, input.rejectedExecution),
   });
+
+  function settleRejection(
+    executionId: string,
+    rejectedExecution: ReturnType<typeof payloadRejection>,
+  ) {
+    try {
+      input.payloadObservability.release(executionId);
+      traceRegisteredToolWorkerCapabilityExecutionStarted(
+        input.params.diagnostic,
+        input.operationId,
+        input.input.call,
+        executionId,
+        input.input.intent?.length ?? 0,
+        Object.keys(input.input.controls).length,
+      );
+      input.emitRejection?.({
+        executionId,
+        executorIdentity: input.input.call,
+        errorCode: rejectedExecution.sourceIssueCode,
+      });
+      return completeRuntimeRejection({
+        ...input,
+        executionId,
+        rejectedExecution,
+      });
+    } catch (error: unknown) {
+      traceRegisteredToolWorkerCapabilityExecutionFailed(
+        input.params.diagnostic,
+        input.operationId,
+        input.input.call,
+        executionId,
+        error,
+        error instanceof RegisteredToolWorkerCapabilityExecutionError
+          ? error.issueCode
+          : "execution_failed",
+      );
+      throw error;
+    }
+  }
 }
 
 function completeRuntimeRejection<TContext>(input: {

@@ -14,7 +14,7 @@ import { createWorkspaceRouteController } from "../../web-ui/app/controllers/wor
 // @ts-expect-error Browser-only module.
 import { createWorkspaceShell } from "../../web-ui/app/components/workspace-shell.js";
 import { createWorkspaceShellHarness } from "./support/workspace-shell-harness.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

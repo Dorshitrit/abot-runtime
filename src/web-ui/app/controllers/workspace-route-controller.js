@@ -83,7 +83,8 @@ export function createWorkspaceRouteController({
   }
 
   function bootstrapEnvironment(options, saved, fallback) {
-    if (configuredRouteEnvironment(initialRoute.environment, options))
+    const canOpenTarget = !initialRoute.agent || routeBackendIsAvailable(initialRoute);
+    if (canOpenTarget && configuredRouteEnvironment(initialRoute.environment, options))
       return initialRoute.environment;
     if (configuredRouteEnvironment(saved, options)) return saved;
     return fallback;
@@ -98,10 +99,12 @@ export function createWorkspaceRouteController({
   }
 
   function routeWorkspaceIsAvailable(route) {
+    if (route.agent && shell.isInitialSetup?.()) return false;
     return shell.isWorkspaceAvailable(route.workspace);
   }
 
   function routeBackendIsAvailable(route) {
+    if (route.agent && !agents?.supportsAgents?.()) return false;
     if (route.workspace === "automations") return automations.isWorkspaceAvailable(route.workspace);
     if (route.workspace === "chat" && route.automationRun)
       return automations?.isWorkspaceAvailable("automations") === true;
@@ -258,7 +261,8 @@ export function createWorkspaceRouteController({
     if (route.workspace === "schedules") {
       return await schedules.openJob(route.job || "");
     }
-    if (route.workspace === "agents") return await agents?.openRoute(route.agent || "") ?? false;
+    if (routeTargetsAgentWindow(route, initial))
+      return agents.openRoute(route.agent || "");
     if (route.workspace === "automations") {
       return await automations.openRoute(route.automation || "", route.run || "");
     }
@@ -266,6 +270,13 @@ export function createWorkspaceRouteController({
       return await automations?.openChatRun(route.automationRun || "") ?? true;
     }
     return true;
+  }
+
+  function routeTargetsAgentWindow(route, initial) {
+    if (route.workspace !== "home") return false;
+    if (route.agent) return true;
+    // Back to plain Home should also dismiss open windows.
+    return !initial && Boolean(agents?.selectedId());
   }
 
   async function restoreInitial() {
@@ -280,6 +291,7 @@ export function createWorkspaceRouteController({
       // An unknown environment must never resolve a same-named session elsewhere.
       if (!routeEnvironmentIsAvailable(route)) {
         route.environment = getEnvironmentId();
+        route.agent = "";
         route.session = "";
         route.job = "";
         route.automation = "";

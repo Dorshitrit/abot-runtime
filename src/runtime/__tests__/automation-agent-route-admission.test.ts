@@ -36,6 +36,7 @@ test.each([
       expect.objectContaining({ ...operation, executionPolicies: [policy] }),
     ]);
     const first = await studio.runNow(draft.automationId);
+    await fixture.scheduler.tick();
     await expect.poll(async () => (await studio.getRun(first.id)).status,
       { timeout: 8_000, interval: 10 }).toBe("succeeded");
     expect(fixture.invoke).toHaveBeenCalled();
@@ -47,6 +48,7 @@ test.each([
     // The same saved revision cannot silently lose its selected operation.
     definition.executionPolicies = [incompatiblePolicy];
     const changed = await studio.runNow(draft.automationId);
+    await fixture.scheduler.tick();
     await expect.poll(async () => (await studio.getRun(changed.id)).status,
       { timeout: 8_000, interval: 10 }).toBe("failed");
     expect(await studio.getRun(changed.id)).toMatchObject({

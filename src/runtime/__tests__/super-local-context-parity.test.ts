@@ -110,7 +110,7 @@ test("SUPER keeps existing decisions, Controls and visible context through local
   expect(local.result).toMatchObject({ output: STAGED_FACT });
   expect(local.fixture.calls).toEqual(control.fixture.calls);
   expect(local.fixture.execute.mock.calls.map(([input]) => input.controls)).toEqual([
-    { query: "same-observation" }, { query: "same-observation" },
+    { query: "same-observation" }, { query: "same-observation" }, { query: "same-observation" },
   ]);
   expect(local.fixture.execute.mock.calls.map(([input]) => input.controls))
     .toEqual(control.fixture.execute.mock.calls.map(([input]) => input.controls));
@@ -133,7 +133,7 @@ test("SUPER keeps existing decisions, Controls and visible context through local
     expect(JSON.stringify(source)).not.toContain("runtime_execution_decision_contract_v1");
   }
   const controls = local.fixture.invoke.mock.calls.filter(([input]) => input.modelStep === "capability.controls");
-  expect(controls).toHaveLength(3);
+  expect(controls).toHaveLength(4);
   for (const [input] of controls) {
     expect(JSON.stringify(input.format)).not.toContain('"capabilityId"');
     expect((input.messages as ChatMessage[]).some(({ content }) =>

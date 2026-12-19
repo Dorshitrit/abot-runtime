@@ -39,7 +39,16 @@ describe("scheduler persisted permission", () => {
       "full_plus",
     );
   });
-  test.each(["ask", "FULL+", null])(
+  test("retains Ask after reloading both the job and its run", () => {
+    const saved = requireRequestSchedulerJob(
+      parseStoredJob({ ...job, toolPermissionMode: "ask" }),
+    );
+    const run = makeSchedulerRun(saved, "2026-09-24T09:00:00Z", "schedule");
+    expect(saved.toolPermissionMode).toBe("ask");
+    expect(requireRequestSchedulerRun(parseStoredRun(run)).toolPermissionMode).toBe("ask");
+  });
+
+  test.each(["ASK", "FULL+", null])(
     "rejects unsupported stored run authority %s",
     (mode) => {
       const run = makeSchedulerRun(job, "2026-09-24T09:00:00Z", "schedule");

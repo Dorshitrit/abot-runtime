@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { FakeElement } from "./model-setup-wizard-harness.js";
+import { FakeElement } from "./fake-element.js";
 
 type Observer = { callback: () => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
 

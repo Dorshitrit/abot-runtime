@@ -49,7 +49,7 @@ describe("context window replay freshness", () => {
       seqNo: 21,
       invocationId: "invocation-current",
     });
-    expect(completedStatus?.label).toBe("Working");
+    expect(completedStatus?.label).toBe("Working…");
     expect(
       buildConversationStatus({
         requestId: "request-1",
@@ -114,7 +114,7 @@ describe("context window replay freshness", () => {
           contextWindow,
           events: state.events,
         })?.label,
-      ).toBe("Making a decision");
+      ).toBe("Thinking…");
       expect(state.events).toContainEqual(
         expect.objectContaining({
           eventName: "context.compaction.started",
@@ -178,7 +178,7 @@ describe("context window replay freshness", () => {
           contextWindow,
           events: state.events,
         })?.label,
-      ).toBe("Making a decision");
+      ).toBe("Thinking…");
     },
   );
 });

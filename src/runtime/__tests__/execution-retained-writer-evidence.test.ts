@@ -50,7 +50,7 @@ async function fixture() {
   const read = (endLine: number) => selectRetainedResultView(request, call, 0, {
     action: "read_result_lines", resultRef: ref, field: "content", startLine: 0, endLine,
   }, head);
-  const search = () => selectRetainedResultView(request, call, 0, {
+  const search = () => selectRetainedResultView(request, call, f.steering.snapshot().version, {
     action: "search_result_text", query: ["sample", "title=red"],
   }, head);
   const controls = (ids: string[]) => refineExecutionCapabilityInvocations(request, {
@@ -158,14 +158,23 @@ test("a fabricated activation without a corresponding ledger transition cannot i
   expect(wire).not.toContain(row);
 });
 
-test("steering invalidates previously retrieved excerpts", async () => {
+test("steering preserves grouped hits for decisions but controls require a fresh selection", async () => {
   const f = await fixture();
   f.search();
   f.steering.append({ steerId: "update", text: "Change the format." });
+  const { earlier } = projectLookupEvidence(f.request, f.ledger.current(), f.call, 1, "decision");
+  expect(earlier).toHaveLength(1);
+  expect(earlier[0]!.content).toContain(row);
+  expect(earlier[0]!.content).not.toContain("outputCoverage");
   await f.controls([f.results[0]!.executionId]);
   const wire = JSON.stringify(f.invoke.mock.calls[0]![0].messages);
   expect(wire).toContain("Change the format.");
   expect(wire).not.toContain("runtime_retrieved_output_excerpts_v1");
+  f.search();
+  await f.controls([f.results[0]!.executionId]);
+  const reselected = JSON.stringify(f.invoke.mock.calls[1]![0].messages);
+  expect(reselected.split(row)).toHaveLength(2);
+  expect(reselected).not.toContain(other);
 });
 
 test("a line already in the selected source appears only in the authoritative range", async () => {

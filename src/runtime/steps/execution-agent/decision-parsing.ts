@@ -140,12 +140,17 @@ function parseExecutionAgentActionOutput(
     if (!options.allowToolSearch) {
       issues.push(issue("execution_agent_tool_search_unavailable", "decision.action", "Tool search is unavailable in this decision."));
     }
-    exactKeys(record, ["action", "query", ...presentationKeys(contract)], issues, "decision");
+    const hasTarget = options.searchTargetDescription && Object.hasOwn(record, "target");
+    exactKeys(record, ["action", "query", ...(hasTarget ? ["target"] : []), ...presentationKeys(contract)], issues, "decision");
     const query = validateBoundedText({
       value: record.query, maximumLength: TOOL_QUERY_MAX_LENGTH, label: "Tool search query",
       code: "execution_agent_tool_query_invalid", path: "decision.query", issues,
     });
-    if (query) decision = { action: "search_tools", query, ...presentation };
+    const target = hasTarget && record.target !== null ? validateBoundedText({
+      value: record.target, maximumLength: TOOL_QUERY_MAX_LENGTH, label: "Tool target",
+      code: "execution_agent_tool_query_invalid", path: "decision.target", issues,
+    }) : undefined;
+    if (query) decision = { action: "search_tools", query, ...(target ? { target } : {}), ...presentation };
   } else if (selectedAction === "enter_code_mode") {
     exactKeys(record, ["action", "operationIds", ...presentationKeys(contract)], issues, "decision");
     const ids: unknown = record.operationIds;

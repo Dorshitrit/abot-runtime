@@ -83,6 +83,7 @@ test("moves the latest mixed-outcome batch as one native group after all ordinar
 test("keeps current supervision after every sibling and later user steering after supervision", async () => {
   const f = await createControlsEvidenceFixture({ modelPolicy: executionPrefixCachePolicy });
   await addBatch(f);
+  await addBatch(f);
   const executionIds = await addBatch(f);
   f.steering.append({ steerId: "stop-after-failure", text: "Stop making changes and explain the failed action." });
   const input = buildExecutionAgentInput(f.request, options(f));
@@ -103,8 +104,7 @@ test("keeps current supervision after every sibling and later user steering afte
 
 test("actual EA structured repair retains the exact native tail, supervision and steering before its fresh hint", async () => {
   const f = await createControlsEvidenceFixture({ modelPolicy: executionPrefixCachePolicy });
-  await addBatch(f);
-  await addBatch(f);
+  for (let batch = 0; batch < 3; batch++) await addBatch(f);
   f.steering.append({ steerId: "report-only", text: "Report only the observed failures." });
   const rejected = JSON.stringify({ decision: { action: "invalid_action" } });
   f.invoke.mockResolvedValueOnce({ text: rejected, meta: {} });
@@ -121,6 +121,7 @@ test("actual EA structured repair retains the exact native tail, supervision and
   expect(repairedMessages.at(-2)).toMatchObject({ role: "system" });
   expect(repairedMessages.at(-2)?.content.length).toBeGreaterThan(0);
   for (const messages of [initialMessages, repairedMessages]) {
+    expect(runtimeCapsule(messages, "runtime_operation_supervision_evidence_v1")).toBeDefined();
     expect(JSON.parse(messages.at(-1)!.content)).toMatchObject({ kind: "runtime_invocation_time_v1" });
     expect(messages.filter(({ content }) => content.includes('"kind":"runtime_invocation_time_v1"'))).toHaveLength(1);
   }

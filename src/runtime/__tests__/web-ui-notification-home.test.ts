@@ -1,59 +1,85 @@
-import { expect, test, vi } from "vitest";
-// @ts-expect-error Browser-only component.
-import { createHomeNotificationsEntry } from "../../web-ui/app/components/notifications/home-entry.js";
-// @ts-expect-error Browser-only controller.
-import { createNotificationsController } from "../../web-ui/app/controllers/notifications-controller.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { readFileSync } from "node:fs";
+import { afterEach, expect, test, vi } from "vitest";
+// @ts-expect-error Browser-only module.
+import { createNotificationsFeature } from "../../web-ui/app/notifications-feature.js";
+import { type FakeDocument, FakeElement } from "./support/fake-element.js";
 
-function homeEntry() {
-  const document = {} as ConstructorParameters<typeof FakeElement>[1];
+const renderInbox = vi.hoisted(() => vi.fn());
+vi.mock("../../web-ui/app/components/notifications/dom.js", () => ({
+  mountNotificationsDom: vi.fn(),
+}));
+vi.mock("../../web-ui/app/components/notifications/workspace.js", () => ({
+  createNotificationsWorkspace: () => ({ render: renderInbox }),
+}));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function fixture(supported = true) {
+  const document = {} as FakeDocument;
   document.createElement = (tag) => new FakeElement(tag, document);
+  vi.stubGlobal("document", { visibilityState: "visible" });
+  vi.stubGlobal("window", {});
   const panel = document.createElement("section");
-  panel.innerHTML = '<header class="home-workspace-header"><h1>Home</h1></header>';
-  const onOpen = vi.fn();
-  const entry = createHomeNotificationsEntry({ homePanel: panel, onOpen });
-  return { entry, onOpen, button: panel.querySelector("button")! };
-}
-
-test("Home follows the shared inbox count and clears immediately on environment change", async () => {
-  const home = homeEntry();
+  const html = readFileSync(new URL("../../web-ui/app/index.html", import.meta.url), "utf8");
+  panel.innerHTML = html.match(/id="homeWorkspacePanel"[^>]*>([\s\S]*?)<\/section>/)![1];
+  const dashboard = panel.querySelector('[id="homeDashboardRoot"]')!;
+  Object.assign(dashboard, { before(node: FakeElement) {
+    node.parentElement = panel;
+    panel.children.splice(panel.children.indexOf(dashboard), 0, node);
+  } });
   let environment = "prod";
   let unreadCount = 3;
   const client = {
-    supportsNotifications: () => true,
+    supportsNotifications: () => supported,
     listNotifications: vi.fn(async () => ({ items: [], unreadCount })),
     markNotificationsRead: vi.fn(async () => { unreadCount = 0; }),
   };
-  const controller = createNotificationsController({
-    client, getEnvironmentId: () => environment, render: home.entry.render,
-    isVisible: () => true,
+  const feature = createNotificationsFeature({
+    dom: {
+      homeWorkspacePanel: panel, homeDashboardRoot: dashboard,
+      notificationsWorkspaceButton: document.createElement("button"),
+    },
+    state: { connected: false }, shell: { activeWorkspace: () => "home" },
+    client, getEnvironmentId: () => environment,
   });
-  expect(home.button.hidden).toBe(true);
-  await controller.setReady();
-  expect(home.button.hidden).toBe(false);
-  expect(home.button.attributes.get("aria-label")).toBe("View 3 unread notifications");
-  home.button.dispatch("click");
-  expect(home.onOpen).toHaveBeenCalledOnce();
+  return {
+    feature, panel, client,
+    switchEnvironment() {
+      environment = "dev";
+      unreadCount = 1;
+      feature.environmentChanged();
+    },
+  };
+}
+
+test("ordinary unread counts update the inbox without changing the Home layout", async () => {
+  const { feature, panel, client, switchEnvironment } = fixture();
+  const initial = panel.innerHTML;
+  expect(panel.querySelector(".home-error-attention")!.hidden).toBe(true);
+  await feature.setReady();
+  expect(renderInbox).toHaveBeenLastCalledWith(expect.objectContaining({ unreadCount: 3 }));
+  expect(panel.innerHTML).toBe(initial);
   expect(client.markNotificationsRead).not.toHaveBeenCalled();
   expect(client.listNotifications).toHaveBeenCalledOnce();
 
-  environment = "dev";
-  unreadCount = 1;
-  controller.environmentChanged();
-  expect(home.button.hidden).toBe(true);
-  await controller.refresh();
-  expect(home.button.attributes.get("aria-label")).toBe("View 1 unread notification");
-  await controller.markAllRead();
-  expect(home.button.hidden).toBe(true);
-  home.button.dispatch("click");
-  expect(home.onOpen).toHaveBeenCalledOnce();
-  controller.dispose();
+  switchEnvironment();
+  expect(feature.snapshot().unreadCount).toBe(0);
+  await feature.refresh();
+  expect(feature.snapshot().unreadCount).toBe(1);
+  expect(panel.innerHTML).toBe(initial);
+  await feature.markAllRead();
+  expect(feature.snapshot().unreadCount).toBe(0);
+  expect(panel.innerHTML).toBe(initial);
+  feature.dispose();
 });
 
-test("Home hides the unread entry with the bridge backend", () => {
-  const home = homeEntry();
-  home.entry.render({ supported: false, unreadCount: 3 });
-  expect(home.button.hidden).toBe(true);
-  home.button.dispatch("click");
-  expect(home.onOpen).not.toHaveBeenCalled();
+test("Home shows no notification prompt with the bridge backend", async () => {
+  const { feature, panel, client } = fixture(false);
+  await feature.setReady();
+  expect(client.listNotifications).not.toHaveBeenCalled();
+  expect(panel.querySelector(".home-error-attention")!.hidden).toBe(true);
+  expect(panel.textContent).not.toContain("unread");
+  feature.dispose();
 });

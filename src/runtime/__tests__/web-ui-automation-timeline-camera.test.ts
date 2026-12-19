@@ -8,7 +8,7 @@ import { canPanFromCanvasTarget, createAutomationTimelineCamera, wheelZoomLevel 
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { canWrapAutomationSequence, VALID_PARALLEL_LEVELS } from "../../web-ui/app/lib/automation-parallel-depth.js";
 import { AUTOMATION_GRAPH_LIMITS } from "../automations/limits.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function step(id: string) {
   return { kind: "agent", id, title: id, modelProfileId: "local", agentMode: "fast",

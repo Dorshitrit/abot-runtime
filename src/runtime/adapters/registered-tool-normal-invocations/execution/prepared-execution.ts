@@ -1,5 +1,5 @@
 import {
-  resolveApprovalBeforeWorkerDispatch, workerDispatchRejection,
+  resolveApprovalBeforeDispatch, steeringDispatchRejection,
 } from "./steering-admission.js";
 import type { WorkerCapabilityExecutionFreshness } from "../../../orchestration/worker-capabilities/contracts.js";
 import type { CapabilityResultReference } from "../../../orchestration/capability-adapters/result.js";
@@ -162,7 +162,7 @@ async function executePreparedNormalInvocation(params: {
     selectedReferences: params.selectedReferences,
   });
   assertRegisteredToolResultMetadataFits(resultBudget);
-  const approval = await resolveApprovalBeforeWorkerDispatch({
+  const approval = await resolveApprovalBeforeDispatch({
     requiresExplicitApproval: params.requiresApproval === true,
     requiredByOperationPolicy: params.requiresApproval === true ||
       params.approvalRequest !== undefined ||
@@ -222,7 +222,7 @@ async function executePreparedNormalInvocation(params: {
   }
   params.executor.abortSignal.throwIfAborted();
 
-  const steeringRejection = workerDispatchRejection(params.executionFreshness);
+  const steeringRejection = steeringDispatchRejection(params.executionFreshness);
   if (steeringRejection) {
     await params.executor.effectPersistence?.afterEffect({
       executionId: effectExecutionId, outcome: steeringRejection,

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only module.
 import { createSystemHostConnectionManager } from "../../web-ui/app/components/system-host/manager.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 const snapshot = {
   paired: true, connected: true, hostId: "mac-a", connectionId: "socket-a",

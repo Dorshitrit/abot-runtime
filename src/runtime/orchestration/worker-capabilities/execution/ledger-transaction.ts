@@ -1,4 +1,4 @@
-import { fenceRestoredApprovalExecution } from "./execution-freshness.js";
+import { fencePreparedExecution } from "./execution-freshness.js";
 import type { CapabilityApprovalGate } from "../approval-contracts.js";
 import { resolvePreparedGroupApproval } from "./approval-group.js";
 import { settleAdmittedPreparedGroup } from "./settle-prepared.js";
@@ -77,7 +77,7 @@ export async function beginAndSettlePreparedSingle<TContext>(params: {
     ledger: params.ledger,
     expectedHead: begun.head,
     call: params.call,
-    invocations: fenceWorkerInvocations(
+    invocations: fenceAdmittedInvocations(
       [params.invocation], params.executionFreshness,
     ),
     executionIds: [executionId],
@@ -145,7 +145,7 @@ export async function beginAndSettlePreparedBatch<TContext>(params: {
     ledger: params.ledger,
     expectedHead: begun.head,
     call: params.call,
-    invocations: fenceWorkerInvocations(
+    invocations: fenceAdmittedInvocations(
       params.invocations, params.executionFreshness,
     ),
     executionIds,
@@ -190,13 +190,13 @@ function stateRejection(phase: "begin" | "settle", code: string): Error {
   return new Error(`worker_capability_${phase}_rejected:${code}`);
 }
 
-function fenceWorkerInvocations<TContext>(
+function fenceAdmittedInvocations<TContext>(
   invocations: readonly PreparedBoundInvocation<TContext>[],
   freshness: WorkerCapabilityExecutionFreshness | undefined,
 ): readonly PreparedBoundInvocation<TContext>[] {
-  if (freshness?.token.kind !== "worker_steering_v1") return invocations;
+  if (!freshness) return invocations;
   return invocations.map((invocation) => ({
     ...invocation,
-    prepared: fenceRestoredApprovalExecution(invocation.prepared, freshness),
+    prepared: fencePreparedExecution(invocation.prepared, freshness),
   }));
 }

@@ -17,10 +17,10 @@ const FINGERPRINT = `sha256:${"a".repeat(64)}`;
 
 describe("operation supervision projection", () => {
   test("projects a warning only to the activation resumed by the repeated operation", async () => {
-    const { ledger, secondExecutionId } = await createWarningFixture();
+    const { ledger, thirdExecutionId } = await createWarningFixture();
     const head = ledger.current();
     const call = currentActiveCall(head);
-    expect(call).toMatchObject({ callId: "call-2", activationCount: 3 });
+    expect(call).toMatchObject({ callId: "call-2", activationCount: 4 });
 
     expect(projectImmediateRoleOperationSupervisionNotices(head, call)).toEqual(
       [
@@ -32,8 +32,8 @@ describe("operation supervision projection", () => {
           actionFingerprint: FINGERPRINT,
           priorOutcome: "succeeded",
           outcomeFingerprint: "succeeded",
-          originExecutionId: secondExecutionId,
-          matchingOutcomeCount: 2,
+          originExecutionId: thirdExecutionId,
+          matchingOutcomeCount: 3,
           interventionCount: 0,
         },
       ],
@@ -41,7 +41,7 @@ describe("operation supervision projection", () => {
     expect(
       projectImmediateRoleOperationSupervisionNotices(head, {
         ...call,
-        activationCount: 4,
+        activationCount: 5,
       }),
     ).toEqual([]);
   });
@@ -82,7 +82,7 @@ describe("operation supervision projection", () => {
     expect(intervention.effect.type).toBe("operation_supervision_intervened");
     const head = ledger.current();
     const call = currentActiveCall(head);
-    expect(call).toMatchObject({ callId: "call-2", activationCount: 4 });
+    expect(call).toMatchObject({ callId: "call-2", activationCount: 5 });
 
     expect(
       projectImmediateRoleOperationSupervisionNotices(head, call),
@@ -90,7 +90,7 @@ describe("operation supervision projection", () => {
     expect(
       projectImmediateRoleOperationSupervisionNotices(head, {
         ...call,
-        activationCount: 5,
+        activationCount: 6,
       }),
     ).toEqual([]);
   });
@@ -110,16 +110,23 @@ describe("operation supervision projection", () => {
         status: "completed",
       }),
     ).toEqual([]);
+
+    await executeObservation(ledger);
+    const secondHead = ledger.current();
+    expect(projectImmediateRoleOperationSupervisionNotices(
+      secondHead, currentActiveCall(secondHead),
+    )).toEqual([]);
   });
 });
 
 async function createWarningFixture(): Promise<
-  Readonly<{ ledger: RoleCallLedger; secondExecutionId: string }>
+  Readonly<{ ledger: RoleCallLedger; thirdExecutionId: string }>
 > {
   const ledger = await createActiveWorkerLedger();
   await executeObservation(ledger);
-  const secondExecutionId = await executeObservation(ledger);
-  return Object.freeze({ ledger, secondExecutionId });
+  await executeObservation(ledger);
+  const thirdExecutionId = await executeObservation(ledger);
+  return Object.freeze({ ledger, thirdExecutionId });
 }
 
 async function createActiveWorkerLedger(): Promise<RoleCallLedger> {

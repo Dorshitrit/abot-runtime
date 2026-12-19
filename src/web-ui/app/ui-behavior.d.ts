@@ -28,7 +28,7 @@ export declare function wrappedIndex(
 
 export declare function normalizeWorkspaceDestination(
   value: unknown,
-): "agents" | "spaces" | "chat" | "config" | "models" | "plugins" | "schedules" | "learning" | "memory" | "skills" | "tables" | "home" | "notifications";
+): "spaces" | "chat" | "config" | "models" | "plugins" | "schedules" | "learning" | "memory" | "skills" | "tables" | "home" | "notifications";
 
 export declare function createInitialWorkspaceShellState(): {
   workspace: "chat";

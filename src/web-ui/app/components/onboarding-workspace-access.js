@@ -1,7 +1,7 @@
 import { requiresConfigurationRecovery } from "./runtime-setup/configuration-recovery.js";
 
 const navigation = Object.freeze({
-  agents: "agentsWorkspaceButton", home: "homeWorkspaceButton", chat: "chatWorkspaceButton", learning: "learningWorkspaceButton",
+  home: "homeWorkspaceButton", chat: "chatWorkspaceButton", learning: "learningWorkspaceButton",
   resources: "resourcesWorkspaceButton", spaces: "spacesWorkspaceButton",
   tables: "tablesWorkspaceButton",
   skills: "skillsWorkspaceButton", memory: "memoryWorkspaceButton", schedules: "schedulesWorkspaceButton", automations: "automationsWorkspaceButton", models: "modelsWorkspaceButton",
@@ -53,5 +53,5 @@ export function createOnboardingWorkspaceAccess({ dom, backendAllows }) {
     return "This workspace is unavailable with the current backend.";
   }
 
-  return { isAvailable, render, update, unavailableMessage };
+  return { isAvailable, isInitialSetup: () => initialSetup, render, update, unavailableMessage };
 }

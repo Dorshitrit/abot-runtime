@@ -44,9 +44,7 @@
           <span class="rail-button-label">Chats</span>
         </button>
         <div class="rail-actions">
-          <button id="agentsWorkspaceButton" class="rail-button" type="button" aria-label="Open Agents space" aria-controls="agentsWorkspacePanel" title="Agents">
-            <span class="rail-icon rail-icon-agents" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a6.5 6.5 0 0 1 13 0v1m0-15a3.5 3.5 0 0 1 0 6.5M18 14a5 5 0 0 1 3.5 4.8V20"/></svg></span>
-            <span class="rail-button-label">Agents</span></button>
+          <span class="rail-group-title">Workspace</span>
           <button
             id="homeWorkspaceButton"
             class="rail-button"
@@ -83,9 +81,10 @@
             aria-controls="learningWorkspacePanel"
             title="ABot Spark"
           >
-            <span class="rail-icon rail-icon-coworker" aria-hidden="true"><img src="/spark-mascot.svg" width="23" height="23" alt="" /></span>
+            <span class="rail-icon" data-spark-orbit-rail aria-hidden="true"></span>
             <span class="rail-button-label">ABot Spark</span>
           </button>
+          <span class="rail-group-title">Tools</span>
           <button
             id="automationsWorkspaceButton" class="rail-button" type="button" aria-label="Open ABot Studio" aria-controls="automationsWorkspacePanel" title="ABot Studio"
           ><span class="rail-icon rail-icon-studio" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h6v5H4zM14 3h6v5h-6zM14 16h6v5h-6zM10 8h3m1 0v10m-4-7h3m0 7h1" /></svg></span><span class="rail-button-label">ABot Studio</span></button>
@@ -119,17 +118,18 @@
             </svg></span>
             <span class="rail-button-label">Schedules</span>
           </button>
-          <button id="modelsWorkspaceButton" class="rail-button" type="button"
-            aria-label="Open models workspace" aria-controls="configWorkspacePanel" title="Models">
-            <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24">
-              <rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4" />
-            </svg></span><span class="rail-button-label">Models</span>
-          </button>
           <button id="pluginsWorkspaceButton" class="rail-button" type="button"
             aria-label="Open plugins workspace" aria-controls="configWorkspacePanel" title="Plugins">
             <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24">
               <path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4" />
             </svg></span><span class="rail-button-label">Plugins</span>
+          </button>
+          <span class="rail-group-title">Settings</span>
+          <button id="modelsWorkspaceButton" class="rail-button" type="button"
+            aria-label="Open models workspace" aria-controls="configWorkspacePanel" title="Models">
+            <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24">
+              <rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4" />
+            </svg></span><span class="rail-button-label">Models</span>
           </button>
           <button
             id="configWorkspaceButton"
@@ -145,8 +145,8 @@
             </svg></span>
             <span class="rail-button-label">System</span>
           </button>
+          <div id="appearanceRoot"></div>
         </div>
-        <div id="appearanceRoot"></div>
         <div class="rail-spacer"></div>
         <div class="rail-runtime">
           <select
@@ -189,11 +189,6 @@
         class="home-workspace-panel"
         aria-label="Home dashboard"
       >
-        <header class="home-workspace-header">
-          <div>
-            <h1>Home</h1>
-          </div>
-        </header>
         <div id="homeDashboardRoot"></div>
       </section>
 
@@ -330,18 +325,15 @@
         ></div>
 
         <div class="composer-dock">
-          <button
-            id="jumpToLatestButton"
-            class="jump-to-latest"
-            type="button"
-            hidden
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-            <span>Jump to latest</span>
-          </button>
-          <div id="composerPlan" class="composer-plan" hidden></div>
+          <div class="composer-plan-row">
+            <div id="composerPlan" class="composer-plan" hidden></div>
+            <button id="jumpToLatestButton" class="jump-to-latest" type="button" title="Jump to latest" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3v13m-6-6 6 6 6-6M5 21h14" />
+              </svg>
+              <span>Jump to latest</span>
+            </button>
+          </div>
           <form id="composerForm" class="composer">
             <input
               id="attachmentInput"
@@ -349,6 +341,7 @@
               type="file"
               accept="image/png,image/jpeg,image/webp,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,text/markdown,application/json,application/rtf"
             />
+            <div id="attachmentPreview" class="attachment-preview"></div>
             <label class="sr-only" for="composerInput">Message ABot</label>
             <textarea
               id="composerInput"
@@ -357,7 +350,6 @@
               rows="1"
               placeholder="Ask ABot anything…"
             ></textarea>
-            <div id="attachmentPreview" class="attachment-preview"></div>
             <div
               class="composer-controls"
               role="group"
@@ -372,16 +364,44 @@
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path
-                    d="m9 12 6.8-6.8a3 3 0 0 1 4.2 4.2L10.7 18.7a5 5 0 0 1-7.1-7.1l9-9"
+                    d="m20 11-8.8 8.8a5.8 5.8 0 0 1-8.2-8.2l8.7-8.7a4 4 0 0 1 5.7 5.7L9 17a2 2 0 1 1-2.8-2.8L14 6.4"
                   />
                 </svg>
               </button>
+              <div class="control-cluster model-control">
+                <span class="control-label">Model</span>
+                <button
+                  id="modelSelectButton"
+                  aria-controls="modelSelectMenu"
+                  class="model-select-button"
+                  type="button"
+                  title="Model"
+                  aria-label="Model"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                >
+                  <span id="modelSelectValue">Model</span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="m6 8 4 4 4-4" />
+                  </svg>
+                </button>
+                <div id="modelSelectMenu" class="model-select-menu"></div>
+                <select
+                  id="modelSelect"
+                  title="Model"
+                  aria-label="Model"
+                  aria-hidden="true"
+                  tabindex="-1"
+                  hidden
+                ></select>
+              </div>
               <div class="permission-mode-control">
                 <button
                   id="permissionModeButton"
                   class="permission-mode-button"
                   type="button"
                   title="Tool permissions"
+                  aria-controls="permissionModeMenu"
                   aria-haspopup="menu"
                   aria-expanded="false"
                 >
@@ -389,125 +409,84 @@
                 </button>
                 <div id="permissionModeMenu" class="permission-mode-menu"></div>
               </div>
-              <div class="composer-model-controls">
-                <div class="control-cluster model-control">
-                  <span class="control-label">Model</span>
-                  <button
-                    id="modelSelectButton"
-                    aria-controls="modelSelectMenu"
-                    class="model-select-button"
-                    type="button"
-                    title="Model"
-                    aria-label="Model"
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                  >
-                    <svg
-                      class="model-select-icon"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                    >
-                      <path d="m12 3 9 5-9 5-9-5 9-5Z" />
-                      <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
-                    </svg>
-                    <span id="modelSelectValue">Model</span>
-                    <svg viewBox="0 0 20 20" aria-hidden="true">
-                      <path d="m6 8 4 4 4-4" />
-                    </svg>
-                  </button>
-                  <div id="modelSelectMenu" class="model-select-menu"></div>
-                  <select
-                    id="modelSelect"
-                    title="Model"
-                    aria-label="Model"
-                    aria-hidden="true"
-                    tabindex="-1"
-                    hidden
-                  ></select>
-                </div>
-                <div class="control-cluster agent-mode-control">
-                  <span class="control-label">Depth</span>
-                  <button
-                    id="agentModeButton"
-                    aria-controls="agentModeMenu"
-                    class="agent-mode-button"
-                    type="button"
-                    title="Reasoning depth"
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                  >
-                    Reasoning
-                  </button>
-                  <div id="agentModeMenu" class="agent-mode-menu"></div>
-                </div>
-                <div id="reasoningBudgetControl" class="control-cluster reasoning-budget-control" hidden>
-                  <span class="control-label">Budget</span>
-                  <button id="reasoningBudgetButton" class="agent-mode-button reasoning-budget-button"
-                    type="button" aria-controls="reasoningBudgetMenu" aria-haspopup="dialog" aria-expanded="false">
-                    Profile default
-                  </button>
-                  <div id="reasoningBudgetMenu" class="agent-mode-menu reasoning-budget-menu" hidden></div>
-                </div>
+              <div class="control-cluster agent-mode-control">
+                <span class="control-label">Depth</span>
+                <button
+                  id="agentModeButton"
+                  aria-controls="agentModeMenu"
+                  class="agent-mode-button"
+                  type="button"
+                  title="Reasoning depth"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                >
+                  Reasoning
+                </button>
+                <div id="agentModeMenu" class="agent-mode-menu"></div>
+              </div>
+              <div id="reasoningBudgetControl" class="control-cluster reasoning-budget-control" hidden>
+                <span class="control-label">Budget</span>
+                <button id="reasoningBudgetButton" class="agent-mode-button reasoning-budget-button"
+                  type="button" aria-controls="reasoningBudgetMenu" aria-haspopup="dialog" aria-expanded="false">
+                  Default
+                </button>
+                <div id="reasoningBudgetMenu" class="agent-mode-menu reasoning-budget-menu" hidden></div>
+              </div>
+              <div class="composer-submit-actions">
                 <div
                   id="composerContextWindow"
                   class="composer-context-window"
                   hidden
                 ></div>
-              </div>
-              <div class="composer-submit-actions">
-              <div id="composerSubmitControl" class="composer-submit-control">
-                <button
-                  id="sendButton"
-                  class="send-button"
-                  type="submit"
-                  disabled
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />
-                  </svg>
-                  <span id="sendButtonLabel" class="sr-only">Send</span>
-                </button>
-                <button
-                  id="sendNextMenuButton"
-                  class="send-next-menu-button"
-                  type="button"
-                  title="More send options"
-                  aria-label="More send options"
-                  aria-haspopup="menu"
-                  aria-controls="sendNextMenu"
-                  aria-expanded="false"
-                  hidden
-                >
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="m4 6 4 4 4-4" />
-                  </svg>
-                </button>
-                <div
-                  id="sendNextMenu"
-                  class="send-next-menu"
-                  role="menu"
-                  hidden
-                >
-                  <button id="sendNextButton" type="button" role="menuitem">
-                    Send next
+                <div id="composerSubmitControl" class="composer-submit-control">
+                  <button
+                    id="sendButton"
+                    class="send-button"
+                    type="submit"
+                    disabled
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 20V4M5 11l7-7 7 7" />
+                    </svg>
+                    <span id="sendButtonLabel" class="sr-only">Send</span>
                   </button>
+                  <button
+                    id="sendNextMenuButton"
+                    class="send-next-menu-button"
+                    type="button"
+                    title="More send options"
+                    aria-label="More send options"
+                    aria-haspopup="menu"
+                    aria-controls="sendNextMenu"
+                    aria-expanded="false"
+                    hidden
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m4 6 4 4 4-4" />
+                    </svg>
+                  </button>
+                  <div
+                    id="sendNextMenu"
+                    class="send-next-menu"
+                    role="menu"
+                    hidden
+                  >
+                    <button id="sendNextButton" type="button" role="menuitem">
+                      Send next
+                    </button>
+                  </div>
                 </div>
-              </div>
                 <button id="stopButton" class="composer-stop-button" type="button" title="Stop response" aria-label="Stop response" hidden disabled>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
                 </button>
               </div>
             </div>
           </form>
-          <p class="composer-hint">
-            Enter to send · Shift + Enter for a new line
-          </p>
         </div>
       </main>
 
       <main id="automationChatRunPanel" class="chat-panel automation-chat-run-panel" aria-label="Read-only automation run" hidden></main>
 
-      <section id="agentsWorkspacePanel" class="agents-workspace-panel" aria-label="Agents space" hidden></section>
       <section id="automationsWorkspacePanel" class="workspace-page-panel automations-workspace-panel" aria-labelledby="automationsWorkspaceTitle" hidden>
         <header class="workspace-page-header"><div class="workspace-page-heading"><p class="eyebrow">Build and run</p><h2 id="automationsWorkspaceTitle">ABot Studio</h2></div>
           <button id="closeAutomationsWorkspaceButton" class="workspace-page-back" type="button">Back to chat</button></header>
@@ -598,27 +577,16 @@
               role="tablist"
               aria-label="Memory views"
             >
-              <button
-                id="memoryMemoriesTab"
-                class="config-category-tab active"
-                type="button"
-                role="tab"
-                data-memory-tab="memories"
-                aria-controls="memoryManagementRoot"
-                aria-selected="true"
-              >
-                Memories
+              <button id="memoryMemoriesTab" class="config-category-tab active" type="button" role="tab"
+                data-memory-tab="memories" aria-controls="memoryManagementRoot" aria-selected="true">
+                Memories <span data-memory-saved-count></span>
               </button>
-              <button
-                id="memorySetupTab"
-                class="config-category-tab"
-                type="button"
-                role="tab"
-                data-memory-tab="setup"
-                aria-controls="memorySetupRoot"
-                aria-selected="false"
-                tabindex="-1"
-              >
+              <button id="memoryCandidatesTab" class="config-category-tab" type="button" role="tab"
+                data-memory-tab="candidates" aria-controls="memoryCandidatesRoot" aria-selected="false" tabindex="-1">
+                Candidates <span data-memory-candidates-count></span>
+              </button>
+              <button id="memorySetupTab" class="config-category-tab" type="button" role="tab"
+                data-memory-tab="setup" aria-controls="memorySetupRoot" aria-selected="false" tabindex="-1">
                 Setup
               </button>
             </nav>
@@ -632,6 +600,8 @@
                 data-memory-panel="memories"
                 data-long-term-memory-management
               ></div>
+              <div id="memoryCandidatesRoot" class="config-category-panel" role="tabpanel"
+                aria-labelledby="memoryCandidatesTab" tabindex="0" data-memory-panel="candidates" hidden></div>
               <div
                 id="memorySetupRoot"
                 class="config-category-panel"

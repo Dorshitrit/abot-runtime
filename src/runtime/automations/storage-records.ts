@@ -1,5 +1,4 @@
 import type { RuntimeAttachmentReference } from "../../shared/attachments.js";
-import type { SchedulerToolPermissionMode } from "../scheduler/tool-permission-mode.js";
 import type {
   AgentNode,
   AutomationRevision,
@@ -39,7 +38,7 @@ export type AutomationGrantRecord = Readonly<{
   automationId: string;
   environmentId: string;
   grantRevision: number;
-  mode: SchedulerToolPermissionMode;
+  mode: "full_access" | "full_plus";
   operations: readonly OperationRef[];
   evidence: Readonly<{
     kind: "authenticated_user_action";

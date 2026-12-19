@@ -4,7 +4,9 @@ import { captureRequestReasoningPreference } from "./reasoning-preference.js";
 import { projectRequestModelSelection } from "./model-selection-presentation.js";
 import { bindRequestWorkingDirectory } from "../capabilities/request-working-directory.js";
 import { prepareAgentTables } from "../capabilities/agent-tables/request.js";
-import { resolveExecutionResultBudget } from "../steps/execution-agent/capability-result-budget.js";
+import { projectExecutionResultBudget, resolveExecutionResultBudget } from "../steps/execution-agent/capability-result-budget.js";
+import { resolveModelContextBudget } from "../model/model-context-budget.js";
+import { MODEL_STEPS } from "../../shared/model-steps.js";
 import { prepareSandboxCommandPaths } from "./sandbox-command-paths.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
 import { isSparkSession } from "../../sessions/spark-session.js";
@@ -324,7 +326,14 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     : options.toolRegistry;
   const extension = await prepareAgentTables({
     config: options.runtimeConfig, seed, authority: executionPolicy.authority, state: resources.state,
-    resultBudget: () => resolveExecutionResultBudget(seed),
+    currentProfile: resume && seed.executionPolicySelection?.primaryProfileId
+      ? loaded.modelExecutionPolicies?.[seed.executionPolicySelection.primaryProfileId] : undefined,
+    resultBudget: () => executionPolicy.authority.rootContractId === "execution_agent"
+      ? resolveExecutionResultBudget(seed)
+      : projectExecutionResultBudget(resolveModelContextBudget({
+          runnerConfig: seed.runnerConfig, agentMode: seed.agentMode, modelStep: MODEL_STEPS.WORKER_DECISION,
+          modelPreference: seed.modelPreference, modelPolicy: seed.modelPolicy, reasoningPreference: seed.reasoningPreference,
+        })),
     resumed: !!resume, automation: !!opened?.session.automationOrigin,
   });
   lifecycle.signal.throwIfAborted();

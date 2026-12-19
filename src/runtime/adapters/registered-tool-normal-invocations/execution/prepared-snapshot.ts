@@ -61,7 +61,8 @@ export async function restoreNormalInvocation(params: {
   const call = captureToolCall(value.call);
   if (!source || !target || !call || call.tool !== target.registration.toolName)
     throw invalid();
-  const resolved = resolveExactTargetOperation(params.registrations, call);
+  const resolved = resolveExactTargetOperation(params.registrations, call,
+    value.approvalRequest && value.executionIdentity ? target.operation : undefined);
   if (
     !resolved.ok ||
     resolved.binding.operation.operationId !== target.operation.operationId

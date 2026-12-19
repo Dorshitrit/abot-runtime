@@ -5,6 +5,10 @@ import type {
 } from "../../orchestration/role-calls/index.js";
 import type { RoleOperationSupervisionNotice } from "../../orchestration/role-calls/operation-supervision-projection.js";
 import {
+  isRecordedOperationWarningCount,
+  ROLE_OPERATION_INTERVENTION_LIMIT,
+} from "../../orchestration/role-calls/supervision-thresholds.js";
+import {
   OPERATION_SUPERVISION_EVIDENCE_MESSAGE_KIND,
   projectOperationSupervisionLinkedEvidence,
 } from "../operation-supervision-evidence.js";
@@ -121,9 +125,12 @@ function requireHistoricalNotice(
     throw new Error("context_compaction_supervision_notice_invalid");
   if (notice.stage !== "warning" && notice.stage !== "intervention")
     throw new Error("context_compaction_supervision_notice_invalid");
-  if (notice.matchingOutcomeCount !== 2)
+  if (!isRecordedOperationWarningCount(notice.matchingOutcomeCount))
     throw new Error("context_compaction_supervision_notice_invalid");
-  if (notice.interventionCount !== (notice.stage === "warning" ? 0 : 1))
+  if (
+    notice.interventionCount !==
+    (notice.stage === "warning" ? 0 : ROLE_OPERATION_INTERVENTION_LIMIT)
+  )
     throw new Error("context_compaction_supervision_notice_invalid");
   return notice;
 }

@@ -1,13 +1,22 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parsePluginInstallSource } from "../../../plugin-contract/install-source.js";
+import {
+  parsePluginInstallSource,
+  type PluginInstallSource,
+} from "../../../plugin-contract/install-source.js";
 import type { DiscoveredAgentPluginManifest } from "../discovered-manifest.js";
 import { isPortablePluginPathComponent } from "./portable-path.js";
 
-/** Stable package identity also works after moving it outside the discovery directory. */
-export function installedPluginPackageIdentity(
+type InstalledPluginReceipt = Readonly<{
+  schemaVersion: 1;
+  source: PluginInstallSource & { ref: string };
+  digest: string;
+  installedAt: string;
+}>;
+
+function readInstalledPluginPackage(
   path: string,
-): string | undefined {
+): { packageIdentity: string; receipt: InstalledPluginReceipt } | undefined {
   try {
     const folder = lstatSync(path);
     const receiptPath = join(path, ".abot-install.json");
@@ -32,23 +41,46 @@ export function installedPluginPackageIdentity(
     const manifestPath = join(path, "plugin.json");
     const manifestStat = lstatSync(manifestPath);
     if (!manifestStat.isFile()) return undefined;
-    return JSON.stringify([
+    const packageIdentity = JSON.stringify([
       folder.dev,
       folder.ino,
       folder.birthtimeMs,
       receipt,
       readFileSync(manifestPath, "utf8"),
     ]);
+    return {
+      packageIdentity,
+      receipt: {
+        schemaVersion: 1,
+        source: { ...source, ref: source.ref },
+        digest: receipt.digest,
+        installedAt: receipt.installedAt,
+      },
+    };
   } catch {
     return undefined;
   }
+}
+
+/** Stable package identity also works after moving it outside the discovery directory. */
+export function installedPluginPackageIdentity(
+  path: string,
+): string | undefined {
+  return readInstalledPluginPackage(path)?.packageIdentity;
 }
 
 /** Only installer-owned, direct consumer folders are removable. Never follow links. */
 export function installedPluginPackage(
   rootDir: string,
   plugin: DiscoveredAgentPluginManifest,
-): { path: string; identity: string; packageIdentity: string } | undefined {
+):
+  | {
+      path: string;
+      identity: string;
+      packageIdentity: string;
+      receipt: InstalledPluginReceipt;
+    }
+  | undefined {
   const id = plugin.manifest.name;
   if (!isPortablePluginPathComponent(id)) return undefined;
   try {
@@ -57,10 +89,12 @@ export function installedPluginPackage(
     if (resolve(plugin.pluginRoot) !== path) return undefined;
     const parent = lstatSync(directory);
     if (!parent.isDirectory()) return undefined;
-    const packageIdentity = installedPluginPackageIdentity(path);
-    if (!packageIdentity) return undefined;
+    const installed = readInstalledPluginPackage(path);
+    if (!installed) return undefined;
+    const { packageIdentity, receipt } = installed;
     return {
       path,
+      receipt,
       packageIdentity,
       identity: JSON.stringify([parent.dev, parent.ino, packageIdentity]),
     };

@@ -28,15 +28,13 @@ export function createReasoningModeController({ state, dom, client, selectedEnvi
     budget.render();
     const allowed = canChooseReasoning(selectedModelProfile());
     const observed = getRunReasoningDisplay();
-    const meta = observed || (allowed ? agentModeMeta(getSelectedAgentMode()) : { label: "Provider default", icon: "—" });
+    const meta = observed || (allowed ? agentModeMeta(getSelectedAgentMode()) : { label: "Provider default" });
     dom.agentModeButton.setAttribute("aria-haspopup", allowed ? "menu" : "dialog");
     dom.agentModeMenu.classList.toggle("reasoning-override-menu", !allowed);
     dom.agentModeButton.title = observed?.title || `Reasoning depth: ${meta.label}`;
     dom.agentModeButton.setAttribute("aria-label", dom.agentModeButton.title);
     dom.agentModeButton.disabled = agentModeMutationInFlight || budget.isSaving();
-    dom.agentModeButton.innerHTML = `
-      <span class="agent-mode-icon">${escapeHtml(meta.icon)}</span>
-      <span>${escapeHtml(meta.label)}</span>`;
+    dom.agentModeButton.innerHTML = `<span>${escapeHtml(meta.label)}</span>`;
     dom.agentModeButton.classList.toggle("open", state.agentModeMenuOpen);
     dom.agentModeButton.setAttribute(
       "aria-expanded",

@@ -165,7 +165,7 @@ describe("root capability-selection supervision terminal behavior", () => {
       output: expectedOutput,
       outputTextMode: "exact",
     });
-    expect(decisionCount).toBe(4);
+    expect(decisionCount).toBe(5);
     expect(adapter.prepare).not.toHaveBeenCalled();
     expect(adapter.execute).not.toHaveBeenCalled();
     expect(physicalExecution).not.toHaveBeenCalled();
@@ -177,11 +177,11 @@ describe("root capability-selection supervision terminal behavior", () => {
     });
     expect(ledger.current().state.calls[0]).toMatchObject({
       status: "completed",
-      activationCount: 5,
+      activationCount: 6,
     });
   });
 
-  test("commits degraded completion when eight distinct selections exhaust the total budget", async () => {
+  test("commits degraded completion when nine distinct selections exhaust the total budget", async () => {
     const requestId = "root-capability-selection-supervision-total-limit";
     const ledger = await createScopedRootLedger(requestId);
     const adapter = createNoExecutionAdapter();
@@ -213,7 +213,7 @@ describe("root capability-selection supervision terminal behavior", () => {
       output: buildDegradedFinalizationFallback(degradedInput),
       outputTextMode: "exact",
     });
-    expect(decisionCount).toBe(8);
+    expect(decisionCount).toBe(9);
     expect(adapter.execute).not.toHaveBeenCalled();
     expect(ledger.current().state).toMatchObject({
       phase: "completed",
@@ -319,7 +319,7 @@ describe("root capability-selection supervision terminal behavior", () => {
       return Object.freeze({
         steeringVersion,
         decision:
-          decisionCount <= 4
+          decisionCount <= 5
             ? Object.freeze({
                 action: "reconsider_capability_selection" as const,
                 selection: repeatedSelection,
@@ -370,7 +370,7 @@ describe("root capability-selection supervision terminal behavior", () => {
       disposition: "blocked",
     });
     expect(invoke).toHaveBeenCalledTimes(1);
-    expect(decisionCount).toBe(5);
+    expect(decisionCount).toBe(6);
     expect(ledger.current().state).toMatchObject({
       phase: "completed",
       rootResponse: "Fresh steered response.",
@@ -408,7 +408,7 @@ function selectionForPath(path: string) {
 }
 
 function repeatedSelectionVariant(decisionCount: number) {
-  if (decisionCount < 1 || decisionCount > 4) {
+  if (decisionCount < 1 || decisionCount > 5) {
     throw new Error(`unexpected repeated selection variant ${decisionCount}`);
   }
   return Object.freeze({

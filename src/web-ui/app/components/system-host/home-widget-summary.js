@@ -1,6 +1,5 @@
 import { connectionDescription, connectionStatus, connectionTitle, hostSetupIsReady } from "./rendering.js";
 import { isNativeWindowsLocalAccess, nativeWindowsAccessPresentation } from "./native-windows-access.js";
-import { computerWidgetPreview } from "./home-widget-permission-preview.js";
 import { macPermissionSummary, permissionSummary } from "./macos-permission-rendering.js";
 import { permissionsMatchConnection, permissionsMatchNativeOwner } from "./macos-permission-scopes.js";
 import { storeConnectionStage, storeConnectionDisplayContent, windowsStorePanelIsAvailable } from "./windows-store-setup.js";
@@ -82,12 +81,10 @@ export function computerAccessWidgetSummary(state = {}, supported = true) {
     return { title, detail: "Waiting for the current connection status…", status: "Checking", tone: "neutral" };
   const feedback = state.error || state.actionError || state.macPermissionError || state.nativeMacPermissionError || state.message;
   const status = connectionStatus(state.snapshot, state.statusUnavailable, state.busy);
-  const preview = feedback ? null : computerWidgetPreview(state, title, status);
   return {
     title,
     detail: feedback || permissionText || connectionDescription(input),
     status,
     tone: computerPermissionTone(state, permissionText),
-    ...(preview ? { preview } : {}),
   };
 }

@@ -1,55 +1,125 @@
-/* Home service cards share a responsive row. */
+/* The same service triggers remain available at every Home width. */
 .home-connections {
+  --connection-padding: 19px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 164px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 186px), 1fr));
+  row-gap: 18px;
+  padding-block: var(--connection-padding);
+  background: color-mix(in srgb, var(--panel) 75%, var(--bg));
+  border: 1px solid var(--line);
+  border-radius: 15px;
 }
-.home-connections:has(> :not([hidden])) { order: -1; }
 .home-connections:not(:has(> :not([hidden]))) { display: none; }
 .home-connection-slot { min-width: 0; }
+.home-connection-slot:not([hidden]) ~ .home-connection-slot { border-inline-start: 1px solid var(--line); }
+
 .home-connection-card {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
-  min-height: 160px;
   height: 100%;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--text);
+  padding: 0 clamp(14px, 1.5vw, 25px);
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
   text-align: start;
+  overflow-wrap: anywhere;
 }
-button.home-connection-card:hover:not(:disabled) { background: var(--panel-soft); border-color: var(--line-strong); }
-.home-connection-heading, .home-connection-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.home-connection-heading { color: var(--muted); }
-.home-connection-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: var(--control-fill); }
-.home-connection-card svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.home-connection-heading > svg { width: 15px; height: 15px; }
-.home-connection-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
-.home-connection-title { font-size: var(--font-size-lg); font-weight: 500; }
-.home-connection-detail { font-size: var(--font-size-xs); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
-.home-connection-footer { flex-wrap: wrap; }
-.home-connection-status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 5px; background: var(--control-fill); color: var(--muted); font-size: var(--font-size-xs); font-weight: 500; }
-.home-connection-status > svg { width: 13px; height: 13px; }
-.home-connection-status[data-tone="success"] { color: var(--green); background: color-mix(in srgb, var(--green) 11%, var(--panel)); }
-.home-connection-status[data-tone="active"], .home-connection-status[data-tone="attention"] { color: var(--amber); background: color-mix(in srgb, var(--amber) 11%, var(--panel)); }
-.home-connection-status[data-tone="failed"] { color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, var(--panel)); }
-.home-connection-action { color: var(--muted); font-size: var(--font-size-xs); }
+button.home-connection-card:hover { background: transparent; }
+button.home-connection-card:hover:not(:disabled) .home-connection-heading,
+button.home-connection-card:hover:not(:disabled) .home-connection-heading svg {
+  color: var(--accent);
+}
+.home-connection-card:disabled { opacity: 1; }
+.home-connection-card:disabled .home-connection-heading > svg:last-child { display: none; }
+.home-connection-heading,
+.home-connection-footer,
+.home-connection-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.home-connection-heading {
+  gap: 10px;
+  font-size: .90625rem;
+  font-weight: 500;
+  letter-spacing: -.01em;
+  line-height: 1.5;
+}
+.home-connection-card svg {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.6;
+}
+.home-connection-heading > svg { color: var(--muted); }
+.home-connection-heading > svg:last-child {
+  width: 15px;
+  height: 15px;
+  margin-inline-start: auto;
+  color: var(--muted-2);
+}
+.home-connection-footer {
+  flex-wrap: wrap;
+  color: var(--muted-2);
+  font-size: var(--font-size-md);
+  line-height: 1.45;
+  row-gap: 2px;
+}
+[data-connection-hint]::before { content: "·"; margin-inline-end: 6px; }
+.home-connection-detail {
+  flex-basis: 100%;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.home-connection-status { color: var(--muted); }
+.home-connection-status > svg { width: 14px; height: 14px; }
+.home-connection-status[data-tone="success"] { color: var(--green); }
+.home-connection-status[data-tone="success"] > svg { display: none; }
+.home-connection-status[data-tone="success"]::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 1px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.home-connection-status:is([data-tone="active"], [data-tone="attention"]) { color: var(--amber); }
+.home-connection-status[data-tone="failed"] { color: var(--danger); }
 .home-computer-access:not(.home-widget-expanded) { display: none; }
-.home-computer-access + .home-workspace .home-workspace-body { padding-top: 18px; }
 .home-widget-dialog .home-computer-access { display: block; width: 100%; margin: 0; }
 .home-widget-dialog .home-computer-access .system-host-card-heading { margin-bottom: 8px; }
-@media (max-width: 900px) {
-  .home-connection-card { padding: 12px; }
+
+.home-workspace-content:has(.home-automation-status:not([hidden]), .home-resources-panel:not([hidden])) .home-connections {
+  --connection-padding: 14px;
 }
-@media (max-width: 620px) {
-  .home-connections { grid-template-columns: minmax(0, 1fr); }
-  .home-connection-card { min-height: 112px; gap: 8px; }
-  .home-connection-heading { float: none; }
+
+@media (max-height: 985px) {
+  .home-connections { --connection-padding: 15px; }
+}
+@media (max-width: 1330px) {
+  .home-connection-heading { font-size: var(--font-size-lg); gap: 7px; }
+  .home-connection-card { padding-inline: 15px; }
+  .home-connection-footer { font-size: var(--font-size-sm); }
+}
+@media (max-width: 1130px) {
+  .home-connection-heading > svg:last-child { display: none; }
+}
+@media (max-width: 990px) {
+  .home-connections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-connection-slot:nth-child(odd of :not([hidden])) { border-inline-start: 0; }
+  .home-connection-slot:nth-child(odd of :not([hidden])):not(:has(~ :not([hidden]))) { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .home-connection-card { gap: 4px; padding-inline: 11px; }
+  .home-connection-heading { font-size: var(--font-size-md); gap: 5px; }
+  .home-connection-heading svg { width: 16px; height: 16px; }
+  .home-connection-footer { font-size: var(--font-size-xs); column-gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-connection-card { transition: none; }

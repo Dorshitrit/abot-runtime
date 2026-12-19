@@ -22,13 +22,6 @@
   border-radius: 2px;
 }
 
-@media (min-width: 761px) {
-  .workspace-brand {
-    flex-direction: row;
-    gap: 7px;
-  }
-  .workspace-brand .product-site-link {
-    font-size: 10px;
-    line-height: 14px;
-  }
+.workspace-brand .product-site-link {
+  font-size: var(--font-size-md);
 }

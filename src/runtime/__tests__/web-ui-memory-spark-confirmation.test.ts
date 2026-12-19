@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import { createLongTermMemoryManager } from "../../web-ui/app/components/long-term-memory/manager.js";
 // @ts-expect-error Browser component has no declaration surface.
 import { createSparkChatSettings } from "../../web-ui/app/components/spark-chat/settings.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function rootElement() {
   const doc = {} as ConstructorParameters<typeof FakeElement>[1];

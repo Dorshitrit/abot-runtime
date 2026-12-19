@@ -15,6 +15,7 @@ import type {
   ToolPermissionMode,
 } from "../ports.js";
 import { loadPublicRuntimeConfig } from "./public-runtime-config-fixture.js";
+import { linuxNativeTarget } from "./support/system-request-plugin-fixture.js";
 
 const command = {
   target: "linux",
@@ -34,7 +35,10 @@ function harness(
     status: "completed",
     outputTruncated: false,
   }));
-  const handlers = createSystemHandlers(run);
+  const handlers = createSystemHandlers(run, async (id) => {
+    expect(id).toBe(linuxNativeTarget.id);
+    return linuxNativeTarget;
+  });
   const implementation = vi.fn(handlers.system_command!);
   const modules: ToolModuleDeclaration[] = runtimePluginsToToolModules(
     loadConfiguredRuntimePlugins(config),

@@ -31,6 +31,7 @@ export async function preparePluginPackage(
   rootDir: string,
   source: PluginInstallSource,
   download: PluginSourceFetcher = downloadGitHubPlugin,
+  replacementId?: string,
 ) {
   const downloaded = await download(source);
   if (!/^[a-f0-9]{40}$/u.test(downloaded.source.ref))
@@ -73,7 +74,7 @@ export async function preparePluginPackage(
       },
       capabilities,
     );
-    requireNewPluginIdentity(rootDir, manifest.name, capabilities);
+    requireAvailablePluginIdentity(rootDir, manifest.name, capabilities, replacementId);
     return {
       staging,
       manifest,
@@ -115,12 +116,22 @@ export async function preparePluginPackage(
   }
 }
 
-export function requireNewPluginIdentity(
+export function requireAvailablePluginIdentity(
   rootDir: string,
   id: string,
   capabilityIds: readonly string[],
+  replacementId?: string,
 ): void {
-  const installed = discoverConfiguredRuntimePluginManifests(rootDir);
+  if (replacementId !== undefined && id !== replacementId)
+    throw new PluginInstallError(
+      "plugin_update_identity",
+      "The selected revision belongs to a different plugin.",
+      409,
+    );
+  // Only the selected installation may retain its own capability IDs.
+  const installed = discoverConfiguredRuntimePluginManifests(rootDir).filter(
+    (plugin) => plugin.manifest.name !== replacementId,
+  );
   if (installed.some((plugin) => plugin.manifest.name === id))
     throw new PluginInstallError(
       "plugin_already_installed",

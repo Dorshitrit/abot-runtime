@@ -7,6 +7,10 @@ import type {
   RoleOperationSupervisionInterventionRecord,
 } from "../../role-calls/index.js";
 import { isSameRoleOperationIdentity } from "../../role-calls/index.js";
+import {
+  ROLE_OPERATION_INTERVENTION_LIMIT,
+  SUPERVISION_LIMITS,
+} from "../../role-calls/supervision-thresholds.js";
 import { isRuntimeDelegateRoleId } from "../../roles.js";
 import {
   sameCallFrame,
@@ -218,8 +222,9 @@ function validateOperationSupervisionInterventionCommit(
   if (
     commit.effect.callId !== params.currentCall.callId ||
     commit.effect.invocationAttempt !== params.currentCall.activationCount ||
-    commit.effect.matchingOutcomeCount !== 2 ||
-    commit.effect.interventionCount !== 1
+    commit.effect.matchingOutcomeCount !==
+      SUPERVISION_LIMITS.repeat.warningAt ||
+    commit.effect.interventionCount !== ROLE_OPERATION_INTERVENTION_LIMIT
   ) {
     return "continuation_effect_mismatch";
   }

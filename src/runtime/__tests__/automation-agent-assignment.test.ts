@@ -96,6 +96,7 @@ test("the real request path receives one assignment and keeps ordinary requests 
   });
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await runtime.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status,
     { timeout: 5_000, interval: 10 }).toBe("succeeded");
   const decision = runtime.invoke.mock.calls.find(([call]) => call.modelStep === "execution.decision")![0];

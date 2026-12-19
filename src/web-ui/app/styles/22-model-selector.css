@@ -1,23 +1,22 @@
-/* Provider identity stays visible both in the menu and in the selected value. */
+/* The button describes the full identity. Keep providers visible for duplicate names. */
 .model-control {
   flex: 0 1 auto;
-  min-width: 120px;
+  min-width: 110px;
   max-width: 340px;
 }
 
 .model-select-button {
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--control-bg);
-  color: var(--text);
+  gap: 5px;
+  color: var(--text-strong);
+}
+
+.model-select-value:not(.model-select-ambiguous) :is(.model-select-provider, .model-select-separator) {
+  display: none;
 }
 
 .model-select-value {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
   min-width: 0;
 }
@@ -48,14 +47,17 @@
 
 .model-select-route {
   flex: none;
-  margin-inline-start: 3px;
-  padding-inline-start: 8px;
-  border-inline-start: 1px solid var(--line);
-  color: var(--muted);
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--composer-surface));
+  color: var(--accent);
+  font-size: .71875rem;
+  line-height: 20px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.model-select-button > svg:not(.model-select-icon) {
+.model-select-button > svg {
   flex: none;
   width: 13px;
   height: 13px;
@@ -68,7 +70,7 @@
   transition: transform 120ms ease;
 }
 
-.model-select-button.open > svg:not(.model-select-icon) {
+.model-select-button.open > svg {
   transform: rotate(180deg);
 }
 
@@ -164,48 +166,15 @@
   background: var(--control-bg-hover);
 }
 
-@container (max-width: 500px) {
-  .model-select-value {
-    display: grid;
-    gap: 0;
-    text-align: left;
-  }
-
-  .model-select-separator {
-    display: none;
-  }
-
-  .model-select-provider,
-  .model-select-name {
-    grid-column: 1;
-    max-width: none;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .model-select-route {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: center;
-  }
-
-  .model-select-button {
-    padding-block: 3px;
-  }
+@container composer (max-width: 430px) {
+  .model-select-value .model-select-route { display: none; }
+  .model-select-button > svg { display: none; }
+  .model-select-ambiguous { display: grid; gap: 0; line-height: 1.25; }
+  .model-select-ambiguous .model-select-provider { max-width: none; font-size: var(--font-size-xs); }
+  .model-select-ambiguous .model-select-separator { display: none; }
 }
 
-@container (max-width: 400px) {
-  .composer-model-controls {
-    padding-inline: 0;
-  }
-
-  .model-control {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: none;
-  }
-
-  .model-select-menu {
-    width: min(320px, 100%);
-  }
+@container composer (max-width: 345px) {
+  .model-select-prefix { display: none; }
+  .model-select-button:has(.model-select-prefix) > svg { display: block; }
 }

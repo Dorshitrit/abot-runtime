@@ -4,13 +4,17 @@ import {
   findRoleOperationSupervisionEntry,
   isRoleOperationFingerprint,
   isRoleOperationOutcomeFingerprintForOutcome,
-  ROLE_OPERATION_INTERVENTION_LIMIT,
-  ROLE_OPERATION_REPEAT_EXECUTION_LIMIT,
+  isRoleOperationTrackingCount,
   type RoleOperationSupervisionEntry,
   type RoleOperationSupervisionInterventionRecord,
   type RoleOperationSupervisionSettlement,
   type RoleOperationSupervisionState,
 } from "./operation-supervision.js";
+import {
+  isRecordedOperationWarningCount,
+  ROLE_OPERATION_INTERVENTION_LIMIT,
+  SUPERVISION_LIMITS,
+} from "./supervision-thresholds.js";
 import { isRoleCapabilityId } from "./contracts.js";
 
 export function isRoleOperationSupervisionSettlementHistoryValid(
@@ -99,7 +103,7 @@ function isRoleOperationSupervisionEntry(
         "outcomeFingerprint",
         "originExecutionId",
         "matchingOutcomeCount",
-      ]) && value.matchingOutcomeCount === 1
+      ]) && isRoleOperationTrackingCount(value.matchingOutcomeCount)
     );
   }
   if (value.stage === "warning") {
@@ -112,7 +116,7 @@ function isRoleOperationSupervisionEntry(
         "outcomeFingerprint",
         "originExecutionId",
         "matchingOutcomeCount",
-      ]) && value.matchingOutcomeCount === ROLE_OPERATION_REPEAT_EXECUTION_LIMIT
+      ]) && value.matchingOutcomeCount === SUPERVISION_LIMITS.repeat.warningAt
     );
   }
   return (
@@ -129,7 +133,7 @@ function isRoleOperationSupervisionEntry(
       "interventionCallId",
       "interventionInvocationAttempt",
     ]) &&
-    value.matchingOutcomeCount === ROLE_OPERATION_REPEAT_EXECUTION_LIMIT &&
+    isRecordedOperationWarningCount(value.matchingOutcomeCount) &&
     value.interventionCount === ROLE_OPERATION_INTERVENTION_LIMIT &&
     isBoundedIdentifier(value.interventionCallId) &&
     Number.isSafeInteger(value.interventionInvocationAttempt) &&
@@ -154,7 +158,7 @@ function isRoleOperationSupervisionInterventionRecord(
       "interventionInvocationAttempt",
     ]) &&
     isSupervisionEvidence(value) &&
-    value.matchingOutcomeCount === ROLE_OPERATION_REPEAT_EXECUTION_LIMIT &&
+    isRecordedOperationWarningCount(value.matchingOutcomeCount) &&
     value.interventionCount === ROLE_OPERATION_INTERVENTION_LIMIT &&
     isBoundedIdentifier(value.interventionCallId) &&
     Number.isSafeInteger(value.interventionInvocationAttempt) &&

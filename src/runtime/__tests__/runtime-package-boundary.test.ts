@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import { describe, expect, test } from "vitest";
 
-const SUPPORTED_NODE_RANGE = "^20.19.0 || >=22.12.0";
+const SUPPORTED_NODE_RANGE = "^20.19.0 || >=22.12.0 <26 || >=26.15.1";
 
 describe("runtime package boundary", () => {
   test("publishes the runtime entrypoint instead of the local server entrypoint", async () => {

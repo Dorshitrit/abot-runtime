@@ -8,13 +8,19 @@ This guide covers three entry points:
 
 ## Prerequisites
 
-- Node.js `^20.19.0` or `>=22.12.0` (Node.js 21 is not supported)
+- Node.js `^20.19.0 || >=22.12.0 <26 || >=26.15.1` (Node.js 21 is not supported)
 - npm
 - TypeScript-capable host project if using the library directly
 - Optional: an installed and running Ollama service for Ollama model profiles
 - Optional: OpenAI API key for OpenAI model profiles
 - Optional: a ChatGPT account for [Continue with ChatGPT](continue-with-chatgpt.md) on the same computer
 - Optional: a running llama.cpp server for [llama.cpp model profiles](llamacpp.md)
+
+Run `node --version` in the environment that starts ABot. If you use Node.js 26,
+upgrade to 26.15.1 or later for the [JSON.parse security fix](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)
+and restart Runtime. Updating `@abot-ai/runtime` alone leaves Node.js unchanged.
+npm normally warns about an incompatible version. With `engine-strict` enabled,
+npm can reject the installation.
 
 ## Prepare Ollama (If Selected)
 
@@ -270,7 +276,10 @@ Settings → Privacy & Security → Accessibility** (called **Device Control & D
 Access** on some macOS versions). Use **+**, **Command–Shift–G**, and the path above
 if needed. The entry may be named `node`; verify the path before approving it.
 Setup reuses identical runtime bytes; replacing the runtime can require consent
-again. Spark collection remains separately controlled and does not start when
+again. Check the copy with `~/.abot/host-companion/runtime/node --version`.
+If it needs the fix, restart Runtime on the updated Node.js version and use
+**Repair Mac connection**. Check the copy again after repair.
+Spark collection remains separately controlled and does not start when
 permissions are prepared.
 
 Native SYSTEM commands launched by ABot through Terminal or another application

@@ -8,7 +8,6 @@ import { createStepTimeoutRequests } from "./runtime-web-client/step-timeout.js"
 import { createModelParameterRequests } from "./runtime-web-client/model-parameters.js";
 import { createNotificationRequests } from "./runtime-web-client/notifications.js";
 import { createSparkChatRequests } from "./runtime-web-client/spark-chat.js";
-import { createSparkHomeRequests } from "./runtime-web-client/spark-home.js";
 import { createProjectRestoreRequests } from "./runtime-web-client/project-restore.js";
 import { createProjectChangesRequests } from "./runtime-web-client/project-changes.js";
 import { createProjectRequests } from "./runtime-web-client/projects.js";
@@ -411,6 +410,5 @@ export function createRuntimeWebClient({
     ...createTableRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createInformationBasketRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createSparkChatRequests({ requestApi, getEnvironmentId, getConfig }),
-    ...createSparkHomeRequests({ requestApi, resolveApiPath, getEnvironmentId, getConfig }),
   };
 }

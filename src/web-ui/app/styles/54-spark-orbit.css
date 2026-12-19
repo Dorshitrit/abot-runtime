@@ -1,0 +1,32 @@
+/* All marks follow the same launcher, including when it moves out of the rail. */
+.spark-orbit {
+  display: block;
+  flex: none;
+  overflow: visible;
+  pointer-events: none;
+  color: var(--accent);
+}
+.spark-orbit-dot, .spark-orbit-aura { fill: currentColor; }
+.spark-orbit-aura { opacity: 0; }
+body:has(.spark-launcher.spark-is-working:not([hidden])) .spark-orbit-dot,
+.co-worker-agent[data-agent-mode="reviewing"] .spark-orbit-dot { fill-opacity: .63; }
+
+@keyframes spark-orbit-light {
+  0%, 100% { fill-opacity: .53; fill: var(--accent); }
+  50% { fill-opacity: 1; fill: color-mix(in srgb, var(--accent) 70%, white); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:has(.spark-launcher.spark-is-working:not([hidden])) .spark-orbit-dot,
+  .co-worker-agent[data-agent-mode="reviewing"] .spark-orbit-dot {
+    animation: spark-orbit-light 2.8s ease-in-out infinite;
+  }
+  .spark-orbit-aura { transition: opacity .3s ease; }
+}
+
+/* An unread reply takes priority until the existing read receipt clears the badge. */
+body:has(.spark-launcher:not([hidden]) > .spark-unread:not([hidden])) .spark-orbit-dot {
+  animation: none;
+  fill-opacity: 1;
+  fill: color-mix(in srgb, var(--accent) 12%, white);
+}
+body:has(.spark-launcher:not([hidden]) > .spark-unread:not([hidden])) .spark-orbit-aura { opacity: 1; }

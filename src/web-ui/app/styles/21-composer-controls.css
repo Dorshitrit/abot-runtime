@@ -2,27 +2,18 @@
 
 .composer-controls {
   position: relative;
-  container-type: inline-size;
-  grid-column: 1 / -1;
-  grid-row: 3;
-  display: grid;
-  grid-template-columns: 34px auto minmax(0, 1fr) auto;
-  gap: 5px;
-  align-items: center;
-  min-width: 0;
-}
-
-.composer-controls > * {
-  min-width: 0;
-}
-
-.composer-model-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding-inline: 6px;
+  gap: 2px;
+  padding: 9px 11px;
+  border-top: 1px solid color-mix(in srgb, var(--line), var(--line-strong) 30%);
+  border-radius: 0 0 var(--composer-radius) var(--composer-radius);
+  background: color-mix(in srgb, var(--text-strong) 2%, var(--composer-surface));
 }
+
+.composer-controls > * { min-width: 0; }
+.composer-controls .attachment-button { flex: none; margin-inline-end: 2px; }
+.composer-controls .composer-submit-actions { margin-inline-start: auto; }
 
 .control-cluster,
 .permission-mode-control {
@@ -30,9 +21,7 @@
   min-width: 0;
 }
 
-.agent-mode-control {
-  flex: none;
-}
+.permission-mode-control { flex: none; }
 
 .agent-mode-button,
 .model-select-button,
@@ -41,13 +30,15 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 32px;
-  padding: 0 8px;
+  min-height: 34px;
+  padding: 0 6px;
   border-color: transparent;
-  border-radius: 7px;
+  border-radius: 9px;
   background: transparent;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted), var(--text-strong) 38%);
   font-size: var(--font-size-md);
+  line-height: 1.45;
+  letter-spacing: inherit;
   font-weight: 400;
   box-shadow: none;
 }
@@ -76,9 +67,26 @@
   white-space: nowrap;
 }
 
-.agent-mode-icon,
-.model-select-icon {
-  display: none;
+.agent-mode-button::before,
+.permission-mode-button::before {
+  content: "";
+  flex: none;
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  mask: var(--composer-icon) center / contain no-repeat;
+}
+
+.permission-mode-button {
+  --composer-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2c2.8 2 5 3 8 3.5v6.3c0 5-3.3 8-8 10.2-4.7-2.2-8-5.2-8-10.2V5.5C7 5 9.2 4 12 2Zm-3.5 9.5 2.5 2.6 4.8-5'/%3E%3C/svg%3E");
+}
+
+.agent-mode-button {
+  --composer-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5a3 3 0 0 0-6 0v1a4 4 0 0 0-2.5 6 4 4 0 0 0 1.6 6.5A3.6 3.6 0 0 0 12 19V5a3 3 0 0 1 6 0v1a4 4 0 0 1 2.5 6 4 4 0 0 1-1.6 6.5A3.6 3.6 0 0 1 12 19M8 12a4 4 0 0 0 4-4 4 4 0 0 0 4 4M6 6l1 2m11-2-1 2M5 18l2-2m12 2-2-2'/%3E%3C/svg%3E");
+}
+
+.reasoning-budget-button {
+  --composer-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1'/%3E%3C/svg%3E");
 }
 
 .agent-mode-option-icon {
@@ -96,23 +104,27 @@
 .agent-mode-button::after,
 .permission-mode-button::after {
   flex: none;
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
   content: "";
   opacity: 0.65;
-  transform: translateY(-1px) rotate(45deg);
 }
 
+.permission-mode-button::before { width: 16px; height: 16px; }
+.permission-mode-button.open::after,
+.agent-mode-button.open::after { transform: rotate(180deg); }
+
+.agent-mode-button { max-width: 174px; }
 .permission-mode-button {
+  gap: 5px;
   width: auto;
   font-size: var(--font-size-sm);
-  font-weight: 400;
+  font-weight: 500;
 }
 
 .permission-mode-button.full {
-  background: transparent;
   color: var(--amber);
 }
 
@@ -147,7 +159,7 @@
 
 .permission-mode-menu {
   left: 0;
-  min-width: 180px;
+  width: min(236px, 100cqi);
 }
 
 .agent-mode-menu.open,
@@ -226,50 +238,53 @@
   border-radius: 8px;
 }
 
-@container (max-width: 400px) {
-  .control-cluster {
-    position: static;
-  }
+/* Fit the toolbar to its host, including Chat with a wide conversation sidebar. */
+@container composer (max-width: 720px) {
+  .control-cluster, .permission-mode-control { position: static; }
+  .model-select-menu, .agent-mode-control .agent-mode-menu { left: 0; right: auto; }
+  .permission-mode-menu { right: 0; left: auto; }
+  .composer-controls :is(.agent-mode-menu, .model-select-menu, .permission-mode-menu) { max-width: 100%; }
+}
 
-  .agent-mode-control,
-  .agent-mode-button {
-    width: 32px;
+@container composer (max-width: 638px) {
+  .composer-controls {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
-
-  .agent-mode-button {
-    justify-content: center;
-    padding: 0;
+  .composer-submit-actions { grid-column: 4; grid-row: 1; }
+  /* Queue and stop actions can occupy most of row one. Keep row two independent. */
+  .agent-mode-control, .reasoning-budget-control {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: 50%;
+    justify-self: start;
   }
+  .reasoning-budget-control { justify-self: end; }
+  .control-cluster .agent-mode-button { width: auto; max-width: 100%; }
+  .composer-controls .model-control { min-width: 0; max-width: none; }
+  .model-control .model-select-button { width: auto; max-width: 100%; }
+}
 
-  .agent-mode-button > span:last-child {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+@container composer (max-width: 530px) {
+  .composer-controls :is(.agent-mode-button, .model-select-button, .permission-mode-button) {
+    padding-inline: 4px;
+    gap: 4px;
   }
+  .permission-mode-button::after { display: none; }
+  .composer-controls .composer-submit-actions { gap: 3px; }
+}
 
-  .agent-mode-icon {
-    display: inline-grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    color: var(--muted);
-    font-size: var(--font-size-md);
-    font-weight: 400;
+@container composer (max-width: 430px) {
+  .composer-controls :is(.agent-mode-button, .model-select-button, .permission-mode-button) {
+    padding-inline: 2px;
   }
+  .composer-controls .model-select-button { font-size: var(--font-size-sm); }
+}
 
-  .agent-mode-button::after {
-    display: none;
-  }
-
-  .agent-mode-menu,
-  .model-select-menu {
-    right: auto;
-    left: 0;
-    width: min(280px, 100%);
+@media (pointer: coarse) {
+  .composer-controls :is(.agent-mode-button, .model-select-button, .permission-mode-button, .attachment-button, .composer-submit-control:not(.split) .send-button) {
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 

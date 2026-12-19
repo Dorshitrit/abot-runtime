@@ -13,7 +13,9 @@ import { activeEvidenceCall } from "./support/execution-controls-evidence-fixtur
 import { payloadSourceContext } from "./support/compacted-execution-source-fixture.js";
 import {
   executionCompactionSteeringFixture,
+  STEERED_COMPLETED,
   STEERED_FACT,
+  STEERED_FINDING,
   STEERED_CONTINUATION,
 } from "./support/execution-compaction-steering-fixture.js";
 
@@ -257,7 +259,10 @@ test("all downstream consumers reuse source evidence across accepted steering wi
     payload.evidence!.sources,
   );
   expect(audit.inventory[0]?.evidencePresentation).toBe("compacted");
-  for (const evidence of [payload.evidence, controls, audit]) {
-    expect(JSON.stringify(evidence)).not.toContain(STEERED_CONTINUATION);
+  for (const evidence of [payload, controls, audit]) {
+    const serialized = JSON.stringify(evidence);
+    expect(serialized).not.toContain(STEERED_CONTINUATION);
+    expect(serialized).not.toContain(STEERED_COMPLETED);
+    expect(serialized).not.toContain(STEERED_FINDING);
   }
 });

@@ -28,7 +28,7 @@ describe("role executor operation-supervision intervention continuation", () => 
     const executionCountBefore =
       authority.ledger.current().state.capabilityExecutions.length;
     const execute = vi.fn(async (input: RoleExecutorInput<unknown>) => {
-      if (input.call.activationCount === 3) {
+      if (input.call.activationCount === 4) {
         expect(input.continuation).toBeUndefined();
         const commit = await intervene(input.ledger, input.call);
         return {
@@ -39,7 +39,7 @@ describe("role executor operation-supervision intervention continuation", () => 
           },
         };
       }
-      expect(input.call.activationCount).toBe(4);
+      expect(input.call.activationCount).toBe(5);
       expect(input.continuation).toBeUndefined();
       return {
         kind: "terminal" as const,
@@ -76,11 +76,11 @@ describe("role executor operation-supervision intervention continuation", () => 
         actionFingerprint: FINGERPRINT,
         priorOutcome: "failed",
         outcomeFingerprint: FAILURE_FINGERPRINT,
-        originExecutionId: "capability-execution-2",
-        matchingOutcomeCount: 2,
+        originExecutionId: "capability-execution-3",
+        matchingOutcomeCount: 3,
         interventionCount: 1,
         interventionCallId: authority.call.callId,
-        interventionInvocationAttempt: 3,
+        interventionInvocationAttempt: 4,
       },
     ]);
     expect(head.state.operationSupervision.interventions).toEqual([
@@ -89,11 +89,11 @@ describe("role executor operation-supervision intervention continuation", () => 
         actionFingerprint: FINGERPRINT,
         priorOutcome: "failed",
         outcomeFingerprint: FAILURE_FINGERPRINT,
-        originExecutionId: "capability-execution-2",
-        matchingOutcomeCount: 2,
+        originExecutionId: "capability-execution-3",
+        matchingOutcomeCount: 3,
         interventionCount: 1,
         interventionCallId: authority.call.callId,
-        interventionInvocationAttempt: 3,
+        interventionInvocationAttempt: 4,
       },
     ]);
   });
@@ -360,6 +360,10 @@ async function createWarningLedger(requestId: string): Promise<
   });
   await settleFailedMutation(ledger);
   await settleFailedMutation(ledger);
+  expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+    { stage: "tracking", matchingOutcomeCount: 2, originExecutionId: "capability-execution-2" },
+  ]);
+  await settleFailedMutation(ledger);
   const head = ledger.current();
   const call = head.state.calls.find(
     (candidate) => candidate.callId === head.state.activeCallId,
@@ -372,8 +376,8 @@ async function createWarningLedger(requestId: string): Promise<
       actionFingerprint: FINGERPRINT,
       priorOutcome: "failed",
       outcomeFingerprint: FAILURE_FINGERPRINT,
-      originExecutionId: "capability-execution-2",
-      matchingOutcomeCount: 2,
+      originExecutionId: "capability-execution-3",
+      matchingOutcomeCount: 3,
     },
   ]);
   expect(head.state.operationSupervision.interventions).toEqual([]);

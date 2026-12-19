@@ -1,7 +1,6 @@
 /* Match every workspace header to the shared content column. */
 .config-workspace-panel .config-workspace-header,
-.workspace-page-header,
-.home-workspace-header {
+.workspace-page-header {
   padding-inline: max(
     var(--workspace-page-gutter),
     calc((100% - var(--workspace-content-width)) / 2)
@@ -27,7 +26,6 @@
   --workspace-header-height: 32px;
 }
 
-.home-workspace-header,
 .workspace-page-header,
 .config-workspace-panel .config-workspace-header,
 .chat-header {
@@ -39,7 +37,6 @@
   padding-block: 1px;
 }
 
-.home-workspace-header h1,
 .workspace-page-header h2,
 .chat-header h2 {
   margin: 0;
@@ -51,7 +48,6 @@
 }
 
 /* Keep header actions readable inside the smaller shared row. */
-.home-workspace-header > button,
 .workspace-page-header > button,
 .workspace-page-header .toolbar-actions button,
 .sidebar-topline .icon-button {
@@ -61,8 +57,6 @@
   font-size: var(--font-size-xs);
   line-height: 18px;
 }
-.home-workspace-header .home-notifications-entry { white-space: nowrap; }
-.home-notifications-entry > span:not([aria-hidden]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sidebar-topline .icon-button { width: 24px; min-width: 24px; padding: 0; }
 .sidebar-topline .icon-button svg { width: 15px; height: 15px; }
 #sessionsHeading { font-size: var(--font-size-sm); line-height: 16px; }
@@ -73,38 +67,7 @@
 .chat-header .current-project-context { font-size: 10px; line-height: 11px; }
 .workspace-page-header .product-site-link { font-size: 10px; line-height: 14px; }
 
-/* Join the brand, navigation and workspace at the shared baseline. */
 @media (min-width: 761px) {
-  .workspace-rail {
-    padding-top: 0;
-  }
-
-  .workspace-brand {
-    display: flex;
-    flex: 0 0 var(--workspace-header-height);
-    align-self: stretch;
-    align-items: center;
-    justify-content: center;
-    height: var(--workspace-header-height);
-    padding: 0;
-  }
-
-  .workspace-brand img {
-    width: 18px;
-    height: 18px;
-  }
-
-  .workspace-rail::before {
-    position: absolute;
-    content: "";
-    pointer-events: none;
-    top: calc(var(--workspace-header-height) - 1px);
-    right: -1px;
-    left: 0;
-    height: 1px;
-    background: var(--line);
-  }
-
   .app-shell .sessions-panel {
     padding-top: 0;
   }
@@ -122,7 +85,6 @@
   .app-shell {
     --workspace-header-height: 28px;
   }
-  .home-workspace-header h1,
   .workspace-page-header h2,
   .chat-header h2 { font-size: var(--font-size-sm); line-height: 14px; }
   .chat-header .current-project-context { font-size: 9px; line-height: 10px; }

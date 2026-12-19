@@ -200,7 +200,7 @@ describe("Information Basket activity display", () => {
     expect(model.toolActions).toHaveLength(1);
     expect(model.toolActions[0]!.status).toBe("running");
     expect(buildConversationStatus({ requestId: "request-1", events: retained, streaming: true }))
-      .toEqual({ label: "Running tool", animate: true });
+      .toEqual({ label: "Working…", animate: true });
     const node = render(retained, true);
     for (const message of messages) expect(node.textContent).toContain(message);
   });

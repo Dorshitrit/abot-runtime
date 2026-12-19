@@ -8,6 +8,7 @@ import { renderDashboardResources, dashboardResourcesSummary, hasDashboardResour
 import { createCompactHomeLayout } from "./compact-layout.js";
 import { dashboardWidgetSummaries } from "./widget-summaries.js";
 import {
+  dashboardApprovalIndex,
   hasPendingDashboardApprovals,
   renderDashboardApprovals,
 } from "./approvals.js";
@@ -16,19 +17,20 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
   root.classList.add("home-workspace");
   root.innerHTML = `<div class="home-workspace-body">
     <div class="home-workspace-content">
+      <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
+      <section class="home-agents" data-home-agents aria-label="Agents" hidden></section>
       <section class="home-connections" aria-label="Connections" hidden>
         <section class="home-connection-slot" data-home-computer hidden aria-label="Computer access"></section>
         <section class="home-connection-slot" data-home-socket hidden aria-label="Socket connection"></section>
         <section class="home-connection-slot" data-home-llama hidden aria-label="Local llama.cpp server"></section>
         <section class="home-connection-slot" data-home-sandbox hidden aria-label="Sandbox"></section>
       </section>
-      <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
       <div class="home-tables-tip" data-dashboard-tables hidden></div>
-      <section class="home-automation-status" aria-label="Automations in progress" aria-live="polite" data-dashboard-automations hidden></section>
       <section class="home-panel home-resources-panel" aria-label="Resources needing attention" data-dashboard-resources hidden></section>
+      <section class="home-automation-status" aria-label="Automations in progress" aria-live="polite" data-dashboard-automations hidden></section>
       <div class="home-overview">
-        <section class="home-panel home-activity-panel" aria-label="Recent activity" data-dashboard-activity></section>
         <section class="home-panel home-recent-panel" aria-label="Recent conversations" data-dashboard-conversations></section>
+        <section class="home-panel home-activity-panel" aria-label="Recent activity" data-dashboard-activity></section>
       </div>
       <section class="home-account-cards" aria-label="Calendar and inbox" hidden>
         <div data-home-calendar></div>
@@ -40,7 +42,6 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     <div class="home-approval-dock" data-dashboard-approval-dock hidden></div>
     <section class="home-workspace-start" aria-label="Start a new conversation">
       <div class="home-composer-host" data-dashboard-composer></div>
-      <p class="home-composer-note">Starts a new conversation</p>
     </section>
   </div>`;
   const overview = root.querySelector(".home-overview");
@@ -77,7 +78,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     id, label, icon, element,
     getReturnParent: returnParents[id],
     isAvailable: () => id !== "learning" || Boolean(passiveLearning),
-    getSummary: () => dashboardWidgetSummaries(currentSnapshot, passiveLearning?.snapshot?.())[id],
+    getSummary: () => dashboardWidgetSummaries(currentSnapshot, passiveLearning?.snapshot?.(), dashboardApprovalIndex(approvals))[id],
   });
   compactWidgets.register({
     id: "resources", label: "Resources", icon: "conversations", element: resourcesPanel,
@@ -85,7 +86,6 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     getSummary: () => dashboardResourcesSummary(currentSnapshot.resourceAttention),
   });
   passiveLearning?.mountHome(root.querySelector("[data-dashboard-learning-content]"), compactWidgets.refresh);
-  const composerNote = root.querySelector(".home-composer-note");
   const handlers = {
     template: (button) => actions.createJob(button.dataset.templateId),
     conversations: () => actions.continueConversation(),
@@ -136,7 +136,6 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     approvals.hidden = setupRequired;
     composerHost.hidden = snapshot.composerAvailable === false;
     setupHost.hidden = snapshot.composerAvailable !== false;
-    composerNote.hidden = snapshot.composerAvailable === false;
     if (setupRequired) {
       activity.innerHTML = "";
       automationPanel.innerHTML = "";
@@ -152,6 +151,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
       root: approvals,
       snapshot,
       onDecision: actions.decideApproval,
+      onSelectionChange: compactWidgets.refresh,
       documentRoot: root.ownerDocument,
     });
     updateLiveRegion(automationPanel, automationMarkup);

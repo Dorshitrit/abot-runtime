@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error Browser-only component has no declaration surface.
 import { handleKnowledgeClick, learningKnowledgeMarkup, renderLearningKnowledge } from "../../web-ui/app/components/passive-learning/knowledge-view.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function harness() {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];
@@ -28,6 +28,48 @@ function snapshot(count = 1) {
 }
 
 describe("Co-worker knowledge view", () => {
+  it("discloses promotion guidance independently from candidate paging and follows the configured threshold", () => {
+    const h = harness();
+    const data = snapshot(21);
+    renderLearningKnowledge(h.root, data);
+    h.click("next");
+    const info = h.query("[data-learning-promotion-info]");
+    const note = h.query("[data-learning-promotion-note]");
+    expect(info.getAttribute("aria-controls")).toBe(note.getAttribute("id"));
+    expect(note.hidden).toBe(true);
+    expect(note.textContent).toContain("two independent reinforcements");
+    expect(handleKnowledgeClick(h.root, { target: info.querySelector("path") })).toBe(true);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    expect(note.hidden).toBe(false);
+    data.status.preferences.maturation.promotionScore = 78;
+    renderLearningKnowledge(h.root, data);
+    expect(h.query("[data-learning-threshold]").textContent).toBe("Promote at 78");
+    expect(note.hidden).toBe(false);
+    expect(h.query("[data-learning-page-summary]").textContent).toBe("21–21 of 21");
+    expect(handleKnowledgeClick(h.root, { target: info })).toBe(true);
+    expect(info.getAttribute("aria-expanded")).toBe("false");
+    expect(note.hidden).toBe(true);
+  });
+
+  it("names compact actions and preserves their revision binding while a change is pending", () => {
+    const h = harness();
+    const data = snapshot();
+    const candidate = { ...data.candidates[0]!, revision: 4 };
+    const input = { ...data, candidates: [candidate] };
+    renderLearningKnowledge(h.root, input);
+    const promote = () => h.query('[data-candidate-action="promote"]');
+    const remove = () => h.query('[data-candidate-action="delete"]');
+    expect(promote().getAttribute("aria-label")).toBe("Save to memory");
+    expect(remove().getAttribute("aria-label")).toBe("Delete candidate");
+    expect(remove().querySelector("path")!.closest("button")).toBe(remove());
+    renderLearningKnowledge(h.root, { ...input, pendingCandidateId: candidate.id });
+    for (const button of [promote(), remove()]) {
+      expect(button.dataset.candidateId).toBe(candidate.id);
+      expect(button.dataset.candidateRevision).toBe("4");
+      expect(button.disabled).toBe(true);
+    }
+  });
+
   it("presents candidate judgment and recent memory separately with safe mixed-direction text", () => {
     const h = harness();
     const data = snapshot();
@@ -108,6 +150,10 @@ describe("Co-worker knowledge view", () => {
   it("distinguishes loading, failed reads and an empty list without claiming all memory is empty", () => {
     const h = harness();
     const data = snapshot(0);
+    const manage = h.query("[data-learning-memories]");
+    renderLearningKnowledge(h.root, data);
+    expect(h.query("[data-learning-saved-count]").textContent).toBe("1");
+    expect(manage.getAttribute("aria-describedby")).toBe(h.query("[data-learning-history-note]").getAttribute("id"));
     data.status.recentMemories = [];
     renderLearningKnowledge(h.root, { ...data, loadingCandidates: true });
     expect(h.query("[data-learning-candidates]").textContent).toContain("Loading candidates");
@@ -116,6 +162,8 @@ describe("Co-worker knowledge view", () => {
     renderLearningKnowledge(h.root, data);
     expect(h.query("[data-learning-candidates]").textContent).toContain("No candidates yet");
     expect(h.query("[data-learning-saved]").textContent).toContain("No recent memories learned from activity");
+    expect(h.query("[data-learning-saved-count]").textContent).toBe("");
+    expect(h.query("[data-learning-memories]")).toBe(manage);
     expect(h.query("[data-learning-pagination]").hidden).toBe(true);
   });
 

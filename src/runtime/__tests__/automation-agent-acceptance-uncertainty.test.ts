@@ -39,6 +39,7 @@ test("an acceptance rejection cannot skip an uncertain optional effect into an i
     mode: "full_access", operations: [operation], actionId: "test-grant" });
   await studio.publish(draft.automationId, draft.revision);
   const run = await studio.runNow(draft.automationId);
+  await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(run.id)).status,
     { timeout: 5_000, interval: 10 }).toBe("failed");
 

@@ -13,7 +13,7 @@ import {
   waitExpected,
 } from "../../../sessions/request-lifecycle/__tests__/support.js";
 import { makeOwnerControlPeer } from "../support/local-runtime-owner-peer.js";
-import { createSchedulerTestGate } from "../support/scheduler-runtime-fixture.js";
+import { createSchedulerTestGate } from "../support/scheduler-test-gate.js";
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -46,13 +46,13 @@ describe("conversation activity text", () => {
     const animationDelay = node.style.getPropertyValue(
       "--status-shimmer-delay",
     );
-    expect(node.textContent).toBe("Making a decision");
+    expect(node.textContent).toBe("Thinking…");
     expect(node.classList.contains("is-animated")).toBe(true);
 
     state.contextWindow.snapshot.modelStep = "supervisor.response";
     status.render();
     expect(container.children).toEqual([node]);
-    expect(node.textContent).toBe("Preparing response");
+    expect(node.textContent).toBe("Typing…");
     expect(node.style.getPropertyValue("--status-shimmer-delay")).toBe(
       animationDelay,
     );
@@ -90,7 +90,7 @@ describe("conversation activity text", () => {
       eventSequence: 4,
     });
     status.render();
-    expect(node.textContent).toBe("Running tool");
+    expect(node.textContent).toBe("Working…");
     expect(node.classList.contains("is-animated")).toBe(true);
   });
 

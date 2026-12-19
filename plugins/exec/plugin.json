@@ -64,6 +64,7 @@
           }
         },
         "exec_wait": {
+          "searchKeywords": ["command", "progress"],
           "catalogGroups": ["read", "exec"],
           "description": "Continue observing the exact running shell process returned by exec. Use only the process ID and next cursor from the latest exec or exec_wait result. This does not start the command again.",
           "routingCapability": "filesystem_inspection",
@@ -103,6 +104,7 @@
           }
         },
         "exec_cancel": {
+          "searchKeywords": ["terminate", "command", "terminal"],
           "catalogGroups": ["write", "exec"],
           "description": "Cancel one running shell process previously returned by exec. Use only when the current task no longer needs that process or the user asks to stop it.",
           "routingCapability": "filesystem_inspection",

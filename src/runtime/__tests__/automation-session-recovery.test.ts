@@ -6,7 +6,7 @@ import { createFileSessionStore } from "../adapters/file-session-store.js";
 import { createFileAttachmentStore } from "../attachments/store.js";
 import { createAutomationResultStore } from "../automations/result-store.js";
 import { withAutomationAgentSession } from "../automations/agent-session-lifetime.js";
-import { createSchedulerTestGate } from "./support/scheduler-runtime-fixture.js";
+import { createSchedulerTestGate } from "./support/scheduler-test-gate.js";
 import * as durable from "../../sessions/durable-session-commit.js";
 import { SessionService } from "../../sessions/session-service.js";
 

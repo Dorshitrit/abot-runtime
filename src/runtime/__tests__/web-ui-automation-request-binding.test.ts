@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { renderAutomationToolResults } from "../../web-ui/app/components/automations/editor.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.

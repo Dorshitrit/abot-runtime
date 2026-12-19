@@ -50,8 +50,9 @@ function captureAdapter(
   const executionBinding = adapter.executionBinding;
   const preparePayload = adapter.preparePayload;
   const payloadContent = adapter.payloadContent;
+  const savedPayloadOmissions = adapter.savedPayloadOmissions;
   if (
-    !hasOnlyAdapterFunctions([normalizeCall, validateCall, executionBinding, preparePayload, payloadContent])
+    !hasOnlyAdapterFunctions([normalizeCall, validateCall, executionBinding, preparePayload, payloadContent, savedPayloadOmissions])
   ) {
     throw new TypeError(
       `Invalid ordinary invocation adapter registration: ${toolName}`,
@@ -63,6 +64,7 @@ function captureAdapter(
     ...(executionBinding ? { executionBinding } : {}),
     ...(preparePayload ? { preparePayload } : {}),
     ...(payloadContent ? { payloadContent } : {}),
+    ...(savedPayloadOmissions ? { savedPayloadOmissions } : {}),
   });
 }
 

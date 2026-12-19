@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import { createConversationReasoningPreferences } from "../../web-ui/app/services/conversation-reasoning-preferences.js";
 // @ts-expect-error Browser controller.
 import { createReasoningModeController } from "../../web-ui/app/controllers/reasoning-mode-controller.js";

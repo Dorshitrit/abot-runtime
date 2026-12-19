@@ -5,7 +5,7 @@ import { projectConversationFileReference } from "./conversation-file-reference.
 import { computerInputFields } from "./tool-computer-activity-fields.js";
 import { automationActivityFields } from "./tool-automation-activity-fields.js";
 import { skillActivityFields } from "./tool-skill-activity-fields.js";
-import { scheduleActivityFields } from "./tool-schedule-activity-fields.js";
+import { scheduleActivityFields, scheduleCreationReceipt } from "./tool-schedule-activity-fields.js";
 import { basketActivityFields } from "./tool-basket-activity-fields.js";
 import {
   processInputFields,
@@ -261,6 +261,7 @@ export function projectToolActivityEvent(message) {
   const params = getRecord(meta.params);
   const inputMeta = { ...meta, params };
   const fileReference = projectConversationFileReference(message);
+  const scheduleCreated = scheduleCreationReceipt(meta, tool, completed, message.ok);
   const skill = skillActivityFields(meta, tool, completed, message.ok);
   const scoped = tableActivityFields(meta, tool, completed, message.ok)
     ?? basketActivityFields(meta, tool, terminal, message.ok);
@@ -268,6 +269,7 @@ export function projectToolActivityEvent(message) {
   return {
     ...(command ? { command } : {}),
     ...(fileReference ? { fileReference } : {}),
+    ...(scheduleCreated ? { scheduleCreated } : {}),
     ...(terminal && (meta.commandSandbox === true || meta.sandboxRequired === true || meta.sandboxFiles)
       ? { sandboxCommand: true } : {}),
     ...(skill?.skillRead ? { skillRead: true } : {}),

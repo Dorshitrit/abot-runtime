@@ -9,7 +9,7 @@ import type { ToolContextReference } from "./tool-availability.js";
 export type RequestToolExtension = Readonly<{
   module: ToolModuleDeclaration;
   automatic?: true;
-  reference(selected?: readonly string[]): Promise<ToolContextReference | undefined>;
+  reference?(selected?: readonly string[]): Promise<ToolContextReference | undefined>;
 }>;
 
 // The grant follows the exact parsed native definition, never a name, model field or plugin flag.

@@ -1,4 +1,5 @@
 import { escapeHtml, escapeAttribute, formatTime } from "../../lib/text-format.js";
+import { workspaceRouteUrl } from "../../lib/workspace-route.js";
 import { notificationErrorBadge, notificationIssueDetails, notificationIssueAction } from "./error-presentation.js";
 
 export const NOTIFICATION_KIND_LABELS = Object.freeze({
@@ -68,9 +69,14 @@ export function notificationSourceUrl(item) {
   }
   if (url.origin !== "https://abot.invalid") return "";
   if (item.agentSource) {
-    const expected = new URLSearchParams({ environment: item.environmentId, agent: item.agentSource.agentId });
-    return item.sourceUrl === `/agents?${expected}` ? item.sourceUrl : "";
+    // Validate the stored notification's original source before linking to Home.
+    const environment = item.environmentId;
+    const agent = item.agentSource.agentId;
+    if (!environment || !agent) return "";
+    if (item.sourceUrl !== `/agents?${new URLSearchParams({ environment, agent })}`) return "";
+    return workspaceRouteUrl({ workspace: "home", environment, agent });
   }
+  if (url.searchParams.has("agent")) return "";
   if (item.kind === "automation")
     return hasBoundAutomationSource(item, url) ? `${url.pathname}${url.search}` : "";
   if (!["/chat", "/learning", "/home", "/notifications"].includes(url.pathname)) return "";

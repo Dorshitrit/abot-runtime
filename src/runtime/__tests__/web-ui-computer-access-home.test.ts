@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createComputerAccessFeature } from "../../web-ui/app/computer-access-feature.js";
 // @ts-expect-error Browser onboarding policy has no declaration surface.
 import { createOnboardingWorkspaceAccess } from "../../web-ui/app/components/onboarding-workspace-access.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import { HomeWidgetElement } from "./support/home-widgets-harness.js";
 
 const setupNeeded = {

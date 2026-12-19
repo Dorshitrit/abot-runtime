@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only component.
 import { createMacPermissionDialog } from "../../web-ui/app/components/system-host/macos-permission-dialog.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function fixture(copyText = vi.fn(async (_value: string) => {})) {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];

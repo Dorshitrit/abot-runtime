@@ -2,6 +2,9 @@ import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { successResult } from "../../plugin-sdk/index.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { createExecApprovalScript } from "./support/exec-sensitive-approval-script.js";
 import { resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import {
   createSchedulerRuntimeFixture,
@@ -27,6 +30,66 @@ async function fixture(
 }
 
 describe("scheduled requests through runtime composition", () => {
+  describe.each(["supervisor-worker-v1", "execution-agent-v1"] as const)(
+    "%s Ask tool approval",
+    (policy) => {
+      test.each(["missing", "deny", "approve"] as const)(
+        "executes only with explicit approval (%s)",
+        async (decision) => {
+          const effect = vi.fn(async () => successResult({ content: "Stored." }));
+          const tools = createConfiguredToolRegistry(undefined, [{
+            definition: {
+              name: "scheduled_fixture",
+              routingCapability: "semantic_mutation",
+              catalogGroups: ["reminders"],
+            },
+            normalInvocation: { version: 1, operations: [{
+              operationId: "record_reminder",
+              summary: "Record a reminder.",
+              effect: "mutating",
+              approval: "request_policy",
+              input: { type: "object", additionalProperties: false, properties: {}, required: [] },
+            }] },
+            implementation: effect,
+          }]);
+          const requestToolApproval = vi.fn(async () => ({ approved: decision === "approve" }));
+          const controller = decision === "missing"
+            ? undefined
+            : () => ({ toolApprovalController: { requestToolApproval } });
+          const f = await fixture(policy, undefined, tools, undefined, controller);
+          const script = createExecApprovalScript(
+            policy, [{ capabilityId: "record_reminder", controls: {} }], "reminders",
+          );
+          f.invoke.mockImplementation(script.invoke);
+          const job = await f.createJob();
+          await f.scheduler.update(job.id, { toolPermissionMode: "ask" });
+          const run = await f.scheduler.runNow(job.id);
+          await f.scheduler.tick();
+          await f.waitForRun(run.id);
+          expect(f.events.some((event) => event.name === "tool.approval.required")).toBe(true);
+          expect(requestToolApproval).toHaveBeenCalledTimes(decision === "missing" ? 0 : 1);
+          expect(effect).toHaveBeenCalledTimes(decision === "approve" ? 1 : 0);
+        },
+      );
+    },
+  );
+
+  test.each(["supervisor-worker-v1", "execution-agent-v1"] as const)(
+    "runs an Ask reminder without requiring an approval controller for %s",
+    async (policy) => {
+      const { scheduler, createJob, waitForRun } = await fixture(policy);
+      const job = await createJob();
+      await scheduler.update(job.id, { toolPermissionMode: "ask" });
+      const pending = await scheduler.runNow(job.id);
+      await scheduler.tick();
+      expect(await waitForRun(pending.id)).toMatchObject({
+        status: "succeeded",
+        toolPermissionMode: "ask",
+        resultText: SCHEDULED_ANSWER,
+      });
+    },
+  );
+
   test.each(["supervisor-worker-v1", "execution-agent-v1"] as const)(
     "runs %s through canonical history, message persistence and terminal settlement",
     async (policy) => {

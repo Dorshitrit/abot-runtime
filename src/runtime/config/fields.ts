@@ -1,4 +1,5 @@
 import { DEFAULT_MEMORY_RECALL_CALL_LIMIT } from "../long-term-memory/recall-policy.js";
+import { MODEL_TABLE_ACCESS_DESCRIPTION } from "./model-execution-policy.js";
 import { DEFAULT_MODEL_GATEWAY_URL } from "../../shared/constants.js";
 import {
   DEFAULT_RUNTIME_AGENT_BRIDGE_URL,
@@ -288,6 +289,11 @@ export const RUNTIME_CONFIG_SCHEMA_FIELDS: readonly RuntimeConfigSchemaField[] =
       defaultValue: "supervisor-worker-v1",
       description:
         "Optional runtime-only request execution policy for this model profile. Omission selects supervisor-worker-v1; execution-agent-v1 is an explicit per-profile opt-in. The field is not forwarded to the model gateway.",
+    },
+    {
+      path: "models.profiles.<profileId>.execution.tables",
+      type: "non-empty-string",
+      description: MODEL_TABLE_ACCESS_DESCRIPTION,
     },
     {
       path: "models.invocationProfiles",

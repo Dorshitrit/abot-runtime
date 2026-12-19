@@ -14,6 +14,8 @@ import {
 import { semanticCompactionReplacementSlots } from "./semantic-compaction-replacement-fixture.js";
 
 export const STEERED_FACT = "The selected target has verified value 42.";
+export const STEERED_COMPLETED = "The target inspection finished successfully.";
+export const STEERED_FINDING = "The observed value exceeds the expected threshold.";
 export const STEERED_CONTINUATION = "OLD_OBJECTIVE_CONTINUATION_DO_NOT_INHERIT";
 export const STEERED_RAW = "UNCOMPACTED_EVIDENCE_".repeat(600);
 
@@ -54,8 +56,11 @@ export async function executionCompactionSteeringFixture(
     return {
       text: JSON.stringify({
         continuation: compactContinuation({
+          completed: [STEERED_COMPLETED],
+          findings: [STEERED_FINDING],
           currentState: STEERED_CONTINUATION,
           decisions: [STEERED_CONTINUATION],
+          failedApproaches: [STEERED_CONTINUATION],
           openWork: [STEERED_CONTINUATION],
           blockers: [STEERED_CONTINUATION],
           nextStep: STEERED_CONTINUATION,

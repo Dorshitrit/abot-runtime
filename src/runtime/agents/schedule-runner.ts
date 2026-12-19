@@ -41,11 +41,12 @@ export function createAgentScheduleRunner(store: AgentScheduleStore, deps: Agent
       }
     });
   }
-  async function claimDue(schedule: AgentScheduleRecord): Promise<Claim | null> {
+  async function claimDue(schedule: AgentScheduleRecord, beginWork?: () => void): Promise<Claim | null> {
     return store.transaction(async (state) => {
       let current = ownedSchedule(state, schedule);
       if (!current) return null;
       if (stopped() || current.status !== "active" || scheduleHasUnresolvedClaim(current) || !current.nextRunAt || Date.parse(current.nextRunAt) > now()) return null;
+      beginWork?.();
       while (current.nextRunAt && now() - Date.parse(current.nextRunAt) > AGENT_SCHEDULE_MAX_LATENESS_MS) {
         current = replaceSchedule(state, addScheduleOccurrence(current, now(), "skipped", "Missed the 30-second online delivery window; not backfilled."));
       }
@@ -98,8 +99,12 @@ export function createAgentScheduleRunner(store: AgentScheduleStore, deps: Agent
       else await settle(claim, "unknown", "Dispatch outcome could not be established; no automatic retry.");
     }
   }
-  return { recoverClaims, skipElapsed, async tick() {
+  return { recoverClaims, skipElapsed, async tick(beginWork?: () => void) {
     const schedules = await store.transaction((state) => state.schedules);
-    for (const schedule of schedules) { if (stopped()) return; const claim = await claimDue(schedule); if (claim) await dispatch(claim); }
+    for (const schedule of schedules) {
+      if (stopped()) return;
+      const claim = await claimDue(schedule, beginWork);
+      if (claim) await dispatch(claim);
+    }
   } };
 }

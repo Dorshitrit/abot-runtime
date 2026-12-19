@@ -15,7 +15,20 @@
 }
 
 .memory-workspace-panel .memory-workspace-nav {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr 1fr minmax(64px, .7fr);
+}
+
+.memory-workspace-nav span {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-sm);
+}
+
+.memory-candidates .co-worker-knowledge-heading p {
+  max-width: 68ch;
+}
+
+.memory-candidates .co-worker-knowledge-note[role="status"] {
+  color: var(--danger);
 }
 
 .memory-workspace-panel
@@ -74,6 +87,20 @@
 }
 
 @media (max-width: 620px) {
+  .memory-workspace-panel .memory-workspace-nav {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    padding-inline: 4px;
+  }
+
+  .memory-workspace-nav .config-category-tab {
+    padding: 7px 3px;
+    white-space: normal;
+  }
+
+  .memory-workspace-nav span {
+    display: block;
+  }
+
   .memory-workspace-panel .memory-search {
     flex: 0 1 auto;
   }

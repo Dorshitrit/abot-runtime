@@ -79,7 +79,7 @@ function automationsSummary(snapshot) {
   };
 }
 
-function approvalsSummary(snapshot) {
+function approvalsSummary(snapshot, approvalIndex) {
   if (snapshot.supportsToolApprovals === false)
     return { title: "Home approvals unavailable", detail: "Open the conversation to review pending actions.", status: "Unavailable", tone: "neutral" };
   const count = snapshot.approvals?.length || 0;
@@ -91,7 +91,7 @@ function approvalsSummary(snapshot) {
   if (snapshot.loadingApprovals)
     return { title: count ? pendingTitle : "Checking approvals…", detail: "", status: "Loading", tone: "neutral" };
   if (count)
-    return { title: pendingTitle, detail: "Review the action before allowing it.", status: "Needs review", tone: "attention", preview: approvalsPreview(snapshot) };
+    return { title: pendingTitle, detail: "Review the action before allowing it.", status: "Needs review", tone: "attention", preview: approvalsPreview(snapshot, approvalIndex) };
   return { title: "No pending approvals", detail: "Actions waiting for your decision appear here.", status: "Nothing waiting", tone: "neutral" };
 }
 
@@ -126,30 +126,30 @@ function activityPreview(runs) {
   };
 }
 
-function approvalsPreview(snapshot) {
+function approvalsPreview(snapshot, approvalIndex) {
+  const count = snapshot.approvals.length;
+  const approval = snapshot.approvals[approvalIndex] || snapshot.approvals[0];
+  const event = approval.event || {};
+  const activity = projectToolActivityEvent(event);
+  const conversation = snapshot.sessions?.find((session) => session.id === approval.sessionId);
   return {
     kind: "rows",
-    badge: { value: snapshot.approvals.length, label: `${snapshot.approvals.length} pending ${snapshot.approvals.length === 1 ? "approval" : "approvals"}`, tone: "attention" },
-    items: snapshot.approvals.slice(0, 2).map((approval) => {
-      const event = approval.event || {};
-      const activity = projectToolActivityEvent(event);
-      const conversation = (snapshot.sessions || []).find((session) => session.id === approval.sessionId);
-      return {
-        title: formatToolName(event.tool) || "Tool",
-        detail: activity?.target || textOf(conversation?.displayName || conversation?.title),
-        indicator: { icon: "active", label: "Awaiting approval", tone: "attention" },
-      };
-    }),
+    badge: { value: count, label: `${count} pending ${count === 1 ? "approval" : "approvals"}`, tone: "attention" },
+    items: [{
+      title: formatToolName(event.tool) || "Tool",
+      detail: activity?.target || textOf(conversation?.displayName || conversation?.title),
+      indicator: { icon: "active", label: "Awaiting approval", tone: "attention" },
+    }],
   };
 }
 
 /** Read-only presentation of the existing Home owners; no new reads or state. */
-export function dashboardWidgetSummaries(snapshot = {}, learningSnapshot) {
+export function dashboardWidgetSummaries(snapshot = {}, learningSnapshot, approvalIndex = 0) {
   return {
     learning: learningSummary(snapshot, learningSnapshot),
     conversations: conversationsSummary(snapshot),
     activity: activitySummary(snapshot),
     automations: automationsSummary(snapshot),
-    approvals: approvalsSummary(snapshot),
+    approvals: approvalsSummary(snapshot, approvalIndex),
   };
 }

@@ -23,11 +23,13 @@ export function createLongTermMemoryController({
   client,
   getEnvironmentId,
   render,
+  onSavedCount = () => {},
   pageSize = DEFAULT_PAGE_SIZE,
 }) {
   const state = createLongTermMemoryState(pageSize);
-  let readRevision = 0;
   let activeRead = null;
+  let promotionAwaitingRefresh = false;
+  let countRead = null;
 
   function publish() {
     render(snapshot());
@@ -38,6 +40,9 @@ export function createLongTermMemoryController({
   }
 
   async function load() {
+    promotionAwaitingRefresh = false;
+    countRead?.abort();
+    onSavedCount(null);
     state.enabled = null;
     state.available = null;
     state.items = [];
@@ -53,6 +58,33 @@ export function createLongTermMemoryController({
 
   async function refresh() {
     await loadRecords({ preserveFeedback: false });
+  }
+
+  // A normal refresh replaces the editor DOM. Keep its draft until the user finishes.
+  async function refreshAfterPromotion() {
+    promotionAwaitingRefresh = true;
+    if (state.editor || state.mutation) return refreshSavedCount();
+    await refreshAfterCountChange();
+  }
+
+  function hasMemoryFilter() {
+    return Boolean(state.query || state.originFilter);
+  }
+
+  function refreshAfterCountChange() {
+    if (hasMemoryFilter()) void refreshSavedCount();
+    return loadRecords({ preserveFeedback: true });
+  }
+
+  async function refreshSavedCount() {
+    const environmentId = getEnvironmentId();
+    countRead?.abort();
+    countRead = new AbortController();
+    const { signal } = countRead;
+    const page = await client.listLongTermMemories({ environmentId, offset: 0, limit: 1, signal }).catch(() => null);
+    if (signal.aborted || environmentId !== getEnvironmentId()) return;
+    countRead = null;
+    onSavedCount(page?.total ?? null);
   }
 
   async function search(query) {
@@ -94,9 +126,7 @@ export function createLongTermMemoryController({
       publish();
       return;
     }
-    clearMemoryFeedback(state);
-    state.editor = { mode: "create", recordId: "" };
-    publish();
+    openEditor({ mode: "create", recordId: "" });
   }
 
   function beginEdit(recordId) {
@@ -106,14 +136,27 @@ export function createLongTermMemoryController({
       return;
     }
     if (!findRecord(recordId)) return;
+    openEditor({ mode: "edit", recordId });
+  }
+
+  function openEditor(editor) {
+    if (activeRead?.fromPromotion) deferPromotionRead();
     clearMemoryFeedback(state);
-    state.editor = { mode: "edit", recordId };
+    state.editor = editor;
     publish();
+  }
+
+  function deferPromotionRead() {
+    cancelActiveRead();
+    promotionAwaitingRefresh = true;
+    // Filtered views already requested the global count separately.
+    if (!hasMemoryFilter()) void refreshSavedCount();
   }
 
   function cancelEdit() {
     state.editor = null;
     clearMemoryFeedback(state);
+    if (promotionAwaitingRefresh) return void refresh();
     publish();
   }
 
@@ -160,7 +203,7 @@ export function createLongTermMemoryController({
     state.editor = null;
     state.message = "Memory created.";
     applyCreatedMemory(state, result.record);
-    await loadRecords({ preserveFeedback: true });
+    await refreshAfterCountChange();
   }
 
   async function updateMemory({ environmentId, recordId, content, tags }) {
@@ -204,7 +247,7 @@ export function createLongTermMemoryController({
     if (state.editor?.recordId === recordId) state.editor = null;
     state.message = "Memory deleted.";
     applyDeletedMemory(state, recordId);
-    await loadRecords({ preserveFeedback: true });
+    await refreshAfterCountChange();
   }
 
   async function handleDeleteFailure(error) {
@@ -225,6 +268,7 @@ export function createLongTermMemoryController({
 
   async function loadRecords({ preserveFeedback }) {
     const request = beginRead();
+    const filtered = hasMemoryFilter();
     if (!preserveFeedback) clearMemoryFeedback(state);
     state.loading = true;
     publish();
@@ -232,6 +276,7 @@ export function createLongTermMemoryController({
       const payload = await requestRecords(request);
       if (!isCurrentRead(request)) return;
       applyMemoryRecords(state, payload);
+      if (!filtered) useUnfilteredCount();
     } catch (error) {
       if (!isCurrentRead(request) || isAbortError(error)) return;
       applyMemoryAvailabilityFailure(state, error);
@@ -239,6 +284,11 @@ export function createLongTermMemoryController({
     } finally {
       finishRead(request);
     }
+  }
+
+  function useUnfilteredCount() {
+    countRead?.abort();
+    onSavedCount(state.total);
   }
 
   function requestRecords(request) {
@@ -254,21 +304,25 @@ export function createLongTermMemoryController({
   }
 
   function beginRead() {
-    activeRead?.abort();
-    const request = {
-      revision: ++readRevision,
+    cancelActiveRead();
+    activeRead = {
+      fromPromotion: promotionAwaitingRefresh,
       environmentId: getEnvironmentId(),
       controller: new AbortController(),
     };
-    activeRead = request.controller;
-    return request;
+    promotionAwaitingRefresh = false;
+    return activeRead;
+  }
+
+  function cancelActiveRead() {
+    const previous = activeRead;
+    activeRead = null;
+    state.loading = false;
+    previous?.controller.abort();
   }
 
   function isCurrentRead(request) {
-    return (
-      request.revision === readRevision &&
-      request.environmentId === getEnvironmentId()
-    );
+    return request === activeRead && request.environmentId === getEnvironmentId();
   }
 
   function finishRead(request) {
@@ -281,6 +335,7 @@ export function createLongTermMemoryController({
   function finishMutation(environmentId) {
     if (environmentId !== getEnvironmentId()) return;
     state.mutation = "";
+    if (promotionAwaitingRefresh && !state.editor) return void refresh();
     publish();
   }
 
@@ -289,9 +344,8 @@ export function createLongTermMemoryController({
   }
 
   function dispose() {
-    readRevision += 1;
-    activeRead?.abort();
-    activeRead = null;
+    countRead?.abort();
+    cancelActiveRead();
   }
 
   publish();
@@ -304,6 +358,7 @@ export function createLongTermMemoryController({
     dispose,
     load,
     refresh,
+    refreshAfterPromotion,
     save,
     search,
     setOriginFilter,

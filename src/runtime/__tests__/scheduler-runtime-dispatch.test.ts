@@ -75,7 +75,7 @@ async function createDispatchFixture(handle: RuntimeRequestHandler["handle"]) {
 }
 
 describe("scheduler dispatch adapter contract", () => {
-  test.each(["full_access", "full_plus"] as const)(
+  test.each(["ask", "full_access", "full_plus"] as const)(
     "submits %s, saved model and mode, exact invocation text and correlated metadata to the canonical handler",
     async (toolPermissionMode) => {
       const handle = vi.fn<RuntimeRequestHandler["handle"]>(
@@ -127,6 +127,7 @@ describe("scheduler dispatch adapter contract", () => {
         triggerType: "manual",
       });
       expect(settled).toMatchObject({
+        toolPermissionMode,
         status: "succeeded",
         resultText: "persisted result",
         resultMessageId: expect.any(String),

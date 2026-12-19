@@ -2394,7 +2394,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     }
   });
 
-  test("publishes payload lifecycle only for the admitted invocation before single-operation intervention", async () => {
+  test("publishes payload lifecycle only for the admitted invocations before single-operation intervention", async () => {
     const operationId = "read_payload_range";
     const toolName = "payload_range_reader";
     const authoredPayload = "Read this exact bounded range.\n";
@@ -2535,30 +2535,30 @@ describe("registered ordinary tool Worker capability provider", () => {
         controls,
       });
 
-    await expect(executeRange()).resolves.toEqual({
-      executionId: "capability-execution-2",
-    });
+    await expect(executeRange()).resolves.toEqual({ executionId: "capability-execution-2" });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(author).toHaveBeenCalledTimes(1);
     expect(onEvent.mock.calls.map(([name]) => name)).toEqual([
-      "tool.payload.started",
-      "tool.payload.completed",
-      "tool.started",
-      "tool.completed",
+      "tool.payload.started", "tool.payload.completed", "tool.started", "tool.completed",
+    ]);
+    await expect(executeRange()).resolves.toEqual({ executionId: "capability-execution-3" });
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(author).toHaveBeenCalledTimes(2);
+    expect(onEvent.mock.calls.map(([name]) => name)).toEqual([
+      "tool.payload.started", "tool.payload.completed", "tool.started", "tool.completed",
+      "tool.payload.started", "tool.payload.completed", "tool.started", "tool.completed",
     ]);
 
     await expect(executeRange()).resolves.toMatchObject({
       kind: "operation_supervision_intervened",
     });
-    expect(author).toHaveBeenCalledTimes(2);
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(author).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(2);
     expect(onEvent.mock.calls.map(([name]) => name)).toEqual([
-      "tool.payload.started",
-      "tool.payload.completed",
-      "tool.started",
-      "tool.completed",
+      "tool.payload.started", "tool.payload.completed", "tool.started", "tool.completed",
+      "tool.payload.started", "tool.payload.completed", "tool.started", "tool.completed",
     ]);
-    expect(ledger.current().state.capabilityExecutions).toHaveLength(2);
+    expect(ledger.current().state.capabilityExecutions).toHaveLength(3);
   });
 
   test("binds authoring objectives per batch slot before coalescing the exact materialized call", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createBridgeSetupGuide } from "../../web-ui/app/components/runtime-setup/bridge-guide.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import { createGuideHarness } from "./support/runtime-setup-guide-harness.js";
 
 const providerChanges = [

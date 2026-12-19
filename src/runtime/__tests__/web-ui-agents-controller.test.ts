@@ -37,7 +37,7 @@ function harness() {
     const previous = events.get(name); events.set(name, event => { previous?.(event); callback(event); });
   } }, query,
     confirmDeletion: vi.fn(async (_message: string, _options: object) => false), cancelDeletionConfirmation: vi.fn(), deletionStatus: vi.fn(),
-    setActive: vi.fn(), select: vi.fn((id: string) => { selectedWindow = id; if (id) ensureWindow(id); }),
+    dismissBar: vi.fn(() => false), setActive: vi.fn(), select: vi.fn((id: string) => { selectedWindow = id; if (id) ensureWindow(id); }),
     raiseWindow: vi.fn(), closeWindow: vi.fn((id: string) => { windows.delete(id); if (selectedWindow === id) selectedWindow = ""; }),
     resetWindows: vi.fn(() => { windows.clear(); selectedWindow = ""; }),
     forWindow(id: string): any {
@@ -246,12 +246,40 @@ describe("Agents browser lifecycle", () => {
     expect(h.drafts.read("dev", "a").pendingId).toBe("receipt-1");
     accept({ ok: true }); await settle();
   });
-  test("inactive space does not poll or invoke model work", async () => {
+  test("inactive Home does not poll or invoke model work", async () => {
     const h = harness(); await h.open(); h.controller.setActive(false);
     h.client.listAgents.mockClear(); await h.controller.refresh();
     expect(h.client.listAgents).not.toHaveBeenCalled(); expect(h.client.sendAgentMessage).not.toHaveBeenCalled();
     expect(h.viewport.clearTimeout).toHaveBeenCalled();
   });
+});
+
+test("plain Home history closes all chats and preserves their separate drafts", async () => {
+  const h = harness();
+  await h.open();
+  await h.type("Draft A");
+  await h.controller.openRoute("b");
+  await h.type("Draft B");
+  expect(await h.controller.openRoute("")).toBe(true);
+  expect(h.windows.size).toBe(0);
+  expect(h.controller.selectedId()).toBe("");
+  expect(h.drafts.read("dev", "a").text).toBe("Draft A");
+  expect(h.drafts.read("dev", "b").text).toBe("Draft B");
+});
+
+test("inactive Home cannot open or retain a previous environment's agent", async () => {
+  const h = harness();
+  await h.open();
+  h.controller.setActive(false);
+  h.client.listAgents.mockClear();
+  await h.environment("prod");
+  expect(await h.controller.openRoute("b")).toBe(false);
+  expect(h.controller.selectedId()).toBe("");
+  expect(h.windows.size).toBe(0);
+  expect(h.client.listAgents).not.toHaveBeenCalled();
+  h.controller.setActive(true);
+  await settle();
+  expect(h.client.listAgents).toHaveBeenCalledExactlyOnceWith("prod");
 });
 
 test("backdrop click closes only the selected conversation and keeps its draft", async () => {

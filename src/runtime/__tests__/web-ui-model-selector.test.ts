@@ -8,6 +8,47 @@ const models = [
 ];
 
 describe("Web UI model selector", () => {
+  test("a unique size tag can be displayed alone without altering model identity or route", () => {
+    const f = modelSelectorFixture([{
+      value: "local", label: "family:120b",
+      dataset: { providerId: "local", providerLabel: "llama.cpp", executionPolicy: "supervisor-worker-v1" },
+    }]);
+    const name = f.valueLabel.querySelector(".model-select-name")!;
+    expect(name.querySelector(".model-select-prefix")?.textContent).toBe("family:");
+    expect(name.children.at(-1)?.textContent).toBe("120b");
+    expect(name.textContent).toBe("family:120b");
+    expect(f.button.title).toBe("Model: llama.cpp / family:120b; Next request route: Supervisor");
+    expect(f.button.getAttribute("aria-label")).toBe(f.button.title);
+    expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("Super");
+    f.select.options.push({ value: "other", label: "another:120B" });
+    f.selector.sync();
+    expect(f.valueLabel.querySelector(".model-select-prefix")).toBeNull();
+    expect(f.valueLabel.querySelector(".model-select-name")?.textContent).toBe("family:120b");
+    expect(f.select.value).toBe("local");
+    expect(f.changed).not.toHaveBeenCalled();
+  });
+
+  test.each(["model:latest", "alias:base:7b", "Custom name", "family:7b-q4", "family:8b (unavailable)"])(
+    "the composer keeps %s intact when there is no standalone size tag", (label) => {
+      const f = modelSelectorFixture([{ value: "local", label }]);
+      expect(f.valueLabel.querySelector(".model-select-prefix")).toBeNull();
+      expect(f.valueLabel.textContent).toBe(label);
+    },
+  );
+
+  test("provider disambiguation follows duplicate labels across catalog updates", () => {
+    const f = modelSelectorFixture(models, "llama-gpt");
+    expect(f.valueLabel.classList.contains("model-select-ambiguous")).toBe(true);
+    f.select.options = f.select.options.filter(option => option.value !== "ollama-gpt");
+    f.selector.sync();
+    expect(f.valueLabel.classList.contains("model-select-ambiguous")).toBe(false);
+    f.select.options.push(models[0]);
+    f.selector.sync();
+    expect(f.valueLabel.classList.contains("model-select-ambiguous")).toBe(true);
+    expect(f.valueLabel.querySelector(".model-select-provider")?.textContent).toBe("llama.cpp");
+    expect(f.changed).not.toHaveBeenCalled();
+  });
+
   test("starts with providers only while keeping the selected provider and model visible", () => {
     const f = modelSelectorFixture(models, "llama-gpt");
     f.open();

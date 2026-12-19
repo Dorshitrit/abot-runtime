@@ -23,6 +23,7 @@ export function createPassiveLearningController({
   client,
   getEnvironmentId,
   render,
+  onMemoryPromoted = () => {},
   isVisible = () => document.visibilityState === "visible",
   isRuntimeReady = () => true,
   setTimer = setTimeout,
@@ -34,6 +35,7 @@ export function createPassiveLearningController({
     hostConnectionKey: "",
     batches: [],
     candidates: [],
+    candidatesLoaded: false,
     candidateError: "",
     loadingCandidates: false,
     selectedBatch: null,
@@ -60,9 +62,10 @@ export function createPassiveLearningController({
 
   const learningActive = () => workspace === "learning";
   const homeActive = () => workspace === "home";
+  const memoryActive = () => workspace === "memory";
   function canRefresh() {
     if (!isRuntimeReady()) return false;
-    if (!learningActive() && !homeActive()) return false;
+    if (!learningActive() && !homeActive() && !memoryActive()) return false;
     return isVisible();
   }
   const snapshot = () => ({
@@ -71,14 +74,16 @@ export function createPassiveLearningController({
     environmentId,
     learningActive: learningActive(),
     homeActive: homeActive(),
+    memoryActive: memoryActive(),
   });
   const publish = () => render(snapshot());
   const candidateActions = createKnowledgeCandidateActions({ client, getEnvironmentId, isRuntimeReady,
     getCandidates: () => state.candidates, onChange: publish,
-    onCommitted: ({ id }) => {
+    onCommitted: ({ id, action }) => {
       revision += 1;
       state.candidates = state.candidates.filter(candidate => candidate.id !== id);
       markStale();
+      if (action === "promote") return onMemoryPromoted();
     },
   });
   function currentRead(readEnvironmentId, readRevision) {
@@ -93,17 +98,16 @@ export function createPassiveLearningController({
     const readRevision = ++revision;
     const includeBatches = learningActive();
     const includeModels = includeBatches && modelsStale;
-    const includeCandidates =
-      includeBatches &&
+    const candidatesOnly = memoryActive();
+    const includeCandidates = (learningActive() || memoryActive()) &&
       typeof client.listPassiveLearningCandidates === "function";
-    state.loadingStatus = state.status === null;
+    state.loadingStatus = !candidatesOnly && state.status === null;
     state.loadingBatches = includeBatches && state.batches.length === 0;
-    state.loadingCandidates =
-      includeCandidates && state.candidates.length === 0;
+    state.loadingCandidates = includeCandidates;
     publish();
     const [statusRead, batchRead, modelRead, candidateRead] =
       await Promise.allSettled([
-        client.loadPassiveLearning(readEnvironmentId),
+        candidatesOnly ? null : client.loadPassiveLearning(readEnvironmentId),
         includeBatches
           ? client.listPassiveLearningBatches(readEnvironmentId)
           : Promise.resolve(null),
@@ -121,6 +125,7 @@ export function createPassiveLearningController({
         Array.isArray(candidateRead.value?.items)
       ) {
         state.candidates = candidateRead.value.items;
+        state.candidatesLoaded = true;
         state.candidateError = "";
       } else {
         state.candidateError =
@@ -128,6 +133,11 @@ export function createPassiveLearningController({
             ? errorMessage(candidateRead.reason)
             : "Candidates are unavailable.";
       }
+    }
+    if (candidatesOnly) {
+      state.loadingCandidates = false;
+      publish();
+      return;
     }
     let changedSelectedBatch = false;
     if (
@@ -242,6 +252,7 @@ export function createPassiveLearningController({
       hostConnectionKey: "",
       batches: [],
       candidates: [],
+      candidatesLoaded: false,
       candidateError: "",
       loadingCandidates: false,
       selectedBatch: null,
@@ -458,15 +469,10 @@ export function createPassiveLearningController({
       eventRefresh.schedule();
     },
     setWorkspace(nextWorkspace) {
-      const wasLearningActive = learningActive();
-      const wasHomeActive = homeActive();
+      const changed = workspace !== nextWorkspace;
       workspace = nextWorkspace;
-      if (!wasLearningActive && learningActive()) modelsStale = true;
-      if (
-        (!wasLearningActive && learningActive()) ||
-        (!wasHomeActive && homeActive())
-      )
-        stale = true;
+      if (changed && learningActive()) modelsStale = true;
+      if (changed) stale = true;
       publish();
       maybeRefresh();
     },

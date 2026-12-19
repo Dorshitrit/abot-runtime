@@ -7,7 +7,7 @@ import { createLongTermMemoryController } from "../../web-ui/app/controllers/lon
 import { createAppEventBindings } from "../../web-ui/app/controllers/app-event-bindings.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { createWorkspaceShell } from "../../web-ui/app/components/workspace-shell.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import { createWorkspaceShellHarness } from "./support/workspace-shell-harness.js";
 
 async function pressEscape(target: FakeElement, documentEvents: EventTarget, consumed = false) {

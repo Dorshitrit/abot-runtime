@@ -392,11 +392,3 @@
 .toast-region {
   z-index: 90;
 }
-
-/* Rail state hooks shared by full workspace destinations. */
-
-.workspace-rail .rail-button[aria-current="page"] {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}

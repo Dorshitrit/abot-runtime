@@ -4,64 +4,61 @@ import { transform } from "lightningcss";
 // @ts-expect-error Browser-only module.
 import { agentColor, renderAgentButton } from "../../web-ui/app/components/agents/appearance.js";
 // @ts-expect-error Browser-only module.
-import { currentOrbitNotice } from "../../web-ui/app/components/agents/orbit-notices.js";
+import { currentAgentNotice } from "../../web-ui/app/components/agents/agent-notices.js";
 // @ts-expect-error Browser-only module.
 import { selectAgentActivity, renderAgentActivity } from "../../web-ui/app/components/agents/activity-feed.js";
 const app = new URL("../../web-ui/app/", import.meta.url);
 const read = (file: string) => readFileSync(new URL(file, app), "utf8");
 describe("Agents palette and navigation", () => {
-  test("Agents uses the shared navigation row above Home and targets the Agents workspace", () => {
+  test("Home embeds the agent bar and has the only navigation entry", () => {
     const markup = read("index.html");
-    const begin = markup.indexOf('id="agentsWorkspaceButton"');
-    const button = markup.slice(begin, markup.indexOf("</button>", begin));
-    expect(begin).toBeGreaterThan(0);
-    expect(begin).toBeLessThan(markup.indexOf('id="homeWorkspaceButton"'));
-    expect(button).toContain('class="rail-button"');
-    expect(button).toContain('aria-controls="agentsWorkspacePanel"');
-    expect(button).toContain('class="rail-icon rail-icon-agents"');
-    expect(button).toContain('class="rail-button-label">Agents</span>');
-    expect(read("agents-feature.js")).not.toContain("homeWorkspacePanel");
+    expect(markup).toContain('id="homeWorkspaceButton"');
+    expect(markup).not.toContain("agentsWorkspaceButton");
+    expect(markup).not.toContain("agentsWorkspacePanel");
+    expect(read("components/dashboard/workspace.js")).toContain("data-home-agents");
+    expect(read("agents-feature.js")).toContain("[data-home-agents]");
+    expect(read("components/agents/workspace-view.js")).toContain("data-agents-bar");
   });
   test("the work halo reflects confirmed, active work for an Agent and its coordinator", () => {
     const agent = { id: "scout", status: "active", workStatus: "working", hasWork: true, mission: { status: "active" }, definition: { name: "Scout" } };
-    expect(renderAgentButton(agent, 1)).toContain("is-working");
-    expect(renderAgentButton({ ...agent, id: "abot", workStatus: "thinking" }, 0)).toContain("is-working");
+    expect(renderAgentButton(agent)).toContain("is-working");
+    expect(renderAgentButton({ ...agent, id: "abot", workStatus: "thinking" })).toContain("is-working");
     for (const workStatus of ["thinking", "working"]) {
-      expect(renderAgentButton({ ...agent, workStatus, hasWork: false }, 1)).not.toContain("is-working");
+      expect(renderAgentButton({ ...agent, workStatus, hasWork: false })).not.toContain("is-working");
     }
     for (const workStatus of ["idle", "awaiting_approval", "awaiting_user_decision", "failed"]) {
-      expect(renderAgentButton({ ...agent, workStatus }, 1)).not.toContain("is-working");
+      expect(renderAgentButton({ ...agent, workStatus })).not.toContain("is-working");
     }
-    expect(renderAgentButton({ ...agent, mission: { status: "completed" } }, 1)).not.toContain("is-working");
+    expect(renderAgentButton({ ...agent, mission: { status: "completed" } })).not.toContain("is-working");
   });
-  test("orbit notices bind work to the current mission and respect fresh unread replies", () => {
+  test("agent notices bind work to the current mission and respect fresh unread replies", () => {
     const first = { id: "u1", missionId: "m1", text: "Compared the options", createdAt: "2026-11-17T10:00:00Z" };
     const reply = { id: "reply-1", missionId: "m1", text: "Here are the results", createdAt: "2026-11-17T10:01:00Z" };
     const agent = { hasWork: true, workStatus: "working", mission: { id: "m1", status: "active" }, latestWorkUpdate: first };
-    expect(currentOrbitNotice(agent)).toMatchObject({ id: "u1", kind: "work" });
-    expect(currentOrbitNotice({ ...agent, mission: { id: "new", status: "active" } })).toBeNull();
-    expect(currentOrbitNotice({ ...agent, latestUnreadReply: reply })).toMatchObject({ id: "reply-1", kind: "reply" });
-    expect(currentOrbitNotice({ ...agent, latestUnreadReply: { ...reply, missionId: "older" } })).toMatchObject({ id: "u1" });
-    expect(currentOrbitNotice({ workStatus: "idle", latestUnreadReply: reply })).toMatchObject({ id: "reply-1", kind: "reply" });
-    expect(currentOrbitNotice({ ...agent, hasWork: false, workStatus: "thinking" })).toMatchObject({ id: "u1", kind: "work" });
-    expect(currentOrbitNotice({ ...agent, workStatus: "awaiting_approval" })).toMatchObject({ kind: "approval" });
+    expect(currentAgentNotice(agent)).toMatchObject({ id: "u1", kind: "work" });
+    expect(currentAgentNotice({ ...agent, mission: { id: "new", status: "active" } })).toBeNull();
+    expect(currentAgentNotice({ ...agent, latestUnreadReply: reply })).toMatchObject({ id: "reply-1", kind: "reply" });
+    expect(currentAgentNotice({ ...agent, latestUnreadReply: { ...reply, missionId: "older" } })).toMatchObject({ id: "u1" });
+    expect(currentAgentNotice({ workStatus: "idle", latestUnreadReply: reply })).toMatchObject({ id: "reply-1", kind: "reply" });
+    expect(currentAgentNotice({ ...agent, hasWork: false, workStatus: "thinking" })).toMatchObject({ id: "u1", kind: "work" });
+    expect(currentAgentNotice({ ...agent, workStatus: "awaiting_approval" })).toMatchObject({ kind: "approval" });
     for (const workStatus of ["awaiting_user_decision", "failed"])
-      expect(currentOrbitNotice({ ...agent, workStatus })).toBeNull();
+      expect(currentAgentNotice({ ...agent, workStatus })).toBeNull();
   });
   test("direct management thinking yields to a fresh reply and disappears outside the current response", () => {
     const thinkingSince = "2026-11-17T10:02:00.000Z";
     const agent = { hasWork: false, workStatus: "thinking", mission: { id: "m2", status: "active" }, thinkingSince };
     const reply = { id: "r1", missionId: "m2", text: "Hi!", createdAt: thinkingSince };
-    expect(currentOrbitNotice(agent)).toMatchObject({ kind: "thinking", text: "Thinking…" });
-    expect(currentOrbitNotice({ ...agent, latestUnreadReply: { ...reply, createdAt: "2026-11-17T10:01:00.000Z" } })).toMatchObject({ kind: "thinking" });
-    expect(currentOrbitNotice({ ...agent, latestUnreadReply: { ...reply, missionId: "previous" } })).toMatchObject({ kind: "thinking" });
-    expect(currentOrbitNotice({ ...agent, latestUnreadReply: reply })).toMatchObject({ kind: "reply", text: "Hi!" });
+    expect(currentAgentNotice(agent)).toMatchObject({ kind: "thinking", text: "Thinking…" });
+    expect(currentAgentNotice({ ...agent, latestUnreadReply: { ...reply, createdAt: "2026-11-17T10:01:00.000Z" } })).toMatchObject({ kind: "thinking" });
+    expect(currentAgentNotice({ ...agent, latestUnreadReply: { ...reply, missionId: "previous" } })).toMatchObject({ kind: "thinking" });
+    expect(currentAgentNotice({ ...agent, latestUnreadReply: reply })).toMatchObject({ kind: "reply", text: "Hi!" });
     for (const change of [{ thinkingSince: null }, { hasWork: true }, { workStatus: "working" }, { workStatus: "idle" }, { mission: { status: "completed" } }]) {
-      expect(currentOrbitNotice({ ...agent, ...change })).toBeNull();
+      expect(currentAgentNotice({ ...agent, ...change })).toBeNull();
     }
   });
   test("all Agent surfaces and onboarding inherit the selected palette", () => {
-    for (const file of ["57-agents-space.css", "58-agents-conversation.css", "59-agents-onboarding.css"]) {
+    for (const file of ["57-agents-bar.css", "58-agents-conversation.css", "59-agents-onboarding.css"]) {
       const css = read(`styles/${file}`);
       expect(() => transform({ filename: file, code: Buffer.from(css) })).not.toThrow();
       // The agents' pupils use a fixed color against the avatar fills.
@@ -69,7 +66,7 @@ describe("Agents palette and navigation", () => {
       expect(paletteColors).not.toMatch(/#[\da-f]{3,8}\b/i);
       expect(css).toContain("var(--text)"); expect(css).toContain("var(--muted)");
     }
-    expect(read("styles/57-agents-space.css")).toContain("color-mix(in srgb, var(--accent)");
+    expect(read("styles/57-agents-bar.css")).toContain("color-mix(in srgb, var(--accent)");
     expect(read("styles/59-agents-onboarding.css")).toContain("background: var(--panel-solid)");
   });
 });
@@ -91,7 +88,7 @@ describe("Agents recent public activity", () => {
     const one = update("same");
     expect(selectAgentActivity([agent("a", [one, one]), agent("b", [one]), { ...agent("c", [one]), status: "archived" }, { ...agent("d", [one]), isDeleting: true }]).map((item: { agentId: string }) => item.agentId)).toEqual(["a", "b"]);
   });
-  test.each(["abot", "research"])("%s activity uses the existing open-Agent action and its orbit color", id => {
+  test.each(["abot", "research"])("%s activity uses the existing open-Agent action and its avatar color", id => {
     const owner = { ...agent(id, [update("first"), update("second", 1)]), definition: { name: "Research", icon: "pebbles-lilac" } };
     const markup = renderAgentActivity([owner]);
     const buttons = [...markup.matchAll(/<button ([^>]*)>/g)].map(match => match[1]!);
@@ -102,7 +99,7 @@ describe("Agents recent public activity", () => {
       expect(button).toContain(`style="--agent-color:${agentColor(owner)}"`);
       expect(button).not.toContain("onclick");
     }
-    expect(renderAgentButton(owner, 1)).toContain(`--agent-color:${agentColor(owner)}`);
+    expect(renderAgentButton(owner)).toContain(`--agent-color:${agentColor(owner)}`);
   });
   test("navigation identity and unrecognized colors cannot introduce markup or CSS", () => {
     const owner = { ...agent('a" onclick="bad', [update("unsafe")]), definition: { name: "Synthetic", icon: 'pebbles-blue; background: url("private")' } };
@@ -161,24 +158,13 @@ describe("Agents recent public activity", () => {
     expect(markup).toContain('datetime="2023-11-14T22:13:20.000Z"');
     expect(renderAgentActivity([])).not.toContain("<li>");
   });
-  test("shares a top-aligned rail with approvals and reserves orbit width only for a visible feed", () => {
-    const css = read("styles/57-agents-space.css");
-    expect(() => transform({ filename: "57-agents-space.css", code: Buffer.from(css) })).not.toThrow();
-    expect(css).toContain("container: agents-workspace / inline-size");
-    expect(css).toContain(".agents-activity-feed { display: none;");
-    expect(css).toContain("@container agents-workspace (min-width: 1100px)");
-    expect(css).toContain(".agents-cosmos:has(.agents-activity-feed:not([hidden])) .agents-orbit-field { right: 340px; }");
-    expect(css).toMatch(/\.agents-activity-rail \{[^}]*top: 20px;[^}]*display: flex;[^}]*flex-direction: column;[^}]*gap: 16px;/);
-    expect(css).toContain(".agents-workspace-panel [hidden] { display: none !important; }");
-    expect(css).toContain(".agents-approval-tray { flex: none;");
-    expect(css).not.toContain("top: 166px");
-    expect(css).toContain("max-height: 130px;");
-    expect(css).toContain(".agents-activity-item:hover");
+  test("the activity panel is scrollable at every width and leaves pending approvals on Home", () => {
+    const css = read("styles/57-agents-bar.css");
+    expect(css).toContain("container: agents-bar / inline-size");
+    expect(css).toMatch(/\.agents-bar-popup, \.agents-hover \{[^}]*overflow: auto;/);
+    expect(css).not.toMatch(/\.agents-activity-feed \{[^}]*display: none;/);
+    expect(css).toMatch(/\.agents-approval-tray \{[^}]*max-height: 130px;[^}]*overflow: auto;/);
     expect(css).toContain(".agents-activity-item:focus-visible");
-    const view = read("components/agents/workspace-view.js");
-    expect(view).toMatch(/<div class="agents-activity-rail">\s*<aside class="agents-approval-tray"[^>]*><\/aside>\s*<aside class="agents-activity-feed"[^>]*><\/aside>\s*<\/div>/);
-    expect(view).toContain('updateMarkup("[data-agents-activity-feed]", renderAgentActivity(agents))');
-    expect(view).toContain('query("[data-agents-activity-feed]")]) element.inert = modalOpen');
-    expect(view).toContain('query("[data-agents-activity-feed]").hidden = Boolean(selected');
+    expect(renderAgentActivity([])).toContain("<h2>Agent activity</h2>");
   });
 });

@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { enableModelReasoning } from "../../web-ui/app/services/reasoning-override.js";
 // @ts-expect-error Browser-only JavaScript module.
 import { createReasoningOverridePrompt } from "../../web-ui/app/components/reasoning-override-prompt.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function fixture(supportsThinking = false) {
   const file = { id: "luna", registered: true, revision: "revision-one", config: { model: "luna", supportsThinking, generation: { temperature: 0.5 } } };

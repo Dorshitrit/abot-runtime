@@ -18,22 +18,6 @@
 
 .reasoning-mode-default-note { display: block; color: var(--muted); font-size: 11px; line-height: 1.5; margin: 8px; }
 [data-mode-error] { color: var(--danger); font-size: 12px; margin: 8px; }
-.reasoning-budget-control { flex: none; }
 .reasoning-budget-control[hidden] { display: none; }
 .reasoning-budget-menu { width: min(300px, calc(100vw - 32px)); padding: 14px; }
 .reasoning-budget-button { max-width: 150px; white-space: nowrap; }
-@container (max-width: 600px) {
-  .composer-model-controls { flex-wrap: wrap; }
-  .agent-mode-control, .reasoning-budget-control { position: static; }
-  #agentModeMenu, .reasoning-budget-menu { left: 0; right: auto; }
-}
-@container (max-width: 400px) {
-  .agent-mode-control, .agent-mode-control .agent-mode-button, .reasoning-budget-button { width: auto; }
-  .agent-mode-control .agent-mode-button { padding: 0 6px; }
-  .agent-mode-control .agent-mode-icon { display: none; }
-  .agent-mode-control .agent-mode-button > span:last-child {
-    position: static; width: auto; height: auto; padding: 0; clip-path: none; overflow: hidden;
-  }
-  .reasoning-budget-button { padding: 0 6px; }
-  .reasoning-budget-menu { left: 0; right: auto; width: min(300px, 100%); }
-}

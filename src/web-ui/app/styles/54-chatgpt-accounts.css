@@ -20,7 +20,8 @@
   font-size: var(--font-size-sm);
   line-height: 1.5;
 }
-.composer > .chatgpt-plan-indicator { grid-row: 4; }
+.composer > .chatgpt-plan-indicator { padding: 8px var(--composer-inset) 12px; }
+.composer-controls:has(~ .chatgpt-plan-indicator:not([hidden])) { border-radius: 0; }
 .chatgpt-plan-indicator > a,
 .chatgpt-plan-indicator > a:visited {
   color: var(--muted);

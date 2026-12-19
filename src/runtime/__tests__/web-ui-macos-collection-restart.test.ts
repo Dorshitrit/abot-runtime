@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only feature.
 import { createPassiveLearningFeature } from "../../web-ui/app/passive-learning-feature.js";
 import { createRuntimeWebClient } from "../../web-ui/app/services/runtime-web-client.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function blockedStatus() {
   return {

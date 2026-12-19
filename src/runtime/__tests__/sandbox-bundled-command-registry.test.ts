@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations.js";
 import { runManagedGuest } from "../command-sandbox/bridge/client.js";
 import { getManagedGuestInvocation } from "../command-sandbox/host/readiness.js";
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { createDefaultToolRegistry } from "../default-environment-adapters.js";
 import { bindSandboxRequestPaths } from "../command-sandbox/request-authority.js";
 import { RequestToolResources } from "../capabilities/request-tool-resources.js";
 import { restrictToolRegistryToRequestMode } from "../capabilities/request-permission-tool-registry.js";

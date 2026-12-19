@@ -1,171 +1,331 @@
-.composer-plan {
-  flex: none;
+/* The plan and the jump action have their own space outside the message scroller. */
+.composer-plan-row { display: contents; }
+.composer-plan-row:has(.composer-plan:not([hidden])) {
+  position: relative;
+  display: block;
   width: min(100%, 860px);
   min-width: 0;
-  margin-bottom: 8px;
-  color: var(--text);
 }
 
-.composer-plan-details {
+.composer-plan-row:has(.jump-to-latest:not([hidden])) .composer-plan-toggle {
+  padding-inline-end: 56px;
+}
+.composer-plan-row:has(.composer-plan:not([hidden])) .jump-to-latest {
+  inset: 6px 6px auto auto;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+.composer-plan-row:has(.composer-plan:not([hidden])) .jump-to-latest::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 18px;
+  border-left: 1px solid var(--line-strong);
+}
+.composer-plan-row:has(.composer-plan:not([hidden])) .jump-to-latest svg { width: 18px; height: 18px; }
+.composer-plan-row:has(.composer-plan:not([hidden])) .jump-to-latest span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.composer-plan-row:has(.composer-plan:not([hidden])) .jump-to-latest:hover { background: var(--control-bg-hover); }
+
+/* Share the scroller's grid area. Never blur the dock, menus or the last visible line at rest. */
+/* Contain absolutely positioned status text so focus cannot scroll the whole workspace. */
+#chatWorkspace > .messages-list { grid-column: 1; position: relative; }
+#chatWorkspace:has(> .messages-list.has-content-above:not([hidden]))::before,
+#chatWorkspace:has(> .messages-list.has-content-below:not([hidden]))::after {
+  content: "";
+  grid-area: 2 / 1;
+  justify-self: center;
+  width: min(100%, 900px);
+  z-index: 1;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  background: linear-gradient(var(--edge-direction), transparent, var(--bg));
+  mask-image: linear-gradient(var(--edge-direction), transparent, black 91%);
+}
+#chatWorkspace:has(> .messages-list.has-content-above:not([hidden]))::before {
+  --edge-direction: to top;
+  align-self: start;
+  height: min(22px, 17%);
+}
+#chatWorkspace:has(> .messages-list.has-content-below:not([hidden]))::after {
+  --edge-direction: to bottom;
+  align-self: end;
+  height: min(36px, 28%);
+}
+.messages-list .approval-message-row { scroll-margin-top: 24px; }
+
+.composer-plan {
+  position: relative;
+  container: plan / inline-size;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 10px;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  letter-spacing: -.01em;
+  line-height: 1.5;
+  --plan-surface: color-mix(in srgb, var(--text-strong) 1.5%, var(--panel-solid));
+  --plan-secondary: color-mix(in srgb, var(--text) 60%, var(--muted));
+}
+.composer-plan-details {
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
+  border-radius: 15px;
+  background: var(--plan-surface);
+  overflow: hidden;
 }
 
 .composer-plan-toggle {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 42px;
-  padding: 10px 12px;
-  cursor: pointer;
+  gap: 11px;
+  min-height: 51px;
+  padding: 0 16px;
   list-style: none;
+  cursor: pointer;
+  line-height: 1.38;
+  border-radius: 14px;
 }
-
-.composer-plan-toggle::-webkit-details-marker {
-  display: none;
-}
-
+.composer-plan-toggle:hover { background: color-mix(in srgb, var(--text-strong) 3%, transparent); }
+.composer-plan-toggle::-webkit-details-marker { display: none; }
 .composer-plan-toggle:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -3px;
-  border-radius: 7px;
+  outline-offset: -2px;
 }
-
+.composer-plan svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.composer-plan-symbol { color: var(--accent); }
+.composer-plan-symbol svg { width: 19px; height: 19px; }
 .composer-plan-label {
-  flex: none;
-  color: var(--muted-2);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  color: var(--text-strong);
+  font-size: var(--font-size-lg);
+  font-weight: 550;
 }
-
-.composer-plan-preview {
+.composer-plan-label::after {
+  content: "";
+  width: 1px;
+  height: 14px;
+  background: var(--line-strong);
+}
+.composer-plan-preview, .composer-plan-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--text);
-  font-size: var(--font-size-md);
+  color: var(--plan-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.composer-plan-chevron {
-  flex: none;
-  color: var(--muted-2);
-  transition: transform 120ms ease;
+.composer-plan-title { display: none; }
+.composer-plan-details[open]:has(.composer-plan-title:not(:empty)) .composer-plan-preview { display: none; }
+.composer-plan-details[open] .composer-plan-title:not(:empty) { display: block; }
+.composer-plan-compact { display: none; }
+.composer-plan-counter, .composer-plan-compact {
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.composer-plan-chevron { color: var(--muted); transform: rotate(180deg); }
+.composer-plan-details[open] .composer-plan-chevron { transform: none; }
+.composer-plan-details.is-complete .composer-plan-symbol { color: var(--green); }
+.composer-plan-details.is-waiting :is(.composer-plan-symbol, .composer-plan-preview, .composer-plan-counter, .composer-plan-compact) {
+  color: var(--amber);
 }
 
-.composer-plan-details[open] .composer-plan-chevron {
-  transform: rotate(180deg);
+.composer-plan-progress {
+  display: flex;
+  gap: 3px;
+  flex: 0 1 85px;
+  min-width: 60px;
+}
+.composer-plan-progress i {
+  height: 4px;
+  flex: 1;
+  border-radius: 4px;
+  background: var(--line-strong);
+}
+.composer-plan-progress .is-done { background: var(--accent); }
+.composer-plan-progress .is-active { background: color-mix(in srgb, var(--accent) 43%, var(--line)); }
+.composer-plan-progress .is-waiting { background: var(--amber); }
+.composer-plan-progress .is-blocked { background: var(--danger); }
+.composer-plan-progress .composer-plan-fill {
+  background: linear-gradient(to right, var(--accent) var(--plan-complete), var(--line-strong) var(--plan-complete));
 }
 
 .composer-plan-body {
-  max-height: min(34vh, 280px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 12px 12px;
-  scrollbar-gutter: stable;
-}
-
-.composer-plan-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding-top: 8px;
+  max-height: min(34dvh, 280px, max(52px, 100dvh - 482px));
+  margin-inline: 12px;
+  padding-block: 8px 10px;
   border-top: 1px solid var(--line);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
-
-.composer-plan-title {
-  min-width: 0;
+.composer-plan-description, .composer-plan-placeholder {
   margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: 400;
+  padding: 4px 9px 8px;
+  color: var(--plan-secondary);
   overflow-wrap: anywhere;
 }
-
-.composer-plan-counter {
-  flex: none;
-  color: var(--muted-2);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-}
-
 .composer-plan-items {
   display: grid;
-  gap: 10px;
+  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
 .composer-plan-item {
+  position: relative;
   display: flex;
-  align-items: baseline;
-  gap: 9px;
-  font-size: var(--font-size-md);
-  line-height: 1.5;
+  gap: 10px;
+  align-items: center;
+  min-height: 34px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  color: var(--muted);
+  line-height: 1.45;
 }
-
+.composer-plan-item-title { min-width: 0; overflow-wrap: anywhere; }
+.composer-plan-file, .composer-plan-item-status:not(.sr-only) {
+  flex: none;
+  max-width: 38%;
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+}
+.composer-plan-file { font-family: var(--font-mono); }
+.composer-plan-item.is-done { color: var(--plan-secondary); }
+.composer-plan-item.is-active {
+  background: color-mix(in srgb, var(--accent) 8%, var(--plan-surface));
+  color: var(--text-strong);
+  font-weight: 500;
+}
+.composer-plan-item.is-active .composer-plan-file { color: var(--accent); }
+.composer-plan-item.is-waiting {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 9%, var(--plan-surface));
+}
+.composer-plan-item.is-blocked .composer-plan-item-status { color: var(--danger); }
 .composer-plan-status {
   flex: none;
-  width: 14px;
-  color: var(--muted-2);
-  text-align: center;
-}
-
-.composer-plan-item-title {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.composer-plan-item-status,
-.composer-plan-placeholder {
-  margin: 0;
-  color: var(--muted-2);
-  font-size: var(--font-size-xs);
-}
-
-.composer-plan-item.is-active .composer-plan-status,
-.composer-plan-status.is-active {
-  color: var(--accent);
-}
-
-.composer-plan-item.is-done .composer-plan-status,
-.composer-plan-status.is-done {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
   color: var(--green);
 }
-
-.composer-plan-item.is-blocked .composer-plan-status,
-.composer-plan-item.is-blocked .composer-plan-item-status {
-  color: var(--danger);
+.composer-plan-item:not(.is-done) .composer-plan-status svg { display: none; }
+.composer-plan-item:not(.is-done) .composer-plan-status::before {
+  content: "";
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.4px solid var(--muted);
+  border-radius: 50%;
+  opacity: .7;
 }
-
-.composer-plan-item.is-superseded {
-  color: var(--muted-2);
+.composer-plan-item.is-active .composer-plan-status::before {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  opacity: 1;
 }
+.composer-plan-item.is-waiting .composer-plan-status::before {
+  border-radius: 0;
+  border-block: 0;
+  border-inline: 2px solid var(--amber);
+  width: 7px;
+  opacity: 1;
+}
+.composer-plan-item.is-blocked .composer-plan-status::before { border-color: var(--danger); }
+.composer-plan-item.is-superseded .composer-plan-status::before { height: 0; border-radius: 0; }
+.composer-plan-decision {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0 11px;
+  margin-inline: 14px;
+  font-size: var(--font-size-sm);
+}
+.composer-plan-request { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-plan-review { border-radius: 10px; padding: 6px 12px; min-height: 32px; font-size: inherit; }
 
-@media (max-width: 520px) {
-  .composer-plan-header {
-    flex-wrap: wrap;
-    gap: 5px;
+@container plan (max-width: 520px) {
+  .composer-plan-toggle { min-height: 54px; padding: 0 11px; gap: 8px; }
+  .composer-plan-progress, .composer-plan-label { display: none; }
+  .composer-plan-body { margin-inline: 7px; }
+  .composer-plan-item { gap: 6px; padding-inline: 6px; font-size: var(--font-size-sm); }
+  .composer-plan-file { font-size: var(--font-size-xs); }
+}
+@container plan (max-width: 401px) {
+  .composer-plan-toggle { min-height: 59px; }
+  .composer-plan-preview, .composer-plan-title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
-
-  .composer-plan-body {
-    max-height: min(30vh, 220px);
+  .composer-plan-title { display: none; }
+  .composer-plan-details[open] .composer-plan-title:not(:empty) { display: -webkit-box; }
+  .composer-plan-file, .composer-plan-counter { display: none; }
+  .composer-plan-compact { display: block; }
+}
+@media (max-width: 440px) {
+  .composer-plan-row:has(.composer-plan:not([hidden])) .jump-to-latest { top: 9px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll(self)) {
+    /* The inactive timeline leaves short lists unmasked. */
+    .composer-plan-body {
+      animation: plan-edges linear both;
+      animation-timeline: scroll(self);
+    }
+    @keyframes plan-edges {
+      0% { mask-image: linear-gradient(black calc(100% - 14px), transparent); }
+      1%, 99% { mask-image: linear-gradient(transparent, black 12px, black calc(100% - 14px), transparent); }
+      100% { mask-image: linear-gradient(transparent, black 12px); }
+    }
   }
-
-  .composer-plan-item-status {
-    max-width: 65px;
-    text-align: end;
+  .composer-plan-chevron { transition: transform .18s; }
+  .composer-plan-details.is-live .is-active .composer-plan-status::before { animation: plan-working 1.8s linear infinite; }
+  .composer-plan-details.is-live .composer-plan-progress .is-active { animation: plan-glint 2.8s ease-in-out infinite; }
+  @supports (interpolate-size: allow-keywords) {
+    .composer-plan-details::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition: block-size .22s ease, content-visibility .22s allow-discrete;
+    }
+    .composer-plan-details[open]::details-content { block-size: auto; }
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .composer-plan-chevron {
-    transition: none;
-  }
-}
+@keyframes plan-working { to { transform: rotate(360deg); } }
+@keyframes plan-glint { 50% { opacity: .45; } }

@@ -3,6 +3,7 @@ import type { ChatMessage, ModelStructuredOutputRepair } from "../../model-gatew
 import type { ModelStep } from "../../shared/model-steps.js";
 import type { ConfiguredStepInstructionPolicy } from "../config/runner/step-instructions.js";
 import type { ModelStepContextCompactionController } from "./context-compaction-contracts.js";
+import type { StreamRepetitionPolicy } from "./stream-array-repetition.js";
 
 export type {
   ModelStepCompactionScope,
@@ -44,6 +45,8 @@ export type ModelStepInvocationInput<T> = Readonly<{
   /** Exact user updates returned to a Planner by its own yielded Worker. */
   callerSteering?: RequestSteeringSnapshot;
   format?: "json" | Record<string, unknown>;
+  /** Local stream observer only. Never part of the model request or conversation. */
+  streamRepetition?: StreamRepetitionPolicy;
   /** Attempt-local format repair; never persisted or projected into messages. */
   structuredOutputRepair?: ModelStructuredOutputRepair;
   /** One output-capacity recovery claim across every schema or steering attempt of this decision. */

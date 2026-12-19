@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import type { ToolModuleDeclaration } from "../../../capabilities/tool-types.js";
+import type { ToolModuleDeclaration, ToolNormalInvocationContract } from "../../../capabilities/tool-types.js";
 import { TableError } from "../../../agent-database/index.js";
 import { CORE_TOOL_CONTRACTS } from "../core-tool-contracts.js";
-import { tableArgumentLimit } from "./tool-contract.js";
+import { delegatedTablesContract, tableArgumentLimit } from "./tool-contract.js";
 import type { createTableOperations } from "./operations.js";
 
 function parseArguments(operation: string, raw: unknown) {
@@ -14,6 +14,16 @@ function parseArguments(operation: string, raw: unknown) {
     catch { /* Return a repairable message without echoing the input. */ }
   }
   throw new TableError("invalid_table_arguments", "Supply argumentsJson as a JSON object encoded in a string.");
+}
+
+function tableFailureMessage(operation: unknown, failure: TableError): string {
+  if (operation !== "rows" && operation !== "read") return failure.message;
+  if (failure.code !== "table_reference_stale" && failure.code !== "revision_conflict") return failure.message;
+  const reason = failure.code === "table_reference_stale" ? "Missing or stale table or row reference." : failure.message;
+  const refresh = reason + " Use read_tables (operation read) by table name with search or filters as needed. Omit row and start.";
+  if (operation === "read") return refresh;
+  return refresh + " Retry only after confirming the same target still needs the change. " +
+    "Use fresh row refs for updates or deletes. Ask the user if ambiguous.";
 }
 
 // Only facts that cannot be projected from the receipt. Never copy row values or search text.
@@ -32,16 +42,30 @@ function activityMetadata(operation: string, input: unknown, result: unknown) {
   };
 }
 
+const views = {
+  "execution-agent-v1": {
+    description: "Read and manage your persistent personal tables, notes and lists across conversations.",
+    catalogGroups: ["knowledge"],
+    normalInvocation: CORE_TOOL_CONTRACTS.agentTables.normalInvocation,
+  },
+  "supervisor-worker-v1": {
+    description: "Find, create and update saved lists, tables and records in ABot.",
+    catalogGroups: ["tables"],
+    normalInvocation: delegatedTablesContract,
+  },
+} as const;
+
 export function tableModule(
-  operations: ReturnType<typeof createTableOperations>, owner: string,
+  operations: ReturnType<typeof createTableOperations>, owner: string, policy: keyof typeof views,
 ): ToolModuleDeclaration {
-  const contract = CORE_TOOL_CONTRACTS.agentTables;
+  const view = views[policy];
+  const normalInvocation: ToolNormalInvocationContract = view.normalInvocation;
   return {
     definition: {
-      name: contract.name,
-      description: "Read and manage your persistent personal tables, notes and lists across conversations.",
-      executionPolicies: ["execution-agent-v1"], requiresRequestBinding: true,
-      routingCapability: "semantic_lookup", catalogGroups: ["knowledge"],
+      name: CORE_TOOL_CONTRACTS.agentTables.name,
+      description: view.description,
+      executionPolicies: [policy], requiresRequestBinding: true,
+      routingCapability: "semantic_lookup", catalogGroups: [...view.catalogGroups],
       controlsRefinement: "mechanical_when_complete",
       eventPresentation: {
         metadata: { operation: { param: "operation", kind: "string" } },
@@ -51,13 +75,13 @@ export function tableModule(
         },
       },
     },
-    normalInvocation: contract.normalInvocation,
+    normalInvocation,
     async implementation(params, context) {
       context?.abortSignal?.throwIfAborted();
       try {
         const id = context?.executionAuthority?.executionId;
         const operation = params.operation;
-        const declared = contract.normalInvocation.operations.find(entry => entry.fixedParams?.mode === params.mode);
+        const declared = normalInvocation.operations.find(entry => entry.fixedParams?.mode === params.mode);
         const allowed = declared?.input.properties.operation;
         if (!id || !declared || !allowed || !("enum" in allowed) ||
             typeof operation !== "string" || !allowed.enum.includes(operation)) {
@@ -83,7 +107,8 @@ export function tableModule(
         context?.abortSignal?.throwIfAborted();
         const failure = error instanceof TableError ? error
           : new TableError("tables_unavailable", "Cannot confirm the table operation. Check the current table before retrying.");
-        return { ok: false, content: failure.message, error: failure.message, errorCode: failure.code,
+        const message = tableFailureMessage(params.operation, failure);
+        return { ok: false, content: message, error: message, errorCode: failure.code,
           producedNewInformation: false };
       }
     },

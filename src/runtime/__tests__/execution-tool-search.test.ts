@@ -6,13 +6,44 @@ import { parseStableExecutionAgentDecisionOutput } from "../steps/execution-agen
 import { createExecutionAgentDecisionFormat } from "../steps/execution-agent/format.js";
 import { validateJsonSchemaValue } from "../model/json-schema-value.js";
 import { stableReadCapability } from "./support/stable-decision-fixture.js";
-import { createFullCatalogDecisionFixture } from "./support/execution-full-catalog-fixture.js";
+import { createFullCatalogDecisionFixture, loadFullExecutionCatalog } from "./support/execution-full-catalog-fixture.js";
 import { decodeCapabilityScopeCommand } from "../orchestration/role-calls/capability-scope-command.js";
 import { parseCapabilityDiscovery } from "../orchestration/role-calls/capability-discovery.js";
 
 const catalog = Array.from({ length: 12 }, (_, i) => ({
   ...stableReadCapability, capabilityId: `fixture_read_${i}`, summary: `Inspect item ${i}`,
 }));
+
+test("a miss reports only the eligible catalog and three lookups do not block an independent fourth search", async () => {
+  const fixture = await createFullCatalogDecisionFixture(catalog);
+  for (const query of ["absent_one", "absent_two", "absent_three"]) {
+    await fixture.search(query);
+    const messages = JSON.stringify(fixture.input().messages);
+    expect(messages).toContain("1 category, 12 tools");
+    expect(messages).not.toContain("fixture_read_11");
+  }
+  await fixture.search("fixture_read_11");
+  expect(fixture.input().capabilities).toEqual([catalog[11]]);
+  expect(JSON.stringify(fixture.input().messages)).toContain("1 category, 12 tools");
+});
+
+test("EA searches owner keywords without exposing them in offers or introducing unregistered tools", async () => {
+  const { descriptors, availableTools, searchTools } = loadFullExecutionCatalog();
+  for (const [query, id] of [
+    ["reminders", "list"], ["show alarms", "list"], ["suspend recurring", "pause"],
+    ["directory listing", "inspect_project"], ["folder contents filenames", "inspect_project"],
+  ]) {
+    const fixture = await createFullCatalogDecisionFixture(descriptors, undefined, availableTools, { searchTools });
+    await fixture.search(query);
+    const offered = fixture.input().capabilities.find(item => item.capabilityId === id);
+    expect(offered, query).toBeDefined();
+    expect(offered?.summary).toBe(descriptors.find(item => item.capabilityId === id)?.summary);
+  }
+  const restricted = await createFullCatalogDecisionFixture(catalog.slice(0, 1), undefined, availableTools, { searchTools });
+  await restricted.search("reminders");
+  expect(restricted.input().capabilities).toEqual([]);
+  expect(JSON.stringify(restricted.input().messages)).toContain("1 category, 1 tool.");
+});
 
 test("ranks only eligible tools, with exact IDs, registry metadata and bounded results", () => {
   const entry = { operationId: "fixture_read_7", toolName: "microscope", pluginName: "optics",

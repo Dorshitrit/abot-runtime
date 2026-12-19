@@ -15,7 +15,7 @@ function conversationRow(session) {
     );
   if (time) metadata.push(time.label);
   return `<button type="button" class="home-recent-row${session.unreadCount > 0 ? " has-unread" : ""}" data-dashboard-action="conversation" data-session-id="${escapeHtml(session.id)}">
-    <span class="home-row-copy"><span class="home-row-title" dir="auto">${escapeHtml(session.title)}</span><span class="home-row-detail" title="${escapeHtml(time?.title || "")}">${escapeHtml(metadata.join(" · ") || "No messages yet")}</span></span>
+    ${dashboardIcon("conversations")}<span class="home-row-copy"><span class="home-row-title" dir="auto">${escapeHtml(session.title)}</span><span class="home-row-detail" title="${escapeHtml(time?.title || "")}">${escapeHtml(metadata.join(" · ") || "No messages yet")}</span></span>
   </button>`;
 }
 
@@ -47,9 +47,9 @@ export function renderDashboardConversations({
   } = { ...projection, ...(overview ? { unreadCount: overview.unreadCount, hasUnavailableReadState: overview.hasUnavailableReadState } : {}) };
   const badge =
     unreadCount > 0 && !hasUnavailableReadState
-      ? `<span class="home-unread-count" aria-label="${unreadCount} unread messages">${unreadCount}</span>`
+      ? `<span class="home-unread-count" aria-label="${unreadCount} unread messages">${unreadCount.toLocaleString("en-US")}</span>`
       : "";
-  const header = `<header class="home-panel-header"><h2>Recent conversations${badge}</h2><button type="button" class="home-text-button" data-dashboard-action="conversations">Open chats${dashboardIcon("arrow")}</button></header>`;
+  const header = `<header class="home-panel-header"><h2>${dashboardIcon("conversations")}Recent conversations${badge}</h2><button type="button" class="home-text-button" data-dashboard-action="conversations">Open chats${dashboardIcon("arrow")}</button></header>`;
   if (!conversations.length)
     return header + conversationsState({ loading, error });
   const feedback = error

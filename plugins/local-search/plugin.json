@@ -11,6 +11,7 @@
       "catalogGroups": ["read"],
       "capabilities": {
         "local_search": {
+          "searchKeywords": ["documents", "locate", "grep"],
           "description": "Search filenames and/or textual file contents beneath the configured agent work directory or explicit workspace sources. The result is bounded and read-only; it never searches outside configured agent data roots.",
           "routingCapability": "filesystem_inspection",
           "developmentRoles": ["inspect"],

@@ -29,6 +29,7 @@ export function withConfigurationActivationSource(
   ) => Promise<RuntimeSetupActivation>,
   expectedRevision?: string,
   pluginRootDir?: string,
+  change?: ConfigurationActivationPreparation,
 ): Promise<RuntimeSetupActivation> {
   return withConfigFileTransaction(configPath, async (transaction) => {
     requireRuntimeSetupEditSettled(pluginRootDir ?? process.cwd());
@@ -44,24 +45,27 @@ export function withConfigurationActivationSource(
     let restoreRequestRunner = () => {};
     const preparation: ConfigurationActivationPreparation = {
       prepareConfiguration() {
+        change?.prepareConfiguration();
         if (runner)
           restoreRequestRunner = invalidateRequestRunnerConfig(runner);
       },
       restoreConfiguration() {
+        change?.restoreConfiguration();
         restoreRequestRunner();
       },
     };
-    try {
-      const activation = await (pluginRootDir
-        ? withPluginConfigurationLock(pluginRootDir, () =>
-            operation(preparation),
-          )
-        : operation(preparation));
-      restoreUnappliedRequestRunner(activation, preparation);
-      return activation;
-    } catch (error) {
-      preparation.restoreConfiguration();
-      throw error;
-    }
+    // Restore packages under both locks, even if parsing or gateway preflight fails.
+    const activate = async () => {
+      try {
+        const activation = await operation(preparation);
+        restoreUnappliedRequestRunner(activation, preparation);
+        return activation;
+      } catch (error) {
+        preparation.restoreConfiguration();
+        throw error;
+      }
+    };
+    if (pluginRootDir) return withPluginConfigurationLock(pluginRootDir, activate);
+    return activate();
   });
 }

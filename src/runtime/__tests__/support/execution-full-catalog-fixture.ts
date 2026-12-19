@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
 import type { ToolAvailabilityEntry } from "../../../capabilities/tool-types.js";
-import { createDefaultToolRegistry } from "../../default-adapters.js";
+import { createDefaultToolRegistry } from "../../default-environment-adapters.js";
 import { projectAvailableTools } from "../../capabilities/tool-availability.js";
 import { restrictToolRegistryToRequestMode } from "../../capabilities/request-permission-tool-registry.js";
 import { resolveRegisteredToolCapabilityCatalog } from "../../adapters/registered-tool-worker-capabilities/catalog.js";
@@ -51,6 +51,7 @@ export function loadFullExecutionCatalog() {
     return {
       descriptors: resolveRegisteredToolCapabilityCatalog(registry, true).descriptors,
       availableTools: projectAvailableTools(registrations)!,
+      searchTools: projectAvailableTools(registrations, "search")!,
       operationIds: registrations.flatMap(({ contract }) =>
         contract.operations.map(({ operationId }) => operationId)),
     };
@@ -61,13 +62,14 @@ export function loadFullExecutionCatalog() {
 
 export async function createFullCatalogDecisionFixture(capabilities: readonly CapabilityDescriptor[],
   modelPolicy = executionPrefixCachePolicy, availableTools?: readonly ToolAvailabilityEntry[],
-  options: { allowUserInteraction?: boolean } = {}) {
+  options: { allowUserInteraction?: boolean; searchTools?: readonly ToolAvailabilityEntry[] } = {}) {
   const requestId = "full-catalog-cache-test";
   const steering = createRequestSteeringInbox({ requestId });
   const workerCapabilityProvider = {
     getDescriptors: () => capabilities,
     getAdapters: vi.fn(() => []),
-    getAvailableTools: () => availableTools,
+    getAvailableTools: (purpose?: "search" | "delegation") =>
+      purpose === "search" ? options.searchTools ?? availableTools : availableTools,
   };
   const request = createTestRequestExecutionScope({
     requestId, sessionId: "full-catalog-cache-session", prompt: "Inspect and update the requested local file.",

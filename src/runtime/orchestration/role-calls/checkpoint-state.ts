@@ -5,6 +5,7 @@ import { seal } from "./reducer-primitives.js";
 import { validateRoleCallCandidate } from "./reducer.js";
 import { issueInitialRoleCapabilitySelectionSupervisionState } from "./capability-selection-supervision-issuance.js";
 import { restoreRoleOperationSupervisionIssuance } from "./operation-supervision-issuance.js";
+import { PREVIOUS_OPERATION_WARNING_COUNT } from "./supervision-thresholds.js";
 
 /** Hydrate only an admitted, parked capability; no model or reducer command replay. */
 export function restoreCheckpointState(
@@ -19,12 +20,16 @@ export function restoreCheckpointState(
     throw new Error("role_call_checkpoint_request_mismatch");
   if (!hasCheckpointPolicy(checkpoint, policy))
     throw new Error("role_call_checkpoint_policy_mismatch");
-  const state = seal(structuredClone({ ...checkpoint.state,
-    ...(checkpoint.state.initialMemory === undefined && initialMemory !== undefined
-      ? { initialMemory } : {}),
-  }));
-  if (!isParkedCapabilityState(state))
+  const saved = structuredClone({
+    ...checkpoint.state,
+    ...(checkpoint.state.initialMemory === undefined &&
+    initialMemory !== undefined
+      ? { initialMemory }
+      : {}),
+  });
+  if (!isParkedCapabilityState(saved))
     throw new Error("role_call_checkpoint_not_parked");
+  const state = seal(restoreOperationWarnings(saved));
   if (!issueInitialRoleCapabilitySelectionSupervisionState(state))
     throw new Error("role_call_checkpoint_selection_issuance_invalid");
   restoreRoleOperationSupervisionIssuance(state);
@@ -33,6 +38,19 @@ export function restoreCheckpointState(
   if (!hasConsistentCheckpointRevision(checkpoint.revision, state))
     throw new Error("role_call_checkpoint_revision_inconsistent");
   return state;
+}
+
+// Reclassify the old warning only. Replay still verifies its count and origin.
+function restoreOperationWarnings(state: RoleCallState): RoleCallState {
+  const supervision = state.operationSupervision;
+  if (!Array.isArray(supervision.entries)) return state;
+  const entries = supervision.entries.map((entry) =>
+    entry?.stage === "warning" &&
+    entry.matchingOutcomeCount === PREVIOUS_OPERATION_WARNING_COUNT
+      ? { ...entry, stage: "tracking" as const }
+      : entry,
+  );
+  return { ...state, operationSupervision: { ...supervision, entries } };
 }
 
 function isCheckpointEnvelope(value: RoleCallLedgerCheckpoint): boolean {

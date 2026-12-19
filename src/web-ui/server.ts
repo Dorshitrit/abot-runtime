@@ -180,6 +180,7 @@ function contentTypeFor(pathname: string): string {
   if (pathname.endsWith(".js")) return "text/javascript; charset=utf-8";
   if (pathname.endsWith(".json")) return "application/json; charset=utf-8";
   if (pathname.endsWith(".svg")) return "image/svg+xml";
+  if (pathname.endsWith(".jpg")) return "image/jpeg";
   if (pathname.endsWith(".png")) return "image/png";
   return "application/octet-stream";
 }

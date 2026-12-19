@@ -17,7 +17,7 @@ import {
 const ACTION_FINGERPRINT = `sha256:${"a".repeat(64)}`;
 
 describe("capability-selection supervision ledger integration", () => {
-  test("preserves A-B-A identity and cause history, then atomically rejects the fourth A", async () => {
+  test("preserves A-B-A identity and cause history, then atomically rejects the fifth A", async () => {
     const ledger = await createReadyLedger();
     const accepted = [
       {
@@ -40,6 +40,11 @@ describe("capability-selection supervision ledger integration", () => {
         intent: "Fetch one bounded memory page.",
         cause: invalidOutputCause("refinement_contract"),
       },
+      {
+        capabilityId: "memory.list",
+        intent: "Show one bounded page of memories.",
+        cause: declinedCause("The fourth wording was declined."),
+      },
     ] as const;
     const causeKinds: string[] = [];
 
@@ -57,28 +62,22 @@ describe("capability-selection supervision ledger integration", () => {
     const records =
       ledger.current().state.capabilitySelectionSupervision.records;
     expect(records.map(({ identityCount }) => identityCount)).toEqual([
-      1, 1, 2, 3,
+      1, 1, 2, 3, 4,
     ]);
     expect(causeKinds).toEqual([
       "refinement_declined",
       "refinement_invalid_output",
       "refinement_declined",
       "refinement_invalid_output",
+      "refinement_declined",
     ]);
+    const matching = [records[0], ...records.slice(2)];
     expect(
-      new Set(
-        [records[0], records[2], records[3]].map(
-          ({ supervisionFingerprint }) => supervisionFingerprint,
-        ),
-      ).size,
+      new Set(matching.map((record) => record.supervisionFingerprint)).size,
     ).toBe(1);
     expect(
-      new Set(
-        [records[0], records[2], records[3]].map(
-          ({ receiptFingerprint }) => receiptFingerprint,
-        ),
-      ).size,
-    ).toBe(3);
+      new Set(matching.map((record) => record.receiptFingerprint)).size,
+    ).toBe(4);
 
     const before = ledger.current();
     const call = activeCall(before);
@@ -90,7 +89,7 @@ describe("capability-selection supervision ledger integration", () => {
           "memory.list",
           "List one final bounded memory page.",
         ),
-        cause: declinedCause("A fourth equivalent selection was declined."),
+        cause: declinedCause("A fifth equivalent selection was declined."),
       }),
     });
 
@@ -109,15 +108,15 @@ describe("capability-selection supervision ledger integration", () => {
     expect(ledger.current()).toBe(before);
     expect(
       ledger.current().state.capabilitySelectionSupervision.records,
-    ).toHaveLength(4);
+    ).toHaveLength(5);
     expect(activeCall(ledger.current()).activationCount).toBe(
       call.activationCount,
     );
   });
 
-  test("atomically rejects the eighth unique selection in one no-progress epoch", async () => {
+  test("atomically rejects the ninth unique selection in one no-progress epoch", async () => {
     const ledger = await createReadyLedger();
-    for (let index = 1; index <= 7; index += 1) {
+    for (let index = 1; index <= 8; index += 1) {
       await reconsider(ledger, {
         selection: singleSelection(
           `memory.choice-${index}`,
@@ -138,8 +137,9 @@ describe("capability-selection supervision ledger integration", () => {
       [3, "tracking"],
       [4, "tracking"],
       [5, "tracking"],
-      [6, "warning"],
-      [7, "intervened"],
+      [6, "tracking"],
+      [7, "warning"],
+      [8, "intervened"],
     ]);
 
     const before = ledger.current();
@@ -148,10 +148,10 @@ describe("capability-selection supervision ledger integration", () => {
       command: reconsiderCommand({
         call: activeCall(before),
         selection: singleSelection(
-          "memory.choice-8",
-          "Inspect bounded choice 8.",
+          "memory.choice-9",
+          "Inspect bounded choice 9.",
         ),
-        cause: declinedCause("Choice 8 was declined."),
+        cause: declinedCause("Choice 9 was declined."),
       }),
     });
 
@@ -172,7 +172,7 @@ describe("capability-selection supervision ledger integration", () => {
 
   test("starts a fresh epoch when steering advances", async () => {
     const ledger = await createReadyLedger();
-    for (let index = 1; index <= 3; index += 1) {
+    for (let index = 1; index <= 4; index += 1) {
       await reconsider(ledger, {
         selection: singleSelection(
           "memory.list",
@@ -183,7 +183,7 @@ describe("capability-selection supervision ledger integration", () => {
     }
     expect(
       ledger.current().state.capabilitySelectionSupervision.records.at(-1),
-    ).toMatchObject({ identityCount: 3, stage: "intervened" });
+    ).toMatchObject({ identityCount: 4, stage: "intervened" });
 
     const commit = await reconsider(ledger, {
       steeringVersion: 1,
@@ -403,13 +403,12 @@ describe("capability-selection supervision ledger integration", () => {
 
   test("resets when post-materialization operation supervision takes ownership", async () => {
     const ledger = await createReadyLedger();
-    await executeObservedRead(ledger);
-    await executeObservedRead(ledger);
+    for (let read = 1; read <= 3; read += 1) await executeObservedRead(ledger);
     expect(
       ledger.current().state.operationSupervision.entries[0],
     ).toMatchObject({
       stage: "warning",
-      matchingOutcomeCount: 2,
+      matchingOutcomeCount: 3,
     });
     await reconsider(ledger, {
       selection: singleSelection("files.read", "Read the bounded target."),
@@ -474,22 +473,26 @@ describe("capability-selection supervision ledger integration", () => {
       selection,
       cause: declinedCause("The first refinement was declined."),
     });
-    const second = await reconsider(ledger, {
-      selection,
-      cause: invalidOutputCause("refinement_schema"),
-    });
+    const cause = invalidOutputCause("refinement_schema");
+    const second = await reconsider(ledger, { selection, cause });
 
     expect(second.effect).toMatchObject({
       type: "capability_selection_reconsidered",
       matchingSelectionCount: 2,
       totalReconsiderationCount: 2,
-      supervisionStage: "warning",
+      supervisionStage: "tracking",
     });
     expect(
       activeCall(second.head).lastCapabilitySelectionReconsideration?.cause,
     ).toMatchObject({
       kind: "refinement_invalid_output",
       validationStage: "refinement_schema",
+    });
+    const third = await reconsider(ledger, { selection, cause });
+    expect(third.effect).toMatchObject({
+      matchingSelectionCount: 3,
+      totalReconsiderationCount: 3,
+      supervisionStage: "warning",
     });
   });
 });

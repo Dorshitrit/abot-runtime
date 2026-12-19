@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations/executor.js";
 import type { RegisteredToolEffectPersistence } from "../adapters/registered-tool-normal-invocations/shared/contracts.js";
-import { createSchedulerTestGate } from "./support/scheduler-runtime-fixture.js";
+import { createSchedulerTestGate } from "./support/scheduler-test-gate.js";
 import { probeTools } from "./support/automation-agent-tool-fixture.js";
 
 async function fixture(effectPersistence?: RegisteredToolEffectPersistence) {

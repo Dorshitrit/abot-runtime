@@ -1,7 +1,7 @@
 import { setImmediate as settle } from "node:timers/promises";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { AGENT_NOTES_DETAILS_LIMIT, AGENT_NOTES_LIMIT } from "../../agent-database/index.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 import { createTableRequests, type TableRequests } from "../../web-ui/app/services/runtime-web-client/tables.js";
 // @ts-expect-error Browser-only module.
 import { createTablesFeature } from "../../web-ui/app/tables-feature.js";
@@ -240,6 +240,9 @@ test("Open Tables grants nothing and the Tables switch preserves a draft", async
   expect(tip.hidden).toBe(false);
   expect(tip.querySelector('[role="switch"]')!.disabled).toBe(false);
   expect(tip.textContent).toMatch(/without approval.*cloud models.*Agent Notes summary.*automatically.*details on demand/);
+  expect(tip.textContent).toContain("Off blocks access to Tables and Agent Notes for all models in this environment");
+  expect(tip.textContent).toContain("read, create, edit, delete and restore lists and tables without approval");
+  expect(tip.textContent).toMatch(/Supervisor models.*require Tables access in Models.*cannot access Agent Notes/);
   expect(tip.querySelector("button")!.textContent).toBe("Open Tables");
   tip.querySelector("button")!.dispatch("click");
   await settle();

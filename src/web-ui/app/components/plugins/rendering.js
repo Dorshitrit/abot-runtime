@@ -1,3 +1,4 @@
+import { renderPluginUpdateAction, renderUpdateCheck } from "./update-rendering.js";
 import { renderPluginPlatformNotice } from "./compatibility.js";
 import { escapeAttribute, escapeHtml } from "../../lib/text-format.js";
 
@@ -64,6 +65,7 @@ function renderPluginCard(
   openPluginIds,
   canRemove,
   canConfigure,
+  updates,
 ) {
   const toolsOpen = openPluginIds.has(plugin.id);
   const selected = pluginMasterIsEnabled(plugin);
@@ -81,6 +83,7 @@ function renderPluginCard(
       </div>
       <p class="plugin-description" title="${escapeAttribute(plugin.description || "Installed Runtime plugin.")}">${escapeHtml(plugin.description || "Installed Runtime plugin.")}</p>
       ${renderPluginPlatformNotice(plugin.compatibility)}
+      ${renderPluginUpdateAction(plugin, updates, busy)}
       <div class="plugin-card-footer">
         <span>${plugin.selectedCapabilityCount} of ${plugin.capabilityCount} capabilities selected</span>
         <div class="plugin-card-actions">
@@ -118,6 +121,7 @@ export function renderPluginManager({
   openPluginIds = new Set(),
   canRemove = false,
   canConfigure = false,
+  updates,
 }) {
   const plugins = snapshot?.plugins || [];
   const globalMessage = globalPolicyMessage(snapshot?.selection);
@@ -132,8 +136,9 @@ export function renderPluginManager({
         <button type="button" data-plugin-refresh ${busy ? "disabled" : ""}>Refresh plugins</button>
       </div>
       <p class="plugin-application-note">This list shows saved configuration. Apply changes or restart Runtime to use a new selection.</p>
+      ${renderUpdateCheck(updates, busy)}
       ${globalMessage ? `<p class="plugin-policy-note">${escapeHtml(globalMessage)}</p>` : ""}
       <div class="plugin-manager-status ${error ? "error-text" : ""}" role="${error ? "alert" : "status"}" aria-live="polite">${escapeHtml(status)}</div>
-      ${plugins.length ? `<div class="plugin-grid">${plugins.map((plugin) => renderPluginCard(plugin, busy, openPluginIds, canRemove, canConfigure)).join("")}</div>` : `<div class="empty-state compact">${busy ? "Loading installed plugins..." : "No installed plugins found."}</div>`}
+      ${plugins.length ? `<div class="plugin-grid">${plugins.map((plugin) => renderPluginCard(plugin, busy, openPluginIds, canRemove, canConfigure, updates)).join("")}</div>` : `<div class="empty-state compact">${busy ? "Loading installed plugins..." : "No installed plugins found."}</div>`}
     </section>`;
 }

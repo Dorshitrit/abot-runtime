@@ -815,6 +815,11 @@
                     "type": "string",
                     "enum": ["supervisor-worker-v1", "execution-agent-v1"],
                     "default": "supervisor-worker-v1"
+                  },
+                  "tables": {
+                    "type": "string",
+                    "enum": ["enabled", "disabled"],
+                    "description": "When Tables is enabled for the environment, set enabled on a Supervisor-Worker profile to read and manage personal tables and their trash. Supervisor-Worker defaults to off and cannot access Agent Notes. The Execution Agent follows the environment setting. Set disabled to block Tables and Agent Notes for this profile."
                   }
                 },
                 "additionalProperties": false

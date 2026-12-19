@@ -167,6 +167,14 @@ describe.each(["legacy", "cached"] as const)("filesystem-ea %s OpenAI wire", (mo
       selectionControls: { path: "app.js", range_ref: "range:00000000-0000-4000-8000-000000000001" } };
     validate(mode, create, true);
     validate(mode, edit, true);
+    const insert = { ...edit, capabilityId: "insert_text_after" };
+    for (const placement of ["inline", "new_line"]) {
+      validate(mode, { ...insert, selectionControls: { ...edit.selectionControls, placement } }, true);
+    }
+    validate(mode, insert, false);
+    validate(mode, { ...insert, selectionControls: { ...edit.selectionControls, placement: "auto" } }, false);
+    validate(mode, { ...edit, selectionControls: { ...edit.selectionControls, placement: "inline" } }, false);
+    validate(mode, { ...create, selectionControls: { ...create.selectionControls, placement: "inline" } }, false);
     const invalidHex = JSON.stringify({ decision: { ...edit, selectionControls: {
       ...edit.selectionControls, range_ref: "range:0000000z-0000-4000-8000-000000000001",
     } } });

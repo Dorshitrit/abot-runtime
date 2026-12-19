@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 // @ts-expect-error Browser-only module.
 import { createCollectionConsentDialog } from "../../web-ui/app/components/passive-learning/collection-consent-dialog.js";
-import { FakeElement } from "./support/model-setup-wizard-harness.js";
+import { FakeElement } from "./support/fake-element.js";
 
 function harness() {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];

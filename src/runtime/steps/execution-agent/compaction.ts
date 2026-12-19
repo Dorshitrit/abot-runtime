@@ -56,6 +56,7 @@ export function executionReference(
     onDelivery(included: boolean, messages: readonly ChatMessage[]) {
       delivered = included;
       reference.onDelivery?.(included);
+      reference.onCatalogDelivery?.(messages.includes(after));
       // A rejected provider attempt can be retried with a smaller input.
       if (reference.onResultsDelivered) latest = messages;
     },
@@ -73,6 +74,7 @@ export function executionReference(
 type ExecutionAgentCompactionOptions = Readonly<{
   call: RoleCallFrame;
   steeringSnapshot: RequestSteeringSnapshot;
+  steeringMessage?: ChatMessage;
   head: RoleCallLedgerHead;
   consumer?: ModelStep;
   retainedIndex?: RetainedResultIndex;
@@ -169,7 +171,7 @@ export function createExecutionAgentCompactionController(
       ...controller,
       projectOptionalProviderContext: (messages: readonly ChatMessage[]) => includeEarlierLookupEvidence(
         messages, messages.some(row => fresh.has(row)) ? [] : earlier, issued?.projectOptionalProviderContext(messages),
-        { availableInputTokens, tokenEstimation: decisionBudget.tokenEstimation },
+        { availableInputTokens, tokenEstimation: decisionBudget.tokenEstimation }, options.steeringMessage,
       ),
     };
   }

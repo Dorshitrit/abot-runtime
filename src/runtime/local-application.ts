@@ -11,7 +11,7 @@ import type {
 } from "./composition.js";
 import type { SchedulerRun } from "./scheduler/contracts.js";
 import { createLocalRuntimeConnection } from "./local-host/transport.js";
-import type { LocalRuntimeConnection } from "./local-host/contracts.js";
+import type { LocalRuntimeConnection, LocalRuntimeIdleScope } from "./local-host/contracts.js";
 import { resolveLocalRuntimeIdentity } from "./local-host/client-identity.js";
 import { createLocalRuntimeOwner } from "./local-host/app-owner.js";
 import { LocalRuntimeClientRequests } from "./local-host/client-requests.js";
@@ -20,11 +20,9 @@ import { createLocalServiceClients } from "./local-host/client-services.js";
 import { createLocalInformationBasketClient } from "./local-host/client-information-basket.js";
 import { createLocalLearningClient } from "./local-host/client-learning.js";
 import { createLocalNativePermissionClient } from "./local-host/client-native-permissions.js";
-import type { SparkHomeAppearanceOptions } from "./spark-home/application-contracts.js";
-import { createLocalSparkHomeEvents } from "./local-host/client-spark-home-events.js";
 import { createSparkChatAccess } from "./spark-chat/service.js";
 
-export type LocalRuntimeApplicationOptions = SparkHomeAppearanceOptions & Readonly<{
+export type LocalRuntimeApplicationOptions = Readonly<{
   scheduledRequestOptions?: (run: SchedulerRun) => RuntimeRequestOptions;
   bridge?: RuntimeBridgeConnection;
 }>;
@@ -62,7 +60,6 @@ export function createLocalRuntimeApplication(
   const basket = createLocalInformationBasketClient(call);
   const agentEvents = createLocalAgentEvents();
   const agents = createLocalAgentsClient(call);
-  const homeEvents = createLocalSparkHomeEvents();
   const nativePermissions = createLocalNativePermissionClient((method, args) => {
     if (stopped || !connection) return Promise.reject(new Error("local_runtime_not_started"));
     return connection.call(method, args);
@@ -81,8 +78,6 @@ export function createLocalRuntimeApplication(
     if (!reconnected) return;
     if (options.scheduledRequestOptions)
       await connection!.call("controls.register", []);
-    if (options.sparkHomeAppearance)
-      await connection!.call("sparkHomeHost.register", []);
   }
 
   async function connect(): Promise<void> {
@@ -99,7 +94,6 @@ export function createLocalRuntimeApplication(
         // Basket observers survive explicit same-owner reconnect until application shutdown.
       });
       current.setClientHandler(async (method, args) => {
-        if (method === "sparkHome.appearance") return options.sparkHomeAppearance?.();
         if (method === "memory.event") {
           memory.handleEvent(args);
           return null;
@@ -110,13 +104,11 @@ export function createLocalRuntimeApplication(
         client.receive(event);
         learning.receive(event);
         basket.receive(event);
-        homeEvents.receive(event);
         agentEvents.receive(event);
       });
       if (options.scheduledRequestOptions) {
         await current.call("controls.register", []);
       }
-      if (options.sparkHomeAppearance) await current.call("sparkHomeHost.register", []);
       if (options.bridge && !stopped) {
         await current.call("bridge.start", [options.bridge]).catch(() => {
           console.error("The outbound Socket connection could not be started. Local runtime is available.");
@@ -169,13 +161,12 @@ export function createLocalRuntimeApplication(
         client.close();
         learning.close();
         basket.close();
-        homeEvents.close();
         agentEvents.close();
         await connection?.close();
       }
     },
     getOwnership: () => connection?.ownership,
-    isOwnerIdle: () => !stopped && connection?.isOwnerIdle() === true,
+    isOwnerIdle: (scope?: LocalRuntimeIdleScope) => !stopped && connection?.isOwnerIdle(scope) === true,
     stopIfIdle(): Promise<boolean> {
       if (stopped) return Promise.resolve(false);
       if (!connection?.isOwnerIdle()) return Promise.resolve(false);
@@ -185,7 +176,6 @@ export function createLocalRuntimeApplication(
       client.close();
       learning.close();
       basket.close();
-      homeEvents.close();
       agentEvents.close();
       return closing;
     },
@@ -193,7 +183,6 @@ export function createLocalRuntimeApplication(
     subscribeLearningEvents: learning.subscribe,
     subscribeInformationBasketEvents: basket.subscribe,
     subscribeAgentEvents: agentEvents.subscribe,
-    subscribeSparkHomeEvents: homeEvents.subscribe,
   });
 }
 

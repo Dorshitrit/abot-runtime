@@ -7,7 +7,7 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { RequestActivationEvents } from "../request/approval-wait/activation-events.js";
-import { createSchedulerTestGate } from "./support/scheduler-runtime-fixture.js";
+import { createSchedulerTestGate } from "./support/scheduler-test-gate.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => {

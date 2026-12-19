@@ -18,6 +18,8 @@ import type {
 } from "./types.js";
 import {
   DEFAULT_REQUEST_EXECUTION_POLICY_ID,
+  MODEL_TABLE_ACCESS_DESCRIPTION,
+  MODEL_TABLE_ACCESS_SETTINGS,
   REQUEST_EXECUTION_POLICY_IDS,
 } from "./model-execution-policy.js";
 
@@ -548,6 +550,11 @@ export function createRuntimeConfigJsonSchema(): RuntimeConfigJsonSchema {
                       type: "string",
                       enum: [...REQUEST_EXECUTION_POLICY_IDS],
                       default: DEFAULT_REQUEST_EXECUTION_POLICY_ID,
+                    },
+                    tables: {
+                      type: "string",
+                      enum: [...MODEL_TABLE_ACCESS_SETTINGS],
+                      description: MODEL_TABLE_ACCESS_DESCRIPTION,
                     },
                   },
                   additionalProperties: false,

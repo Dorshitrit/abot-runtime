@@ -9,6 +9,12 @@ function isComposerImageAttachment(attachment) {
   return attachment.kind === "image" || isImageAttachmentMimeType(attachment.mimeType);
 }
 
+function attachmentSizeLabel(bytes) {
+  if (!Number.isSafeInteger(bytes) || bytes < 0) return "";
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  return Math.ceil(bytes / 1024) + " KB";
+}
+
 export function createComposerAttachmentsController({
   getDraft,
   canDeleteAttachment = () => true,
@@ -100,9 +106,19 @@ export function createComposerAttachmentsController({
     for (const attachment of getDraft().attachments) {
       const chip = document.createElement("span");
       chip.className = "attachment-chip";
+      const name = escapeHtml(attachment.name || attachment.id || "file");
+      const size = attachmentSizeLabel(attachment.size);
       chip.innerHTML = `
-        <span>${escapeHtml(attachment.name || attachment.id || "file")}</span>
-        <button type="button" aria-label="Remove attachment">×</button>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 13h8M8 17h6"></path>
+        </svg>
+        <span class="attachment-chip-copy">
+          <bdi dir="auto" title="${name}">${name}</bdi>
+          ${size ? `<small>${size}</small>` : ""}
+        </span>
+        <button type="button" aria-label="Remove attachment ${name}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+        </button>
       `;
       chip.querySelector("button")?.addEventListener("click", () => {
         getDraft().attachments = getDraft().attachments.filter(

@@ -94,6 +94,7 @@ export function projectManifestRuntimeContract(
           ? { requiredPermissionMode: capability.requiredPermissionMode }
           : {}),
         description: capability.description,
+        ...(capability.searchKeywords ? { searchKeywords: capability.searchKeywords } : {}),
         routingCapability: capability.routingCapability,
         ...(capability.controlsRefinement
           ? { controlsRefinement: capability.controlsRefinement }

@@ -30,7 +30,8 @@ export function createComposerProductionHarness(options: Pick<ComposerFeatureOpt
   const form = element("form");
   const guide = element("div");
   chatHost.append(form, guide);
-  const dom = { composerForm: form, runtimeSetupGuide: guide, composerInput: element("textarea"),
+  const dom = { composerForm: form, runtimeSetupGuide: guide,
+    composerInput: Object.assign(element("textarea"), { placeholder: "Ask ABot anything…" }),
     attachmentButton: element("button"), attachmentPreview: element("div") };
   const getEnvironmentId = () => environmentId;
   const onSessionCreated = vi.fn();

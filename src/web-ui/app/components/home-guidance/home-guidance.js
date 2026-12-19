@@ -22,7 +22,9 @@ export function createHomeGuidance({ container, homeRegion, client, getEnvironme
     <button type="button" class="home-text-button" data-guidance-open></button>
     <button type="button" class="home-text-button" data-guidance-dismiss aria-label="Dismiss this suggestion" title="Hide this suggestion"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg></button>`;
   const reviewEntry = createDailyReviewEntry({ container, onOpen: openMemoryReview });
-  container.prepend(root);
+  const tables = container.querySelector("[data-dashboard-tables]");
+  if (tables) container.insertBefore(root, tables);
+  else container.prepend(root);
   let environment = getEnvironmentId();
   let revision = 0;
   let memory = null;

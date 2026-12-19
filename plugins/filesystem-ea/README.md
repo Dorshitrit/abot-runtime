@@ -43,11 +43,17 @@ installed or permitted.
   existing payload limit. If the committed revision cannot be confirmed after the
   write, success explicitly reports that no fresh reference is available.
 
-- `insert_text_after` adds the authored text immediately after the selected range.
-  Choose an observed range ending at EOF to append. The author receives the end of the
-  anchor (up to 256 UTF-16 code units) and supplies only the addition, including any
-  desired separator or final newline. The plugin preserves every original byte.
-  The returned `range_ref` covers the inserted text. An empty insertion preserves the file.
+- `insert_text_after` requires a path, a current `range_ref` and an explicit `placement`.
+  Select a range ending at EOF to append. The author sees the end of the anchor
+  (up to 256 UTF-16 code units) and supplies only the addition. `inline` inserts
+  those exact bytes. `new_line` joins the addition as separate lines, using the
+  first LF or CRLF style in the file (LF if none), and preserves the original
+  final-newline state. It ignores outer line breaks supplied by the author and
+  keeps internal blank lines and literal escape sequences. A window ending inside
+  CRLF uses the end of the pair for `new_line`. An empty addition does nothing.
+  The returned `range_ref` covers the actual bytes inserted, including separators.
+  The plugin binds those bytes before approval. Older pending approvals execute
+  their original sealed bytes without adding a placement or reformatting them.
 
 Unrelated reads cannot change the selected range binding. Missing, stale, wrong-path
 or unavailable references fail before content authoring or mutation. An empty file

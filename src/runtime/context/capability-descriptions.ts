@@ -1,15 +1,16 @@
-import type { ToolAvailabilityEntry } from "../../capabilities/tool-types.js";
+import type { DiscoveryTool } from "../capabilities/tool-availability.js";
 
 export const PLUGIN_DISCOVERY_CATALOG_HEADER = "Tool groups:";
 
-/** Passive discovery: selectable groups first, with plugin descriptions once. */
+/** Passive discovery: one description per native tool or plugin, regardless of operation count. */
 export function buildPluginDiscoveryCatalogText(
   catalogGroupIds: readonly string[],
-  entries: readonly ToolAvailabilityEntry[] = [],
+  entries: readonly DiscoveryTool[] = [],
 ): string {
   const offeredGroups = new Set(catalogGroupIds);
   const toolsByGroup = new Map<string, Map<string, Set<string>>>();
   const descriptions = new Map<string, string>();
+  const nativeDescriptions = new Map<string, string>();
   for (const entry of entries) {
     const groupIds = entry.catalogGroups.filter((id) => offeredGroups.has(id));
     if (groupIds.length === 0) continue;
@@ -22,10 +23,10 @@ export function buildPluginDiscoveryCatalogText(
       owners.set(owner, toolNames);
       toolsByGroup.set(id, owners);
     }
-    if (!entry.pluginName) continue;
-    const description = descriptions.get(entry.pluginName)
-      || formatPluginDiscoveryDescription(entry.pluginDescription);
-    if (description) descriptions.set(entry.pluginName, description);
+    const target = owner ? descriptions : nativeDescriptions;
+    const key = owner || entry.toolName;
+    const description = target.get(key) || formatDiscoveryDescription(owner ? entry.pluginDescription : entry.description);
+    if (description) target.set(key, description);
   }
   const hasOfferedToolBindings = toolsByGroup.size > 0;
   if (!hasOfferedToolBindings) {
@@ -43,12 +44,14 @@ export function buildPluginDiscoveryCatalogText(
     return `${id}: ${bindings.join(", ")}`;
   });
   const catalog = `${PLUGIN_DISCOVERY_CATALOG_HEADER} ${groupEntries.join(" | ")}`;
-  const pluginDescriptions = [...descriptions.keys()].sort().map((name) =>
-    `${name}: ${descriptions.get(name)!}`,
-  );
-  return pluginDescriptions.length > 0
-    ? `${catalog}\nPlugin descriptions: ${pluginDescriptions.join(" | ")}`
-    : catalog;
+  return catalog + descriptionLine("Tool", nativeDescriptions) + descriptionLine("Plugin", descriptions);
+}
+
+function descriptionLine(label: string, entries: Map<string, string>): string {
+  if (!entries.size) return "";
+  const lines = [...entries.keys()].sort().map(name =>
+    `${formatPluginDiscoveryToolName(name)}: ${entries.get(name)!}`);
+  return `\n${label} descriptions: ${lines.join(" | ")}`;
 }
 
 function formatPluginDiscoveryToolName(name: string): string {
@@ -56,7 +59,7 @@ function formatPluginDiscoveryToolName(name: string): string {
     (character) => encodeURIComponent(character));
 }
 
-function formatPluginDiscoveryDescription(description: string | undefined): string | undefined {
+function formatDiscoveryDescription(description: string | undefined): string | undefined {
   if (description === undefined) return undefined;
   const normalized = description.replaceAll("|", "/").replace(/\s+/gu, " ").trim();
   const characters = Array.from(normalized);

@@ -7,11 +7,11 @@ function memoryTabIndexForKey(key, index, count) {
 }
 
 export function createMemoryWorkspace({ root }) {
-  const tabs = ["memories", "setup"].map((name) => ({
+  const tabs = ["memories", "candidates", "setup"].map((name) => ({
     name,
     button: root?.querySelector('[data-memory-tab="' + name + '"]'),
     panel: root?.querySelector('[data-memory-panel="' + name + '"]'),
-  }));
+  })).filter(hasMemoryTabSurface);
 
   function hasMemoryTabSurface(tab) {
     if (!tab?.button) return false;
@@ -22,7 +22,6 @@ export function createMemoryWorkspace({ root }) {
     const selected = tabs.find((tab) => tab.name === name);
     if (!hasMemoryTabSurface(selected)) return false;
     for (const tab of tabs) {
-      if (!hasMemoryTabSurface(tab)) continue;
       const active = tab === selected;
       tab.panel.hidden = !active;
       tab.button.setAttribute("aria-selected", String(active));
@@ -34,7 +33,6 @@ export function createMemoryWorkspace({ root }) {
   }
 
   tabs.forEach((tab, index) => {
-    if (!hasMemoryTabSurface(tab)) return;
     tab.button.addEventListener("click", () => activate(tab.name));
     tab.button.addEventListener("keydown", (event) => {
       const nextIndex = memoryTabIndexForKey(event.key, index, tabs.length);
@@ -44,5 +42,9 @@ export function createMemoryWorkspace({ root }) {
     });
   });
   activate("memories");
-  return { activate };
+  const count = root?.querySelector("[data-memory-saved-count]");
+  function renderSavedCount(total) {
+    if (count) count.textContent = Number.isSafeInteger(total) ? `(${total})` : "";
+  }
+  return { activate, renderSavedCount };
 }

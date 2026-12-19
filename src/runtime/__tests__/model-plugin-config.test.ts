@@ -2,7 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { loadRuntimeConfig, RUNTIME_CONFIG_JSON_SCHEMA } from "../config.js";
+import { loadRuntimeConfig, RUNTIME_CONFIG_JSON_SCHEMA, RUNTIME_CONFIG_SCHEMA_FIELDS } from "../config.js";
+import { resolveModelSelection } from "../model/model-selection.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -55,6 +56,101 @@ async function loadProfile(
   );
   return loadRuntimeConfig({ rootDir, env: {} });
 }
+
+describe("model profile Tables settings", () => {
+  test.each([false, true])("applies the Tables switch to the primary profile, configRef=%s", async referenced => {
+    for (const { policy, tables, expected } of [
+      { policy: undefined, tables: undefined, expected: undefined },
+      { policy: undefined, tables: "enabled", expected: "enabled" },
+      { policy: undefined, tables: "disabled", expected: "disabled" },
+      { policy: "supervisor-worker-v1", tables: undefined, expected: undefined },
+      { policy: "supervisor-worker-v1", tables: "enabled", expected: "enabled" },
+      { policy: "supervisor-worker-v1", tables: "disabled", expected: "disabled" },
+      { policy: "execution-agent-v1", tables: undefined, expected: undefined },
+      { policy: "execution-agent-v1", tables: "enabled", expected: undefined },
+      { policy: "execution-agent-v1", tables: "disabled", expected: "disabled" },
+    ]) {
+      const config = await loadProfile({ execution: { policy, tables } }, { referenced });
+      const { execution } = resolveModelSelection({
+        agentMode: "reasoning",
+        modelPreference: { profileId: "selected", scope: "all" },
+        modelPolicy: config.models,
+        modelExecutionPolicies: config.modelExecutionPolicies,
+      });
+      expect(config.modelExecutionPolicies?.selected?.tables).toBe(expected);
+      expect(execution.tables).toBe(expected);
+      expect(execution.policy).toBe(policy ?? "supervisor-worker-v1");
+      expect(execution.source).toBe(policy ? "model_profile" : "default");
+      expect(config.models?.profiles?.selected).not.toHaveProperty("execution");
+      expect(config.models?.profiles?.selected).not.toHaveProperty("tables");
+    }
+  });
+
+  test.each([false, true])("rejects unsupported Tables settings, configRef=%s", async referenced => {
+    await expect(loadProfile({ execution: { tables: "unknown" } }, { referenced }))
+      .rejects.toThrow("execution.tables must be one of: enabled, disabled");
+  });
+
+  test.each([
+    { inline: { policy: "execution-agent-v1" }, expected: { policy: "execution-agent-v1", tables: "disabled" } },
+    { inline: { policy: "supervisor-worker-v1" }, expected: { policy: "supervisor-worker-v1", tables: "disabled" } },
+    { inline: { tables: "enabled" }, expected: { policy: "execution-agent-v1" } },
+    { inline: {}, expected: undefined },
+  ])("resolves the referenced opt-out with inline execution $inline", async ({ inline, expected }) => {
+    const config = await loadProfile(
+      { execution: { policy: "execution-agent-v1", tables: "disabled" } },
+      { referenced: true, inline: { execution: inline } },
+    );
+    expect(config.modelExecutionPolicies?.selected).toEqual(expected);
+  });
+
+  test.each([
+    { inline: { policy: "supervisor-worker-v1" }, expected: { policy: "supervisor-worker-v1", tables: "enabled" } },
+    { inline: { policy: "execution-agent-v1" }, expected: { policy: "execution-agent-v1" } },
+    { inline: { tables: "disabled" }, expected: { tables: "disabled" } },
+    { inline: {}, expected: undefined },
+  ])("resolves the referenced opt-in after merging inline execution $inline", async ({ inline, expected }) => {
+    const config = await loadProfile(
+      { execution: { tables: "enabled" } },
+      { referenced: true, inline: { execution: inline } },
+    );
+    expect(config.modelExecutionPolicies?.selected).toEqual(expected);
+  });
+
+  test("allows an inline opt-in while retaining the referenced policy", async () => {
+    const config = await loadProfile(
+      { execution: { policy: "supervisor-worker-v1", tables: "disabled" } },
+      { referenced: true, inline: { execution: { tables: "enabled" } } },
+    );
+    expect(config.modelExecutionPolicies?.selected).toEqual({
+      policy: "supervisor-worker-v1", tables: "enabled",
+    });
+  });
+
+  test("keeps Tables access scoped to the selected profile", () => {
+    const { execution } = resolveModelSelection({
+      agentMode: "reasoning",
+      modelPreference: { profileId: "other", scope: "main" },
+      modelPolicy: {
+        profiles: { selected: { model: "first" }, other: { model: "second" } },
+        defaults: { profileId: "selected" },
+      },
+      modelExecutionPolicies: { selected: { tables: "enabled" } },
+    });
+    expect(execution.primaryProfileId).toBe("other");
+    expect(execution.tables).toBeUndefined();
+  });
+
+  test("advertises only the binary Tables switch", () => {
+    expect(RUNTIME_CONFIG_JSON_SCHEMA).toHaveProperty(
+      "properties.models.properties.profiles.additionalProperties.properties.execution.properties.tables",
+      { type: "string", enum: ["enabled", "disabled"], description: expect.any(String) },
+    );
+    expect(RUNTIME_CONFIG_SCHEMA_FIELDS).toContainEqual(expect.objectContaining({
+      path: "models.profiles.<profileId>.execution.tables", type: "non-empty-string",
+    }));
+  });
+});
 
 describe("model profile plugin configuration", () => {
   test.each([false, true])(

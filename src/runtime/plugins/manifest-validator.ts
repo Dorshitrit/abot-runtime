@@ -18,6 +18,7 @@ import type {
 } from "../../plugin-contract/manifest.js";
 import { isToolCatalogGroupId } from "../../capabilities/tool-types.js";
 import { parseEventResultMetadata } from "../../capabilities/tool-definition-validator/event-result-metadata.js";
+import { parseToolSearchKeywords } from "../../capabilities/tool-definition-validator/definition-fields.js";
 import { parseEventInputTextOptions } from "../../capabilities/tool-definition-validator/event-input-text-options.js";
 import {
   ABOT_RUNTIME_EXTENSION,
@@ -531,6 +532,7 @@ function parseCapabilities(
         [
           "requiredPermissionMode",
           "description",
+          "searchKeywords",
           "routingCapability",
           "controlsRefinement",
           "catalogGroups",
@@ -543,6 +545,7 @@ function parseCapabilities(
         ],
         `${path}.${capabilityId}`,
       );
+      const searchKeywords = parseToolSearchKeywords(capability.searchKeywords, `${path}.${capabilityId}`);
       if (!nonEmptyString(capability.description)) {
         throw new Error(
           `${path}.${capabilityId}.description must be a non-empty string`,
@@ -617,6 +620,7 @@ function parseCapabilities(
             `${path}.${capabilityId}.requiredPermissionMode`,
           ),
           description: capability.description.trim(),
+          ...(searchKeywords ? { searchKeywords } : {}),
           routingCapability:
             capability.routingCapability as AgentPluginCapabilityManifest["routingCapability"],
           ...(controlsRefinement !== undefined

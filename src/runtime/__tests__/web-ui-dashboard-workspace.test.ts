@@ -25,7 +25,6 @@ function dashboardHarness(passiveLearning?: { mountHome: ReturnType<typeof vi.fn
     conversations: node("[data-dashboard-conversations]"),
     composer: node("[data-dashboard-composer]"),
     setup: node("[data-dashboard-setup]"),
-    note: node(".home-composer-note"),
     approvals: node("[data-dashboard-approvals]"),
     content: node(".home-workspace-content"),
     dock: node("[data-dashboard-approval-dock]"),
@@ -56,6 +55,21 @@ const loaded = {
 };
 
 describe("dashboard presentation interactions", () => {
+  test("leads with Spark and the agent bar, keeps Tables after connections and puts conversations before activity", () => {
+    const { workspace, refs } = dashboardHarness({ mountHome: vi.fn() });
+    workspace.render(loaded);
+    const content = refs.content.children.filter((child) => typeof child !== "string");
+    expect(content[0]).toBe(refs.learning);
+    expect(content[1]).toBe(refs.content.querySelector("[data-home-agents]"));
+    expect(content[2]).toBe(refs.content.querySelector(".home-connections"));
+    expect(content[3]).toBe(refs.content.querySelector("[data-dashboard-tables]"));
+    expect(content.indexOf(refs.resources)).toBeLessThan(content.indexOf(refs.overview));
+    expect(content.indexOf(refs.overview)).toBeLessThan(content.indexOf(refs.accounts));
+    const panels = refs.overview.children.filter((child) => typeof child !== "string");
+    expect(panels[0]).toBe(refs.conversations);
+    expect(panels[1]).toBe(refs.activity);
+  });
+
   test("shows only active automation runs with a direct Studio link", () => {
     const markup = renderDashboardAutomations([{ id: "automation-one", title: "Daily brief",
       latestRunId: "run-one", latestRunStatus: "running" }], "dev");
@@ -193,6 +207,14 @@ describe("dashboard presentation interactions", () => {
     expect(refs.learning.hidden).toBe(true);
   });
 
+  test("Home reserves no row for a caption below the shared composer", () => {
+    const { root, workspace, refs } = dashboardHarness();
+    workspace.render(loaded);
+    const rows = refs.composer.parentElement?.children.filter(child => typeof child !== "string");
+    expect(rows).toEqual([refs.composer]);
+    expect(root.textContent).not.toContain("Starts a new conversation");
+  });
+
   test("unavailable composer and Jobs expose no usable controls or empty-state templates", () => {
     const { workspace, refs } = dashboardHarness();
     expect(refs.accounts.hidden).toBe(true);
@@ -204,7 +226,6 @@ describe("dashboard presentation interactions", () => {
       composerAvailable: false,
     });
     expect(refs.composer.hidden).toBe(true);
-    expect(refs.note.hidden).toBe(true);
     expect(refs.setup.hidden).toBe(false);
     expect(refs.overview.hidden).toBe(true);
     expect(refs.accounts.hidden).toBe(true);

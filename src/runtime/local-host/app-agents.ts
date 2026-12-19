@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { RuntimeEnvironmentServices } from "../composition.js";
 import type { AgentWorkspaceOperations } from "../agents/workspace-client-contracts.js";
+import type { AgentPollRunner } from "../agents/application-contracts.js";
 import { createAgentWorkspaceHost } from "../agents/workspace-host.js";
 import { createEmptyAgentState } from "../agents/agent-records.js";
 import { projectAgentAttention, type AgentAttentionCursor } from "../agents/attention.js";
@@ -31,7 +32,7 @@ function readUnprovisionedProjection(method: string, args: readonly unknown[]) {
 
 /** One environment owner admits commands and executes background Agent work for all attached clients. */
 export function createLocalOwnerAgents(services: RuntimeEnvironmentServices, requestCall: LocalRuntimeOwner["call"],
-  publish: (event: unknown) => void, runTick: (operation: () => Promise<void>) => Promise<void>) {
+  publish: (event: unknown) => void, runTick: AgentPollRunner) {
   const closeListeners = new Set<() => void>();
   const requests = new LocalRuntimeClientRequests((method, args) => requestCall(method, args, peer));
   const peer: LocalRuntimePeer = {

@@ -6,7 +6,7 @@ import type { ChatMessage } from "../../../model-gateway/types.js";
 import { createInMemorySessionStore } from "../../adapters/in-memory-session-store.js";
 import type { RequestExecutionPolicyId } from "../../config/model-execution-policy.js";
 import { RUNTIME_FILESYSTEM_SCOPE_KIND } from "../../context/runtime-filesystem-scope.js";
-import { createDefaultToolRegistry } from "../../default-adapters.js";
+import { createDefaultToolRegistry } from "../../default-environment-adapters.js";
 import type {
   ModelGatewayClient,
   RuntimeConfig,

@@ -50,6 +50,46 @@ async function setup(budget: ExecutionResultBudget = { tokens: 16_000 }) {
   return { web, open, ...open() };
 }
 
+test("only a delivered structure enables one append and never authorizes an edit, deletion or restored grant", async () => {
+  const { open, run, read } = await setup();
+  await run("create", initial);
+  const scope = open();
+  const stale = { code: "table_reference_stale" };
+  const append = { table, insert: [{ City: "Lima", Unit: "USD" }] };
+  const view = await scope.context(table);
+  expect(view.insertSchema).toEqual({ table, columns: initial.columns });
+  view.onCatalogDelivery(false);
+  await expect(scope.run("rows", append)).rejects.toMatchObject(stale);
+  view.onCatalogDelivery(true);
+  await expect(open(scope.snapshot()).run("rows", append)).rejects.toMatchObject(stale);
+  await expect(scope.run("delete", { table })).rejects.toMatchObject(stale);
+  await expect(scope.run("schema", { table, name: "Other" })).rejects.toMatchObject(stale);
+  await expect(scope.run("rows", { ...append, delete: ["r1"] })).rejects.toMatchObject(stale);
+  await expect(scope.run("rows", { ...append, update: [{ row: "r1", values: {} }] })).rejects.toMatchObject(stale);
+  const receipt = await scope.run("rows", append, "once");
+  expect(await scope.run("rows", append, "once")).toEqual(receipt);
+  await expect(scope.run("rows", append)).rejects.toMatchObject(stale);
+  expect((await read()).total).toBe(3);
+});
+
+test("an append cannot follow a stale, undisclosed or partial schema", async () => {
+  const { open, run } = await setup();
+  await run("create", initial);
+  const scope = open();
+  const append = { table, insert: [{ Cost: 1 }] };
+  (await scope.context(table)).onCatalogDelivery(true);
+  await run("schema", { table, columns: [{ column: "City", name: "Town" }] });
+  await expect(scope.run("rows", append)).rejects.toMatchObject({ code: "table_reference_stale" });
+  expect((await scope.context("Unknown")).insertSchema).toBeUndefined();
+  await run("create", { name: "Wide", columns: Array.from({ length: 50 }, (_, index) =>
+    ({ name: "Column " + index, type: "text" })) });
+  const view = await scope.context("Wide");
+  expect(view.insertSchema).toBeUndefined();
+  view.onCatalogDelivery(true);
+  await expect(scope.run("rows", { table: "Wide", insert: [{ "Column 1": "a" }] }))
+    .rejects.toMatchObject({ code: "table_reference_stale" });
+});
+
 test("create needs no prior lookup; query by table, cell, and typed fields with exact grouped totals", async () => {
   const { run, read, context, web } = await setup();
   await run("create", initial);

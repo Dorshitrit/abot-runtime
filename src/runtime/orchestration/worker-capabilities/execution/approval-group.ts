@@ -1,6 +1,6 @@
 import { hasSuperContextContract } from "../../../context/super-context-policy.js";
 import { projectSupervisorSkillCapabilityAdapters } from "../supervisor-skill-authority.js";
-import { fenceRestoredApprovalExecution } from "./execution-freshness.js";
+import { fencePreparedExecution } from "./execution-freshness.js";
 import { restorePreparationRejection } from "./preparation-rejection.js";
 import { isDeepStrictEqual } from "node:util";
 import type { RoleCallLedger, RoleCallFrame } from "../../role-calls/index.js";
@@ -75,10 +75,8 @@ export async function resolvePreparedGroupApproval<TContext>(params: {
     throw new Error("prepared_approval_snapshot_not_serializable");
   const resolution = await params.gate.resolve(group, params.executionFreshness);
   if (resolution.kind === "superseded") return undefined;
-  if (
-    params.executionFreshness?.token.kind === "worker_steering_v1" &&
-    !params.executionFreshness.isCurrent()
-  ) return undefined;
+  if (params.executionFreshness && !params.executionFreshness.isCurrent())
+    return undefined;
   if (resolution.kind === "awaiting_approval") {
     validateDecisions(group, resolution.decisions ?? [], false);
     return Object.freeze({
@@ -208,7 +206,7 @@ export async function restoreCapabilityApprovalGroup<TContext>(params: {
         call,
         invocations: invocations.map((invocation) => ({
           ...invocation,
-          prepared: fenceRestoredApprovalExecution(
+          prepared: fencePreparedExecution(
             invocation.prepared,
             params.executionFreshness,
           ),

@@ -2,7 +2,7 @@ import { createConnectionCard } from "./card.js";
 
 function hostObservation(preparation) {
   if (preparation?.state === "idle")
-    return { status: "On", tone: "success", detail: "Terminal isolation is enabled. Readiness hasn’t been checked since Runtime started." };
+    return { status: "On", tone: "success", hint: "Not checked", detail: "Terminal isolation is enabled. Readiness hasn’t been checked since Runtime started." };
   if (preparation?.state === "preparing") {
     const updating = preparation.operation === "update";
     return { status: updating ? "Updating…" : "Preparing…", tone: "active",
