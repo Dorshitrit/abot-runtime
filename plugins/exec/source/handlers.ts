@@ -20,7 +20,7 @@ import { createExecOutputStore } from "./output-store.js";
 import { materializeExecOutput } from "./output-snapshot.js";
 import type { ExecSettings } from "./settings.js";
 import type { ExecProcessSnapshot, PendingExecExecution } from "./types.js";
-import { readExecCommand } from "./validation.js";
+import { readExecCommand, withExecDefaults } from "./validation.js";
 
 const COMMAND_PREVIEW_MAX_CHARS = 768;
 
@@ -123,45 +123,53 @@ export function createExecHandlers(
     try {
       const command = readExecCommand(params.command);
       const pathResolver = (sandbox ? preparation?.sandboxPathResolver : undefined) ?? preparation?.runtimePathResolver ?? context?.runtimePathResolver;
-      const requestedCwd = params.cwd;
+      const requestedCwd = withExecDefaults(params).cwd;
       const cwd = await resolveExecWorkingDirectory(
         pluginContext,
         sandbox && pathResolver ? { ...context, runtimePathResolver: pathResolver } : context,
         requestedCwd,
       );
-      const filesystemStateBefore = sandbox ? null : await captureExecFilesystemSnapshot(
-        cwd.absolutePath,
-        cwd.logicalPath,
-      ).catch(() => null);
+      let filesystemStateBefore: PendingExecExecution["filesystemStateBefore"] = null;
+      const beforeStart = async () => {
+        // Changes made while waiting belong to the earlier commands.
+        filesystemStateBefore = await captureExecFilesystemSnapshot(
+          cwd.absolutePath,
+          cwd.logicalPath,
+        ).catch(() => null);
+      };
       const commandPreview = boundText(command, {
         maxChars: COMMAND_PREVIEW_MAX_CHARS,
         marker: "\n[command preview truncated]",
       }).text;
-      const execution: PendingExecExecution = Object.freeze({
-        ...(sandbox ? { sandboxed: true as const } : {}),
-        commandPreview,
-        cwd,
-        filesystemStateBefore,
-        hardTimeoutMs: settings.hardTimeoutMs,
-        idleTimeoutMs: Math.min(settings.idleTimeoutMs, settings.hardTimeoutMs),
-      });
       const scope = processScope(context);
+      const idleTimeoutMs = Math.min(settings.idleTimeoutMs, settings.hardTimeoutMs);
+      const disposalSignal = requestResources.disposalSignal;
       const snapshot = await processManager.start({
         scope,
         shellCommand: command,
         // Host normalization can add a Windows drive or erase traversal before sandbox validation.
         cwd: sandbox && pathResolver && typeof requestedCwd === "string" ? requestedCwd : cwd.absolutePath,
         yieldAfterMs: Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
-        idleTimeoutMs: execution.idleTimeoutMs,
-        hardTimeoutMs: execution.hardTimeoutMs,
+        idleTimeoutMs,
+        hardTimeoutMs: settings.hardTimeoutMs,
+        ...(sandbox ? {} : { beforeStart }),
         ...(sandbox && pathResolver ? { pathResolver } : {}),
         ...(context?.abortSignal ? { abortSignal: context.abortSignal } : {}),
+        ...(disposalSignal ? { disposalSignal } : {}),
         onDisposed: (processId) => {
           pendingExecutions.delete(processId);
           requestResources.forget(processId);
         },
         onStarted: (processId, settled) =>
           requestResources.started(processId, scope, settled, context),
+      });
+      const execution: PendingExecExecution = Object.freeze({
+        ...(sandbox ? { sandboxed: true as const } : {}),
+        commandPreview,
+        cwd,
+        filesystemStateBefore,
+        hardTimeoutMs: settings.hardTimeoutMs,
+        idleTimeoutMs,
       });
       if (snapshot.status === "running") {
         pendingExecutions.set(snapshot.processId, execution);

@@ -22,7 +22,6 @@ const data = {
   dispatch: receipt,
   imageAvailable: true,
   requestedEffectVerified: false,
-  observationMeta: { kind: "volatile_external", carryPolicy: "never" } as const,
 };
 const image = {
   kind: "tool_image_v1" as const,
@@ -112,10 +111,7 @@ test("desktop list pruning preserves every offered desktop identity and reports 
   expect(Buffer.byteLength(output)).toBeLessThanOrEqual(
     COMPUTER_OBSERVATION_OUTPUT_MAX_BYTES,
   );
-  expect(
-    successResult({ content: output, data: { observationMeta: data.observationMeta } })
-      .ok,
-  ).toBe(true);
+  expect(successResult({ content: output, data: { desktopCount: desktops.length } }).ok).toBe(true);
   for (let index = 0; index < projected.length; index++) {
     for (const field of ["accessibility", "windows"] as const) {
       expect(projected[index][field]).toEqual(

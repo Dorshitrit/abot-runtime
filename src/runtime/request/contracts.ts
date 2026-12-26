@@ -51,6 +51,8 @@ export type RunRequestMessage = {
   modelPreference?: unknown;
   reasoningPreference?: unknown;
   toolPermissionMode?: unknown;
+  /** Seed only a freshly created conversation. Never update it from a later turn. */
+  initializeSessionPermission?: boolean;
   attachments?: unknown;
   command?: unknown;
 };

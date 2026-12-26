@@ -1,5 +1,5 @@
 import { resultTextCounts } from "../../../orchestration/capability-adapters/result-content.js";
-import { projectWorkerCapabilityAffordances } from "../capability-affordances.js";
+import type { CapabilityAffordance } from "../../capability-affordances.js";
 import { projectWorkerCapabilitySelectionCatalog } from "../capability-catalog.js";
 import {
   CAPABILITY_CONTROLS_MODEL_STEP,
@@ -180,9 +180,7 @@ function measureWorkerCapabilityAffordanceCharacters(
   params: Readonly<{
     capabilitiesAvailable: boolean;
     capabilityExecutionPending: boolean;
-    availableCapabilityAffordances: ReturnType<
-      typeof projectWorkerCapabilityAffordances
-    >;
+    availableCapabilityAffordances: readonly CapabilityAffordance[];
     selectionCatalog: ReturnType<
       typeof projectWorkerCapabilitySelectionCatalog
     >;

@@ -91,7 +91,6 @@ export async function preparePluginPackage(
           operations: Object.entries(extension.capabilities[id].operations).map(
             ([name, operation]) => ({
               name,
-              effect: operation.effect,
               approval: operation.approval,
             }),
           ),

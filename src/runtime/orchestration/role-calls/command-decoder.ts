@@ -15,8 +15,8 @@ import {
 import {
   isRoleCapabilityId,
   type RoleCallLedgerCommand,
-  type RoleCapabilityBatchSettlement,
-  type RoleCapabilityObservationBatchEntry,
+  type RoleCapabilitySettlement,
+  type RoleCapabilityBatchEntry,
 } from "./contracts.js";
 import { parseRoleCallPlanBinding } from "./plan.js";
 import { normalizeRoleCallResultReceipt } from "./result-receipt.js";
@@ -33,7 +33,6 @@ import {
   exactKeys,
   isRecord,
   isRoleCapabilityDeclaredEffect,
-  isRoleCapabilityObservedEffect,
   isUniqueStringArray,
   parseCapabilityResultReferences,
   parseOptionalCapabilityAdapterResult,
@@ -196,16 +195,15 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
           "callId",
           "invocationAttempt",
           "capabilityId",
-          "declaredEffect",
           "controlsJson",
         ],
-        ["actionFingerprint", "intent"],
+        ["declaredEffect", "actionFingerprint", "intent"],
       ) &&
         input.authority === "active_role" &&
         typeof input.callId === "string" &&
         Number.isInteger(input.invocationAttempt) &&
         typeof input.capabilityId === "string" &&
-        isRoleCapabilityDeclaredEffect(input.declaredEffect) &&
+        (input.declaredEffect === undefined || isRoleCapabilityDeclaredEffect(input.declaredEffect)) &&
         isEligibleActionFingerprintInput(input) &&
         isOptionalRoleCapabilityIntent(input.intent) &&
         typeof input.controlsJson === "string"
@@ -217,7 +215,7 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
               callId: input.callId,
               invocationAttempt: input.invocationAttempt as number,
               capabilityId: input.capabilityId,
-              declaredEffect: input.declaredEffect,
+              ...(input.declaredEffect ? { declaredEffect: input.declaredEffect } : {}),
               ...(input.intent !== undefined ? { intent: input.intent } : {}),
               controlsJson: input.controlsJson,
               ...(typeof input.actionFingerprint === "string"
@@ -227,7 +225,7 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
           }
         : { ok: false, code: "invalid_command" };
     case "settle_capability_execution": {
-      const settlement = parseCapabilitySettlement(input, ["authority", "type", "callId"]);
+      const settlement = parseCapabilitySettlement(input);
       return input.authority === "runtime" &&
         typeof input.callId === "string" &&
         settlement
@@ -243,7 +241,7 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
         : { ok: false, code: "invalid_command" };
     }
     case "begin_capability_batch": {
-      const entries = parseObservationBatchEntries(input.entries);
+      const entries = parseCapabilityBatchEntries(input.entries);
       return exactKeys(input, [
         "authority",
         "type",
@@ -263,23 +261,6 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
               callId: input.callId,
               invocationAttempt: input.invocationAttempt as number,
               entries,
-            },
-          }
-        : { ok: false, code: "invalid_command" };
-    }
-    case "settle_capability_batch": {
-      const settlements = parseCapabilityBatchSettlements(input.settlements);
-      return exactKeys(input, ["authority", "type", "callId", "settlements"]) &&
-        input.authority === "runtime" &&
-        typeof input.callId === "string" &&
-        settlements
-        ? {
-            ok: true,
-            value: {
-              authority: "runtime",
-              type: "settle_capability_batch",
-              callId: input.callId,
-              settlements,
             },
           }
         : { ok: false, code: "invalid_command" };
@@ -368,20 +349,21 @@ function isEligibleActionFingerprintInput(
   );
 }
 
-function parseObservationBatchEntries(
+function parseCapabilityBatchEntries(
   input: unknown,
-): readonly RoleCapabilityObservationBatchEntry[] | undefined {
+): readonly RoleCapabilityBatchEntry[] | undefined {
   if (!Array.isArray(input) || input.length < 2) return undefined;
-  const entries = input.map((entry) => {
+  const entries: RoleCapabilityBatchEntry[] = [];
+  for (const entry of input) {
     if (
       !isRecord(entry) ||
       !exactKeys(
         entry,
-        ["capabilityId", "declaredEffect", "controlsJson"],
-        ["actionFingerprint", "intent"],
+        ["capabilityId", "controlsJson"],
+        ["declaredEffect", "actionFingerprint", "intent"],
       ) ||
       !isRoleCapabilityId(entry.capabilityId) ||
-      entry.declaredEffect !== "observation" ||
+      (entry.declaredEffect !== undefined && !isRoleCapabilityDeclaredEffect(entry.declaredEffect)) ||
       (entry.actionFingerprint !== undefined &&
         !isRoleOperationFingerprint(entry.actionFingerprint)) ||
       !isOptionalRoleCapabilityIntent(entry.intent) ||
@@ -389,53 +371,31 @@ function parseObservationBatchEntries(
     ) {
       return undefined;
     }
-    return Object.freeze({
+    entries.push(Object.freeze({
       capabilityId: entry.capabilityId,
-      declaredEffect: "observation" as const,
+      ...(entry.declaredEffect ? { declaredEffect: entry.declaredEffect } : {}),
       ...(entry.intent !== undefined ? { intent: entry.intent } : {}),
       controlsJson: entry.controlsJson,
       ...(typeof entry.actionFingerprint === "string"
         ? { actionFingerprint: entry.actionFingerprint }
         : {}),
-    });
-  });
-  return entries.some((entry) => entry === undefined)
-    ? undefined
-    : Object.freeze(entries as RoleCapabilityObservationBatchEntry[]);
-}
-
-function parseCapabilityBatchSettlements(
-  input: unknown,
-): readonly RoleCapabilityBatchSettlement[] | undefined {
-  if (!Array.isArray(input) || input.length < 2) return undefined;
-  const seen = new Set<string>();
-  const settlements: RoleCapabilityBatchSettlement[] = [];
-  for (const entry of input) {
-    const settlement = parseCapabilitySettlement(entry);
-    if (!settlement || !settlement.executionId || seen.has(settlement.executionId))
-      return undefined;
-    seen.add(settlement.executionId);
-    settlements.push(settlement);
+    }));
   }
-  return Object.freeze(settlements);
+  return Object.freeze(entries);
 }
 
-function parseCapabilitySettlement(
-  entry: unknown,
-  commandKeys: readonly string[] = [],
-): RoleCapabilityBatchSettlement | undefined {
+function parseCapabilitySettlement(entry: unknown): RoleCapabilitySettlement | undefined {
   if (
     !isRecord(entry) ||
     !exactKeys(
       entry,
-      [...commandKeys, "executionId", "outcome", "observedEffect", "exactResult"],
+      ["authority", "type", "callId", "executionId", "outcome", "exactResult"],
       ["outcomeFingerprint", "summary", "content", "references"],
     ) ||
     typeof entry.executionId !== "string" ||
     (entry.outcome !== "succeeded" && entry.outcome !== "failed") ||
     (entry.outcomeFingerprint !== undefined &&
       !isRoleOperationOutcomeFingerprintForOutcome(entry.outcomeFingerprint, entry.outcome)) ||
-    !isRoleCapabilityObservedEffect(entry.observedEffect) ||
     (entry.summary !== undefined && typeof entry.summary !== "string") ||
     (entry.content !== undefined && typeof entry.content !== "string")
   ) {
@@ -451,7 +411,6 @@ function parseCapabilitySettlement(
     ...(typeof entry.outcomeFingerprint === "string"
       ? { outcomeFingerprint: entry.outcomeFingerprint }
       : {}),
-    observedEffect: entry.observedEffect,
     ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
     ...(entry.content !== undefined ? { content: entry.content } : {}),
     ...(references ? { references } : {}),

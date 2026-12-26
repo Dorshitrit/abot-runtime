@@ -1,4 +1,4 @@
-import type { CapabilityResultReference, OperationInputResultReference } from "../../../orchestration/capability-adapters/result.js";
+import type { CapabilityResultReference } from "../../../orchestration/capability-adapters/result.js";
 import type { BoundApprovalDecision } from "../../../orchestration/worker-capabilities/approval-contracts.js";
 import type { ToolEventExecutorIdentity } from "./event-metadata.js";
 import type { RequestToolResources } from "../../../capabilities/request-tool-resources.js";
@@ -51,10 +51,9 @@ export type RegisteredToolNormalInvocationRejection = Readonly<{
 
 export type RegisteredToolNormalInvocationExecution = Readonly<{
   status: "executed";
-  effect: ToolNormalInvocationEffect;
+  effect?: ToolNormalInvocationEffect;
   result: ToolExecutionResult;
   completionActions: readonly ToolActionSummary[];
-  operationInputReferences?: readonly OperationInputResultReference[];
 }>;
 
 export type RegisteredToolNormalInvocationResult =
@@ -84,7 +83,6 @@ export type RegisteredToolPreparedNormalInvocation = Readonly<{
     executorIdentity?: ToolEventExecutorIdentity,
     selectedReferences?: readonly CapabilityResultReference[],
     executionFreshness?: import("../../../orchestration/worker-capabilities/contracts.js").WorkerCapabilityExecutionFreshness,
-    admittedOperationIds?: readonly string[],
   ): Promise<RegisteredToolNormalInvocationResult>;
 }>;
 
@@ -205,7 +203,7 @@ export type RegisteredToolEffectPersistence = Readonly<{
     actionFingerprint: string;
     source: Readonly<{ toolName: string; operationId: string; contractVersion: number }>;
     target: Readonly<{ toolName: string; operationId: string; contractVersion: number }>;
-    effect: ToolNormalInvocationEffect;
+    effect?: ToolNormalInvocationEffect;
   }>): Promise<object | void>;
   afterEffect(input: Readonly<{
     executionId: string;

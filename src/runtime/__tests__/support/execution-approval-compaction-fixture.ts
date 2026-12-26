@@ -51,7 +51,6 @@ export function legacyExecutionMessage(message: ChatMessage): ChatMessage {
   const envelope = JSON.parse(message.content);
   envelope.authority = "capability_adapter_result";
   delete envelope.result.outcome;
-  delete envelope.result.observedEffect;
   delete envelope.result.assessment;
   return { ...message, content: JSON.stringify(envelope) };
 }
@@ -91,7 +90,6 @@ export async function createExecutionApprovalCompactionFixture(duplicateSummary 
   const performed = vi.fn();
   const observed = vi.fn(async () => ({
     outcome: "succeeded" as const,
-    observedEffect: "observation" as const,
     summary: duplicateSummary ? APPROVAL_SOURCE_MARKER : "Observed original source.",
     exactResult: {
       kind: "registered_tool_execution_result_v1" as const,
@@ -124,7 +122,6 @@ export async function createExecutionApprovalCompactionFixture(duplicateSummary 
         performed(executionId);
         return {
           outcome: "succeeded",
-          observedEffect: "mutation",
           summary: "Changed exact target.",
           exactResult: {
             kind: "generic_capability_result_v1",

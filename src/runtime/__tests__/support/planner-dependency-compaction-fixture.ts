@@ -85,7 +85,7 @@ export async function plannerDependencyFixture(settings: { sharedInherited?: boo
         invocationAttempt: child.activationCount, capabilityId: "read_document", declaredEffect: "observation",
         controlsJson: "{}", intent: label, actionFingerprint: hash(label) });
       await commit({ authority: "runtime", type: "settle_capability_execution", callId: childId,
-        executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId, outcome: "succeeded", observedEffect: "observation",
+        executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId, outcome: "succeeded",
         summary: `Read ${label}. ${"Receipt detail. ".repeat(60)}`,
         exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
           result: { ok: true, tool: "read_document", content: `${SOURCE_BODY} ${label}. ${"Observation. ".repeat(510 + index * 15)}`, producedNewInformation: true } } });
@@ -131,7 +131,7 @@ export async function returnParkedPlannerChild(ledger: RoleCallLedger, plannerCa
   const childCallId = ledger.current().state.activeCallId!;
   const executionId = ledger.current().state.capabilityExecutions.at(-1)!.executionId;
   await commitDependencyCommand(ledger, { authority: "runtime", type: "settle_capability_execution", callId: childCallId,
-    executionId, outcome: "succeeded", observedEffect: "observation", summary: "Checked the assessment.",
+    executionId, outcome: "succeeded", summary: "Checked the assessment.",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: { ok: true, tool: "read_document", content: "Checked the assessment.", producedNewInformation: true } } });
   const returned = await ledger.apply({ expectedHead: ledger.current(), command: { authority: "runtime", type: "return_child",

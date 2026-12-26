@@ -37,6 +37,11 @@ export function supervisionStagedFixture(
     abortDuringCompaction?: boolean;
     oneSourcePerCompaction?: boolean;
     registeredResult?: "aliased-summary" | "independent-summary";
+    registeredOutput?: string;
+    retainedBodyTokens?: number | ((chars: number) => number);
+    reserves?: { outputReserveTokens: number; safetyReserveTokens: number };
+    readAtIntervention?: boolean;
+    operationQueries?: readonly string[];
   } = {},
 ) {
   const throughPlanner = true;
@@ -45,6 +50,7 @@ export function supervisionStagedFixture(
     "Inspect report.txt, compare observations, and review the evidence.";
   const profileId = "staged-super";
   const pressuredInputTokens = 32_000;
+  const queries = options.operationQueries ?? Array<string>(4).fill("same-observation");
   const compactionSteps = policy === "supervisor-worker-v1"
     ? [
         "super.compact.whole_source",
@@ -82,13 +88,13 @@ export function supervisionStagedFixture(
       required: ["query"],
     },
   };
-  const registeredOutput = `${STAGED_RAW_MARKER}:${"registered source detail ".repeat(240)}${STAGED_FACT}`;
+  const registeredOutput = options.registeredOutput ?? `${STAGED_RAW_MARKER}:${"registered source detail ".repeat(240)}${STAGED_FACT}`;
   // Three registered EA results carry both bodies. Keep history in budget until warning compaction.
-  const sourceDetails = policy === "execution-agent-v1" && options.registeredResult ? 350 : 700;
+  const ordinaryDetails = policy === "execution-agent-v1" && options.registeredResult ? 350 : 700;
+  const sourceDetails = options.operationQueries ? 20 : ordinaryDetails;
   const execute = vi.fn(
     async (_input: { controls: Readonly<Record<string, unknown>> }) => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary:
         options.registeredResult === "aliased-summary"
           ? registeredOutput
@@ -126,9 +132,6 @@ export function supervisionStagedFixture(
   const respond = withSupervisorPreparation(async (input) => {
     const messages = input.messages as readonly ChatMessage[];
     const step = input.modelStep!;
-    const formatName = (input.format as { name?: string } | undefined)?.name;
-    if (formatName === "supervisor_working_directory")
-      return { text: '{"workingDirectory":"."}', meta: {} };
     if (step === "supervisor.decision") {
       supervisorTurns += 1;
       if (supervisorTurns === 1)
@@ -159,12 +162,13 @@ export function supervisionStagedFixture(
       return decision({ action: "return_result", result: STAGED_FACT });
     }
     if (step === "worker.decision") {
-      if (workerTurns === 4) return workerFusedReply(input, { action: "return_result" }, STAGED_FACT);
+      if (workerTurns === queries.length) return workerFusedReply(input, { action: "return_result" }, STAGED_FACT);
       workerTurns += 1;
       return workerFusedReply(input, {
           action: "invoke_capability",
           capabilityId: descriptor.capabilityId,
           intent: "Inspect the canonical target.",
+          operationObjective: `Inspect report.txt using query ${queries[workerTurns - 1]}.`,
         });
     }
     if (step === "execution.decision") {
@@ -174,13 +178,20 @@ export function supervisionStagedFixture(
           action: "search_tools",
           query: descriptor.capabilityId,
         });
-      if (executionTurns <= 5)
+      const query = queries[executionTurns - 2];
+      if (query !== undefined)
         return decision({
           action: "invoke_capability",
           capabilityId: descriptor.capabilityId,
-          selectionControls: { query: "same-observation" },
+          selectionControls: { query },
           ...(executionTurns === 2 ? { workingDirectory: "." } : {}),
         });
+      if (executionTurns === queries.length + 2 && options.readAtIntervention) {
+        const lookup = decodeCapsules(messages).find(row => row.kind === "runtime_retained_result_lookup_v1");
+        return decision({
+          action: "read_result_lines", resultRef: lookup?.resultRef, field: "content", startLine: 0, endLine: 0,
+        });
+      }
       return decision({ action: "respond" });
     }
     if (step === "execution.response") return { text: STAGED_FACT, meta: {} };
@@ -189,7 +200,7 @@ export function supervisionStagedFixture(
       return decision({
         action: "invoke_capability",
         controls: {
-          query: "same-observation",
+          query: queries[controlsTurns - 1],
         },
       });
     }
@@ -267,27 +278,33 @@ export function supervisionStagedFixture(
   >(async (input) => {
     const messages = input.messages as readonly ChatMessage[];
     counted.push({ step: input.modelStep!, messages });
-    const notice = decodeCapsules(messages).find(
+    const capsules = decodeCapsules(messages);
+    const notice = capsules.find(
       ({ kind }) => kind === "runtime_operation_supervision_evidence_v1",
     );
     const hasNativeResults = messages.some(({ role }) => role === "tool");
-    const hasWorkerResults = decodeCapsules(messages).some(
+    const hasWorkerResults = capsules.some(
       (capsule) =>
         capsule.kind === "runtime_request_tool_results_v1" &&
         (capsule.results as Array<{ adapterResult?: unknown }>).some(
           ({ adapterResult }) => adapterResult !== undefined,
         ),
     );
-    const hasRegisteredBody =
-      options.registeredResult !== undefined &&
-      JSON.stringify(messages).includes(registeredOutput);
+    const excerpt = capsules.find(row => row.kind === "runtime_retained_result_lookup_v1" && row.status === "read");
+    const hasRegisteredBody = options.registeredResult !== undefined && JSON.stringify(messages).includes(registeredOutput);
     const oversizedBatch = options.oneSourcePerCompaction && input.modelStep === "context.compact" &&
       (readCompactionEnvelope(messages).newSources?.length ?? 0) > 1;
+    function measuredInputTokens() {
+      if (oversizedBatch) return pressuredInputTokens;
+      if (!notice) return 1_000;
+      if (options.oversized || hasNativeResults || hasWorkerResults) return pressuredInputTokens;
+      const tokens = options.retainedBodyTokens;
+      if (typeof tokens === "function") return tokens(typeof excerpt?.text === "string" ? excerpt.text.length : 0);
+      if (hasRegisteredBody || excerpt) return tokens ?? pressuredInputTokens;
+      return 1_000;
+    }
     return {
-      inputTokens:
-        oversizedBatch || (notice && (options.oversized || hasNativeResults || hasWorkerResults || hasRegisteredBody))
-          ? pressuredInputTokens
-          : 1000,
+      inputTokens: measuredInputTokens(),
       profileId,
       provider: "openai",
       model: "staged-test",
@@ -330,6 +347,7 @@ export function supervisionStagedFixture(
         outputReserveTokens: 2048,
         safetyReserveTokens: 512,
         attachmentReserveTokens: 0,
+        ...options.reserves,
       },
       steps: Object.fromEntries(
         [

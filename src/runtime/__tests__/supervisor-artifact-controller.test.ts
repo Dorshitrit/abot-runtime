@@ -47,7 +47,6 @@ function createControllerFixture(targets?: readonly string[]) {
       controller,
       projection: fixture.input.artifactPathsProjection,
       format: fixture.input.format,
-      includeInstructions: true,
     },
   );
   return {
@@ -220,7 +219,6 @@ test("pre-compaction delegates the stripped context exactly once to an existing 
       controller: { ...fixture.controller, projectForCompaction },
       projection: fixture.input.artifactPathsProjection,
       format: fixture.input.format,
-      includeInstructions: true,
     },
   );
   const projected = wrapped.project(fixture.input.context.messages);

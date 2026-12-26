@@ -81,8 +81,6 @@ export function createWebPlugin(
         return successWithSourceReceipts(
           {
             content: presentation.content,
-            progress: true,
-            producedNewInformation: true,
             data: {
               hasData: true,
               itemCount: pages.length,
@@ -91,10 +89,6 @@ export function createWebPlugin(
                 partialUrls: pages
                   .filter(({ partialContent }) => partialContent)
                   .map(({ finalUrl }) => finalUrl),
-              },
-              observationMeta: {
-                kind: "volatile_external",
-                carryPolicy: "never",
               },
             },
           },
@@ -114,8 +108,6 @@ export function createWebPlugin(
         return successWithSourceReceipts(
           {
             content: search.content,
-            progress: search.hits.length > 0,
-            producedNewInformation: search.hits.length > 0,
             data: {
               hasData: search.hits.length > 0,
               itemCount: search.hits.length,
@@ -143,10 +135,6 @@ export function createWebPlugin(
                 ),
                 coverage: search.coverage,
                 ...projectLightSearchEventMeta(search.lightSearch),
-              },
-              observationMeta: {
-                kind: "volatile_external",
-                carryPolicy: "never",
               },
             },
           },

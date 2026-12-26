@@ -81,6 +81,7 @@ async function fixture(capability: WorkerCapabilityDescriptor = descriptor) {
 
 test("default SUPER assesses evidence and selects once, then discloses controls separately", async () => {
   const f = await fixture();
+  const operationObjective = "Read the catalog window starting at 10000.";
   f.invoke.mockImplementation(async (input) => {
     expect(JSON.stringify(input.messages)).toContain(RAW_EVIDENCE);
     if (input.modelStep === MODEL_STEPS.WORKER_DECISION) {
@@ -98,6 +99,7 @@ test("default SUPER assesses evidence and selects once, then discloses controls 
       expect(contract.content).toContain('selection:');
       expect(contract.content).toContain('evidenceRefs:Array<"capability-execution-1">[0..1] unique');
       expect(contract.content).toContain('action:"continue"');
+      expect(contract.content).toContain("operationObjective:string");
       expect(contract.content).toContain('action:"task_completed"');
       expect(contract.content).toContain('action:"blocked"');
       expect(contract.content.indexOf('selection:')).toBeLessThan(contract.content.indexOf('assessment:'));
@@ -108,10 +110,12 @@ test("default SUPER assesses evidence and selects once, then discloses controls 
       return output({ assessment: assessment(true), selection: {
         action: "continue", capabilityId: descriptor.capabilityId,
         intent: "Observe the remaining range.",
+        operationObjective,
       } });
     }
     expect(input.modelStep).toBe(MODEL_STEPS.CAPABILITY_CONTROLS);
     expect(input.onToken).toBeUndefined();
+    expect(JSON.stringify(input.messages)).toContain(operationObjective);
     expect(JSON.stringify(input.messages)).toContain("Observe the remaining requested range.");
     return output({ action: "invoke_capability", controls: { start: 10_000 } });
   });

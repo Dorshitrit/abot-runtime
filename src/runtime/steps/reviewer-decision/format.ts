@@ -3,7 +3,6 @@ import {
   createStructuredDecisionEnvelopeSchema,
 } from "../../model/structured-decision-envelope.js";
 import { createReviewerAuditCoverageSchema } from "./audit-coverage.js";
-import { projectReviewerVerificationCoverage } from "./verification-coverage.js";
 import {
   REVIEWER_DECISION_SUMMARY_MAX_LENGTH,
   REVIEWER_GAP_SUMMARY_MAX_LENGTH,
@@ -15,18 +14,12 @@ import {
 export function createReviewerDecisionFormat(
   snapshot: ReviewerReviewSnapshot,
 ): ModelGatewayJsonSchemaFormat {
-  const verificationCoverage = projectReviewerVerificationCoverage(snapshot);
-  const passAllowed =
-    snapshot.projectionComplete &&
-    snapshot.freshness !== "unavailable" &&
-    verificationCoverage.complete;
+  const audit = createReviewerAuditCoverageSchema(snapshot);
   const passVariant = exactObject(
     {
       action: literal("pass"),
       reviewScopeId: literal(snapshot.reviewScopeId),
-      audit: createReviewerAuditCoverageSchema(snapshot, {
-        minimumCompletionEvidenceRefs: Math.min(2, snapshot.evidence.length),
-      }),
+      audit,
       summary: boundedText(REVIEWER_DECISION_SUMMARY_MAX_LENGTH),
       gaps: {
         type: "array",
@@ -44,9 +37,7 @@ export function createReviewerDecisionFormat(
     {
       action: literal("report_gaps"),
       reviewScopeId: literal(snapshot.reviewScopeId),
-      audit: createReviewerAuditCoverageSchema(snapshot, {
-        minimumCompletionEvidenceRefs: 0,
-      }),
+      audit,
       summary: boundedText(REVIEWER_DECISION_SUMMARY_MAX_LENGTH),
       gaps: {
         type: "array",
@@ -72,10 +63,10 @@ export function createReviewerDecisionFormat(
     },
     ["action", "reviewScopeId", "audit", "summary", "gaps"],
   );
-  const variants = passAllowed
-    ? [passVariant, reportGapsVariant]
-    : [reportGapsVariant];
-  const schema = createStructuredDecisionEnvelopeSchema(variants);
+  const schema = createStructuredDecisionEnvelopeSchema([
+    passVariant,
+    reportGapsVariant,
+  ]);
   return {
     type: "json_schema",
     name: "reviewer_decision",

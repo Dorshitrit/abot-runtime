@@ -111,7 +111,7 @@ test.each(unreadyStatuses)("a %s source cannot be used as a model-list cursor", 
   const hidden = source(1, status);
   const f = serviceFixture([hidden, source(2, "ready")]);
   const result = await (await modelList(f.service))(hidden.sourceId);
-  expect(result).toMatchObject({ ok: false, errorCode: "basket_source_cursor_stale", producedNewInformation: false });
+  expect(result).toMatchObject({ ok: false, errorCode: "basket_source_cursor_stale" });
   assertNoHiddenSources(result, [hidden]);
 });
 

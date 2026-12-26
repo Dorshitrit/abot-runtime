@@ -33,9 +33,34 @@ candidate bound to its exact version. Manual memories and manual edits remain
 protected, and explicit manual creation remains direct. Automatic authoring has
 no score-based bypass of maturation. A direct request to remember a fact is
 classified within the existing terminal authoring result. The model supplies
-an exact quote that the core binds to the current user message before the
-existing management create/update writes protected memory. This path adds no
-model call and does not affect Co-worker's automatic candidate threshold.
+`explicitlyRequested: true` and a `sourceRef` from the current request or one
+of its user updates. The decoder checks exact membership in the current
+request and steering snapshot before the management service can write a
+protected memory. The reference identifies a message. The model still judges
+intent. Automatic proposals use `false` and `null` and keep the usual threshold.
+
+A new automatic proposal with zero score, no reinforcement and no target
+is filtered before duplicates can contribute tags. An active exact match
+can still be downgraded. When filtering removes an entire fact and no automatic
+proposal remains, the existing batch records an empty receipt with the original
+expiry. A filtered duplicate of an explicit save does not require this receipt.
+Replaying that batch cannot downgrade a candidate created after the receipt.
+
+In an interactive Full+ request, EA and SUPER can also propose one
+`memoryChange` alongside the usual candidates. The model assesses whether the
+latest user message explicitly asks to correct or forget one clear fact. It
+asks for clarification when unsure. The runtime checks the quote against the
+entire latest message and resolves the supplied reference against the visible
+authoring snapshot. A quote binds the message but cannot prove semantic intent.
+Only protected saves with current chat attribution and manual management API
+provenance qualify. Editing a record in the manager removes that attribution.
+Automatic learning still sees protected records as immutable.
+
+After response persistence, the queue checks the request, target, previous
+content, version and ownership before committing. It replaces or removes the
+vector, clears stale tags on correction and retires proposals for that fact.
+A conflict fails without creating a fallback record. Deletion covers Stored
+memories and their linked proposals. Conversation history is unchanged.
 
 The explicit `plugins/memory` tools retain their separate deterministic store and
 do not require embeddings or this service. They neither write to Stored memories
@@ -81,8 +106,17 @@ Conversation-authored passive candidates are scheduled on the service-owned back
 after the terminal response is persisted. The request lifecycle does not await
 embedding or store work; queue failures and deadlines remain memory diagnostics
 and cannot change the completed user response.
-Direct user-requested saves share this queue, so a response must not claim the
-write completed before the service confirms it.
+Direct user-requested saves share this queue. Both root policies leave reporting
+to the application. They do not need to predict whether a proposal will commit.
+
+The current record can carry a private `conversationWrite` with the session,
+request and create/update action. The same repository transition writes the
+content and its attribution. The marker does not enter recall, management lists
+or model context. A replacement moves the attribution to the new writer.
+Manual edits and deletion remove it. Existing records without a marker stay
+unattributed. Management lists and searches can label an explicit chat save
+without disclosing its session or request. Neither pending proposals nor
+duplicate facts count as new writes.
 
 Desktop observation batches originate in the separate `passive-learning` service.
 They use this same memory repository and embeddings through shared maturation,
@@ -91,16 +125,33 @@ batch model scheduling do not belong to the memory service. Existing conversatio
 retrieval remains unchanged.
 
 When client events are enabled, scheduling emits `memory.save.queued` before
-the terminal response. Background completion and failure remain diagnostic-only
-because they occur outside the request lifecycle.
+the terminal response. The local Web UI reads current records separately,
+scoped to replies still present in the session. Only in-flight requests and
+the last 128 failure notices and 128 deletion notices are tracked in memory. These notices
+contain identifiers only and expire on Runtime restart. The chat stream and
+stored transcript contain no separate copy of the memory text. An explicit
+save with an unbound source or a protected or unknown target sets a single
+rejection flag on the accepted answer. Ordinary invalid updates are dropped
+without a save notice. The owner receives the flag after persistence and combines it with any later
+save failure into one notice. A rejection alone does not start a write or
+emit a queued event. An empty proposal list alone is not a failure.
 
 Both root policies prepare the automatic passive projection once at request start.
 The existing request ledger/checkpoint carries it through decisions, tools,
 steering and approval resume. Execution Agent also prepares conversation candidate
-targets at startup; its direct responses may include memoryCandidates. Supervisor
-keeps candidate preparation and authoring in its separate terminal step before the
-raw response. Neither policy retrieves automatically again at response time. When
-memory is enabled, Supervisor and Execution Agent root decisions may also select
+targets at startup. Supervisor can combine candidate authoring with its decision
+or defer it to a separate step before the raw response. Neither policy retrieves
+automatically again at response time.
+
+Automatic memory shows up to six whole facts in ranked order. The normal budget
+is 6,000 serialized characters. If JSON escaping alone pushes the highest-ranked
+fact over that budget, it can appear alone. On input overflow the step can omit
+that expanded reference unless an authoring entry relies on it. Supervisor entry
+checks the complete input for fit, including passive facts. Dropping an optional
+reference leaves the saved snapshot intact. The retrieval count measures matches
+before projection.
+
+When memory is enabled, Supervisor and Execution Agent root decisions may also select
 `recall_memory` with a bounded query. The shared root kernel invokes this same
 service, records the result in the RoleCall ledger, and resumes the exact root.
 No capability catalog, controls, payload author, or child role is involved.
@@ -109,7 +160,9 @@ Explicit recall is bound to the root call, activation, and steering version. Its
 continuation uses `runtime_memory_recall_reference_v1`, with record identity,
 provenance, `found` / `empty` / `unavailable` status, and declared omissions. The
 query is at most 1,024 characters; each receipt and the complete projected capsule
-are bounded to 6,000 serialized characters and at most six whole records. The
+are bounded to 6,000 serialized characters and at most six whole records.
+The newest receipt for a record ID supersedes earlier versions even if the
+new fact cannot be displayed. Only displayed facts use a record slot. The
 existing per-call activation ceiling is reserved before retrieval. Recall does
 not reset capability-selection supervision or write completion evidence.
 

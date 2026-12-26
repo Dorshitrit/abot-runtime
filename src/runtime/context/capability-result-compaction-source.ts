@@ -1,3 +1,5 @@
+import { visibleStoredReceipt } from "../orchestration/role-calls/legacy-result-receipt.js";
+import { isRecord } from "../validation/strict-record.js";
 import type { RoleCallFrame, RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import type { RequestToolResult } from "./request-tool-results.js";
 import { projectCanonicalRequestToolResult } from "./canonical-capability-result.js";
@@ -18,9 +20,9 @@ export function createCapabilityResultCompactionSource(
     callId: result.callId,
     invocationAttempt: result.invocationAttempt,
     capabilityId: result.capabilityId,
-    declaredEffect: result.declaredEffect,
+    ...(result.declaredEffect ? { declaredEffect: result.declaredEffect } : {}),
     outcome: result.outcome,
-    observedEffect: result.observedEffect,
+    ...("observedEffect" in result ? { observedEffect: result.observedEffect } : {}),
     ...(result.assessment ? { assessment: result.assessment } : {}),
     ...(result.references ? { references: result.references } : {}),
     ...(result.acceptedAction ? { acceptedAction: result.acceptedAction } : {}),
@@ -31,6 +33,17 @@ export function createCapabilityResultCompactionSource(
     sourceFingerprint: createSemanticCompactionSha256Fingerprint(content),
     content,
   });
+}
+
+/** Compare the full projected receipt only after authenticating its stored bytes. */
+export function matchesCapabilityResultSource(stored: SemanticCompactionSource, visible: SemanticCompactionSource): boolean {
+  if (stored.sourceRef !== visible.sourceRef) return false;
+  if (stored.sourceFingerprint === visible.sourceFingerprint) return stored.content === visible.content;
+  if (createSemanticCompactionSha256Fingerprint(stored.content) !== stored.sourceFingerprint) return false;
+  let row: unknown;
+  try { row = JSON.parse(stored.content); } catch { return false; }
+  return isRecord(row) && Object.hasOwn(row, "observedEffect") &&
+    JSON.stringify(visibleStoredReceipt(row)) === visible.content;
 }
 
 export function projectCanonicalCapabilityResultCompactionSources(params: {
@@ -55,7 +68,7 @@ export function projectCanonicalCapabilityResultCompactionSources(params: {
       )
       .map((execution) =>
         createCapabilityResultCompactionSource(
-          projectCanonicalRequestToolResult(params.head, execution),
+          projectCanonicalRequestToolResult(params.head, execution, "storage"),
         ),
       ),
   );

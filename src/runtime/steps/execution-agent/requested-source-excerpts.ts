@@ -1,6 +1,5 @@
 import type { SemanticCompactionCheckpoint, SemanticCompactionSource } from "../../context/semantic-compaction/contracts.js";
 import type { RoleCapabilityExecution } from "../../orchestration/role-calls/index.js";
-import { allocateExecutionResultWindow, type ExecutionResultBudget } from "./capability-result-budget.js";
 
 const MAX_ROW_CHARACTERS = 240;
 const MAX_ROWS_PER_RESULT = 4;
@@ -10,17 +9,19 @@ function words(text: string): string[] {
   return text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
-/** Recover complete, short labelled lines only from the prefix that was visible to this decision maker. */
-function selectLines(requestTerms: string, execution: RoleCapabilityExecution, budget: ExecutionResultBudget) {
+/** Recover complete, short labelled lines from the verified source. */
+function selectLines(requestTerms: string, execution: RoleCapabilityExecution) {
   const receipt = execution.exactResult;
   if (execution.status !== "settled" || execution.outcome !== "succeeded" ||
       receipt?.kind !== "registered_tool_execution_result_v1" || !receipt.result.ok) return [];
   const { content } = receipt.result;
-  const shown = allocateExecutionResultWindow(execution, budget)?.shownByField.content ?? content.length;
-  const complete = shown < content.length && content[shown] !== "\n"
-    ? content.slice(0, shown).lastIndexOf("\n") + 1 : shown;
   const found = new Set<string>();
-  for (const line of content.slice(0, complete).split(/\r?\n/)) {
+  // Scan lazily so a long receipt does not allocate a second array of every line.
+  for (let start = 0; start < content.length;) {
+    const newline = content.indexOf("\n", start);
+    const end = newline < 0 ? content.length : newline;
+    const line = content.slice(start, newline > start && content[end - 1] === "\r" ? end - 1 : end);
+    start = end + 1;
     if (line.length > MAX_ROW_CHARACTERS) continue;
     const label = /^\s*([^:=\n]{1,80})\s*[:=]\s*\S/u.exec(line)?.[1];
     if (!label) continue;
@@ -34,7 +35,7 @@ function selectLines(requestTerms: string, execution: RoleCapabilityExecution, b
 
 export function createRequestedSourceExcerpts(
   objective: string, scopeId: string, executions: readonly RoleCapabilityExecution[],
-  sources: readonly SemanticCompactionSource[], budget: ExecutionResultBudget,
+  sources: readonly SemanticCompactionSource[],
 ) {
   const terms = ` ${words(objective).join(" ")} `;
   const byRef = new Map(sources.map((source, index) => [source.sourceRef, { source, execution: executions[index]! }]));
@@ -48,7 +49,7 @@ export function createRequestedSourceExcerpts(
       if (!origin || origin.source.sourceFingerprint !== sourceFingerprint || visible.has(origin.execution.executionId)) continue;
       let selected = lines.get(sourceRef);
       if (!selected) {
-        selected = selectLines(terms, origin.execution, budget);
+        selected = selectLines(terms, origin.execution);
         lines.set(sourceRef, selected);
       }
       for (const text of selected) {

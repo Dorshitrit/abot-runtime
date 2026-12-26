@@ -1,13 +1,14 @@
 import { createSupervisorToolEvidence, type SupervisorToolEvidence } from "../../context/supervisor-tool-evidence.js";
-import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
 import { resolveMemoryRecallSteeringVersion } from "../../long-term-memory/recall-binding.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
-import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
+import { ROLE_CALL_RESPONSE_MAX_LENGTH, type RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
+import { optionalExpandedMemory } from "../../long-term-memory/projection.js";
 import {
   invokeRawFinalResponse,
   type RawModelValidationResult,
 } from "../../model/invoke-raw-step.js";
 import type { RequestToolResultsView } from "../../context/request-tool-results.js";
+import { withSuperFileWriteEvidence } from "../../context/super-file-write-evidence.js";
 import { createPolicyModelStepCompactionController } from "../../context/super-compaction/routing.js";
 import { superCompactionFailureOwner } from "../../context/super-compaction-failure-owner.js";
 import { createSessionMemoryAwareCompactionController } from "../../context/session-memory/index.js";
@@ -33,7 +34,7 @@ import {
   resolveRequestSteeringInbox,
   type RequestSteeringSnapshot,
 } from "../../request/request-steering.js";
-import type { MemoryCandidate, RootAuthoredResponse } from "../../long-term-memory/contracts.js";
+import type { AuthoredMemoryCandidates, RootAuthoredResponse } from "../../long-term-memory/contracts.js";
 import { authorSupervisorMemoryCandidates } from "./memory-authoring.js";
 import {
   canAuthorConversationMemory,
@@ -80,7 +81,7 @@ export async function runSupervisorAuthoredResponse(
     resume?: SupervisorResponseResumeContext;
     steeringSnapshot?: RequestSteeringSnapshot;
     /** Already assessed by the accepted routing activation, including an empty result. */
-    memoryCandidates?: readonly MemoryCandidate[];
+    memoryCandidates?: AuthoredMemoryCandidates;
   }>,
 ): Promise<RootAuthoredResponse> {
   const requestSteering = resolveRequestSteeringInbox(request.requestSteering);
@@ -119,7 +120,7 @@ export async function runSupervisorAuthoredResponse(
         inputOptions.memoryRecallMessage ? undefined : inputOptions.initialMemoryMessage)
     : undefined;
   assertBoundModelStepSteeringCurrent(requestSteering, boundSteeringVersion);
-  let memoryCandidates = memoryEnabled ? options.memoryCandidates ?? Object.freeze([]) : Object.freeze([]);
+  let memoryCandidates: AuthoredMemoryCandidates = memoryEnabled ? options.memoryCandidates ?? Object.freeze([]) : Object.freeze([]);
   if (options.memoryCandidates === undefined && canAuthorConversationMemory(request, memoryAuthoringContext)) {
     memoryCandidates = await authorSupervisorMemoryCandidates({
         request,
@@ -128,11 +129,10 @@ export async function runSupervisorAuthoredResponse(
         messages: buildSupervisorMemoryAuthoringInput(request, {
           ...inputOptions,
           ...(memoryToolEvidence ? { supervisorToolEvidence: memoryToolEvidence } : {}),
-          ...(memoryAuthoringContext
-            ? { memoryAuthoringMessage: markInvocationContextMessage(memoryAuthoringContext.message) }
-            : {}),
+          memoryAuthoringContext,
         }).context.messages,
         contextCompaction: createSupervisorResponseCompaction(request, options, memoryToolEvidence),
+        optionalContextProjection: optionalExpandedMemory(inputOptions.initialMemoryMessage, memoryAuthoringContext),
       });
   }
   const supervisorToolEvidence = createSupervisorToolEvidence(request, {
@@ -142,15 +142,8 @@ export async function runSupervisorAuthoredResponse(
   });
   const input = buildSupervisorResponseInput(request, {
     ...inputOptions,
+    hasProposedMemoryChange: memoryCandidates.memoryChange !== undefined,
     ...(supervisorToolEvidence ? { supervisorToolEvidence } : {}),
-    ...(memoryEnabled ? { memoryCandidateCount: memoryCandidates.length } : {}),
-    ...(memoryEnabled
-      ? {
-          hasDirectMemorySaveRequest: memoryCandidates.some(
-            (candidate) => candidate.assessment?.explicitlyRequested,
-          ),
-        }
-      : {}),
   });
   const diagnostic: SupervisorResponseDiagnosticContext = {
     requestId: request.requestId,
@@ -171,9 +164,14 @@ export async function runSupervisorAuthoredResponse(
   try {
     const { text: finalResponse, ...completion } = await invokeRawFinalResponse({
       request,
+      maxResponseChars: options.skillReadHead?.policy.limits.maxResponseChars ?? ROLE_CALL_RESPONSE_MAX_LENGTH,
       modelStep: input.modelStep,
       messages: input.context.messages,
-      contextCompaction: createSupervisorResponseCompaction(request, options, supervisorToolEvidence),
+      contextCompaction: await withSuperFileWriteEvidence(
+        createSupervisorResponseCompaction(request, options, supervisorToolEvidence), request,
+        { head: options.skillReadHead, callId: options.call.callId, toolResults: options.toolResults },
+      ),
+      optionalContextProjection: optionalExpandedMemory(inputOptions.initialMemoryMessage),
       timeoutReason: "supervisor_response_timeout",
       ...(request.automationOutputContract
         ? { format: automationResponseFormat(request.automationOutputContract) }

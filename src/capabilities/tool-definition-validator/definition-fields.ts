@@ -1,49 +1,14 @@
 import type {
-  ToolCatalogGroup,
   ToolDefinition,
-  ToolDevelopmentRole,
   ToolExecutionEffect,
 } from "../tool-types.js";
-import { isToolCatalogGroupId } from "../tool-types.js";
 import { isToolDefinitionRecordValue } from "./definition-shape.js";
-
-const ROUTING_CAPABILITIES: readonly ToolDefinition["routingCapability"][] = [
-  "filesystem_inspection",
-  "filesystem_mutation",
-  "semantic_lookup",
-  "semantic_mutation",
-  "web_lookup",
-];
-
-const DEVELOPMENT_ROLES: readonly ToolDevelopmentRole[] = [
-  "inspect",
-  "establish",
-  "mutate",
-  "verify",
-  "auxiliary",
-];
 
 const EXECUTION_EFFECTS: readonly ToolExecutionEffect[] = [
   "read_only",
   "mutating",
   "mixed",
 ];
-
-export function isRoutingCapability(
-  value: unknown,
-): value is ToolDefinition["routingCapability"] {
-  if (typeof value !== "string") return false;
-  return ROUTING_CAPABILITIES.includes(
-    value as ToolDefinition["routingCapability"],
-  );
-}
-
-export function isDevelopmentRole(
-  value: unknown,
-): value is ToolDevelopmentRole {
-  if (typeof value !== "string") return false;
-  return DEVELOPMENT_ROLES.includes(value as ToolDevelopmentRole);
-}
 
 export function isExecutionEffect(
   value: unknown,
@@ -65,26 +30,6 @@ export function parseToolSearchKeywords(value: unknown, owner: string): readonly
     words.add(term.trim());
   }
   return words.size ? Object.freeze([...words]) : undefined;
-}
-
-export function parseToolCatalogGroups(
-  toolName: string,
-  value: unknown,
-): ToolCatalogGroup[] {
-  if (value === undefined) return ["other"];
-  if (!hasUniqueSupportedToolCatalogGroups(value)) {
-    throw new Error(`Invalid tool definition for ${toolName} (catalogGroups)`);
-  }
-  return [...value];
-}
-
-function hasUniqueSupportedToolCatalogGroups(
-  value: unknown,
-): value is ToolCatalogGroup[] {
-  if (!Array.isArray(value)) return false;
-  if (value.length === 0) return false;
-  if (value.some((group) => !isToolCatalogGroupId(group))) return false;
-  return new Set(value).size === value.length;
 }
 
 export function parseParamsByCommand(

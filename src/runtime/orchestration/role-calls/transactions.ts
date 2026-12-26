@@ -106,7 +106,7 @@ export function createRoleCallTransactions(
             callId: input.callId,
             invocationAttempt: input.invocationAttempt,
             capabilityId: input.capabilityId,
-            declaredEffect: input.declaredEffect,
+            ...(input.declaredEffect ? { declaredEffect: input.declaredEffect } : {}),
             ...(input.intent !== undefined ? { intent: input.intent } : {}),
             controlsJson: input.controlsJson,
             ...(input.actionFingerprint
@@ -148,28 +148,6 @@ export function createRoleCallTransactions(
           },
         }),
         input,
-      );
-    },
-
-    async settleCapabilityBatch(input) {
-      return requireEffect(
-        await apply({
-          expectedHead: input.expectedHead,
-          command: {
-            authority: "runtime",
-            type: "settle_capability_batch",
-            callId: input.callId,
-            settlements: input.settlements,
-          },
-        }),
-        "capability_batch_settled",
-        "commit_effect_invalid",
-        (effect) =>
-          effect.callId === input.callId &&
-          sameStrings(
-            effect.executionIds,
-            input.settlements.map(({ executionId }) => executionId),
-          ),
       );
     },
 
@@ -363,20 +341,9 @@ function createSettleCapabilityExecutionCommand(
     ...(input.outcomeFingerprint
       ? { outcomeFingerprint: input.outcomeFingerprint }
       : {}),
-    observedEffect: input.observedEffect,
     ...(input.summary !== undefined ? { summary: input.summary } : {}),
     exactResult: input.exactResult,
     ...(input.content !== undefined ? { content: input.content } : {}),
     ...(input.references ? { references: input.references } : {}),
   };
-}
-
-function sameStrings(
-  left: readonly string[],
-  right: readonly string[],
-): boolean {
-  return (
-    left.length === right.length &&
-    left.every((value, index) => value === right[index])
-  );
 }

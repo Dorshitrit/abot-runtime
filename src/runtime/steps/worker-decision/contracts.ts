@@ -55,13 +55,16 @@ export type WorkerInvokeCapabilityDecision = Readonly<{
   controls: WorkerCapabilityControls;
 }>;
 
-export type WorkerInvokeCapabilitySelection = Readonly<{
-  action: "invoke_capability";
+export type WorkerOperationSelection = Readonly<{
   capabilityId: string;
   intent: string;
+  operationObjective?: string;
   authoringObjective?: string;
   selectionControls?: WorkerCapabilityControls;
 }>;
+
+export type WorkerInvokeCapabilitySelection = WorkerOperationSelection &
+  Readonly<{ action: "invoke_capability" }>;
 
 export type WorkerInvokeCapabilitiesDecision = Readonly<{
   action: "invoke_capabilities";
@@ -70,12 +73,7 @@ export type WorkerInvokeCapabilitiesDecision = Readonly<{
 
 export type WorkerInvokeCapabilitiesSelection = Readonly<{
   action: "invoke_capabilities";
-  invocations: readonly Readonly<{
-    capabilityId: string;
-    intent: string;
-    authoringObjective?: string;
-    selectionControls?: WorkerCapabilityControls;
-  }>[];
+  invocations: readonly WorkerOperationSelection[];
 }>;
 
 export type WorkerDecision =

@@ -17,16 +17,17 @@ import { buildMemoryRecallMessagePair } from "../../long-term-memory/recall-cont
 import { projectExecutionChildContinuations } from "./child-continuation.js";
 import { buildAcceptedActionMessage } from "./state-context.js";
 import { referenceWriteHistory } from "./reference-write-history.js";
-import { groupExecutionsByDecision, resolveExecutionDecisionContextBudget, resolveExecutionResultBudget } from "./capability-result-budget.js";
+import { groupExecutionsByDecision, resolveExecutionDecisionContextBudget, resolveExecutionExcerptBudget } from "./capability-result-budget.js";
 import {
   buildExecutionCapabilityResultMessage,
   buildExecutionCapabilityResultSource,
   createExecutionResultSourceInputProjection,
 } from "./capability-result-context.js";
-import { createExecutionOperationInputProjection } from "./operation-input-reference-projection.js";
+import { createDecisionCheckpointProjection } from "./decision-checkpoint-projection.js";
 import { createRequestedSourceExcerpts } from "./requested-source-excerpts.js";
 import { projectLookupEvidence } from "./result-range-context.js";
 import { includeEarlierLookupEvidence } from "./retained-lookup-projection.js";
+import { projectInterventionLookup } from "./supervision-lookup.js";
 import { createRetainedResponseProjection } from "./retained-response-projection.js";
 import { EXECUTION_AGENT_DECISION_MODEL_STEP } from "./contracts.js";
 import { generateExecutionFifoSummary, projectDecisionFifoSummary, projectExecutionFifoSummary } from "./fifo-summary.js";
@@ -113,16 +114,17 @@ export function createExecutionAgentCompactionController(
   const executions = options.head.state.capabilityExecutions.filter(execution =>
     execution.callId === call.callId && execution.status === "settled");
   const resultSourceOverrides = executions.map(execution => buildExecutionCapabilityResultSource(options.head, execution));
-  const resultBudget = resolveExecutionResultBudget(request);
-  const issued = options.consumer === EXECUTION_AGENT_DECISION_MODEL_STEP
-    ? createExecutionOperationInputProjection(options.head, call.callId, executions, resultSourceOverrides, options.retainedIndex,
-      options.runNotes ? undefined : createRequestedSourceExcerpts(objective, scopeId, executions, resultSourceOverrides, resultBudget)) : undefined;
+  const excerptBudget = resolveExecutionExcerptBudget(request);
+  const decision = options.consumer === EXECUTION_AGENT_DECISION_MODEL_STEP
+    ? createDecisionCheckpointProjection(options.head.state.requestId, call.callId, resultSourceOverrides, options.retainedIndex,
+      options.runNotes ? undefined : createRequestedSourceExcerpts(objective, scopeId, executions, resultSourceOverrides)) : undefined;
   const writer = options.consumer === "execution.response"
     ? createRetainedResponseProjection(request, options.head, options.call, options.steeringSnapshot.version, resultSourceOverrides)
     : undefined;
-  const earlier = options.consumer === EXECUTION_AGENT_DECISION_MODEL_STEP
-    ? projectLookupEvidence(request, options.head, options.call, options.steeringSnapshot.version, "decision").earlier : [];
-  const providerView = issued ?? writer;
+  const { earlier, latest } = decision
+    ? projectLookupEvidence(request, options.head, options.call, options.steeringSnapshot.version, "decision")
+    : { earlier: [], latest: undefined };
+  const providerView = decision ?? writer;
   // A fresh checkpoint is measured before it is committed. Keep the space it frees
   // available instead of adding optional findings from the previous checkpoint.
   const fresh = new WeakSet<ChatMessage>();
@@ -133,10 +135,10 @@ export function createExecutionAgentCompactionController(
     sourceRevision: options.head.revision,
     resultSourceOverrides,
     bindProviderCheckpoint(message, bound) {
-      if (earlier.length && bound !== checkpoint) fresh.add(message);
+      if (decision && bound !== checkpoint) fresh.add(message);
       providerView?.bindProviderCheckpoint(message, bound);
     },
-    projectFixedCheckpointEvidence: issued?.projectFixedCheckpointEvidence,
+    projectFixedCheckpointEvidence: decision?.projectFixedCheckpointEvidence,
     allowedConsumers: options.allowedConsumers,
     consumer: options.consumer,
     scopeId,
@@ -150,9 +152,7 @@ export function createExecutionAgentCompactionController(
         const visible = notes?.index(checkpoint, lookup?.searchable) ?? checkpoint;
         return projectDecisionFifoSummary(indexed, scope, visible, sources, ...rest);
       } : projectExecutionFifoSummary,
-    projectSourceInput: createExecutionResultSourceInputProjection(
-      options.head, call.callId, resultBudget,
-    ),
+    projectSourceInput: createExecutionResultSourceInputProjection(options.head, call.callId),
     ...(checkpoint && checkpoint.scopeId !== scopeId
       ? { inheritedCheckpoint: checkpoint }
       : {}),
@@ -164,15 +164,24 @@ export function createExecutionAgentCompactionController(
     ...projectExecutionChildContinuations(options.head, options.call)
       .flatMap(child => child.messages.filter(message => message.role === "assistant")),
   ], options.runNotes?.indexPrevious));
-  if (earlier.length) {
+  if (decision && (earlier.length || checkpoint)) {
     const decisionBudget = resolveExecutionDecisionContextBudget(request);
     const { availableInputTokens } = assessRequestMessagesBudget({ messages: [], budget: decisionBudget }).budget;
     return {
       ...controller,
-      projectOptionalProviderContext: (messages: readonly ChatMessage[]) => includeEarlierLookupEvidence(
-        messages, messages.some(row => fresh.has(row)) ? [] : earlier, issued?.projectOptionalProviderContext(messages),
-        { availableInputTokens, tokenEstimation: decisionBudget.tokenEstimation }, options.steeringMessage,
-      ),
+      projectOptionalProviderContext(messages: readonly ChatMessage[]) {
+        const view = decision.projectOptionalProviderContext(messages);
+        if (messages.some(row => fresh.has(row))) return view;
+        const projection = includeEarlierLookupEvidence(messages, earlier, view,
+          { availableInputTokens, tokenEstimation: decisionBudget.tokenEstimation }, options.steeringMessage);
+        const lookup = checkpoint && projectInterventionLookup(messages, options.head, options.call,
+          checkpoint, excerptBudget, latest ? [latest, ...earlier] : earlier);
+        if (!lookup) return projection;
+        return {
+          ...(projection ?? { rowCount: 0, render: () => messages }),
+          supplement: { ...lookup, nextStepReserveTokens: EXECUTION_DECISION_NEXT_STEP_RESERVE_TOKENS },
+        };
+      },
     };
   }
   return providerView ? { ...controller, projectOptionalProviderContext: providerView.projectOptionalProviderContext } : controller;

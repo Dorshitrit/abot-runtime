@@ -1,8 +1,18 @@
+const COMPLETE_COMMAND_INSTRUCTION =
+  "Include all logic and close every quote, delimiter and here-document. Never truncate code. For a saved script, use its confirmed path and a short invocation.";
+
 export const CAPABILITY_COMMAND_CONTROLS_INSTRUCTION =
-  "When materializing command-execution controls, return a syntactically complete command that performs the entire accepted operation within the declared command-length limit. Include all required statements and closing quotes, delimiters and here-document terminators. Never cut code, omit required logic, or return a partial program to fit the limit. When the accepted operation runs a saved script, use its confirmed path and a short invocation. Preserve the selected capability and operation objective; tool selection and prerequisite file creation remain the responsibility of the preceding decision step.";
+  "For command controls, fit the whole selected operation into one valid command within the length limit. " +
+  COMPLETE_COMMAND_INSTRUCTION +
+  " Keep the selected capability and objective. The previous step owns tool choice and prerequisite file creation.";
+
+export const WORKER_OPERATION_CONTROLS_INSTRUCTION =
+  "Group related work when it fits the response and tool limits. Otherwise choose a complete step that fits. Worker can continue from the result. Never split an action that must run as one. For command controls, write one valid command. " +
+  COMPLETE_COMMAND_INSTRUCTION +
+  " Leave tool choice and prerequisite file creation to the selection step.";
 
 export const CAPABILITY_ANALYSIS_RESULT_INSTRUCTION =
-  "For parsing or analysis, verify parsing and actual coverage from the supplied results, distinguish a failed extraction from no matches, and state unresolved gaps before claiming completion. Keep conclusions within the assigned scope and the evidence actually established.";
+  "For parsing or analysis, check what parsed and how much the results cover. A failed extraction cannot show zero matches. Report gaps before claiming completion. Limit conclusions to your task and evidence.";
 
 export const CAPABILITY_ANALYSIS_CONTROLS_INSTRUCTION =
-  "When the accepted operation parses or analyzes source data, ensure its result reports parsed-record counts, coverage and unresolved parsing exceptions. Distinguish a failed extraction from zero matches, agreement or successful verification. Preserve the accepted operation and its required scope.";
+  "When parsing or analyzing data, keep the selected operation and scope. Make the result report parsed-record counts, coverage and unresolved parsing errors. Failed extraction proves neither zero matches nor agreement nor successful verification.";

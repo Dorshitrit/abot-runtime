@@ -1,36 +1,30 @@
 import {
   CAPABILITY_CONTROL_ID_MAX_LENGTH,
-  type CapabilityControlsPartition,
   type CapabilityControlsSchema,
 } from "../../orchestration/capability-adapters/index.js";
 
 import type { ExecutionAgentDecisionValidationIssue } from "./contracts.js";
 
-export const EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH = 4_096;
+import {
+  executionOperationObjectiveSchema as operationObjectiveShape,
+  normalizeOperationObjective,
+  OPERATION_OBJECTIVE_MAX_LENGTH as EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH,
+} from "../operation-objective.js";
+export {
+  requiresExecutionOperationObjective,
+  OPERATION_OBJECTIVE_MAX_LENGTH as EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH,
+} from "../operation-objective.js";
 
-const EXECUTION_AGENT_OPERATION_OBJECTIVE_DESCRIPTION =
+const OPERATION_OBJECTIVE_DESCRIPTION =
   "Complete bounded operation for this invocation, including all changes its payload must make. This is internal execution input for controls and payload authoring, not client-facing status, and cannot add unrelated request outcomes.";
+
+export function executionOperationObjectiveSchema(): Record<string, unknown> {
+  return { ...operationObjectiveShape(), description: OPERATION_OBJECTIVE_DESCRIPTION };
+}
 
 type ParsedExecutionOperationObjective =
   | Readonly<{ ok: true; value?: string }>
   | Readonly<{ ok: false }>;
-
-export function requiresExecutionOperationObjective(
-  partition: CapabilityControlsPartition,
-  requiresPayloadAuthoringObjective = false,
-): boolean {
-  if (requiresPayloadAuthoringObjective) return true;
-  return Object.keys(partition.remainingSchema.properties).length > 0;
-}
-
-export function executionOperationObjectiveSchema(): Record<string, unknown> {
-  return {
-    type: "string",
-    minLength: 1,
-    maxLength: EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH,
-    description: EXECUTION_AGENT_OPERATION_OBJECTIVE_DESCRIPTION,
-  };
-}
 
 export function parseExecutionOperationObjective(
   params: Readonly<{
@@ -41,13 +35,8 @@ export function parseExecutionOperationObjective(
   }>,
 ): ParsedExecutionOperationObjective {
   if (!params.required) return Object.freeze({ ok: true as const });
-  const normalized =
-    typeof params.value === "string" ? params.value.trim() : "";
-  if (
-    typeof params.value !== "string" ||
-    normalized.length === 0 ||
-    params.value.length > EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH
-  ) {
+  const normalized = normalizeOperationObjective(params.value);
+  if (!normalized) {
     params.issues.push({
       code: "execution_agent_operation_objective_invalid",
       path: params.path,
@@ -61,7 +50,7 @@ export function parseExecutionOperationObjective(
 export function normalizeGeneratedExecutionCapabilityControls(
   value: unknown,
   schema: CapabilityControlsSchema,
-  observedToolSchema?: CapabilityControlsSchema,
+  completeToolSchema?: CapabilityControlsSchema,
 ): unknown {
   const record = asRecord(value);
   if (!record) return value;
@@ -71,8 +60,8 @@ export function normalizeGeneratedExecutionCapabilityControls(
       ([controlId, controlValue]) => {
         if (controlValue !== null || required.has(controlId)) return true;
         if (Object.hasOwn(schema.properties, controlId)) return false;
-        // A null unknown to an observation's entire contract cannot select or restrict it.
-        return !observedToolSchema || Object.hasOwn(observedToolSchema.properties, controlId);
+        // Only a complete selection can ignore a null outside its entire contract.
+        return !completeToolSchema || Object.hasOwn(completeToolSchema.properties, controlId);
       },
     ),
   );

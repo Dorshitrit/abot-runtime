@@ -1,11 +1,13 @@
+import { writeFile } from "node:fs/promises";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { validateToolNormalInvocationInput } from "../../capabilities/normal-invocation/input-value.js";
 import { buildToolCompletedEventMetadata } from "../../capabilities/tool-event-metadata.js";
 import { createAgentDatabase } from "../../agent-database/index.js";
+import { databaseScope } from "../../agent-database/file-store.js";
 import { withFileLock } from "../adapters/long-term-memory/file-lock.js";
 import * as associations from "../agents/session-association.js";
+import { TABLE_SUPERVISOR_ROUTING_TEXT, tableProcedureGateText } from "../capabilities/agent-tables/documentation.js";
 import { prepareAgentTables } from "../capabilities/agent-tables/request.js";
-import { selectCodeModeRegistrations } from "../capabilities/code-mode/broker.js";
 import { RequestToolResources } from "../capabilities/request-tool-resources.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { extendRequestRegistry } from "../capabilities/request-extension.js";
@@ -82,15 +84,14 @@ it("enforces the delegated contract even for direct calls with forged controls",
   const { module } = extension;
   expect(module.definition.catalogGroups).toEqual(["tables"]);
   expect(module.normalInvocation.operations).toMatchObject([{
-    operationId: "read_tables", effect: "read_only", directInvocationOnly: true,
+    operationId: "read_tables", effect: "read_only",
     input: { properties: { operation: { enum: ["catalog", "read", "trash"] } } },
   }, {
-    operationId: "manage_tables", effect: "mixed", directInvocationOnly: true,
+    operationId: "manage_tables", effect: "mixed",
     input: { properties: { operation: { enum: ["create", "rows", "schema", "delete", "restore"] } } },
   }]);
-  const registry = extendRequestRegistry(createConfiguredToolRegistry(undefined, []), module, extension.automatic);
-  expect(selectCodeModeRegistrations(registry, "full_plus")).toEqual([]);
-  expect(extension.reference).toBeUndefined();
+  expect(await extension.reference!(["read_tables"])).toBeUndefined();
+  expect(await extension.reference!(["manage_tables"])).toBeUndefined();
   for (const [mode, operations] of [
     ["read", ["create", "rows", "schema", "delete", "restore", "note_details", "notes"]],
     ["write", ["catalog", "read", "trash", "note_details", "notes"]],
@@ -101,6 +102,50 @@ it("enforces the delegated contract even for direct calls with forged controls",
     }
   }
   expect(await database.query({ kind: "catalog" })).toMatchObject({ tables: [] });
+});
+
+it("projects only current presence for SUPER, ignoring trash and empty journal text", async () => {
+  const { database, input, resources } = await setup();
+  const extension = (await prepareAgentTables({ ...input, ...delegated }))!;
+  const original = resources.snapshot();
+  const projections = new Set<string>();
+  async function check(hasActiveTables: boolean, hasAgentNotes: boolean) {
+    const reference = await extension.reference!();
+    const text = tableProcedureGateText({ hasActiveTables, hasAgentNotes });
+    expect(reference).toEqual({
+      procedureGateText: text,
+      ...(hasActiveTables ? {
+        supervisorRouting: {
+          toolName: "agent_tables", operationId: "read_tables", groupId: "tables", text: TABLE_SUPERVISOR_ROUTING_TEXT,
+        },
+      } : {}),
+    });
+    expect(text.trim()).not.toBe("");
+    expect(text).not.toMatch(/Plans|Task|Private value|Private summary|Private details|hasActiveTables|hasAgentNotes|[{}]/);
+    projections.add(text);
+    expect(resources.snapshot()).toEqual(original);
+  }
+  await check(false, false);
+  const table = await database.change({ kind: "create", requestId: "create", ...JSON.parse(create.argumentsJson) });
+  await check(true, false);
+  await database.change({ kind: "notes", requestId: "summary", notes: "Private summary", expectedRevision: 0 });
+  await check(true, true);
+  await database.change({ kind: "deleteTable", requestId: "trash", tableId: table.tableId, expectedRevision: table.revision });
+  await database.change({ kind: "notes", requestId: "details", notes: "", details: "Private details", expectedRevision: 1 });
+  await check(false, true);
+  await database.change({ kind: "notes", requestId: "blank", notes: "  ", details: "\n", expectedRevision: 2 });
+  await check(false, false);
+  expect(projections.size).toBe(4);
+});
+
+it("omits SUPER presence when a granted store cannot be read", async () => {
+  const { input } = await setup();
+  const extension = (await prepareAgentTables({ ...input, ...delegated }))!;
+  const { file } = databaseScope({
+    runtimeDirectory: input.config.paths.runtimeDir, environmentId: input.config.runtimeId, withLock: withFileLock,
+  });
+  await writeFile(file, "{");
+  expect(await extension.reference!()).toBeUndefined();
 });
 
 it("requires the original SUPER profile and a current grant across approval waits", async () => {
@@ -127,7 +172,9 @@ it("requires the original SUPER profile and a current grant across approval wait
   expect(await resume({ tables: "enabled", plugins: { deny: ["agent_tables"] } })).toBeUndefined();
   expect(await resume(delegatedProfile, "another")).toBeUndefined();
   await database.changeAccess({ enabled: false, expectedRevision: 1 });
+  expect(await initial.reference!()).toBeUndefined();
   await database.changeAccess({ enabled: true, expectedRevision: 2 });
+  expect(await initial.reference!()).toBeUndefined();
   expect(await resume(delegatedProfile)).toBeUndefined();
   expect(await initial.module.implementation(create, host("blocked-write")))
     .toMatchObject({ ok: false, errorCode: "table_access_revoked" });
@@ -135,7 +182,7 @@ it("requires the original SUPER profile and a current grant across approval wait
     .toMatchObject({ ok: false, errorCode: "table_access_revoked" });
 });
 
-it("does not allow Code Mode or an identically named registration to inherit the native grant", async () => {
+it("does not allow an identically named registration to inherit the native grant", async () => {
   const { database, input } = await setup();
   const extension = (await prepareAgentTables(input))!;
   const native = extendRequestRegistry(createConfiguredToolRegistry(undefined, []), extension.module, extension.automatic);
@@ -151,7 +198,6 @@ it("does not allow Code Mode or an identically named registration to inherit the
   expect(requiresRegisteredToolActionApproval("ask", allowed, other)).toBe(true);
   const forced = { ...allowed, operation: { ...allowed.operation, approval: "always" as const } };
   expect(requiresRegisteredToolActionApproval("ask", allowed, forced)).toBe(true);
-  expect(selectCodeModeRegistrations(native, "full_plus")).toEqual([]);
   expect(await extension.module.implementation({ ...create, mode: "read" }, host("read")))
     .toMatchObject({ ok: false, errorCode: "table_operation_unavailable" });
   expect(await extension.module.implementation(create)).toMatchObject({ ok: false });
@@ -224,7 +270,7 @@ it("reports stale reads and conflicting edits without replaying the write or gra
   expect(conflict.errorCode).toBe("revision_conflict");
   expect(stale.errorCode).toBe("table_reference_stale");
   for (const result of [missing, conflict, stale]) {
-    expect(result).toMatchObject({ ok: false, error: result.content, producedNewInformation: false });
+    expect(result).toMatchObject({ ok: false, error: result.content });
     expect(result.content).toContain("read_tables");
     expect(result.content).not.toContain(original);
     expect(result.content).not.toMatch(/rPrevious|Changed|Final/);

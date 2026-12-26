@@ -5,7 +5,7 @@ import type { SupervisorMemoryRouting } from "./memory-routing.js";
 /** Compact ordinary routing evidence while retaining this activation's exact memory lane. */
 export function preserveSupervisorMemoryRoutingContext(
   controller: ModelStepContextCompactionController,
-  routing: Pick<SupervisorMemoryRouting, "instructionAppendix" | "context">,
+  routing: Pick<SupervisorMemoryRouting, "instructionAppendix" | "context" | "changeSource">,
 ): ModelStepContextCompactionController {
   const appendix = routing.instructionAppendix;
   const reference = routing.context?.message;
@@ -13,6 +13,8 @@ export function preserveSupervisorMemoryRoutingContext(
   const assertMemoryRoutingContextPreserved = (messages: readonly ChatMessage[]): void => {
     const policy = messages[0];
     if (!appendix || policy?.role !== "system" || policy.content.split(appendix).length !== 2)
+      throw new Error("supervisor_memory_routing_context_changed");
+    if (routing.changeSource && !messages.includes(routing.changeSource))
       throw new Error("supervisor_memory_routing_context_changed");
     if (!reference) return;
     const matches = messages.filter(message => message === reference ||
@@ -34,6 +36,15 @@ export function preserveSupervisorMemoryRoutingContext(
       assertMemoryRoutingContextPreserved(projected);
       return projected;
     },
+    // Fused routing must see the same admitted child evidence as standalone routing.
+    ...(controller.projectProviderMessages ? {
+      projectProviderMessages(messages: readonly ChatMessage[]) {
+        assertMemoryRoutingContextPreserved(messages);
+        const projected = controller.projectProviderMessages!(messages);
+        assertMemoryRoutingContextPreserved(projected);
+        return projected;
+      },
+    } : {}),
     getStages() {
       return Object.freeze(controller.getStages().map(stage => Object.freeze({
         ...stage,

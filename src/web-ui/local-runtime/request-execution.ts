@@ -1,6 +1,9 @@
+import { isToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
+import { SPARK_SESSION_ID } from "../../sessions/spark-session.js";
 import type { ServerResponse } from "node:http";
 import type WebSocket from "ws";
 import { outputStopReasonFields } from "../../shared/completion-disposition.js";
+import { sessionReferenceFields } from "../../shared/session-references.js";
 import { isAutomationSessionLockedError } from "../../sessions/automation-session-origin.js";
 
 import type { RunRequestMessage } from "../../runtime/request/contracts.js";
@@ -41,8 +44,14 @@ function createRequestId(): string {
   return `web-${Date.now()}-${random}`;
 }
 
+function sessionOpening() {
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => { finish = resolve; });
+  return { ready, finish };
+}
+
 export class LocalRequestExecution {
-  private readonly activeRequests = new Map<string, ActiveRequest>();
+  private readonly activeRequests = new Map<string, ActiveRequest & { opening?: ReturnType<typeof sessionOpening> }>();
   private readonly activity = new RequestActivity();
   readonly toolApprovals: PendingToolApprovals;
 
@@ -146,6 +155,11 @@ export class LocalRequestExecution {
       requestId,
       diagnostics: { origin: "web_projection" },
     });
+    const initializeSessionPermission = body.initializeSessionPermission === true && sessionId !== SPARK_SESSION_ID;
+    if (initializeSessionPermission && !isToolPermissionMode(body.toolPermissionMode)) {
+      sendJson(res, 400, { ok: false, error: "invalid_tool_permission_mode" });
+      return;
+    }
     const request: RunRequestMessage = {
       type: "run_request",
       requestId,
@@ -155,6 +169,7 @@ export class LocalRequestExecution {
       modelPreference: body.modelPreference,
       reasoningPreference: body.reasoningPreference,
       toolPermissionMode: body.toolPermissionMode,
+      ...(initializeSessionPermission ? { initializeSessionPermission } : {}),
       attachments: Array.isArray(body.attachments) ? body.attachments : [],
       ...(body.command !== undefined ? { command: body.command } : {}),
     };
@@ -165,7 +180,11 @@ export class LocalRequestExecution {
       sendJson(res, 400, { ok: false, error: error.code });
       return;
     }
+    // A chat can be admitted before its session exists. Commands already
+    // persist their session before admission. Keep the HTTP acknowledgement fast.
+    const opening = initializeSessionPermission && request.command === undefined ? sessionOpening() : undefined;
     this.activeRequests.set(requestId, {
+      opening,
       requestId,
       sessionId,
       environmentId,
@@ -205,6 +224,9 @@ export class LocalRequestExecution {
         });
       })
       .finally(() => {
+        // Also release a waiting edit if creation failed. The normal setter
+        // will report a missing session and cannot materialize a draft.
+        opening?.finish();
         const active = this.activeRequests.get(requestId);
         const removed = this.activeRequests.delete(requestId);
         this.activity.release(active);
@@ -224,12 +246,26 @@ export class LocalRequestExecution {
     sendJson(res, 200, { ok: true, requestId, sessionId });
   }
 
-  activeReplay(requestId: string, afterSeq: number): JsonObject | undefined {
+  pendingSessionCreation(environmentId: string, sessionId: string): Promise<void> | undefined {
+    for (const active of this.activeRequests.values()) {
+      if (active.opening && active.environmentId === environmentId && active.sessionId === sessionId)
+        return active.opening.ready;
+    }
+  }
+
+  activeReplay(
+    requestId: string,
+    afterSeq: number,
+    scope?: { environmentId: string; sessionId?: string },
+  ) {
     const active = this.activeRequests.get(requestId);
     if (!active) return undefined;
+    if (scope && active.environmentId !== scope.environmentId) return undefined;
+    if (scope?.sessionId && active.sessionId !== scope.sessionId) return undefined;
     return {
       ok: true,
       requestId: active.requestId,
+      sessionId: active.sessionId,
       events: active.events.filter(
         (event) => getNumber(event.eventSequence) > afterSeq,
       ),
@@ -406,6 +442,10 @@ export class LocalRequestExecution {
     const active = requestId ? this.activeRequests.get(requestId) : undefined;
     this.activity.observe(payload, active);
     if (active) {
+      if (active.opening && payload.name === "session.messages.updated") {
+        active.opening.finish();
+        delete active.opening;
+      }
       active.lastEventAt = Date.now();
       active.lastEventName =
         getString(payload.name) || getString(payload.type) || "event";
@@ -415,6 +455,7 @@ export class LocalRequestExecution {
           status: "completed",
           output: getString(payload.output),
           ...outputStopReasonFields(payload.disposition !== "blocked" && payload.outputStopReason),
+          ...sessionReferenceFields(payload.output, payload.disposition !== "blocked" && payload.sessionReferences),
           completedAt: Date.now(),
         };
       }

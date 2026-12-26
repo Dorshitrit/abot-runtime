@@ -1,3 +1,5 @@
+import type { ConversationMemoryAuthoringContext } from "../../long-term-memory/conversation-authoring/context.js";
+import { localSearchProperties } from "./local-search.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { createStructuredDecisionEnvelopeSchema } from "../../model/structured-decision-envelope.js";
 import { runNoteProperties } from "./run-notes.js";
@@ -7,7 +9,7 @@ import { addExecutionInteractionSchemas } from "./interaction-decision.js";
 import {
   SEARCH_RESULT_TEXT_ACTION, READ_RESULT_LINES_ACTION, resultTextSearchProperties, resultLineSelectionProperties,
 } from "./result-range-contract.js";
-import { codeModeEntryProperties, prepareExecutionAgentDecisionContract } from "./format.js";
+import { prepareExecutionAgentDecisionContract } from "./format.js";
 import { directResponseVariants, EXECUTION_AGENT_DIRECT_RESPONSE_MAX_LENGTH } from "./direct-response-contract.js";
 import { toolSearchProperties } from "../../orchestration/capability-adapters/tool-search.js";
 import { skillReadProperties } from "./skill-reading.js";
@@ -32,8 +34,7 @@ export type StableExecutionAgentDecisionFormatOptions = Readonly<{
   searchTargetDescription?: string;
   referenceAction?: ExecutionAgentDecisionContractOptions["referenceAction"];
   skillRead?: ExecutionAgentDecisionContractOptions["skillRead"];
-  codeModeEntryOperationIds?: readonly string[];
-  codeModeOperationIds?: readonly string[];
+  localSearch?: ExecutionAgentDecisionContractOptions["localSearch"];
   capabilities: readonly CapabilityDescriptor[];
   allowResultRange?: boolean;
   allowRunNotes?: boolean;
@@ -47,6 +48,7 @@ export type StableExecutionAgentDecisionFormatOptions = Readonly<{
   allowAuditor: boolean;
   allowDirectResponse: boolean;
   allowMemoryAuthoring: boolean;
+  memoryContext?: ConversationMemoryAuthoringContext;
 }>;
 
 /** Use one live contract for the provider's semantic fields and the runtime parser. */
@@ -59,8 +61,7 @@ export function projectStableExecutionDecisionFormat(
     searchTargetDescription: contract.searchTargetDescription,
     referenceAction: contract.referenceAction,
     skillRead: contract.skillRead,
-    codeModeEntryOperationIds: contract.codeModeEntryOperationIds,
-    codeModeOperationIds: contract.codeModeOperationIds,
+    localSearch: contract.localSearch,
     capabilities: scopedCapabilities,
     allowResultRange: contract.allowResultRange === true,
     allowRunNotes: contract.allowRunNotes === true,
@@ -74,6 +75,7 @@ export function projectStableExecutionDecisionFormat(
     allowAuditor: contract.allowAuditor === true && (contract.availableAuditCriterionIds?.length ?? 0) > 0,
     allowDirectResponse: contract.directResponseMaxLength !== undefined,
     allowMemoryAuthoring: contract.directResponseMemoryAuthoring !== undefined,
+    memoryContext: contract.directResponseMemoryAuthoring?.context,
   });
 }
 
@@ -86,11 +88,6 @@ export function createStableExecutionAgentDecisionFormat(
   const prepared = prepareExecutionAgentDecisionContract({ capabilities: descriptors });
   const definitions = stableDecisionDefinitions();
   const capabilityGroups = stableCapabilitySelectionGroups(prepared.capabilities, definitions);
-  const observationIds = new Set(prepared.observationCapabilities.map(({ capabilityId }) => capabilityId));
-  const observationGroups = capabilityGroups.flatMap((group) => {
-    const ids = (group.capabilityId as { enum: string[] }).enum.filter((id) => observationIds.has(id));
-    return ids.length === 0 ? [] : [{ ...group, capabilityId: { type: "string", enum: ids } }];
-  });
   const presentation = stableDecisionPresentation(options);
   const workingDirectory = options.includeWorkingDirectory
     ? { workingDirectory: stableDecisionWorkingDirectory() } : {};
@@ -107,24 +104,23 @@ export function createStableExecutionAgentDecisionFormat(
   }
   if (options.allowToolSearch) add("search_tools", toolSearchProperties(options.searchTargetDescription));
   if (options.referenceAction) add(options.referenceAction.name, referenceActionProperties(options.referenceAction));
+  if (options.localSearch) add("search_local_data", { ...localSearchProperties(options.localSearch), ...workingDirectory });
   if (options.skillRead) add("read_skills", skillReadProperties(options.skillRead));
   add("respond");
   if (options.allowDirectResponse) {
     variants.push(...directResponseVariants(
-      EXECUTION_AGENT_DIRECT_RESPONSE_MAX_LENGTH, presentation, options.allowMemoryAuthoring,
+      EXECUTION_AGENT_DIRECT_RESPONSE_MAX_LENGTH, presentation, options.allowMemoryAuthoring, options.memoryContext,
     ));
   }
   add("blocked", { response: stableDecisionText(EXECUTION_AGENT_RESPONSE_MAX_LENGTH) });
   for (const group of capabilityGroups)
     add("invoke_capability", { ...group, ...workingDirectory });
-  if (canOfferCapabilityBatchSelection(prepared.observationCapabilities.map(({ capabilityId, partition }) => ({
-    capabilityId, selectionSchema: partition.selectionSchema,
-  })))) {
+  if (canOfferCapabilityBatchSelection(prepared.capabilities)) {
     add("invoke_capabilities", {
       invocations: {
         type: "array", minItems: 2, maxItems: EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX,
-        items: observationGroups.length === 1 ? stableDecisionObject(observationGroups[0]!)
-          : { anyOf: observationGroups.map(stableDecisionObject) },
+        items: capabilityGroups.length === 1 ? stableDecisionObject(capabilityGroups[0]!)
+          : { anyOf: capabilityGroups.map(stableDecisionObject) },
       },
       ...workingDirectory,
     });
@@ -140,8 +136,6 @@ export function createStableExecutionAgentDecisionFormat(
     workPlan: nullableDecisionField({ $ref: "#/$defs/workPlan" }),
   })) : [...interactive];
   // Input-only actions stay inside the EA and cannot carry a kernel interaction or work-plan report.
-  const codeModeEntry = codeModeEntryProperties(options);
-  if (codeModeEntry) projected.push(stableDecisionObject({ ...codeModeEntry, ...presentation }));
   if (options.allowRunNotes) projected.push(stableDecisionObject({
     action: { type: "string", enum: ["run_notes"] }, ...runNoteProperties, ...presentation,
   }));

@@ -1,4 +1,5 @@
 import { readOpenAIHttpContextOverflow } from "./context-overflow.js";
+import { resolveModelInvocationStep } from "../../../shared/model-step-registry.js";
 import type { ProviderContextOverflow } from "../../protocol/provider-context-overflow.js";
 import { fetchProviderWithTrace } from "../../model-io-trace.js";
 import { toolMediaSafeError, toolMediaSafeEvent, toolMediaSafeMessage } from "../../observability/tool-media-privacy.js";
@@ -36,12 +37,18 @@ export async function invokeOpenAIResponses(
   const { payload } = options;
   const functionOutputName = resolveOpenAIFunctionOutputName(payload);
   const finalAnswerText = !functionOutputName && isPlainFinalAnswer(params.requestBody);
+  const { modelStep } = params.requestBody;
+  const internalChat = params.endpoint === "chat" && !finalAnswerText &&
+    resolveModelInvocationStep(modelStep) !== undefined;
   const completionOptions = {
     functionOutputName,
     finalAnswerText,
-    reportOutputLimit: params.requestBody.modelStep === "execution.file_payload.raw"
-      || (params.invocation.profile.provider === "openai"
-        && params.requestBody.modelStep === "context.compact" && functionOutputName !== undefined),
+    // Chat can carry a verified cutoff without returning provisional function arguments.
+    // Keep the existing raw collection contracts for file payloads and compaction.
+    reportOutputLimit: options.requireCompletedResponse
+      ? internalChat
+      : modelStep === "execution.file_payload.raw" ||
+        (functionOutputName !== undefined && (internalChat || modelStep === "context.compact")),
     contextOverflow: options.contextOverflow,
     ...(options.requireCompletedResponse ? { requireCompletedResponse: true } : {}),
     ...(options.assembleCompletedFunctionItems ? { assembleCompletedFunctionItems: true } : {}),

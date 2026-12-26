@@ -42,26 +42,32 @@ function schemaBytes(input: Input): number {
 }
 
 describe("EA cache schemas with the installed default catalog", () => {
-  test("discovers the real catalog without exposing unopened controls, then includes only read/write scope", async () => {
+  test("discovers the real catalog without exposing unopened controls, then includes only the selected search and shell operations", async () => {
     // This is the installed declaration upper bound. Host-specific request preparation
     // may narrow it; no tool handlers or provider token counters run in this fixture.
     expect(catalog.descriptors.length).toBeGreaterThanOrEqual(70);
     expect(catalog.descriptors.map(({ capabilityId }) => capabilityId).sort())
       .toEqual([...catalog.operationIds].sort());
     expect(catalog.operationIds).toEqual(expect.arrayContaining([
-      "read_text", "create_text", "edit_text", "list_skills", "create_automation_draft",
+      "search_local_files", "execute_command", "search_file_names", "list_skills", "create_automation_draft",
       "list_information_sources", "browse_catalog", "run_now",
     ]));
+    for (const id of [
+      "read_text", "create_text", "edit_text", "insert_text_after",
+      "inspect_code_outline", "inspect_json", "inspect_project", "describe_available_tools",
+    ]) {
+      expect(catalog.operationIds).not.toContain(id);
+    }
     const fixture = await createFullCatalogDecisionFixture(catalog.descriptors);
     const unopened = fixture.input();
     expect(selectedIds(unopened)).toEqual([]);
     expect(unopened.contract.capabilities).toEqual([]);
     expect(unopened.contract.allowToolSearch).toBe(true);
-    expect(JSON.stringify(unopened.messages)).not.toContain('"read_text"');
-    await fixture.search("read_text");
-    expect(selectedIds(fixture.input())).toEqual(["read_text"]);
-    await fixture.search("create_text");
-    expect(selectedIds(fixture.input())).toEqual(["create_text", "read_text"]);
+    expect(JSON.stringify(unopened.messages)).not.toContain('"search_local_files"');
+    await fixture.search("search_local_files");
+    expect(selectedIds(fixture.input())).toEqual(["search_local_files"]);
+    await fixture.search("execute_command");
+    expect(selectedIds(fixture.input())).toEqual(["execute_command", "search_local_files"]);
     expect(fixture.request.modelGatewayClient.invoke).not.toHaveBeenCalled();
     expect(fixture.request.modelGatewayClient.countInputTokens).not.toHaveBeenCalled();
   });
@@ -69,9 +75,9 @@ describe("EA cache schemas with the installed default catalog", () => {
   test("keeps discovery and narrow scopes bounded against the full installed schema", async () => {
     const fixture = await createFullCatalogDecisionFixture(catalog.descriptors);
     const discovery = fixture.input();
-    await fixture.search("read_text");
+    await fixture.search("search_local_files");
     const reading = fixture.input();
-    await fixture.search("create_text");
+    await fixture.search("execute_command");
     const writing = fixture.input();
     // Bytes are a structural regression guard, not proof of provider-token admission.
     expect(schemaBytes(discovery)).toBeLessThan(20_000);
@@ -120,11 +126,11 @@ describe("EA cache schemas with the installed default catalog", () => {
     const before = await createFullCatalogDecisionFixture(catalog.descriptors);
     const after = await createFullCatalogDecisionFixture(expanded);
     expect(JSON.stringify(after.input().format)).toBe(JSON.stringify(before.input().format));
-    await before.search("read_text");
-    await after.search("read_text");
+    await before.search("search_local_files");
+    await after.search("search_local_files");
     const first = before.input(), second = after.input();
     expect(JSON.stringify(second.format)).toBe(JSON.stringify(first.format));
     expect(JSON.stringify(tools(after, second))).toBe(JSON.stringify(tools(before, first)));
-    expect(selectedIds(second)).toEqual(["read_text"]);
+    expect(selectedIds(second)).toEqual(["search_local_files"]);
   });
 });

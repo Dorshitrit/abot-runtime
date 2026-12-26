@@ -21,10 +21,10 @@ IDs independent of capability names and qualified selectors. The list does not
 interpret wildcards; legacy `allow` and `deny` rules keep their existing meaning.
 Choose **Manage tools** on a plugin to manage its declared tools inside the same card.
 The card keeps its size; the tool list scrolls when needed. Use **Back** or Escape
-to return to the plugin overview. For example, disabling filesystem.read_file
-leaves dev_view, edit_file and write_file unchanged. Tool switches write qualified selectors and preserve
-the selections of every other tool. A plugin can remain enabled with all its
-tools switched off.
+to return to the plugin overview. For example, disabling `web.web_search`
+leaves the `web_fetch` setting unchanged. Tool switches write qualified selectors
+and preserve the selections of every other tool. A plugin can remain enabled
+with all its tools switched off.
 
 Global, parent-plugin and broad tool deny rules remain explicit blockers.
 A child switch does not silently remove those rules or enable sibling tools.
@@ -225,21 +225,43 @@ The root runtime config only enables or filters installed packages:
   "plugins": {
     "enabled": true,
     "allow": ["*"],
-    "deny": ["filesystem.read_file"]
+    "deny": ["web.web_search"]
   }
 }
 ```
 
 - `enabled: false` disables the installed catalog.
-- `allow` accepts `*`, a plugin name, a capability name, or
-  `plugin-name.capability-name`. An omitted or empty list also allows the
-  installed catalog.
+- `allow` accepts `*`, a plugin, a capability, or `plugin-name.capability-name`. Omitted or empty allows all installed plugins.
 - `deny` accepts the same selectors and is applied after `allow`.
 
-Runtime config filters installed packages; implementations and declarations stay in plugins.
-In `ai.abot.runtime`, optional `executionPolicies` accepts a non-empty, unique list
-of `execution-agent-v1` (EA) and/or `supervisor-worker-v1` (SUPER); omission allows both.
-All capabilities inherit it. Model-route availability and saved permission rules both apply.
+Runtime config filters installed packages. Plugins own their implementations and declarations.
+All capabilities inherit `ai.abot.runtime.executionPolicies`, a non-empty, unique list of `execution-agent-v1` (EA)
+and/or `supervisor-worker-v1` (SUPER). Omission allows both. Model routes and saved permissions still apply.
+
+### Migrating file and document tools
+
+ABot no longer bundles `filesystem`, `filesystem-ea`, `document-reader`,
+`code-outline`, `json-inspector`, `project-orientation` or `capability-brief`.
+The upgrade leaves saved permissions in place. Review plugin and model selectors
+before enabling a replacement. A rule for a retired tool does not cover `exec`.
+
+- To inspect a project, read or edit code, or query JSON, EA and SUPER can use
+  a compatible plugin or
+  [authorized shell commands](projects-and-full-plus.md#trusted-shell-execution).
+  Ask and Full require approval for each `exec` action. Full+ runs it automatically.
+  Shell commands do not create per-file restore points.
+- For filenames and text matches, `local-search` remains available. Supervisor
+  and Planner still receive a filtered tool catalog when context allows.
+  The separate on-demand `capability_brief` tool requires a compatible plugin.
+- To extract text from a request attachment, install a compatible plugin that
+  handles the file type. Shell commands cannot open an attachment by ID.
+  Resources still indexes registered text files, text-bearing PDFs and DOCX
+  independently of the plugin catalog.
+- Studio shows a starter only when compatible operations are available for all
+  its tool steps. For saved workflows that use `read_file`, `write_file`,
+  `document_reader`, `inspect_project`, `inspect_code_outline`, `inspect_json`
+  or `capability_brief`, install compatible tools or revise the affected steps
+  and republish. Studio does not substitute shell commands.
 
 ## Runtime Platform Compatibility
 
@@ -281,7 +303,7 @@ manifests are not certified for Windows by this contract change.
 
 The required `windows-compatibility` CI job builds the Runtime, checks types and
 plugin packages, and runs the focused platform contract and loader suites on
-Windows with Node 24. It complements the Linux validation and macOS Companion
+Windows with Node 26.15.1. It complements the Linux validation and macOS Companion
 checks; it does not certify all native Windows tool operations or Store packaging.
 
 ## Manifest Contract
@@ -292,7 +314,7 @@ authoring helpers consumed by plugin implementations.
 
 The SDK's `readBoundedRegularFile(path, { rootPath, maxBytes, signal })` reads one
 regular file within its authorized root and returns bounded bytes or a typed
-refusal. On native Windows, it uses the same C# handle primitives as `filesystem`,
+refusal. On native Windows, it uses C# handle primitives
 compiled by the built-in Windows PowerShell for each read. Root and file identity
 are checked before reading; traversal rejects reparse points beneath the root,
 including junctions. Binary content and documents up to 10 MiB are covered by
@@ -323,7 +345,6 @@ executable contract under `extensions.ai.abot.runtime`:
       "capabilities": {
         "example_lookup": {
           "description": "Read bounded example data.",
-          "routingCapability": "semantic_lookup",
           "skills": ["example_lookup_skill"],
           "operations": {
             "lookup": {
@@ -342,7 +363,6 @@ executable contract under `extensions.ai.abot.runtime`:
                 },
                 "required": ["query"]
               },
-              "effect": "read_only",
               "approval": "request_policy"
             }
           }
@@ -357,9 +377,8 @@ Each capability becomes one runtime-visible capability descriptor and must have
 a handler with the same id. The frozen execution policy determines whether the
 canonical Worker or root may bind it; the plugin does not select that
 principal. A capability owns its skill bindings, and each operation owns its
-input, effect, and approval. Optional capability metadata such as client event
-presentation, payload authoring, development roles, and selection grounding
-belongs here as well—not in runtime orchestration.
+input and approval policy. Optional capability metadata such as client event
+presentation, payload authoring and selection grounding belong here.
 
 Each top-level `input.properties` argument may declare a `description` (non-empty,
 at most 512 characters) and one optional `example`. An example must satisfy that
@@ -370,7 +389,7 @@ enum choices, and requiredness continue to come from the same input schema.
 
 SUPER presents the input reference when authoring the remaining controls of a selected invocation. Each invocation in a batch gets its own binding.
 The reference includes structural constraints even when a plugin omits descriptions and examples. Selection catalogs, response schemas, payload authoring, and execution parameters keep their existing contracts.
-EA and automation catalogs use the structural projection. After explicit Code Mode entry, the EA receives the input reference for the selected operations.
+EA and automation catalogs use the structural projection.
 
 In a controls response, `null` omits an optional argument before execution. Required arguments must have a value.
 Describe omission behavior in the argument's `description`. Examples illustrate valid values. They supply no defaults or permissions and do not change the user's objective.
@@ -379,21 +398,15 @@ The reference is subject to the existing argument limits and context admission a
 An operation may declare an integer `priority` alongside `summary` (default `0`, within JavaScript's safe integer range).
 Tool search places higher-priority matches first before applying the result limit. Ties keep their relevance order. An exact operation ID returns that operation alone.
 
-Set `directInvocationOnly` to `true` when a read requires its ordinary delivery path. Examples include an operation that produces media or advances a cursor while delivering process streams. Code Mode excludes it from scripts and the direct operation stays available under its existing permissions. Omitting the flag or setting it to `false` lets the Runtime apply the normal Code Mode eligibility checks.
-
 An operation may declare `outputChannels` alongside `summary`, for example `{"text":"content","data":"metadata"}`. Both fields are required when declared:
 `content` can carry substantive output (possibly bounded or summarized), `metadata` contains only identifiers/status/counts/receipts, and `conditional` depends on the operation inputs. Omission means unknown, not metadata.
 This passive declaration describes the saved Studio channels, not every field in a chat tool result; it changes no execution or binding behavior.
 Only selected Studio `prepare_draft` operations expose it to models; ordinary tool summaries and discovery stay concise. Whole Data bindings do not need field pointers.
 
-Declare `resultDataSchema` to document the successful `data` field for that operation. Code Mode shows it only after entry. Each nested call returns `{ content: string, summary?: string, data: ... }`. Omit the schema for an unknown shape. A missing data value becomes `null`.
-Supported JSON Schema forms are `object` with `properties` and optional `required`, `array` with `items`, primitives (`string`, `number`, `integer`, `boolean`, `null`), and a nonempty `anyOf`. Additional result fields may occur.
-A declaration can contain 256 nodes, with 16 levels below the root and up to 512 characters per `description`. The entire schema, including property names, must fit in 8 KiB of compact UTF-8 JSON.
-
-A producer operation can declare `resultReferences`, for example `[{"dataField":"ticket","consumerOperationId":"apply_edit","inputParam":"ticket"}]`.
-On success, return the exact identifier in `result.data.ticket`. After compaction the Runtime presents issued values with their producing actions in the same request. If this view exceeds the input budget, it shortens verified summaries first, then keeps the newest complete rows that fit.
-The consumer must declare the named string input in the same plugin and check that the identifier is still valid for the requested operation. For file edits, check the target and its revision.
-Each producer can declare up to eight consumer inputs. Each identifier is a nonblank string of up to 256 UTF-16 code units. Omit the field when the producer cannot issue a valid reference.
+`resultReferences` is deprecated. The loader validates and discards legacy declarations. Omit this field in new manifests.
+Return identifiers in the ordinary tool result. Include the exact identifier in `content` so EA can look it up in retained text after compaction.
+Describe the input in the consuming operation and validate each identifier when used. For file edits, check the target and its revision.
+If an identifier is missing or stale, explain how to obtain a fresh one in the tool result.
 
 A plugin declares sensitive operations with `approval: "always"` in its
 manifest, as the bundled EXEC and SYSTEM plugins do. Apply that policy to every
@@ -403,74 +416,73 @@ prepared action; FULL+ skips that extra prompt. A disabled plugin stays absent.
 Sensitivity is declared by the plugin, never inferred from command text or tool
 names. Ordinary `request_policy` operations retain their existing mode behavior.
 
-`catalogGroups` classifies a capability in one or more request-catalog groups.
-A plugin-level non-empty array under `ai.abot.runtime` is inherited by every
-capability; an optional capability-level array overrides that default. Values
-must be unique bounded lowercase ids matching
-`[a-z0-9][a-z0-9._-]*`; `read`, `write`, `web`, `memory`, and `other` are current
-built-in conventions, not a closed enum. Manifests that omit both levels remain
-compatible and use the plugin name as their single catalog group.
+`catalogGroups` classifies a capability in one or more discovery groups. Each
+capability inherits the list under `ai.abot.runtime` unless it supplies its own
+list. Omitting both lists keeps the plugin name as the sole group. Use a
+nonempty list of unique IDs matching `[a-z0-9][a-z0-9._-]*` (128 characters each at most).
 
-The delegated Supervisor and Planner select group ids when invoking a Worker
-against a non-empty catalog. The runtime stores that scope on the Worker call
-and exposes the OR-union of matching capabilities. The Worker still selects
-the concrete capability and controls.
+The SDK exports `CoreCatalogGroup` with `read`, `write`, `exec`, `search_local_data`
+and `search_web`. Combine these values with custom IDs in a plugin manifest.
 
-Supervisor routing and delegated Planner each receive one optional, passive
-brief from the request-filtered registry. They share EA's plain-text discovery
-catalog, organized by selectable group id with ` | ` between group entries:
+```ts
+import { CoreCatalogGroup, type ToolCatalogGroup } from "@abot-ai/runtime/plugin-sdk";
 
-```text
-Tool groups: scheduling: schedules | write: filesystem [edit_file, write_file]
-Plugin descriptions: filesystem: Inspect, read, write, and edit files within configured agent-work and workspace roots.
+const catalogGroups: ToolCatalogGroup[] = [CoreCatalogGroup.SEARCH_LOCAL_DATA, "invoices"];
 ```
 
-Each group lists its plugins and their tool names as `group: plugin [tool names]`.
-Native tools appear by name without a plugin wrapper; groups without tool entries
-remain bare ids. A plugin may span groups, and a group may contain several plugins.
-Reserved characters in tool names are percent-encoded. Each optional plugin
-description appears once on the separate `Plugin descriptions:` line, with
-whitespace normalized, `|` displayed as `/`, and at most 160 Unicode code points
-plus `....` when truncated. Missing descriptions leave the tool bindings intact;
-the description line is omitted when none are available. This index lists tool
-names, not individual operations, summaries or parameter schemas. Worker still
-receives the exact operations and controls from the selected groups.
+The corresponding JSON is `"catalogGroups": ["search_local_data", "invoices"]`.
+Groups guide discovery and delegation only. Every operation retains its permissions and approvals.
+For joint EA search, see the [optional local name search protocol](../plugins/local-search/README.md#optional-local-name-search).
 
-Admission preserves the existing context, configured instructions, calibration,
-output and safety reserves and compaction threshold. Root steering is reserved
-only for Supervisor; it does not enter the bounded Planner call. When the whole
-plugin catalog cannot fit, complete group counts and effects remain available
-under the existing 512-token ceiling, or the optional brief is omitted. Legal
-group ids remain in the response schema. Neither fallback restores operation
-details, selects a partial set of plugins, or adds a model decision. The brief
-carries no execution authority or completion evidence. EA's output and the
-Worker, approval and terminal-response contracts remain unchanged.
-Before each Supervisor routing or Planner attempt, including structured-output repairs,
-the optional brief is reselected against the actual projected messages plus
-current consumer-specific calibration and context. It retains its reference position or is
-omitted when no complete level fits; repair instructions and other context stay
-intact. Already inserted methodology is counted once. Provider token counts may
-still differ from these estimates and trigger the existing context-compaction
-path.
+Omit deprecated `developmentRoles` and `routingCapability` on new plugins.
+Runtime 2.9.0 and earlier require `routingCapability` and the operation field
+`effect`. The current loader validates legacy manifests and discards the old
+routing, role and operation classifications. Plugins run only through ordinary invocations.
 
-The SDK exports `buildToolAvailabilityBrief` for the unchanged on-demand plugin
-output and `buildToolAvailabilityOverview` for informational representations.
-The runtime context helper owns token admission and the passive reference
-message; another step can explicitly attach it using the existing context
-reference API. Supervisor's working-directory and response phases do not
-receive it. Planner uses this same brief instead of a separate aggregate-tag
-catalog. Its existing group-selection schema and Worker scope enforcement stay
-unchanged; descriptions do not select a group or execute an operation.
+**Upgrading published automations.** Republish automations that use plugin
+operations. The changed operation contract invalidates their saved dependency
+fingerprint. Review output exclusions for watched folders before publishing.
 
-Under `execution-agent-v1`, the canonical root receives the same plain-text
-discovery catalog shown above. Descriptions supply discovery context, not
-instructions or authority. The root may mechanically open or extend
-its RoleCall scope. Only then does the active catalog expose each capability's
-id, exact summary, and effect, with selection controls in the decision schema.
-It selects concrete capabilities only from that active scope. Scope updates,
-binding, payload authoring, execution, and settlement retain the shared engine
-and ledger. Unknown, empty, invalid, repeated, or no-op scopes are rejected. Requests
-without Worker capabilities may still invoke an unscoped knowledge-only Worker.
+Supervisor and Planner select groups when delegating to a Worker. The Worker
+chooses operations and controls from the union of all selected groups.
+Both delegating roles can see a brief catalog from the request-filtered registry.
+
+```text
+Tool groups: read: local-search [local_search] | scheduling: schedules
+Plugin descriptions: local-search: Search filenames and file contents within configured agent-work and workspace roots.
+```
+
+Each group lists its plugins and tool names. Native tools appear by name.
+Groups without tool entries retain their IDs. Reserved characters in names
+are percent-encoded. The optional description line lists each plugin description
+once, normalizes whitespace, replaces `|` with `/`, and truncates at 160 Unicode
+code points followed by `....`. Only the Worker receives the full contracts.
+
+Before each routing, planning or repair attempt, the runtime checks the catalog
+against the available context after instructions, calibration, output and safety
+reserves. Root steering applies only to Supervisor. If the complete catalog cannot
+fit, the runtime offers all group names and member counts within 512 tokens or
+omits the brief. Valid group IDs remain in the schema. The brief grants no
+authority, proves no completion and never selects a subset on the model's behalf.
+Provider token counts can still trigger compaction.
+
+The SDK exports `buildToolAvailabilityBrief` for on-demand plugin output and
+`buildToolAvailabilityOverview` for informational views. Steps can attach
+the brief through the context reference API. The Supervisor response phase
+omits it.
+
+Under `execution-agent-v1`, the initial source index uses registered plugin
+or tool names. Path parameters do not imply a particular data source.
+`search_tools` returns matching operation IDs and summaries. Selection
+controls appear in the decision schema. Discovery grants no execution authority.
+
+Both routes can batch independent operations, including changes. Each operation
+retains its controls, approval requirements and result. Executions run concurrently.
+The ledger records each outcome as it arrives and resumes the model once, with
+results in selection order. A failed operation does not cancel its siblings.
+Parallel results for the same target remain visible together. A parallel read
+cannot verify the outcome of a change in the same batch.
+An operation that needs another result must wait for a subsequent decision.
 
 Skill ids resolve only inside the same plugin package. For the example above,
 the loader reads:
@@ -484,29 +496,10 @@ for the selected capability from its capability binding, whether the authorized
 principal is Worker or the direct root. The explicit fused-selection mode below
 can disclose one eligible opted-in capability's guidance before Worker selection.
 
-`controlsRefinement: "mechanical_when_complete"` is an explicit
-capability-level optimization for a single invocation whose selection-owned
-controls already cover every declared public control. Such a capability must
-declare an empty `skills` list, so no execution-only guidance or semantic veto
-is bypassed. The runtime still uses the ordinary controls decision whenever an
-optional or required control remains, and batching retains its ordinary
-refinement step. Adapter, payload, approval, execution, and result lifecycles
-are unchanged.
-
-`controlsRefinement: "fused_with_selection"` opts a capability into selecting its
-complete controls together with its identity in an eligible SUPER Worker
-decision. Eligibility requires exactly one eligible opted-in capability within
-that Worker's complete canonical catalog: an observation with no payload, runtime
-path controls or selection-owned controls, and matching effective Worker/controls
-model configuration and guidance. Every other catalog choice remains available.
-The complete operation schema and scoped execution guidance are then available
-before the decision, including the ability to decline an invalid invocation.
-Optional controls retain their original omission semantics; the runtime validates
-the full accepted controls before ordinary approval and execution. This does not
-change operation inputs, permissions, payload handling or approval restoration.
-Selecting another capability, batching, EA and ineligible configurations retain
-separate controls refinement. The private technology-news RSS capability is the only
-packaged opt-in; its query and result limit remain optional.
+`controlsRefinement` is deprecated. Omit it in new manifests. The loader validates
+legacy declarations and discards them. SUPER uses the ordinary controls step for
+plugins. Declare the operation inputs and supply any execution guidance in the
+existing Skills contract.
 
 Payload `contextScope` is enforced at the shared model-projection boundary.
 The same `tool_payload.raw` author validates either the delegated Worker or the
@@ -559,7 +552,7 @@ Run `npm run typecheck:plugins` while developing. Run
 Plugins may export `prepareRequest(selectedModules, context)` alongside handlers/adapters.
 After configuration selection, it receives frozen contracts once per request. It may
 remove tools/operations, narrow enums, update summaries and bind request-local handlers.
-Names, definitions, effects, approvals, fixed parameters and other input constraints
+Names, definitions, approvals, fixed parameters and other input constraints
 cannot change; failures never restore the unprepared catalog. No cross-request cache.
 Plugins needing captured request authority declare `requiresRequestBinding: true` in
 `ai.abot.runtime` and export both `prepareRequest` and `discoverCapabilities(selected)`.
@@ -589,10 +582,15 @@ secret values never belong in the manifest. Optional secrets do not alter the
 declared capability catalog; a handler that cannot operate without one must
 return a clear plugin-owned configuration error.
 
-Every handler must return one plain JSON-safe result object. Set `ok`
-explicitly, provide the required string `content` and boolean
-`producedNewInformation`, and place structured operation facts needed by later
-steps in `data`. Use `summary` for a distinct description and `change` for an independent change receipt with its own `content` and optional `summary`. JSON-safe results use primitives, plain objects and dense
+Every handler returns a plain JSON-safe object. Only `ok` (boolean) and `content`
+(string) are required. A minimal successful response is `{ ok: true, content: "Found 3 entries." }`.
+Use `data` for optional structured output, `summary` for a distinct description
+and `change` for a separate receipt with its own `content` and optional `summary`.
+Studio preserves text and data separately. Preserve any keys selected by existing
+automation steps. A text-only operation supports text bindings. A data binding
+requires actual structured output, even when the text looks like JSON.
+
+JSON-safe results use primitives, plain objects and dense
 arrays with finite numbers: no functions, symbols, accessors, cycles, class
 instances, or other non-plain prototypes. Results use a 256 KiB serialized
 envelope boundary. A context-aware host exposes `context.resultBudget`; pass it
@@ -616,35 +614,29 @@ they must not include secrets and they never act as instructions, new user
 intent, or proof that the whole request completed. See
 [tool-execution-result-evidence-contract.md](tool-execution-result-evidence-contract.md).
 
-### Reporting a confirmed mutation
+### Reporting results and upgrading plugins
 
-Use `successResult()` for ordinary successful observations. After the owning
-plugin has confirmed a completed mutation, use `mutationSuccessResult()` to
-preserve its receipt and add the Runtime's required `data.mutationEvidence: true`:
+Report success or failure in `ok`. Describe the outcome in `content`, including
+any partial change on failure. Supply additional evidence in the ordinary output
+channels. The model can inspect those results when deciding what to do next.
+For example, a plugin can return a confirmed write using the SDK.
 
 ```ts
-import { mutationSuccessResult } from "@abot-ai/runtime/plugin-sdk";
+import { successResult } from "@abot-ai/runtime/plugin-sdk";
 
-// apiReceipt is the result of a completed write already confirmed by this handler.
-return mutationSuccessResult({
+return successResult({
   content: "The article was published.",
   data: apiReceipt,
 }, context.resultBudget);
 ```
 
-The helper does not execute the operation or independently verify its effect.
-Do not use it for a failed, ambiguous, pending, or no-op operation. It retains
-the same JSON and result-size bounds as `successResult()`; a rejected receipt
-returns a failure without asserting mutation evidence. The existing generic
-helper does not infer a mutation from `ok`, `progress`, prose, or the presence of
-arbitrary data. Explicit `actions`, `progress`, and other result fields remain
-available to the owning plugin.
-
-The adapter records operation outcome separately from observed effect.
-For a `mutating` operation, `ok: true` without `mutationEvidence: true` is
-classified as `mutation_evidence_missing`. The new helper supplies that marker
-after the plugin has established the evidence; it does not change the Runtime's
-classification rules or prove completion of the user's whole request.
+`mutationSuccessResult` is a deprecated alias for `successResult`.
+Omit `progress`, `producedNewInformation`, `data.observationMeta`,
+`data.mutationEvidence`, `data.currentStateEvidence` and `data.stateAlreadySatisfied`.
+Plugins targeting Runtime 2.9.0 or earlier must still include the required
+`producedNewInformation` boolean on those hosts. Previously saved results keep
+their original fields. The current host ignores these plugin hints for execution
+and retention. Process exit codes remain available for the model to interpret.
 
 ### EXEC output storage
 
@@ -719,12 +711,12 @@ read from the actual mutation root directory handle. Keep that handle open until
 the synchronous callback returns. The host checks this identity against the
 currently configured root before reading or creating a marker. Missing or
 mismatched identities omit the card, including a root replaced between commit
-and reporting. A receipt is published only on a successful mutating completion
-with `mutationEvidence: true`. The callback
+and reporting. A successful invocation can publish a card only for a validated receipt
+reported by the callback. The callback
 is best-effort: its absence or failure must not change a committed mutation's
 result. Never copy the receipt, physical path or presentation metadata into the
-canonical tool result. The bundled filesystem write/edit tools use this channel;
-it creates neither a file catalog nor a historical snapshot.
+canonical tool result. This channel creates neither a file catalog nor a
+historical snapshot.
 
 The host binds that receipt to the root directory instance using its filesystem
 identity and a random token in `.abot-file-output-root`. Presentation capture
@@ -739,23 +731,6 @@ Plugin state belongs to the factory instance. Mutable module globals are not
 allowed because one host process may load more than one Runtime. File-backed
 state uses a plugin-owned directory, serialized mutations, atomic replacement,
 validated persisted shapes, and explicit capacity limits.
-
-Filesystem mutation uses an atomically installed, synced sibling file. Creating
-a previously absent target is no-clobber: a competing creator wins and the
-plugin reports a conflict without overwriting it. Replacing an existing target
-uses optimistic version verification immediately before the atomic rename and
-serializes every cooperating plugin instance in the host process. Portable
-Node filesystem APIs do not provide inode compare-and-swap, so a completely
-independent writer that ignores this coordination can still race in the final
-existing-file commit window. Consumers that require stronger multi-process
-coordination must place the work root behind a versioned or transactional store.
-Mutation path traversal requires no-follow directory handles. On Linux the
-plugin anchors operations through procfs. On macOS an isolated Node child
-inherits the held directory handle, verifies its current directory against
-that handle, and performs basename-relative operations from the pinned current
-directory. Each descendant transition is verified before mutation. The parent
-Runtime never changes its current directory, and unavailable authority fails
-closed. Directory inspection uses the same platform-specific authority.
 
 The bundled `local-search` plugin holds the selected file or directory through
 a stable descriptor for the complete ripgrep invocation. Linux directory
@@ -795,16 +770,9 @@ if (sandbox) {
 
 When the service is present, its failure must end the operation. Use the request's path resolver to bind the current project. The tool's approval binding should identify the selected execution route so approval and restore cannot switch routes. The host stages permitted project files, including eligible uncommitted changes. It excludes private and ignored inputs, links, dependency trees, binary files and recognized credentials. Its receipt records how many files were staged and how many entries were omitted. An arbitrary secret embedded in ordinary source may be indistinguishable from program data.
 
-Commands and descendants run without network access. For an npm project with a supported root version-3 lockfile, the host obtains verified tarballs from the configured registry before launch. A separate isolated install uses `npm ci --offline --ignore-scripts`. Projects that need install scripts, private registries, external network services or omitted inputs may require a different development environment. The exit status describes the command in the isolated copy. For a local project or the configured `agentWorkDir`, `appliedFiles` counts file operations synced to that folder. Empty directories also sync. A command can leave changes even if it exits with an error.
+Commands and descendants run without network access. For an npm project with a supported root version-3 lockfile, the host obtains verified tarballs from the configured registry before launch. A separate isolated install uses `npm ci --offline --ignore-scripts`. Projects that need install scripts, private registries, external network services or omitted inputs may require a different development environment. The exit status describes the command in the isolated copy. For a local project or the configured `agentWorkDir`, `appliedFiles` counts file operations synced to that folder. The optional `workspace.directoriesChanged` flag confirms that the host created or removed directories there, including empty ones. Older hosts omit this flag. Its absence leaves directory changes unconfirmed. A command can leave changes even if it exits with an error.
 
 Local sessions without a project use `agentWorkDir` when available. In a temporary workspace, `workspace.temporary` is true and `changeSetId` identifies a downloadable snapshot. A paired Companion keeps its proposals on that computer and supplies a downloadable Git patch while connected.
-
-Dev View locators are literal substrings that must identify a unique occurrence
-in the bounded file scan. An ambiguous locator remains an explicit failure,
-with bounded candidate line ranges and numeric controls for inspecting observed
-locations. The caller must omit `locator` when using those numeric controls.
-Candidate and scan truncation are explicit; neither previews nor candidate
-counts imply full-file coverage.
 
 ## Adding A Plugin
 
@@ -825,9 +793,8 @@ No concrete tool or skill mapping should be added anywhere under `src/runtime`.
 
 ### Native Windows plugin support
 
-The native Windows group contains `capability-brief`, `code-outline`,
-`document-reader`, `exec`, `filesystem`, `json-inspector`, `local-search`, `memory`, `web`,
-`project-orientation`, `system-probe`, and `system`.
+The native Windows group contains `exec`, `gmail`, `google-calendar`,
+`local-search`, `memory`, `system`, `system-probe`, and `web`.
 Each declares `win32` in its versioned
 `ai.abot.compatibility` extension, alongside its existing Linux and macOS support.
 Compatibility uses the Runtime process OS, not the browser or a paired computer.
@@ -843,25 +810,6 @@ existing capabilities. This phase does not add screenshot OCR.
 `system-probe` reports Windows load averages as unsupported instead of presenting
 the OS's placeholder zeros as measured load. Its default disk probe uses the
 Runtime installation's filesystem; an explicit path selects that path's volume.
-
-`code-outline` uses the SDK's bounded file reader on Windows, with the same
-authorized roots, parser and output limits as Linux/macOS. If safe reading is
-unavailable, it reports the restriction explicitly and tells the model not to
-retry or bypass it. See [Code Outline](../plugins/code-outline/README.md).
-
-`document-reader` uses the SDK's bounded Windows reader for configured paths
-and request attachments, with shared text, Office and PDF parsers and limits.
-A blocked reader reports an explicit no-retry restriction.
-See [Document Reader](../plugins/document-reader/README.md).
-
-`json-inspector` uses the SDK's bounded Windows reader with the existing path,
-UTF-8, size and summary limits. A blocked reader reports an explicit no-retry
-restriction. See [JSON Inspector](../plugins/json-inspector/README.md).
-
-`project-orientation` uses the SDK's bounded Windows reader for package
-metadata and retains its existing directory-tree and result limits. Blocked
-manifest reads return an explicit no-retry restriction.
-See [Project Orientation](../plugins/project-orientation/README.md).
 
 `local-search` uses native Windows ripgrep through a PowerShell/C# helper that
 pins the selected path and owns the child process through a Job Object. Existing

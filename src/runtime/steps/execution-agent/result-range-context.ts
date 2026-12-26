@@ -4,7 +4,7 @@ import { assessRequestMessagesBudget } from "../../context/request-context-budge
 import type { RequestContextBudget } from "../../context/request-context-contracts.js";
 import type { RoleCallFrame, RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
 import type { RequestExecutionSeed } from "../../request/contracts.js";
-import { projectExecutionResultBudget, resolveExecutionResultBudget } from "./capability-result-budget.js";
+import { resolveExecutionExcerptBudget } from "./capability-result-budget.js";
 import type { ExecutionAgentDecision } from "./contracts.js";
 import { searchRetainedSummaryRefs } from "./retained-checkpoint-index.js";
 import { evidenceInventory, recordEvidenceSelection, selectedEvidence } from "./evidence-lifecycle.js";
@@ -28,7 +28,7 @@ export function selectRetainedResultView(
 ) {
   const selection = resultSelection(decision);
   recordEvidenceSelection(request, head, call, version, JSON.stringify(selection), compacted => {
-    const budget = resolveExecutionResultBudget(request);
+    const budget = resolveExecutionExcerptBudget(request);
     const result = decision.action === "search_result_text" ? searchRetainedResultText(head, call, budget, decision, compacted)
       : readRetainedResultLines(head, call, budget, decision, compacted);
     const summaries = decision.action === "search_result_text" ? searchRetainedSummaryRefs(catalog, decision.query) : undefined;
@@ -53,21 +53,14 @@ export function projectRetainedResultOffer(
   const inventory = evidenceInventory(request, head, call, version, consumer, covered);
   if (!inventory) return;
   const { compacted, mayRead, refs } = inventory;
-  const resultBudget = projectExecutionResultBudget(budget);
-  const clipped = listRetainedResultRanges(head, call, resultBudget);
-  if (!clipped.length && !compacted?.ids.size) return;
-  const sources = compacted ? listRetainedResultRanges(head, call, resultBudget, compacted.ids) : clipped;
-  // Search reaches every readable receipt, including those omitted from a small catalog.
-  const searchable = new Set(sources.filter(row => compacted?.ids.has(row.executionId)).map(row => row.executionId));
-  // Number the entire checkpoint before selecting receipts, just like the source title index.
-  const sourceIds = compacted?.checkpoint && new Map(sourceNotes(compacted.checkpoint, searchable)
+  if (!compacted?.ids.size) return;
+  const sources = listRetainedResultRanges(head, call, compacted.ids);
+  // Search reaches every verified compacted receipt, including those omitted from a small catalog.
+  const searchable = new Set(sources.map(row => row.executionId));
+  const sourceIds = compacted.checkpoint && new Map(sourceNotes(compacted.checkpoint, searchable)
     .map(row => [row.executionId, row.id]));
   const { availableInputTokens } = assessRequestMessagesBudget({ messages: [], budget }).budget;
-  const original = buildRetainedRangeManifest(clipped, availableInputTokens, budget.tokenEstimation, refs, { sourceIds });
-  // Adding lookup must not move existing checkpoint digests into a partial catalog.
-  const offer = sources.length === clipped.length ? original : buildRetainedRangeManifest(
-    sources, availableInputTokens, budget.tokenEstimation, refs, { sourceIds, digestSources: original?.hidesSources ? clipped : [] },
-  );
+  const offer = buildRetainedRangeManifest(sources, availableInputTokens, budget.tokenEstimation, refs, { sourceIds });
   if (!offer) return;
   return { ...offer, mayRead, searchable: mayRead ? searchable : undefined };
 }

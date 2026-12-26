@@ -144,7 +144,6 @@ function withTestExactResult(command: unknown): unknown {
       ok: record.outcome === "succeeded",
       payload: {
         outcome: record.outcome,
-        observedEffect: record.observedEffect,
         summary: record.summary,
         ...(typeof record.content === "string"
           ? { content: record.content }
@@ -175,7 +174,6 @@ function createObservationAdapter(
   execute: WorkerCapabilityAdapter<TestContext>["execute"] = vi.fn(
     async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "  Observation captured.  ",
     }),
   ),
@@ -186,8 +184,6 @@ function createObservationAdapter(
       capabilityId,
       summary: "Read one example value.",
       effect: "observation",
-      routingCapability: "filesystem_inspection",
-      developmentRoles: ["inspect", "verify"],
       controls: EMPTY_WORKER_CAPABILITY_CONTROLS_SCHEMA,
       catalogGroups: ["read", "other"],
     },
@@ -209,12 +205,10 @@ describe("call-scoped Worker capability binding", () => {
     const worker = await openWorkerLedger("request-worker");
     const rootExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Root observation captured.",
     }));
     const workerExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Worker observation captured.",
     }));
 
@@ -302,7 +296,6 @@ describe("call-scoped Worker capability binding", () => {
     );
     const workerPayloadExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Worker payload capability completed.",
     }));
     const payloadAdapter: WorkerCapabilityAdapter<TestContext> = {
@@ -397,7 +390,6 @@ describe("call-scoped Worker capability binding", () => {
     );
     const rootPayloadExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Root payload capability completed.",
     }));
     const rootPayloadBinding = createRoleCapabilityBinding({
@@ -606,12 +598,12 @@ describe("call-scoped Worker capability binding", () => {
       });
       return {
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "  Observation captured.  ",
       };
     });
     const context = Object.freeze({ marker: "context-1" });
     const sourceAdapter = createObservationAdapter(execute);
+    Object.assign(sourceAdapter.descriptor, { routingCapability: "filesystem_inspection", developmentRoles: ["inspect", "verify"] });
     const binding = createWorkerCapabilityBinding({
       requestId: "request-1",
       context,
@@ -684,7 +676,6 @@ describe("call-scoped Worker capability binding", () => {
           controlsJson: "{}",
           status: "settled",
           outcome: "succeeded",
-          observedEffect: "observation",
           exactResult: { payload: { content: "  Observation captured.  " } },
         },
       ],
@@ -705,7 +696,6 @@ describe("call-scoped Worker capability binding", () => {
       WorkerCapabilityAdapter<TestContext>["execute"]
     >(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Second observation captured.",
     }));
     const secondBinding = createWorkerCapabilityBinding({
@@ -730,7 +720,6 @@ describe("call-scoped Worker capability binding", () => {
         capabilityId: "example.observe",
         declaredEffect: "observation",
         outcome: "succeeded",
-        observedEffect: "observation",
         adapterResult: {
           kind: "generic_capability_result_v1",
           authority: "capability_adapter",
@@ -738,7 +727,6 @@ describe("call-scoped Worker capability binding", () => {
           ok: true,
           payload: {
             outcome: "succeeded",
-            observedEffect: "observation",
             content: "  Observation captured.  ",
           },
         },
@@ -755,7 +743,6 @@ describe("call-scoped Worker capability binding", () => {
     const execute = vi.fn<WorkerCapabilityAdapter<TestContext>["execute"]>(
       async () => ({
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Selected target observed.",
       }),
     );
@@ -843,7 +830,7 @@ describe("call-scoped Worker capability binding", () => {
     expect(Object.isFrozen(binding.capabilities[0])).toBe(true);
   });
 
-  test("executes an admitted observation batch concurrently and settles it once", async () => {
+  test("executes an admitted observation batch concurrently and resumes once", async () => {
     const { ledger, call } = await openWorkerLedger();
     let startedCount = 0;
     let resolveBothStarted!: () => void;
@@ -861,7 +848,6 @@ describe("call-scoped Worker capability binding", () => {
         await released;
         return {
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           summary: `Observation ${startedCount}.`,
         };
       },
@@ -936,16 +922,14 @@ describe("call-scoped Worker capability binding", () => {
     });
   });
 
-  test("rejects a write in a batch before beginning or executing any capability", async () => {
+  test("admits a write alongside an independent read", async () => {
     const { ledger, call } = await openWorkerLedger();
     const observe = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Observed.",
     }));
     const mutate = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       summary: "Mutated.",
     }));
     const binding = createWorkerCapabilityBinding({
@@ -972,7 +956,7 @@ describe("call-scoped Worker capability binding", () => {
         invocations: [
           {
             capabilityId: "example.observe",
-            intent: "Read the current value.",
+            intent: "Read the other source.",
             controls: {},
           },
           {
@@ -982,10 +966,13 @@ describe("call-scoped Worker capability binding", () => {
           },
         ],
       }),
-    ).rejects.toThrow("worker_capability_rejected:batch_effect_invalid");
-    expect(observe).not.toHaveBeenCalled();
-    expect(mutate).not.toHaveBeenCalled();
-    expect(ledger.current().state.capabilityExecutions).toEqual([]);
+    ).resolves.toEqual({ executionIds: ["capability-execution-1", "capability-execution-2"] });
+    expect(observe).toHaveBeenCalledOnce();
+    expect(mutate).toHaveBeenCalledOnce();
+    expect(ledger.current().state.capabilityExecutions).toMatchObject([
+      { capabilityId: "example.observe", outcome: "succeeded", exactResult: { payload: { content: "Observed." } } },
+      { capabilityId: "example.write", outcome: "succeeded", exactResult: { payload: { content: "Mutated." } } },
+    ]);
   });
 
   test("rejects invalid or duplicate registrations before exposing a binding", async () => {
@@ -1188,7 +1175,6 @@ describe("call-scoped Worker capability binding", () => {
       callId: call.callId,
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "One observation was captured.",
     });
     await expect(
@@ -1389,7 +1375,6 @@ describe("call-scoped Worker capability binding", () => {
     const execute = vi.fn<WorkerCapabilityAdapter<TestContext>["execute"]>(
       async () => ({
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Selected path observed.",
       }),
     );
@@ -1452,25 +1437,24 @@ describe("call-scoped Worker capability binding", () => {
     expect(Object.isFrozen(execute.mock.calls[0]![0].controls)).toBe(true);
   });
 
-  test("settles truthful domain failure and invalid adapter results exactly once", async () => {
-    const mismatchedAuthority = await openWorkerLedger();
-    const mismatched = createWorkerCapabilityBinding({
+  test("settles adapter outcomes without interpreting text and rejects invalid results exactly once", async () => {
+    const authority = await openWorkerLedger();
+    const binding = createWorkerCapabilityBinding({
       requestId: "request-1",
       context: { marker: "context-1" },
-      call: mismatchedAuthority.call,
-      ledger: mismatchedAuthority.ledger,
+      call: authority.call,
+      ledger: authority.ledger,
       adapters: [
         createObservationAdapter(
           vi.fn(async () => ({
             outcome: "succeeded" as const,
-            observedEffect: "mutation" as const,
             summary: "Unexpected mutation.",
           })),
         ),
       ],
     });
     await expect(
-      mismatched.execute({
+      binding.execute({
         capabilityId: "example.observe",
         intent: "Read the exact current value.",
         controls: {},
@@ -1479,13 +1463,12 @@ describe("call-scoped Worker capability binding", () => {
       executionId: "capability-execution-1",
     });
     expect(
-      mismatchedAuthority.ledger.current().state.capabilityExecutions,
+      authority.ledger.current().state.capabilityExecutions,
     ).toEqual([
       expect.objectContaining({
         status: "settled",
-        outcome: "failed",
-        observedEffect: "indeterminate",
-        exactResult: expect.objectContaining({ payload: expect.objectContaining({ content: "The capability returned an invalid result." }) }),
+        outcome: "succeeded",
+        exactResult: expect.objectContaining({ payload: { outcome: "succeeded", content: "Unexpected mutation." } }),
       }),
     ]);
 
@@ -1499,7 +1482,6 @@ describe("call-scoped Worker capability binding", () => {
         createObservationAdapter(
           vi.fn(async () => ({
             outcome: "failed" as const,
-            observedEffect: "observation" as const,
             summary: "The observation occurred before the operation failed.",
             failureOutcomeFingerprint: `sha256:${"f".repeat(64)}`,
           })),
@@ -1520,7 +1502,6 @@ describe("call-scoped Worker capability binding", () => {
         expect.objectContaining({
           status: "settled",
           outcome: "failed",
-          observedEffect: "observation",
           exactResult: expect.objectContaining({ payload: expect.objectContaining({ content: "The observation occurred before the operation failed." }) }),
         }),
       ],
@@ -1538,7 +1519,6 @@ describe("call-scoped Worker capability binding", () => {
           vi.fn(async () => {
             return {
               outcome: "succeeded",
-              observedEffect: "observation",
               summary: "Observation.",
               hidden: "must not cross the boundary",
             } as never;
@@ -1561,7 +1541,6 @@ describe("call-scoped Worker capability binding", () => {
       expect.objectContaining({
         status: "settled",
         outcome: "failed",
-        observedEffect: "indeterminate",
       }),
     ]);
     expect(
@@ -1580,7 +1559,6 @@ describe("call-scoped Worker capability binding", () => {
         createObservationAdapter(
           vi.fn(async () => ({
             outcome: "succeeded" as const,
-            observedEffect: "observation" as const,
             summary: ` ${"x".repeat(ROLE_CALL_RESULT_MAX_LENGTH)} `,
           })),
         ),
@@ -1601,7 +1579,6 @@ describe("call-scoped Worker capability binding", () => {
       expect.objectContaining({
         status: "settled",
         outcome: "failed",
-        observedEffect: "indeterminate",
       }),
     ]);
   });
@@ -1647,7 +1624,6 @@ describe("call-scoped Worker capability binding", () => {
     const settleAuthority = await openWorkerLedger();
     const settleExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Observation captured.",
     }));
     const settleApply = vi.fn(
@@ -1693,7 +1669,6 @@ describe("call-scoped Worker capability binding", () => {
         expect.objectContaining({
           status: "running",
           outcome: null,
-          observedEffect: null,
         }),
       ],
     );
@@ -1728,7 +1703,6 @@ describe("call-scoped Worker capability binding", () => {
       expect.objectContaining({
         status: "running",
         outcome: null,
-        observedEffect: null,
       }),
     ]);
   });
@@ -1756,7 +1730,6 @@ describe("call-scoped Worker capability binding", () => {
           },
           execute: vi.fn(async () => ({
             outcome: "succeeded" as const,
-            observedEffect: "observation" as const,
             summary: resultSecret,
           })),
         },
@@ -1814,7 +1787,6 @@ describe("call-scoped Worker capability binding", () => {
       expect.objectContaining({
         status: "settled",
         outcome: "failed",
-        observedEffect: "indeterminate",
       }),
     ]);
     expect(
@@ -1858,7 +1830,6 @@ describe("call-scoped Worker capability binding", () => {
           scope: "runtime.worker_capabilities",
           event: "execution.completed",
           executionId: "capability-execution-1",
-          observedEffect: "observation",
           summaryLength: 0,
         }),
         expect.objectContaining({ event: "capability.execution_settled", contentLength: resultSecret.length }),

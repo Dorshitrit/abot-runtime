@@ -94,7 +94,7 @@ export async function settleSteeringFixtureObservation(ledger: RoleCallLedger, c
   const executionId = begun.effect.executionId;
   await applySteeringFixtureCommand(ledger, {
     authority: "runtime", type: "settle_capability_execution", callId: call.callId,
-    executionId, outcome: "succeeded", observedEffect: "observation", summary: "Observation retained.",
+    executionId, outcome: "succeeded", summary: "Observation retained.",
     exactResult: {
       kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true,
       payload: { observed: "retained" },

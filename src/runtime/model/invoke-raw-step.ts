@@ -8,8 +8,9 @@ import {
   resolveRequestModelStepInvoker,
   type ModelStepOutputDiagnostics,
 } from "./invoke-step.js";
-import { resolveOutputIncompleteError } from "./provider-completion.js";
-import type { ModelStepContextCompactionController } from "./model-step-port.js";
+import { createOutputRetryClaim, isExplicitOutputLimit, resolveOutputIncompleteError } from "./provider-completion.js";
+import { continueRawFinalAnswer } from "./raw-answer-continuation.js";
+import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "./model-step-port.js";
 
 export type RawModelValidationIssue = Readonly<{
   code: string;
@@ -95,6 +96,7 @@ type RepairableRawModelStepInput = {
   format?: "json" | Record<string, unknown>;
   maxRepairAttempts: number;
   contextCompaction?: ModelStepContextCompactionController;
+  optionalContextProjection?: ModelStepOptionalContextProjection;
   validate: (
     text: string,
     diagnostics: ModelStepOutputDiagnostics,
@@ -107,6 +109,16 @@ type RawModelOutput = Readonly<{
   outputStopReason?: OutputStopReason;
 }>;
 
+export type RawFinalResponseInput = RepairableRawModelStepInput & {
+  modelStep: "execution.response" | "supervisor.response";
+  maxResponseChars: number;
+};
+
+type ValidatedRawOutput = Readonly<{
+  text: string;
+  cutoff?: Readonly<{ text: string; steeringVersion?: number }>;
+}>;
+
 /** Internal raw output, including file payloads, must always be complete. */
 export async function invokeRepairableRawModelStep(params: RepairableRawModelStepInput): Promise<string> {
   const output = await invokeValidatedRawModelStep(params, false);
@@ -114,16 +126,19 @@ export async function invokeRepairableRawModelStep(params: RepairableRawModelSte
 }
 
 /** A structured automation result can share the final answer step but must be complete. */
-export function invokeRawFinalResponse(
-  params: RepairableRawModelStepInput & { modelStep: "execution.response" | "supervisor.response" },
-): Promise<RawModelOutput> {
-  return invokeValidatedRawModelStep(params, params.format === undefined);
+export async function invokeRawFinalResponse(params: RawFinalResponseInput): Promise<RawModelOutput> {
+  const claim = createOutputRetryClaim();
+  const answer = await invokeValidatedRawModelStep(params, params.format === undefined, claim);
+  if (!answer.cutoff) return { text: answer.text };
+  const continued = claim() ? await continueRawFinalAnswer(params, answer.cutoff) : undefined;
+  return continued ?? { text: answer.text, outputStopReason: "max_output_tokens" };
 }
 
 async function invokeValidatedRawModelStep(
   params: RepairableRawModelStepInput,
   acceptLimitedAnswer: boolean,
-): Promise<RawModelOutput> {
+  takeOutputRetry = createOutputRetryClaim(),
+): Promise<ValidatedRawOutput> {
   const modelStepInvoker = resolveRequestModelStepInvoker(params.request);
   let messages = params.messages;
   let previousRejectedOutput: string | undefined;
@@ -136,9 +151,13 @@ async function invokeValidatedRawModelStep(
     const finalAttempt = repairAttempt === params.maxRepairAttempts;
     const attempt = await modelStepInvoker.invoke<RawModelAttempt>({
       modelStep: params.modelStep,
+      takeOutputRetry: acceptLimitedAnswer
+        ? (text) => !text.trim() && takeOutputRetry()
+        : takeOutputRetry,
       messages,
       timeoutReason: params.timeoutReason,
       boundSteeringVersion: params.boundSteeringVersion,
+      optionalContextProjection: params.optionalContextProjection,
       ...(params.format ? { format: params.format } : {}),
       ...(params.contextCompaction
         ? { contextCompaction: params.contextCompaction }
@@ -158,7 +177,8 @@ async function invokeValidatedRawModelStep(
             ok: true as const,
             value: {
               text: validation.value,
-              ...(limitedAnswer ? { outputStopReason: "max_output_tokens" as const } : {}),
+              // Preserve exact whitespace at the join even if presentation normally trims it.
+              ...(limitedAnswer ? { cutoff: { text, steeringVersion: outputDiagnostics.steeringVersion } } : {}),
             },
           });
         }
@@ -236,18 +256,13 @@ async function invokeValidatedRawModelStep(
 }
 
 type RawModelAttempt =
-  | Readonly<{ ok: true; value: RawModelOutput }>
+  | Readonly<{ ok: true; value: ValidatedRawOutput }>
   | Readonly<{
       ok: false;
       validation: Exclude<RawModelValidationResult, { ok: true }>;
       rejectedOutput: string;
       repeatedInvalidOutput: boolean;
     }>;
-
-function isExplicitOutputLimit(diagnostics: ModelStepOutputDiagnostics): boolean {
-  const reason = diagnostics.providerCompletionReason;
-  return reason === "length" || reason === "max_tokens" || reason === "max_output_tokens";
-}
 
 function throwIfOutputIncomplete(params: {
   requestId: string;

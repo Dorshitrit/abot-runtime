@@ -65,7 +65,7 @@ describe("EA history compaction", () => {
     const grounding = `Before ${preview} after`;
     const mutation = {
       executionId: "write-1", callId: "call-1", invocationAttempt: 2, capabilityId: "fixture.write",
-      representation: "original", declaredEffect: "mutation", observedEffect: "mutation", outcome: "succeeded",
+      representation: "original", declaredEffect: "mutation", outcome: "succeeded",
       adapterResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
         result: { tool: "fixture", ok: true, content: "Saved", producedNewInformation: true,
           change: { content: grounding }, data: { eventMeta: { outputPreview: preview, count: 2 } } } },

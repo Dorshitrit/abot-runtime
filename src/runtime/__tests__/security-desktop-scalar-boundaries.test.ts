@@ -98,7 +98,12 @@ describe.each(fields)("validated desktop %s protection", (field) => {
         field === "error code" ? "[REDACTED]" : "native_failure",
       );
       expect(response.data?.dispatch).toEqual(acceptedDispatch);
-      expect(response.data?.mutationEvidence).toBe(true);
+      expect(JSON.parse(response.change!.content)).toMatchObject({
+        kind: "computer_input_receipt_v1",
+        dispatch: acceptedDispatch,
+        requestedEffectVerified: false,
+      });
+      expect(response.data).not.toHaveProperty("mutationEvidence");
       expect(response.data?.imageAvailable).toBe(false);
       expect(writer).not.toHaveBeenCalled();
       expect(JSON.stringify(response)).not.toContain(secret);

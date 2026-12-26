@@ -32,6 +32,10 @@ function isInvalidExecParameter(name: string, value: unknown): boolean {
   return value.includes("\0");
 }
 
+export function withExecDefaults(params: Record<string, unknown>): Record<string, unknown> {
+  return Object.hasOwn(params, "cwd") ? params : { ...params, cwd: "." };
+}
+
 export function createExecAdapter(sandboxed = false): ToolCallAdapter {
   return {
     ...(sandboxed ? {
@@ -40,15 +44,19 @@ export function createExecAdapter(sandboxed = false): ToolCallAdapter {
         metadata: { commandSandbox: true, displayTarget: "Sandbox" },
       }),
     } : {}),
+    normalizeCall(input) {
+      return { ...input, params: withExecDefaults(input.params) };
+    },
     validateCall(input) {
+      const params = withExecDefaults(input.params);
       const invalid = ["command", "cwd"].filter((name) =>
-        isInvalidExecParameter(name, input.params[name]),
+        isInvalidExecParameter(name, params[name]),
       );
       if (invalid.length === 0) return null;
       return {
         error: `invalid params for exec: invalid ${invalid.join(", ")}`,
         repairHint:
-          "Provide one command without NUL characters and one explicit existing cwd.",
+          "Provide a nonempty command without NUL characters. Omit cwd for the request root or supply an existing directory.",
       };
     },
   };

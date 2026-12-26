@@ -4,6 +4,7 @@ import { MODEL_STEPS } from "../../shared/model-steps.js";
 import {
   buildRequestToolResultsMessage,
   projectRequestToolResults,
+  projectCurrentRequestToolResults,
 } from "../context/request-tool-results.js";
 import {
   createRoleCallLedger,
@@ -66,7 +67,6 @@ function withTestExactResult(command: unknown): unknown {
       ok: record.outcome === "succeeded",
       payload: {
         outcome: record.outcome,
-        observedEffect: record.observedEffect,
         content: record.content ?? record.summary,
         ...(typeof record.content === "string" ? { summary: record.summary } : {}),
       },
@@ -112,7 +112,6 @@ describe("request tool results", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "The first observation.",
       references: [{ kind: "tool_target", target: "sandbox/result.txt" }],
     });
@@ -158,7 +157,6 @@ describe("request tool results", () => {
       callId: "call-3",
       executionId: "capability-execution-2",
       outcome: "failed",
-      observedEffect: "none",
       summary: "The second observation failed.",
     });
     const view = projectRequestToolResults({
@@ -178,7 +176,6 @@ describe("request tool results", () => {
           capabilityId: "example.first",
           declaredEffect: "observation",
           outcome: "succeeded",
-          observedEffect: "observation",
           summary: "The first observation.",
           references: [{ kind: "tool_target", target: "sandbox/result.txt" }],
         },
@@ -189,7 +186,6 @@ describe("request tool results", () => {
           capabilityId: "example.second",
           declaredEffect: "observation",
           outcome: "failed",
-          observedEffect: "none",
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -197,7 +193,6 @@ describe("request tool results", () => {
             ok: false,
             payload: {
               outcome: "failed",
-              observedEffect: "none",
               content: "The second observation failed.",
             },
           },
@@ -245,7 +240,6 @@ describe("request tool results", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "The complete result was supplied to its producing Worker.",
       content: "complete external result",
       exactResult: {
@@ -336,7 +330,6 @@ describe("request tool results", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "The observation completed.",
       content: "independent reference body",
       exactResult: {
@@ -372,7 +365,7 @@ describe("request tool results", () => {
     );
   });
 
-  test("replaces observations made stale by a later mutation", async () => {
+  test("keeps distinct results for the same target in ledger order", async () => {
     const ledger = createLedger();
     await commit(ledger, { authority: "runtime", type: "create_root" });
     await commit(ledger, {
@@ -386,7 +379,6 @@ describe("request tool results", () => {
     const settle = async (params: {
       capabilityId: string;
       declaredEffect: "observation" | "mutation";
-      observedEffect: "observation" | "mutation";
       summary: string;
       target: string;
     }) => {
@@ -408,7 +400,6 @@ describe("request tool results", () => {
         callId: "call-2",
         executionId: execution.executionId,
         outcome: "succeeded",
-        observedEffect: params.observedEffect,
         summary: params.summary,
         references: [{ kind: "tool_target", target: params.target }],
       });
@@ -418,28 +409,24 @@ describe("request tool results", () => {
     const oldRead = await settle({
       capabilityId: "inspect_target",
       declaredEffect: "observation",
-      observedEffect: "observation",
       summary: "old file body".repeat(100),
       target: "project/app.js",
     });
     const mutation = await settle({
       capabilityId: "edit_existing_file",
       declaredEffect: "mutation",
-      observedEffect: "mutation",
       summary: "The requested edit completed.",
       target: "project/app.js",
     });
     const currentRead = await settle({
       capabilityId: "inspect_target",
       declaredEffect: "observation",
-      observedEffect: "observation",
       summary: "current file body".repeat(100),
       target: "project/app.js",
     });
     const otherRead = await settle({
       capabilityId: "inspect_target",
       declaredEffect: "observation",
-      observedEffect: "observation",
       summary: "other current file body",
       target: "project/style.css",
     });
@@ -459,10 +446,9 @@ describe("request tool results", () => {
     ]);
     expect(view.results[0]).toMatchObject({
       executionId: oldRead,
-      summaryProjection: "superseded_target_evidence",
-      supersededByExecutionIds: [mutation],
+      adapterResult: { payload: { content: "old file body".repeat(100) } },
     });
-    expect(view.results[0]).not.toHaveProperty("adapterResult");
+    expect(view.results[0]).not.toHaveProperty("summaryProjection");
     expect(view.results[1]!.adapterResult).toMatchObject({ payload: { content: "The requested edit completed." } });
     expect(view.results[2]!.adapterResult).toMatchObject({ payload: { content: expect.stringContaining("current file body") } });
     expect(view.results[3]!.adapterResult).toMatchObject({ payload: { content: "other current file body" } });
@@ -482,8 +468,8 @@ describe("request tool results", () => {
     const settleObservation = async (
       controls: Readonly<Record<string, unknown>>,
       actionFingerprint: string,
+      summary = "Read one bounded file window.",
     ) => {
-      const summary = "Read one bounded file window.";
       const begun = await commit(ledger, {
         authority: "active_role",
         type: "begin_capability_execution",
@@ -503,7 +489,6 @@ describe("request tool results", () => {
         callId: "call-2",
         executionId: execution.executionId,
         outcome: "succeeded",
-        observedEffect: "observation",
         summary,
         references: [{ kind: "tool_target", target: "project/index.html" }],
       });
@@ -588,6 +573,36 @@ describe("request tool results", () => {
     expect(
       JSON.stringify(buildRequestToolResultsMessage(duplicateView)),
     ).not.toContain("Inspect one bounded file window.");
+
+    const changed = await settleObservation(firstRegion, firstFingerprint, "New bytes for the same read.");
+    const updated = projectRequestToolResults({
+      ledger, head: ledger.current(), modelStep: MODEL_STEPS.WORKER_DECISION, callId: "call-2",
+    });
+    expect(updated.results.slice(-2)).toMatchObject([
+      { executionId: duplicateExecution, adapterResult: { payload: { content: "Read one bounded file window." } } },
+      { executionId: changed, adapterResult: { payload: { content: "New bytes for the same read." } } },
+    ]);
+  });
+
+  test("identical accepted controls and previews do not collapse distinct plugin output or parallel peers", () => {
+    function receipt(executionId: string, invocationAttempt: number, content: string) {
+      return {
+        executionId, invocationAttempt, callId: "call-1", capabilityId: "sample", outcome: "succeeded",
+        acceptedAction: { executionId, capabilityId: "sample", controls: { path: "a" }, workingDirectory: "." },
+        references: [{ kind: "tool_target", target: "a" }],
+        adapterResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
+          status: "executed", result: { ok: true, tool: "example", summary: "Same preview", content } },
+      } as const;
+    }
+    const earlier = receipt("first", 1, "Earlier bytes");
+    const peer = receipt("parallel", 1, "Earlier bytes");
+    const later = receipt("second", 2, "Changed bytes");
+    expect(projectCurrentRequestToolResults([earlier, peer, later])).toEqual([earlier, peer, later]);
+    const duplicate = receipt("duplicate", 3, "Changed bytes");
+    const result = projectCurrentRequestToolResults([earlier, later, duplicate]);
+    expect(result[0]).toBe(earlier);
+    expect(result[1]?.supersededByExecutionIds).toEqual(["duplicate"]);
+    expect(result[2]).toBe(duplicate);
   });
 
   test("rejects a stale ledger head", async () => {

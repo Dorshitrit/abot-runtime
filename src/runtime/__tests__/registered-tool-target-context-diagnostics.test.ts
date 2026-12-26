@@ -66,7 +66,7 @@ test("a missing target settles before external execution and reaches the next Wo
   const head = ledger.current();
   expect(head.state.capabilityExecutions).toHaveLength(1);
   const receipt = head.state.capabilityExecutions[0]!;
-  expect(receipt).toMatchObject({ outcome: "failed", observedEffect: "none", exactResult: {
+  expect(receipt).toMatchObject({ outcome: "failed", exactResult: {
     kind: "runtime_capability_rejection_v1", stage: "before_external_execution", code: "payload_target_context_missing",
   } });
   expect(projectResultSummary(receipt)).toContain('"missing.txt"');

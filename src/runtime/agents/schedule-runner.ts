@@ -7,6 +7,10 @@ import { acceptedScheduleMission, addScheduleOccurrence, replaceSchedule, schedu
 type Claim = { schedule: AgentScheduleRecord; messageId: string };
 export function createAgentScheduleRunner(store: AgentScheduleStore, deps: AgentScheduleDependencies, stopped: () => boolean) {
   const now = deps.now ?? Date.now;
+  function hasDueOccurrence(record: AgentScheduleRecord): boolean {
+    if (record.status !== "active" || !record.nextRunAt) return false;
+    return Date.parse(record.nextRunAt) <= now() && !scheduleHasUnresolvedClaim(record);
+  }
   function ownedSchedule(state: AgentScheduleState, { id, agentId }: AgentScheduleRecord) {
     return state.schedules.find(entry => entry.id === id && entry.agentId === agentId);
   }
@@ -35,7 +39,7 @@ export function createAgentScheduleRunner(store: AgentScheduleStore, deps: Agent
   async function skipElapsed() {
     await store.transaction((state) => {
       for (let record of state.schedules) {
-        while (record.status === "active" && !scheduleHasUnresolvedClaim(record) && record.nextRunAt && Date.parse(record.nextRunAt) <= now()) {
+        while (hasDueOccurrence(record)) {
           record = replaceSchedule(state, addScheduleOccurrence(record, now(), "skipped", "Missed while the Agent scheduler was offline; not backfilled."));
         }
       }
@@ -45,12 +49,12 @@ export function createAgentScheduleRunner(store: AgentScheduleStore, deps: Agent
     return store.transaction(async (state) => {
       let current = ownedSchedule(state, schedule);
       if (!current) return null;
-      if (stopped() || current.status !== "active" || scheduleHasUnresolvedClaim(current) || !current.nextRunAt || Date.parse(current.nextRunAt) > now()) return null;
+      if (stopped() || !hasDueOccurrence(current)) return null;
       beginWork?.();
       while (current.nextRunAt && now() - Date.parse(current.nextRunAt) > AGENT_SCHEDULE_MAX_LATENESS_MS) {
         current = replaceSchedule(state, addScheduleOccurrence(current, now(), "skipped", "Missed the 30-second online delivery window; not backfilled."));
       }
-      if (!current.nextRunAt || current.status !== "active") return null;
+      if (!hasDueOccurrence(current)) return null;
       let detail: AgentApplicationDetail;
       try { detail = await deps.application.detail(current.agentId); }
       catch { replaceSchedule(state, { ...current, status: "awaiting_user_decision" }); return null; }
@@ -100,7 +104,8 @@ export function createAgentScheduleRunner(store: AgentScheduleStore, deps: Agent
     }
   }
   return { recoverClaims, skipElapsed, async tick(beginWork?: () => void) {
-    const schedules = await store.transaction((state) => state.schedules);
+    // The scan only narrows candidates. claimDue rechecks the current record under lock.
+    const schedules = await store.transaction((state) => state.schedules.filter(hasDueOccurrence));
     for (const schedule of schedules) {
       if (stopped()) return;
       const claim = await claimDue(schedule, beginWork);

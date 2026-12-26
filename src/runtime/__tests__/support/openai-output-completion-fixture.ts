@@ -140,7 +140,7 @@ export function decisionOutput(decision: unknown): string {
 
 export function createCompletionDecisionRequest(fixture: Awaited<ReturnType<typeof openAICompletionGateway>>) {
   const execute = vi.fn(async () => ({
-    outcome: "succeeded" as const, observedEffect: "mutation" as const, summary: "The document was written.",
+    outcome: "succeeded" as const, summary: "The document was written.",
   }));
   const descriptor = {
     capabilityId: "write_fixture", summary: "Write the requested document.", effect: "mutation" as const,

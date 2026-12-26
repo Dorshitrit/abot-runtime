@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { RuntimeConfig, SessionStore } from "../ports.js";
+import type { RuntimeConfig, SessionStore, ToolPermissionMode } from "../ports.js";
 import { copySessionProject } from "../../sessions/project-binding.js";
 import { runtimeProjectRepository } from "./repository.js";
 import {
@@ -44,7 +44,7 @@ export function createRuntimeProjectService(
     },
     browseFolders: (input?: { path?: string; cursor?: string }) =>
       browseProjectFolders(config.paths.agentWorkDir, input),
-    async createSession(projectId: string) {
+    async createSession(projectId: string, toolPermissionMode: ToolPermissionMode = "ask") {
       const record = await get(projectId);
       if (!record)
         throw new ProjectOperationError(
@@ -55,7 +55,7 @@ export function createRuntimeProjectService(
       await resolveProjectDirectory(record.directory);
       const project = copySessionProject(record);
       const sessionId = randomUUID();
-      await sessions.getOrCreateSession(sessionId, { project });
+      await sessions.getOrCreateSession(sessionId, { project, toolPermissionMode });
       return { sessionId, project };
     },
   });

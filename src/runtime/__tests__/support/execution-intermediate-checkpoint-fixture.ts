@@ -8,12 +8,12 @@ import { runExecutionAgentDecision } from "../../steps/execution-agent/run.js";
 import { activeEvidenceCall, createControlsEvidenceFixture } from "./execution-controls-evidence-fixture.js";
 import { deriveTestRequestExecutionScope } from "./request-execution-scope.js";
 import { compactContinuation, readCompactionEnvelope } from "./semantic-compaction-contract-fixture.js";
-import { isSemanticCheckpointMeasurement, semanticCompactionReplacementSlots } from "./semantic-compaction-replacement-fixture.js";
+import { isSemanticCheckpointMeasurement } from "./semantic-compaction-replacement-fixture.js";
 
-type Scenario = "malformed" | "fixed_floor" | "aborted" | "no_progress" | "consumer_degraded" | "estimated_response" | "secondary_exceeded" | "lost_measurement" | "gained_measurement";
+type Scenario = "at_capacity" | "malformed" | "fixed_floor" | "aborted" | "no_progress" | "prior_rescue" | "consumer_degraded" | "estimated_response" | "secondary_exceeded" | "lost_measurement" | "gained_measurement";
 const rescueKind = "runtime_semantic_compaction_digest_repair_v1";
-const limit = 9600;
-const initialCounts = [10_322, 10_023, 9878];
+const limit = 32_000 - 4_096 - 1_200;
+const digestLengths = [2322, 2023, 1878];
 
 function checkpointOnWire(messages: readonly ChatMessage[]) {
   for (const { content } of messages) {
@@ -53,7 +53,11 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
   const priorSources = sources();
   expect(priorSources).toHaveLength(16);
   const fact = (i: number) => `${i % 2 ? "Observation recorded" : "Read requested"} for observation-${Math.floor(i / 2)}.txt.`;
-  const held = priorSources.map(({ sourceRef, sourceFingerprint }, i) => ({ sourceRef, sourceFingerprint, digest: fact(i) }));
+  // Even the largest old digest stays intact whenever repairing the new evidence is enough.
+  const priorSlot = mode === "prior_rescue" ? 7 : 6;
+  const held = priorSources.map(({ sourceRef, sourceFingerprint }, i) => ({
+    sourceRef, sourceFingerprint, digest: i === priorSlot ? fact(i).padEnd(3000, " Preserved evidence.") : fact(i),
+  }));
   const priorContinuation = compactContinuation({ currentState: "Sixteen prior sources covered." });
   const continuation = compactContinuation({ currentState: "Continuing the observation review." });
   const prior: SemanticCompactionCheckpoint = { kind: "runtime_semantic_compaction_checkpoint_v2", scopeId,
@@ -72,10 +76,17 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
   expect(newResults.map(source => source.sourceRef)).toEqual(resultRefs);
   const inventory = [...priorSources, ...newResults];
   expect(inventory).toHaveLength(18);
+  if (mode === "prior_rescue") {
+    const notes = buildExecutionAgentInput(request, options()).runNotes;
+    expect(held[priorSlot]!.sourceRef).toMatch(/^tool-result:/u);
+    expect(notes?.indexPrevious(prior).sourceDigests[priorSlot]).toEqual(held[priorSlot]);
+  }
   const expectedDigests = [...held, ...newResults.map(source => ({
     sourceRef: source.sourceRef, sourceFingerprint: source.sourceFingerprint, digest: fact(allSources.indexOf(source)),
   }))];
+  const firstDigest = expectedDigests[16]!.digest;
   const standalone: number[] = [];
+  const floors: number[][] = [];
   const fullDecision: number[] = [];
   const responseCounts: (number | undefined)[] = [];
   let lostMeasurement = false;
@@ -97,25 +108,36 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
         responseCounts.push(undefined);
         return undefined; // This consumer uses its own tokenizer estimate.
       }
-      const digest = checkpoint.coveredSources[6]!.digest;
-      if (mode === "secondary_exceeded") inputTokens = 11_000 + digest.length;
+      const digest = checkpoint.coveredSources[16]!.digest;
+      if (mode === "secondary_exceeded") inputTokens = 34_000 + digest.length;
       else if (mode === "gained_measurement") inputTokens = 1200;
-      else inputTokens = digest === "." ? 1400 : digest === fact(6) ? 7201 : 7200;
+      else inputTokens = digest === "." ? 1400 : digest === firstDigest ? 7201 : 7200;
       if (checkpoint.coveredSources.length === 17) responseCounts.push(inputTokens);
     } else if (isSemanticCheckpointMeasurement(messages) && checkpoint) {
       const rows = checkpoint.coveredSources;
       if (rows.length === 17) {
-        const length = rows[6]!.digest.length;
-        inputTokens = (mode === "secondary_exceeded" ? 5000 : 8000) + length;
+        const { digest } = rows[16]!;
+        const length = digest.length;
+        if (digest === ".") floors.push(rows.flatMap((row, i) => row.digest === "." ? [i] : []));
+        if (mode !== "fixed_floor" && mode !== "no_progress" && mode !== "prior_rescue") {
+          expect(rows[priorSlot]).toEqual(held[priorSlot]);
+        }
+        inputTokens = (mode === "secondary_exceeded" ? 5000 : 26_000) + length;
+        if (mode === "at_capacity") inputTokens = limit;
+        // Replacing the new fact with one character still exceeds capacity by one token.
+        if (mode === "prior_rescue") inputTokens = limit - held[priorSlot]!.digest.length + rows[priorSlot]!.digest.length + length;
         if (mode === "fixed_floor") inputTokens = Math.max(inputTokens, limit + 1);
-        if (mode === "no_progress" && rescues.length && length > 1) inputTokens = initialCounts[2]!;
-        if (mode === "lost_measurement" && rescues.length && rows[6]!.digest === fact(6)) {
+        if (mode === "no_progress" && rescues.length && length > 1) inputTokens = 26_000 + digestLengths[2]!;
+        if (mode === "lost_measurement" && rescues.length && digest === firstDigest) {
           lostMeasurement = true;
           return undefined;
         }
-        if (mode === "aborted" && rescues.length && rows[6]!.digest === fact(6)) abort.abort(cancelled);
+        if (mode === "aborted" && rescues.length && digest === firstDigest) abort.abort(cancelled);
         standalone.push(inputTokens);
-      } else inputTokens = rows.length === 16 ? 9263 : 8500;
+      } else {
+        if (rows.length === 18) survivor = rows[16]!.digest;
+        inputTokens = rows.length === 16 ? 9263 : 8500;
+      }
     } else if (input.modelStep === "execution.decision") {
       const roles = messages.map(message => message.role);
       const coversLastResult = checkpoint?.coveredSources.some(source => source.sourceRef === resultRefs[1]);
@@ -132,29 +154,44 @@ export async function intermediateCheckpointFixture(mode?: Scenario) {
     expect(store.get(scopeId)).toEqual(prior);
     const e = readCompactionEnvelope(input.messages as readonly ChatMessage[]);
     const fresh = e.newSources!;
-    if (e.kind === rescueKind) {
-      expect(fresh).toHaveLength(1);
-      const slot = Number(fresh[0]!.sourceKey.replace("source_", ""));
-      expect(fresh[0]!.sourceRef).toBe(inventory[slot]!.sourceRef);
-      expect(fresh[0]!.content).toContain(`observation-${Math.floor(slot / 2)}.txt`);
-      rescues.push(fresh[0]!.sourceRef);
-      return { text: JSON.stringify({ [fresh[0]!.sourceKey]: fact(slot) }), meta: {} };
-    }
-    folds.push(fresh.map(source => source.sourceRef));
     expect(fresh).toHaveLength(1);
-    const replacement = { ...semanticCompactionReplacementSlots(e, ref => fact(allSources.findIndex(s => s.sourceRef === ref))) };
-    if (e.previousSourceDigests?.length === 16) {
-      const tokens = initialCounts[attempts++]!;
-      replacement.source_6 = fact(6).padEnd(tokens - 8000, " Repeated observation.");
-      if (mode === "malformed" && attempts === 3) delete replacement.source_16;
+    expect(e).not.toHaveProperty("previousSourceDigests");
+    expect(e).not.toHaveProperty("previousCheckpoint");
+    const { sourceRef, sourceKey, content } = fresh[0]!;
+    const slot = inventory.findIndex(source => source.sourceRef === sourceRef);
+    expect(sourceKey).toBe(`source_${slot}`);
+    if (e.kind === rescueKind && slot === priorSlot) {
+      expect(["no_progress", "prior_rescue"]).toContain(mode);
+      expect(e).toMatchObject({ heldDigest: held[slot]!.digest });
+      expect(content).toContain("observation-3.txt");
+      if (mode === "prior_rescue") expect(content).toContain("Observed value 3.");
+      else expect(content).toBe(inventory[slot]!.content);
+      rescues.push(sourceRef);
+      return { text: JSON.stringify({ [sourceKey]: fact(slot) }), meta: {} };
+    }
+    expect(JSON.stringify(input.messages)).not.toContain(held[priorSlot]!.digest);
+    expect([16, 17]).toContain(slot);
+    expect(content).toContain(`observation-${slot - 8}.txt`);
+    expect(content).toContain(`Observed value ${slot - 8}.`);
+    if (e.kind === rescueKind) {
+      expect(slot).toBe(16);
+      rescues.push(sourceRef);
+      return { text: JSON.stringify({ [sourceKey]: firstDigest }), meta: {} };
+    }
+    folds.push([sourceRef]);
+    const replacement = { [sourceKey]: expectedDigests[slot]!.digest };
+    if (slot === 16) {
+      expect(e.previousContinuation).toEqual(priorContinuation);
+      const length = digestLengths[attempts++]!;
+      if (mode !== "prior_rescue" && mode !== "at_capacity") replacement[sourceKey] = firstDigest.padEnd(length, " Repeated observation.");
+      if (mode === "malformed" && attempts === 3) delete replacement[sourceKey];
     } else {
-      expect(e.previousSourceDigests).toHaveLength(17);
       expect(e.previousContinuation).toEqual(continuation);
-      survivor = e.previousSourceDigests![6]!.digest;
+      expect(JSON.stringify(input.messages)).not.toContain(firstDigest);
     }
     return { text: JSON.stringify({ sourceDigests: replacement, continuation }), meta: {} };
   });
-  return { run: () => runExecutionAgentDecision(request, options()), prior, store, scopeId, inventory, expectedDigests, fact,
-    cancelled, folds, rescues, standalone, fullDecision, responseCounts, continuation, invoke: f.invoke, survivor: () => survivor, lostMeasurement: () => lostMeasurement,
+  return { run: () => runExecutionAgentDecision(request, options()), prior, store, scopeId, inventory, expectedDigests, firstDigest,
+    cancelled, folds, rescues, standalone, floors, fullDecision, responseCounts, continuation, invoke: f.invoke, survivor: () => survivor, lostMeasurement: () => lostMeasurement,
     decisionCheckpoint: () => checkpointOnWire(f.invoke.mock.calls.find(([call]) => call.modelStep === "execution.decision")![0].messages as readonly ChatMessage[]) };
 }

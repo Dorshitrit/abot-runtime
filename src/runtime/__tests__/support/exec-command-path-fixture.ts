@@ -38,6 +38,7 @@ export async function createExecCommandPathFixture() {
       normalInvocation: capability.normalInvocation,
       implementation: plugin.handlers[capability.definition.name]!,
       adapter: plugin.adapters?.[capability.definition.name],
+      prepareRequest: plugin.prepareRequest,
     })),
   );
   return {

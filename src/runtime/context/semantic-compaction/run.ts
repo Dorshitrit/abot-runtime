@@ -113,7 +113,7 @@ export async function generateSemanticCompactionCandidate(
       sourceRevision: params.sourceRevision,
       coveredSourceCount: candidate.sourceDigests.length,
       replacementCheckpoint: true,
-      digestMode: "rolling_replacement",
+      digestMode: prepared.checkpointBudget.retained.length ? "new_sources" : "rolling_replacement",
       previousDigestCharacters: semanticCompactionDigestTotalLength(
         resolvePriorCompactionSourceDigests(params),
       ),
@@ -258,13 +258,13 @@ function prepareSemanticCompactionInput(
     }
   }
   const checkpointBudget = prepareReplacementCompactionBudget(params);
-  const { expectedSources, checkpointTokenAllowance } = checkpointBudget;
+  const { outputSources, retained, checkpointTokenAllowance } = checkpointBudget;
   const messages = buildSemanticCompactionMessages(params);
   const format = createSemanticCompactionFormat(
-    expectedSources,
+    outputSources,
     checkpointTokenAllowance,
     params.projectionRepair ? "omit" : undefined,
-    0,
+    retained.length,
     params.binding.allowedConsumers,
   );
   const assessment = assessSemanticCompactionMessages(

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../ports.js";
+import { USER_DECLINED_APPROVAL_MESSAGE } from "../adapters/registered-tool-normal-invocations/execution/approval.js";
 import { resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import {
   createApprovalRejectionMessageFixture,
@@ -37,21 +38,17 @@ describe.each(scenarios)(
       expect(f.execute).not.toHaveBeenCalled();
       expect(f.model.invokeRaw).not.toHaveBeenCalled();
 
-      const continuationStep =
-        scenario.policy === "execution-agent-v1"
-          ? "execution.decision"
-          : "worker.decision";
-      const resumedDecision = f.model.invoke.mock.calls
-        .slice(callsBeforeDecision)
-        .map(([input]) => input)
-        .find((input) => input.modelStep === continuationStep);
+      const resumedDecision = continuationDecision(
+        f,
+        scenario,
+        callsBeforeDecision,
+      );
       expect(resumedDecision).toBeDefined();
       const evidence = capabilityEvidence(resumedDecision!);
       expect(evidence).toHaveLength(1);
       expect(evidence[0]).toMatchObject({
         capabilityId: "record_approval_effect",
         outcome: "failed",
-        observedEffect: "none",
         adapterResult: {
           kind: "runtime_capability_rejection_v1",
           status: "rejected",
@@ -139,8 +136,51 @@ describe.each(scenarios)(
       },
       20000,
     );
+
+    test("a decline without a reason reaches the next decision as the user's own decline", async () => {
+      const f = await createApprovalRejectionMessageFixture(scenario, cleanup);
+      const callsBeforeDecision = f.model.invoke.mock.calls.length;
+      expect(await f.decide({ approved: false })).toEqual({ accepted: true });
+      await f.settledSession();
+      const resumedDecision = continuationDecision(
+        f,
+        scenario,
+        callsBeforeDecision,
+      );
+      expect(resumedDecision).toBeDefined();
+      const evidence = capabilityEvidence(resumedDecision!);
+      expect(evidence).toHaveLength(1);
+      expect(evidence[0]).toMatchObject({
+        outcome: "failed",
+        adapterResult: {
+          code: "tool_approval_rejected",
+          message: USER_DECLINED_APPROVAL_MESSAGE,
+        },
+      });
+      expect(f.execute).not.toHaveBeenCalled();
+    }, 20000);
   },
 );
+
+type ApprovalRejectionFixture = Awaited<
+  ReturnType<typeof createApprovalRejectionMessageFixture>
+>;
+
+/** The first decision of the acting role after the approval was answered. */
+function continuationDecision(
+  f: ApprovalRejectionFixture,
+  scenario: ApprovalRejectionScenario,
+  firstCall: number,
+) {
+  const step =
+    scenario.policy === "execution-agent-v1"
+      ? "execution.decision"
+      : "worker.decision";
+  return f.model.invoke.mock.calls
+    .slice(firstCall)
+    .map(([input]) => input)
+    .find((input) => input.modelStep === step);
+}
 
 function capabilityEvidence(
   input: Parameters<ModelGatewayClient["invoke"]>[0],

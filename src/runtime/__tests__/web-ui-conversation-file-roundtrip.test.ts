@@ -7,9 +7,7 @@ import { executeToolCall } from "../../capabilities/tool-executor.js";
 import type { RegisteredToolNormalInvocation } from "../../capabilities/tool-types.js";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
-import { createFilesystemPathService } from "../../../plugins/filesystem/source/path-service.js";
-import { getProcessFilesystemMutationCoordinator } from "../../../plugins/filesystem/source/mutation-coordinator.js";
-import { createWriteFileHandler } from "../../../plugins/filesystem/source/write-file.js";
+import { fileOutputHandler } from "./support/file-output-handler-fixture.js";
 import { buildConversationToolActions } from "../../web-ui/app/lib/tool-activity-model.js";
 import { canViewConversationFile } from "../../web-ui/app/lib/conversation-file-reference.js";
 import {
@@ -72,10 +70,6 @@ async function writeThroughRuntime(
   } = {},
 ) {
   const resolver = createRuntimeToolPathResolver(fixture.paths);
-  const write = createWriteFileHandler(
-    createFilesystemPathService(resolver),
-    getProcessFilesystemMutationCoordinator(),
-  );
   const events: Record<string, unknown>[] = [];
   const executor = createRegisteredToolNormalInvocationExecutor({
     registrations: [registration],
@@ -96,7 +90,7 @@ async function writeThroughRuntime(
             executionOptions?.reportFileOutput?.(report);
           },
           runtimePathResolver: resolver,
-          implementations: { write_file: write },
+          implementations: { write_file: fileOutputHandler },
         });
       },
     },

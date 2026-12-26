@@ -4,6 +4,7 @@ import type { LocalRuntimePeer } from "./contracts.js";
 const MEMORY_METHODS = [
   "status",
   "list",
+  "getSessionMemoryReport",
   "search",
   "create",
   "update",

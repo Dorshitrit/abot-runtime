@@ -22,7 +22,7 @@ export type AutomationCatalogOperation = Readonly<{
   executionPolicies?: readonly RequestExecutionPolicyId[];
   requiresRequestBinding?: true;
   permissionMode: "full_access" | "full_plus";
-  effect: "read_only" | "mutating" | "mixed";
+  effect?: ToolNormalInvocationOperation["effect"];
   approval: "request_policy" | "always";
   input: ToolNormalInvocationInput;
   fixedParams?: ToolNormalInvocationOperation["fixedParams"];
@@ -49,6 +49,7 @@ export async function readAutomationCatalog(input: {
     if (EXCLUDED_RUNNING_TOOLS.has(registration.toolName)) continue;
     const permissionMode = registration.definition.requiredPermissionMode ?? "full_access";
     for (const operation of registration.contract.operations) {
+      if (operation.protocol) continue; // Only the EA decision can expand a joint lookup.
       const entry: AutomationCatalogOperation = {
         toolName: registration.toolName,
         operationId: operation.operationId,
@@ -67,7 +68,7 @@ export async function readAutomationCatalog(input: {
           : {}),
         ...(registration.definition.requiresRequestBinding ? { requiresRequestBinding: true } : {}),
         permissionMode,
-        effect: operation.effect,
+        ...(operation.effect ? { effect: operation.effect } : {}),
         approval: operation.approval,
         input: stripToolInputDocumentation(operation.input),
         ...(operation.fixedParams ? { fixedParams: operation.fixedParams } : {}),

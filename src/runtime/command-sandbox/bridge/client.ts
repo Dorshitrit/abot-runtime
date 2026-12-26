@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { changeLimits, relativeName, type DirectoryChanges, type GuestChange } from "./changes.js";
 import { protectedWorkspaceText } from "../workspace/policy.js";
 import { workspaceLimits } from "../workspace/contracts.js";
+import { readExportExclusions } from "../workspace/exclusions.js";
 import { readFrames, decodeData, type Frame } from "./frames.js";
 import { sendGuestInput, type PreparedWorkspace, type PreparedNpm } from "./input.js";
 import type { ChildWithChanges, IsolatedExecution } from "./linux-command.js";
@@ -76,7 +77,7 @@ export function runManagedGuest(
   request.signal.addEventListener("abort", cancel, {once: true});
   async function receive() {
     const changes: GuestChange[] = [], paths = new Set<string>();
-    let result: { exitCode: number | null; timedOut?: true; omitted: number; directories?: DirectoryChanges } | undefined;
+    let result: Omit<Awaited<ChildWithChanges["completion"]>, "changes"> | undefined;
     let diffBytes = 0;
     for await (const frame of readFrames(child.stdout, 160 * 1024 * 1024)) {
       request.signal.throwIfAborted();
@@ -109,8 +110,10 @@ export function runManagedGuest(
             typeof frame.timedOut !== "boolean" || !Number.isSafeInteger(frame.omitted) ||
             Number(frame.omitted) < 0 || Number(frame.omitted) > workspaceLimits.entries) throw new Error("sandbox_bridge_result_invalid");
         const directories = readDirectoryChanges(frame.directories, request, workspace, changes);
+        const omitted = Number(frame.omitted);
+        const exclusions = readExportExclusions(frame.exclusions, omitted);
         result = {exitCode: frame.exitCode as number | null, ...(frame.timedOut ? {timedOut: true} : {}),
-          omitted: Number(frame.omitted), ...(directories ? {directories} : {})};
+          omitted, ...(exclusions ? {exclusions} : {}), ...(directories ? {directories} : {})};
       } else throw new Error("sandbox_bridge_unknown_frame");
     }
     if (!result) throw new Error("sandbox_bridge_no_result");

@@ -4,7 +4,7 @@ import type { StableExecutionAgentDecisionFormatOptions } from "../../steps/exec
 export const stableReadCapability: CapabilityDescriptor = {
   capabilityId: "read_file", summary: "Read one file.", effect: "observation", catalogGroups: ["read"],
   controls: { type: "object", additionalProperties: false,
-    properties: { path: { type: "string", minLength: 1 } }, required: ["path"] },
+    properties: { path: { type: "string", minLength: 1, maxLength: 4_096 } }, required: ["path"] },
 };
 export const stableWriteCapability: CapabilityDescriptor = {
   capabilityId: "write_file", summary: "Write one file.", effect: "mutation", catalogGroups: ["write"],

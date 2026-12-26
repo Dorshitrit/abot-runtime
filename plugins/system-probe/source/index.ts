@@ -109,7 +109,6 @@ export default defineRuntimePlugin((context) => ({
         ].join("\n");
         return successResult({
           content,
-          producedNewInformation: true,
           data: {
             hasData: true,
             itemCount: 1,
@@ -117,10 +116,6 @@ export default defineRuntimePlugin((context) => ({
             diskStatus,
             machine,
             ...(disk ? { disk } : {}),
-            observationMeta: {
-              kind: "volatile_external",
-              carryPolicy: "never",
-            },
           },
         });
       } catch (error) {

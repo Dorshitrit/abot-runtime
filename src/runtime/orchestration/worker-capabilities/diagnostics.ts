@@ -142,7 +142,6 @@ export function traceWorkerCapabilityExecutionCompleted(
     ...projectSelection(context, descriptor),
     executionId,
     outcome: result.outcome,
-    observedEffect: result.observedEffect,
     summaryLength: result.summary?.length ?? 0,
     resultReferenceCount: result.references?.length ?? 0,
   });

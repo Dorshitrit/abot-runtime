@@ -41,7 +41,7 @@ export function buildSupervisorMemoryConfiguredGuidance(
   if (!configured) return undefined;
   return [
     "Configured response guidance for memoryCandidates only:",
-    "The following configured response guidance applies only to memoryCandidates in this invocation. It grants no routing, execution, permission or completion authority. Preserve each instruction's stated scope; user-facing presentation remains the separate RAW response's responsibility.",
+    "Apply each instruction within its scope to memoryCandidates only. It grants no routing, execution, permission or completion authority. The separate RAW step writes the user reply.",
     configured,
     "End of configured memoryCandidates-only guidance.",
   ].join("\n");

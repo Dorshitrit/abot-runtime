@@ -1,6 +1,7 @@
 import {
   WORKER_DECISION_ACTIONS,
   type WorkerDecisionPhase,
+  type WorkerOperationSelection,
   type WorkerDecisionDiagnosticContext,
   type WorkerDecisionParseResult,
   type WorkerDecisionValidationIssue,
@@ -12,7 +13,6 @@ import {
   traceWorkerEnvelopeRejected,
 } from "./diagnostics.js";
 import type {
-  WorkerCapabilityControls,
   WorkerCapabilityDescriptor,
 } from "../../orchestration/worker-capabilities/index.js";
 import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
@@ -37,18 +37,8 @@ export function parseWorkerDecisionOutput(
     maxBatchCapabilityExecutions?: number;
     decisionPhase?: WorkerDecisionPhase;
     allowedActions?: readonly WorkerDecisionAction[];
-    pendingCapabilitySelection?: Readonly<{
-      capabilityId: string;
-      intent: string;
-      authoringObjective?: string;
-      selectionControls?: WorkerCapabilityControls;
-    }>;
-    pendingCapabilityBatchSelection?: readonly Readonly<{
-      capabilityId: string;
-      intent: string;
-      authoringObjective?: string;
-      selectionControls?: WorkerCapabilityControls;
-    }>[];
+    pendingCapabilitySelection?: WorkerOperationSelection;
+    pendingCapabilityBatchSelection?: readonly WorkerOperationSelection[];
   }> = {},
 ): WorkerDecisionParseResult {
   const decisionPhase = options.decisionPhase ?? "capability_selection";

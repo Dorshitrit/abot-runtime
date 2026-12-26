@@ -2,6 +2,7 @@ import type { LongTermMemoryEmbeddingClient, LongTermMemoryRecord, LongTermMemor
 import { embedLongTermMemoryTexts } from "../embedding-batches.js";
 import { ensureCurrentVectorIndex } from "../vector-index.js";
 import { cosineSimilarity } from "../policies/scoring.js";
+import { canChangeChatMemory } from "../chat-change.js";
 import { canAutomaticallyManageMemory } from "../automatic-management.js";
 import type { LearningCandidateRecord, LearningKnowledgeContext, LearningKnowledgeEntry } from "./contracts.js";
 import { isCandidateUnexpired } from "./retention.js";
@@ -15,6 +16,7 @@ export async function prepareLearningKnowledge(options: {
   query: string;
   abortSignal: AbortSignal;
   debugRequestId?: string;
+  includeChatChangeTargets?: boolean;
   now: () => number;
 }): Promise<LearningKnowledgeContext> {
   options.abortSignal.throwIfAborted();
@@ -56,7 +58,10 @@ export async function prepareLearningKnowledge(options: {
     const bytes = JSON.stringify(entry).length;
     if (selected.length >= MAX_CONTEXT_ENTRIES) break;
     if (size + bytes > MAX_CONTEXT_CHARACTERS) continue;
-    selected.push(entry);
+    // Eligibility is request-local metadata. Keep ranking, selection and learning budgets unchanged.
+    const source = options.includeChatChangeTargets && entry.kind === "memory" && !entry.mutable
+      ? snapshot.records.find(record => record.id === entry.id) : undefined;
+    selected.push(source && canChangeChatMemory(source) ? { ...entry, chatChangeEligible: true } : entry);
     size += bytes;
   }
   return Object.freeze({ ...base, entries: Object.freeze(selected), omitted: count - selected.length });

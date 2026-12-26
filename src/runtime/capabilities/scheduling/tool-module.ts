@@ -164,9 +164,7 @@ export function createSchedulingToolModule(
       searchKeywords: ["reminders", "alarms", "scheduled tasks"],
       description:
         "Create schedules with this request's model and tool access. Manage schedules across chats at equal or lower tool access. Each schedule runs in its original chat.",
-      routingCapability: "semantic_mutation",
       catalogGroups: ["scheduling"],
-      developmentRoles: ["auxiliary"],
       controlsRefinement: "mechanical_when_complete",
       eventPresentation: SCHEDULING_TOOL_EVENT_PRESENTATION,
     },
@@ -180,7 +178,6 @@ export function createSchedulingToolModule(
         return {
           ok: true,
           content: JSON.stringify(result.value),
-          producedNewInformation: true,
           data: {
             ...(result.eventMeta ? { eventMeta: result.eventMeta } : {}),
             mutationEvidence: isScheduleMutation,
@@ -193,7 +190,6 @@ export function createSchedulingToolModule(
           ok: false,
           content: message,
           error: error instanceof ScheduleUnavailableError ? error.code : message,
-          producedNewInformation: false,
         };
       }
     },

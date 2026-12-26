@@ -167,9 +167,9 @@ test("new evidence compacts with inherited coverage under the new objective with
   expect(compactorCalls(f)).toHaveLength(1);
   const messages = compactorCalls(f)[0]![0].messages as readonly ChatMessage[];
   const envelope = readCompactionEnvelope(messages);
-  expect(envelope.previousSourceDigests).toEqual(old.sourceDigests.map((source) =>
-    expect.objectContaining(source),
-  ));
+  expect(envelope).not.toHaveProperty("previousSourceDigests");
+  expect(envelope).not.toHaveProperty("previousContinuation");
+  expect(envelope.newSources?.[0]?.sourceKey).toBe(`source_${old.sourceDigests.length}`);
   expect(envelope.newSources?.map(({ sourceRef }) => sourceRef))
     .toContain(`tool-result:${freshId}`);
   expect(envelope.newSources?.some(({ sourceRef }) =>

@@ -14,7 +14,7 @@ function createScheduleOperation(
 ): ToolNormalInvocationOperation {
   return {
     operationId: `create_${kind}`,
-    summary: `Schedule a future request in this chat with its current model and tool access. The prompt must explicitly remind the user of the exact action and target or fully specify the delegated work. Set timing fields and ask if missing. ${timingSummary}`,
+    summary: `Schedule a future request in this chat with its current model and tool access. The prompt must, in the language of the user, explicitly remind the user of the exact action and target or fully specify the delegated work. Set timing fields and ask if missing. ${timingSummary}`,
     effect: "mutating",
     approval: "request_policy",
     fixedParams: { action: "create", scheduleKind: kind },

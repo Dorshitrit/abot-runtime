@@ -120,6 +120,18 @@ export function createLongTermMemoryController({
     await loadRecords({ preserveFeedback: false });
   }
 
+  async function locate(id, position) {
+    if (state.editor || state.mutation || !Number.isSafeInteger(position) || position < 0) return false;
+    const environmentId = getEnvironmentId();
+    state.query = "";
+    state.originFilter = "";
+    state.offset = Math.floor(position / state.limit) * state.limit;
+    state.items = [];
+    await loadRecords({ preserveFeedback: false });
+    // A concurrent edit can move a page boundary. Never focus a different row by index.
+    return environmentId === getEnvironmentId() && !state.loading && Boolean(findRecord(id));
+  }
+
   function beginCreate() {
     if (!canUseMemoryEmbeddings(state)) {
       state.error = unavailableMemoryActionMessage("create");
@@ -356,6 +368,7 @@ export function createLongTermMemoryController({
     changePage,
     deleteMemory,
     dispose,
+    locate,
     load,
     refresh,
     refreshAfterPromotion,

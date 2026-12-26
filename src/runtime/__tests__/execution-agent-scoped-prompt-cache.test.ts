@@ -15,7 +15,7 @@ import { executionPrefixCachePolicy } from "./support/execution-prefix-cache-fix
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 
 const descriptors: readonly CapabilityDescriptor[] = [
-  { ...evidenceDescriptor, capabilityId: "evidence.read", effect: "observation" },
+  { ...evidenceDescriptor, capabilityId: "evidence.read", selectionControlIds: ["path", "query"], effect: "observation" },
   evidenceDescriptor,
   { capabilityId: "extra.inspect", summary: "Inspect the explicitly selected extra scope.",
     effect: "observation", catalogGroups: ["extra"],
@@ -54,7 +54,7 @@ function input(f: Fixture, ledger = f.ledger, request = f.request): Input {
   const head = ledger.current();
   return buildExecutionAgentInput(request, { head, call: activeEvidenceCall(head),
     steeringSnapshot: f.steering.snapshot(), includeAcknowledgement: false, includeTitle: false,
-    allowPlanner: true, allowAuditor: true, observationGuidance: [],
+    allowPlanner: true, allowAuditor: true, decisionGuidance: [],
   });
 }
 
@@ -139,7 +139,7 @@ test("scope and registry order plus serialized canonical-scope restoration prese
     requestId: f.request.requestId, policy: first.current().policy,
   });
   expect(restored.current().state).toEqual(first.current().state);
-  const result = { outcome: "succeeded", observedEffect: "observation", summary: "Read the selected source." };
+  const result = { outcome: "succeeded", summary: "Read the selected source." };
   for (const ledger of [first, restored]) {
     expect(await ledger.apply({ expectedHead: ledger.current(), command: {
       authority: "runtime", type: "settle_capability_execution", callId: call.callId,

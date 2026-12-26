@@ -1,4 +1,8 @@
+import type { ChatMessage } from "../../../model-gateway/types.js";
 import { emitRuntimeStatus } from "../../events/runtime-status.js";
+import { ModelInputBudgetExceededError } from "../../context/request-context-budget.js";
+import { createOutputRetryClaim } from "../../model/provider-completion.js";
+import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
 import {
   invokeStructuredModelStep,
   StructuredModelInvalidOutputError,
@@ -9,9 +13,10 @@ import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import type { RequestRoleExecutionHandoff } from "../../request/result.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import {
-  parseExecutionAgentAuditObjective,
+  type AuditorAssignment, parseExecutionAgentAuditObjective,
 } from "./contracts.js";
-import { buildAuditorDecisionInput } from "./input.js";
+import { buildAuditorDecisionInput, resolveAuditorBudget } from "./input.js";
+import { createAuditorSourceLookup } from "./source-lookup.js";
 import { parseAuditorDecisionOutput } from "./parser.js";
 import { projectAuditorAssignment } from "./projection.js";
 import { projectAuditorInputState } from "./audit-input-state.js";
@@ -71,11 +76,7 @@ export const EXECUTION_AGENT_AUDITOR_EXECUTOR: RoleExecutor<
           )
         ).selectedEvidenceIds;
       assignment = bindAuditorEvidence(assignment, source, selectedIds);
-      const decision = await invokeAuditorPhase(
-        context,
-        buildAuditorDecisionInput(context, assignment, "review"),
-        (text) => parseAuditorDecisionOutput(text, assignment),
-      );
+      const decision = await reviewSelectedEvidence(context, head, assignment);
       traceDebug("runtime.auditor", "review.completed", {
         requestId: context.requestId,
         callId: call.callId,
@@ -107,10 +108,48 @@ export const EXECUTION_AGENT_AUDITOR_EXECUTOR: RoleExecutor<
   },
 });
 
+type AuditorInput = ReturnType<typeof buildAuditorDecisionInput>;
+
+async function reviewSelectedEvidence(
+  request: RequestExecutionScope, head: RoleCallLedgerHead, assignment: AuditorAssignment,
+) {
+  let lookup = createAuditorSourceLookup(head, assignment, resolveAuditorBudget(request));
+  const takeOutputRetry = createOutputRetryClaim();
+  const excerpts: ChatMessage[] = [];
+  for (;;) {
+    const input = buildAuditorDecisionInput(request, assignment, "review", { offer: lookup?.offer, excerpts });
+    const parseLookup = lookup?.parse;
+    let parsedOutput = false;
+    try {
+      const next = await invokeAuditorPhase(request, input, text => {
+        parsedOutput = true;
+        return parseAuditorDecisionOutput(text, assignment, parseLookup && (record => parseLookup(record, excerpts.length)));
+      }, takeOutputRetry);
+      if ("verdict" in next) return next;
+      if (!lookup) throw new Error("auditor_lookup_not_offered");
+      excerpts.push(lookup.collect(next));
+      if (!lookup.offer.remainingLookups) lookup = undefined;
+    } catch (error) {
+      // Only reduce optional context before dispatch. Never restart a repair or a provider failure.
+      if (parsedOutput || !isReviewAdmissionOverflow(error)) throw error;
+      if (excerpts.length > 1) excerpts.shift();
+      else if (lookup) lookup = undefined;
+      else if (excerpts.length) excerpts.shift();
+      else throw error;
+    }
+  }
+}
+
+function isReviewAdmissionOverflow(error: unknown) {
+  return error instanceof ModelInputBudgetExceededError &&
+    error.message === "request_context_final_envelope_exceeds_window";
+}
+
 async function invokeAuditorPhase<T>(
   request: RequestExecutionScope,
-  input: ReturnType<typeof buildAuditorDecisionInput>,
+  input: AuditorInput,
   parse: (text: string) => StructuredModelParseResult<T>,
+  takeOutputRetry?: () => boolean,
 ): Promise<T> {
   traceDebug("runtime.auditor", "phase.started", {
     requestId: request.requestId,
@@ -133,6 +172,7 @@ async function invokeAuditorPhase<T>(
     format: input.format,
     messages: input.context.messages,
     contextRetention: "exact",
+    takeOutputRetry,
     timeoutReason: "auditor_decision_timeout",
     invalidOutputReason: "invalid_auditor_decision",
     parse,

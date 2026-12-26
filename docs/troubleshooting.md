@@ -83,6 +83,24 @@ unavailable, inspect the Runtime trace for `runtime.long_term_memory` diagnostic
 The normal final response should still complete because memory failures are
 isolated from response delivery.
 
+## ABot Studio Reports `automation_contract_changed`
+
+Studio checks the tool and model contracts pinned at publication before a run
+starts. Removing the plugin `effect` field changes that contract for workflows
+that use plugin operations, including tools assigned to an agent. A mismatch
+blocks the run before any workflow step executes. Replaying an older run still
+checks its original revision.
+
+1. Open the workflow in **ABot Studio**. Review its steps, selected operations
+   and permissions. Check for unpublished draft changes before proceeding.
+2. For a folder source, enter patterns under **Exclude outputs and archive paths**
+   for any generated files or archives. For example, use `reports/**` if the
+   workflow saves reports there. A plugin step requires an exclusion because
+   generated files can otherwise trigger another run.
+3. Choose **Save draft** to create a new revision, then **Check** and **Publish**.
+   Start a new run using that revision. Existing run reports retain their
+   original receipts.
+
 ## Runtime Connects But App Requests Do Not Arrive
 
 The runtime bridge client connects outbound to `agentBridgeUrl`. Make sure the

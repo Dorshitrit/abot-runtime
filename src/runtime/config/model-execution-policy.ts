@@ -13,8 +13,10 @@ export { REQUEST_EXECUTION_POLICY_IDS, DEFAULT_REQUEST_EXECUTION_POLICY_ID,
 
 export const MODEL_TABLE_ACCESS_SETTINGS = Object.freeze(["enabled", "disabled"] as const);
 export const MODEL_TABLE_ACCESS_DESCRIPTION =
-  "When Tables is enabled for the environment, set enabled on a Supervisor-Worker profile to read and manage " +
-  "personal tables and their trash. Supervisor-Worker defaults to off and cannot access Agent Notes. " +
+  "Tables access defaults to off for Supervisor-Worker profiles. To read and manage personal tables and their trash, " +
+  "enable access in the environment and set this profile to enabled. " +
+  "For its first decision, the Supervisor may see whether active tables exist and whether Agent Notes contain text. " +
+  "Neither the Supervisor nor its Workers can read or edit Agent Notes. " +
   "The Execution Agent follows the environment setting. Set disabled to block Tables and Agent Notes for this profile.";
 
 type ModelTableAccess = (typeof MODEL_TABLE_ACCESS_SETTINGS)[number];

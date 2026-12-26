@@ -51,7 +51,7 @@ test("C14/C20: ASK persists only the prepared action and resumes without authori
   ).toHaveLength(1);
   expect(fixture.performed).toHaveBeenCalledExactlyOnceWith(
     "capability-execution-1",
-    { target: "chosen/report.txt" },
+    { scope: "project", target: "chosen/report.txt" },
   );
 });
 

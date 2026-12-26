@@ -18,8 +18,6 @@ describe("tool execution flow", () => {
             return {
               ok: true,
               content: "ok",
-              progress: true,
-              producedNewInformation: true,
             };
           },
         },
@@ -29,31 +27,27 @@ describe("tool execution flow", () => {
     expect(receivedModelInvoker).toBe(modelInvoker);
   });
 
-  test("dispatches tool call to implementation", async () => {
+  test.each([true, false])("accepts a minimal plugin result with ok=%s", async (ok) => {
     const executed = await executeToolCall(
       { tool: "web_search", params: { query: "openai" } },
       {
         implementations: {
           web_search: async (params) => ({
-            ok: true,
+            ok,
             content: `result for ${(params.query as string) || ""}`,
-            progress: true,
-            producedNewInformation: true,
           }),
         },
       },
     );
 
     expect(executed).toEqual({
-      ok: true,
+      ok,
       tool: "web_search",
       content: "result for openai",
-      progress: true,
-      producedNewInformation: true,
     });
   });
 
-  test("preserves explicit mutation evidence from tool output", async () => {
+  test("discards legacy progress flags and preserves the plugin's data payload", async () => {
     const executed = await executeToolCall(
       { tool: "write_file", params: { path: "memory/a.txt", content: "a" } },
       {
@@ -69,11 +63,13 @@ describe("tool execution flow", () => {
       },
     );
 
-    expect(executed.ok).toBe(true);
-    expect(executed.data?.mutationEvidence).toBe(true);
+    expect(executed).toEqual({
+      ok: true, tool: "write_file", content: "write ok",
+      data: { mutationEvidence: true },
+    });
   });
 
-  test("preserves observation metadata from tool output", async () => {
+  test("passes legacy observation metadata through as ordinary data", async () => {
     const executed = await executeToolCall(
       { tool: "memory_search", params: { query: "name" } },
       {
@@ -81,8 +77,6 @@ describe("tool execution flow", () => {
           memory_search: async () => ({
             ok: true,
             content: "My name is Test User.",
-            progress: true,
-            producedNewInformation: true,
             data: {
               hasData: true,
               observationMeta: {
@@ -110,8 +104,8 @@ describe("tool execution flow", () => {
 
     expect(executed.ok).toBe(false);
     expect(executed.content).toBe("Tool missing_tool not implemented");
-    expect(executed.progress).toBe(false);
-    expect(executed.producedNewInformation).toBe(false);
+    expect(executed).not.toHaveProperty("progress");
+    expect(executed).not.toHaveProperty("producedNewInformation");
     expect(executed.errorCode).toBe("not_implemented");
   });
 
@@ -130,15 +124,15 @@ describe("tool execution flow", () => {
     expect(executed.ok).toBe(false);
     expect(executed.error).toBe("network down");
     expect(executed.content).toBe("network down");
-    expect(executed.progress).toBe(false);
-    expect(executed.producedNewInformation).toBe(false);
+    expect(executed).not.toHaveProperty("progress");
+    expect(executed).not.toHaveProperty("producedNewInformation");
     expect(executed.errorCode).toBe("tool_execution_failed");
   });
 
   test("reports only bounded outcome metadata when an aborted implementation settles later", async () => {
     const controller = new AbortController();
-    let finish!: (value: { ok: boolean; content: string; producedNewInformation: boolean }) => void;
-    const implementation = new Promise<{ ok: boolean; content: string; producedNewInformation: boolean }>(
+    let finish!: (value: { ok: boolean; content: string }) => void;
+    const implementation = new Promise<{ ok: boolean; content: string }>(
       (resolve) => { finish = resolve; },
     );
     let settlement: Promise<unknown> | undefined;
@@ -149,20 +143,20 @@ describe("tool execution flow", () => {
     });
     controller.abort();
     expect((await publicResult).errorCode).toBe("request_aborted");
-    finish({ ok: true, content: "private file contents", producedNewInformation: true });
+    finish({ ok: true, content: "private file contents" });
     expect(await settlement).toEqual({ status: "fulfilled", ok: true });
   });
 
-  test("rejects an implementation result that omits the mandatory contract", async () => {
+  test.each([
+    { content: "no status" },
+    { ok: true },
+    { ok: "true", content: "invalid status" },
+  ])("rejects an implementation result with an invalid contract %#", async (invalid) => {
     const executed = await executeToolCall(
       { tool: "invalid_tool", params: {} },
       {
         implementations: {
-          invalid_tool: async () =>
-            ({
-              content: "untrusted result",
-              producedNewInformation: true,
-            }) as never,
+          invalid_tool: async () => invalid as never,
         },
       },
     );
@@ -170,10 +164,7 @@ describe("tool execution flow", () => {
     expect(executed).toMatchObject({
       ok: false,
       tool: "invalid_tool",
-      content:
-        "tool implementations must return ok, content, and producedNewInformation",
-      progress: false,
-      producedNewInformation: false,
+      content: "tool implementations must return ok and content",
       errorCode: "tool_result_invalid",
     });
   });
@@ -199,11 +190,11 @@ describe("tool execution flow", () => {
       },
     );
 
+    expect(executed).not.toHaveProperty("progress");
+    expect(executed).not.toHaveProperty("producedNewInformation");
     expect(executed).toMatchObject({
       ok: false,
       tool: "exec",
-      progress: false,
-      producedNewInformation: false,
       actions: [{ type: "unknown", details: "mkdir existing" }],
       exitCode: 1,
       stdout: "(empty)",
@@ -226,8 +217,6 @@ describe("tool execution flow", () => {
           write_file: async () => ({
             ok: true,
             content: "write ok",
-            progress: true,
-            producedNewInformation: true,
             actions: [
               {
                 type: "establish_target",
@@ -240,18 +229,17 @@ describe("tool execution flow", () => {
       },
     );
 
-    const progressLog = log.mock.calls
+    const resultLog = log.mock.calls
       .map(([entry]) => String(entry))
-      .find((entry) => entry.includes('"event":"tool.progress.signal"'));
-    expect(progressLog).toBeDefined();
-    expect(JSON.parse(progressLog!)).toMatchObject({
+      .find((entry) => entry.includes('"event":"tool.execution.result"'));
+    expect(resultLog).toBeDefined();
+    expect(JSON.parse(resultLog!)).toMatchObject({
       tool: "write_file",
-      progress: true,
-      producedNewInformation: true,
+      ok: true,
       actionCount: 1,
       actionTypes: ["establish_target"],
     });
-    expect(progressLog).not.toContain(sensitiveTarget);
-    expect(progressLog).not.toContain(sensitiveDetails);
+    expect(resultLog).not.toContain(sensitiveTarget);
+    expect(resultLog).not.toContain(sensitiveDetails);
   });
 });

@@ -1,5 +1,6 @@
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { createStructuredDecisionEnvelopeSchema } from "../../model/structured-decision-envelope.js";
+import { selectedLookupVariants } from "../execution-agent/selected-result-lookup.js";
 import {
   projectAuditorEvidenceProjectionStatus,
   type AuditorAssignment,
@@ -9,6 +10,7 @@ import { getAuditorAdvisoryDescriptionMaxLength } from "./advisory-result-budget
 
 export function createAuditorDecisionFormat(
   assignment: AuditorAssignment,
+  allowLookup = false,
 ): ModelGatewayJsonSchemaFormat {
   const descriptionMaxLength =
     getAuditorAdvisoryDescriptionMaxLength(assignment);
@@ -75,7 +77,10 @@ export function createAuditorDecisionFormat(
       },
     }),
   ];
-  const schema = createStructuredDecisionEnvelopeSchema(variants);
+  const lookups = allowLookup
+    ? selectedLookupVariants({ auditId: common.auditId }, "selected inputs and outputs")
+    : [];
+  const schema = createStructuredDecisionEnvelopeSchema([...variants, ...lookups]);
   return Object.freeze({
     type: "json_schema" as const,
     name: "auditor_decision",

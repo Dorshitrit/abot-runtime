@@ -124,7 +124,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     const objective = "Inspect which local catalog format the request requires.";
     const summary = "The request calls for local JSON.";
     const { gateway } = await completeAfterRecall(template, [
-      decision({ action: "invoke_role", roleId: "worker", objective, workingDirectory: ".", workerCapabilityScope: { catalogGroupIds: ["read"] } }),
+      decision({ action: "invoke_role", roleId: "worker", objective, workerCapabilityScope: { catalogGroupIds: ["read"] } }),
       input => {
         expect(input.modelStep).toBe("worker.decision");
         return decision(workerFusedDecision({ ...input,
@@ -142,7 +142,10 @@ test.each(["first-system-only", "all-roles"] as const)(
     for (const { canonical, sent } of [
       checkedResponsePhase(gateway.exchanges, "supervisor_memory_candidates"), checkedResponsePhase(gateway.exchanges),
     ]) {
-      const [action, receipt, child, user] = canonical.messages.slice(-4);
+      const isAnswer = canonical.format === undefined;
+      const tail = canonical.messages.slice(-4);
+      const user = isAnswer ? tail[0] : tail[3];
+      const [action, receipt, child] = isAnswer ? tail.slice(1) : tail;
       if (action?.role !== "assistant" || receipt?.role !== "tool") throw new Error("Missing pre-Worker recall");
       expect(action.toolCalls).toMatchObject([{ callId: "recall-1", name: "recall_memory" }]);
       expect(JSON.parse(action.toolCalls![0]!.arguments)).toEqual({ action: "recall_memory", query });
@@ -155,8 +158,13 @@ test.each(["first-system-only", "all-roles"] as const)(
       const rendered = renderLlamaCppTemplate(sent.messages, template);
       expect(rendered.split(query)).toHaveLength(2);
       expect(rendered.split(child!.content)).toHaveLength(2);
-      expect(rendered).toContain(`<|start|>functions.recall_memory to=assistant<|message|>${receipt.content}<|end|>`
-        + `<|start|>user<|message|>${child!.content}<|end|><|start|>user<|message|>${prompt}<|end|>`);
+      const userTurn = `<|start|>user<|message|>${prompt}<|end|>`;
+      const results = `<|start|>functions.recall_memory to=assistant<|message|>${receipt.content}<|end|>`
+        + `<|start|>user<|message|>${child!.content}<|end|>`;
+      expect(rendered).toContain(results);
+      expect(rendered).toContain(userTurn);
+      if (isAnswer) expect(rendered.indexOf(userTurn)).toBeLessThan(rendered.indexOf(results));
+      else expect(rendered).toContain(results + userTurn);
     }
   },
 );

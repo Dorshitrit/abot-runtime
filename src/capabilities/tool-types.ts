@@ -1,4 +1,8 @@
 import type { ResultContent } from "./result-content.js";
+import type { ToolCatalogGroup } from "./tool-catalog-groups.js";
+import type { ToolDevelopmentRole, ToolRoutingCapability } from "./tool-routing-compatibility.js";
+export { isToolCatalogGroupId, TOOL_CATALOG_GROUP_ID_MAX_LENGTH, type ToolCatalogGroup } from "./tool-catalog-groups.js";
+export type { ToolDevelopmentRole, ToolRoutingCapability } from "./tool-routing-compatibility.js";
 import type { ToolResultBudget } from "./result-budget.js";
 import type { ToolControlsRefinement } from "./controls-refinement.js";
 import type { ToolExecutionAuthority, ToolExecutionBinding, ToolExecutionBindingContext } from "./tool-execution-binding.js";
@@ -41,7 +45,6 @@ export type {
   ToolNormalInvocationOperation,
   ToolOperationResultReference,
   ToolNormalInvocationOutputChannels,
-  ToolResultDataSchema,
   ToolNormalInvocationOutputChannelRole,
   ToolNormalInvocationPayload,
   ToolNormalInvocationPropertyInput,
@@ -49,36 +52,7 @@ export type {
   ToolNormalInvocationUnboundedStringInput,
 } from "./normal-invocation/contracts.js";
 
-export type ToolRoutingCapability =
-  | "filesystem_inspection"
-  | "filesystem_mutation"
-  | "semantic_lookup"
-  | "semantic_mutation"
-  | "web_lookup";
-
-export type ToolDevelopmentRole =
-  | "inspect"
-  | "establish"
-  | "mutate"
-  | "verify"
-  | "auxiliary";
-
-export const TOOL_CATALOG_GROUP_ID_MAX_LENGTH = 128;
-
-export type ToolCatalogGroup = string;
-
-export function isToolCatalogGroupId(
-  input: unknown,
-): input is ToolCatalogGroup {
-  return (
-    typeof input === "string" &&
-    input.length > 0 &&
-    input.length <= TOOL_CATALOG_GROUP_ID_MAX_LENGTH &&
-    /^[a-z0-9][a-z0-9._-]*$/u.test(input)
-  );
-}
-
-export type ToolExecutionEffect = "read_only" | "mutating" | "mixed";
+export type ToolExecutionEffect = import("./normal-invocation/contracts.js").ToolNormalInvocationEffect;
 
 /** Bounded, content-free evidence from an implementation after its public abort race. */
 export type ToolUnderlyingSettlement = Readonly<
@@ -193,10 +167,13 @@ export type ToolDefinition = {
   /** Search-only vocabulary. Never used as an instruction or to authorize an operation. */
   searchKeywords?: readonly string[];
   description?: string;
-  routingCapability: ToolRoutingCapability;
+  /** @deprecated Use catalogGroups for discovery. */
+  routingCapability?: ToolRoutingCapability;
+  /** @deprecated Omit in plugins. Only native tools may skip a redundant controls step. */
   controlsRefinement?: ToolControlsRefinement;
   catalogGroups?: ToolCatalogGroup[];
   executionEffect?: ToolExecutionEffect;
+  /** @deprecated Legacy metadata only. Role selection belongs to the model. */
   developmentRoles?: ToolDevelopmentRole[];
   eventPresentation?: ToolEventPresentation;
   params: Record<string, string>;
@@ -240,8 +217,13 @@ export type ToolAvailabilityEntry = Readonly<{
   summary: string;
   priority?: number;
   catalogGroups: readonly ToolCatalogGroup[];
-  effect: ToolExecutionEffect;
-  /** Same-owner reads whose declared result can supply an input for this operation. */
+  effect?: ToolExecutionEffect;
+}>;
+
+export type PluginToolAvailabilityEntry = Omit<ToolAvailabilityEntry, "effect"> & Readonly<{
+  /** @deprecated No longer populated. Use catalog terms and descriptions. */
+  priority?: number;
+  /** @deprecated No longer populated. Discover operations from the available tool catalog. */
   referenceSourceOperationIds?: readonly string[];
 }>;
 
@@ -251,7 +233,7 @@ export type ToolExecutionSharedState = {
   requestContext?: ToolExecutionRequestContext;
   requestAttachments?: readonly ToolRequestAttachment[];
   /** Read-only request-effective catalog; never projected to a model directly. */
-  availableTools?: readonly ToolAvailabilityEntry[];
+  availableTools?: readonly PluginToolAvailabilityEntry[];
   runtimePaths?: {
     rootDir?: string;
     runtimeDir?: string;
@@ -443,8 +425,10 @@ export type ToolImplementationOutput = ResultContent & {
   interruption?: "aborted";
   media?: readonly ToolImageEvidence[];
   ok: boolean;
+  /** @deprecated Omit this field. Report the operation outcome in ok and content. */
   progress?: boolean;
-  producedNewInformation: boolean;
+  /** @deprecated Omit this field. Return the actual result in content. */
+  producedNewInformation?: boolean;
   actions?: ToolActionSummary[];
   exitCode?: number;
   stdout?: string;
@@ -452,9 +436,13 @@ export type ToolImplementationOutput = ResultContent & {
   data?: {
     hasData?: boolean;
     itemCount?: number;
+    /** @deprecated Describe confirmed changes in content or change. */
     mutationEvidence?: boolean;
+    /** @deprecated Return observations in content or structured data. */
     currentStateEvidence?: boolean;
+    /** @deprecated Describe an unchanged result in content. */
     stateAlreadySatisfied?: boolean;
+    /** @deprecated Omit this field. The host controls retention. */
     observationMeta?: ToolObservationMeta;
     eventMeta?: ToolEventMetadata;
     [key: string]: unknown;

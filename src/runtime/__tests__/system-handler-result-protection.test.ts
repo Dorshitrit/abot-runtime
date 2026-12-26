@@ -205,7 +205,7 @@ test("a failed process check preserves sandbox writes separately from protected 
   expect(run).toHaveBeenCalledOnce();
   expect(receipt).toMatchObject({
     ok: false, errorCode: "system_result_protection_failed", exitCode: 7,
-    data: { mutationEvidence: true, appliedFiles: 1, changeSetId: "changes-1" },
+    data: { appliedFiles: 1, changeSetId: "changes-1" },
   });
   const expected = buildSystemProcessResult(testSystemTarget, processResult, "command_process_completion");
   expect(expected.change).toBeDefined();

@@ -77,7 +77,6 @@ test("disabled operations stay absent and legal groups remain bound to the avail
     availableChildRoleIds: fixture.input.availableChildRoleIds,
     availableWorkerCapabilityCatalog:
       fixture.input.availableWorkerCapabilityCatalog,
-    inheritedWorkingDirectory: "project",
   };
   expect(parsePlannerDecisionOutput(decision(["read"]), options)).toMatchObject(
     { ok: true },
@@ -103,6 +102,7 @@ test("missing registry metadata uses complete group fallback instead of invented
   expect(fixture.input.capabilityBrief.level).toBe("groups");
   const brief = fixture.input.context.messages.find(isCapabilityBriefMessage)!;
   expect(brief.content).toContain("memberCount=6");
+  expect(brief.content).not.toContain("effects=");
   expect(brief.content).not.toContain(fixture.entries[0]!.operationId);
 });
 

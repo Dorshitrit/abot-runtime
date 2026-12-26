@@ -2,7 +2,6 @@ import { projectInitialMemoryMessage } from "../long-term-memory/initial-context
 import { canRootReadSkills } from "./root-skill-read.js";
 import { isSupervisorSkillWriteCapabilityId } from "../orchestration/worker-capabilities/supervisor-skill-authority.js";
 import { isSupervisorSkillWriteSelection } from "../steps/supervisor-skill-authoring/contract.js";
-import { resolveRequestSteeringInbox } from "./request-steering.js";
 import type { RoleCallLedger, RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import {
   projectSupervisorCallIdentity,
@@ -30,26 +29,24 @@ export const SUPERVISOR_ROOT_CONTRACT: RequestRootContractAdapter =
     projectCallIdentity: projectSupervisorCallIdentity,
     projectResume: projectSupervisorResumeContext,
     async decide(request, options) {
-      if (hasSettledSupervisorSkillWrite(options.head)) return {
-        decision: { action: "respond" as const },
-        steeringVersion: resolveRequestSteeringInbox(request.requestSteering).snapshot().version,
-      };
+      const skillWriteSettled = hasSettledSupervisorSkillWrite(options.head);
+      const afterWrite = skillWriteSettled && !options.resume;
       const initialMemoryMessage = projectInitialMemoryMessage(options.head.state.initialMemory);
       const outcome = await runSupervisorDecision(request, {
         call: options.call,
         skillReadHead: options.head,
         memoryRecallCount: options.head.state.memoryRecalls.length,
-        allowSkillReads: canRootReadSkills(request, options.head, options.callFrame),
+        allowSkillReads: !afterWrite && canRootReadSkills(request, options.head, options.callFrame),
         remainingRoleCalls: options.head.policy.limits.maxCalls -
           options.head.state.calls.length,
         remainingCapabilityExecutions: options.head.policy.limits.maxCapabilityExecutions -
           options.head.state.capabilityExecutions.length,
         toolResults: options.toolResults,
-        includeAcknowledgement: options.includeAcknowledgement,
-        includeTitle: options.includeTitle,
+        includeAcknowledgement: !afterWrite && options.includeAcknowledgement,
+        includeTitle: !afterWrite && options.includeTitle,
         allowedRoleIds: options.allowedRoleIds,
         availableWorkerCapabilityCatalog: options.availableWorkerCapabilityCatalog,
-        availableSkillWriteOperationIds: options.availableSkillWriteOperationIds,
+        availableSkillWriteOperationIds: skillWriteSettled ? [] : options.availableSkillWriteOperationIds,
         ...(initialMemoryMessage ? { initialMemoryMessage } : {}),
         ...(options.memoryRecallMessage
           ? { memoryRecallMessage: options.memoryRecallMessage }
@@ -98,7 +95,7 @@ export const SUPERVISOR_ROOT_CONTRACT: RequestRootContractAdapter =
     },
   });
 
-/** A settled write is terminal even after approval restoration; pending writes stay pending. */
+/** Settlement consumes this request's save attempt, even after approval restoration. */
 function hasSettledSupervisorSkillWrite(head: RoleCallLedgerHead): boolean {
   return head.state.capabilityExecutions.some((execution) => {
     if (execution.callId !== head.state.rootCallId) return false;

@@ -1,6 +1,6 @@
 import { malformedConfigRaw } from "./raw-config-repair.js";
 import { escapeAttribute, escapeHtml, textOf } from "../../lib/text-format.js";
-import { tablesAccessScope } from "../tables/access.js";
+import { supervisorTablesAccessScope, tablesAccessScope } from "../tables/access.js";
 import {
   isConfigObject,
   MODEL_EXECUTION_ROUTES,
@@ -102,7 +102,7 @@ export function createConfigFieldRendering({
       </label>
       <div id="configModelTablesHelp" class="config-execution-route-copy">
         <strong>Requires Agent access in Tables for this environment.</strong>
-        <p>${escapeHtml(tablesAccessScope)} Supervisor models cannot access Agent Notes.</p>
+        <p>${escapeHtml(tablesAccessScope)} ${escapeHtml(supervisorTablesAccessScope)}</p>
         ${overridden ? "<p>The Runtime profile controls this setting. Edit it in Raw JSON.</p>" : ""}
       </div>
     `;

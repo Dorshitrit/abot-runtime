@@ -1,6 +1,9 @@
 import { collectDecisionMaxLengthConstraints, projectStrictControlsSchema } from "../../model/decision-schema.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
-import { invokeStructuredModelStep } from "../../model/invoke-structured-step.js";
+import { invokeStructuredModelStep, type StructuredModelParseResult } from "../../model/invoke-structured-step.js";
+import { createOutputRetryClaim } from "../../model/provider-completion.js";
+import { hasDuplicateJsonObjectMembers } from "../../model/json-object-members.js";
+import type { ControlsLookupRequest } from "./controls-lookup.js";
 import {
   createStructuredDecisionEnvelopeSchema,
   readStructuredDecisionEnvelope,
@@ -73,7 +76,7 @@ function canExecuteWithSelectedControls(
 
 /**
  * Loads guidance for staged capabilities, then asks the same Execution Agent
- * to complete only their remaining controls. Ordinary observations already
+ * to complete only their remaining controls. Fully selected operations already
  * received their guidance at decision and need no second model step. Identity,
  * selection controls, and ordering remain immutable. This is not a child-role call.
  */
@@ -189,17 +192,7 @@ export async function refineExecutionCapabilityInvocations(
     format,
     instructions,
   });
-  const refined = await invokeStructuredModelStep({
-    request,
-    modelStep: CAPABILITY_CONTROLS_MODEL_STEP,
-    format,
-    messages: input.messages,
-    contextCompaction: input.contextCompaction,
-    boundSteeringVersion: options.steeringSnapshot.version,
-    timeoutReason: "execution_capability_refinement_timeout",
-    invalidOutputReason: "invalid_execution_capability_refinement",
-    parse: (text) => parseControlsRefinement(text, pending),
-  });
+  const refined = await completeControls(request, options, pending, input, format);
   const byIndex = new Map<number, CapabilityControls>();
   for (const entry of refined) {
     byIndex.set(entry.index, entry.controls);
@@ -211,8 +204,39 @@ export async function refineExecutionCapabilityInvocations(
   );
 }
 
+async function completeControls(
+  request: RequestExecutionScope, options: RefineExecutionCapabilityInvocationsOptions,
+  pending: readonly PendingRefinement[], input: ReturnType<typeof buildExecutionControlsRefinementInput>,
+  format: ModelGatewayJsonSchemaFormat,
+) {
+  const { lookup } = input;
+  const contextCompaction = lookup.withOffer(input.contextCompaction,
+    variants => createControlsRefinementFormat(pending, variants));
+  let timeoutRetryAvailable = true;
+  const takeOutputRetry = createOutputRetryClaim();
+  for (;;) {
+    const result = await invokeStructuredModelStep({
+      request, modelStep: CAPABILITY_CONTROLS_MODEL_STEP, format, contextCompaction,
+      takeControlsTimeoutRetry() {
+        const available = timeoutRetryAvailable;
+        timeoutRetryAvailable = false;
+        return available;
+      },
+      takeOutputRetry,
+      messages: input.messages,
+      boundSteeringVersion: options.steeringSnapshot.version,
+      timeoutReason: "execution_capability_refinement_timeout",
+      invalidOutputReason: "invalid_execution_capability_refinement",
+      parse: text => parseControlsRefinement(text, pending, lookup),
+    });
+    if (!("action" in result)) return result;
+    lookup.collect(result);
+  }
+}
+
 function createControlsRefinementFormat(
   pending: readonly PendingRefinement[],
+  lookups: readonly Record<string, unknown>[] = [],
 ): ModelGatewayJsonSchemaFormat {
   const decision = exactObject({
     invocations: exactObject(
@@ -227,7 +251,7 @@ function createControlsRefinementFormat(
       ),
     ),
   });
-  const schema = createStructuredDecisionEnvelopeSchema([decision]);
+  const schema = createStructuredDecisionEnvelopeSchema([decision, ...lookups]);
   return {
     type: "json_schema",
     name: "execution_capability_controls",
@@ -240,27 +264,19 @@ function createControlsRefinementFormat(
 function parseControlsRefinement(
   text: string,
   pending: readonly PendingRefinement[],
-):
-  | Readonly<{
-      ok: true;
-      decision: readonly ParsedRefinementEntry[];
-    }>
-  | Readonly<{
-      ok: false;
-      stage: "json_envelope" | "domain_parser";
-      issues: readonly Readonly<{
-        code: string;
-        path: string;
-        message: string;
-      }>[];
-    }> {
+  lookup: ReturnType<typeof buildExecutionControlsRefinementInput>["lookup"],
+): StructuredModelParseResult<readonly ParsedRefinementEntry[] | ControlsLookupRequest> {
   let decoded: unknown;
   try {
     decoded = JSON.parse(text.trim());
   } catch {
     return refinementFailure("json_envelope", "output_not_json", "decision");
   }
+  if (hasDuplicateJsonObjectMembers(text)) {
+    return refinementFailure("json_envelope", "refinement_envelope_invalid", "decision");
+  }
   const decision = readStructuredDecisionEnvelope(decoded);
+  if (decision && Object.hasOwn(decision, "action")) return lookup.parse(decision);
   const invocations = decision ? asRecord(decision.invocations) : undefined;
   if (
     !decision ||

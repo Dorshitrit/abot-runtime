@@ -54,14 +54,14 @@ function assertNoCompaction(
 }
 
 describe("Supervisor artifact paths across actual model attempt admission", () => {
-  test.each(["routing", "directory"] as const)(
+  test.each(["routing", "scope"] as const)(
     "drops optional paths before %s repair without consuming absent compaction sources",
     async (repairPhase) => {
       const options = {
         repairPhase,
         methodology: "fixture method " + "m".repeat(100),
         calibration: "fixture calibration " + "c".repeat(100),
-        ...(repairPhase === "directory"
+        ...(repairPhase === "scope"
           ? { objective: "Update the saved summary. " + "א".repeat(7000) }
           : {}),
       };

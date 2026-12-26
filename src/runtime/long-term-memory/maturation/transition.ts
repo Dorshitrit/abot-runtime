@@ -14,6 +14,7 @@ import { assertLearningReceiptCapacity } from "./receipt-capacity.js";
 import { canPromoteLearningCandidate, hasFreshCandidateReinforcement } from "./candidate-promotion.js";
 import { advanceLearningReinforcements, bindLearningMemorySource } from "./evidence.js";
 import { canCommitLearningReplacement, prepareLearningMemoryUpdate, updateMemoryReviewDeadline } from "./memory-update.js";
+import { conversationWriteFields } from "../conversation-write.js";
 
 export function commitLearningDecisions(options: {
   current: LongTermMemoryRepositorySnapshot;
@@ -72,7 +73,11 @@ export function commitLearningDecisions(options: {
     }
     const memoryId = candidate.replacement?.id ?? id;
     const replaced = records.get(memoryId);
+    const author = source?.kind === "passive_response"
+      ? { sessionId: source.sourceSessionId, requestId: source.sourceRequestId }
+      : undefined;
     records.set(memoryId, { id: memoryId, content: candidate.content, tags: candidate.tags, provenance: source!,
+      ...conversationWriteFields(author, candidate.content, replaced),
       automaticManagement: "allowed", observationSources: candidate.sources.filter((entry): entry is ObservationMemorySource => entry.kind === "passive_observation"), reconsiderAt: candidate.reconsiderAt,
       createdAt: replaced?.createdAt ?? new Date(now).toISOString(), updatedAt: nextVersionTime(replaced?.updatedAt ?? candidate.createdAt, now) });
     vectors.set(memoryId, { ...vector, memoryId });

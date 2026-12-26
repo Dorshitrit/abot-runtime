@@ -16,6 +16,7 @@ export type CommandProjectTarget = ResolvedRuntimeToolPath & {projectIdentity?: 
 
 export type SandboxChangeDelivery = Pick<SandboxCommandResult, "appliedFiles" | "changeSetId"> & {
   appliedPaths?: Set<string>;
+  directoriesChanged?: true;
   fileVersions?: Map<string, string>;
   remainingChanges?: SandboxWorkspaceReceipt["remainingChanges"];
 };
@@ -35,17 +36,17 @@ export async function prepareCommandProject(target: CommandProjectTarget, host: 
   if (automatic && !expected) throw new Error("sandbox_project_source_changed");
   const source = await realpath(target.rootPath);
   const sourceIsAgentWork = await isConfiguredAgentWorkSource(expected, host.agentWorkDir);
-  const exclusions = [...(host.protectedPaths ?? [])];
+  const protectedPaths = [...(host.protectedPaths ?? [])];
   if (host.runtimeStateRoot) {
     const state = await realpath(host.runtimeStateRoot);
     const sourceInsideRuntimeState = isWithin(state, source);
     // The default agent work folder lives inside runtime state; only that configured folder may be a source there.
     if (sourceInsideRuntimeState && !sourceIsAgentWork) throw new Error("sandbox_workspace_protected_root");
-    if (!sourceInsideRuntimeState) exclusions.push(state);
+    if (!sourceInsideRuntimeState) protectedPaths.push(state);
   }
   const relativeCwd = target.relativePath.replaceAll("\\", "/") || ".";
   const workspace = await stageSandboxWorkspace({sourceRoot: source, relativeCwd, scratchParent: scratch,
-    stateDir: host.stateDir, signal, protectedPaths: exclusions, selectedProject: expected,
+    stateDir: host.stateDir, signal, protectedPaths, selectedProject: expected,
     ...(sourceIsAgentWork ? {trustedAgentWorkRoot: source} : {})});
   async function save(output: readonly GuestChange[], signal: AbortSignal, directories?: DirectoryChanges): Promise<SandboxChangeDelivery> {
     if (!automatic) {
@@ -56,8 +57,10 @@ export async function prepareCommandProject(target: CommandProjectTarget, host: 
     }
     if (!await isCurrentWritebackSource(expected, host)) throw new Error("sandbox_project_source_changed");
     await request?.assertSessionLive?.();
-    const appliedPaths = await syncWorkspace(source, workspace.baseline, output, directories, scratch, signal);
-    return {appliedPaths, ...(appliedPaths.size ? {appliedFiles: appliedPaths.size} : {})};
+    const {appliedPaths, directoriesChanged} = await syncWorkspace(source, workspace.baseline, output, directories, scratch, signal);
+    return {appliedPaths, ...(appliedPaths.size ? {appliedFiles: appliedPaths.size} : {}),
+      ...(directoriesChanged ? {directoriesChanged: true} : {})};
   }
-  return {workspace, save, relativeCwd, excludedInputs: Object.values(workspace.receipt.omitted).reduce((a, b) => a+b, 0)};
+  const {exclusions} = workspace.receipt;
+  return {workspace, save, relativeCwd, exclusions, excludedInputs: exclusions.reduce((sum, entry) => sum + entry.count, 0)};
 }

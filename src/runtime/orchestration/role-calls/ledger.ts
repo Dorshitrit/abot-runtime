@@ -623,9 +623,6 @@ function projectRejectedCommand(
       ...(command.outcome === "succeeded" || command.outcome === "failed"
         ? { attemptedOutcome: command.outcome }
         : {}),
-      ...(isCapabilityObservedEffect(command.observedEffect)
-        ? { attemptedObservedEffect: command.observedEffect }
-        : {}),
     });
   }
   return Object.freeze({});
@@ -644,15 +641,4 @@ function isCapabilityEffect(
   input: unknown,
 ): input is "observation" | "mutation" | "mixed" {
   return input === "observation" || input === "mutation" || input === "mixed";
-}
-
-function isCapabilityObservedEffect(
-  input: unknown,
-): input is "none" | "observation" | "mutation" | "indeterminate" {
-  return (
-    input === "none" ||
-    input === "observation" ||
-    input === "mutation" ||
-    input === "indeterminate"
-  );
 }

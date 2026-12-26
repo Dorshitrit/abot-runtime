@@ -163,7 +163,6 @@ describe("semantic compaction dependency continuity", () => {
       });
       return Object.freeze({
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "The grounded artifact body was authored.",
       });
     });
@@ -216,7 +215,6 @@ async function registerCheckpoint(
     callId: call.callId,
     executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: marker,
     exactResult: {
       kind: "generic_capability_result_v1",

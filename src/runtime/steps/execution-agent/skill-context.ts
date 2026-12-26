@@ -70,7 +70,7 @@ export function createSkillCatalogProjection(params: {
     const result = execution.exactResult;
     if (!isSuccessfulCoreSkillRead(execution.capabilityId, execution.outcome, result)) continue;
     if (result?.kind !== "registered_tool_execution_result_v1") continue;
-    // A clipped result, summary or lookup excerpt cannot match the full native receipt.
+    // A summary or lookup excerpt cannot match the full native receipt.
     const full = buildExecutionCapabilityResultMessage(params.head, execution, "model");
     sources.push({ role: "tool", content: full.content, documents: readDocuments(result.result.content) });
   }

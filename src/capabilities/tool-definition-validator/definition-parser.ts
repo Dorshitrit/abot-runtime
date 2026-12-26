@@ -3,13 +3,12 @@ import { isToolControlsRefinement } from "../controls-refinement.js";
 import { parseRequestExecutionPolicies } from "../../shared/request-execution-policy.js";
 import { parseRequestBindingRequirement } from "../tool-request-discovery.js";
 import type { ToolDefinition } from "../tool-types.js";
+import { parseToolCatalogGroups } from "../tool-catalog-groups.js";
+import { isDevelopmentRole, isRoutingCapability } from "../tool-routing-compatibility.js";
 import {
-  isDevelopmentRole,
   isExecutionEffect,
-  isRoutingCapability,
   parseParamsByCommand,
   parseRuntimePathBindings,
-  parseToolCatalogGroups,
   parseToolSearchKeywords,
 } from "./definition-fields.js";
 import { parseEventPresentation } from "./event-presentation.js";
@@ -49,7 +48,7 @@ export function parseToolDefinition(raw: unknown): ToolDefinition {
   if (!hasSupportedPluginDescription(pluginDescription)) {
     throw new Error(`Invalid tool definition for ${name} (pluginDescription)`);
   }
-  if (!isRoutingCapability(routingCapability)) {
+  if (routingCapability !== undefined && !isRoutingCapability(routingCapability)) {
     throw new Error(`Invalid tool definition for ${name} (routingCapability)`);
   }
   if (
@@ -102,15 +101,11 @@ export function parseToolDefinition(raw: unknown): ToolDefinition {
       `${name}.requiredPermissionMode`,
     ),
     ...(typeof description === "string" ? { description } : {}),
-    routingCapability,
-    ...(controlsRefinement !== undefined
+    ...(pluginName === undefined && controlsRefinement === "mechanical_when_complete"
       ? { controlsRefinement }
       : {}),
-    catalogGroups: parseToolCatalogGroups(name, catalogGroups),
+    catalogGroups: parseToolCatalogGroups(catalogGroups, `Invalid tool definition for ${name} (catalogGroups)`) ?? ["other"],
     ...(executionEffect ? { executionEffect } : {}),
-    ...(Array.isArray(developmentRoles)
-      ? { developmentRoles: [...developmentRoles] }
-      : {}),
     ...(parsedEventPresentation
       ? { eventPresentation: parsedEventPresentation }
       : {}),

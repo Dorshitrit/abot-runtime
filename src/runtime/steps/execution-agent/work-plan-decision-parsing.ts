@@ -1,4 +1,3 @@
-import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
 import type {
   ExecutionAgentDecisionContractOptions,
   ExecutionAgentDecisionParseResult,
@@ -6,22 +5,14 @@ import type {
 import { canCarryWorkPlanReport, parseExecutionWorkPlanReport } from "./work-plan-contract.js";
 
 export function parseDecisionWithWorkPlan(
-  text: string,
+  record: Record<string, unknown>,
   options: ExecutionAgentDecisionContractOptions,
   parseAction: (
-    text: string,
+    action: Record<string, unknown>,
     options: ExecutionAgentDecisionContractOptions,
   ) => ExecutionAgentDecisionParseResult,
 ): ExecutionAgentDecisionParseResult {
-  let value: unknown;
-  try {
-    value = JSON.parse(text.trim());
-  } catch {
-    return parseAction(text, options);
-  }
-  const record = readStructuredDecisionEnvelope(value);
-  if (!record || !Object.hasOwn(record, "workPlan"))
-    return parseAction(text, options);
+  if (!Object.hasOwn(record, "workPlan")) return parseAction(record, options);
   if (!canCarryWorkPlanReport(record.action))
     return {
       ok: false,
@@ -52,7 +43,7 @@ export function parseDecisionWithWorkPlan(
       ],
     };
   const { workPlan: _report, ...action } = record;
-  const parsed = parseAction(JSON.stringify({ decision: action }), options);
+  const parsed = parseAction(action, options);
   if (!parsed.ok) return parsed;
   return {
     ok: true,

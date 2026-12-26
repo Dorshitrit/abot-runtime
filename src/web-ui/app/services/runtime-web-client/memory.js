@@ -1,10 +1,19 @@
 export function createLongTermMemoryRequests({
   requestApi,
+  getConfig,
   getEnvironmentId,
   environmentQuery,
   onMemoryDeleted = async () => {},
 }) {
   return Object.freeze({
+    supportsSessionMemories: () => getConfig?.()?.backend === "runtime",
+    listSessionMemories({ environmentId = getEnvironmentId(), sessionId, signal }) {
+      return requestApi(
+        `/chat/sessions/${encodeURIComponent(sessionId)}/memories?environment=${environmentQuery(environmentId)}`,
+        { signal, cache: "no-store" },
+      );
+    },
+
     loadLongTermMemoryStatus(environmentId = getEnvironmentId()) {
       return requestApi(
         `/runtime/memory?environment=${environmentQuery(environmentId)}`,

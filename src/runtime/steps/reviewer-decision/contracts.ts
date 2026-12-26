@@ -9,6 +9,7 @@ import {
   ROLE_CALL_REVIEWER_VERDICT_MAX_REFS_PER_GAP,
   ROLE_CALL_REVIEWER_VERDICT_REFERENCE_MAX_LENGTH,
   type RoleCapabilityResultReference,
+  type RoleCapabilityExecution,
   type RoleCallFrame,
   type RoleCallReviewerVerdictGap,
 } from "../../orchestration/role-calls/index.js";
@@ -58,11 +59,7 @@ export type ReviewerFactStatus =
   | "informational";
 
 export type ReviewerEvidenceOutcome = "succeeded" | "failed";
-export type ReviewerEvidenceEffect =
-  | "none"
-  | "observation"
-  | "mutation"
-  | "indeterminate";
+export type ReviewerFileWrites = ReadonlyMap<string, Readonly<{ paths: readonly string[]; omitted: number }>>;
 export type ReviewerFreshnessStatus =
   | "not_required"
   | "current"
@@ -76,9 +73,10 @@ export type ReviewerSubject = Readonly<{
 
 export type ReviewerEvidence = Readonly<{
   evidenceRef: string;
+  /** Parallel results share their originating activation. */
+  attempt?: Pick<RoleCapabilityExecution, "callId" | "invocationAttempt">;
   kind: string;
   outcome: ReviewerEvidenceOutcome;
-  effect: ReviewerEvidenceEffect;
   subjectRefs: readonly string[];
   summary: string;
   references?: readonly RoleCapabilityResultReference[];

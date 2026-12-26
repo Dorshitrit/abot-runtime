@@ -1,10 +1,11 @@
 import { lstat, readFile, realpath, statfs } from "node:fs/promises";
 import { dirname } from "node:path";
+import { discoverAlternativeSelections } from "./alternatives.js";
 import { discoverCoreutilsAliases } from "./coreutils.js";
 import { discoverPythonRoots } from "./python.js";
 import { verifyLinuxCommandCgroup } from "./cgroup.js";
 import { endianness } from "node:os";
-import { mountedExecutable, systemDirectoryTree, systemPath, verifyBubblewrapOptions } from "./tools.js";
+import { discoverFileMagic, mountedExecutable, systemDirectoryTree, systemPath, verifyBubblewrapOptions } from "./tools.js";
 import { linuxSandboxError, linuxSystemRoots, type LinuxSandboxInput, guestWorkingDirectory } from "./plan.js";
 import type { LinuxSandboxArch } from "./seccomp.js";
 
@@ -70,13 +71,15 @@ async function guestRequirements(directory?: string) {
     }
     const mounts = mountPoints(mountInfo);
     paths.push(...await discoverPythonRoots(arch, mounts));
+    paths.push(...await discoverFileMagic(mounts));
     const coreutilsAliases = await discoverCoreutilsAliases();
     const interpreter = roots.libraries + (arch === "x64" ? "/ld-linux-x86-64.so.2" : "/ld-linux-aarch64.so.1");
     await Promise.all(["/usr/bin/env", "/usr/bin/node", "/usr/bin/npm", interpreter].map(path => mountedExecutable(path, paths, coreutilsAliases)));
     if (mounts.some(mount => [...paths, scratch].some(path => mount.startsWith(path + "/")))) {
       throw linuxSandboxError("unexpected_submount");
     }
-    return { arch, roots: paths, group, coreutilsAliases };
+    const alternativeSelections = await discoverAlternativeSelections(paths, coreutilsAliases);
+    return { arch, roots: paths, group, coreutilsAliases, alternativeSelections };
   } catch (error) {
     if ((error as Error).message.startsWith("sandbox_linux_")) throw error;
     throw linuxSandboxError((error as NodeJS.ErrnoException).code === "ENOENT" ? "tools_or_scratch_missing" : "preflight_failed", error);

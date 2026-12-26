@@ -102,9 +102,13 @@ describe("semantic state Agent Plugin parity", () => {
       "memory_add",
       "memory_delete",
     ]);
+    expect(extension.catalogGroups).toEqual(["memory"]);
+    for (const capability of Object.values(extension.capabilities)) {
+      expect(capability).not.toHaveProperty("routingCapability");
+      expect(capability).not.toHaveProperty("developmentRoles");
+      for (const operation of Object.values(capability.operations)) expect(operation).not.toHaveProperty("effect");
+    }
     expect(extension.capabilities.memory_get).toMatchObject({
-      routingCapability: "semantic_lookup",
-      developmentRoles: ["inspect"],
       skills: ["memory_lookup_skill"],
       operations: {
         list_memory: {
@@ -117,7 +121,6 @@ describe("semantic state Agent Plugin parity", () => {
             },
             required: [],
           },
-          effect: "read_only",
           approval: "request_policy",
         },
       },
@@ -126,8 +129,6 @@ describe("semantic state Agent Plugin parity", () => {
       expect.any(String),
     );
     expect(extension.capabilities.memory_search).toMatchObject({
-      routingCapability: "semantic_lookup",
-      developmentRoles: ["inspect"],
       skills: ["memory_lookup_skill"],
       eventPresentation: {
         metadata: {
@@ -145,35 +146,28 @@ describe("semantic state Agent Plugin parity", () => {
             },
             required: ["query"],
           },
-          effect: "read_only",
           approval: "request_policy",
         },
       },
     });
     expect(extension.capabilities.memory_add).toMatchObject({
-      routingCapability: "semantic_mutation",
-      developmentRoles: ["mutate"],
       skills: ["memory_mutation_skill"],
       eventPresentation: {
         metadata: { contentLength: { param: "content", kind: "length" } },
       },
       operations: {
         add_memory: {
-          effect: "mutating",
           approval: "request_policy",
         },
       },
     });
     expect(extension.capabilities.memory_delete).toMatchObject({
-      routingCapability: "semantic_mutation",
-      developmentRoles: ["mutate"],
       skills: ["memory_mutation_skill"],
       eventPresentation: {
         metadata: { id: { param: "id", kind: "string" } },
       },
       operations: {
         delete_memory: {
-          effect: "mutating",
           approval: "request_policy",
         },
       },
@@ -197,9 +191,7 @@ describe("semantic state Agent Plugin parity", () => {
       ),
     ).resolves.toMatchObject({
       ok: true,
-      progress: true,
-      producedNewInformation: true,
-      data: { mutationEvidence: true },
+      data: { id: "mem-0001" },
     });
     expect(
       JSON.parse(
@@ -214,19 +206,15 @@ describe("semantic state Agent Plugin parity", () => {
 
     await expect(handlers.memory_get?.({}, context)).resolves.toMatchObject({
       ok: true,
-      progress: true,
       data: {
         hasData: true,
         itemCount: 1,
-        observationMeta: { kind: "stable_fact", carryPolicy: "always" },
       },
     });
     await expect(
       handlers.memory_search?.({ query: "favorite color" }, context),
     ).resolves.toMatchObject({
       ok: true,
-      progress: true,
-      producedNewInformation: true,
       data: {
         hasData: true,
         memoryItemCount: 1,
@@ -237,8 +225,6 @@ describe("semantic state Agent Plugin parity", () => {
       handlers.memory_search?.({ query: "Aurora" }, context),
     ).resolves.toMatchObject({
       ok: true,
-      progress: false,
-      producedNewInformation: false,
       data: {
         hasData: false,
         memoryItemCount: 0,
@@ -249,15 +235,13 @@ describe("semantic state Agent Plugin parity", () => {
       handlers.memory_delete?.({ id: "mem-0001" }, context),
     ).resolves.toMatchObject({
       ok: true,
-      progress: true,
-      producedNewInformation: true,
-      data: { mutationEvidence: true },
+      data: { deletedCount: 1 },
     });
     await expect(
       handlers.memory_add?.({ content: "A later preference" }, context),
     ).resolves.toMatchObject({
       ok: true,
-      data: { id: "mem-0002", mutationEvidence: true },
+      data: { id: "mem-0002" },
     });
   });
 
@@ -319,7 +303,6 @@ describe("semantic state Agent Plugin parity", () => {
     await expect(handlers.memory_get?.({}, {})).resolves.toMatchObject({
       ok: false,
       errorCode: "invalid_memory_store",
-      producedNewInformation: false,
     });
     await expect(readFile(filePath, "utf8")).resolves.toBe(malformed);
   });
@@ -335,7 +318,6 @@ describe("semantic state Agent Plugin parity", () => {
     await expect(handlers.memory_get?.({}, {})).resolves.toMatchObject({
       ok: false,
       errorCode: "memory_store_too_large",
-      producedNewInformation: false,
     });
     await expect(readFile(filePath)).resolves.toHaveLength(4 * 1024 * 1024 + 1);
   });
@@ -366,7 +348,6 @@ describe("semantic state Agent Plugin parity", () => {
     const handlers = loadHandlers("memory", runtimePaths);
     await expect(handlers.memory_get?.({}, {})).resolves.toMatchObject({
       ok: true,
-      progress: true,
       data: { hasData: true, itemCount: 1 },
     });
     await expect(
@@ -380,7 +361,6 @@ describe("semantic state Agent Plugin parity", () => {
     );
     await expect(handlers.memory_get?.({}, {})).resolves.toMatchObject({
       ok: true,
-      progress: true,
       data: { hasData: true, itemCount: 1 },
     });
   });

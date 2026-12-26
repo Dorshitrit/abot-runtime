@@ -1,3 +1,5 @@
+import type { SessionReference } from "../../../shared/session-references.js";
+
 export type ConversationSessionMessage = Record<string, unknown> & {
   id: string;
   role: string;
@@ -5,6 +7,7 @@ export type ConversationSessionMessage = Record<string, unknown> & {
   createdAt?: unknown;
   requestId: string;
   streaming?: boolean;
+  sessionReferences?: readonly SessionReference[];
   outputStopReason?: "max_output_tokens";
   thinkingText?: string;
   events?: string[];
@@ -90,7 +93,8 @@ export interface ConversationSessionControllerOptions {
   selectedEnvironmentId(): string;
   applyConversationChrome(): void;
   applyModelSelection(): void;
-  onSessionSnapshot?(payload: Record<string, unknown>, scope: ConversationSessionScope & { viewVersion: number }): void;
+  capturePermissionRead?(sessionId: string, environmentId: string): () => boolean;
+  onSessionSnapshot?(payload: Record<string, unknown>, scope: ConversationSessionScope & { viewVersion: number; stalePermission?: boolean }): void;
   onResetRunSelection?(): void;
   renderSessions(): void;
   renderMessages(): void;
@@ -165,6 +169,7 @@ export declare function createConversationSessionController(
       commitRouteNavigation?(): boolean;
       snapshot?: Record<string, unknown>;
       page?: Record<string, unknown>;
+      requireMessage?: boolean;
       preserveCurrentWindow?: boolean;
     },
   ): Promise<void>;

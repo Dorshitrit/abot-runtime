@@ -182,7 +182,7 @@ describe("model profile plugin configuration", () => {
     });
   });
 
-  test.each([false, true])("captures Code Mode for the request profile with configRef=%s", async (referenced) => {
+  test.each([false, true])("retains the retired Code Mode flag on old profiles with configRef=%s", async (referenced) => {
     const config = await loadProfile({
       plugins: { codeMode: true, deny: ["web"] },
       execution: { policy: "execution-agent-v1" },
@@ -252,7 +252,7 @@ describe("model profile plugin configuration", () => {
         description: expect.any(String),
         additionalProperties: false,
         properties: {
-          codeMode: { type: "boolean", default: false, description: expect.any(String) },
+          codeMode: { type: "boolean", default: false, deprecated: true, description: expect.stringContaining("Deprecated") },
           deny: {
             type: "array",
             items: { type: "string" },

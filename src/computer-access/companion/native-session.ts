@@ -78,7 +78,6 @@ function operationFailure(
     ok: false,
     content: message,
     errorCode: code,
-    producedNewInformation: false,
   };
 }
 
@@ -194,27 +193,21 @@ export async function connectNativeHost(
         send(envelope);
         return;
       }
-      send({
-        type: "result",
-        id,
-        result: operationFailure(
-          "The native operation settled but its result exceeded the transport limit. Inspect the target before repeating an action.",
-          "system_host_result_too_large",
-        ),
-      });
+      const failure = operationFailure(
+        "The native operation settled but its result exceeded the transport limit. Inspect the target before repeating an action.",
+        "system_host_result_too_large",
+      );
+      send(nativeResultEnvelope(id, failure));
     }
     function retireConnection(id: string): void {
       retiring = true;
       retirement = setTimeout(() => stop("disconnected"), 1_000);
+      const failure = operationFailure(
+        "The host connection reached its operation limit. This operation was not dispatched; the companion is reconnecting for future work.",
+        "system_host_connection_refresh",
+      );
       socket.send(
-        JSON.stringify({
-          type: "result",
-          id,
-          result: operationFailure(
-            "The host connection reached its operation limit. This operation was not dispatched; the companion is reconnecting for future work.",
-            "system_host_connection_refresh",
-          ),
-        }),
+        JSON.stringify(nativeResultEnvelope(id, failure)),
         () => socket.close(1012, "operation_limit"),
       );
     }

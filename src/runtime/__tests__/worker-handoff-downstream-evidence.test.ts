@@ -35,7 +35,7 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   await commit(f.ledger, {
     authority: "runtime", type: "settle_capability_execution",
     callId: f.call.callId, executionId,
-    outcome: "succeeded", observedEffect: "mutation",
+    outcome: "succeeded",
     references: [{ kind: "tool_target", target: TARGET }],
     exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
@@ -90,7 +90,7 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   const supervisor = JSON.parse(buildRequestToolResultsMessage(supervisorView).content);
   const supervisorReceipt = supervisor.results.filter((result: { executionId: string }) => result.executionId === executionId);
   expect(supervisorReceipt).toEqual([expect.objectContaining({
-    executionId, callId: call.callId, outcome: "succeeded", observedEffect: "mutation",
+    executionId, callId: call.callId, outcome: "succeeded",
     summary: WRITE_SUMMARY, references: [{ kind: "tool_target", target: TARGET }],
   })]);
   expect(supervisorReceipt[0]).not.toHaveProperty("adapterResult");
@@ -111,7 +111,7 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   });
   const lateEvidence = snapshot.evidence.filter((evidence) => evidence.evidenceRef === executionId);
   expect(lateEvidence).toEqual([expect.objectContaining({
-    evidenceRef: executionId, outcome: "succeeded", effect: "mutation", summary: WRITE_SUMMARY,
+    evidenceRef: executionId, outcome: "succeeded", summary: WRITE_SUMMARY,
     content: WRITE_BODY, references: [{ kind: "tool_target", target: TARGET }],
   })]);
   for (const old of f.view.results) {

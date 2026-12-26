@@ -22,16 +22,13 @@ import { buildSupervisorDecisionInput } from "./input.js";
 import { buildSupervisorCapabilityBriefOptions } from "./capability-brief.js";
 import { createSupervisorCapabilityBriefReadmissionController } from "./capability-brief-readmission.js";
 import { createSupervisorArtifactPathsReadmissionController } from "./artifact-paths.js";
-import {
-  buildSupervisorWorkingDirectoryInput,
-  mergeSupervisorWorkingDirectory,
-} from "./working-directory.js";
 import { SUPERVISOR_RESPONSE_MODEL_STEP } from "../supervisor-response/contracts.js";
 import { resolveCanonicalReviewerCompletionTargetText } from "../reviewer-decision/contracts.js";
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
 
-import { createDecisionOutcome, runRoutingPhase, runWorkingDirectoryPhase, requiresWorkingDirectory, tracePhaseSuperseded } from "./decision-phases.js";
+import { createDecisionOutcome, runRoutingPhase } from "./decision-phases.js";
+import { traceSupervisorDecisionPhaseSuperseded } from "./diagnostics.js";
 import { isExhaustedDuplicateSkillSelection, prepareSupervisorDecision } from "./preparation.js";
 import { isSupervisorSkillLookup } from "./skill-selection.js";
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
@@ -89,11 +86,6 @@ export async function runSupervisorDecision(
     ...baseDiagnostic,
     decisionPhase: "routing",
   });
-  const workingDirectoryDiagnostic: SupervisorDecisionDiagnosticContext =
-    Object.freeze({
-      ...baseDiagnostic,
-      decisionPhase: "working_directory",
-    });
   const memoryRecallMessage = request.longTermMemory?.enabled
     ? procedureState.memoryRecallMessage
     : undefined;
@@ -110,11 +102,12 @@ export async function runSupervisorDecision(
       boundSteeringVersion: entrySteeringVersion, memoryRecallMessage, initialMemoryMessage,
     });
   }
-  const supervisorToolEvidence = createSupervisorToolEvidence(request, {
+  const toolEvidenceInput = {
     head: options.skillReadHead,
     callId: options.call.callId,
     toolResults: options.toolResults,
-  });
+  };
+  const supervisorToolEvidence = createSupervisorToolEvidence(request, toolEvidenceInput);
   const activeRequestCompaction = createPolicyModelStepCompactionController(request, {
     consumer: SUPERVISOR_DECISION_MODEL_STEP,
     supervisorReportHead: options.skillReadHead,
@@ -208,7 +201,7 @@ export async function runSupervisorDecision(
     });
     const createRoutingCompaction = (format: ModelGatewayJsonSchemaFormat) =>
       createSupervisorArtifactPathsReadmissionController(request, {
-        projection: input.artifactPathsProjection, format, includeInstructions: true,
+        projection: input.artifactPathsProjection, format,
         controller: createSupervisorCapabilityBriefReadmissionController(request, {
           input: { ...input, format }, controller: decisionCompaction,
         }),
@@ -218,6 +211,8 @@ export async function runSupervisorDecision(
       routing = await runRoutingPhase({
         request,
         requestSteering,
+        toolEvidenceInput,
+        initialMemoryMessage: memoryRecallMessage ? undefined : initialMemoryMessage,
         boundSteeringVersion: preparation.steeringVersion,
         input,
         resumeSkillRouting,
@@ -282,65 +277,18 @@ export async function runSupervisorDecision(
         routing.steeringVersion,
       );
     }
-    if (!requiresWorkingDirectory(routing.decision)) {
-      return createDecisionOutcome({ ...routing.decision, ...preparation.presentation }, routing.steeringVersion, routing.memoryCandidates);
-    }
-
-    if (!requestSteering.isCurrent(routing.steeringVersion)) {
-      tracePhaseSuperseded({
-        diagnostic: workingDirectoryDiagnostic,
-        requestSteering,
-        routingSteeringVersion: routing.steeringVersion,
-        checkpoint: "before_working_directory",
-      });
-      continue;
-    }
-
-    const workingDirectoryInput = buildSupervisorWorkingDirectoryInput(
-      input.context,
-      {
-        frozenDecision: routing.decision,
-        filesystemScope: request.workerCapabilities.filesystemScope,
-        diagnostic: workingDirectoryDiagnostic,
-      },
-    );
-    const workingDirectory = await runWorkingDirectoryPhase({
-      request,
-      requestSteering,
-      input: workingDirectoryInput,
-      boundSteeringVersion,
-      frozenDecision: routing.decision,
-      artifactPathsProjection: input.artifactPathsProjection,
-      diagnostic: workingDirectoryDiagnostic,
-      contextCompaction: createSupervisorArtifactPathsReadmissionController(
-        request,
-        {
-          projection: input.artifactPathsProjection,
-          format: workingDirectoryInput.format,
-          includeInstructions: false,
-          controller: decisionCompaction,
-        },
-      ),
-    });
-    const merged = mergeSupervisorWorkingDirectory(
-      routing.decision,
-      workingDirectory.decision,
-    );
-
     if (
-      workingDirectory.steeringVersion !== routing.steeringVersion ||
-      !requestSteering.isCurrent(workingDirectory.steeringVersion)
+      routing.decision.action === "invoke_role" &&
+      (routing.decision.roleId === "planner" || routing.decision.roleId === "worker") &&
+      !requestSteering.isCurrent(routing.steeringVersion)
     ) {
-      tracePhaseSuperseded({
-        diagnostic: workingDirectoryDiagnostic,
-        requestSteering,
+      traceSupervisorDecisionPhaseSuperseded({
+        diagnostic: routingDiagnostic,
         routingSteeringVersion: routing.steeringVersion,
-        workingDirectorySteeringVersion: workingDirectory.steeringVersion,
-        checkpoint: "after_working_directory",
+        currentSteeringVersion: requestSteering.snapshot().version,
       });
       continue;
     }
-
-    return createDecisionOutcome({ ...merged, ...preparation.presentation }, workingDirectory.steeringVersion);
+    return createDecisionOutcome({ ...routing.decision, ...preparation.presentation }, routing.steeringVersion, routing.memoryCandidates);
   }
 }

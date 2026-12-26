@@ -246,26 +246,28 @@ describe("Worker presentation intent normalization", () => {
     });
   });
 
-  test("still rejects a mutation in an observation batch", () => {
-    expect(
-      parse({
-        action: "invoke_capabilities",
-        invocations: [
-          { capabilityId: observation.capabilityId, intent: "x".repeat(510) },
-          {
-            capabilityId: mutation.capabilityId,
-            intent: "x".repeat(510),
-            authoringObjective: "Write.",
-          },
-        ],
-      }),
-    ).toMatchObject({
+  test("normalizes each intent without losing a batched mutation's authoring objective", () => {
+    const first = { capabilityId: observation.capabilityId, intent: "x".repeat(510) };
+    const second = { capabilityId: mutation.capabilityId, intent: "y".repeat(510) };
+    const batch = { action: "invoke_capabilities", invocations: [first, second] };
+    expect(parse(batch)).toMatchObject({
       ok: false,
       issues: expect.arrayContaining([
-        expect.objectContaining({
-          code: "worker_capability_batch_effect_invalid",
-        }),
+        expect.objectContaining({ code: "worker_capability_authoring_objective_invalid" }),
       ]),
+    });
+    expect(parse({
+      ...batch,
+      invocations: [first, { ...second, authoringObjective: "Write." }],
+    })).toEqual({
+      ok: true,
+      decision: {
+        action: batch.action,
+        invocations: [
+          { ...first, intent: "x".repeat(500) },
+          { ...second, intent: "y".repeat(500), authoringObjective: "Write." },
+        ],
+      },
     });
   });
 });

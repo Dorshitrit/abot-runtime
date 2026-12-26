@@ -38,6 +38,8 @@ export function normalizeConversationMessage(raw, fallbackIndex = 0) {
     approvalRequest: message?.approvalRequest,
     role: textOf(message?.role, "assistant"),
     text: textOf(message?.text ?? message?.content ?? message?.output),
+    sessionReferences: message?.role === "assistant" && Array.isArray(message.sessionReferences)
+      ? message.sessionReferences : undefined,
     ...(message?.outputStopReason === "max_output_tokens" ? { outputStopReason: message.outputStopReason } : {}),
     createdAt: message?.createdAt || Date.now(),
     requestId: textOf(message?.requestId),
@@ -65,7 +67,7 @@ export function createConversationSessionController({
   selectedEnvironmentId,
   applyConversationChrome,
   applyModelSelection,
-  onSessionSnapshot = () => {},
+  capturePermissionRead, onSessionSnapshot = () => {},
   onResetRunSelection = () => {},
   renderSessions,
   renderMessages,
@@ -421,7 +423,7 @@ export function createConversationSessionController({
 
   async function openSession(
     sessionId,
-    { isRouteCurrent, commitRouteNavigation, snapshot, page, preserveCurrentWindow = false } = {},
+    { isRouteCurrent, commitRouteNavigation, snapshot, page, preserveCurrentWindow = false, requireMessage = false } = {},
   ) {
     if (!canNavigateConversation(state)) {
       setMessageStatus("Wait for the environment change to finish before opening a conversation.");
@@ -430,10 +432,18 @@ export function createConversationSessionController({
     sessionRestoreRevision += 1;
     const isCurrentOpen = beginConversationNavigation(state);
     const routeOwned = typeof commitRouteNavigation === "function";
-    const loadBeforeReset = routeOwned || preserveCurrentWindow;
+    const loadBeforeReset = routeOwned || preserveCurrentWindow || requireMessage;
+    const permissionCurrent = capturePermissionRead?.(sessionId, selectedEnvironmentId());
     let payload;
     const pageOptions = { ...page, waitingRequestId: sessionQueue.peek({ environmentId: selectedEnvironmentId(), sessionId })?.waitForRequestId };
     let prefetched = canRestoreSnapshotQueue(snapshot, pageOptions.waitingRequestId) ? snapshot : undefined;
+    function checkMessageTarget() {
+      if (requireMessage && (payload.sessionId !== sessionId || !payload.messages?.some((message) =>
+        String(message.id) === page?.targetMessageId && message.createdAt === page.targetCreatedAt &&
+        (message.requestId || "") === (page.targetRequestId || "")))) {
+        throw new Error("The referenced message is no longer available.");
+      }
+    }
     if (loadBeforeReset) {
       const environmentId = selectedEnvironmentId();
       const viewVersion = state.sessionViewVersion;
@@ -444,6 +454,7 @@ export function createConversationSessionController({
       if (viewVersion !== state.sessionViewVersion) return false;
       if (currentSessionId !== state.currentSessionId) return false;
       if (routeOwned && isRouteCurrent?.() !== true) return false;
+      checkMessageTarget();
     }
     if (state.currentSessionId) {
       const previousSessionId = state.currentSessionId;
@@ -463,6 +474,11 @@ export function createConversationSessionController({
         prefetched = undefined;
       }
       if (!prepared || !canSuspendRecovery()) return false;
+      if (requireMessage && !payload) {
+        payload = await client.loadSession(sessionId, environmentId, pageOptions);
+        if (!canSuspendRecovery()) return false;
+        checkMessageTarget();
+      }
     }
     if (routeOwned && commitRouteNavigation() !== true) return false;
     const viewVersion = state.sessionViewVersion + 1;
@@ -490,7 +506,10 @@ export function createConversationSessionController({
     ) {
       return false;
     }
-    onSessionSnapshot(payload, { environmentId: selectedEnvironmentId(), sessionId, viewVersion });
+    onSessionSnapshot(payload, {
+      environmentId: selectedEnvironmentId(), sessionId, viewVersion,
+      ...(permissionCurrent?.() === false ? { stalePermission: true } : {}),
+    });
     history.adopt(payload);
     const rawMessages = Array.isArray(payload.messages) ? payload.messages : [];
     state.messages = rawMessages.map((message, index) =>

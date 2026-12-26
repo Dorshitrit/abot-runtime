@@ -25,7 +25,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     });
     expect(fixture.counts.map(({ inputTokens }) => inputTokens)).toEqual(fixture.pressureCounts);
     if (policy === "execution-agent-v1") {
-      const fixed = fixture.counts[2]!;
+      const fixed = fixture.counts[4]!;
       expect(fixed.inputTokens).toBe(17_000);
       const contents = JSON.stringify(fixed.messages);
       expect(contents).toContain(HISTORY_FACT);

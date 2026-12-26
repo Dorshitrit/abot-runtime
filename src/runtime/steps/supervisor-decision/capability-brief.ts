@@ -1,7 +1,9 @@
 import { projectSupervisorWorkerCapabilityBriefEntries } from "../../orchestration/worker-capabilities/supervisor-skill-authority.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
 import type { ToolAvailabilityEntry } from "../../../capabilities/tool-types.js";
 import { resolveModelContextAdmission } from "../../model/model-context-budget.js";
+import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { resolveRequestCapabilityBriefEntries } from "../../request/capability-brief.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import { appendRequestSteeringContext } from "../../request/request-steering-context.js";
@@ -65,4 +67,22 @@ function canProjectSupervisorCapabilityBrief(options: BriefOptions): boolean {
   const roles = options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS;
   if (!roles.includes("worker")) return false;
   return (options.availableWorkerCapabilityCatalog?.length ?? 0) > 0;
+}
+
+/** Recheck the grant after each handoff, including a return from memory. */
+export async function prepareSupervisorRoutingGuidance(
+  request: RequestExecutionScope,
+  entries: readonly ToolAvailabilityEntry[] | undefined,
+  boundSteeringVersion: number,
+): Promise<ChatMessage | undefined> {
+  if (!entries?.length || !request.capabilities.provider.getDecisionReference) return;
+  const reference = await request.capabilities.provider.getDecisionReference();
+  request.abortSignal.throwIfAborted();
+  assertBoundModelStepSteeringCurrent(resolveRequestSteeringInbox(request.requestSteering), boundSteeringVersion);
+  const hint = reference?.supervisorRouting;
+  if (!hint?.text || !entries.some(entry =>
+    !entry.pluginName && entry.effect === "read_only" && entry.toolName === hint.toolName &&
+    entry.operationId === hint.operationId && entry.catalogGroups.includes(hint.groupId)
+  )) return;
+  return markInvocationContextMessage({ role: "system", content: hint.text });
 }

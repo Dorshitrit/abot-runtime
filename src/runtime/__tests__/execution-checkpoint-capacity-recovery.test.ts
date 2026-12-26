@@ -238,14 +238,58 @@ test("capacity rescue restores a placeholder from its verified source and preser
     const answer = author(messages);
     if (readCompactionEnvelope(messages).kind === "runtime_semantic_compaction_digest_repair_v1") return answer;
     const parsed = JSON.parse(answer);
-    return JSON.stringify({ ...parsed, sourceDigests: { ...parsed.sourceDigests, source_4: "." } });
+    expect(Object.keys(parsed.sourceDigests)).toEqual(["source_11", "source_12"]);
+    return JSON.stringify({ ...parsed, sourceDigests: { ...parsed.sourceDigests, source_11: "." } });
   });
   const candidate = await f.run();
-  expect(candidate.sourceDigests[4]).toEqual(f.held[4]);
+  expect(candidate.sourceDigests.slice(1, 11)).toEqual(f.previous.sourceDigests.slice(1));
+  expect(candidate.sourceDigests[11]).toEqual(f.held[11]);
   expect(f.sources[12]!.content).toBe(".");
   expect(candidate.sourceDigests[12]).toEqual(f.held[12]);
   expect(candidate.sourceDigests[0]!.digest).toBe(concise);
   expect(candidate.continuation).toEqual(continuation);
+  expect(f.store.get(f.previous.scopeId)).toEqual(f.previous);
+});
+
+test("a fitting new-only floor still needs a verified prior source when the real new digest cannot fit", async () => {
+  // The one-character floor saves 53 tokens. The entire new fact saves only 45.
+  const f = incidentFixture(2, hardLimit + 49, [500, 28, 160], { newCount: 1, sourceContent: { 0: concise } });
+  const saved = f.store.get(f.previous.scopeId);
+  const author = f.author.getMockImplementation()!;
+  const repairs: string[] = [];
+  let priorRequestedAt = 0;
+  f.author.mockImplementation(messages => {
+    const wire = readCompactionEnvelope(messages);
+    if (wire.kind === "runtime_semantic_compaction_digest_repair_v1") {
+      expect(wire.newSources).toHaveLength(1);
+      const { sourceRef, sourceKey, content } = wire.newSources![0]!;
+      const index = Number(sourceKey.slice("source_".length));
+      expect({ sourceRef, content, sourceFingerprint: hash(content) }).toEqual(f.sources[index]);
+      repairs.push(sourceKey);
+      if (sourceKey === "source_0") priorRequestedAt = f.measuredCandidates.length;
+    } else {
+      expect(wire).not.toHaveProperty("previousSourceDigests");
+      expect(wire.newSources?.map(source => source.sourceKey)).toEqual(["source_2"]);
+    }
+    return author(messages);
+  });
+  const candidate = await f.run();
+  expect(repairs).toEqual(["source_2", "source_0"]);
+  const measurements = await Promise.all(f.measure.mock.results.map(result => result.value!));
+  const beforePrior = f.measuredCandidates.slice(0, priorRequestedAt);
+  const floor = beforePrior.findIndex(({ sourceDigests }) =>
+    sourceDigests[0]!.digest === f.held[0]!.digest && sourceDigests[2]!.digest === ".");
+  const shortened = beforePrior.findIndex(({ sourceDigests }) => sourceDigests[2]!.digest === f.sources[2]!.content);
+  expect(floor).toBeGreaterThanOrEqual(0);
+  expect(measurements[floor]!.fits).toBe(true);
+  expect(shortened).toBeGreaterThan(floor);
+  expect(measurements[shortened]!.fits).toBe(false);
+  expect(measurements.at(-1)!.fits).toBe(true);
+  expect(candidate.sourceDigests[0]).toEqual({ ...f.held[0], digest: concise });
+  expect(candidate.sourceDigests[1]).toEqual(f.held[1]);
+  expect(candidate.sourceDigests[2]!.digest).toContain(f.sources[2]!.content);
+  expect(candidate.continuation).toEqual(continuation);
+  expect(f.store.get(f.previous.scopeId)).toBe(saved);
   expect(f.store.get(f.previous.scopeId)).toEqual(f.previous);
 });
 

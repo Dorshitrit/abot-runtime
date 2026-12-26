@@ -123,10 +123,10 @@ test("rejects an unmatched operation and executes each matched operation with ex
       ).toEqual([]);
       const activeCatalog = capsules(input, ACTIVE_KIND);
       const expectedActive = decisionTurn === 1 ? [] : decisionTurn < 5
-        ? [{ capabilityId: "observe_item", effect: "observation", summary: OBSERVE_SUMMARY }]
+        ? [{ capabilityId: "observe_item", summary: OBSERVE_SUMMARY }]
         : [
-            { capabilityId: "change_item", effect: "mutation", summary: CHANGE_SUMMARY },
-            { capabilityId: "observe_item", effect: "observation", summary: OBSERVE_SUMMARY, earlierOffer: true },
+            { capabilityId: "change_item", summary: CHANGE_SUMMARY },
+            { capabilityId: "observe_item", summary: OBSERVE_SUMMARY, earlierOffer: true },
           ];
       expect(activeCatalog).toHaveLength(decisionTurn === 1 ? 0 : 1);
       const active = activeCatalog[0]?.matches ?? [];

@@ -1,9 +1,9 @@
-import { projectResultSummary, resultTextCounts, type ResultContent } from "../orchestration/capability-adapters/result-content.js";
+import { resultTextCounts, type ResultContent } from "../orchestration/capability-adapters/result-content.js";
 import { projectCompactedCapabilityResultReceipt } from "./compacted-capability-result-receipt.js";
 import { projectCurrentRequestToolResults } from "./request-tool-results-supersession.js";
 export { projectCurrentRequestToolResults } from "./request-tool-results-supersession.js";
 import { bindSuperWorkerCompactionSources } from "./super-worker-compaction-sidecar.js";
-import { projectCanonicalRequestToolResult } from "./canonical-capability-result.js";
+import { projectCanonicalRequestToolResult, projectToolResultReceipt } from "./canonical-capability-result.js";
 import { projectSuperCompactedRequestToolResults } from "./super-request-tool-results-checkpoint.js";
 import type { SuperCompactionIntegrityInput } from "./semantic-compaction/super-source-integrity.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
@@ -13,7 +13,6 @@ import {
   type RoleCallLedgerHead,
   type RoleCapabilityDeclaredEffect,
   type RoleCapabilityExecutionOutcome,
-  type RoleCapabilityObservedEffect,
   type RoleCapabilityResultReference,
 } from "../orchestration/role-calls/index.js";
 import { projectWorkerCapabilityPlannerItemBinding } from "../orchestration/worker-capabilities/assignment-provenance.js";
@@ -37,9 +36,8 @@ export type RequestToolResult = Readonly<{
   callId: string;
   invocationAttempt: number;
   capabilityId: string;
-  declaredEffect: RoleCapabilityDeclaredEffect;
+  declaredEffect?: RoleCapabilityDeclaredEffect;
   outcome: RoleCapabilityExecutionOutcome;
-  observedEffect: RoleCapabilityObservedEffect;
   references?: readonly RoleCapabilityResultReference[];
   /** Exact accepted action, projected only to the call that produced it. */
   acceptedAction?: AcceptedCapabilityAction;
@@ -111,13 +109,7 @@ export function projectRequestToolResults(
       sourceProjected.push(sourceResult);
       if (plannerItemScoped && execution.callId !== params.callId) continue;
       if (execution.callId !== params.callId) {
-        const {
-          assessment: _assessment,
-          adapterResult: _adapterResult,
-          acceptedAction: _acceptedAction,
-          ...summaryOnlyResult
-        } = sourceResult;
-        projected.push(Object.freeze({ ...summaryOnlyResult, summary: projectResultSummary(execution) }));
+        projected.push(projectToolResultReceipt(sourceResult, execution));
       } else {
         projected.push(sourceResult);
       }

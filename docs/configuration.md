@@ -295,8 +295,8 @@ and the default session, attachment and log paths. Shared, compiled, workspace
 and agent-work directories retain their configured sharing behavior.
 `environment.paths.attachmentsDir` stores runtime-managed attachment files
 referenced by session/request metadata. Images and supported document files
-share this store; document contents are read on demand by a request-bound tool
-rather than copied into model context.
+share this store. Reading a document requires a compatible request-bound tool.
+The Runtime does not copy the file's bytes into model context.
 `environment.paths.sharedDir` is generated state shared across runtime
 environments.
 `environment.paths.compiledDir` is for optional generated context artifacts.
@@ -533,6 +533,11 @@ the existing `toolPayload.raw` calibration slot. An explicit target may still
 select a model profile, invocation profile, or calibration slot; an unknown
 explicit target is rejected rather than replaced with a default.
 
+`abot add-model --default` changes the runner default and any existing
+`supervisor.response`, `worker.result`, and `execution.response` mappings
+that point to the previous default. Response steps mapped to a different
+profile keep that selection. Omitted mappings and all other steps stay unchanged.
+
 `stepDefaults.timeoutMs` supplies the timeout for every step. The root `steps`
 object is also sparse: add `timeoutMs` only when a step differs from the
 default, and add `instructionRefs` only when that step needs additional
@@ -627,7 +632,7 @@ runtime config only enables or filters that catalog:
   "plugins": {
     "enabled": true,
     "allow": ["*"],
-    "deny": ["filesystem.read_file"]
+    "deny": ["web.web_search"]
   }
 }
 ```
@@ -646,7 +651,7 @@ inside its linked `models/<profile>.config.json` file:
 ```json
 {
   "plugins": {
-    "deny": ["filesystem.read_file", "memory"]
+    "deny": ["web.web_search", "memory"]
   }
 }
 ```
@@ -670,39 +675,10 @@ cannot be lifted here. Shared bare-tool rules, wildcards, missing-plugin IDs and
 selectors that affect another plugin remain unchanged; review them under
 **Saved rules** and edit them in the displayed model configuration file.
 
-### Experimental Code Mode
+### Model profiles
 
-Set `plugins.codeMode` to `true` on an `execution-agent-v1` model profile
-and enable the Runtime command sandbox. In an interactive Full or Full+
-request, the EA searches for the underlying operations. A search with eligible
-reads offers `enter_code_mode` alongside the direct actions. The EA selects the reads it needs.
-Entry runs no tools. The next decision receives `run_code_mode`, script syntax, and those operations' input
-and declared result-data schemas. A later script decision requires fresh entry.
-Ask uses the ordinary approval flow for each plugin call. Full and Full+ use the same
-permission policy as direct calls. If an adapter requires approval for the
-resolved arguments, the chain stops before that operation runs.
-
-Use the exact operation and control identifiers from the active catalog.
-Each successful call returns text in `content`, optional distinct `summary` text,
-and `data` (null when absent). A script can pass a field into the next call
-and return just the values it needs, as in this library example.
-
-```python
-found = call("catalog.find", {"title": "Middlemarch"})
-book = call("catalog.details", {"book-id": found["data"]["items"][0]["id"]})
-return {"title": book["data"]["title"], "author": book["data"]["author"]}
-```
-
-The fixed interpreter evaluates the script in an empty managed sandbox.
-The Runtime dispatches each eligible read through its request-bound plugin
-implementation. The model receives the selected return value. Intermediate
-results stay out of the model conversation.
-
-One script can make up to eight reads within 90 seconds. A missing field,
-failed read or unavailable sandbox stops the chain. Writes, reads marked
-`directInvocationOnly`, operations requiring a separately authored payload,
-attachment binding or a role-relative path, and scheduled requests use direct
-operations.
+The legacy `plugins.codeMode` setting is inert. Existing profiles still load.
+Plugin actions use the standard invocation and approval path.
 
 For public or multi-model installs, keep each model's detailed calibration in a
 separate model profile file instead of expanding the main runtime config:

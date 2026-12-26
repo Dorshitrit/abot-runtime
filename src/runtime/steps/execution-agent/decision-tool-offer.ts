@@ -4,19 +4,20 @@ import type { RequestContextBudget } from "../../context/request-context-contrac
 import { estimateTextTokens } from "../../context/token-estimator.js";
 import type { CapabilityDescriptor } from "../../orchestration/capability-adapters/index.js";
 import type { RoleCallFrame, RoleCapabilityExecution } from "../../orchestration/role-calls/index.js";
+import { partitionExecutionCapabilityControls } from "./capability-controls-partition.js";
+import { requiresExecutionOperationObjective } from "./capability-invocation-contract.js";
 import type { ExecutionCapabilityScope } from "./capability-scope.js";
-import type { ExecutionObservationGuidance } from "./observation-guidance.js";
+import type { ExecutionDecisionGuidance } from "./decision-guidance.js";
 
-// Small offers can stay directly usable. Budget only the idle contracts,
-// never the observations already in use or the evidence needed by a write.
-const IDLE_READ_WINDOW_SHARE = 1 / 16;
+// Only idle operations fully prepared in the decision share this budget.
+const IDLE_TOOL_WINDOW_SHARE = 1 / 16;
 
 type DecisionOfferInput = Readonly<{
   call: Pick<RoleCallFrame, "callId" | "activationCount" | "capabilityDiscovery">;
   executions: readonly Pick<RoleCapabilityExecution, "callId" | "invocationAttempt" | "capabilityId" | "status">[];
   metadata?: readonly ToolAvailabilityEntry[];
   search?: ToolSearchReference;
-  guidance: readonly ExecutionObservationGuidance[];
+  guidance: readonly ExecutionDecisionGuidance[];
   budget: Pick<RequestContextBudget, "contextWindowTokens" | "tokenEstimation">;
 }>;
 
@@ -26,6 +27,12 @@ type Discovery = NonNullable<RoleCallFrame["capabilityDiscovery"]>;
 // step can advance the activation without issuing a new offer. Never reopen the
 // same contracts just because that step intervened. No tool authority lives here.
 const consumedOffers = new WeakSet<Discovery>();
+
+function requiresSeparatePreparation(tool: CapabilityDescriptor): boolean {
+  const partition = partitionExecutionCapabilityControls(tool);
+  if (!partition.ok) throw new Error("execution_agent_capabilities_invalid");
+  return requiresExecutionOperationObjective(partition.value, tool.requiresPayloadAuthoringObjective);
+}
 
 function activeOperations(scope: ExecutionCapabilityScope, input: DecisionOfferInput, offer: Discovery) {
   const { call, executions, metadata, search } = input;
@@ -38,26 +45,23 @@ function activeOperations(scope: ExecutionCapabilityScope, input: DecisionOfferI
   const fresh = !offer.lastMiss && !consumedOffers.has(offer);
   const latest = new Set(fresh ? offer.capabilityIds.slice(0, offer.latestMatchCount) : []);
   for (const tool of scope.capabilities) {
-    if (tool.effect !== "observation" || latest.has(tool.capabilityId)) active.add(tool.capabilityId);
+    if (latest.has(tool.capabilityId) || requiresSeparatePreparation(tool)) active.add(tool.capabilityId);
   }
   const reads = relatedToolReads(metadata, search);
-  const sources = new Map(metadata?.map(entry => [entry.operationId, entry.referenceSourceOperationIds]));
-  // Set iteration also visits newly added dependencies and terminates on cycles.
+  // Each eligible companion read is included at most once.
   for (const id of active) {
     const read = reads.get(id);
     if (read && eligible.has(read)) active.add(read);
-    const dependencies = sources.get(id) ?? [];
-    dependencies.filter(source => eligible.has(source)).forEach(source => active.add(source));
   }
   return active;
 }
 
-function idleReadsFit(reads: readonly CapabilityDescriptor[], input: DecisionOfferInput): boolean {
+function idleToolsFit(tools: readonly CapabilityDescriptor[], input: DecisionOfferInput): boolean {
   const { budget, guidance } = input;
   const instructions = new Map(guidance.map(entry => [entry.capabilityId, entry.guidance]));
-  const limit = Math.floor(budget.contextWindowTokens * IDLE_READ_WINDOW_SHARE);
+  const limit = Math.floor(budget.contextWindowTokens * IDLE_TOOL_WINDOW_SHARE);
   let cost = 0;
-  for (const tool of reads) {
+  for (const tool of tools) {
     cost += estimateTextTokens(JSON.stringify(tool.controls), budget.tokenEstimation);
     cost += estimateTextTokens(instructions.get(tool.capabilityId) ?? "", budget.tokenEstimation);
     if (cost > limit) return false;
@@ -65,15 +69,15 @@ function idleReadsFit(reads: readonly CapabilityDescriptor[], input: DecisionOff
   return true;
 }
 
-/** Project only the live EA contract. The ledger, approval binding and Code Mode keep the original scope. */
+/** Project only the live EA contract. The ledger and approval binding keep the original scope. */
 export function projectDecisionToolOffer(scope: ExecutionCapabilityScope, input: DecisionOfferInput): ExecutionCapabilityScope {
-  if (!input.call.capabilityDiscovery || !scope.capabilities.length || scope.codeModeOperationIds.length) return scope;
+  if (!input.call.capabilityDiscovery || !scope.capabilities.length) return scope;
   const active = activeOperations(scope, input, input.call.capabilityDiscovery);
   const idle = scope.capabilities.filter(tool => !active.has(tool.capabilityId));
-  if (!idle.length || idleReadsFit(idle, input)) return scope;
+  if (!idle.length || idleToolsFit(idle, input)) return scope;
   return {
     ...scope,
     capabilities: scope.capabilities.filter(tool => active.has(tool.capabilityId)),
-    indexedReadIds: idle.map(tool => tool.capabilityId),
+    indexedToolIds: idle.map(tool => tool.capabilityId),
   };
 }

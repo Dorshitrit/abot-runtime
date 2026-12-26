@@ -1,4 +1,5 @@
 import { StructuredModelInvalidOutputError } from "../../model/invoke-structured-step.js";
+import { ModelOutputIncompleteError } from "../../model/provider-completion.js";
 import { ModelStepTimeoutError } from "../model-step-timeout.js";
 import {
   normalizeRoleCapabilitySelectionReconsiderationCause,
@@ -12,6 +13,15 @@ import {
 export function resolveRefinementFailureCause(
   error: unknown,
 ): RoleCapabilitySelectionReconsiderationCause | undefined {
+  if (error instanceof ModelOutputIncompleteError && error.modelStep === "capability.controls") {
+    return requireCanonicalCause({
+      kind: "refinement_invalid_output",
+      validationStage: error.stage,
+      issues: [{ code: error.code, path: "" }],
+      repairAttempts: error.repairAttempts,
+      repeatedInvalidOutput: false,
+    });
+  }
   if (error instanceof ModelStepTimeoutError && error.modelStep === "capability.controls" &&
       error.code === "execution_capability_refinement_timeout") {
     return Object.freeze({ kind: "refinement_timeout" });

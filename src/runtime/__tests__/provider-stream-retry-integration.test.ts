@@ -73,7 +73,7 @@ test("RAW payload recovery writes the accepted bytes once and never writes the f
   ]);
   try {
     const payload = createCompletionPayloadExecution(fixture);
-    await expect(payload.run()).resolves.toMatchObject({ outcome: "succeeded", observedEffect: "mutation" });
+    await expect(payload.run()).resolves.toMatchObject({ outcome: "succeeded" });
     expect(payload.execute).toHaveBeenCalledOnce();
     await expect(readFile(payload.target, "utf8")).resolves.toBe(COMPLETE_RAW_BODY);
     expect(fixture.providerRequests).toHaveLength(2);

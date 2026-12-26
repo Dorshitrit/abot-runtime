@@ -5,7 +5,7 @@ import { projectLookupEvidence, selectRetainedResultView } from "../steps/execut
 import { resultRefFor } from "../steps/execution-agent/result-range-source.js";
 import { runExecutionAgentDecision } from "../steps/execution-agent/run.js";
 import { activeEvidenceCall, runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
-import { createRetainedResultFixture } from "./support/retained-result-fixture.js";
+import { createRetainedResultFixture, saveDigest } from "./support/retained-result-fixture.js";
 import { compactContinuation } from "./support/semantic-compaction-contract-fixture.js";
 
 const lookupKind = "runtime_retained_result_lookup_v1";
@@ -13,10 +13,11 @@ const steerKind = "runtime_active_request_updates_v1";
 const diagnostic = "prior output at offset 487";
 const change = "Explain the result instead of editing.";
 
-async function fixture() {
+async function fixture(compacted = true) {
   const f = await createRetainedResultFixture({
     stdout: "saved line\n".repeat(5000), stderr: diagnostic + "\nsecond finding",
   });
+  if (compacted) saveDigest(f);
   const resultRef = resultRefFor(f.request.requestId, { callId: f.call.callId, executionId: f.executionId });
   const read = (version: number, line: number, head = f.ledger.current()) =>
     selectRetainedResultView(f.request, activeEvidenceCall(head), version, {
@@ -65,8 +66,8 @@ test("successive directions retain verified hits before the new user instruction
   expect(f.ledger.current()).toBe(f.head);
 });
 
-test("a clipped result outside a prior checkpoint survives successive steering decisions", async () => {
-  const f = await fixture();
+test("a large result outside the checkpoint stays whole across successive steering decisions", async () => {
+  const f = await fixture(false);
   const store = f.request.contextCompactionStore!;
   const source = { sourceRef: "recall:prior", content: "Earlier observation." };
   const binding = { sourceRef: source.sourceRef, sourceFingerprint: hash(source.content) };
@@ -78,12 +79,17 @@ test("a clipped result outside a prior checkpoint survives successive steering d
     contextLane: "role_continuation", allowedConsumers: ["execution.decision", "execution.response"],
     sourceDigests: [{ ...binding, digest: source.content }], continuation: compactContinuation(),
   });
-  f.read(0, 0);
-  f.steering.append({ steerId: "a", text: change });
-  expect(f.view(1).earlier).toHaveLength(1);
-  f.read(1, 1);
-  f.steering.append({ steerId: "b", text: "Answer in Hebrew." });
-  expect(f.view(2).earlier).toHaveLength(2);
+  for (const [index, text] of [change, "Answer in Hebrew."].entries()) {
+    f.steering.append({ steerId: String(index), text });
+    const messages = await f.decide();
+    const raw = messages.find(row => row.role === "tool" && row.toolCallId === f.executionId);
+    expect(JSON.parse(raw!.content).result.adapterResult.result).toMatchObject({
+      stdout: "saved line\n".repeat(5000), stderr: diagnostic + "\nsecond finding",
+    });
+    expect(runtimeCapsule(messages, "runtime_retained_result_ranges_v1")).toBeUndefined();
+    expect(runtimeCapsule(messages, steerKind)).toMatchObject({ version: index + 1 });
+    expect(f.view(index + 1).earlier).toEqual([]);
+  }
 });
 
 test("a receipt settled across steering is visible beside prior evidence, stale selections cannot replace it", async () => {

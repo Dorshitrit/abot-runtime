@@ -30,7 +30,10 @@ export function createSnapshotModelScript(input: {
     if (modelInput.modelStep === "worker.decision") {
       expect(++workerDecisions).toBeLessThanOrEqual(2);
       return workerFusedReply(modelInput, workerDecisions === 1
-        ? { action: "invoke_capability", capabilityId: input.capabilityId, intent: "Observe the requested fixture." }
+        ? {
+            action: "invoke_capability", capabilityId: input.capabilityId, intent: "Observe the requested fixture.",
+            operationObjective: "Inspect the fixture through its prepared channel.",
+          }
         : { action: "return_result" });
     }
     if (modelInput.modelStep === "supervisor.response")

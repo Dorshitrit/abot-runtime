@@ -10,7 +10,7 @@ import { createPortablePluginFixture, removePortablePluginFixtures } from "./win
 afterEach(removePortablePluginFixtures);
 
 async function fixture() {
-  const context = await createPortablePluginFixture("filesystem");
+  const context = await createPortablePluginFixture("local-search");
   const root = context.runtimePaths.agentWorkDir;
   await mkdir(root, { recursive: true });
   return { root, context };

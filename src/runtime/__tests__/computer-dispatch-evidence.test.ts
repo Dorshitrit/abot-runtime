@@ -36,25 +36,23 @@ async function project(
       },
     },
   );
-  const effect = dispatch ? "mutating" : "read_only";
   return {
     receipt,
     observed: observeExternalResult(
       {
         status: "executed",
-        effect,
         completionActions: [],
         result: {
           tool: dispatch ? "computer_act" : "computer_observe",
           ...receipt,
         },
       },
-      effect,
+      undefined,
     ),
   };
 }
 
-test("an accepted native input reaches the Supervisor as dispatch evidence, not mutation_evidence_missing", async () => {
+test("an accepted native input preserves the dispatch receipt without claiming the requested effect", async () => {
   const { receipt, observed } = await project({
     status: "accepted",
     requestedInputCount: 2,
@@ -63,7 +61,6 @@ test("an accepted native input reaches the Supervisor as dispatch evidence, not 
   expect(observed.sourceIssueCode).toBeUndefined();
   expect(observed.result).toMatchObject({
     outcome: "succeeded",
-    observedEffect: "mutation",
   });
   expect(receipt.data?.requestedEffectVerified).toBe(false);
   expect(observed.result).not.toHaveProperty("content");
@@ -81,13 +78,17 @@ test("an accepted native input reaches the Supervisor as dispatch evidence, not 
 });
 
 test("image failure retains the input effect without claiming overall success", async () => {
-  const { observed } = await project(
+  const { receipt, observed } = await project(
     { status: "accepted", requestedInputCount: 2, acceptedInputCount: 2 },
     true,
   );
   expect(observed.result).toMatchObject({
     outcome: "failed",
-    observedEffect: "mutation",
+    exactResult: { result: { change: receipt.change, data: { dispatch: { acceptedInputCount: 2 } } } },
+  });
+  expect(JSON.parse(receipt.change!.content)).toMatchObject({
+    dispatch: { status: "accepted", requestedInputCount: 2, acceptedInputCount: 2 },
+    requestedEffectVerified: false,
   });
   expect(observed.sourceIssueCode).toBe("computer_image_unavailable");
 });
@@ -104,10 +105,13 @@ test.each([
   expect(receipt.ok).toBe(false);
   expect(receipt.data).toMatchObject({
     dispatch: { status: "partial", requestedInputCount: 4, acceptedInputCount: 2 },
-    mutationEvidence: true,
     error: { code: "computer_input_partial" },
   });
-  expect(observed.result).toMatchObject({ outcome: "failed", observedEffect: "mutation" });
+  expect(JSON.parse(receipt.change!.content).dispatch).toEqual(receipt.data?.dispatch);
+  expect(observed.result).toMatchObject({
+    outcome: "failed",
+    exactResult: { result: { change: receipt.change, data: { dispatch: receipt.data?.dispatch } } },
+  });
   expect(observed.sourceIssueCode).toBe("computer_input_partial");
 });
 
@@ -120,8 +124,8 @@ test.each([
   "observation or unconfirmed dispatch does not invent a mutation: %j",
   async (dispatch) => {
     const { receipt, observed } = await project(dispatch);
-    expect(receipt.data?.mutationEvidence).not.toBe(true);
-    expect(observed.result.observedEffect).not.toBe("mutation");
+    expect(receipt).not.toHaveProperty("change");
+    expect(observed.result).not.toHaveProperty("observedEffect");
     if (!dispatch) expect(observed.result.outcome).toBe("succeeded");
   },
 );

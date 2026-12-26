@@ -72,7 +72,6 @@ const REQUEST_SOURCE_PROMPT =
 function testExactCapabilityResult(
   input: Readonly<{
     outcome: "succeeded" | "failed";
-    observedEffect: "none" | "observation" | "mutation" | "indeterminate";
     summary: string;
   }>,
 ) {
@@ -107,9 +106,7 @@ function encodeReviewerDecision(
     })),
     completionAssessment: {
       status: reportsGaps ? "gap" : "satisfied",
-      evidenceRefs: snapshot.evidence
-        .slice(0, reportsGaps ? 0 : Math.min(2, snapshot.evidence.length))
-        .map(({ evidenceRef }) => evidenceRef),
+      evidenceRefs: reportsGaps ? [] : snapshot.evidence.map(({ evidenceRef }) => evidenceRef),
       finding: reportsGaps
         ? "The supplied evidence leaves a completion gap."
         : "The supplied evidence establishes the completion target and its integration edges.",
@@ -125,7 +122,6 @@ function encodeReviewerDecision(
 
 function reviewerTargetCandidate(
   executionId: string,
-  observedEffect: ReviewerEvidenceCandidate["observedEffect"],
   options: Readonly<{
     outcome?: ReviewerEvidenceCandidate["outcome"];
     content?: string;
@@ -134,7 +130,6 @@ function reviewerTargetCandidate(
   return {
     executionId,
     outcome: options.outcome ?? "succeeded",
-    observedEffect,
     summary: executionId,
     ...(options.content ? { content: options.content } : {}),
     references: [{ kind: "tool_target", target: "project/index.html" }],
@@ -197,7 +192,6 @@ const reviewSnapshot: ReviewerReviewSnapshot = {
       evidenceRef: "evidence:index-write",
       kind: "capability_result",
       outcome: "succeeded",
-      effect: "mutation",
       subjectRefs: ["artifact:index"],
       summary: `The logical HTML target was established. ${EVIDENCE_SECRET}`,
       references: [{ kind: "tool_target", target: "project/index.html" }],
@@ -426,11 +420,9 @@ async function createReviewerExecutionLedger(
     callId: worker.callId,
     executionId: begun.effect.executionId,
     outcome: "succeeded",
-    observedEffect: "mutation",
     summary: "The requested artifact was created.",
     exactResult: testExactCapabilityResult({
       outcome: "succeeded",
-      observedEffect: "mutation",
       summary: "The requested artifact was created.",
     }),
     content: options.content ?? EVIDENCE_CONTENT_SECRET,
@@ -616,11 +608,9 @@ async function createRootReviewerObservationOnlyLedger(): Promise<{
     callId: worker.callId,
     executionId: begun.effect.executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "news.txt was inspected and still contains no GPT material.",
     exactResult: testExactCapabilityResult({
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "news.txt was inspected and still contains no GPT material.",
     }),
   });
@@ -834,45 +824,35 @@ describe("generic Reviewer decision boundary", () => {
   test.each([
     ["an incomplete projection", { projectionComplete: false }],
     ["unavailable freshness", { freshness: "unavailable" as const }],
-  ])("removes and defensively rejects pass for %s", (_label, override) => {
-    const snapshot: ReviewerReviewSnapshot = {
-      ...reviewSnapshot,
-      ...override,
-    };
-    const format = createReviewerDecisionFormat(snapshot);
-    const decisionSchema = (
-      format.schema as {
-        properties: {
-          decision: {
-            anyOf?: unknown;
-            properties: { action: { enum: readonly string[] } };
-          };
-        };
-      }
-    ).properties.decision;
-
-    expect(decisionSchema.anyOf).toBeUndefined();
-    expect(decisionSchema.properties.action.enum).toEqual(["report_gaps"]);
-    expect(projectOllamaFormat(format).diagnostics).toHaveLength(4);
-    expect(
-      parseReviewerDecisionOutput(
-        encodeReviewerDecision({
-          action: "pass",
-          reviewScopeId: snapshot.reviewScopeId,
-          summary: "Completion was claimed.",
-          gaps: [],
-        }),
-        { snapshot },
-      ),
-    ).toMatchObject({
-      ok: false,
-      stage: "domain_parser",
-      issues: [
-        expect.objectContaining({
-          code: "reviewer_pass_evidence_incomplete",
-          path: "decision.action",
-        }),
-      ],
+  ])("exposes %s to the Reviewer without restricting its verdict", (_label, override) => {
+    const snapshot = { ...reviewSnapshot, ...override };
+    const input = buildReviewerDecisionInput(createReviewerRequest(vi.fn()), {
+      call: reviewerCall,
+      snapshot,
+      contentBudget: reviewerContentBudget,
+    });
+    expect(readReviewerAuditCapsule(input.context.messages)).toMatchObject({
+      auditScope: {
+        evidenceProjectionComplete: snapshot.projectionComplete,
+        evidenceLedgerState: snapshot.freshness === "current" ? "current_revision" : snapshot.freshness,
+      },
+    });
+    expect(input.format).toEqual(createReviewerDecisionFormat(reviewSnapshot));
+    expect(projectOllamaFormat(input.format).diagnostics).toHaveLength(7);
+    expect(mocks.traceDebug).toHaveBeenCalledWith(
+      "runtime.reviewer",
+      "context.projected",
+      expect.objectContaining({ allowedActions: ["pass", "report_gaps"], ...override }),
+    );
+    const pass = encodeReviewerDecision({
+      action: "pass",
+      reviewScopeId: snapshot.reviewScopeId,
+      summary: "The supplied evidence establishes the required outcome.",
+      gaps: [],
+    }, snapshot);
+    expect(parseReviewerDecisionOutput(pass, { snapshot })).toMatchObject({
+      ok: true,
+      decision: { action: "pass" },
     });
   });
 
@@ -1239,7 +1219,6 @@ describe("generic Reviewer decision boundary", () => {
           evidenceRef: "e".repeat(256),
           kind: "capability_result",
           outcome: "failed",
-          effect: "none",
           subjectRefs: ["s".repeat(256)],
           summary: "Maximum evidence.",
         },
@@ -1682,7 +1661,6 @@ describe("generic Reviewer decision boundary", () => {
       expect.objectContaining({
         evidenceRef: "capability-execution-1",
         outcome: "succeeded",
-        effect: "mutation",
         subjectRefs: ["call:call-3"],
         references: [{ kind: "tool_target", target: "project/index.html" }],
         content: EVIDENCE_CONTENT_SECRET,
@@ -1712,12 +1690,8 @@ describe("generic Reviewer decision boundary", () => {
           informational: 1,
         },
         callerObjectiveSource: "caller_objective",
-        evidenceEffectCounts: {
-          none: 0,
-          observation: 0,
-          mutation: 1,
-          indeterminate: 0,
-        },
+        evidenceCount: 1,
+        retainedFailedCapabilityExecutionCount: 0,
       }),
     );
   });
@@ -1792,17 +1766,10 @@ describe("generic Reviewer decision boundary", () => {
         call,
         contentBudget: _label === "returned claim" ? { maxTokens: 0 } : reviewerContentBudget,
       });
-      const format = createReviewerDecisionFormat(snapshot);
-      const decisionSchema = (
-        format.schema as {
-          properties: {
-            decision: { properties: { action: { enum: readonly string[] } } };
-          };
-        }
-      ).properties.decision;
-
       expect(snapshot.projectionComplete).toBe(false);
-      expect(decisionSchema.properties.action.enum).toEqual(["report_gaps"]);
+      expect(createReviewerDecisionFormat(snapshot)).toEqual(
+        createReviewerDecisionFormat({ ...snapshot, projectionComplete: true }),
+      );
     },
   );
 
@@ -1847,7 +1814,6 @@ describe("generic Reviewer decision boundary", () => {
     expect(snapshot.evidence).toEqual([
       expect.objectContaining({
         outcome: "succeeded",
-        effect: "observation",
         subjectRefs: ["call:call-2"],
       }),
     ]);
@@ -1865,12 +1831,8 @@ describe("generic Reviewer decision boundary", () => {
       "snapshot.projected",
       expect.objectContaining({
         callerObjectiveSource: "request_source",
-        evidenceEffectCounts: {
-          none: 0,
-          observation: 1,
-          mutation: 0,
-          indeterminate: 0,
-        },
+        evidenceCount: 1,
+        retainedFailedCapabilityExecutionCount: 0,
       }),
     );
   });
@@ -1960,7 +1922,7 @@ describe("generic Reviewer decision boundary", () => {
     expect(audit.effects).toEqual([]);
   });
 
-  test("retains the latest transition per known target without hiding unresolved failures", () => {
+  test("retains both the original and retry outcomes regardless of target", () => {
     const candidate = (
       executionId: string,
       outcome: "succeeded" | "failed",
@@ -1968,8 +1930,6 @@ describe("generic Reviewer decision boundary", () => {
     ) => ({
       executionId,
       outcome,
-      observedEffect:
-        outcome === "succeeded" ? ("mutation" as const) : ("none" as const),
       summary: `${executionId}:${outcome}`,
       ...(target
         ? { references: [{ kind: "tool_target" as const, target }] }
@@ -1986,10 +1946,12 @@ describe("generic Reviewer decision boundary", () => {
         reviewerContentBudget,
       ),
     ).toMatchObject({
-      evidence: [expect.objectContaining({ evidenceRef: "successful-retry" })],
+      evidence: [
+        expect.objectContaining({ evidenceRef: "failed-first", outcome: "failed" }),
+        expect.objectContaining({ evidenceRef: "successful-retry", outcome: "succeeded" }),
+      ],
       sourceExecutionCount: 2,
-      supersededExecutionCount: 1,
-      retainedFailedExecutionCount: 0,
+      retainedFailedExecutionCount: 1,
     });
     expect(
       projectReviewerFinalEvidence(
@@ -2041,10 +2003,10 @@ describe("generic Reviewer decision boundary", () => {
   test("retains the nearest successful pre-mutation observation for the current target", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("read-before-edit", "observation", {
+        reviewerTargetCandidate("read-before-edit", {
           content: "before",
         }),
-        reviewerTargetCandidate("edit-current-target", "mutation", {
+        reviewerTargetCandidate("edit-current-target", {
           content: "after",
         }),
       ],
@@ -2053,16 +2015,13 @@ describe("generic Reviewer decision boundary", () => {
 
     expect(projection).toMatchObject({
       projectionComplete: true,
-      supersededExecutionCount: 0,
       evidence: [
         expect.objectContaining({
           evidenceRef: "read-before-edit",
-          effect: "observation",
           content: "before",
         }),
         expect.objectContaining({
           evidenceRef: "edit-current-target",
-          effect: "mutation",
           content: "after",
         }),
       ],
@@ -2072,16 +2031,14 @@ describe("generic Reviewer decision boundary", () => {
   test("retains every successful pre-mutation observation since the prior state change", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("full-file-inspect", "observation"),
-        reviewerTargetCandidate("repository-state-observation", "observation"),
-        reviewerTargetCandidate("current-mutation", "mutation"),
+        reviewerTargetCandidate("full-file-inspect"),
+        reviewerTargetCandidate("repository-state-observation"),
+        reviewerTargetCandidate("current-mutation"),
       ],
       reviewerContentBudget,
     );
 
-    expect(projection).toMatchObject({
-      supersededExecutionCount: 0,
-    });
+    expect(projection.projectionComplete).toBe(true);
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
       "full-file-inspect",
       "repository-state-observation",
@@ -2089,35 +2046,34 @@ describe("generic Reviewer decision boundary", () => {
     ]);
   });
 
-  test("keeps failure and retry supersession while retaining the successful retry witness", () => {
+  test("keeps the original evidence and failed attempt when a retry succeeds", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("read-before-attempts", "observation"),
-        reviewerTargetCandidate("failed-attempt", "none", {
+        reviewerTargetCandidate("read-before-attempts"),
+        reviewerTargetCandidate("failed-attempt", {
           outcome: "failed",
         }),
-        reviewerTargetCandidate("successful-retry", "mutation"),
+        reviewerTargetCandidate("successful-retry"),
       ],
       reviewerContentBudget,
     );
 
     expect(projection).toMatchObject({
-      supersededExecutionCount: 1,
-      retainedFailedExecutionCount: 0,
+      retainedFailedExecutionCount: 1,
     });
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
       "read-before-attempts",
+      "failed-attempt",
       "successful-retry",
     ]);
   });
 
-  test("prioritizes current evidence over a pre-mutation witness at the evidence limit", () => {
+  test("keeps the most recent receipts in order at the evidence limit", () => {
     const currentUntargetedEvidence = Array.from(
       { length: REVIEWER_MAX_EVIDENCE - 3 },
       (_, index) => ({
         executionId: `current-untargeted-${index}`,
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: `Current untargeted observation ${index}.`,
         subjectRef: "call:call-3",
       }),
@@ -2125,11 +2081,11 @@ describe("generic Reviewer decision boundary", () => {
     const projection = projectReviewerFinalEvidence(
       [
         ...currentUntargetedEvidence,
-        reviewerTargetCandidate("bounded-full-inspect", "observation"),
-        reviewerTargetCandidate("bounded-git-observation", "observation"),
-        reviewerTargetCandidate("current-mutation-at-limit", "mutation"),
-        reviewerTargetCandidate("current-verify-read-at-limit", "observation"),
-        reviewerTargetCandidate("current-failure-at-limit", "none", {
+        reviewerTargetCandidate("bounded-full-inspect"),
+        reviewerTargetCandidate("bounded-git-observation"),
+        reviewerTargetCandidate("current-mutation-at-limit"),
+        reviewerTargetCandidate("current-verify-read-at-limit"),
+        reviewerTargetCandidate("current-failure-at-limit", {
           outcome: "failed",
         }),
       ],
@@ -2137,17 +2093,17 @@ describe("generic Reviewer decision boundary", () => {
     );
 
     expect(projection.projectionComplete).toBe(false);
-    expect(projection.supersededExecutionCount).toBe(0);
     expect(projection.evidence).toHaveLength(REVIEWER_MAX_EVIDENCE);
+    expect(projection.evidence[0]?.evidenceRef).toBe("current-untargeted-2");
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toContain(
       "current-mutation-at-limit",
     );
     expect(
       projection.evidence.map(({ evidenceRef }) => evidenceRef),
-    ).not.toContain("bounded-full-inspect");
+    ).toContain("bounded-full-inspect");
     expect(
       projection.evidence.map(({ evidenceRef }) => evidenceRef),
-    ).not.toContain("bounded-git-observation");
+    ).toContain("bounded-git-observation");
     expect(
       projection.evidence.slice(-3).map(({ evidenceRef }) => evidenceRef),
     ).toEqual([
@@ -2157,59 +2113,37 @@ describe("generic Reviewer decision boundary", () => {
     ]);
   });
 
-  test("does not reuse an observation across two successful mutations", () => {
+  test("preserves the original read and both later writes to the same target", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("read-0", "observation"),
-        reviewerTargetCandidate("mutation-1", "mutation"),
-        reviewerTargetCandidate("mutation-2", "mutation"),
+        reviewerTargetCandidate("read-0"),
+        reviewerTargetCandidate("mutation-1"),
+        reviewerTargetCandidate("mutation-2"),
       ],
       reviewerContentBudget,
     );
 
     expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual([
+      "read-0",
+      "mutation-1",
       "mutation-2",
     ]);
-    expect(projection.supersededExecutionCount).toBe(2);
   });
 
-  test.each(["mutation", "indeterminate"] as const)(
-    "does not reuse an observation across a failed %s effect",
-    (failedEffect) => {
+  test.each(["successful-mutation", "verify-read"])(
+    "retains a failure between the original read and a later %s",
+    (later) => {
       const projection = projectReviewerFinalEvidence(
         [
-          reviewerTargetCandidate("read-0", "observation"),
-          reviewerTargetCandidate("failed-state-change", failedEffect, {
-            outcome: "failed",
-          }),
-          reviewerTargetCandidate("successful-mutation", "mutation"),
+          reviewerTargetCandidate("read-before-failure"),
+          reviewerTargetCandidate("failed-state-change", { outcome: "failed" }),
+          reviewerTargetCandidate(later),
         ],
         reviewerContentBudget,
       );
 
       expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual(
-        ["successful-mutation"],
-      );
-      expect(projection.supersededExecutionCount).toBe(2);
-    },
-  );
-
-  test.each(["mutation", "indeterminate"] as const)(
-    "pins a failed %s transition and its witness across a later verify-read",
-    (failedEffect) => {
-      const projection = projectReviewerFinalEvidence(
-        [
-          reviewerTargetCandidate("read-before-failure", "observation"),
-          reviewerTargetCandidate("failed-state-change", failedEffect, {
-            outcome: "failed",
-          }),
-          reviewerTargetCandidate("verify-read", "observation"),
-        ],
-        reviewerContentBudget,
-      );
-
-      expect(projection.evidence.map(({ evidenceRef }) => evidenceRef)).toEqual(
-        ["read-before-failure", "failed-state-change", "verify-read"],
+        ["read-before-failure", "failed-state-change", later],
       );
       expect(projection.retainedFailedExecutionCount).toBe(1);
     },
@@ -2218,13 +2152,13 @@ describe("generic Reviewer decision boundary", () => {
   test("retains separate witnesses for the latest successful and state-changing transitions", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("read-before-success", "observation"),
-        reviewerTargetCandidate("successful-mutation", "mutation"),
-        reviewerTargetCandidate("read-before-failure", "observation"),
-        reviewerTargetCandidate("failed-state-change", "indeterminate", {
+        reviewerTargetCandidate("read-before-success"),
+        reviewerTargetCandidate("successful-mutation"),
+        reviewerTargetCandidate("read-before-failure"),
+        reviewerTargetCandidate("failed-state-change", {
           outcome: "failed",
         }),
-        reviewerTargetCandidate("current-verify-read", "observation"),
+        reviewerTargetCandidate("current-verify-read"),
       ],
       reviewerContentBudget,
     );
@@ -2242,9 +2176,9 @@ describe("generic Reviewer decision boundary", () => {
   test("retains the latest mutation transition when a verify-read is current", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("read-before-mutation", "observation"),
-        reviewerTargetCandidate("successful-mutation", "mutation"),
-        reviewerTargetCandidate("verify-read", "observation"),
+        reviewerTargetCandidate("read-before-mutation"),
+        reviewerTargetCandidate("successful-mutation"),
+        reviewerTargetCandidate("verify-read"),
       ],
       reviewerContentBudget,
     );
@@ -2259,11 +2193,11 @@ describe("generic Reviewer decision boundary", () => {
   test("retains all still-current observations before a later no-effect failure", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("read-before-mutation", "observation"),
-        reviewerTargetCandidate("successful-mutation", "mutation"),
-        reviewerTargetCandidate("verify-read-full", "observation"),
-        reviewerTargetCandidate("verify-read-metadata", "observation"),
-        reviewerTargetCandidate("latest-no-effect-failure", "none", {
+        reviewerTargetCandidate("read-before-mutation"),
+        reviewerTargetCandidate("successful-mutation"),
+        reviewerTargetCandidate("verify-read-full"),
+        reviewerTargetCandidate("verify-read-metadata"),
+        reviewerTargetCandidate("latest-no-effect-failure", {
           outcome: "failed",
         }),
       ],
@@ -2283,9 +2217,9 @@ describe("generic Reviewer decision boundary", () => {
   test("retains the latest successful mutation transition before a current failure", () => {
     const projection = projectReviewerFinalEvidence(
       [
-        reviewerTargetCandidate("read-before-mutation", "observation"),
-        reviewerTargetCandidate("successful-mutation", "mutation"),
-        reviewerTargetCandidate("latest-failure", "none", {
+        reviewerTargetCandidate("read-before-mutation"),
+        reviewerTargetCandidate("successful-mutation"),
+        reviewerTargetCandidate("latest-failure", {
           outcome: "failed",
         }),
       ],
@@ -2300,13 +2234,12 @@ describe("generic Reviewer decision boundary", () => {
     expect(projection.retainedFailedExecutionCount).toBe(1);
   });
 
-  test("retains a capability-summary continuation before allowing pass", () => {
+  test("retains a capability-summary continuation and accepts the Reviewer verdict", () => {
     const projection = projectReviewerFinalEvidence(
       [
         {
           executionId: "long-summary-execution",
           outcome: "succeeded",
-          observedEffect: "mutation",
           summary: "s".repeat(REVIEWER_ITEM_SUMMARY_MAX_LENGTH + 1),
           subjectRef: "requirement:landing-page",
         },
@@ -2375,7 +2308,6 @@ describe("generic Reviewer decision boundary", () => {
     ) => ({
       executionId,
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       summary: `Established ${target}.`,
       content,
       references: [{ kind: "tool_target" as const, target }],
@@ -2387,7 +2319,7 @@ describe("generic Reviewer decision boundary", () => {
     };
     const projection = projectReviewerFinalEvidence(
       [
-        candidate("superseded-html", "project/index.html", "old"),
+        candidate("earlier-html", "project/index.html", "old"),
         candidate("final-html", "project/index.html", sources[0]!),
         candidate("final-css", "project/styles.css", sources[1]!),
         candidate("final-js", "project/app.js", sources[2]!),
@@ -2398,12 +2330,11 @@ describe("generic Reviewer decision boundary", () => {
 
     expect(
       projection.evidence.map(({ content }) => content),
-    ).toEqual(sources);
+    ).toEqual(["old", ...sources]);
     expect(projection).toMatchObject({
       projectionComplete: true,
-      supersededExecutionCount: 1,
-      retainedContentCount: 4,
-      retainedContentChars: 36_000,
+      retainedContentCount: 5,
+      retainedContentChars: 36_003,
       omittedContentCount: 0,
       omittedContentChars: 0,
     });
@@ -2418,7 +2349,6 @@ describe("generic Reviewer decision boundary", () => {
       ["html", "css", "js", "json"].map((name) => ({
         executionId: `final-${name}`,
         outcome: "succeeded" as const,
-        observedEffect: "mutation" as const,
         summary: `Established ${name}.`,
         content: name[0]!.repeat(32_768),
         references: [
@@ -2477,7 +2407,6 @@ describe("generic Reviewer decision boundary", () => {
     const candidates = targets.map((target, index) => ({
       executionId: `final-${index}`,
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       summary: `Established ${target}.`,
       content: sources[index]!,
       references: [{ kind: "tool_target" as const, target }],
@@ -2884,7 +2813,7 @@ describe("generic Reviewer decision boundary", () => {
     expect(eventOrder).not.toContain(
       "runtime.reviewer:output.envelope.rejected",
     );
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(mocks.traceDebug.mock.calls)).not.toContain(
       "INVALID_REVIEWER_MODEL_OUTPUT_MUST_NOT_REACH_LOGS",
     );

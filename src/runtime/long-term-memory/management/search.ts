@@ -16,6 +16,7 @@ export async function searchManagedMemories(params: {
   const results = await searchRankedLongTermMemories({
     repository: params.repository,
     embeddings: params.embeddings,
+    forManagement: true,
     query,
     context: params.input.context,
   });

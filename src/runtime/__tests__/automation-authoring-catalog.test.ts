@@ -97,7 +97,10 @@ describe("automation draft authoring catalog boundary", () => {
       expect.objectContaining({ ...plusRef, permissionMode: "full_plus" }),
     ]));
     expect(initial.operations).toHaveLength(2);
-    for (const operation of initial.operations) expect(operation).not.toHaveProperty("fixedParams");
+    for (const operation of initial.operations) {
+      expect(operation).not.toHaveProperty("fixedParams");
+      expect(operation).not.toHaveProperty("effect");
+    }
     expect((await studio.catalog(first.automationId)).grantableOperations[0])
       .toHaveProperty("fixedParams", { action: "read" });
     expect(initial).not.toHaveProperty("grantableOperations");
@@ -159,6 +162,9 @@ describe("automation draft authoring catalog boundary", () => {
       expect(prepared.operations[0]?.granted).toBe(detail.granted);
       expect(page.operations.items.find(({ ref: candidate }) => candidate === ref)?.granted).toBe(detail.granted);
       expect(detail.operation.permissionMode).toBe("full_plus");
+      expect(detail.operation).not.toHaveProperty("effect");
+      expect(prepared.operations[0]).not.toHaveProperty("effect");
+      for (const item of page.operations.items) expect(item).not.toHaveProperty("effect");
       expect(prepared.authoringReference.permissions).toEqual(page.permissions);
     }
     expect(tools.execute).not.toHaveBeenCalled();

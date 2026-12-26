@@ -242,7 +242,9 @@ test("Open Tables grants nothing and the Tables switch preserves a draft", async
   expect(tip.textContent).toMatch(/without approval.*cloud models.*Agent Notes summary.*automatically.*details on demand/);
   expect(tip.textContent).toContain("Off blocks access to Tables and Agent Notes for all models in this environment");
   expect(tip.textContent).toContain("read, create, edit, delete and restore lists and tables without approval");
-  expect(tip.textContent).toMatch(/Supervisor models.*require Tables access in Models.*cannot access Agent Notes/);
+  expect(tip.textContent).toMatch(/Supervisor models.*require Tables access in Models/);
+  expect(tip.textContent).toMatch(/first decision.*whether active tables exist.*whether Agent Notes contain text/);
+  expect(tip.textContent).toContain("Neither the Supervisor nor its Workers can read or edit Agent Notes");
   expect(tip.querySelector("button")!.textContent).toBe("Open Tables");
   tip.querySelector("button")!.dispatch("click");
   await settle();

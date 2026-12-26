@@ -17,8 +17,7 @@ type ExactOverrides = Partial<RequestToolResult> & { adapterResult: NonNullable<
 
 function result(overrides: ReceiptOverrides | ExactOverrides = {}): RequestToolResult {
   const metadata = { executionId: "execution-1", callId: "worker-1", invocationAttempt: 1,
-    capabilityId: "example.read", declaredEffect: "observation", outcome: "succeeded",
-    observedEffect: "observation" } as const;
+    capabilityId: "example.read", declaredEffect: "observation", outcome: "succeeded" } as const;
   return overrides.adapterResult
     ? Object.freeze({ ...metadata, ...overrides })
     : Object.freeze({ ...metadata, summary: "Exact observation.", ...overrides });
@@ -68,33 +67,38 @@ test("transfers exact visible evidence beyond 8192 characters without restoring 
   expect(actual.assessment.authority).toBe("accepted_model_judgment");
 });
 
-test("keeps failed and superseded receipts while separating foreign evidence from own outcomes", () => {
-  const failed = result({ outcome: "failed", observedEffect: "none", summary: "Permission denied." });
-  const superseded = result({ executionId: "execution-2", summary: "Superseded target evidence.",
+test("keeps failed and duplicate receipts while separating foreign evidence from own outcomes", () => {
+  const failed = result({ outcome: "failed", summary: "Permission denied." });
+  const duplicate = result({ executionId: "execution-2", summary: "Identical result available in a later execution.",
     summaryProjection: "superseded_target_evidence", supersededByExecutionIds: ["execution-3"] });
+  const retry = result({ executionId: "execution-3", summary: "Retry succeeded." });
   const foreign = result({ executionId: "foreign-1", callId: "other-worker", summary: "Prior sibling observation." });
-  const actual = report(source([failed, superseded, foreign]));
+  const actual = report(source([failed, duplicate, retry, foreign]));
   expect(actual.executionOutcomes).toMatchObject([
-    { executionId: failed.executionId, outcome: "failed", observedEffect: "none" },
-    { executionId: superseded.executionId, summaryProjection: "superseded_target_evidence", supersededByExecutionIds: ["execution-3"] },
+    { executionId: failed.executionId, outcome: "failed" },
+    { executionId: duplicate.executionId, summaryProjection: "superseded_target_evidence", supersededByExecutionIds: [retry.executionId] },
+    { executionId: retry.executionId, outcome: "succeeded" },
   ]);
-  expect(actual.evidence.requestToolResults.results).toEqual([failed, superseded, foreign]);
+  expect(actual.evidence.requestToolResults.results).toEqual([failed, duplicate, retry, foreign]);
   expect(JSON.stringify(actual).indexOf('"executionOutcomes"')).toBeLessThan(JSON.stringify(actual).indexOf('"evidence"'));
 });
 
 test("states the call's own execution footprint as a runtime fact, including a call that ran nothing", () => {
-  const idle = report(source([result({ executionId: "foreign-1", callId: "other-worker", observedEffect: "mutation" })]));
+  const idle = report(source([result({ executionId: "foreign-1", callId: "other-worker" })]));
   expect(idle.executionOutcomes).toEqual([]);
   expect(idle.ownExecution).toMatchObject({
-    authority: "runtime_observed", settledExecutionCount: 0, succeededExecutionCount: 0, succeededMutationCount: 0,
+    authority: "runtime_observed", settledExecutionCount: 0, succeededExecutionCount: 0,
   });
-  expect(report(source()).ownExecution).toMatchObject({ settledExecutionCount: 0, succeededMutationCount: 0 });
+  expect(report(source()).ownExecution).toMatchObject({ settledExecutionCount: 0 });
   const active = report(source([
     result({ executionId: "execution-1" }),
-    result({ executionId: "execution-2", observedEffect: "mutation" }),
-    result({ executionId: "execution-3", outcome: "failed", observedEffect: "none" }),
+    result({ executionId: "execution-2" }),
+    result({ executionId: "execution-3", outcome: "failed" }),
   ]));
-  expect(active.ownExecution).toMatchObject({ settledExecutionCount: 3, succeededExecutionCount: 2, succeededMutationCount: 1 });
+  expect(active.ownExecution).toEqual({
+    authority: "runtime_observed", settledExecutionCount: 3, succeededExecutionCount: 2,
+    presenceEffect: expect.any(String),
+  });
 });
 
 test("uses the current checkpoint and dependency projection without recovering hidden source bodies", () => {
@@ -106,7 +110,7 @@ test("uses the current checkpoint and dependency projection without recovering h
   const checkpoint = { kind: "runtime_semantic_compaction_checkpoint_v2", callId: "worker-1", scopeId: "worker:worker-1:request-tool-results",
     coveredSources: [{ sourceRef: hidden.executionId, sourceFingerprint: "fingerprint", digest: "Only one range was inspected." }],
     continuation: { openWork: ["Other ranges remain unknown."] },
-    coveredResults: [{ executionId: hidden.executionId, callId: "worker-1", outcome: "succeeded", observedEffect: "observation" }] };
+    coveredResults: [{ executionId: hidden.executionId, callId: "worker-1", outcome: "succeeded" }] };
   const dependency = { resultRef: "result-1", producerCallId: "sibling-1", roleId: "worker" as const,
     outcome: "completed" as const, summary: "Prior findings.", observations: [hidden] };
   const oldAssignment = message({ kind: "runtime_worker_assignment", callId: "worker-1", invocationAttempt: 2, dependencyResults: [dependency] });

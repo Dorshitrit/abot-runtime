@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { workerFusedReply } from "./support/worker-evidence-script.js";
-import { supervisorFormatName } from "./support/supervisor-model-phases.js";
-import { createDefaultToolRegistry } from "../default-adapters.js";
+import { supervisorFormatName, withSupervisorPreparation } from "./support/supervisor-model-phases.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { createKnowledgeSkillsToolModule } from "../capabilities/knowledge-skills/tool-module.js";
+import { fixtureFileWriter } from "./support/file-output-handler-fixture.js";
 import { directRespondText } from "./support/supervisor-direct-respond.js";
 import { expectDirectDelegation } from "./support/supervisor-delegation-events.js";
-import { modelPolicy, runnerConfig, separateSupervisorRunnerModelPhases } from "./support/supervisor-runner-model-phases.js";
+import { modelPolicy, runnerConfig } from "./support/supervisor-runner-model-phases.js";
 import type {
   ModelGatewayClient,
   RuntimeConfig,
@@ -74,8 +76,7 @@ const capabilityRunnerConfig = runnerConfig;
 const mutationRunnerConfig = runnerConfig;
 const REQUEST_ACKNOWLEDGEMENT =
   "I understand the requested outcome and am starting now.";
-const PLANNER_WORKING_DIRECTORY = "projects/planner-request-runner";
-const DIRECT_WORKER_WORKING_DIRECTORY = ".";
+const PROJECT_PATH = "projects/planner-request-runner";
 
 function encodeDecision(decision: unknown): string {
   return JSON.stringify({ decision });
@@ -101,9 +102,6 @@ function createRequest(
   overrides: Partial<TestRequestSeed> = {},
 ): RequestExecutionScope {
   const scriptedInvoke = overrides.modelGatewayClient?.invoke ?? invoke;
-  const separatedInvoke = separateSupervisorRunnerModelPhases(scriptedInvoke, {
-    planner: PLANNER_WORKING_DIRECTORY, worker: DIRECT_WORKER_WORKING_DIRECTORY,
-  });
   return createTestRequestExecutionScope({
     requestId: "supervisor-runner-request",
     sessionId: "supervisor-runner-session",
@@ -127,7 +125,7 @@ function createRequest(
     onEvent: vi.fn(),
     ...overrides,
     modelGatewayClient: {
-      invoke: separatedInvoke,
+      invoke: withSupervisorPreparation(scriptedInvoke),
       invokeRaw: overrides.modelGatewayClient?.invokeRaw ?? vi.fn(),
     },
   });
@@ -368,8 +366,8 @@ describe("Supervisor-root request runner slice", () => {
     ).toEqual({ ok: false, reason: "request_not_active" });
   });
 
-  test("binds the exact Gemma project scope in combined Planner routing", async () => {
-    const plannerObjective = `Complete the existing project in ${PLANNER_WORKING_DIRECTORY}, including its implementation, connectivity, data, and functionality.`;
+  test("preserves the exact project objective without a directory selection in Planner routing", async () => {
+    const plannerObjective = `Complete the existing project in ${PROJECT_PATH}, including its implementation, connectivity, data, and functionality.`;
     const plannerResult = "The exact project outcome is complete.";
     let invocationIndex = 0;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
@@ -399,8 +397,8 @@ describe("Supervisor-root request runner slice", () => {
           expect(assignment).toMatchObject({
             kind: "runtime_planner_assignment",
             objective: plannerObjective,
-            workingDirectory: PLANNER_WORKING_DIRECTORY,
           });
+          expect(assignment).not.toHaveProperty("workingDirectory");
           return {
             text: encodeDecision({
               action: "return_result",
@@ -420,7 +418,7 @@ describe("Supervisor-root request runner slice", () => {
       }
     });
     const request = createRequest(invoke, {
-      prompt: `Complete the existing project in ${PLANNER_WORKING_DIRECTORY} with all connected local artifacts.`,
+      prompt: `Complete the existing project in ${PROJECT_PATH} with all connected local artifacts.`,
     });
     const gatewayInvoke = vi.spyOn(request.modelGatewayClient, "invoke");
 
@@ -446,7 +444,8 @@ describe("Supervisor-root request runner slice", () => {
     expect(routingFormat).toMatchObject({ name: "supervisor_fused_routing", strict: true });
     const schema = (routingFormat as { schema: { properties: { decision: { anyOf: Array<{ properties: { roleId?: { enum: string[] } }; required: string[] }> } } } }).schema;
     const plannerVariant = schema.properties.decision.anyOf.find(variant => variant.properties.roleId?.enum.includes("planner"));
-    expect(plannerVariant?.required).toEqual(expect.arrayContaining(["action", "roleId", "objective", "workingDirectory"]));
+    expect(plannerVariant?.required).toEqual(expect.arrayContaining(["action", "roleId", "objective"]));
+    expect(plannerVariant?.properties).not.toHaveProperty("workingDirectory");
     expect(gatewayInvoke.mock.calls.map(([input]) => supervisorFormatName(input))).not.toContain("supervisor_working_directory");
 
   });
@@ -460,7 +459,7 @@ describe("Supervisor-root request runner slice", () => {
     const onEvent = vi.fn(
       (_name: string, _payload?: Record<string, unknown>) => undefined,
     );
-    const staleObjective = `Complete the stale project in ${PLANNER_WORKING_DIRECTORY}.`;
+    const staleObjective = `Complete the stale project in ${PROJECT_PATH}.`;
     let supervisorDecisionCount = 0;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
       if (input.modelStep === SUPERVISOR_DECISION_MODEL_STEP) {
@@ -589,7 +588,7 @@ describe("Supervisor-root request runner slice", () => {
             ),
           ).toMatchObject({
             kind: "runtime_planner_assignment",
-            workingDirectory: PLANNER_WORKING_DIRECTORY,
+            objective: plannerObjective,
           });
           return {
             text: encodeDecision({
@@ -623,7 +622,6 @@ describe("Supervisor-root request runner slice", () => {
             resultRef: "result-1",
             roleId: "worker",
             delegatedObjective: workerObjective,
-            workingDirectory: PLANNER_WORKING_DIRECTORY,
             dependencyResultRefs: [],
             outcome: "completed",
             summary: workerResult,
@@ -853,7 +851,7 @@ describe("Supervisor-root request runner slice", () => {
     expect(serializedEvidence).not.toContain(workerObjective);
     expect(serializedEvidence).not.toContain(workerResult);
     expect(serializedEvidence).not.toContain(plannerResult);
-    expect(serializedEvidence).not.toContain(PLANNER_WORKING_DIRECTORY);
+    expect(serializedEvidence).not.toContain(PROJECT_PATH);
     expect(serializedEvidence).not.toContain("development_loop");
     expect(serializedEvidence).not.toContain("tool_loop");
     expect(serializedEvidence).not.toContain(
@@ -918,7 +916,6 @@ describe("Supervisor-root request runner slice", () => {
     ]);
     const executeCapability = vi.fn(async () => ({
       outcome: "failed" as const,
-      observedEffect: "none" as const,
       summary: "This adapter is not expected to execute.",
       failureOutcomeFingerprint: "unexpected_test_execution",
     }));
@@ -983,13 +980,13 @@ describe("Supervisor-root request runner slice", () => {
       string,
       unknown
     >;
+    expect(workerAssignment).not.toHaveProperty("workingDirectory");
     expect(workerAssignment).toMatchObject({
       kind: "runtime_worker_assignment",
       callId: "call-2",
       parentCallId: "call-1",
       depth: 1,
       invocationAttempt: 1,
-      workingDirectory: DIRECT_WORKER_WORKING_DIRECTORY,
       objective:
         "Explain one concrete benefit of small implementation checkpoints.",
       capabilitiesAvailable: true,
@@ -1027,7 +1024,6 @@ describe("Supervisor-root request runner slice", () => {
       roleId: "worker",
       objective:
         "Explain one concrete benefit of small implementation checkpoints.",
-      workingDirectory: DIRECT_WORKER_WORKING_DIRECTORY,
       workerCapabilityScope: { catalogGroupIds: ["observe"] },
     });
     expect(JSON.parse(resumedMessages.at(-1)!.content)).toMatchObject({
@@ -1556,7 +1552,6 @@ describe("Supervisor-root request runner slice", () => {
                 executionId: "capability-execution-1",
                 capabilityId: "inspect_system_state",
                 outcome: "succeeded",
-                observedEffect: "observation",
                 adapterResult: { result: { content: observation } },
               },
             ],
@@ -1618,7 +1613,7 @@ describe("Supervisor-root request runner slice", () => {
     );
 
     await expect(runRequestRunner(request)).resolves.toEqual({
-      output: `Current system state: ${observation}`, executionReceipt: expect.objectContaining({ requestId: request.requestId }),
+      output: `Current system state: ${observation}`, finalObservation: { observationContent: expect.any(String) }, executionReceipt: expect.objectContaining({ requestId: request.requestId }),
     });
 
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
@@ -1709,7 +1704,6 @@ describe("Supervisor-root request runner slice", () => {
         executionId: "capability-execution-1",
         callId: "call-2",
         outcome: "succeeded",
-        observedEffect: "observation",
       }),
     ]);
     expect(logs).toEqual(
@@ -1761,7 +1755,7 @@ describe("Supervisor-root request runner slice", () => {
       `Author the complete contents of ${logicalTarget} with exactly: ` +
       JSON.stringify(body);
     const runtimeConfig = createMutationRuntimeConfig(hostRoot, agentWorkDir);
-    const toolRegistry = createDefaultToolRegistry(runtimeConfig);
+    const toolRegistry = createConfiguredToolRegistry(runtimeConfig, [createKnowledgeSkillsToolModule(), fixtureFileWriter]);
     const listNormalInvocations = vi.spyOn(
       toolRegistry,
       "listNormalInvocations",
@@ -1796,10 +1790,11 @@ describe("Supervisor-root request runner slice", () => {
             intent: "Create the exact requested file.", authoringObjective,
             selectionControls: { path: logicalTarget },
           });
-        case 3: {
-          expect(input.modelStep).toBe(
-            WORKER_CAPABILITY_RAW_PAYLOAD_MODEL_STEP,
-          );
+        case 3:
+          expect(input.modelStep).toBe(CAPABILITY_CONTROLS_MODEL_STEP);
+          return { text: encodeDecision({ action: "invoke_capability", controls: {} }), meta: {} };
+        case 4: {
+          expect(input.modelStep).toBe(WORKER_CAPABILITY_RAW_PAYLOAD_MODEL_STEP);
           expect(input).not.toHaveProperty("format");
           const messages = input.messages as readonly Readonly<{
             role: string;
@@ -1838,7 +1833,7 @@ describe("Supervisor-root request runner slice", () => {
           );
           return { text: body, meta: {} };
         }
-        case 4: {
+        case 5: {
           expect(input.modelStep).toBe(WORKER_DECISION_MODEL_STEP);
           const messages = input.messages as readonly Readonly<{
             role: string;
@@ -1854,21 +1849,19 @@ describe("Supervisor-root request runner slice", () => {
               {
                 executionId: "capability-execution-1",
                 capabilityId: "write_complete_file",
-                declaredEffect: "mutation",
                 outcome: "succeeded",
-                observedEffect: "mutation",
               },
             ],
           });
           return workerFusedReply(input, { action: "return_result" });
         }
-        case 5:
+        case 6:
           expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
           return {
             text: encodeDecision({ action: "respond" }),
             meta: {},
           };
-        case 6:
+        case 7:
           expect(input.modelStep).toBe(SUPERVISOR_RESPONSE_MODEL_STEP);
           return {
             text: "The requested file was created.",
@@ -1898,13 +1891,14 @@ describe("Supervisor-root request runner slice", () => {
       );
 
       await expect(runRequestRunner(request)).resolves.toEqual({
-        output: "The requested file was created.", executionReceipt: expect.any(Object),
+        output: "The requested file was created.", finalObservation: { observationContent: expect.any(String) }, executionReceipt: expect.any(Object),
       });
       await expect(readFile(physicalTarget, "utf8")).resolves.toBe(body);
 
       expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
         SUPERVISOR_DECISION_MODEL_STEP,
         WORKER_DECISION_MODEL_STEP,
+        CAPABILITY_CONTROLS_MODEL_STEP,
         WORKER_CAPABILITY_RAW_PAYLOAD_MODEL_STEP,
         WORKER_DECISION_MODEL_STEP,
         SUPERVISOR_DECISION_MODEL_STEP,
@@ -1967,7 +1961,8 @@ describe("Supervisor-root request runner slice", () => {
             event === "model.started" &&
             decisionPhase === "capability_execution",
         ),
-      ).toEqual([]);
+      ).toEqual([expect.objectContaining({ modelStep: CAPABILITY_CONTROLS_MODEL_STEP })]);
+      expect(logs.some(entry => entry.event === "capability_refinement.skipped")).toBe(false);
       expect(
         logs.filter(
           (entry) =>
@@ -1980,7 +1975,6 @@ describe("Supervisor-root request runner slice", () => {
           callId: "call-2",
           invocationAttempt: 1,
           capabilityId: "write_complete_file",
-          declaredEffect: "mutation",
         }),
       ]);
       expect(
@@ -1994,20 +1988,10 @@ describe("Supervisor-root request runner slice", () => {
           executionId: "capability-execution-1",
           callId: "call-2",
           outcome: "succeeded",
-          observedEffect: "mutation",
         }),
       ]);
       expect(logs).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({
-            scope: "runtime.worker",
-            event: "capability_refinement.skipped",
-            decisionPhase: "capability_execution",
-            capabilityId: "write_complete_file",
-            selectionControlCount: 1,
-            remainingControlCount: 0,
-            executionGuidanceIncluded: false,
-          }),
           expect.objectContaining({
             scope: "runtime.worker_capability_payload",
             event: "author.completed",
@@ -2022,7 +2006,6 @@ describe("Supervisor-root request runner slice", () => {
             executionId: "capability-execution-1",
             capabilityId: "write_complete_file",
             outcome: "succeeded",
-            observedEffect: "mutation",
           }),
           expect.objectContaining({
             scope: "runtime.role_executors",
@@ -2464,10 +2447,6 @@ function createMutationRuntimeConfig(
       sharedDir: join(runtimeDir, "shared"),
       compiledDir: join(runtimeDir, "compiled"),
       traceFile: join(runtimeDir, "logs", "runtime-debug.jsonl"),
-    },
-    plugins: {
-      enabled: true,
-      allow: ["filesystem.write_file"],
     },
     requestRunner: {
       configPath: join(hostRoot, "request-runner.config.json"),

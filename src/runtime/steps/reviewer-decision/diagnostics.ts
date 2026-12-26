@@ -80,11 +80,7 @@ export function traceReviewerContextProjected(params: {
     safetyReserveTokens: params.context.budget.safetyReserveTokens,
     formatReserveTokens: params.context.budget.formatReserveTokens,
     attachmentReserveTokens: params.context.budget.attachmentReserveTokens,
-    allowedActions:
-      params.snapshot.projectionComplete &&
-      params.snapshot.freshness !== "unavailable"
-        ? ["pass", "report_gaps"]
-        : ["report_gaps"],
+    allowedActions: ["pass", "report_gaps"],
     configuredInstructionBlockCount: params.configuredInstructionBlockCount,
     configuredInstructionCharacterCount:
       params.configuredInstructionCharacterCount,
@@ -299,8 +295,6 @@ export function traceReviewerSnapshotProjected(params: {
     factStatusCounts: countFactStatuses(params.snapshot),
     evidenceCount: params.snapshot.evidence.length,
     sourceCapabilityExecutionCount: params.finalEvidence.sourceExecutionCount,
-    supersededCapabilityExecutionCount:
-      params.finalEvidence.supersededExecutionCount,
     retainedFailedCapabilityExecutionCount:
       params.finalEvidence.retainedFailedExecutionCount,
     retainedUntargetedCapabilityExecutionCount:
@@ -311,7 +305,6 @@ export function traceReviewerSnapshotProjected(params: {
     retainedContentChars: params.finalEvidence.retainedContentChars,
     omittedContentCount: params.finalEvidence.omittedContentCount,
     omittedContentChars: params.finalEvidence.omittedContentChars,
-    evidenceEffectCounts: countEvidenceEffects(params.snapshot),
   });
 }
 
@@ -382,26 +375,6 @@ function countFactStatuses(
   };
   for (const { status } of snapshot.facts) {
     counts[status] += 1;
-  }
-  return Object.freeze(counts);
-}
-
-function countEvidenceEffects(
-  snapshot: ReviewerReviewSnapshot,
-): Readonly<
-  Record<ReviewerReviewSnapshot["evidence"][number]["effect"], number>
-> {
-  const counts: Record<
-    ReviewerReviewSnapshot["evidence"][number]["effect"],
-    number
-  > = {
-    none: 0,
-    observation: 0,
-    mutation: 0,
-    indeterminate: 0,
-  };
-  for (const { effect } of snapshot.evidence) {
-    counts[effect] += 1;
   }
   return Object.freeze(counts);
 }

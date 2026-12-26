@@ -5,6 +5,7 @@ import { buildToolAvailabilityBrief } from "../../plugin-sdk/tool-availability-b
 import { buildToolAvailabilityOverview } from "../../plugin-sdk/tool-availability-overview.js";
 import { resolveRegisteredToolCapabilityCatalog } from "../adapters/registered-tool-worker-capabilities/catalog.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { restrictToolRegistryToRequestMode } from "../capabilities/request-permission-tool-registry.js";
 import { projectAvailableTools } from "../capabilities/tool-availability.js";
 import { projectCapabilityBriefAtHeadroom } from "../context/capability-brief.js";
 import { projectCapabilityCatalogGroups } from "../orchestration/capability-adapters/index.js";
@@ -34,9 +35,9 @@ function pluginModules(name: string, capabilityIds: string[], omitDescription = 
 
 describe("plugin discovery metadata", () => {
   it("retains search keywords only for the opted-in capability and only for search", () => {
-    const { registry, entries } = pluginModules("project-orientation", ["inspect_project"]);
+    const { registry, entries } = pluginModules("local-search", ["local_search"]);
     const registrations = registry.listNormalInvocations?.();
-    const terms = ["directory listing", "folder contents", "filenames", "explore"];
+    const terms = ["documents", "locate", "grep"];
     const indexed = projectAvailableTools(registrations, "search")!;
     expect(indexed[0].summary).toBe([entries[0].summary, ...terms].join(" "));
     expect(projectAvailableTools(registrations, "delegation")).toEqual(entries);
@@ -46,23 +47,23 @@ describe("plugin discovery metadata", () => {
 
   it("validates optional keywords at both the manifest and tool boundaries", () => {
     const { manifest } = discoverAgentPluginManifests(process.cwd())
-      .find(({ manifest }) => manifest.name === "project-orientation")!;
-    const { registry } = pluginModules(manifest.name, ["inspect_project"]);
+      .find(({ manifest }) => manifest.name === "local-search")!;
+    const { registry } = pluginModules(manifest.name, ["local_search"]);
     const definition = registry.listNormalInvocations!()[0].definition;
     const extension = manifest.extensions[ABOT_RUNTIME_EXTENSION];
     const parse = (searchKeywords: unknown) => parseAgentPluginManifest({
       ...manifest,
       extensions: { ...manifest.extensions, [ABOT_RUNTIME_EXTENSION]: { ...extension, capabilities: {
-        inspect_project: { ...extension.capabilities.inspect_project, searchKeywords },
+        local_search: { ...extension.capabilities.local_search, searchKeywords },
       } } },
     }, manifest.name);
     for (const invalid of ["word", [" "], [true], ["x".repeat(65)], Array(17).fill("word")]) {
       expect(() => parse(invalid)).toThrow(/searchKeywords/);
       expect(() => parseToolDefinition({ ...definition, searchKeywords: invalid })).toThrow(/searchKeywords/);
     }
-    expect(parse(undefined).extensions[ABOT_RUNTIME_EXTENSION].capabilities.inspect_project)
+    expect(parse(undefined).extensions[ABOT_RUNTIME_EXTENSION].capabilities.local_search)
       .not.toHaveProperty("searchKeywords");
-    expect(parse([" folder ", "folder"]).extensions[ABOT_RUNTIME_EXTENSION].capabilities.inspect_project.searchKeywords)
+    expect(parse([" folder ", "folder"]).extensions[ABOT_RUNTIME_EXTENSION].capabilities.local_search.searchKeywords)
       .toEqual(["folder"]);
   });
 
@@ -87,17 +88,19 @@ describe("plugin discovery metadata", () => {
   });
 
   it("retains distinct plugins sharing a group and one plugin spanning multiple groups", () => {
-    const filesystem = pluginModules("filesystem", ["read_file", "write_file"]);
-    const outline = pluginModules("code-outline", ["inspect_code_outline"]);
-    const registry = createConfiguredToolRegistry(undefined, [...filesystem.modules, ...outline.modules]);
+    const exec = pluginModules("exec", ["exec_wait", "exec_cancel"]);
+    const search = pluginModules("local-search", ["local_search"]);
+    const configured = createConfiguredToolRegistry(undefined, [...exec.modules, ...search.modules]);
+    // Delegation uses the supervisor catalog, without EA's name-only search operation.
+    const registry = restrictToolRegistryToRequestMode(configured, "full_plus", undefined, "supervisor-worker-v1");
     const entries = projectAvailableTools(registry.listNormalInvocations?.())!;
     const readers = entries.filter(({ catalogGroups }) => catalogGroups.includes("read"));
     expect(new Set(readers.map(({ pluginName }) => pluginName)))
-      .toEqual(new Set(["filesystem", "code-outline"]));
-    expect(new Set(entries.filter(({ pluginName }) => pluginName === "filesystem")
-      .flatMap(({ catalogGroups }) => catalogGroups))).toEqual(new Set(["read", "write"]));
+      .toEqual(new Set(["exec", "local-search"]));
+    expect(new Set(entries.filter(({ pluginName }) => pluginName === "exec")
+      .flatMap(({ catalogGroups }) => catalogGroups))).toEqual(new Set(["read", "write", "exec"]));
     for (const entry of entries) {
-      const expected = entry.pluginName === "filesystem" ? filesystem.description : outline.description;
+      const expected = entry.pluginName === "exec" ? exec.description : search.description;
       expect(entry.pluginDescription).toBe(expected);
     }
     const descriptors = resolveRegisteredToolCapabilityCatalog(registry, true).descriptors;
@@ -105,7 +108,7 @@ describe("plugin discovery metadata", () => {
       entries, groups: projectCapabilityCatalogGroups(descriptors), headroom: 100_000,
     });
     expect(compact.message?.content.split("\n").slice(-2).join("\n")).toBe(
-      `Tool groups: read: code-outline [inspect_code_outline], filesystem [read_file] | write: filesystem [write_file]\nPlugin descriptions: code-outline: ${outline.description} | filesystem: ${filesystem.description}`,
+      `Tool groups: exec: exec [exec_cancel, exec_wait] | read: exec [exec_wait], local-search [local_search] | write: exec [exec_cancel]\nPlugin descriptions: exec: ${exec.description} | local-search: ${search.description}`,
     );
   });
 

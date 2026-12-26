@@ -49,7 +49,7 @@ before writing if several sources fit or none match. The agent can discover
 names through the `catalog` operation of `read_tables`. Creation needs no prior
 lookup. There is no content
 deduplication or embedding dependency. Scheduled work, background
-agents, Spark and Code Mode have no table operations.
+agents and Spark have no table operations.
 
 For an append, EA can search for `manage_tables` with an exact name as
 `target`. The adapter checks it internally against up to 50 active names.
@@ -75,14 +75,28 @@ on the primary Supervisor model profile in Models (`execution.tables` set to
 grant and the profile setting must both be active. Once enabled, reads and
 changes do not require per-action approval. Results may reach cloud models.
 
+When space allows, the Supervisor's initial decision receives a short explanation
+of what it can search. Active tables can hold personal lists and records,
+including journal entries saved there. If there are no active tables, the
+explanation says so. It also states whether the separate Agent Notes journal
+has content. Neither the Supervisor nor its Workers can read or edit Agent Notes.
+This guidance contains no table names, rows or note text. If it is omitted,
+the Supervisor cannot infer that the tables or notes are empty.
+
+When active tables and a Worker read are available, initial routing can also
+remind the Supervisor that memory and saved records are separate sources.
+The reminder appears just before the current request or after the complete
+memory result on return. It respects the user's choice of source and leaves
+delegation to the Supervisor. The grant is checked again on each routing pass.
+The reminder can be omitted to preserve space for existing context.
+
 The Supervisor and Planner can assign the standalone `tables` group to a Worker.
 It provides `read_tables` and `manage_tables` for saved lists and records, including
 Trash and restore. File read and write groups do not include these tools.
 The Worker receives table names and rows through tool results. It can create
 a table directly. To append, read the table first or use one created in this
-request. Updates and deletes require current references. The system Agent Notes
-record is unavailable. Resuming requires the original profile and an
-uninterrupted environment grant.
+request. Updates and deletes require current references. Resuming requires
+the original profile and an uninterrupted environment grant.
 
 ## Agent Notes
 

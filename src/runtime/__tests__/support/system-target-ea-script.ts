@@ -4,7 +4,6 @@ import { finalDispatchReport, targetHandoffSeed } from "./system-target-handoff-
 import { readHandoffCapsule, type HandoffModelInput, type HandoffScriptCall } from "./system-target-handoff-script.js";
 
 const decision = (value: unknown) => JSON.stringify({ decision: value });
-const controls = (value: unknown) => decision({ invocations: { invocation_1: { disposition: "execute", controls: value } } });
 
 export function targetEaSeed(invoke: ModelGatewayClient["invoke"], mode: ToolPermissionMode) {
   const seed = targetHandoffSeed(invoke, mode);
@@ -28,16 +27,13 @@ export function createTargetEaScript(assertApplicationEvidence: (input: HandoffM
     }) },
     { step: "execution.decision", output: (input) => {
       assertApplicationEvidence(input);
-      expect(JSON.stringify(input.messages)).toContain("Fixture.App");
-      return decision({ action: "invoke_capability", capabilityId: "launch_system_application",
-        operationObjective: "Dispatch launch for the observed identity on the same Windows host.",
-        controlsEvidenceExecutionIds: ["capability-execution-1"] });
-    } },
-    { step: "capability.controls", output: (input) => {
-      expect(readHandoffCapsule(input, "runtime_request_tool_results_v1")).toMatchObject({
-        results: [expect.objectContaining({ executionId: "capability-execution-1", outcome: "succeeded" })],
+      const evidence = readHandoffCapsule(input, "runtime_execution_capability_result_v1");
+      expect(evidence).toMatchObject({
+        result: { executionId: "capability-execution-1", capabilityId: "discover_system_applications", outcome: "succeeded" },
       });
-      return controls({ target: "windows", application_id: "Fixture.App", arguments: [] });
+      expect(JSON.stringify(evidence)).toContain("Fixture.App");
+      return decision({ action: "invoke_capability", capabilityId: "launch_system_application",
+        selectionControls: { target: "windows", application_id: "Fixture.App", arguments: [] } });
     } },
     { step: "execution.decision", output: (input) => {
       const result = readHandoffCapsule(input, "runtime_execution_capability_result_v1");

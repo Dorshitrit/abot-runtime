@@ -82,9 +82,9 @@ describe("runtime public ports", () => {
     const registry = createDefaultToolRegistry();
 
     expect(registry.hasToolsAvailable()).toBe(true);
-    expect(registry.getDefinition("write_file")?.name).toBe("write_file");
+    expect(registry.getDefinition("web_search")?.name).toBe("web_search");
     expect(registry.listDefinitions().map((tool) => tool.name)).toContain(
-      "read_file",
+      "web_fetch",
     );
   });
 
@@ -93,17 +93,17 @@ describe("runtime public ports", () => {
     config.paths.rootDir = process.cwd();
     config.plugins = {
       enabled: true,
-      allow: ["filesystem"],
-      deny: ["filesystem.read_file"],
+      allow: ["web"],
+      deny: ["web.web_fetch"],
     };
 
     const registry = createDefaultToolRegistry(config);
     const toolNames = registry.listDefinitions().map((tool) => tool.name);
 
-    expect(toolNames).toContain("write_file");
-    expect(toolNames).not.toContain("read_file");
-    expect(registry.getDefinition("write_file")?.name).toBe("write_file");
-    expect(registry.getDefinition("read_file")).toBeUndefined();
+    expect(toolNames).toContain("web_search");
+    expect(toolNames).not.toContain("web_fetch");
+    expect(registry.getDefinition("web_search")?.name).toBe("web_search");
+    expect(registry.getDefinition("web_fetch")).toBeUndefined();
   });
 
   test("configured tool registry disables plugins while retaining core tools", async () => {
@@ -150,7 +150,7 @@ describe("runtime public ports", () => {
     const workspaceProvider = createDefaultWorkspaceProvider();
 
     await expect(
-      skillProvider.getActionContext("inspect_project"),
+      skillProvider.getActionContext("local_search"),
     ).resolves.toMatch(/\S/u);
     await expect(workspaceProvider.getSystemSummary()).resolves.toEqual(
       expect.any(String),

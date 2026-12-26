@@ -160,7 +160,6 @@ describe("registered tool lifecycle execution correlation", () => {
       prepared.execute("capability-execution-9"),
     ).resolves.toMatchObject({
       outcome: "failed",
-      observedEffect: "none",
     });
     expect(fixture.execute).not.toHaveBeenCalled();
     expect(fixture.onEvent.mock.calls.map(([name]) => name)).toEqual([

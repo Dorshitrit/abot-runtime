@@ -1,4 +1,5 @@
 import type { SessionProject } from "../../sessions/project-binding.js";
+import type { ToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
 
 export type RuntimeProject = SessionProject & Readonly<{ createdAt: string }>;
 export type RuntimeProjectCatalog = Readonly<{
@@ -29,6 +30,7 @@ export type RuntimeProjectService = Readonly<{
   }) => Promise<ProjectFolderPage>;
   createSession: (
     projectId: string,
+    toolPermissionMode?: ToolPermissionMode,
   ) => Promise<{ sessionId: string; project: SessionProject }>;
 }>;
 

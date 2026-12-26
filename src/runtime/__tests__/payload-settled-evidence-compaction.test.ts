@@ -34,7 +34,6 @@ function originalResult(body = "EXACT_ORIGINAL_REFERENCE"): WorkerSettledCapabil
     capabilityId: "example.observe",
     declaredEffect: "observation",
     outcome: "succeeded",
-    observedEffect: "observation",
     adapterResult: {
       kind: "registered_tool_execution_result_v1",
       authority: "registered_plugin",

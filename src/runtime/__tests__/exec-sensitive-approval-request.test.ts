@@ -37,7 +37,7 @@ test("every EXEC operation declares sensitivity at its owning manifest", async (
 });
 
 test.each(approvingCases)(
-  "$policy $mode approves each exact action before effects",
+  "$policy $mode resolves omitted and null model cwd before each exact-action approval",
   async ({ policy, mode }) => {
     const fixture = await createExecApprovalFixture();
     const decisions: Array<(decision: ToolApprovalDecision) => void> = [];

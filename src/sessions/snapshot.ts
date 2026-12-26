@@ -1,6 +1,7 @@
 import type { SessionRecord, SessionSnapshot, SessionSnapshotMessage, SessionRequestRecord } from "./types.js";
 import { clientVisibleMessages, filterMessagesAfter, createMessageRequestIdResolver, toEpochMs, toMessageIdForUi, toSnapshotMessage, toSnapshotRequest } from "./record/projection.js";
 import { projectSessionModelSelection } from "./model-selection.js";
+import { sessionToolPermissionMode } from "./tool-permission-mode.js";
 import { isCommandSessionRequest } from "./request-kind.js";
 
 export type SessionMessageIdentity = Pick<SessionSnapshotMessage, "id" | "role" | "createdAt" | "requestId" | "kind">;
@@ -76,6 +77,7 @@ export function projectSessionSnapshot(session: SessionRecord, options: SessionS
   const modelSelection = options.identitiesOnly ? undefined : projectSessionModelSelection(session);
   const base = {
     sessionId: session.id, title: session.title,
+    toolPermissionMode: sessionToolPermissionMode(session),
     ...(modelSelection ? { modelSelection } : {}),
     ...(session.kind ? { kind: session.kind } : {}),
     ...(session.project ? { project: session.project } : {}),

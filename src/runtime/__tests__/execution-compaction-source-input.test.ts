@@ -47,7 +47,7 @@ test.each((["controls", "payload"] as const).flatMap((lane) => [
     result: { ok: true, tool: "evidence.apply", content: output, producedNewInformation: true,
       change, data: { mutationEvidence: true, eventMeta } },
   }, "mutating").result;
-  expect(observed).toMatchObject({ outcome: "succeeded", observedEffect: "mutation",
+  expect(observed).toMatchObject({ outcome: "succeeded",
     exactResult: { result: { content: output, change } } });
   expect(observed).not.toHaveProperty("content");
   await f.commit({

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const host = vi.hoisted(() => ({
+  trace: vi.fn(),
   run: vi.fn(), inspect: vi.fn(), record: vi.fn(), update: vi.fn(), previous: vi.fn(), hint: vi.fn(),
   register: vi.fn(), release: vi.fn(), idle: vi.fn(), prepare: vi.fn(),
   wslVersion: vi.fn(), policy: vi.fn(), recordPolicy: vi.fn(), preparePolicy: vi.fn(),
@@ -8,6 +9,7 @@ const host = vi.hoisted(() => ({
 }));
 // This represents the same host storage across two independently loaded Runtimes.
 const disk: {pending?: {target: string}; verified?: string; policy?: boolean} = {};
+vi.mock("../observability/debug-logger.js", () => ({traceDebug: host.trace}));
 vi.mock("../command-sandbox/host/process.js", () => ({hostHome: () => "/fixture", hostEnvironment: () => ({}), runHost: host.run}));
 vi.mock("../command-sandbox/host/lima.js", () => ({
   limaShell: async () => ({file: "guest", args: [], env: {}}), prepareLima: host.prepare,
@@ -61,6 +63,42 @@ beforeEach(() => {
   host.record.mockImplementation(async () => { disk.verified = "current"; delete disk.pending; });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+test("failed admission logs one safe host diagnostic before returning the generic error", async () => {
+  const {HostOperationError} = await import("../command-sandbox/host/operation-diagnostics.js");
+  const failure = new HostOperationError("guest_attestation", "host_operation_failed", 43, "ABOT_ATTEST_NODE");
+  host.run.mockRejectedValue(Object.assign(failure, {cause: new Error("secret command /private/file")}));
+  const {getManagedGuestInvocation} = await import("../command-sandbox/host/readiness.js");
+  await expect(getManagedGuestInvocation(undefined, "web-request")).rejects.toThrow("sandbox_guest_unavailable");
+  expect(host.trace).toHaveBeenCalledExactlyOnceWith("runtime.command_sandbox", "command.failed", {
+    requestId: "web-request", stage: "acquire", code: "host_operation_failed",
+    hostStage: "guest_attestation", exitCode: 43, osCode: "ABOT_ATTEST_NODE",
+  });
+  expect(host.release).toHaveBeenCalledOnce();
+});
+
+test.each([
+  [new Error("lima_not_running"), "lima_not_running"],
+  [Object.assign(new Error("open /private/file"), {code: "EACCES"}), "EACCES"],
+])("admission preserves a known failure code despite a broken logger (%s)", async (error, code) => {
+  host.trace.mockImplementation(() => { throw new Error("logger failed"); });
+  host.register.mockRejectedValue(error);
+  const {getManagedGuestInvocation} = await import("../command-sandbox/host/readiness.js");
+  await expect(getManagedGuestInvocation()).rejects.toThrow("sandbox_guest_unavailable");
+  expect(host.trace).toHaveBeenCalledExactlyOnceWith("runtime.command_sandbox", "command.failed", {stage: "acquire", code});
+});
+
+test("cancelled admission never records a sandbox failure", async () => {
+  const stop = new AbortController();
+  const reason = new Error("private cancellation reason");
+  host.register.mockImplementation(async () => {
+    stop.abort(reason);
+    throw stop.signal.reason;
+  });
+  const {getManagedGuestInvocation} = await import("../command-sandbox/host/readiness.js");
+  await expect(getManagedGuestInvocation(stop.signal)).rejects.toBe(reason);
+  expect(host.trace).not.toHaveBeenCalled();
+});
 
 test("Home identifies an existing update immediately after restart without opening the guest", async () => {
   host.inspect.mockResolvedValue(true);

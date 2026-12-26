@@ -155,6 +155,12 @@ test("approval restart retains the request anchor and adds a fresh counted clock
     expect(capsule(input, invocationClockKind)).toMatchObject(expectedLater);
     expect(capsule(input, invocationClockKind).currentDateTime).not.toBe(initialObservation.currentDateTime);
   }
+  // The answer written after the wait dates the request by its saved anchor and gets no clock of its own.
+  const resumedAnswers = f.models.invoke.mock.calls.slice(callCountBeforeListing).map(([input]) => input)
+    .filter(({ modelStep }) => modelStep === "execution.response");
+  expect(resumedAnswers).toHaveLength(1);
+  expect(capsule(resumedAnswers[0]!, requestClockKind)).toEqual(anchor);
+  expect(JSON.stringify(resumedAnswers[0]!.messages)).not.toContain(invocationClockKind);
   for (const input of [...initialCalls, ...resumed]) {
     expect(messages(input).at(-1)?.role).toBe("system");
     expect(JSON.parse(messages(input).at(-1)!.content)).toMatchObject({ kind: invocationClockKind });

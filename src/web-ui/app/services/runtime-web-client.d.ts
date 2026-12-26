@@ -59,6 +59,7 @@ export type LongTermMemoryRecord = Readonly<{
   content: string;
   tags: readonly string[];
   origin: string;
+  savedFromChat?: true;
   createdAt: string;
   updatedAt: string;
   [key: string]: unknown;
@@ -285,6 +286,8 @@ export declare function createRuntimeWebClient(options: {
     environmentId?: string,
     page?: Record<string, unknown>,
   ): Promise<Record<string, unknown>>;
+  getSessionPermission(sessionId: string, environmentId?: string): Promise<Record<string, unknown>>;
+  setSessionPermission(sessionId: string, mode: string, environmentId?: string): Promise<Record<string, unknown>>;
   markSessionRead(options: {
     sessionId: string;
     environmentId?: string;
@@ -318,6 +321,7 @@ export declare function createRuntimeWebClient(options: {
     sessionId: string;
     agentMode: string;
     toolPermissionMode: string;
+    initializeSessionPermission?: boolean;
     modelPreference?: Record<string, unknown> | null;
     reasoningPreference?: import("../../../shared/model-reasoning.js").ModelReasoningPreference;
   }): Promise<string>;
@@ -368,6 +372,17 @@ export declare function createRuntimeWebClient(options: {
     config: unknown;
     expectedRevision?: string;
   }): Promise<Record<string, unknown>>;
+  supportsSessionMemories(): boolean;
+  listSessionMemories(options: {
+    sessionId: string;
+    environmentId?: string;
+    signal?: AbortSignal;
+  }): Promise<{
+    items: import("../../../runtime/long-term-memory/contracts.js").SessionMemoryReport["items"];
+    failedRequestIds: readonly string[];
+    deletedRequestIds?: readonly string[];
+    pending: boolean;
+  }>;
   loadLongTermMemoryStatus(
     environmentId?: string,
   ): Promise<Record<string, unknown>>;

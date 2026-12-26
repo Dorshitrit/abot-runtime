@@ -156,7 +156,6 @@ describe("request runner artifact-path persistence sequencing", () => {
             callId: call.callId,
             executionId: settled.executionId,
             outcome: "succeeded",
-            observedEffect: "observation",
             summary: "Read the artifact.",
             exactResult: {
               kind: "generic_capability_result_v1",

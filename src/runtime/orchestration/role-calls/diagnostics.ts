@@ -7,7 +7,6 @@ import type {
   RoleCallValidationIssue,
 } from "./contracts.js";
 import { resolveRoleActivationBudget } from "./activation-budget.js";
-import { isSuccessfulObservedMutation } from "./operation-supervision.js";
 import { traceMemoryRecallCommit } from "./memory-recall-diagnostics.js";
 
 const ROLE_CALL_LOG_SCOPE = "runtime.role_calls";
@@ -33,11 +32,6 @@ export type RoleCallRejectedCommandDiagnostic = Readonly<{
   attemptedWorkingDirectoryLength?: number;
   attemptedDeclaredEffect?: "observation" | "mutation" | "mixed";
   attemptedOutcome?: "succeeded" | "failed";
-  attemptedObservedEffect?:
-    | "none"
-    | "observation"
-    | "mutation"
-    | "indeterminate";
 }>;
 
 export function traceRoleCallCommit(params: {
@@ -212,35 +206,20 @@ export function traceRoleCallCommit(params: {
         actionFingerprint: execution?.actionFingerprint,
         outcome: execution?.outcome,
         outcomeFingerprint: execution?.outcomeFingerprint,
-        observedEffect: execution?.observedEffect,
         summaryLength: sizes.summaryChars,
         contentLength: sizes.contentChars,
       });
-      if (
-        execution &&
-        isSuccessfulObservedMutation(execution) &&
-        didClearOperationSupervision(params)
-      ) {
-        traceDebug(ROLE_CALL_LOG_SCOPE, "operation.supervision_reset", {
-          ...common,
-          callId: params.effect.callId,
-          executionId: params.effect.executionId,
-          invocationAttempt: execution.invocationAttempt,
-          capabilityId: execution.capabilityId,
-          actionFingerprint: execution.actionFingerprint,
-          cause: "successful_observed_mutation",
-          clearedEntryCount:
-            params.previousHead.state.operationSupervision.entries.length,
-          clearedInterventionCount:
-            params.previousHead.state.operationSupervision.interventions.length,
-          activationCount: call?.activationCount,
-        });
-      }
+      if (!execution || call?.status !== "active") return;
+      const group = params.head.state.capabilityExecutions.filter((item) =>
+        item.callId === call.callId && item.invocationAttempt === execution.invocationAttempt,
+      );
       traceDebug(ROLE_CALL_LOG_SCOPE, "caller.resumed", {
         ...common,
         callId: params.effect.callId,
-        capabilityExecutionId: params.effect.executionId,
-        activationCount: call?.activationCount,
+        ...(group.length === 1
+          ? { capabilityExecutionId: execution.executionId }
+          : { capabilityExecutionIds: group.map((item) => item.executionId) }),
+        activationCount: call.activationCount,
       });
       return;
     }
@@ -263,38 +242,6 @@ export function traceRoleCallCommit(params: {
         ...common,
         callId: params.effect.callId,
         capabilityExecutionIds: params.effect.executionIds,
-      });
-      return;
-    }
-    case "capability_batch_settled": {
-      const executions = params.effect.executionIds.map((executionId) =>
-        findCapabilityExecution(params.head, executionId),
-      );
-      const call = findCall(params.head, params.effect.callId);
-      traceDebug(ROLE_CALL_LOG_SCOPE, "capability.batch_settled", {
-        ...common,
-        callId: params.effect.callId,
-        executionIds: params.effect.executionIds,
-        batchSize: params.effect.executionIds.length,
-        invocationAttempt: executions[0]?.invocationAttempt,
-        capabilityIds: executions.map((execution) => execution?.capabilityId),
-        outcomes: executions.map((execution) => execution?.outcome),
-        outcomeFingerprints: executions.map(
-          (execution) => execution?.outcomeFingerprint,
-        ),
-        observedEffects: executions.map(
-          (execution) => execution?.observedEffect,
-        ),
-        summaryLength: executions.reduce(
-          (total, execution) => total + resultTextCounts({ adapterResult: execution?.exactResult, assessment: execution?.assessment }).summaryChars,
-          0,
-        ),
-      });
-      traceDebug(ROLE_CALL_LOG_SCOPE, "caller.resumed", {
-        ...common,
-        callId: params.effect.callId,
-        capabilityExecutionIds: params.effect.executionIds,
-        activationCount: call?.activationCount,
       });
       return;
     }
@@ -354,21 +301,6 @@ export function traceRoleCallCommit(params: {
       return;
     }
   }
-}
-
-function didClearOperationSupervision(params: {
-  previousHead: RoleCallLedgerHead;
-  head: RoleCallLedgerHead;
-}): boolean {
-  const previous = params.previousHead.state.operationSupervision;
-  const current = params.head.state.operationSupervision;
-  const hadSupervisionEvidence =
-    previous.entries.length > 0 || previous.interventions.length > 0;
-  return (
-    hadSupervisionEvidence &&
-    current.entries.length === 0 &&
-    current.interventions.length === 0
-  );
 }
 
 export function traceRoleCallCommitFault(params: {

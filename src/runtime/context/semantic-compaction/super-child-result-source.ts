@@ -3,6 +3,7 @@ import type {
   RoleCallLedgerHead,
 } from "../../orchestration/role-calls/index.js";
 import { projectStoredCompletedRoleChild } from "../../orchestration/role-calls/child-return.js";
+import { childResultSourceMessage } from "../child-own-execution-closing.js";
 import { buildSupervisorChildContinuationParts } from "../../steps/supervisor-decision/resume.js";
 import { buildPlannerCompletedChildMessages } from "../../steps/planner-decision/resume.js";
 import type { SemanticCompactionSource } from "./contracts.js";
@@ -42,29 +43,15 @@ export function assertHistoricalChildResultSource(params: {
     currentCallId: call.callId,
     currentInvocationAttempt: call.activationCount,
   };
-  if (call.roleId === "supervisor") {
-    const parts = buildSupervisorChildContinuationParts(input);
-    const messages = parts.flatMap((part) => [
-      ...part.messages,
-      ...(part.compactMessages ?? []),
-    ]);
-    if (
-      !messages.some(
-        (candidate) => JSON.stringify(candidate) === source.content,
-      )
-    )
-      throw new Error("context_compaction_child_evidence_changed");
-    return;
-  }
-  if (call.roleId !== "planner")
+  if (call.roleId !== "supervisor" && call.roleId !== "planner")
     throw new Error("context_compaction_source_family_not_owned");
-  const messages = [
-    ...buildPlannerCompletedChildMessages(child, call.callId, false),
-    // This flag selects an existing historical projection shape; it adds no plan authority.
-    ...buildPlannerCompletedChildMessages(child, call.callId, true),
-  ];
-  if (
-    !messages.some((candidate) => JSON.stringify(candidate) === source.content)
-  )
+  const messages = call.roleId === "supervisor"
+    ? buildSupervisorChildContinuationParts(input).flatMap(part => [...part.messages, ...(part.compactMessages ?? [])])
+    : [
+        ...buildPlannerCompletedChildMessages(child, call.callId, false),
+        // This flag selects an existing historical projection shape; it adds no plan authority.
+        ...buildPlannerCompletedChildMessages(child, call.callId, true),
+      ];
+  if (!messages.some(candidate => JSON.stringify(childResultSourceMessage(candidate)) === source.content))
     throw new Error("context_compaction_child_evidence_changed");
 }

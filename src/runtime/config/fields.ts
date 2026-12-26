@@ -275,7 +275,7 @@ export const RUNTIME_CONFIG_SCHEMA_FIELDS: readonly RuntimeConfigSchemaField[] =
       path: "models.profiles.<profileId>.plugins.codeMode",
       type: "boolean",
       defaultValue: "false",
-      description: "Allow eligible Execution Agent requests to chain plugin reads in a sandboxed script.",
+      description: "Deprecated. Existing profiles can retain this setting. It no longer enables Code Mode.",
     },
     {
       path: "models.profiles.<profileId>.plugins.deny",

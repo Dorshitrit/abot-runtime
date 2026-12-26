@@ -4,7 +4,6 @@ import {
   projectRoleCallDependencyResults,
   type RoleCallLedger,
   type RoleCallLedgerHead,
-  type RoleCapabilityObservedEffect,
   type RoleCapabilityExecutionOutcome,
 } from "../../orchestration/role-calls/index.js";
 import { resolveRequestExecutionPolicy } from "../../request/role-executor-composition.js";
@@ -23,7 +22,6 @@ export async function commitDependencyCommand(ledger: RoleCallLedger, command: u
 }
 
 type ObservationOptions = {
-  observedEffect?: RoleCapabilityObservedEffect;
   outcome?: RoleCapabilityExecutionOutcome;
   summary?: string;
 };
@@ -38,12 +36,11 @@ async function settleFixtureExecution(ledger: RoleCallLedger, stdout: string, op
     actionFingerprint: hash("read:" + call.callId),
   });
   const executionId = ledger.current().state.capabilityExecutions.at(-1)!.executionId;
-  const outcome = options.outcome ?? (options.observedEffect === "none" ? "failed" : "succeeded");
+  const outcome = options.outcome ?? "succeeded";
   const summary = options.summary ?? "The assigned source was observed.";
   await commitDependencyCommand(ledger, {
     authority: "runtime", type: "settle_capability_execution",
     callId: call.callId, executionId, outcome,
-    observedEffect: options.observedEffect ?? "observation",
     summary,
     exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
@@ -74,6 +71,7 @@ export async function dependencyObservationFixture(options: {
   first?: ObservationOptions;
   nested?: ObservationOptions;
   selectFirstDirectly?: boolean;
+  summaryOnly?: boolean;
 } = {}) {
   const policy = resolveRequestExecutionPolicy("supervisor-worker-v1");
   const ledger = createRoleCallLedger({
@@ -104,7 +102,10 @@ export async function dependencyObservationFixture(options: {
   const nestedProducer = ledger.current().state.calls.at(-1)!;
   const nestedExecutionId = await settleFixtureExecution(ledger, NESTED_SOURCE, options.nested);
   const nestedResult = await returnFixtureChild(ledger, planner.callId, nestedProducer.callId);
-  const selectedResult = await returnFixtureChild(ledger, "call-1", planner.callId);
+  const planResult = await returnFixtureChild(ledger, "call-1", planner.callId);
+  const selectedResult = options.summaryOnly
+    ? await returnFixtureChild(ledger, "call-1", (await openRootWorker(ledger, "Summarize without tools.")).callId)
+    : planResult;
   await commitDependencyCommand(ledger, {
     authority: "active_role", type: "open_child", callerCallId: "call-1", roleId: "worker",
     objective: DEPENDENCY_PROMPT,

@@ -180,6 +180,7 @@ describe("lifecycle fencing and event ordering", () => {
       status: "completed" as const,
       message: {
         content: "Completed action.",
+        sessionReferences: [{ start: 0, end: 9, sessionId: "previous", messageId: "msg-5", createdAt: 1234 }],
         grounding: "tool_observation" as const,
         observationContent: "Exact result",
         observationMeta: {
@@ -195,6 +196,7 @@ describe("lifecycle fencing and event ordering", () => {
     expect(terminal.events.at(-1)).toMatchObject({
       type: "completed",
       output: "Completed action.",
+      sessionReferences: command.message.sessionReferences,
     });
     expect(
       accepted(
@@ -208,12 +210,13 @@ describe("lifecycle fencing and event ordering", () => {
     expect(session!.messages).toHaveLength(2);
     expect(session!.messages[1]).toMatchObject({
       kind: "terminal",
+      sessionReferences: command.message.sessionReferences,
       grounding: "tool_observation",
       observationContent: "Exact result",
       observationMeta: command.message.observationMeta,
     });
-    expect(
-      (await f.service.getRequestReplayById("request"))?.finalState?.status,
-    ).toBe("completed");
+    expect((await f.service.getRequestReplayById("request"))?.finalState).toMatchObject({
+      status: "completed", sessionReferences: command.message.sessionReferences,
+    });
   });
 });

@@ -150,8 +150,13 @@ test("C6/C11/C12: only selected evidence compacts beyond its hard input budget a
   expect(JSON.stringify(observed.compactInputs[0])).toContain(
     "Use selected fact for exact.txt.",
   );
+  expect(JSON.stringify(observed.compactInputs)).not.toContain(evidenceDescriptor.summary);
   expect(observed.controlsInputs).toHaveLength(2);
   for (const messages of observed.controlsInputs) {
+    const assignment = runtimeCapsule(messages, "runtime_execution_capability_refinement_v1");
+    expect(assignment?.selectedCapabilityAffordances).toEqual([
+      { capabilityId: evidenceDescriptor.capabilityId, summary: evidenceDescriptor.summary },
+    ]);
     const capsule = runtimeCapsule(
       messages,
       "runtime_request_tool_results_v1",

@@ -22,7 +22,8 @@ const stageLabels = {
 } as const;
 
 export type HostOperationStage = keyof typeof stageLabels;
-export type HostOperationFailureReason = "host_operation_failed" | "host_operation_timed_out" | "host_output_exceeded";
+const hostFailureReasons = ["host_operation_failed", "host_operation_timed_out", "host_output_exceeded"] as const;
+export type HostOperationFailureReason = typeof hostFailureReasons[number];
 
 const attestationChecks = new Map<string, string>([
   ["ABOT_ATTEST_ACCOUNT", "the sandbox user account"],
@@ -55,6 +56,15 @@ function knownOsError(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const normalized = /^0x/i.test(value) ? value.toLowerCase() : value;
   return knownOsErrors.has(normalized) ? normalized : undefined;
+}
+
+export function knownHostFailureCode(value: string): string | undefined {
+  return hostFailureReasons.find(reason => reason === value) ?? knownOsError(value);
+}
+
+function hostOperationOsCode(stage: HostOperationStage, value: unknown): string | undefined {
+  if (stage === "guest_attestation" && typeof value === "string" && attestationChecks.has(value)) return value;
+  return knownOsError(value);
 }
 
 function reportedErrorCodeFromLine(line: string): string | undefined {
@@ -107,9 +117,20 @@ export class HostOperationError extends Error {
     super(reason);
     this.name = "HostOperationError";
     this.exitCode = isHostExitCode(exitCode) ? exitCode : null;
-    this.osCode = stage === "guest_attestation" && typeof osCode === "string" && attestationChecks.has(osCode)
-      ? osCode : knownOsError(osCode);
+    this.osCode = hostOperationOsCode(stage, osCode);
   }
+}
+
+export function hostOperationTraceDetails(error: unknown) {
+  if (!(error instanceof HostOperationError)) return {};
+  const {stage, exitCode, osCode} = error;
+  if (typeof stage !== "string" || !Object.hasOwn(stageLabels, stage)) return {};
+  const knownCode = hostOperationOsCode(stage, osCode);
+  return {
+    hostStage: stage,
+    ...(isHostExitCode(exitCode) ? {exitCode} : {}),
+    ...(knownCode ? {osCode: knownCode} : {}),
+  };
 }
 
 function isGuestReadinessCheckFailure(error: HostOperationError): boolean {

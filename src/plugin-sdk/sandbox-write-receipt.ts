@@ -67,7 +67,7 @@ function outstandingSummary(changes: SandboxRemainingChanges | undefined, id: st
   return lines.join(" ") + " Change set: " + id + ".";
 }
 
-/** Only host-confirmed project writes establish a project mutation. */
+/** Report only host-confirmed project writes as applied files. */
 export function projectSandboxWriteReceipt(result: WriteReceipt) {
   const lines: string[] = [];
   const count = confirmedSandboxProjectWrites(result);
@@ -94,7 +94,7 @@ export function projectSandboxWriteReceipt(result: WriteReceipt) {
     ...(summary ? { change: { content: summary } } : {}),
     data: {
       ...(sandboxFiles ? {eventMeta: {sandboxFiles}} : {}),
-      ...(count ? { appliedFiles: count, mutationEvidence: true } : {}),
+      ...(count ? { appliedFiles: count } : {}),
       ...(result.changeSetId ? { changeSetId: result.changeSetId } : {}),
     },
   };

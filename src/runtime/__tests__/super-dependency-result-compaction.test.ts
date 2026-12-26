@@ -88,7 +88,7 @@ test.each([false, true])("checkpoint roundtrip preserves report projection throu
   expect(captureRequestContextCompaction(restored)).toEqual(snapshot);
   if (pendingExecutionId) await f.commit({ authority: "runtime", type: "settle_capability_execution",
     callId: f.call.callId, executionId: pendingExecutionId, outcome: "succeeded",
-    observedEffect: "mutation", summary: "Approved operation settled before Worker continuation.",
+    summary: "Approved operation settled before Worker continuation.",
     exactResult: Object.freeze({ kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: Object.freeze({ ok: true, tool: "source.write", content: "Approved operation settled before Worker continuation.",
         progress: true, producedNewInformation: true }) }) });

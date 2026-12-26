@@ -1,7 +1,4 @@
-import {
-  beginCapabilityBatch,
-  settleCapabilityBatch,
-} from "./command-dispatch/capability-batch-transitions.js";
+import { beginCapabilityBatch } from "./command-dispatch/capability-batch-transitions.js";
 import {
   beginCapabilityExecution,
   settleCapabilityExecution,
@@ -58,8 +55,6 @@ export function dispatchRoleCallCommand(
       return settleCapabilityExecution(state, command, policy);
     case "begin_capability_batch":
       return beginCapabilityBatch(state, command, policy);
-    case "settle_capability_batch":
-      return settleCapabilityBatch(state, command, policy);
     case "update_capability_scope":
       return updateCapabilityScope(state, command, policy);
     case "establish_working_directory":

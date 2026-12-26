@@ -1,6 +1,11 @@
 import type { ModelStep } from "../../shared/model-steps.js";
 import type { ModelStepOutputDiagnostics } from "./model-step-port.js";
 
+/** These consumers already respond to a cutoff by partitioning their sources. */
+export function isCompactionStep(step: string | undefined): boolean {
+  return step === "context.compact" || step?.startsWith("super.compact.") === true;
+}
+
 /** A provider returned only a prefix because its physical output capacity ended. */
 export class ModelOutputIncompleteError extends Error {
   readonly code = "output_incomplete";
@@ -12,7 +17,7 @@ export class ModelOutputIncompleteError extends Error {
   readonly providerOutputTokens?: number;
   readonly providerTotalTokens?: number;
 
-  constructor(diagnostics: ModelStepOutputDiagnostics, modelStep?: ModelStep) {
+  constructor(diagnostics: ModelStepOutputDiagnostics, modelStep?: ModelStep, readonly repairAttempts = 0) {
     super("output_incomplete");
     this.name = "ModelOutputIncompleteError";
     this.modelStep = modelStep;
@@ -25,9 +30,28 @@ export class ModelOutputIncompleteError extends Error {
   }
 }
 
+/** A single replacement across schema repairs and any owner-scoped evidence turns. */
+export function createOutputRetryClaim(): () => boolean {
+  let available = true;
+  return () => {
+    if (!available) return false;
+    available = false;
+    return true;
+  };
+}
+
+/** Only known, terminal output limits authorize a replacement provider call. */
+export function isExplicitOutputLimit(diagnostics: { providerCompletionReason?: unknown }): boolean {
+  const reason = diagnostics.providerCompletionReason;
+  return reason === "length" || reason === "max_tokens" || reason === "max_output_tokens" ||
+    reason === "model_context_window_exceeded";
+}
+
 export function isOutputLimitCompletion(
   diagnostics: Pick<ModelStepOutputDiagnostics, "providerCompletionReason">,
 ): boolean {
+  if (isExplicitOutputLimit(diagnostics)) return true;
+  // Unknown limit-like reasons remain fail-closed and never authorize a retry or a partial answer.
   const reason = diagnostics.providerCompletionReason?.toLowerCase() ?? "";
   return (
     reason.includes("length") ||
@@ -39,9 +63,10 @@ export function isOutputLimitCompletion(
 export function resolveOutputIncompleteError(
   diagnostics: ModelStepOutputDiagnostics,
   modelStep?: ModelStep,
+  repairAttempts = 0,
 ): ModelOutputIncompleteError | undefined {
   return isOutputLimitCompletion(diagnostics)
-    ? new ModelOutputIncompleteError(diagnostics, modelStep)
+    ? new ModelOutputIncompleteError(diagnostics, modelStep, repairAttempts)
     : undefined;
 }
 

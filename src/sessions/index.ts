@@ -2,6 +2,7 @@ import { getDefaultSessionsDir } from "../runtime/config/layout.js";
 import type { AgentMode } from "../shared/types.js";
 import { buildContextBuckets, buildContextWindow } from "./context-window.js";
 import { SessionService } from "./session-service.js";
+import type { SessionCreationOptions } from "./project-binding.js";
 import type { SessionMemoryCheckpointCommit } from "./memory/contracts.js";
 import type {
   SessionArtifactPathInput,
@@ -21,8 +22,8 @@ const sessionService = new SessionService({ sessionsDir: defaultSessionsDir });
 
 export { buildContextBuckets, buildContextWindow };
 
-export function getOrCreateSession(sessionId: string) {
-  return sessionService.getOrCreateSession(sessionId);
+export function getOrCreateSession(sessionId: string, options?: SessionCreationOptions) {
+  return sessionService.getOrCreateSession(sessionId, options);
 }
 
 export function assertInteractiveSession(sessionId: string) {
@@ -95,6 +96,7 @@ export function appendMessage(
     observationMeta?: SessionMessageObservationMeta;
     observationContent?: string;
     outputStopReason?: import("./types.js").SessionMessage["outputStopReason"];
+    sessionReferences?: import("./types.js").SessionMessage["sessionReferences"];
     executionReceipt?: import("./types.js").SessionMessage["executionReceipt"];
     thinkingTrace?: SessionThinkingTraceEntry[];
     source?: SessionMessageSource;

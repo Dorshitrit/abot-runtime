@@ -1,4 +1,4 @@
-import { isWindowedViewOfAdapterResult, matchesExecutionAdapterResultView } from "./execution-result-window.js";
+import { matchesExecutionAdapterResultView } from "./execution-result-window.js";
 import { isDeepStrictEqual } from "node:util";
 import { readBoundRequestToolResultsView } from "./request-tool-results-message-binding.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
@@ -147,17 +147,10 @@ function isExactNativeResult(
     result?.executionId === executionId &&
     result.capabilityId === expected.acceptedAction.capabilityId &&
     isDeepStrictEqual(result.assessment, expected.receipt.assessment) &&
-    isExactOrWindowedAdapterResult(result, expected)
+    matchesExecutionAdapterResultView(result.adapterResult, expected.adapterResult)
   );
 }
-/** The native lane may show the window of an exact result that the result budget left for the agent. */
-function isExactOrWindowedAdapterResult(
-  result: RecordValue,
-  expected: ExactEvidence,
-): boolean {
-  if (matchesExecutionAdapterResultView(result.adapterResult, expected.adapterResult)) return true;
-  return isWindowedViewOfAdapterResult(result, expected.adapterResult);
-}
+
 function isExactProjectedResult(
   result: RecordValue,
   expected: ExactEvidence,

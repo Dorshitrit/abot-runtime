@@ -134,7 +134,7 @@ describe("shared exact-operation supervision", () => {
     },
   );
 
-  test("tracks A/B/A/A request-wide without treating different ranges as duplicates", async () => {
+  test("A/B/A/A retains all ranges but only the final A/A is a continuous repeat", async () => {
     const fixture = await createFixture("worker");
 
     await executeObservation(fixture, FIRST_RANGE);
@@ -143,20 +143,17 @@ describe("shared exact-operation supervision", () => {
     await executeObservation(fixture, FIRST_RANGE);
 
     expect(fixture.externalExecute).toHaveBeenCalledTimes(4);
-    expect(fixture.ledger.current().state.operationSupervision.entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          actionFingerprint: fingerprint(FIRST_RANGE),
-          stage: "warning",
-          matchingOutcomeCount: 3,
-        }),
-        expect.objectContaining({
-          actionFingerprint: fingerprint(SECOND_RANGE),
-          stage: "tracking",
-          matchingOutcomeCount: 1,
-        }),
-      ]),
+    const { capabilityExecutions, operationSupervision } = fixture.ledger.current().state;
+    expect(capabilityExecutions.map(row => row.actionFingerprint)).toEqual(
+      [FIRST_RANGE, SECOND_RANGE, FIRST_RANGE, FIRST_RANGE].map(fingerprint),
     );
+    expect(operationSupervision.entries).toMatchObject([{
+      actionFingerprint: fingerprint(FIRST_RANGE), stage: "tracking", matchingOutcomeCount: 2,
+    }]);
+    await executeObservation(fixture, FIRST_RANGE);
+    expect(fixture.ledger.current().state.operationSupervision.entries).toMatchObject([{
+      actionFingerprint: fingerprint(FIRST_RANGE), stage: "warning", matchingOutcomeCount: 3,
+    }]);
   });
 
   test("uses stable failure identity and does not merge different failure codes", async () => {
@@ -309,7 +306,6 @@ describe("shared exact-operation supervision", () => {
       Object.freeze({}),
       ...Array<unknown>(3).fill(Object.freeze({
         outcome: "failed",
-        observedEffect: "none",
         summary: "",
         failureOutcomeFingerprint: failureFingerprint("summary_invalid"),
       })),
@@ -345,12 +341,10 @@ describe("shared exact-operation supervision", () => {
     const invalidResults = [
       Object.freeze({
         outcome: "failed",
-        observedEffect: "none",
         summary: "The selected read failed.",
       }),
       ...Array<unknown>(3).fill(Object.freeze({
         outcome: "failed",
-        observedEffect: "none",
         summary: "The selected read failed.",
         failureOutcomeFingerprint: "not-an-opaque-fingerprint",
       })),
@@ -457,16 +451,14 @@ describe("shared exact-operation supervision", () => {
       "Author the first exact payload.",
     );
 
-    const entries = fixture.ledger.current().state.operationSupervision.entries;
-    expect(entries).toHaveLength(3);
-    expect(
-      new Set(entries.map(({ actionFingerprint }) => actionFingerprint)).size,
-    ).toBe(3);
-    expect(entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ stage: "warning", matchingOutcomeCount: 3 }),
-      ]),
-    );
+    const { capabilityExecutions, operationSupervision } = fixture.ledger.current().state;
+    const identities = capabilityExecutions.map(row => row.actionFingerprint);
+    expect(identities).toHaveLength(5);
+    expect(identities).not.toContain(undefined);
+    expect(new Set(identities).size).toBe(3);
+    expect(operationSupervision.entries).toMatchObject([{
+      stage: "tracking", matchingOutcomeCount: 1, actionFingerprint: identities[4],
+    }]);
   });
 
   test("keeps preparation working directories in distinct fallback identities", () => {
@@ -818,6 +810,7 @@ describe("shared exact-operation supervision", () => {
       [SECOND_RANGE, "Different direct read."],
       [FIRST_RANGE, "Repeated direct read."],
       [FIRST_RANGE, "Third direct read of the first range."],
+      [FIRST_RANGE, "Third consecutive read of the first range."],
     ] as const) {
       const call = requireActiveCall(ledger);
       const binding = createRoleCapabilityBinding({
@@ -830,13 +823,13 @@ describe("shared exact-operation supervision", () => {
       await binding.execute(invocation(controls, intent));
     }
 
-    expect(execute).toHaveBeenCalledTimes(4);
-    expect(ledger.current().state.operationSupervision.entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ stage: "warning", matchingOutcomeCount: 3 }),
-        expect.objectContaining({ stage: "tracking", matchingOutcomeCount: 1 }),
-      ]),
-    );
+    expect(execute).toHaveBeenCalledTimes(5);
+    const identities = ledger.current().state.capabilityExecutions.map(row => row.actionFingerprint);
+    expect(identities[1]).not.toBe(identities[0]);
+    expect(identities.slice(2)).toEqual([identities[0], identities[0], identities[0]]);
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "warning", matchingOutcomeCount: 3, actionFingerprint: identities[0] },
+    ]);
 
     const binding = createRoleCapabilityBinding({
       requestId,
@@ -848,7 +841,7 @@ describe("shared exact-operation supervision", () => {
     await expect(
       binding.execute(invocation(FIRST_RANGE, "Intervene direct repeat.")),
     ).resolves.toMatchObject({ kind: "operation_supervision_intervened" });
-    expect(execute).toHaveBeenCalledTimes(4);
+    expect(execute).toHaveBeenCalledTimes(5);
   });
 
   test("coalesces exact direct-adapter batch duplicates and executes different controls", async () => {
@@ -1036,7 +1029,6 @@ function invocation(controls: WorkerCapabilityControls, intent: string) {
 function succeededResult(): WorkerCapabilityAdapterResult {
   return Object.freeze({
     outcome: "succeeded" as const,
-    observedEffect: "observation" as const,
     summary: "Read the selected range.",
   });
 }
@@ -1044,7 +1036,6 @@ function succeededResult(): WorkerCapabilityAdapterResult {
 function failedResult(errorCode: string): WorkerCapabilityAdapterResult {
   return Object.freeze({
     outcome: "failed" as const,
-    observedEffect: "none" as const,
     summary: "The selected read failed.",
     failureOutcomeFingerprint: failureFingerprint(errorCode),
     exactResult: Object.freeze({

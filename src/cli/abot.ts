@@ -41,6 +41,10 @@ function printHelp(): void {
   );
 }
 
+function isWebPortInUse(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "EADDRINUSE";
+}
+
 async function runStart(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
     console.log("Usage: abot start");
@@ -64,20 +68,39 @@ async function runStart(args: string[]): Promise<void> {
     console.error(runtimeStartupDiagnostic(rootDir, process.env.LLM_RUNTIME_CONFIG_FILE, error));
   }
 
-  const webUi = startWebUiServer({
-    sandboxMaintenanceOnStart: true,
-    appDir,
-    rootDir,
-    host: webAddress.listenHost,
-    port: webAddress.port,
-    setupCommandMode: "package",
-    runtimeBridge: (config, target) => resolveConfiguredRuntimeConnection(config, target, rootDir),
-    providerAdapters,
-    onRuntimeSetup: (configPath) => gateway.activate(configPath),
-    createRuntimeSetupRestorePoint: () => gateway.createRestorePoint(),
-    checkRuntimeSetupActivation: (configPath) =>
-      gateway.checkActivation(configPath),
-  });
+  let webUi: ReturnType<typeof startWebUiServer> | undefined;
+  const close = () => closeRuntimeSetupServices(
+    async () => webUi?.close(),
+    () => gateway.close(),
+  );
+  try {
+    webUi = startWebUiServer({
+      sandboxMaintenanceOnStart: true,
+      appDir,
+      rootDir,
+      host: webAddress.listenHost,
+      port: webAddress.port,
+      setupCommandMode: "package",
+      runtimeBridge: (config, target) => resolveConfiguredRuntimeConnection(config, target, rootDir),
+      providerAdapters,
+      onRuntimeSetup: (configPath) => gateway.activate(configPath),
+      createRuntimeSetupRestorePoint: () => gateway.createRestorePoint(),
+      checkRuntimeSetupActivation: (configPath) =>
+        gateway.checkActivation(configPath),
+    });
+    await webUi.ready();
+  } catch (error) {
+    await close().catch((cleanupError: unknown) => {
+      console.error(cleanupError instanceof Error ? cleanupError.message : String(cleanupError));
+    });
+    if (isWebPortInUse(error)) {
+      throw new Error(
+        `Cannot start the Web UI. Port ${webAddress.port} on ${webAddress.listenHost} is already in use. Set LLM_RUNTIME_WEB_PORT to an unused port and run abot start again.`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
   console.log(`Open ${webAddress.browserUrl}`);
 
   await new Promise<void>((resolveExit, rejectExit) => {
@@ -85,10 +108,7 @@ async function runStart(args: string[]): Promise<void> {
     const shutdown = () => {
       if (closing) return;
       closing = true;
-      void closeRuntimeSetupServices(
-        () => webUi.close(),
-        () => gateway.close(),
-      ).then(() => resolveExit(), rejectExit);
+      void close().then(resolveExit, rejectExit);
     };
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);

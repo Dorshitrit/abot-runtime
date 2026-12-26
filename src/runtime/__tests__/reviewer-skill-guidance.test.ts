@@ -49,7 +49,7 @@ async function workerResult(f: Fixture, options: {
   await commitSkillFixture(f.ledger, {
     authority: "runtime", type: "settle_capability_execution", callId: worker.callId,
     executionId: started.effect.executionId, outcome: options.failed ? "failed" : "succeeded",
-    observedEffect: options.failed ? "none" : "observation", summary: "Read completed.",
+    summary: "Read completed.",
     ...(options.result?.kind === "generic_capability_result_v1" ? { content: body } : {}),
     exactResult: options.result ?? registeredResult(),
   });

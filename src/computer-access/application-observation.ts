@@ -54,10 +54,7 @@ export function systemApplicationResult(
   budget?: ToolResultBudget,
 ) {
   const { content, data } = systemApplicationObservation(target, catalog, query, limit, selection);
-  const result: ToolImplementationOutput = {
-    ok: true, content, producedNewInformation: true,
-    data: { ...data, observationMeta: { kind: "volatile_external", carryPolicy: "never" } },
-  };
+  const result: ToolImplementationOutput = { ok: true, content, data: { ...data } };
   return enforcePluginResultByteBudget(projectSystemApplicationResultForBudget(result, budget), budget);
 }
 

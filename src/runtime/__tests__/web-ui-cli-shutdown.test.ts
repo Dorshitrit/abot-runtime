@@ -6,6 +6,7 @@ const handles = vi.hoisted(() => ({
   closeGateway: vi.fn(async () => {}),
   closeWeb: vi.fn(async () => {}),
   startWeb: vi.fn(),
+  ready: vi.fn(async () => "http://127.0.0.1:5177/"),
 }));
 vi.mock("../../web-ui/runtime-setup-gateway.js", () => ({
   RuntimeSetupGateway: class {
@@ -16,7 +17,7 @@ vi.mock("../../web-ui/runtime-setup-gateway.js", () => ({
 vi.mock("../../web-ui/server.js", () => ({
   startWebUiServer: (...args: unknown[]) => {
     handles.startWeb(...args);
-    return { close: handles.closeWeb };
+    return { close: handles.closeWeb, ready: handles.ready };
   },
 }));
 vi.mock("../../shared/load-dotenv.js", () => ({ loadDotEnvFile: vi.fn() }));
@@ -51,4 +52,27 @@ test("the CLI shutdown handler closes the gateway even when Web UI close rejects
   expect(await result).toBe(failure);
   expect(handles.closeGateway).toHaveBeenCalledOnce();
   expect(handles.closeWeb).toHaveBeenCalledOnce();
+});
+
+test("a failed Web UI bind closes both owners without advertising a different server", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const error = Object.assign(new Error("address in use"), { code: "EADDRINUSE" });
+  handles.ready.mockRejectedValueOnce(error);
+  await expect(runAbotCli(["start"])).rejects.toMatchObject({
+    cause: error,
+    message: expect.stringContaining("LLM_RUNTIME_WEB_PORT"),
+  });
+  expect(log).not.toHaveBeenCalledWith(expect.stringMatching(/^Open /));
+  expect(handles.closeWeb).toHaveBeenCalledOnce();
+  expect(handles.closeGateway).toHaveBeenCalledOnce();
+});
+
+test("a different startup failure is preserved even if cleanup fails", async () => {
+  const error = Object.assign(new Error("permission denied"), { code: "EACCES" });
+  const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+  handles.ready.mockRejectedValueOnce(error);
+  handles.closeWeb.mockRejectedValueOnce(new Error("cleanup failed"));
+  await expect(runAbotCli(["start"])).rejects.toBe(error);
+  expect(diagnostic).toHaveBeenCalledWith("cleanup failed");
+  expect(handles.closeGateway).toHaveBeenCalledOnce();
 });

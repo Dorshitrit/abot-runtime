@@ -49,38 +49,32 @@ export function createPackedSystemToolsProbe(): string {
 
   try {
     for (const mode of modes) {
-      // This exercises the serialized macOS helper inside bundled plugins on
-      // Linux. It is deliberately labelled simulation, not native Mac validation.
+      // Linux also exercises the Darwin branch of the installed plugins.
+      // It is deliberately labelled simulation, not native Mac validation.
       Object.defineProperty(process, "platform", { ...platformDescriptor, value: mode.platform });
       const registry = defaultAdapters.createDefaultToolRegistry(initializedConfig);
+      const run = (command) => requireToolSuccess(registry, "exec", { command }, mode.label);
       const filename = "packed-system-" + mode.label + ".txt";
       const initial = "alpha\\npacked-original-" + mode.label + " שלום\\nomega\\n";
-      await requireToolSuccess(registry, "write_file", { path: filename, content: initial }, mode.label);
+      await run("printf '%s' '" + initial + "' > '" + filename + "'");
       await requireArtifactBytes(filename, initial, mode.label);
 
-      const read = await requireToolSuccess(registry, "read_file", { path: filename }, mode.label);
-      assert.ok(read.content.includes(initial), "packed read_file omitted expected UTF-8 content");
+      const read = await run("cat '" + filename + "'");
+      assert.equal(read.stdout, initial, "packed exec omitted expected UTF-8 content");
 
       const editedLine = "packed-edited-" + mode.label + " שלום";
-      await requireToolSuccess(registry, "edit_file", {
-        path: filename,
-        instruction: "Replace only the second line with the supplied text.",
-        selection: JSON.stringify({ placement: "replace", start_line: 2, end_line: 2 }),
-        content: editedLine,
-      }, mode.label);
+      await run("sed '2s/.*/" + editedLine + "/' '" + filename + "' > edited.tmp && mv edited.tmp '" + filename + "'");
       const edited = "alpha\\n" + editedLine + "\\nomega\\n";
       await requireArtifactBytes(filename, edited, mode.label);
 
       const nestedPath = "packed-" + mode.label + "/nested/created.txt";
-      await requireToolSuccess(registry, "write_file", { path: nestedPath, content: edited }, mode.label);
+      await run("mkdir -p '" + path.dirname(nestedPath) + "' && cp '" + filename + "' '" + nestedPath + "'");
       await requireArtifactBytes(nestedPath, edited, mode.label);
 
-      const directoryView = await requireToolSuccess(registry, "dev_view", { path: "." }, mode.label);
-      assert.ok(directoryView.content.includes(filename), "packed directory inspection omitted the created file");
-      const fileView = await requireToolSuccess(registry, "dev_view", {
-        path: filename, start_line: 2, end_line: 2,
-      }, mode.label);
-      assert.ok(fileView.content.includes(editedLine), "packed file inspection omitted the edited line");
+      const directoryView = await run("ls -1 .");
+      assert.ok(directoryView.stdout.split("\\n").includes(filename), "packed directory inspection omitted the created file");
+      const fileView = await run("sed -n '2p' '" + filename + "'");
+      assert.equal(fileView.stdout, editedLine + "\\n", "packed file inspection omitted the edited line");
 
       const names = await requireToolSuccess(registry, "local_search", {
         query: filename, path: ".", mode: "names",

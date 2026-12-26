@@ -33,9 +33,7 @@ describe("executable metadata never displaces a deliverable catalog", () => {
   test("an almost full baseline retains all identities even when no optional metadata fits", () => {
     let identity: SystemApplication = { id: "Exact.Identity", name: "n".repeat(10_000), target: "windows" };
     const initial = systemApplicationObservation(target, { applications: [identity], complete: true, scope }, "", 1);
-    const initialResult = successResult({ ...initial, data: {
-      ...initial.data, observationMeta: { kind: "volatile_external", carryPolicy: "never" },
-    } });
+    const initialResult = successResult(initial);
     const spare = PLUGIN_RESULT_SERIALIZED_MAX_BYTES - Buffer.byteLength(JSON.stringify(initialResult), "utf8");
     identity = { ...identity, name: identity.name + "n".repeat(spare) };
     const catalog = { applications: [identity], complete: true, scope };

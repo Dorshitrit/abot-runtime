@@ -17,11 +17,12 @@ import {
   deleteManagedMemory,
   updateManagedMemory,
 } from "./mutations.js";
-import { listMemoryRecords, readMemoryStatus } from "./queries.js";
+import { listMemoryRecords, listSessionMemories, readMemoryStatus } from "./queries.js";
 import { searchManagedMemories } from "./search.js";
 import { createManagedCandidateActions } from "./candidate-actions.js";
 
 type LongTermMemoryManagementWithClear = LongTermMemoryManagementService &
+  Required<Pick<LongTermMemoryManagementService, "listSessionMemories">> &
   Readonly<{ clear(): Promise<MemoryClearResult> }>;
 
 export function createLongTermMemoryManagement(params: {
@@ -35,6 +36,8 @@ export function createLongTermMemoryManagement(params: {
     status: () => readMemoryStatus(params),
     list: (input) =>
       runManagementOperation(() => listMemoryRecords(params.repository, input)),
+    listSessionMemories: (sessionId) =>
+      runManagementOperation(() => listSessionMemories(params.repository, sessionId)),
     search: (input) =>
       runActiveManagementOperation(params, input.context, (embeddings) =>
         searchManagedMemories({

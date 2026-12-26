@@ -1,5 +1,7 @@
 import type WebSocket from "ws";
-import type { OutputStopReason } from "../shared/completion-disposition.js";
+import type { ToolPermissionMode } from "../capabilities/tool-permission-mode.js";
+import type { CompletedOutputSink, OutputStopReason } from "../shared/completion-disposition.js";
+import type { SessionReference } from "../shared/session-references.js";
 import type { SessionCreationOptions } from "../sessions/project-binding.js";
 
 import type {
@@ -156,6 +158,7 @@ export type RuntimeHost = {
 
 export type AppendSessionMessageOptions = {
   outputStopReason?: OutputStopReason;
+  sessionReferences?: readonly SessionReference[];
   schedule?: import("../sessions/schedule-metadata.js").ScheduleMessageReference;
   lastAgentMode?: AgentMode;
   grounding?: SessionMessageGrounding;
@@ -216,6 +219,7 @@ export type SessionStore = SessionMemoryRepository & {
     limit?: number;
     cursor?: string | null;
   }) => Promise<SessionListResult>;
+  sessionHistory?: import("../sessions/search/source.js").SessionHistorySource;
   getSessionById: (sessionId: string) => Promise<SessionRecord | null>;
   getSessionSnapshot: (
     sessionId: string,
@@ -225,11 +229,16 @@ export type SessionStore = SessionMemoryRepository & {
     requestId: string,
     afterSeq?: number,
     sessionIdHint?: string,
+    scope?: "session",
   ) => Promise<SessionRequestReplay | null>;
   updateSessionTitle: (
     sessionId: string,
     title: string,
   ) => Promise<SessionRecord | null>;
+  setSessionToolPermissionMode?: (
+    sessionId: string,
+    mode: ToolPermissionMode,
+  ) => Promise<ToolPermissionMode | null>;
   updateSessionRuntimeMode?: (
     sessionId: string,
     runtimeModeId: string | null,
@@ -444,7 +453,7 @@ export type EventSink = {
     delta: string,
     accumulatedText: string,
   ) => void | Promise<void>;
-  completed: (output: string, disposition?: "blocked", outputStopReason?: OutputStopReason) => void | Promise<void>;
+  completed: CompletedOutputSink;
   failed: (
     error: string,
     details?: Record<string, unknown>,

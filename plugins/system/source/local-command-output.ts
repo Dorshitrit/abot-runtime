@@ -63,8 +63,7 @@ function outputFailure(target: SystemTarget, result: SystemProcessResult, contex
       outputCapture: capture ?? null,
       ...(captureFailure && failureKind === "security" ? { securityFailure: captureFailure } : {}),
       ...(captureFailure && failureKind !== "security" ? { storageFailure: captureFailure } : {}),
-      outputDelivery: "pending", evidenceScope: "command_process_completion", independentOutcomeCheck: "not_performed",
-      observationMeta: { kind: "volatile_external", carryPolicy: "never" } },
+      outputDelivery: "pending", evidenceScope: "command_process_completion", independentOutcomeCheck: "not_performed" },
   }, context?.resultBudget);
 }
 

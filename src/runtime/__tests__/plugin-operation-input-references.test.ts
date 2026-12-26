@@ -1,130 +1,108 @@
 import { readFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parseToolNormalInvocationContract } from "../../capabilities/normal-invocation/validator.js";
-import { ABOT_RUNTIME_EXTENSION } from "../../plugin-contract/manifest.js";
-import { projectOperationInputReferences } from "../adapters/registered-tool-worker-capabilities/operation-input-references.js";
-import type { ToolExecutionResult } from "../../capabilities/tool-types.js";
+import { ABOT_RUNTIME_EXTENSION, type ToolOperationResultReference } from "../../plugin-sdk/index.js";
 import { createRegisteredToolResultBudget } from "../adapters/registered-tool-normal-invocations/execution/result-budget.js";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations.js";
-import { eaFixture } from "./support/filesystem-ea-fixture.js";
-import { projectRegisteredToolResultEnvelope } from "../adapters/registered-tool-worker-capabilities/result-envelope.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { parseAgentPluginManifest } from "../plugins/manifest-validator.js";
 import { projectManifestRuntimeContract } from "../plugins/manifest-projection.js";
 
-const declaration = { dataField: "ticket", consumerOperationId: "edit_text", inputParam: "range_ref" };
-const issued = { kind: "operation_input", consumerOperationId: "edit_text", inputParam: "range_ref" };
-const operation = { effect: "read_only", resultReferences: [declaration] } as const;
-const literal = " opaque:42 ";
-const pluginRoot = resolve("plugins/filesystem-ea");
+const declaration: ToolOperationResultReference = {
+  dataField: "process_id", consumerOperationId: "wait_for_process", inputParam: "process_id",
+};
+const pluginRoot = resolve("plugins/exec");
 
 function manifest() {
   return JSON.parse(readFileSync(resolve(pluginRoot, "plugin.json"), "utf8"));
 }
 
 function declaredOperation(raw: ReturnType<typeof manifest>) {
-  return raw.extensions[ABOT_RUNTIME_EXTENSION].capabilities.read_text.operations.read_text;
+  return raw.extensions[ABOT_RUNTIME_EXTENSION].capabilities.exec.operations.execute_command;
 }
 
-function executed(data: Record<string, unknown>, ok = true): ToolExecutionResult {
-  return {
-    tool: "test_read", ok, content: "ticket: user-supplied-lookalike", producedNewInformation: true, data,
-  };
-}
-
-describe("plugin-issued operation inputs", () => {
-  it("retains the read, create, edit and insert declarations through registration", () => {
-    const parsed = parseAgentPluginManifest(manifest(), "filesystem-ea");
-    const projected = projectManifestRuntimeContract({
+describe("legacy plugin resultReferences", () => {
+  it("accepts older manifests without registering bindings or resolving consumers", () => {
+    const raw = manifest();
+    const current = parseAgentPluginManifest(raw, "exec");
+    const operation = declaredOperation(raw);
+    expect(operation).not.toHaveProperty("resultReferences");
+    operation.resultReferences = [declaration, { ...declaration, consumerOperationId: "retired_consumer" }];
+    const parsed = parseAgentPluginManifest(raw, "exec");
+    expect(parsed).toStrictEqual(current);
+    const [tool] = projectManifestRuntimeContract({
       manifest: parsed, pluginRoot, manifestPath: resolve(pluginRoot, "plugin.json"),
-    }, ["read_text", "edit_text", "create_text"]);
-    const declarations = projected.capabilities.flatMap(({ normalInvocation }) =>
-      normalInvocation.operations.map(operation => operation.resultReferences));
-    const binding = ["edit_text", "insert_text_after"].map(consumerOperationId => ({ ...declaration, dataField: "range_ref", consumerOperationId }));
-    expect(declarations).toEqual([binding, binding, binding, binding]);
+    }, ["exec"]).capabilities;
+    const direct = parseToolNormalInvocationContract("exec", {
+      version: 1, operations: [{ ...operation, operationId: "execute_command" }],
+    });
+    expect(tool.normalInvocation.operations[0]).not.toHaveProperty("resultReferences");
+    expect(direct).toStrictEqual(tool.normalInvocation);
   });
 
   it.each([
-    null, [], [{ ...declaration, dataField: "output.ticket" }], [{ ...declaration, dataField: "constructor" }],
-    [{ ...declaration, extra: "x" }], [declaration, { ...declaration, dataField: "another" }],
-  ])("rejects malformed declarations at both registration boundaries", (invalid) => {
+    { invalid: null },
+    { invalid: [] },
+    { invalid: [{ ...declaration, dataField: "output.ticket" }] },
+    { invalid: [{ ...declaration, dataField: "constructor" }] },
+    { invalid: [{ ...declaration, consumerOperationId: "x y" }] },
+    { invalid: [{ ...declaration, extra: "x" }] },
+    { invalid: [declaration, { ...declaration, dataField: "another" }] },
+    { invalid: Array.from({ length: 9 }, (_, i) => ({ ...declaration, inputParam: `param${i}` })) },
+  ])("rejects malformed declarations at both registration boundaries %#", ({ invalid }) => {
     const raw = manifest();
     const operation = declaredOperation(raw);
     operation.resultReferences = invalid;
-    expect(() => parseAgentPluginManifest(raw, "filesystem-ea")).toThrow(/resultReferences/u);
-    expect(() => parseToolNormalInvocationContract("read_text", {
-      version: 1, operations: [{ ...operation, operationId: "read_text" }],
+    expect(() => parseAgentPluginManifest(raw, "exec")).toThrow(/resultReferences/u);
+    expect(() => parseToolNormalInvocationContract("exec", {
+      version: 1, operations: [{ ...operation, operationId: "execute_command" }],
     })).toThrow(/resultReferences/u);
   });
 
-  it.each([
-    { ...declaration, consumerOperationId: "unknown" }, { ...declaration, inputParam: "unknown" },
-    { ...declaration, consumerOperationId: "read_text", inputParam: "start_byte" },
-  ])("rejects unavailable or non-string consumer inputs in the complete manifest", (invalid) => {
+  it("delivers the same ordinary result to the caller and the durable receipt after approval", async () => {
     const raw = manifest();
-    declaredOperation(raw).resultReferences = [invalid];
-    expect(() => parseAgentPluginManifest(raw, "filesystem-ea")).toThrow(/resultReferences/u);
+    declaredOperation(raw).resultReferences = [declaration];
+    const [tool] = projectManifestRuntimeContract({
+      manifest: parseAgentPluginManifest(raw, "exec"), pluginRoot, manifestPath: resolve(pluginRoot, "plugin.json"),
+    }, ["exec"]).capabilities;
+    const execute = vi.fn(async () => ({
+      ok: true, tool: "exec", content: "process_id: job-42", data: { process_id: "job-42" },
+      producedNewInformation: true,
+    }));
+    const toolRegistry = createConfiguredToolRegistry(undefined, [{ ...tool, implementation: execute }]);
+    const afterEffect = vi.fn(async () => {});
+    const executor = createRegisteredToolNormalInvocationExecutor({
+      registrations: toolRegistry.listNormalInvocations!(),
+      toolRegistry, requestId: "probe-request",
+      abortSignal: new AbortController().signal, toolPermissionMode: "ask", nextApprovalId: () => "probe-approval",
+      effectPersistence: { beforeEffect: async () => {}, afterEffect },
+    });
+    const pending = await executor.prepare({
+      handle: executor.operations[0]!.handle, controls: { command: "probe", cwd: "." },
+    });
+    if (pending.status !== "prepared") throw new Error("expected_pending_approval");
+    const restored = await executor.restore(pending.snapshot);
+    if (restored.status !== "prepared" || !restored.approvalRequest) throw new Error("expected_restored_approval");
+    expect(execute).not.toHaveBeenCalled();
+    restored.applyApprovalDecision({ approvalId: restored.approvalRequest.approvalId,
+      actionFingerprint: restored.actionFingerprint, decision: { approved: true } });
+    const result = await restored.execute("approved-probe");
+    if (result.status !== "executed") throw new Error("expected_execution");
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(result.result.data?.process_id).toBe("job-42");
+    expect(result.result.content).toContain("process_id: job-42");
+    expect(result).not.toHaveProperty("operationInputReferences");
+    expect(afterEffect).toHaveBeenCalledExactlyOnceWith({ executionId: "approved-probe", outcome: result });
   });
 
-  it("issues the exact literal only from an owned structured field of a successful producer", () => {
-    const result = executed({ ticket: literal });
-    const projection = projectOperationInputReferences(result, operation);
-    expect(projection.operationInputReferences).toEqual([{ ...issued, value: literal }]);
-    expect(Object.isFrozen(projection.operationInputReferences?.[0])).toBe(true);
-    expect(projectOperationInputReferences(result)).toEqual({});
-    expect(projectOperationInputReferences(executed({}), operation)).toEqual({});
-    expect(projectOperationInputReferences(executed({ ticket: literal }, false), operation)).toEqual({});
-    expect(projectOperationInputReferences({ ...result, content: "" }, operation)).toEqual({});
-    expect(projectOperationInputReferences(result, { ...operation, effect: "mutating" })).toEqual({});
-    for (const ticket of ["", " ", "x".repeat(257), 12, { ticket: literal }])
-      expect(projectOperationInputReferences(executed({ ticket }), operation)).toEqual({});
-  });
-
-  it("returns the fresh reference to the current request without adding it to the durable mutation receipt", async () => {
-    const fixture = await eaFixture();
-    try {
-      const request = await fixture.request({ permission: "ask" });
-      const path = "test.txt";
-      const fullPath = resolve(fixture.paths.agentWorkDir, path);
-      await writeFile(fullPath, "before");
-      const read = await request.port.execute({ tool: "read_text", params: { path } });
-      const edit = await request.prepareBody("edit_text", { path, range_ref: read.data?.range_ref }, "after");
-      const afterEffect = vi.fn(async () => {});
-      const executor = createRegisteredToolNormalInvocationExecutor({
-        registrations: request.registry.getNormalInvocations(), toolRegistry: request.port, requestId: "ea-request",
-        abortSignal: new AbortController().signal, toolPermissionMode: "ask", nextApprovalId: () => "ea-approval",
-        effectPersistence: { beforeEffect: async () => {}, afterEffect },
-      });
-      const restored = await executor.restore(edit.prepared.snapshot);
-      if (restored.status !== "prepared" || !restored.approvalRequest) throw new Error("expected_restored_approval");
-      restored.applyApprovalDecision({ approvalId: restored.approvalRequest.approvalId,
-        actionFingerprint: restored.actionFingerprint, decision: { approved: true } });
-      const result = await restored.execute("approved-edit");
-      if (result.status !== "executed") throw new Error("expected_execution");
-      const { operationInputReferences, ...durableReceipt } = result;
-      const fresh = result.result.data?.range_ref;
-      expect(typeof fresh).toBe("string");
-      expect(fresh).not.toBe(read.data?.range_ref);
-      expect(operationInputReferences).toEqual(["edit_text", "insert_text_after"].map(consumerOperationId => ({ ...issued, consumerOperationId, value: fresh })));
-      expect(afterEffect).toHaveBeenCalledExactlyOnceWith({ executionId: "approved-edit", outcome: durableReceipt });
-      expect(await readFile(fullPath, "utf8")).toBe("after");
-    } finally {
-      await fixture.dispose();
-    }
-  });
-
-  it("charges the producer for the exact retained binding as well as the original result", () => {
+  it("charges the producer once for an identifier passed in result data", () => {
     const definition = { name: "test_read", params: {}, routingCapability: "semantic_lookup" } as const;
     const call = { tool: definition.name, params: {} };
-    const budget = createRegisteredToolResultBudget({ call, definition, operation });
-    const legacyBudget = createRegisteredToolResultBudget({ call, definition });
-    const result = { ...executed({ ticket: literal }), tool: call.tool };
-    const projectedReferences = projectOperationInputReferences(result, operation).operationInputReferences;
-    const before = projectRegisteredToolResultEnvelope(result, []);
-    const after = projectRegisteredToolResultEnvelope(result, [], [], projectedReferences);
-    const accountingDelta = budget.assess(result).serializedBytes - legacyBudget.assess(result).serializedBytes;
-    expect(accountingDelta).toBe(Buffer.byteLength(JSON.stringify(after)) - Buffer.byteLength(JSON.stringify(before)));
-    expect(accountingDelta).toBeGreaterThan(0);
+    const budget = createRegisteredToolResultBudget({ call, definition });
+    const measure = (ticket: string) => budget.assess({
+      ok: true, content: "Issued", producedNewInformation: true, data: { ticket },
+    }).serializedBytes;
+    expect(measure("opaque:42") - measure("opaque")).toBe(Buffer.byteLength(":42"));
   });
 });

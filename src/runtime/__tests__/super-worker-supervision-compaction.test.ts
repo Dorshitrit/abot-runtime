@@ -51,6 +51,8 @@ test.each([
       })[0];
       if (capsule) {
         stages.push(`${call.step}:${capsule.entries[0].notice.stage}`);
+        const task = '"objective":' + JSON.stringify(f.request.prompt);
+        expect(call.messages.filter(({ content }) => content.includes(task))).toHaveLength(1);
         expect(capsule.entries[0].evidence).toMatchObject({
           kind: "compacted_capability_result_reference",
           acceptedAction: { controls: { query: "same-observation" } },

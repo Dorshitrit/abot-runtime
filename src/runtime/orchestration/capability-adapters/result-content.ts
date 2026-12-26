@@ -2,7 +2,6 @@ import type { ResultContent } from "../../../capabilities/result-content.js";
 export type { ResultContent } from "../../../capabilities/result-content.js";
 import type { CapabilityAdapterResult } from "./result.js";
 import { summarizeObservation } from "./observation-output.js";
-import { ROLE_CALL_RESULT_MAX_LENGTH, ROLE_CAPABILITY_CONTENT_MAX_LENGTH } from "../role-calls/contracts.js";
 
 type Text = Readonly<ResultContent>;
 type Source = Readonly<{ exactResult?: CapabilityAdapterResult; assessment?: Text; receiptSource?: "assessment" }>;
@@ -54,26 +53,35 @@ export function projectResultSummary(source: Source): string {
   return summarizeObservation(receiptText(source));
 }
 
-/** A reviewer can receive a bounded body with a distinct short description. */
-export function projectResultReceipt(source: Source): Text {
+/** Only these producer and assessment texts belong in a reviewer receipt. */
+export function resultReceiptTexts(source: Source) {
   const adapter = source.exactResult;
   const result = adapter?.kind === "registered_tool_execution_result_v1" ? adapter.result : undefined;
   const text = primaryText(adapter);
-  const description = receiptText(source);
-  const assessment = source.assessment;
-  const body = (assessment && (assessment.summary || source.receiptSource !== "assessment" ||
-    assessment.content.length > ROLE_CALL_RESULT_MAX_LENGTH) ? assessment.content : undefined) ??
-    result?.change?.content.trim() ??
-    (text && text.content.length <= ROLE_CAPABILITY_CONTENT_MAX_LENGTH ? text.content : undefined);
-  if (!body) return { content: summarizeObservation(description) };
-  const content = boundedContent(body);
-  return body.trim() === description.trim() ? { content } : { content, summary: summarizeObservation(description) };
+  return {
+    content: text?.content,
+    summary: text?.summary,
+    change: result?.change?.content,
+    changeSummary: result?.change?.summary,
+    assessment: source.assessment?.content,
+    assessmentSummary: source.assessment?.summary,
+    error: result?.ok === false ? result.error : undefined,
+  };
 }
 
-function boundedContent(text: string): string {
-  return text.length <= ROLE_CAPABILITY_CONTENT_MAX_LENGTH
-    ? text
-    : text.slice(0, ROLE_CAPABILITY_CONTENT_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/u, "") + "…";
+/** The reviewer budgets the distinct receipt texts together in its own context. */
+export function projectResultReceipt(source: Source): Text {
+  const summary = receiptText(source);
+  const seen = new Set([summary]);
+  const parts: Record<string, string> = {};
+  for (const [key, value] of Object.entries(resultReceiptTexts(source))) {
+    if (!value?.trim() || seen.has(value)) continue;
+    seen.add(value);
+    parts[key] = value;
+  }
+  const bodies = Object.values(parts);
+  return !bodies.length ? { content: summary }
+    : { summary, content: bodies.length === 1 ? bodies[0]! : JSON.stringify(parts) };
 }
 
 export function resultTextCounts(row: Readonly<{

@@ -66,10 +66,6 @@ export function createTargetHandoffScript(
       }),
     },
     {
-      step: "supervisor.decision",
-      output: JSON.stringify({ workingDirectory: "." }),
-    },
-    {
       step: "planner.decision",
       output: decision({
         action: "invoke_role",

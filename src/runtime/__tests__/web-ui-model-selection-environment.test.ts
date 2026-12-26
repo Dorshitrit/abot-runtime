@@ -74,7 +74,7 @@ async function fixture() {
     state, dom,
     getComposerSessionId: () => workspace === "home" ? `home-${dom.environmentSelect.value}` : state.currentSessionId,
     preferences: {
-      loadPinnedSessions: () => [], loadSessionModes: () => ({}), saveSessionModes: vi.fn(),
+      loadPinnedSessions: () => [],
       loadLastToolPermissionMode: () => "ask", saveLastToolPermissionMode: vi.fn(),
       loadModelPreferences: () => ({ sessionModels: {}, lastModelByEnvironment: {} }),
       saveModelPreferences: saved,

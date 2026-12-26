@@ -1,10 +1,30 @@
 import { expect, test } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
-import { projectUnsharedSuperDependencyResults, projectSuperDependencyObservations } from "../context/super-dependency-observations.js";
+import {
+  projectSuperDependencyObservations,
+  projectUnsharedSuperDependencyResults,
+  projectUnsharedWorkerObjective,
+} from "../context/super-dependency-observations.js";
 import { projectSemanticCompactionDependencyResults } from "../context/semantic-compaction/dependency-results.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { dependencyObservationFixture } from "./support/super-dependency-observation-fixture.js";
 import { createDependencyCheckpoints } from "./support/super-dependency-compaction-fixture.js";
+
+test("a Worker borrows only its exact task from the same assignment and attempt", () => {
+  const binding = { callId: "call-5", invocationAttempt: 2 };
+  const objective = "Compare the two records.";
+  const assignment = { kind: "runtime_worker_assignment", ...binding, objective };
+  const shared: ChatMessage = { role: "user", content: JSON.stringify(assignment) };
+  expect(projectUnsharedWorkerObjective(objective, binding, [shared])).toBeUndefined();
+  expect(projectUnsharedWorkerObjective(objective, binding, [{ ...shared, role: "system" }])).toBe(objective);
+  for (const change of [
+    { kind: "runtime_worker_result_assignment" }, { callId: "call-4" },
+    { invocationAttempt: 1 }, { objective: "Compare the two records and save the result." },
+  ]) {
+    const other = { ...shared, content: JSON.stringify({ ...assignment, ...change }) };
+    expect(projectUnsharedWorkerObjective(objective, binding, [other])).toBe(objective);
+  }
+});
 
 async function fixture() {
   const state = await dependencyObservationFixture();

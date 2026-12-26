@@ -143,7 +143,13 @@ export function isHostToolResult(
 ): value is ToolImplementationOutput {
   if (!isHostRecord(value)) return false;
   if (typeof value.ok !== "boolean") return false;
-  if (typeof value.producedNewInformation !== "boolean") return false;
+  if (value.producedNewInformation !== undefined && typeof value.producedNewInformation !== "boolean") return false;
   if (value.data !== undefined && !isHostRecord(value.data)) return false;
   return hasValidResultContent(value);
+}
+
+/** Older v1 receivers require this boolean on both Companion and broker replies. */
+export function hostWireResult(result: ToolImplementationOutput): ToolImplementationOutput {
+  if (result.producedNewInformation !== undefined) return result;
+  return { ...result, producedNewInformation: result.ok };
 }

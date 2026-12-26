@@ -38,20 +38,19 @@ async function addBatch(fixture: Fixture) {
     })),
   });
   const executions = fixture.ledger.current().state.capabilityExecutions.slice(priorCount);
-  await fixture.commit({
-    authority: "runtime", type: "settle_capability_batch", callId: call.callId,
-    settlements: executions.map((execution, index) => ({
+  for (const [index, execution] of [...executions.entries()].reverse()) {
+    await fixture.commit({
+      authority: "runtime", type: "settle_capability_execution", callId: call.callId,
       executionId: execution.executionId,
       outcome: index === 0 ? "failed" : "succeeded",
-      observedEffect: index === 0 ? "none" : "observation",
       outcomeFingerprint: index === 0 ? `sha256:${"c".repeat(64)}` : "succeeded",
       summary: index === 0 ? "The file changed. Read it again." : "Second sibling completed.",
       exactResult: {
         kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
         ok: index !== 0, payload: index === 0 ? "EXACT_STALE_RANGE_FAILURE" : "EXACT_SUCCESSFUL_SIBLING",
       },
-    })),
-  });
+    });
+  }
   return executions.map(({ executionId }) => executionId);
 }
 

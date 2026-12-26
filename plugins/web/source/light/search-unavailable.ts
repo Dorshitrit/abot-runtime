@@ -27,7 +27,6 @@ export function lightSearchFailureResult(error: unknown) {
       hasData: false,
       itemCount: 0,
       eventMeta: { lightSearch: error.metadata },
-      observationMeta: { kind: "volatile_external", carryPolicy: "never" },
     },
   });
 }

@@ -151,7 +151,7 @@ test("parked approval roundtrip preserves role source bytes and legacy child met
   });
   const settled = await ledger.apply({ expectedHead: ledger.current(), command: {
     authority: "runtime", type: "settle_capability_execution", callId: "call-1",
-    executionId: "capability-execution-1", outcome: "succeeded", observedEffect: "mutation",
+    executionId: "capability-execution-1", outcome: "succeeded",
     summary: "Approved change settled.", exactResult: {
       kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
       ok: true, payload: "Approved change settled.",

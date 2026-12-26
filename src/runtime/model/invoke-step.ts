@@ -28,7 +28,7 @@ import {
 import { ModelStepAttempt } from "./model-step-provider-attempt.js";
 import { projectInvocationReasoning } from "./invocation-reasoning-presentation.js";
 import { withModelInvocationAbort } from "./scoped-model-abort.js";
-import { ProviderContextRecovery, createProviderContextRecoveryPreparation } from "./provider-context-recovery.js";
+import { ProviderContextRecovery, createProviderContextRecoveryPreparation, reconsiderAfterOutputLimit } from "./provider-context-recovery.js";
 import { ProviderStreamRecovery } from "./provider-stream-recovery.js";
 import { createModelContextAssessment } from "./model-context-assessment.js";
 import { admitOptionalModelContext } from "./optional-context-admission.js";
@@ -319,7 +319,7 @@ class ModelStepInvocation<T> {
       ...(params.format ? { requestFormat: params.format } : {}),
     });
     const invocationTailMessages = Object.freeze([...(params.createInvocationTailMessages?.() ?? [])]);
-    const { assess, projectEnvelope } = createModelContextAssessment({
+    const { assess, projectEnvelope, assessProviderMessages } = createModelContextAssessment({
       onEvent: this.input.onContextEvent,
       request,
       params,
@@ -464,6 +464,11 @@ class ModelStepInvocation<T> {
         ? { onContextEvent: this.input.onContextEvent }
         : {}),
       contextRecovery: this.contextRecovery,
+      reconsider: signal => reconsiderAfterOutputLimit({
+        requestId: request.requestId, modelStep: params.modelStep,
+        sentMessages, assessProviderMessages, assertCurrent, signal,
+        promptCacheBoundaryBeforeMessage: params.promptCacheBoundaryBeforeMessage,
+      }),
       streamRecovery: this.streamRecovery,
       assertCurrent,
       onProviderRetry: () => {

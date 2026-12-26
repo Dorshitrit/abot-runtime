@@ -8,7 +8,7 @@ export function createComposerSubmitController({
   state, dom, composerActions, getDraft, attachments, queue, lifecycle, submit,
   stopRequest, selectedEnvironmentId, setMessageStatus,
   getSubmissionBlock = () => null, onSubmissionBlocked = () => {},
-  isComposerVisible = () => true, allowsActiveRequest = true,
+  isComposerVisible = () => true, allowsActiveRequest = true, updateApprovalHint = () => {},
 }) {
   const stopping = createComposerStopController({ state, selectedEnvironmentId,
     setMessageStatus, updateSendState, stopRequest });
@@ -33,9 +33,11 @@ export function createComposerSubmitController({
   }
   function updateSendState() {
     if (!isComposerVisible()) return;
+    const waiting = allowsActiveRequest ? waitingRequest(state) : undefined;
+    updateApprovalHint(waiting);
     composerActions.render({
       activeRequestId: allowsActiveRequest ? state.activeRequestId : "",
-      waitingRequestId: allowsActiveRequest ? waitingRequest(state)?.requestId : "",
+      waitingRequestId: allowsActiveRequest ? waiting?.requestId : "",
       stopping: stopping.isStopping(),
       onStop: () => { if (isComposerVisible()) void stopping.stop(); },
       attachmentCount: getDraft().attachments.length,

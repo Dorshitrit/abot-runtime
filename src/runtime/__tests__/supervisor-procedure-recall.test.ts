@@ -139,6 +139,16 @@ test("current recall replaces the initial snapshot at the compact gate and retai
   expect(f.memory.retrieve).not.toHaveBeenCalled();
 });
 
+test("dropping a presence hint preserves the entire bound recall and its policy", () => {
+  const f = createMemoryRecallHarness({ policy: "supervisor-worker-v1", decide: () => ({ action: "respond" }) });
+  const options = { diagnostic, boundSteeringVersion: 0, memoryRecallMessage: recallMessage() };
+  const expected = buildSupervisorProcedureGateInput(f.request, options);
+  const hint = { role: "system", content: "Optional presence" } as const;
+  const input = buildSupervisorProcedureGateInput(f.request, options, hint);
+  expect(input.context.messages).toContain(hint);
+  expect(input.optionalContextProjection!(input.context.messages)).toEqual(expected.context.messages);
+});
+
 test("an approval keeps the same exact preceding turn before and after a bound recall without changing stored context", () => {
   const f = createMemoryRecallHarness({ policy: "supervisor-worker-v1", decide: () => ({ action: "respond" }) });
   const historyMessages: readonly RequestHistoryMessage[] = [

@@ -107,7 +107,6 @@ describe("Planner-owned Worker tool-result scope", () => {
           acceptedControls: Object.freeze({}),
           execute: vi.fn(async () => ({
             outcome: "succeeded" as const,
-            observedEffect: "mutation" as const,
             summary: "The current Worker mutation succeeded.",
           })),
         });
@@ -262,7 +261,6 @@ async function settleCapability(
     callId: input.callId,
     executionId: execution.executionId,
     outcome: "succeeded",
-    observedEffect: input.effect,
     summary: input.summary,
     exactResult: {
       kind: "generic_capability_result_v1",

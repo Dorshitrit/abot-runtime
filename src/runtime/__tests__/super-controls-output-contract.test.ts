@@ -23,7 +23,10 @@ const count: WorkerCapabilityDescriptor = {
   capabilityId: "fixture.count", summary: "Count the available sources.", effect: "observation",
   controls: { type: "object", additionalProperties: false, properties: {}, required: [] },
 };
-const selection = { capabilityId: inspect.capabilityId, intent: "Inspect the source.", selectionControls: { path: "first.txt" }, guidance: "" };
+const selection = {
+  capabilityId: inspect.capabilityId, intent: "Inspect the source.",
+  operationObjective: "Read the first file.", selectionControls: { path: "first.txt" }, guidance: "",
+};
 const countSelection = { capabilityId: count.capabilityId, intent: "Count sources.", guidance: "" };
 
 async function fixture() {
@@ -100,9 +103,12 @@ test("unset optional controls and an empty controls object still invoke the froz
 
 test("batch output preserves heterogeneous and repeated selections through exact invocation slots", async () => {
   const f = await fixture();
-  const invocations = [selection, countSelection, { ...selection, selectionControls: { path: "last.txt" } }];
+  const invocations = [selection, countSelection, {
+    ...selection, operationObjective: "Look up the last entry.", selectionControls: { path: "last.txt" },
+  }];
   const input = buildWorkerDecisionInput(f.request, { ...f.options, selectedCapabilityBatchExecution: { invocations } });
   const outputType = outputReference(input.context.messages).outputType;
+  expect(outputType).not.toContain("operationObjective");
   const schema = input.format.schema as { properties: { decision: { anyOf: Array<{ properties: { action: { enum: string[] }; invocations: { properties: Record<string, unknown> } } }> } } };
   const variants = schema.properties.decision.anyOf;
   const batch = variants.find((variant: { properties: { action: { enum: string[] } } }) => variant.properties.action.enum.includes("invoke_capabilities"));

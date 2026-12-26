@@ -1,7 +1,8 @@
-import { parseOptionalToolResultReferences, validatePluginResultReferenceConsumers } from "../../capabilities/normal-invocation/result-references.js";
+import { validateLegacyResultReferences } from "../../capabilities/normal-invocation/result-references.js";
 import { parseOptionalToolOutputChannels } from "../../capabilities/normal-invocation/output-channels.js";
 import { parseOptionalResultDataSchema } from "../../capabilities/normal-invocation/result-data-schema.js";
 import { parseDirectInvocationOnly, parseOperationPriority } from "../../capabilities/normal-invocation/contract-fields.js";
+import { parseOperationProtocol, validateLookupCount, validateOperationProtocolBindings } from "../../capabilities/normal-invocation/operation-protocol.js";
 import { isToolControlsRefinement } from "../../capabilities/controls-refinement.js";
 import { parseRequiredToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
 import { parseRequestExecutionPolicies } from "../../shared/request-execution-policy.js";
@@ -16,7 +17,8 @@ import type {
   AgentPluginSettingsManifest,
   AbotRuntimePluginExtension,
 } from "../../plugin-contract/manifest.js";
-import { isToolCatalogGroupId } from "../../capabilities/tool-types.js";
+import { parseToolCatalogGroups } from "../../capabilities/tool-catalog-groups.js";
+import { isDevelopmentRole, isRoutingCapability } from "../../capabilities/tool-routing-compatibility.js";
 import { parseEventResultMetadata } from "../../capabilities/tool-definition-validator/event-result-metadata.js";
 import { parseToolSearchKeywords } from "../../capabilities/tool-definition-validator/definition-fields.js";
 import { parseEventInputTextOptions } from "../../capabilities/tool-definition-validator/event-input-text-options.js";
@@ -29,20 +31,6 @@ import {
 const PLUGIN_NAME_PATTERN =
   /^(?!.*(?:--|\.\.))[a-z0-9][a-z0-9.-]{0,62}[a-z0-9]$|^[a-z0-9]$/u;
 const SECRET_ENV_PATTERN = /^[A-Z][A-Z0-9_]*$/u;
-const ROUTING_CAPABILITIES = [
-  "filesystem_inspection",
-  "filesystem_mutation",
-  "semantic_lookup",
-  "semantic_mutation",
-  "web_lookup",
-] as const;
-const DEVELOPMENT_ROLES = [
-  "inspect",
-  "establish",
-  "mutate",
-  "verify",
-  "auxiliary",
-] as const;
 const EVENT_PROJECTION_KINDS = [
   "string",
   "number",
@@ -137,43 +125,16 @@ function parseFixedParams(
   return Object.keys(parsed).length > 0 ? parsed : undefined;
 }
 
-function parseDevelopmentRoles(
-  value: unknown,
-  path: string,
-): Array<(typeof DEVELOPMENT_ROLES)[number]> | undefined {
-  if (value === undefined) return undefined;
+function validateLegacyDevelopmentRoles(value: unknown, path: string): void {
+  if (value === undefined) return;
   if (!Array.isArray(value)) {
     throw new Error(`${path} must be an array`);
   }
-  const roles = value.map((role, index) => {
-    if (
-      !DEVELOPMENT_ROLES.includes(role as (typeof DEVELOPMENT_ROLES)[number])
-    ) {
+  value.forEach((role, index) => {
+    if (!isDevelopmentRole(role)) {
       throw new Error(`${path}.${index} is not a supported development role`);
     }
-    return role as (typeof DEVELOPMENT_ROLES)[number];
   });
-  return roles.length > 0 ? [...new Set(roles)] : undefined;
-}
-
-function parseToolCatalogGroups(
-  value: unknown,
-  path: string,
-): string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`${path} must be a non-empty array`);
-  }
-  const groups = value.map((group, index) => {
-    if (!isToolCatalogGroupId(group)) {
-      throw new Error(`${path}.${index} is not a valid catalog group id`);
-    }
-    return group;
-  });
-  if (new Set(groups).size !== groups.length) {
-    throw new Error(`${path} must not contain duplicates`);
-  }
-  return groups;
 }
 
 function parseRuntimePathBindings(
@@ -396,6 +357,7 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
     operation,
     [
       "summary",
+      "protocol",
       "priority",
       "outputChannels",
       "resultDataSchema",
@@ -420,7 +382,12 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
     operation.selectionControlIds,
     `${path}.selectionControlIds`,
   );
-  if (!["read_only", "mutating", "mixed"].includes(String(operation.effect))) {
+  parseDirectInvocationOnly(operation.directInvocationOnly, `${path}.directInvocationOnly`);
+  parseOptionalResultDataSchema(operation.resultDataSchema, `${path}.resultDataSchema`);
+  validateLegacyResultReferences(operation.resultReferences, `${path}.resultReferences`);
+  // Validate pre-existing manifests at the boundary. Never project legacy classifications.
+  if (operation.effect !== undefined && operation.effect !== "read_only" &&
+      operation.effect !== "mutating" && operation.effect !== "mixed") {
     throw new Error(`${path}.effect must be read_only, mutating, or mixed`);
   }
   if (!["request_policy", "always"].includes(String(operation.approval))) {
@@ -445,17 +412,14 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
   return {
     manifest: {
       summary: operation.summary.trim(),
-      ...parseDirectInvocationOnly(operation.directInvocationOnly, `${path}.directInvocationOnly`),
+      ...parseOperationProtocol(operation, path),
       ...parseOperationPriority(operation.priority, `${path}.priority`),
-      ...parseOptionalToolResultReferences(operation.resultReferences, `${path}.resultReferences`),
-      ...parseOptionalResultDataSchema(operation.resultDataSchema, `${path}.resultDataSchema`),
       ...parseOptionalToolOutputChannels(
         operation.outputChannels,
         `${path}.outputChannels`,
       ),
       input: input as AgentPluginOperationManifest["input"],
       ...(selectionControlIds ? { selectionControlIds } : {}),
-      effect: operation.effect as AgentPluginOperationManifest["effect"],
       approval: operation.approval as AgentPluginOperationManifest["approval"],
       ...(fixedParams ? { fixedParams } : {}),
       ...(payload
@@ -551,16 +515,13 @@ function parseCapabilities(
           `${path}.${capabilityId}.description must be a non-empty string`,
         );
       }
-      if (
-        !ROUTING_CAPABILITIES.includes(
-          capability.routingCapability as (typeof ROUTING_CAPABILITIES)[number],
-        )
-      ) {
+      const { routingCapability } = capability;
+      if (routingCapability !== undefined && !isRoutingCapability(routingCapability)) {
         throw new Error(
           `${path}.${capabilityId}.routingCapability is not supported`,
         );
       }
-      const developmentRoles = parseDevelopmentRoles(
+      validateLegacyDevelopmentRoles(
         capability.developmentRoles,
         `${path}.${capabilityId}.developmentRoles`,
       );
@@ -584,6 +545,10 @@ function parseCapabilities(
         capability.runtimePathBindings,
         `${path}.${capabilityId}.runtimePathBindings`,
       );
+      validateLookupCount(Object.values(operations.manifests));
+      for (const [operationId, operation] of Object.entries(operations.manifests)) {
+        validateOperationProtocolBindings(operationId, operation, runtimePathBindings);
+      }
       const declaredSkills =
         capability.skills === undefined
           ? undefined
@@ -621,14 +586,8 @@ function parseCapabilities(
           ),
           description: capability.description.trim(),
           ...(searchKeywords ? { searchKeywords } : {}),
-          routingCapability:
-            capability.routingCapability as AgentPluginCapabilityManifest["routingCapability"],
-          ...(controlsRefinement !== undefined
-            ? { controlsRefinement }
-            : {}),
           ...(catalogGroups ? { catalogGroups } : {}),
           skills,
-          ...(developmentRoles ? { developmentRoles } : {}),
           ...(eventPresentation ? { eventPresentation } : {}),
           ...(payloadChannelSpec ? { payloadChannelSpec } : {}),
           ...(runtimePathBindings ? { runtimePathBindings } : {}),
@@ -678,7 +637,6 @@ function parseRuntimeExtension(value: unknown): AbotRuntimePluginExtension {
   const executionPolicies = parseRequestExecutionPolicies(extension.executionPolicies, `${path}.executionPolicies`);
   const requiresRequestBinding = parseRequestBindingRequirement(extension.requiresRequestBinding, `${path}.requiresRequestBinding`);
   const capabilities = parseCapabilities(extension.capabilities, `${path}.capabilities`);
-  validatePluginResultReferenceConsumers(capabilities);
   return {
     version: ABOT_RUNTIME_EXTENSION_VERSION,
     entrypoint: extension.entrypoint,

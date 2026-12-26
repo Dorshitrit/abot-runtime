@@ -54,7 +54,6 @@ const REQUEST_TOOL_RESULTS = Object.freeze({
       capabilityId: "example.observe",
       declaredEffect: "observation",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "One request-wide observation.",
     }),
   ]),
@@ -189,6 +188,10 @@ describe("Supervisor terminal response", () => {
     expect(input.context.messages.slice(-3)).toEqual([
       {
         role: "user",
+        content: "Please create the requested artifacts.",
+      },
+      {
+        role: "user",
         content: JSON.stringify({
           kind: "runtime_child_result",
           callerCallId: "call-1",
@@ -217,10 +220,6 @@ describe("Supervisor terminal response", () => {
           outcome: "failed",
           summary: "The requested artifacts were not created.",
         }),
-      },
-      {
-        role: "user",
-        content: "Please create the requested artifacts.",
       },
     ]);
     expect(
@@ -254,7 +253,7 @@ describe("Supervisor terminal response", () => {
     ).toThrow("supervisor_resume_caller_mismatch");
   });
 
-  test("projects one request-wide tool-results block before role continuation", () => {
+  test("places the current request before a single tool-results block and the child results", () => {
     const input = buildSupervisorResponseInput(createRequest(), {
       call,
       toolResults: REQUEST_TOOL_RESULTS,
@@ -274,7 +273,9 @@ describe("Supervisor terminal response", () => {
       (message) => message?.kind === "runtime_child_result",
     );
 
-    expect(capsuleIndexes).toHaveLength(1);
+    const requestIndex = input.context.messages.findIndex(m => m.content === "Please create the requested artifacts.");
+    expect(requestIndex).toBeGreaterThan(0);
+    expect(capsuleIndexes).toEqual([requestIndex + 1]);
     expect(capsuleIndexes[0]).toBeLessThan(childResultIndex);
   });
 
@@ -505,6 +506,8 @@ describe("Supervisor terminal response", () => {
     const firstMessages = readModelMessages(invoke.mock.calls[0]![0].messages);
     const repairMessages = readModelMessages(invoke.mock.calls[1]![0].messages);
     expect(repairMessages).toHaveLength(firstMessages.length + 1);
+    expect(firstMessages.at(-3)?.content).toBe(request.prompt);
+    expect(repairMessages.slice(-3)).toEqual(firstMessages.slice(-3));
     expect(readOpeningRepairInstruction(repairMessages).content).toContain("supervisor_response_empty");
     const logs = consoleLog.mock.calls.map(
       ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
@@ -566,10 +569,13 @@ describe("Supervisor terminal response", () => {
     },
   );
 
-  test("retains an output-limited final answer without repair", async () => {
+  test("trims the combined Supervisor answer only after continuing a cutoff", async () => {
     const invoke = vi.fn<ModelGatewayClient["invoke"]>().mockResolvedValueOnce({
-      text: "A response that stopped mid-sentence",
+      text: "  A response that stopped mid-sentence ",
       meta: { providerCompletionReason: "max_output_tokens" },
+    }).mockImplementationOnce(async input => {
+      const tail = JSON.parse(readModelMessages(input.messages).at(-2)!.content);
+      return { text: tail.anchor + "has now ended.  ", meta: {} };
     });
     const request = createRequest(invoke);
 
@@ -580,12 +586,11 @@ describe("Supervisor terminal response", () => {
         resume,
       }),
     ).resolves.toEqual({
-      finalResponse: "A response that stopped mid-sentence",
-      outputStopReason: "max_output_tokens",
+      finalResponse: "A response that stopped mid-sentence has now ended.",
       memoryCandidates: [],
     });
 
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
   test("fails after the same Supervisor returns an empty repair", async () => {

@@ -9,11 +9,12 @@ import type { ModelGatewayClient } from "../ports.js";
 import { runRequestRunner } from "../request/runner.js";
 import { createSupervisorEntryMemoryFormat, parseSupervisorEntryMemoryOutput } from "../steps/supervisor-decision/entry-memory-contract.js";
 import { createFusedSupervisorEntryFormat } from "../steps/supervisor-decision/fused-contracts.js";
-import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
+import { SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS } from "../steps/supervisor-decision/procedure-gate.js";
+import { createTestRequestExecutionScopeWithCapabilities, deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 import { defaultSupervisorPresentation } from "./support/supervisor-model-phases.js";
 import {
   createSupervisorMemoryFusionFixture, MEMORY_KNOWLEDGE, MEMORY_PROPOSAL,
-  memoryFusionCapsules, memoryFusionFormat, RAW_ANSWER,
+  memoryFusionCapsules, memoryFusionFormat, type MemoryFusionInput, memoryFusionSourceRef, RAW_ANSWER,
 } from "./support/supervisor-memory-fusion-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -63,6 +64,39 @@ test("complete one-turn context yields one entry/memory call and separate RAW wi
     requestId: request.requestId, sessionId: request.sessionId });
   expect(f.memory.scheduleCandidates).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ candidates: result.memoryCandidates }));
   expect(request.onAnswerToken).toHaveBeenCalledExactlyOnceWith(RAW_ANSWER);
+});
+
+test.each([false, true])("presence is optional at a direct entry with memory and prior history (pressure %s)", async pressure => {
+  const f = createSupervisorMemoryFusionFixture({ greeting: true });
+  const procedureGateText = "Fixture records are available for lookup.";
+  const hints = (input: MemoryFusionInput) =>
+    (input.messages as readonly ChatMessage[]).filter(message => message.content.includes(procedureGateText));
+  const getDecisionReference = vi.fn(async () => ({
+    procedureGateText, optional: { data: { notes: "PRIVATE_REFERENCE" } }, catalog: { name: "PRIVATE_CATALOG" },
+  }));
+  const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
+    const invocation = resolveModelInvocation(input);
+    const over = pressure && hints(input).length > 0;
+    return { inputTokens: over ? 31_000 : 1_000, profileId: invocation.profile.id, provider: invocation.profile.provider,
+      model: invocation.model, contextWindowTokens: invocation.profile.contextWindowTokens, source: "provider_input_token_count" };
+  });
+  const request = createTestRequestExecutionScopeWithCapabilities({
+    ...f.request, historyMessages: priorTurn, modelGatewayClient: { ...f.request.modelGatewayClient, countInputTokens },
+  }, () => ({ ...f.request.capabilities.provider, getDecisionReference }));
+  expect((await runRequestRunner(request)).output).toBe(RAW_ANSWER);
+  expect(getDecisionReference).toHaveBeenCalledExactlyOnceWith();
+  expect(countInputTokens.mock.calls.some(([input]) => hints(input).length === 1)).toBe(true);
+  const calls = f.invoke.mock.calls.map(([input]) => input);
+  expect(phases(f)).toEqual(pressure
+    ? ["supervisor_fused_entry", "supervisor_memory_candidates", "supervisor.response"]
+    : [ENTRY_MEMORY, "supervisor.response"]);
+  expect(hints(calls[0]!)).toEqual(pressure ? [] : [{ role: "system", content: procedureGateText }]);
+  const classification = SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS.join("\n");
+  expect(calls.filter(call => (call.messages as readonly ChatMessage[]).some(message =>
+    message.role === "system" && message.content.includes(classification)))).toEqual([calls[0]]);
+  for (const message of priorTurn) expect(JSON.stringify(calls[0]!.messages)).toContain(message.content);
+  for (const call of calls.slice(1)) expect(hints(call)).toEqual([]);
+  for (const call of calls) expect(JSON.stringify(call.messages)).not.toContain("PRIVATE_");
 });
 
 test("malformed candidates preserve the accepted direct answer without repair or separate authoring", async () => {
@@ -159,7 +193,7 @@ test("steering invalidates the first candidate and binds accepted memory before 
       requiresProcedure: false, responseRecommendation: "Acknowledge the current preference.",
       ...defaultSupervisorPresentation(input), memoryCandidates: [{ ...MEMORY_PROPOSAL,
         content: entryCalls === 1 ? "STALE_ENTRY_CANDIDATE" : "The user prefers detailed answers.",
-        explicitRequestQuote: entryCalls === 1 ? null : steering,
+        explicitlyRequested: entryCalls > 1, sourceRef: entryCalls === 1 ? null : memoryFusionSourceRef(input, 1),
       }],
     } }), meta: {} };
   });

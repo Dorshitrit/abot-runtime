@@ -6,6 +6,7 @@ import { invokeStructuredModelStep, StructuredModelInvalidOutputError } from "..
 import { buildCompactedRequestToolResultsMessage } from "../../context/request-tool-results.js";
 import { createPolicyModelStepCompactionController } from "../../context/super-compaction/routing.js";
 import { hasSuperContextContract } from "../../context/super-context-policy.js";
+import { withSuperFileWriteEvidence } from "../../context/super-file-write-evidence.js";
 import { workerCapabilityContextCompactionScopeId, WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS } from "../../orchestration/worker-capabilities/index.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import { classifyRuntimeErrorType } from "../../observability/error-type.js";
@@ -76,27 +77,29 @@ export async function runWorkerDecisionPhase(
 
   let controlDecision: WorkerControlDecision;
   try {
+    const controller = createPolicyModelStepCompactionController(request, {
+      projectForCompaction: input.projectForCompaction,
+      consumer: input.modelStep,
+      call: options.call,
+      sourceRevision: options.requestToolResults.sourceRevision,
+      superWorkerCompaction: readSuperWorkerCompactionSidecar(options.requestToolResults),
+      requireSuperWorkerSources: workerCompactionIntegrityInput(request, options.capabilitySource) !== undefined,
+      allowedConsumers: WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS,
+      scopeId: workerCapabilityContextCompactionScopeId(options.call.callId),
+    }, request.executionPolicy.authority);
     controlDecision = await invokeStructuredModelStep({
       request,
       modelStep: input.modelStep,
       format: input.format,
       streamRepetition: workerSelectionStreamPolicy(input, "direct"),
       messages: input.context.messages,
-      contextCompaction: createPolicyModelStepCompactionController(request, {
-        projectForCompaction: input.projectForCompaction,
-        consumer: input.modelStep,
-        call: options.call,
-        sourceRevision: options.requestToolResults.sourceRevision,
-        superWorkerCompaction: readSuperWorkerCompactionSidecar(
-          options.requestToolResults,
-        ),
-        requireSuperWorkerSources:
-          workerCompactionIntegrityInput(request, options.capabilitySource) !==
-          undefined,
-        allowedConsumers:
-          WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS,
-        scopeId: workerCapabilityContextCompactionScopeId(options.call.callId),
-      }, request.executionPolicy.authority),
+      contextCompaction: usesEvidenceStep && diagnostic.decisionPhase === "capability_execution"
+        ? await withSuperFileWriteEvidence(controller, request, {
+            head: options.capabilitySource?.head,
+            callId: options.call.callId,
+            toolResults: options.requestToolResults,
+          })
+        : controller,
       timeoutReason: "worker_decision_timeout",
       invalidOutputReason: "invalid_worker_decision",
       parse: (text) => {

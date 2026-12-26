@@ -8,7 +8,7 @@ export function presentFileEvidence(receipt: PayloadSettledResult, source?: Sele
   if (!("adapterResult" in receipt)) return receipt;
   const adapter = receipt.adapterResult;
   if (source && adapter.kind === "registered_tool_execution_result_v1" &&
-      receipt.outcome === "succeeded" && receipt.observedEffect === "observation" &&
+      receipt.outcome === "succeeded" &&
       receipt.references?.length === 1 && receipt.references[0]?.target === source.path) {
     const output = linkSelectedRange(adapter.result.content, source.sourceText);
     if (output !== adapter.result.content) {

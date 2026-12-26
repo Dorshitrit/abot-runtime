@@ -45,7 +45,7 @@ export function parseCapabilityBatch(
       issue(
         "execution_agent_capability_batch_invalid",
         "decision.invocations",
-        `Observation batch must contain 2-${contract.maxBatchCapabilityExecutions} invocations.`,
+        `A batch must contain 2-${contract.maxBatchCapabilityExecutions} invocations.`,
       ),
     );
     return undefined;
@@ -59,7 +59,6 @@ export function parseCapabilityBatch(
       capabilities: contract.capabilities,
       eligibleControlsEvidenceExecutionIds:
         contract.eligibleControlsEvidenceExecutionIds,
-      observationOnly: true,
       includesAction: false,
       issues,
     });
@@ -79,7 +78,6 @@ export function parseCapabilityInvocation(
     path: string;
     capabilities: readonly PreparedExecutionAgentCapability[];
     eligibleControlsEvidenceExecutionIds: readonly string[];
-    observationOnly: boolean;
     includesAction: boolean;
     issues: ExecutionAgentDecisionValidationIssue[];
   }>,
@@ -123,14 +121,6 @@ export function parseCapabilityInvocation(
           "capabilityId must identify one available capability.",
         ),
       );
-    } else if (params.observationOnly && capability.effect !== "observation") {
-      params.issues.push(
-        issue(
-          "execution_agent_capability_batch_effect_invalid",
-          `${params.path}.capabilityId`,
-          "Only observation capabilities may be invoked in a batch.",
-        ),
-      );
     }
   }
   const needsControlsEvidence = capability !== undefined && requiresControlsEvidenceSelection(capability.partition);
@@ -139,12 +129,22 @@ export function parseCapabilityInvocation(
   const needsObjective = capability !== undefined && requiresExecutionOperationObjective(
     capability.partition, capability.requiresPayloadAuthoringObjective,
   );
-  if (capability && !needsObjective && record.operationObjective === null) delete record.operationObjective;
+  const hasSelectionControls = Boolean(capability?.partition.selectionControlIds.length);
+  // An empty selection carries no values. Keep the object only when the capability
+  // declares selectors, and validate it against the same schema as an explicit {}.
+  if (capability && !capability.partition.selectionSchema.required.length) {
+    if (hasSelectionControls) {
+      record.selectionControls ??= {};
+    } else {
+      const selection = asRecord(record.selectionControls);
+      if (selection && !Object.keys(selection).length) delete record.selectionControls;
+    }
+  }
   const expectedKeys = [
     ...baseExpectedKeys,
     ...(needsObjective ? ["operationObjective"] : []),
     ...(needsControlsEvidence ? ["controlsEvidenceExecutionIds"] : []),
-    ...(capability?.partition.selectionControlIds.length ? ["selectionControls"] : []),
+    ...(hasSelectionControls ? ["selectionControls"] : []),
   ];
   if (!params.includesAction) {
     checkCapabilityDecisionKeys(record, expectedKeys, params.issues, params.path, params.capabilities);
@@ -166,11 +166,11 @@ export function parseCapabilityInvocation(
   let controls: CapabilityControls | undefined;
   if (capability) {
     const normalizedSelectionControls =
-      capability.partition.selectionControlIds.length > 0
+      hasSelectionControls
         ? normalizeGeneratedExecutionCapabilityControls(
             record.selectionControls,
             capability.partition.selectionSchema,
-            capability.effect === "observation" ? capability.partition.fullSchema : undefined,
+            needsObjective ? undefined : capability.partition.fullSchema,
           )
         : {};
     const selection = validateCapabilitySelectionControls(
@@ -187,7 +187,7 @@ export function parseCapabilityInvocation(
         }),
       );
     } else {
-      if (capability.partition.selectionControlIds.length > 0) {
+      if (hasSelectionControls) {
         selectionControls = selection.value;
       }
       const materialized = materializeCapabilityControlsIfComplete(
@@ -207,12 +207,7 @@ export function parseCapabilityInvocation(
       }
     }
   }
-  if (
-    !capability ||
-    (params.observationOnly && capability.effect !== "observation") ||
-    !operationObjective.ok ||
-    !evidenceSelection.ok
-  ) {
+  if (!capability || !operationObjective.ok || !evidenceSelection.ok) {
     return { expectedKeys };
   }
   return {
@@ -240,6 +235,11 @@ export function checkCapabilityDecisionKeys(
   capabilities: readonly PreparedExecutionAgentCapability[],
   batchLimit?: number,
 ): void {
+  // Drop empty slots from other variants before both validation and repair.
+  // Keep the envelope boundary, required keys and nested tool arguments intact.
+  for (const key of Object.keys(record)) {
+    if (key !== "decision" && record[key] === null && !expectedKeys.includes(key)) delete record[key];
+  }
   const shapeIssueIndex = issues.length;
   exactKeys(record, expectedKeys, issues, path);
   const unexpected = Object.keys(record).filter(key => !expectedKeys.includes(key));

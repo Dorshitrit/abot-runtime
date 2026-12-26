@@ -25,12 +25,7 @@ export function issueCanonicalRoleOperationSupervisionTransition(input: {
     issuedInterventionRequestIds.set(intervention, input.before.requestId);
     return true;
   }
-  if (
-    input.effect.type === "capability_execution_settled" ||
-    input.effect.type === "capability_batch_settled"
-  ) {
-    return true;
-  }
+  if (input.effect.type === "capability_execution_settled") return true;
   return input.after.operationSupervision === input.before.operationSupervision;
 }
 

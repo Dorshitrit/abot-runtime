@@ -119,11 +119,15 @@ export function createSessionLifecycleStore(
       ? { appendAssistantInitiative: wrapSessionMutation(base.appendAssistantInitiative) }
       : {}),
     listSessions: base.listSessions.bind(base),
+    ...(base.sessionHistory ? { sessionHistory: base.sessionHistory } : {}),
     getSessionById: base.getSessionById.bind(base),
     getSessionSnapshot: base.getSessionSnapshot.bind(base),
     getRequestReplayById: base.getRequestReplayById.bind(base),
     getOrCreateSession: wrapSessionMutation(base.getOrCreateSession),
     updateSessionTitle: wrapSessionMutation(base.updateSessionTitle),
+    ...(base.setSessionToolPermissionMode
+      ? { setSessionToolPermissionMode: wrapSessionMutation(base.setSessionToolPermissionMode) }
+      : {}),
     appendMessage: wrapSessionMutation(base.appendMessage),
     startRequestStream: wrapSessionMutation(base.startRequestStream),
     appendRequestEvent: wrapSessionMutation(base.appendRequestEvent),

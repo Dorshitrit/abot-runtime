@@ -4,10 +4,7 @@ import {
   configureDebugLogger,
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
-import {
-  ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH,
-  ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
-} from "../orchestration/role-calls/index.js";
+import { ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH } from "../orchestration/role-calls/index.js";
 import {
   createPlannerDecisionFormat,
   parsePlannerDecisionOutput,
@@ -68,7 +65,6 @@ const AVAILABLE_WORKER_CAPABILITY_CATALOG = Object.freeze([
 const WORKER_CAPABILITY_SCOPE = Object.freeze({
   catalogGroupIds: Object.freeze(["documents"]),
 });
-const WORKING_DIRECTORY = "projects/planner-plan-contract";
 
 function decisionText(decision: Record<string, unknown>): string {
   return JSON.stringify({ decision });
@@ -116,9 +112,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       properties: {
         action: { enum: ["invoke_role"] },
         roleId: { enum: ["worker"] },
-        workingDirectory: {
-          maxLength: ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
-        },
         workerCapabilityScope: {
           properties: {
             catalogGroupIds: {
@@ -157,7 +150,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       required: [
         "action",
         "roleId",
-        "workingDirectory",
         "workerCapabilityScope",
         "plan",
         "selectedItemIndexes",
@@ -170,7 +162,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         plan: {
           summary: "  Inspect and update the requested target.  ",
@@ -199,7 +190,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       decision: {
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Inspect the current target state.",
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         plannerPlan: {
@@ -254,7 +244,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       required: [
         "action",
         "roleId",
-        "workingDirectory",
         "workerCapabilityScope",
         "planItemIds",
       ],
@@ -266,7 +255,6 @@ describe("Planner-authored canonical plan decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           planItemIds: ["plan-call-2-item-2"],
         }),
@@ -281,7 +269,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       decision: {
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Apply the requested bounded target update.",
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         plannerPlan: {
@@ -370,7 +357,6 @@ describe("Planner-authored canonical plan decision contract", () => {
           decisionText({
             action: "invoke_role",
             roleId: "worker",
-            workingDirectory: WORKING_DIRECTORY,
             workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
             planItemIds,
           }),
@@ -422,7 +408,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       required: [
         "action",
         "roleId",
-        "workingDirectory",
         "workerCapabilityScope",
         "extension",
         "selectedItemIndexes",
@@ -435,7 +420,6 @@ describe("Planner-authored canonical plan decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           extension: {
             items: [
@@ -463,7 +447,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       decision: {
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Resolve only the newly established completion gap.",
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         plannerPlan: {
@@ -502,7 +485,6 @@ describe("Planner-authored canonical plan decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           plan: {
             summary: "One bounded plan.",
@@ -535,7 +517,6 @@ describe("Planner-authored canonical plan decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           planItemIds: ["plan-call-2-item-1"],
         }),
@@ -572,7 +553,6 @@ describe("Planner-authored canonical plan decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           planItemIds: ["plan-call-2-item-2"],
         }),
@@ -605,7 +585,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         plan: {
           summary: secret,
@@ -639,8 +618,6 @@ describe("Planner-authored canonical plan decision contract", () => {
           plannedItemCount: 1,
           selectedPlanItemIndexes: [0],
           selectedPlanItemCount: 1,
-          workingDirectoryIncluded: true,
-          workingDirectoryLength: WORKING_DIRECTORY.length,
           planSummaryLength: secret.length,
           plannedItemTitleLengths: [secret.length],
           plannedItemObjectiveLengths: [secret.length],
@@ -648,6 +625,6 @@ describe("Planner-authored canonical plan decision contract", () => {
       ]),
     );
     expect(JSON.stringify(logs)).not.toContain(secret);
-    expect(JSON.stringify(logs)).not.toContain(WORKING_DIRECTORY);
+    expect(JSON.stringify(logs)).not.toContain("workingDirectory");
   });
 });

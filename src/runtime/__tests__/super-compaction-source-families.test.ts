@@ -24,8 +24,9 @@ function source(sourceRef: string, message: ChatMessage) {
   return { sourceRef, content, sourceFingerprint: hash(content) };
 }
 
-test("historical supervision remains valid after a successful mutation clears current warning state", async () => {
+test("different work clears the active warning and preserves its historical checkpoint", async () => {
   const { ledger, call, store, checkpoint } = await mixedWorkerFixture();
+  const prior = ledger.current().state.operationSupervision.entries;
   await commit(ledger, {
     authority: "active_role",
     type: "begin_capability_execution",
@@ -44,7 +45,6 @@ test("historical supervision remains valid after a successful mutation clears cu
     executionId: ledger.current().state.capabilityExecutions.at(-1)!
       .executionId,
     outcome: "succeeded",
-    observedEffect: "mutation",
     summary: "Updated target.",
     outcomeFingerprint: "succeeded",
     exactResult: {
@@ -55,7 +55,10 @@ test("historical supervision remains valid after a successful mutation clears cu
       payload: { updated: true },
     },
   });
-  expect(ledger.current().state.operationSupervision.entries).toEqual([]);
+  expect(prior).toMatchObject([{ stage: "warning", originExecutionId: "capability-execution-3" }]);
+  expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+    { stage: "tracking", matchingOutcomeCount: 1, originExecutionId: "capability-execution-4" },
+  ]);
   expect(() =>
     assertSuperCompactionCheckpointIntegrity({
       requestId: ledger.current().state.requestId,

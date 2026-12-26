@@ -40,7 +40,7 @@ test("preserves exact command characters and whitespace", async () => {
   const literal = "\u0001\uFFFD\r\n";
   const command = `  printf '%s' '${literal}' > exact.txt  `;
   const result = await plugin.handlers.exec!({ cwd: ".", command });
-  expect(result).toMatchObject({ ok: true, data: { mutationEvidence: true } });
+  expect(result).toMatchObject({ ok: true, change: { content: expect.stringContaining("exact.txt (created)") } });
   expect(
     await readFile(join(config.paths.agentWorkDir, "exact.txt"), "utf8"),
   ).toBe(literal);
@@ -72,7 +72,7 @@ test("uses an absolute external cwd and observes its changes", async () => {
     cwd,
     command: "printf outside > marker.txt",
   });
-  expect(result).toMatchObject({ ok: true, data: { mutationEvidence: true } });
+  expect(result).toMatchObject({ ok: true, change: { content: expect.stringContaining("marker.txt (created)") } });
   expect(result.content).toContain(`CWD: ${cwd}`);
   expect(await readFile(join(cwd, "marker.txt"), "utf8")).toBe("outside");
 });
@@ -109,7 +109,7 @@ test("preserves whitespace in physical cwd names and keeps in-base logical alias
     });
     expect(result).toMatchObject({
       ok: true,
-      data: { mutationEvidence: true },
+      change: { content: expect.stringContaining("marker.txt (created)") },
     });
     expect(result.content).toContain(`CWD: ${cwd}\n`);
   }

@@ -1,11 +1,10 @@
+import { hasValidWorkerObjective, workerObjectiveField } from "../selection-objective.js";
 import { isRoleCapabilityId } from "../../../orchestration/role-calls/index.js";
 import {
-  WORKER_CAPABILITY_AUTHORING_OBJECTIVE_MAX_LENGTH,
   WORKER_CAPABILITY_INTENT_MAX_LENGTH,
   canOfferWorkerCapabilityBatchSelection,
   partitionWorkerCapabilityControlsSchema,
   validateWorkerCapabilitySelectionControls,
-  type WorkerCapabilityControlsSchema,
   type WorkerCapabilityDescriptor,
 } from "../../../orchestration/worker-capabilities/index.js";
 import type {
@@ -71,12 +70,13 @@ export function prepareWorkerCapabilitySelection(
   });
 }
 
-function projectPendingCapabilitySelection(
+export function projectPendingCapabilitySelection(
   selection: WorkerPendingCapabilitySelection,
 ): WorkerPendingCapabilitySelection {
   return Object.freeze({
     capabilityId: selection.capabilityId,
     intent: selection.intent,
+    ...(selection.operationObjective ? { operationObjective: selection.operationObjective } : {}),
     ...(selection.authoringObjective
       ? { authoringObjective: selection.authoringObjective }
       : {}),
@@ -118,7 +118,11 @@ function selectExecutionCapabilities(
 function normalizeSelectedCapabilityExecution(
   input: WorkerSelectedCapabilityExecution,
   capabilities: readonly WorkerCapabilityDescriptor[],
+  batch = false,
 ): WorkerSelectedCapabilityExecution {
+  const invalid = batch
+    ? "worker_selected_capability_batch_execution_invalid"
+    : "worker_selected_capability_execution_invalid";
   const descriptor = capabilities.find(
     ({ capabilityId }) => capabilityId === input?.capabilityId,
   );
@@ -128,21 +132,17 @@ function normalizeSelectedCapabilityExecution(
     !isRoleCapabilityId(input.capabilityId) ||
     typeof input.intent !== "string" ||
     input.intent.trim().length === 0 ||
-    input.intent.trim().length > WORKER_CAPABILITY_INTENT_MAX_LENGTH ||
+    (batch ? input.intent : input.intent.trim()).length > WORKER_CAPABILITY_INTENT_MAX_LENGTH ||
     typeof input.guidance !== "string" ||
     !descriptor
   ) {
-    throw new Error("worker_selected_capability_execution_invalid");
+    throw new Error(invalid);
   }
   const controlsPartition = partitionWorkerCapabilityControlsSchema(
     descriptor.controls,
     descriptor.selectionControlIds,
   );
   const hasSelectionControls = Object.hasOwn(input, "selectionControls");
-  const authoringObjective = normalizeSelectedAuthoringObjective(
-    input,
-    descriptor,
-  );
   const selectionControls = controlsPartition.ok
     ? validateWorkerCapabilitySelectionControls(
         controlsPartition.value,
@@ -151,19 +151,18 @@ function normalizeSelectedCapabilityExecution(
     : controlsPartition;
   if (
     !controlsPartition.ok ||
-    !authoringObjective.ok ||
+    !hasValidWorkerObjective(input, workerObjectiveField(controlsPartition.value, descriptor.requiresPayloadAuthoringObjective)) ||
     !selectionControls.ok ||
     hasSelectionControls !==
       controlsPartition.value.selectionControlIds.length > 0
   ) {
-    throw new Error("worker_selected_capability_execution_invalid");
+    throw new Error(invalid);
   }
   return Object.freeze({
     capabilityId: input.capabilityId,
     intent: input.intent.trim(),
-    ...(authoringObjective.value
-      ? { authoringObjective: authoringObjective.value }
-      : {}),
+    ...(input.operationObjective ? { operationObjective: input.operationObjective } : {}),
+    ...(input.authoringObjective ? { authoringObjective: input.authoringObjective } : {}),
     ...(controlsPartition.value.selectionControlIds.length > 0
       ? { selectionControls: selectionControls.value }
       : {}),
@@ -183,80 +182,10 @@ function normalizeSelectedCapabilityBatchExecution(
   ) {
     throw new Error("worker_selected_capability_batch_execution_invalid");
   }
-  const invocations = input.invocations.map((invocation) => {
-    const descriptor = capabilities.find(
-      ({ capabilityId }) => capabilityId === invocation?.capabilityId,
-    );
-    if (
-      typeof invocation !== "object" ||
-      invocation === null ||
-      !descriptor ||
-      descriptor.effect !== "observation" ||
-      typeof invocation.intent !== "string" ||
-      invocation.intent.trim().length === 0 ||
-      invocation.intent.length > WORKER_CAPABILITY_INTENT_MAX_LENGTH ||
-      typeof invocation.guidance !== "string"
-    ) {
-      throw new Error("worker_selected_capability_batch_execution_invalid");
-    }
-    const controlsPartition = partitionWorkerCapabilityControlsSchema(
-      descriptor.controls,
-      descriptor.selectionControlIds,
-    );
-    const hasSelectionControls = Object.hasOwn(invocation, "selectionControls");
-    const authoringObjective = normalizeSelectedAuthoringObjective(
-      invocation,
-      descriptor,
-    );
-    const selectionControls = controlsPartition.ok
-      ? validateWorkerCapabilitySelectionControls(
-          controlsPartition.value,
-          invocation.selectionControls ?? {},
-        )
-      : controlsPartition;
-    if (
-      !controlsPartition.ok ||
-      !authoringObjective.ok ||
-      !selectionControls.ok ||
-      hasSelectionControls !==
-        controlsPartition.value.selectionControlIds.length > 0
-    ) {
-      throw new Error("worker_selected_capability_batch_execution_invalid");
-    }
-    return Object.freeze({
-      capabilityId: descriptor.capabilityId,
-      intent: invocation.intent.trim(),
-      ...(authoringObjective.value
-        ? { authoringObjective: authoringObjective.value }
-        : {}),
-      ...(controlsPartition.value.selectionControlIds.length > 0
-        ? { selectionControls: selectionControls.value }
-        : {}),
-      guidance: invocation.guidance.trim(),
-    });
-  });
+  const invocations = input.invocations.map(invocation =>
+    normalizeSelectedCapabilityExecution(invocation, capabilities, true),
+  );
   return Object.freeze({ invocations: Object.freeze(invocations) });
-}
-
-function normalizeSelectedAuthoringObjective(
-  input: Readonly<{ authoringObjective?: string }>,
-  descriptor: WorkerCapabilityDescriptor,
-): Readonly<{ ok: true; value?: string }> | Readonly<{ ok: false }> {
-  const required = descriptor.requiresPayloadAuthoringObjective === true;
-  if (Object.hasOwn(input, "authoringObjective") !== required) {
-    return { ok: false };
-  }
-  if (!required) return { ok: true };
-  const value = input.authoringObjective;
-  if (
-    typeof value !== "string" ||
-    value.trim() !== value ||
-    value.length === 0 ||
-    value.length > WORKER_CAPABILITY_AUTHORING_OBJECTIVE_MAX_LENGTH
-  ) {
-    return { ok: false };
-  }
-  return { ok: true, value };
 }
 
 export function canOfferCapabilityBatch(params: {
@@ -278,27 +207,5 @@ export function canOfferCapabilityBatch(params: {
     params.canonicalSource.head.state.capabilityExecutions.length;
   if (remaining < 2) return false;
 
-  return canOfferWorkerCapabilityBatchSelection(
-    params.capabilities
-      .filter(({ effect }) => effect === "observation")
-      .map(projectCapabilityBatchSelectionCandidate),
-  );
-}
-
-function projectCapabilityBatchSelectionCandidate(
-  capability: WorkerCapabilityDescriptor,
-): Readonly<{
-  capabilityId: string;
-  selectionSchema?: WorkerCapabilityControlsSchema;
-}> {
-  const partition = partitionWorkerCapabilityControlsSchema(
-    capability.controls,
-    capability.selectionControlIds,
-  );
-  return Object.freeze({
-    capabilityId: capability.capabilityId,
-    ...(partition.ok
-      ? { selectionSchema: partition.value.selectionSchema }
-      : {}),
-  });
+  return canOfferWorkerCapabilityBatchSelection(params.capabilities);
 }

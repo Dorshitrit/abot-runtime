@@ -224,10 +224,11 @@ test("actual realtime presence suppresses only the focused environment and conve
   f.publish(completed("focused"));
   f.publish(completed("other-conversation", "dev", "other"));
   f.publish(completed("same-session-other-environment", "prod"), "prod");
+  // Each environment classifies events independently.
   await expect.poll(async () => (await f.inbox("prod")).items.length).toBe(1);
-  expect((await f.inbox()).items.map((item) => item.requestId)).toEqual([
-    "other-conversation",
-  ]);
+  await expect
+    .poll(async () => (await f.inbox()).items.map((item) => item.requestId))
+    .toEqual(["other-conversation"]);
   expect(browser.sent.some((event) => event.requestId === "focused")).toBe(
     true,
   );

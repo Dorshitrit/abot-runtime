@@ -32,7 +32,7 @@ const fetch: CapabilityDescriptor = {
   controls: {
     type: "object",
     additionalProperties: false,
-    properties: { url: { type: "string", minLength: 1 } },
+    properties: { url: { type: "string", minLength: 1, maxLength: 4_096 } },
     required: ["url"],
   },
 };
@@ -50,7 +50,6 @@ test("C5/C8/C20: EA selects guided exact URLs before direct batch dispatch", asy
   const sharedGuidance = "EA_BATCH_GUIDANCE_SENTINEL";
   const lookupExecute = vi.fn(async () => ({
     outcome: "succeeded" as const,
-    observedEffect: "observation" as const,
     summary: "Located both exact URLs.",
     content: JSON.stringify({ first: urls[0], second: urls[1] }),
   }));
@@ -62,7 +61,6 @@ test("C5/C8/C20: EA selects guided exact URLs before direct batch dispatch", asy
     observed.push(input.controls.url as string);
     return {
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: `Fetched ${input.controls.url}.`,
     };
   });
@@ -164,7 +162,7 @@ test("an observation batch and a search miss preserve the full offer for a later
     ...lookup, capabilityId: `fixture_${name}`, summary: `Inspect fixture ${name}.`,
   }));
   descriptors.push(lookup);
-  const execute = vi.fn(async () => ({ outcome: "succeeded" as const, observedEffect: "observation" as const, summary: "Observed." }));
+  const execute = vi.fn(async () => ({ outcome: "succeeded" as const, summary: "Observed." }));
   const fixture = await createControlsEvidenceFixture({ workerCapabilityProvider: {
     getDescriptors: () => descriptors, getAdapters: () => descriptors.map(descriptor => ({ descriptor, execute })),
   } });
@@ -194,7 +192,7 @@ test("an observation batch and a search miss preserve the full offer for a later
   expect(execute).toHaveBeenCalledTimes(3);
 });
 
-test.each(["inspect", "mark"])("after invoking %s, only offered reference sources remain available and none execute", async invoked => {
+test("invoking an offered tool keeps the small offer intact without executing any other tool", async () => {
   const ids = ["mark", "index", "inspect", "unrelated", "outside"];
   const descriptors = ids.map(capabilityId => ({
     ...lookup, capabilityId, summary: capabilityId === "outside" ? "Independent archive." : "Observe a fixture.",
@@ -204,11 +202,10 @@ test.each(["inspect", "mark"])("after invoking %s, only offered reference source
     getDescriptors: () => descriptors,
     getAdapters: () => descriptors.map(descriptor => ({ descriptor, execute: async () => {
       executions.push(descriptor.capabilityId);
-      return { outcome: "succeeded", observedEffect: "observation", summary: "Observed." };
+      return { outcome: "succeeded", summary: "Observed." };
     } })),
     getAvailableTools: () => descriptors.map(({ capabilityId: operationId, summary }) => ({
       toolName: operationId, operationId, summary, catalogGroups: ["other"], effect: "read_only" as const,
-      ...(operationId === "inspect" ? { referenceSourceOperationIds: ["index", "outside"] } : {}),
     })),
   };
   const fixture = await createControlsEvidenceFixture({ workerCapabilityProvider: provider });
@@ -222,9 +219,9 @@ test.each(["inspect", "mark"])("after invoking %s, only offered reference source
     const matches = JSON.parse(offer!.content).matches.map((match: CapabilityDescriptor) => match.capabilityId);
     expect(matches.sort()).toEqual(["index", "inspect", "mark", "unrelated"]);
     expect(JSON.stringify(input.format)).not.toContain('"outside"');
-    if (turns === 2) return reply({ action: "invoke_capability", workingDirectory: ".", capabilityId: invoked });
+    if (turns === 2) return reply({ action: "invoke_capability", workingDirectory: ".", capabilityId: "inspect" });
     return reply({ action: "respond" });
   });
   await expect(runRequestRunner(fixture.request)).resolves.toMatchObject({ output: "Done." });
-  expect(executions).toEqual([invoked]);
+  expect(executions).toEqual(["inspect"]);
 });

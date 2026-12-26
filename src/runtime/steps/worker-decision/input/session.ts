@@ -67,7 +67,6 @@ export function prepareWorkerDecisionSession(
     projectedCapabilities,
     eligibleSessionArtifactPaths,
     canonicalSource: canonicalState.canonicalSource,
-    dependencyResultCount: canonicalState.dependencyResults.length,
     capabilitySelection,
   });
 

@@ -7,8 +7,8 @@ afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((fixture) => fixture.dispose()));
 });
 
-test("an acceptance rejection cannot skip an uncertain optional effect into an independent successor", async () => {
-  const tools = probeTools("mutating");
+test.each(["mutating", "plugin"] as const)("an acceptance rejection cannot skip an uncertain %s operation", async (source) => {
+  const tools = probeTools(source);
   tools.execute.mockRejectedValueOnce(new Error("mutation_response_lost"));
   const fixture = await createSchedulerRuntimeFixture("execution-agent-v1", undefined, tools.registry);
   fixtures.push(fixture);

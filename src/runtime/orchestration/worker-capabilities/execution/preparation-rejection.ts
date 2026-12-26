@@ -1,12 +1,11 @@
 import {
   createTechnicalExecutionFailureResult,
-  normalizeCompletedAdapterExecution,
+  restorePreparedRejectionResult,
 } from "./adapter-result-normalization.js";
 import { createWorkerCapabilityExecutionErrorOutcomeFingerprint } from "../outcome-fingerprint.js";
 import type {
   WorkerCapabilityPreparedExecution,
   WorkerCapabilityControls,
-  WorkerCapabilityAdapterResult,
 } from "../contracts.js";
 
 export function preparationRejectionSnapshot(
@@ -42,14 +41,8 @@ export function restorePreparationRejection(
     typeof value.acceptedControls !== "object"
   )
     throw new Error("capability_preparation_snapshot_invalid");
-  const result = structuredClone(value.result) as WorkerCapabilityAdapterResult;
-  const checked = normalizeCompletedAdapterExecution(result, "mixed");
-  if (
-    !checked.ok ||
-    checked.execution.result.outcome !== "failed" ||
-    checked.execution.result.observedEffect !== "none"
-  )
-    throw new Error("capability_preparation_snapshot_invalid");
+  const result = restorePreparedRejectionResult(value.result);
+  if (!result) throw new Error("capability_preparation_snapshot_invalid");
   return {
     actionFingerprint: value.actionFingerprint,
     acceptedControls: value.acceptedControls,

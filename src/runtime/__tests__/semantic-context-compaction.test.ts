@@ -360,7 +360,6 @@ describe("semantic request-context compaction", () => {
         capabilityId: "example.observe",
         declaredEffect: "observation" as const,
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         references: Object.freeze([
           Object.freeze({
             kind: "tool_target" as const,
@@ -460,9 +459,12 @@ describe("semantic request-context compaction", () => {
       }),
     );
 
+    // Keep the next source large enough to overflow alongside the reused checkpoint
+    // even with shorter Worker instructions. It must still fit in one source slice.
+    const freshSource = observed(4, call, 4, 500);
     const nextRequestToolResults = Object.freeze({
       sourceRevision: 11,
-      results: Object.freeze([...requestToolResults.results, observed(4)]),
+      results: Object.freeze([...requestToolResults.results, freshSource]),
     });
     await runWorkerDecision(request, {
       call,
@@ -477,6 +479,8 @@ describe("semantic request-context compaction", () => {
     );
     expect(freshCompactionInputs).toHaveLength(1);
     for (const input of freshCompactionInputs) {
+      expect(JSON.parse(readModelMessages(input.messages)[1]!.content).sourceSlice.content)
+        .toBe(JSON.stringify(freshSource));
       expect(JSON.stringify(input.messages)).toContain("execution-4");
       expect(JSON.stringify(input.messages)).toContain(
         "Task-relevant execution-1 facts.",

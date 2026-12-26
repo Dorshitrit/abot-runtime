@@ -13,6 +13,7 @@ import type { ExecutionPolicyAuthoritySnapshot } from "../../orchestration/role-
 import { traceDebug } from "../../observability/debug-logger.js";
 import type { RequestToolExtension } from "../request-extension.js";
 import { CORE_TOOL_CONTRACTS } from "../core-tool-contracts.js";
+import { TABLE_SUPERVISOR_ROUTING_TEXT, tableProcedureGateText } from "./documentation.js";
 import { createTableOperations } from "./operations.js";
 import { tableReference } from "./tool-contract.js";
 import { tableModule } from "./tool-module.js";
@@ -66,14 +67,36 @@ export async function prepareAgentTables(input: Request): Promise<RequestToolExt
       ...(policy === "supervisor-worker-v1" ? [policy, seed.executionPolicySelection?.primaryProfileId] : [])]);
     if (input.resumed && (!saved || typeof saved !== "object" || !("owner" in saved) ||
         saved.owner !== owner || !("references" in saved))) return;
-    const operations = createTableOperations(createAgentTableAccess(options, access.revision), input.resultBudget(),
+    const tableAccess = createAgentTableAccess(options, access.revision);
+    const operations = createTableOperations(tableAccess, input.resultBudget(),
       saved && typeof saved === "object" && "references" in saved ? saved.references : undefined);
     snapshot = () => ({ owner, references: operations.snapshot() });
     if (saved === undefined) state.register(key, { snapshot });
     const module = tableModule(operations, owner, policy);
     if (policy === "supervisor-worker-v1") {
-      // Delegated requests only see stored data via explicit tool calls.
-      return { automatic: true, module };
+      return {
+        automatic: true,
+        module,
+        async reference(selected) {
+          if (selected) return;
+          try {
+            const presence = await tableAccess.presence();
+            return {
+              procedureGateText: tableProcedureGateText(presence),
+              ...(presence.hasActiveTables ? {
+                supervisorRouting: {
+                  toolName: module.definition.name, operationId: "read_tables", groupId: "tables",
+                  text: TABLE_SUPERVISOR_ROUTING_TEXT,
+                },
+              } : {}),
+            };
+          } catch {
+            // A revoked grant or unreadable store provides no facts, even about absence.
+            traceDebug("runtime.agent-tables", "presence.unavailable", { requestId: seed.requestId });
+            return;
+          }
+        },
+      };
     }
 
     // Only the next decision can receive a structure selected during discovery.

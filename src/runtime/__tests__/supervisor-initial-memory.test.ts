@@ -89,7 +89,6 @@ test("a model-selected recall replaces the initial reference for subsequent deci
     decide(input) {
       if (supervisorFormatName(input) === "supervisor_fused_entry_with_memory_candidates")
         return { requiresProcedure: true, ...defaultSupervisorPresentation(input) };
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "The answer requires the user's stored formatting preference.";
       decisions += 1;

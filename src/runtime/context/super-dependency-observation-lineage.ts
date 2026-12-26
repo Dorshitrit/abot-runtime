@@ -11,6 +11,7 @@ export function projectSelectedDependencyObservations(
   head: RoleCallLedgerHead,
   consumer: RoleCallFrame,
   selectedResultRef?: string,
+  projection: "visible" | "storage" = "visible",
 ): readonly RequestToolResult[] {
   if (!hasSuperContextContract(head.policy.authority, "delegated.worker")) return Object.freeze([]);
   if (consumer.roleId !== "worker") return Object.freeze([]);
@@ -58,7 +59,7 @@ export function projectSelectedDependencyObservations(
   };
   for (const ref of selected) visitDependency(consumer, ref);
   const observations = head.state.capabilityExecutions.filter((execution) =>
-    selectedCalls.has(execution.callId) && execution.status === "settled" && execution.observedEffect === "observation");
+    selectedCalls.has(execution.callId) && execution.status === "settled");
   // No new data means no new contract requirement for existing summary-only dependencies.
   if (observations.length === 0) return Object.freeze([]);
   for (const result of selectedResults) {
@@ -71,6 +72,6 @@ export function projectSelectedDependencyObservations(
     if (observations.some((execution) => execution.callId === producer.callId && !lineage.capabilityExecutionIds.includes(execution.executionId)))
       throw new Error("super_dependency_observation_execution_invalid");
   }
-  // Failed observations retain their outcome; declared mixed EXEC reads remain eligible.
-  return Object.freeze(observations.map((execution) => projectCanonicalRequestToolResult(head, execution)));
+  // Every selected receipt retains its own outcome, including partial output on failure.
+  return Object.freeze(observations.map((execution) => projectCanonicalRequestToolResult(head, execution, projection)));
 }

@@ -6,6 +6,7 @@ import { buildCoreSkillReadContextMessages, CORE_SKILL_READ_MESSAGE_KIND } from 
 import { buildRequestTemporalContextMessage } from "../context/request-temporal-context.js";
 import { SESSION_ARTIFACT_PATHS_MESSAGE_KIND } from "../context/session-artifact-paths.js";
 import type { RequestSessionMemory } from "../context/session-memory/contracts.js";
+import { validateJsonSchemaValue } from "../model/json-schema-value.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import type { RequestExecutionSeed } from "../request/contracts.js";
 import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
@@ -206,16 +207,29 @@ test("initial Worker catalog and passive brief reach context and parser without 
   expect(JSON.stringify(input.context.messages)).not.toContain("BUDGET_ONLY_SENTINEL");
   expect(input.context.messages.findIndex(m => m.content.includes("fixture_reader")))
     .toBeLessThan(input.context.messages.findIndex(m => m.content === input.artifactPathsProjection!.message.content));
-  expect(input.context.messages[0]!.content).toContain("Worker selects capabilities and controls");
+  const withoutCatalog = buildSupervisorDelegationInput(f.request, { toolResults: EMPTY_RESULTS });
+  expect(input.context.messages[0]!.role).toBe("system");
+  expect(input.context.messages[0]!.content).not.toBe(withoutCatalog.context.messages[0]!.content);
   const worker = { action: "invoke_role", roleId: "worker", objective: "Read the requested source." };
   expect(parseSupervisorDelegationOutput(JSON.stringify({ decision: worker }), input).ok).toBe(false);
   const decision = { ...worker, workerCapabilityScope: { catalogGroupIds: ["read"] } };
+  expect(validateJsonSchemaValue(input.format, { decision })).toBeUndefined();
+  expect(validateJsonSchemaValue(input.format, { decision: {
+    ...worker, workerCapabilityScope: { catalogGroupIds: ["fixture_reader"] },
+  } })).toBeDefined();
+  expect(validateJsonSchemaValue(input.format, { decision: {
+    ...decision, controls: { toolName: "fixture_reader" },
+  } })).toBeDefined();
   expect(parseSupervisorDelegationOutput(JSON.stringify({ decision }), input)).toEqual({ ok: true, decision });
   const planner = buildSupervisorDelegationInput(f.request, { ...options, allowedRoleIds: ["planner"] });
   expect(planner.availableWorkerCapabilityCatalog).toEqual([]);
   expect(JSON.stringify(planner.format)).not.toContain("workerCapabilityScope");
   expect(JSON.stringify(planner.context.messages)).not.toContain("fixture_reader");
-  expect(JSON.stringify(planner.context.messages)).not.toContain("Worker selects capabilities and controls");
+  const plannerWithoutCatalog = buildSupervisorDelegationInput(f.request, {
+    toolResults: EMPTY_RESULTS, allowedRoleIds: ["planner"],
+  });
+  expect(planner.context.messages).toEqual(plannerWithoutCatalog.context.messages);
+  expect(planner.format).toEqual(plannerWithoutCatalog.format);
   const plannerDecision = { ...worker, roleId: "planner" };
   expect(parseSupervisorDelegationOutput(JSON.stringify({ decision: plannerDecision }), planner)).toEqual({ ok: true, decision: plannerDecision });
 });

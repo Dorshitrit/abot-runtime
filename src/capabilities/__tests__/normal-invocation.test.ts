@@ -462,7 +462,6 @@ describe("normal tool invocation contract", () => {
     ).toEqual({
       name: "host_document",
       description: "Create a host document.",
-      routingCapability: "semantic_mutation",
       catalogGroups: ["write"],
       executionEffect: "mutating",
       params: {

@@ -1,6 +1,7 @@
 import type { RoleCallLedger, RoleCallPolicyInput } from "./contracts.js";
 import { createRoleCallLedger, isCurrentRoleCallLedgerHead } from "./ledger.js";
 import type { RoleCallLedgerCheckpoint } from "./checkpoint-contract.js";
+import { captureCheckpointReceipts } from "./checkpoint-fingerprints.js";
 export type { RoleCallLedgerCheckpoint } from "./checkpoint-contract.js";
 
 export function captureRoleCallLedgerCheckpoint(
@@ -12,7 +13,7 @@ export function captureRoleCallLedgerCheckpoint(
   return Object.freeze({
     kind: "role_call_checkpoint_v1",
     revision: head.revision,
-    state: head.state,
+    state: captureCheckpointReceipts(head.state),
     policy: head.policy,
   });
 }

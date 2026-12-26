@@ -3,6 +3,7 @@ import type { ChatMessage } from "../../model-gateway/types.js";
 import { buildFilePayloadInput } from "../request/execution-file-payload/context.js";
 import { createFilePayloadCompactionController } from "../request/execution-file-payload/compaction.js";
 import { routeFilePayloadAuthor } from "../request/execution-file-payload/author.js";
+import { filePayloadOutput } from "./support/execution-file-output-fixture.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { captureRequestContextCompaction, restoreRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
 import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/contracts.js";
@@ -76,6 +77,21 @@ test.each(["EXACT_TARGET\r\n", ""])("range evidence keeps selected source %j exa
   await expect(nextController.getStages()[0]!.prepare(projected)).resolves.toMatchObject({ kind: "unavailable" });
   expect(f.invoke).toHaveBeenCalledOnce();
   expect(captureRequestContextCompaction(restored)).toEqual(snapshot);
+
+  f.invoke.mockImplementationOnce(async ({ messages }) => {
+    expect(JSON.stringify(messages)).not.toContain("COVERED_BODY");
+    const query = JSON.stringify({ action: "search_result_text", query: "COVERED" });
+    return { text: filePayloadOutput(messages, query, "lookup"), meta: {} };
+  });
+  f.invoke.mockImplementationOnce(async ({ messages }) => {
+    expect(JSON.stringify(messages)).toContain("COVERED_BODY");
+    expect((messages as ChatMessage[]).at(-1)).toEqual(originalSourceMessage);
+    return { text: "Recovered.", meta: {} };
+  });
+  const author = routeFilePayloadAuthor(request, { author: vi.fn() }, request.executionPolicy.authority);
+  await expect(author.author(input)).resolves.toEqual({ status: "authored", body: "Recovered." });
+  expect(f.invoke).toHaveBeenCalledTimes(3);
+  expect(captureRequestContextCompaction(restored)).toEqual(snapshot);
 });
 
 test("a fitting file-author input reaches RAW once with its exact observations", async () => {
@@ -101,6 +117,7 @@ test("a fitting file-author input reaches RAW once with its exact observations",
   const original = f.countInputTokens.mock.calls.find(([request]) => request.modelStep === "execution.file_payload.raw")![0];
   const delivered = f.invoke.mock.calls.at(-1)![0].messages as readonly ChatMessage[];
   expect(delivered).toEqual(original.messages);
+  expect(JSON.stringify(delivered)).not.toContain("lookupPrefix");
   expect(JSON.stringify(delivered)).toContain("OBSERVED_FILE_BYTES");
   expect(captureRequestContextCompaction(f.request.contextCompactionStore!).checkpoints).toEqual([]);
 });

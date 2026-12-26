@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { LearningCandidateRecord } from "../maturation/contracts.js";
 import { normalizeMemoryText } from "../policies/normalization.js";
+import { CONVERSATION_WRITE_OWNER, conversationWriteFields, withoutConversationWrite } from "../conversation-write.js";
 
 import type {
   LongTermMemoryEmbeddingClient,
@@ -68,6 +69,7 @@ export async function createManagedMemory(params: {
       source: prepared.source,
     }),
     automaticManagement: "protected",
+    ...conversationWriteFields(params.input.context[CONVERSATION_WRITE_OWNER], prepared.candidate.content),
     createdAt: timestamp,
     updatedAt: timestamp,
   });
@@ -97,7 +99,7 @@ export async function createManagedMemory(params: {
       ]),
     };
   });
-  return Object.freeze({ record });
+  return Object.freeze({ record: withoutConversationWrite(record) });
 }
 
 export async function updateManagedMemory(params: {
@@ -108,8 +110,23 @@ export async function updateManagedMemory(params: {
 }): Promise<MemoryUpdateResult> {
   const prepared = prepareUpdatedMemory(params.input);
   const initial = await findUpdateTarget(params.repository, prepared);
+  const superseded = params.input.supersedesCandidate;
+  if (superseded && params.input.context[CONVERSATION_WRITE_OWNER] && initial.automaticManagement !== "allowed") {
+    // A duplicate save may consume its candidate. Even a change of case must not transfer manual ownership to chat.
+    await params.repository.update(current => {
+      params.input.context.abortSignal.throwIfAborted();
+      const candidates = current.learningCandidates ?? [];
+      assertCandidateSupersessionCurrent(candidates, superseded);
+      const target = requireCurrentUpdateTarget(current.records, prepared);
+      if (normalizeMemoryText(target.content) !== normalizeMemoryText(prepared.candidate.content))
+        throw new LongTermMemoryManagementError("long_term_memory_management_conflict", { memoryId: target.id });
+      return { records: current.records, vectors: current.vectors,
+        learningCandidates: candidates.filter(candidate => candidate.id !== superseded.id) };
+    });
+    return Object.freeze({ record: withoutConversationWrite(initial), updated: false });
+  }
   if (canSkipManagedMemoryUpdate(initial, prepared.candidate, params.input.supersedesCandidate)) {
-    return Object.freeze({ record: initial, updated: false });
+    return Object.freeze({ record: withoutConversationWrite(initial), updated: false });
   }
   const contentChanged = initial.content !== prepared.candidate.content;
   const embedded = contentChanged
@@ -136,7 +153,8 @@ export async function updateManagedMemory(params: {
       );
     }
     updatedRecord = freezeMemoryRecord({
-      ...target,
+      ...withoutConversationWrite(target),
+      ...conversationWriteFields(params.input.context[CONVERSATION_WRITE_OWNER], prepared.candidate.content, target),
       content: prepared.candidate.content,
       tags: prepared.candidate.tags,
       automaticManagement: "protected",
@@ -158,7 +176,7 @@ export async function updateManagedMemory(params: {
         : current.vectors,
     };
   });
-  return Object.freeze({ record: updatedRecord!, updated: true });
+  return Object.freeze({ record: withoutConversationWrite(updatedRecord!), updated: true });
 }
 
 export async function deleteManagedMemory(

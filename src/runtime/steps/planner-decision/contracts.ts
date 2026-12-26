@@ -40,7 +40,6 @@ type PlannerInvokeRoleDecisionBase = Readonly<{
 export type PlannerInvokeRoleDecision = Readonly<
   PlannerInvokeRoleDecisionBase & {
     roleId: "worker";
-    workingDirectory: string;
     workerCapabilityScope?: RoleCallWorkerCapabilityScope;
   }
 >;

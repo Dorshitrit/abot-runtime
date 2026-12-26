@@ -74,7 +74,7 @@ test("restored ledger validates report pointers before continuing a parked capab
   expect(restored.current().state.results[1]?.workerReportBinding).toEqual(binding);
   expect(restored.current().state.capabilityExecutions.map(execution => execution.status)).toEqual(["running"]);
   const settlement = { authority: "runtime", type: "settle_capability_execution", callId: pending,
-    executionId: "capability-execution-1", outcome: "succeeded", observedEffect: "mutation", summary: "Approved write settled.",
+    executionId: "capability-execution-1", outcome: "succeeded", summary: "Approved write settled.",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: { ok: true, tool: "source.write", content: "Approved write settled.", progress: true, producedNewInformation: true } } };
   await commitDependencyCommand(restored, settlement);
@@ -110,7 +110,7 @@ async function openWorkerWithSettledObservation() {
     intent: "Read a source.", controlsJson: "{}", actionFingerprint: workerReportSummaryFingerprint("read") });
   const output = "Exact observation";
   const head = await commitDependencyCommand(ledger, { authority: "runtime", type: "settle_capability_execution",
-    callId: producer, executionId: "capability-execution-1", outcome: "succeeded", observedEffect: "observation",
+    callId: producer, executionId: "capability-execution-1", outcome: "succeeded",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
       status: "executed", result: { ok: true, tool: "source.read", content: output, progress: true, producedNewInformation: true } } });
   const row = projectCanonicalRequestToolResult(head, head.state.capabilityExecutions[0]!);

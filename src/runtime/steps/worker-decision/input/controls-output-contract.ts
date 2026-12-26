@@ -14,7 +14,7 @@ export function projectSuperWorkerControlsOutputContract(
     kind: "runtime_worker_controls_output_contract_v1",
     authority: "current_model_output_contract",
     applicability: "this_controls_refinement_only",
-    frozenSelection: "Keep capability IDs, intent, authoringObjective and selectionControls fixed and out of output; retain every invocation_N slot in order.",
+    frozenSelection: "Keep capability IDs, intent, operationObjective, authoringObjective and selectionControls out of output. Preserve invocation_N order.",
     presenceEffect: "Structure only; adds no execution requirement, permission or completion evidence.",
     notation: WORKER_OUTPUT_TYPE_NOTATION,
     outputType: projectWorkerControlsOutputType(session.contract.format),

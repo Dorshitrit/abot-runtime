@@ -49,7 +49,7 @@ describe("Execution Agent operation objective", () => {
   test("ordinary range observations choose every control without an objective", () => {
     const { requiresPayloadAuthoringObjective: _, ...rangeControls } =
       authoredRange;
-    const observation = { ...rangeControls, capabilityId: "read_range" };
+    const observation = { ...rangeControls, selectionControlIds: rangeControls.controls.required, capabilityId: "read_range" };
     const observationOptions = { ...options, capabilities: [observation] };
     const variants = decisionVariants(
       createExecutionAgentDecisionFormat(observationOptions).schema,

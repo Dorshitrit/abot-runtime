@@ -12,6 +12,7 @@ import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/d
 import type { ModelGatewayClient, ToolRegistry } from "../ports.js";
 import { handleRunRequest } from "../request/handler.js";
 import { createRequestSteeringInbox } from "../request/request-steering.js";
+import { memoryFusionSourceRef } from "./support/supervisor-memory-fusion-fixture.js";
 import { INVALID_OUTPUT_MODEL_POLICY } from "./support/root-invalid-output-fixture.js";
 import { createRuntimeConfig, disposeCompositionFixtures } from "./support/runtime-composition-fixture.js";
 
@@ -32,7 +33,7 @@ const EXPLICIT_SAVE = "Please remember that I prefer concise explanations.";
 const CANDIDATE = {
   content: "The user prefers concise explanations.", tags: ["style"], target: null,
   score: 90, reason: "The user states this preference in the current request.",
-  reinforced: true, explicitRequestQuote: null,
+  reinforced: true, explicitlyRequested: false, sourceRef: null,
 };
 type Scenario = "direct" | "deferred" | "tool" | "retry" | "steer" | "cancel" | "provider_failure" | "persistence_failure";
 const decision = (body: Record<string, unknown>) => JSON.stringify({ decision: body });
@@ -170,12 +171,15 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario, pressu
     expect(input.modelStep).toBe("execution.response");
     responses += 1;
     if (pressureWire) return { text: JSON.stringify({ finalResponse: ANSWER,
-      memoryCandidates: [{ ...CANDIDATE, explicitRequestQuote: EXPLICIT_SAVE }],
+      memoryCandidates: [{ ...CANDIDATE, explicitlyRequested: true, sourceRef: memoryFusionSourceRef(input, 0) }],
     }), meta: {} };
     if (scenario === "retry" && responses === 1) return { text: "invalid", meta: {} };
     if (scenario === "steer" && responses === 1) {
       steering.append({ steerId: "updated", text: "Keep the explanation concise and include an example." });
-      return { text: authored("STALE preference."), meta: {} };
+      return { text: JSON.stringify({ finalResponse: ANSWER, memoryCandidates: [
+        { ...CANDIDATE, content: "STALE preference." },
+        { ...CANDIDATE, explicitlyRequested: true, sourceRef: "discarded" },
+      ] }), meta: {} };
     }
     if (scenario === "cancel") abort.abort(new Error("cancel_before_memory_commit"));
     if (scenario === "provider_failure") throw new Error("fixture_provider_failed");
@@ -215,6 +219,20 @@ async function memoryHandlerFixture(enabled: boolean, scenario: Scenario, pressu
   });
   return { run, memory, prepare, processor, repository, invoke, execute, sessions, events, timeline, preparationOrder };
 }
+
+test("a direct answer reports a rejected source after persistence without saving the rejected proposal", async () => {
+  const f = await memoryHandlerFixture(true, "direct");
+  f.invoke.mockResolvedValueOnce({ text: decision({ action: "respond", response: ANSWER,
+    memoryCandidates: [{ ...CANDIDATE, explicitlyRequested: true, sourceRef: "unknown" }] }), meta: {} });
+  await f.run();
+  expect(f.invoke).toHaveBeenCalledOnce();
+  expect(f.memory.scheduleCandidates).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    candidates: [], rejectedExplicitSave: true,
+  }));
+  expect(f.processor).not.toHaveBeenCalled();
+  expect((await f.memory.getSessionMemoryReport!(SESSION_ID)).failedRequestIds).toEqual([REQUEST_ID]);
+  expect(f.events.filter(event => event.type === "completed")).toHaveLength(1);
+});
 
 test.each(["normal", "stable"] as const)("a pressured %s decision hands an explicit save to response authoring exactly once", async (wire) => {
   const f = await memoryHandlerFixture(true, "deferred", wire);
@@ -278,6 +296,7 @@ test.each([
   });
   expect(snapshot.learningReceipts).toHaveLength(1);
   expect(JSON.stringify(snapshot)).not.toContain("STALE");
+  expect((await f.memory.getSessionMemoryReport!(SESSION_ID)).failedRequestIds).toEqual([]);
   expect(f.timeline).toEqual(["assistant_persisted", "memory_queued", "completed"]);
   const session = await f.sessions.getSessionById(SESSION_ID);
   expect(session!.messages.filter(({ role }) => role === "assistant")).toEqual([

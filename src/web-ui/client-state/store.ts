@@ -17,6 +17,8 @@ function decodeState(raw: string): ClientState {
       typeof state.introductionSeen !== "boolean" || !state.preferences ||
       typeof state.preferences !== "object" || Array.isArray(state.preferences) || typeof state.queue !== "string")
     throw new Error("Workspace state is invalid. Its existing file has been preserved.");
+  // Discard legacy UI grants before validation. Only the session owns its permission.
+  delete state.preferences["abot-web.sessionModes"];
   for (const [key, value] of Object.entries(state.preferences)) decodePreference(key, value);
   if (state.queue && !isPersistedStore(JSON.parse(state.queue)))
     throw new Error("Saved message queue is invalid. Its existing file has been preserved.");

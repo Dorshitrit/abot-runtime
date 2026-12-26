@@ -108,7 +108,6 @@ test("supervision keeps the original once and retains its source and outcome aft
   expect(evidence.receipt).toMatchObject({
     executionId: "capability-execution-3",
     outcome: "succeeded",
-    observedEffect: "observation",
   });
   expect(evidence.receipt).not.toHaveProperty("summary");
   expect(JSON.stringify(projected)).not.toContain(summary);
@@ -137,11 +136,14 @@ test.each([false, true])(
     expect(
       projected.filter(({ role }) => role === "tool" || role === "assistant"),
     ).toHaveLength(0);
-    expect(readEvidence(projected)[0].entries).toHaveLength(repeatBoth ? 2 : 1);
+    const evidence = readEvidence(projected);
+    expect(evidence).toHaveLength(repeatBoth ? 1 : 0);
+    const entries = evidence.flatMap(({ entries }) => entries);
+    expect(entries).toHaveLength(repeatBoth ? 2 : 0);
     expect(JSON.stringify(projected)).not.toContain(
       "EXACT_capability-execution-5",
     );
-    for (const entry of readEvidence(projected)[0].entries)
+    for (const entry of entries)
       expectCompactedSupervisionReference(
         projected,
         entry.evidence,
@@ -309,7 +311,10 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
   const f = await supervisionClosureFixture({
     summary,
     registeredOutput: summary,
+    alternating: true,
   });
+  // Park B after AB AB A. Only after resume can the last B complete the cycle.
+  expect(readEvidence(f.messages)).toEqual([]);
   const checkpoint = f.installCheckpoint();
   await commit(f.ledger, {
     authority: "active_role",
@@ -319,7 +324,8 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
     capabilityId: "files.read",
     declaredEffect: "observation",
     intent: "Read separate target.",
-    controlsJson: '{"path":"other.txt"}',
+    controlsJson: '{"path":"target-1.txt"}',
+    actionFingerprint: f.head.state.capabilityExecutions[1]!.actionFingerprint,
   });
   const state = JSON.parse(
     JSON.stringify(captureRoleCallLedgerCheckpoint(f.ledger)),
@@ -336,9 +342,9 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
     authority: "runtime",
     type: "settle_capability_execution",
     callId: f.call.callId,
-    executionId: "capability-execution-4",
+    executionId: "capability-execution-6",
     outcome: "succeeded",
-    observedEffect: "observation",
+    outcomeFingerprint: "succeeded",
     summary: "Read other target.",
     exactResult: {
       kind: "generic_capability_result_v1",
@@ -367,9 +373,9 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
     head,
     call,
   )!;
-  expect(head.state.capabilityExecutions[2]).not.toHaveProperty("assessment");
-  expect(head.state.capabilityExecutions[2]).toMatchObject({ exactResult: { result: { content: summary } } });
-  expect(capsule).not.toBe(f.capsule);
+  expect(head.state.capabilityExecutions[4]).not.toHaveProperty("assessment");
+  expect(head.state.capabilityExecutions[4]).toMatchObject({ exactResult: { result: { content: summary } } });
+  expect(readOperationSupervisionEvidenceBinding(JSON.parse(JSON.stringify(capsule)))).toBeUndefined();
   expect(readOperationSupervisionEvidenceBinding(capsule)).toBeDefined();
   const projected = createModelStepCompactionController(
     { ...f.request, contextCompactionStore: store },
@@ -383,7 +389,7 @@ test("S14: serialized canonical state and checkpoint reconstruct private evidenc
   expectCompactedSupervisionReference(
     projected,
     readEvidence(projected)[0].entries[0].evidence,
-    "tool-result:capability-execution-3",
+    "tool-result:capability-execution-5",
   );
 });
 

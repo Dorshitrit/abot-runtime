@@ -1,6 +1,8 @@
+import { visibleStoredReceipt } from "../orchestration/role-calls/legacy-result-receipt.js";
 import { resolveExecutionEvidenceCheckpoint } from "./execution-compaction-checkpoint-selection.js";
 import { isDeepStrictEqual } from "node:util";
 import type { ResultContent } from "../../capabilities/result-content.js";
+import { matchesStoredAdapterResult } from "../orchestration/capability-adapters/result.js";
 import { type SemanticCompactionDigest } from "./semantic-compaction/contracts.js";
 import type { RequestContextCompactionStore } from "./semantic-compaction/store.js";
 
@@ -80,7 +82,7 @@ export function matchesCompactedExecutionResult(
   if (covered?.executionId !== result.executionId) return false;
   if (covered.capabilityId !== result.capabilityId) return false;
   return isDeepStrictEqual(covered.assessment, result.assessment) &&
-    isDeepStrictEqual(covered.adapterResult, result.adapterResult);
+    matchesStoredAdapterResult(visibleStoredReceipt(covered).adapterResult, result.adapterResult);
 }
 
 function readCompactionRecord(

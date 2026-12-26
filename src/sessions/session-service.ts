@@ -1,6 +1,9 @@
 import { projectSessionSnapshot, type SessionSnapshotOptions } from "./snapshot.js";
+import { commitSessionToolPermissionMode, sessionPermissionCreationFields } from "./tool-permission-mode.js";
+import type { ToolPermissionMode } from "../capabilities/tool-permission-mode.js";
 import { randomUUID } from "node:crypto";
 import { outputStopReasonFields } from "../shared/completion-disposition.js";
+import { sessionReferenceFields } from "../shared/session-references.js";
 import {
   AutomationSessionLockedError,
   createAutomationSessionAccess,
@@ -162,6 +165,7 @@ export class SessionService {
     options: SessionCreationOptions = {},
   ): Promise<SessionRecord> {
     assertValidSessionId(sessionId);
+    const permission = sessionPermissionCreationFields(options);
     await ensureSessionsDir(this.sessionsDir);
     const existing = await loadSessionFile(this.sessionsDir, sessionId);
     if (existing) {
@@ -178,6 +182,7 @@ export class SessionService {
         ? { project: copySessionProject(options.project) }
         : {}),
       ...sessionKindCreationFields(sessionId, options),
+      ...permission,
       createdAt: timestamp,
       updatedAt: timestamp,
       lastAgentMode: "reasoning",
@@ -233,8 +238,9 @@ export class SessionService {
     requestId: string,
     afterSeq = 0,
     sessionIdHint?: string,
+    scope?: "session",
   ): Promise<SessionRequestReplay | null> {
-    return this.requestReplay.read(requestId, afterSeq, sessionIdHint);
+    return this.requestReplay.read(requestId, afterSeq, sessionIdHint, scope);
   }
 
   async deleteSession(sessionId: string): Promise<boolean> {
@@ -294,6 +300,13 @@ export class SessionService {
       await saveSessionFile(this.sessionsDir, session);
       return session;
     });
+  }
+
+  async setSessionToolPermissionMode(sessionId: string, mode: ToolPermissionMode): Promise<ToolPermissionMode | null> {
+    assertValidSessionId(sessionId);
+    return this.runSessionMutation(sessionId, async () => commitSessionToolPermissionMode(
+      await this.getSessionById(sessionId), mode, (record) => saveSessionFile(this.sessionsDir, record),
+    ));
   }
 
   async updateSessionRuntimeMode(
@@ -369,6 +382,7 @@ export class SessionService {
       observationMeta?: SessionMessageObservationMeta;
       observationContent?: string;
       outputStopReason?: SessionMessage["outputStopReason"];
+      sessionReferences?: SessionMessage["sessionReferences"];
       executionReceipt?: SessionMessage["executionReceipt"];
       thinkingTrace?: SessionThinkingTraceEntry[];
       source?: SessionMessageSource;
@@ -403,6 +417,7 @@ export class SessionService {
         observationMeta: options.observationMeta,
         observationContent: options.observationContent,
         ...outputStopReasonFields(role === "assistant" && options.outputStopReason),
+        ...sessionReferenceFields(content, role === "assistant" && options.sessionReferences),
         ...(options.executionReceipt ? { executionReceipt: options.executionReceipt } : {}),
         thinkingTrace: options.thinkingTrace,
       });

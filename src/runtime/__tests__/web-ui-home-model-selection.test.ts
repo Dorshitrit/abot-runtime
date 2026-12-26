@@ -24,7 +24,7 @@ function createSelectionHarness() {
     config: null, pinnedSessionIds: [],
     currentSessionId: "existing-chat",
     sessionModels: { "existing-chat": "vision" },
-    sessionModes: { "existing-chat": { toolPermissionMode: "full_access" } },
+    sessionModes: { [JSON.stringify(["dev", "existing-chat"])]: { toolPermissionMode: "full_access" } },
     lastModelByEnvironment: { dev: "vision" },
     agentMode: "reasoning", supportedAgentModes: ["reasoning"],
     agentModeMenuOpen: false, permissionModeMenuOpen: false, agentPickerOpen: false,
@@ -46,8 +46,6 @@ function createSelectionHarness() {
     getComposerSessionId: () => composerSessionId,
     preferences: {
       loadPinnedSessions: () => [],
-      loadSessionModes: () => ({}),
-      saveSessionModes: vi.fn(),
       loadLastToolPermissionMode: () => "full_access",
       saveLastToolPermissionMode: vi.fn(),
       loadModelPreferences: () => ({ sessionModels: {}, lastModelByEnvironment: {} }),
@@ -82,10 +80,10 @@ describe("web ui Home model and permission scope", () => {
       "existing-chat": "vision",
       "home-draft": "text",
     });
-    expect(state.sessionModes["existing-chat"]).toEqual({
+    expect(state.sessionModes[JSON.stringify(["dev", "existing-chat"])]).toEqual({
       toolPermissionMode: "full_access",
     });
-    expect(state.sessionModes["home-draft"]).toMatchObject({
+    expect(state.sessionModes[JSON.stringify(["dev", "home-draft"])]).toMatchObject({
       toolPermissionMode: "ask",
     });
   });

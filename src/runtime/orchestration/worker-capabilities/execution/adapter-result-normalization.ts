@@ -5,10 +5,7 @@ import {
   type RoleCapabilityResultReference,
   type RoleOperationOutcomeFingerprint,
 } from "../../role-calls/index.js";
-import type {
-  WorkerCapabilityAdapterResult,
-  WorkerCapabilityEffect,
-} from "../contracts.js";
+import type { WorkerCapabilityAdapterResult } from "../contracts.js";
 import {
   attachCanonicalExactResult,
   exactResultNormalizationIssueCode,
@@ -57,13 +54,29 @@ export function createTechnicalExecutionFailureResult(
   );
 }
 
+/** Restore only pre-execution failures. Never rewrite the stored snapshot or its exact receipt. */
+export function restorePreparedRejectionResult(
+  input: unknown,
+): WorkerCapabilityAdapterResult | undefined {
+  if (!isAdapterResultRecord(input)) return undefined;
+  const result = structuredClone(input) as WorkerCapabilityAdapterResult & {
+    observedEffect?: unknown;
+  };
+  if (Object.hasOwn(result, "observedEffect")) {
+    // Legacy v1 snapshots recorded "none" for a rejection or "indeterminate" for an exception.
+    if (result.observedEffect !== "none" && result.observedEffect !== "indeterminate") return undefined;
+    delete result.observedEffect;
+  }
+  const checked = normalizeCompletedAdapterExecution(result);
+  return checked.ok && checked.execution.result.outcome === "failed" ? result : undefined;
+}
+
 export function normalizeCompletedAdapterExecution(
   input: WorkerCapabilityAdapterResult,
-  declaredEffect: WorkerCapabilityEffect,
 ): CompletedAdapterNormalization {
   let normalized: ReturnType<typeof normalizeAdapterResult>;
   try {
-    normalized = normalizeAdapterResult(input, declaredEffect);
+    normalized = normalizeAdapterResult(input);
   } catch (error: unknown) {
     normalized = {
       ok: false,
@@ -91,7 +104,6 @@ export function normalizeCompletedAdapterExecution(
 
 function normalizeAdapterResult(
   input: WorkerCapabilityAdapterResult,
-  declaredEffect: WorkerCapabilityEffect,
 ): AdapterResultNormalization {
   if (!isAdapterResultRecord(input)) {
     return { ok: false, issueCode: "adapter_result_not_object" };
@@ -110,17 +122,16 @@ function normalizeAdapterResult(
     return { ok: false, issueCode: "adapter_result_references_invalid" };
   }
   if (input.outcome === "succeeded") {
-    return normalizeSucceededAdapterResult(input, declaredEffect, references);
+    return normalizeSucceededAdapterResult(input, references);
   }
   if (input.outcome === "failed") {
-    return normalizeFailedAdapterResult(input, declaredEffect, references);
+    return normalizeFailedAdapterResult(input, references);
   }
   return { ok: false, issueCode: "adapter_result_outcome_invalid" };
 }
 
 function normalizeSucceededAdapterResult(
   input: Extract<WorkerCapabilityAdapterResult, { outcome: "succeeded" }>,
-  declaredEffect: WorkerCapabilityEffect,
   references: NormalizedResultReferences,
 ): AdapterResultNormalization {
   if (Object.hasOwn(input, "failureOutcomeFingerprint")) {
@@ -129,17 +140,11 @@ function normalizeSucceededAdapterResult(
       issueCode: "adapter_result_failure_outcome_fingerprint_unexpected",
     };
   }
-  if (
-    !isSuccessfulObservedEffectCompatible(input.observedEffect, declaredEffect)
-  ) {
-    return { ok: false, issueCode: "observed_effect_mismatch" };
-  }
   return {
     ok: true,
     value: attachCanonicalExactResult(
       Object.freeze({
         outcome: "succeeded",
-        observedEffect: input.observedEffect,
         ...(input.summary !== undefined ? { summary: input.summary.trim() } : {}),
         ...(input.content !== undefined ? { content: input.content } : {}),
         ...(references ? { references } : {}),
@@ -151,7 +156,6 @@ function normalizeSucceededAdapterResult(
 
 function normalizeFailedAdapterResult(
   input: Extract<WorkerCapabilityAdapterResult, { outcome: "failed" }>,
-  declaredEffect: WorkerCapabilityEffect,
   references: NormalizedResultReferences,
 ): AdapterResultNormalization {
   if (!Object.hasOwn(input, "failureOutcomeFingerprint")) {
@@ -172,15 +176,11 @@ function normalizeFailedAdapterResult(
       issueCode: "adapter_result_failure_outcome_fingerprint_invalid",
     };
   }
-  if (!isFailedObservedEffectCompatible(input.observedEffect, declaredEffect)) {
-    return { ok: false, issueCode: "failed_effect_invalid" };
-  }
   return {
     ok: true,
     value: attachCanonicalExactResult(
       Object.freeze({
         outcome: "failed",
-        observedEffect: input.observedEffect,
         ...(input.summary !== undefined ? { summary: input.summary.trim() } : {}),
         ...(input.content !== undefined ? { content: input.content } : {}),
         ...(references ? { references } : {}),
@@ -199,9 +199,8 @@ function hasSupportedAdapterResultShape(
   input: WorkerCapabilityAdapterResult,
 ): boolean {
   const keys = Object.keys(input);
-  if (keys.length < 3 || keys.length > 7) return false;
+  if (keys.length < 2 || keys.length > 6) return false;
   if (!keys.includes("outcome")) return false;
-  if (!keys.includes("observedEffect")) return false;
   if (
     !(keys.includes("summary") && input.summary !== undefined) &&
     !(keys.includes("content") && input.content !== undefined) &&
@@ -210,7 +209,6 @@ function hasSupportedAdapterResultShape(
   return keys.every((key) =>
     [
       "outcome",
-      "observedEffect",
       "summary",
       "content",
       "references",
@@ -264,31 +262,9 @@ function adapterExecutionFailureSummary(error: unknown): string {
   return TECHNICAL_EXECUTION_FAILURE_SUMMARY;
 }
 
-function isSuccessfulObservedEffectCompatible(
-  observedEffect: unknown,
-  declaredEffect: WorkerCapabilityEffect,
-): observedEffect is "observation" | "mutation" {
-  if (declaredEffect === "mixed") {
-    return observedEffect === "observation" || observedEffect === "mutation";
-  }
-  return observedEffect === declaredEffect;
-}
-
-function isFailedObservedEffectCompatible(
-  observedEffect: unknown,
-  declaredEffect: WorkerCapabilityEffect,
-): boolean {
-  if (observedEffect === "none") return true;
-  if (observedEffect === "indeterminate") return true;
-  if (observedEffect === "observation") return true;
-  if (observedEffect !== "mutation") return false;
-  return declaredEffect === "mutation" || declaredEffect === "mixed";
-}
-
 function technicalFailure(summary: string): WorkerCapabilityAdapterResult {
   return Object.freeze({
     outcome: "failed",
-    observedEffect: "indeterminate",
     summary,
     failureOutcomeFingerprint: null,
   });

@@ -116,10 +116,12 @@ test.each(["execution-agent-v1"] as const)(
       expect(messages(input).filter(isCapabilityBriefMessage)).toEqual([]);
     }
     expect(inputs.filter(({ modelStep }) => modelStep === "execution.decision").length).toBeGreaterThan(1);
+    expect(inputs.some(({ modelStep }) => modelStep === "capability.controls")).toBe(false);
     const controlsInput = inputs.find(
-      ({ modelStep }) => modelStep === "capability.controls",
+      ({ modelStep, format }) => modelStep === "execution.decision" && JSON.stringify(format).includes('"run_system_command"'),
     )!;
     expect(controlsInput).toBeDefined();
+    expect(JSON.stringify(controlsInput.format)).toContain("selectionControls");
     expect(JSON.stringify(controlsInput.format)).toContain("windows");
     assertNoConnectionIdentity(inputs);
     expect(result.events).toContainEqual(

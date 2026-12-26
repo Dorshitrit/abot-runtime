@@ -27,7 +27,7 @@ function executionContract(operation: AutomationCatalogOperation | undefined) {
     contractVersion: operation.contractVersion,
     ...(operation.requiresRequestBinding ? { requiresRequestBinding: true } : {}),
     permissionMode: operation.permissionMode,
-    effect: operation.effect,
+    ...(operation.effect ? { effect: operation.effect } : {}),
     approval: operation.approval,
     input: stripToolInputDocumentation(operation.input),
     ...(hasFixedExecutionParameters ? { fixedParams: operation.fixedParams } : {}),

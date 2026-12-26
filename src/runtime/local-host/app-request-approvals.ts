@@ -32,12 +32,16 @@ export function hasApprovalDecisionIdentity(
   return value.reason === undefined || typeof value.reason === "string";
 }
 
+/** A response without a boolean answer is not the approver's decision and must not read as a decline. */
 function readCallbackDecision(value: unknown): ToolApprovalDecision {
-  if (typeof value !== "object" || value === null)
+  const decision =
+    typeof value === "object" && value !== null
+      ? (value as Partial<ToolApprovalDecision>)
+      : undefined;
+  if (typeof decision?.approved !== "boolean")
     return { approved: false, reason: "Tool approval response was invalid." };
-  const decision = value as Partial<ToolApprovalDecision>;
   return {
-    approved: decision.approved === true,
+    approved: decision.approved,
     ...(typeof decision.reason === "string" ? { reason: decision.reason } : {}),
   };
 }

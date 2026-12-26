@@ -11,14 +11,15 @@ type Studio = NonNullable<Fixture["application"]["services"]["automations"]>;
 export type Policy = "execution-agent-v1" | "supervisor-worker-v1";
 export const operation = { toolName: "identity_probe", operationId: "observe", contractVersion: 1 } as const;
 
-export function probeTools(effect: "read_only" | "mutating" = "read_only") {
+export function probeTools(effect: "read_only" | "mutating" | "plugin" = "read_only") {
   const registration: RegisteredToolNormalInvocation = {
     toolName: operation.toolName,
     definition: { name: operation.toolName, routingCapability: "semantic_lookup",
-      executionEffect: effect, catalogGroups: ["identity_probe"], params: {} },
+      ...(effect === "plugin" ? { pluginName: "fixture-plugin" } : { executionEffect: effect }),
+      catalogGroups: ["identity_probe"], params: {} },
     contract: { version: 1, operations: [{
       operationId: operation.operationId, summary: "Observe a bounded fixture",
-      effect, approval: "request_policy",
+      ...(effect === "plugin" ? {} : { effect }), approval: "request_policy",
       input: { type: "object", additionalProperties: false, properties: {}, required: [] },
     }] },
   };
@@ -51,8 +52,6 @@ export function scriptToolUsingAgent(fixture: Fixture, policy: Policy) {
       return { text: JSON.stringify({ decision: action }), meta: {} };
     }
     if (input.modelStep === "supervisor.decision") {
-      if (typeof input.format === "object" && input.format?.name === "supervisor_working_directory")
-        return { text: JSON.stringify({ workingDirectory: "project" }), meta: {} };
       const action = supervisorDecisions++ % 2 === 0
         ? { action: "invoke_role", roleId: "worker", objective: "Observe the fixture.",
           workerCapabilityScope: { catalogGroupIds: ["identity_probe"] },

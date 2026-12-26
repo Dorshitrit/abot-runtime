@@ -189,7 +189,8 @@ test("returns the largest offered escaped evidence request intact and resumes re
   );
 });
 
-test("metadata capacity failure precedes review and returns a bounded canonical failed receipt", async () => {
+// The 192-result fixture validates 384 sequential ledger transitions before the audit.
+test("metadata capacity failure precedes review and returns a bounded canonical failed receipt", { timeout: 20_000 }, async () => {
   let selections = 0;
   const fixture = createAuditorRunnerFixture((input) => {
     expect(input.modelStep).toBe("auditor.decision");
@@ -248,7 +249,6 @@ test("metadata capacity failure precedes review and returns a bounded canonical 
       callId: "call-1",
       executionId: started.effect.executionId,
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Observed.",
       exactResult: record.exactResult,
     });

@@ -116,11 +116,6 @@ export async function runPlannerDecision(
           availableChildRoleIds: input.availableChildRoleIds,
           availableWorkerCapabilityCatalog:
             input.availableWorkerCapabilityCatalog,
-          ...(input.inheritedWorkingDirectory !== undefined
-            ? {
-                inheritedWorkingDirectory: input.inheritedWorkingDirectory,
-              }
-            : {}),
           ...(input.planContext ? { planContext: input.planContext } : {}),
           diagnostic,
         }),
@@ -129,14 +124,6 @@ export async function runPlannerDecision(
       diagnostic,
       decision,
       durationMs: Date.now() - startedAt,
-      ...(decision.action === "invoke_role" && decision.roleId === "worker"
-        ? {
-            workingDirectorySource:
-              input.inheritedWorkingDirectory === undefined
-                ? ("model" as const)
-                : ("inherited" as const),
-          }
-        : {}),
     });
     return decision;
   } catch (error: unknown) {
@@ -222,13 +209,8 @@ export const GENERIC_PLANNER_EXECUTOR: RoleExecutor<
       roleId: decision.roleId,
       objective: decision.objective,
       ...projectSuperWorkerDelegationSteering(context, decision.roleId, steeringVersion),
-      ...(decision.roleId === "worker"
-        ? {
-            workingDirectory:
-              call.workingDirectory ?? decision.workingDirectory,
-          }
-        : {}),
-      ...(decision.roleId === "worker" && decision.workerCapabilityScope
+      ...(call.workingDirectory !== undefined ? { workingDirectory: call.workingDirectory } : {}),
+      ...(decision.workerCapabilityScope
         ? { workerCapabilityScope: decision.workerCapabilityScope }
         : {}),
       ...(decision.plannerPlan ? { plannerPlan: decision.plannerPlan } : {}),

@@ -47,7 +47,10 @@ export function createExecRequestScript(
     if (input.modelStep === "worker.decision") {
       expect(++workerDecisions).toBeLessThanOrEqual(2);
       return workerFusedReply(input, workerDecisions === 1
-        ? { action: "invoke_capability", capabilityId: "execute_command", intent: "Verify the project." }
+        ? {
+            action: "invoke_capability", capabilityId: "execute_command", intent: "Verify the project.",
+            operationObjective: "Run the verification command in the selected project.",
+          }
         : { action: "return_result" });
     }
     if (input.modelStep === "execution.response")
@@ -61,14 +64,9 @@ export function createExecRequestScript(
       };
     if (input.modelStep === "capability.controls") {
       const controls = { command, cwd: "." };
-      const decision =
-        policy === "execution-agent-v1"
-          ? {
-              invocations: {
-                invocation_1: { disposition: "execute", controls },
-              },
-            }
-          : { action: "invoke_capability", controls };
+      const decision = policy === "execution-agent-v1"
+        ? { invocations: { invocation_1: { disposition: "execute", controls } } }
+        : { action: "invoke_capability", controls };
       return { text: JSON.stringify({ decision }), meta: {} };
     }
     decisions += 1;

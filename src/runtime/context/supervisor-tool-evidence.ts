@@ -118,7 +118,7 @@ function resolveVisibleReceipts(
     const receipt = projectSupervisorReceipt(input);
     if (JSON.stringify(row) !== JSON.stringify(receipt)) continue;
     const execution = head.state.capabilityExecutions.find((entry) => entry.executionId === receipt.executionId)!;
-    const canonical = projectCanonicalRequestToolResult(head, execution);
+    const canonical = projectCanonicalRequestToolResult(head, execution, "storage");
     receipts.set(receipt.executionId, Object.freeze({
       receipt,
       source: createSupervisorReceiptCompactionSource(input),

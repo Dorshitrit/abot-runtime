@@ -64,7 +64,7 @@ describe("EA consumer historical evidence reference", () => {
       change: { content: grounding }, data: { eventMeta: { outputPreview: FACT, count: 2 } } };
     const adapterResult = { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed", result };
     const receipt = { executionId: "write-1", callId: "call-1", invocationAttempt: 1, capabilityId: "fixture.write",
-      representation: "original", outcome: "succeeded", declaredEffect: "mutation", observedEffect: "mutation" };
+      representation: "original", outcome: "succeeded", declaredEffect: "mutation" };
     const original = { ...receipt, adapterResult };
     const distinct = { ...receipt, executionId: "write-2", assessment: { content: grounding + "!" },
       adapterResult: { ...adapterResult, result: { ...result, data: {

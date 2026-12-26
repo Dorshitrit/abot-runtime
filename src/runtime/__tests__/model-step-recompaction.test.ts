@@ -150,6 +150,23 @@ test.each([false, true])(
   },
 );
 
+test.each([
+  { inherited: true, fresh: true },
+  { inherited: false, fresh: false },
+])("cutoff rebuilds originals when incremental recovery is inapplicable ($inherited, $fresh)", async ({ inherited, fresh }) => {
+  const f = fixture(inherited, fresh);
+  await f.controller.getStages()[0]!.prepare(f.projected, {
+    projectionRepair: { ...REPAIR, reason: "provider_output_incomplete" }, recompactFromSources: true,
+  });
+  const generation = f.generate.mock.calls[0]![0];
+  expect(generation.previous).toBeUndefined();
+  expect(generation.requiresFullCoverage).toBe(true);
+  expect(generation.sources).toEqual([
+    ...f.originalSources.map(({ source }) => source), ...(fresh ? [f.fresh.source] : []),
+  ]);
+  expect(f.store.get(f.previousScopeId)).toBe(f.previous);
+});
+
 test("replacement preserves previous source order before newly discovered evidence", async () => {
   const f = fixture(false, true);
   const outcome = await f.controller.getStages()[0]!.prepare(f.projected, {
@@ -200,6 +217,12 @@ test.each(["missing", "changed-content", "changed-ref", "changed-fingerprint"] a
     };
     expect(() => resolveModelStepCompactionGenerationSources({
       store, previous: f.previous, newSources: [], recompactFromSources: true,
+    })).toThrow(mode === "missing"
+      ? "context_compaction_replacement_source_missing"
+      : "context_compaction_source_identity_conflict");
+    expect(() => resolveModelStepCompactionGenerationSources({
+      store, previous: f.previous, newSources: [f.fresh.source], recompactFromSources: true,
+      continueAfterOutputCutoff: true,
     })).toThrow(mode === "missing"
       ? "context_compaction_replacement_source_missing"
       : "context_compaction_source_identity_conflict");

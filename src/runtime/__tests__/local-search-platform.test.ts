@@ -63,6 +63,69 @@ describe.each([
     30_000,
   );
 
+  test("returns files below matching folders once and keeps joint lookup filename-only", async () => {
+    const { root, search } = await fixture();
+    const folder = join(root, "Archive");
+    await mkdir(join(folder, "notes"), { recursive: true });
+    await writeFile(join(folder, "index.txt"), "");
+    await writeFile(join(folder, "notes", "draft.txt"), "");
+    await writeFile(join(folder, "archive.txt"), "");
+    await writeFile(join(root, "other.txt"), "");
+
+    const result = await search({ query: "archive", path: ".", mode: "names" });
+    expect(result).toMatchObject({ ok: true, data: { itemCount: 3 } });
+    expect(result.content).toContain("Archive/index.txt");
+    expect(result.content).toContain("Archive/notes/draft.txt");
+    expect(result.content).toContain("Archive/archive.txt");
+    const page = await search({ query: "archive", mode: "names", max_results: 1 });
+    expect(page).toMatchObject({
+      ok: true, data: { itemCount: 1, truncation: { sourceTruncated: true } },
+    });
+
+    const lookup = await search({ query: "archive", name_lookup: true });
+    expect(lookup).toMatchObject({ ok: true, data: { itemCount: 1 } });
+    expect(JSON.parse(lookup.content)).toEqual({
+      matches: ["Archive/archive.txt"],
+      truncated: false,
+    });
+  }, 30_000);
+
+  test("returns only files below the selected root and explains an empty folder", async () => {
+    const { root, search } = await fixture();
+    await mkdir(join(root, "project", "receipts"), { recursive: true });
+    await mkdir(join(root, "receipts"));
+    await writeFile(join(root, "receipts", "outside.txt"), "");
+    const result = await search({ path: "project", query: "receipts", mode: "names" });
+    expect(result).toMatchObject({ ok: true, data: { itemCount: 0 } });
+    expect(result.content).toContain("Empty folders are not listed.");
+    expect(result.content).not.toContain("outside.txt");
+  }, 20_000);
+
+  test("matches nested folder names literally and respects case and exclusions", async () => {
+    const { root, search } = await fixture();
+    for (const path of ["docs/Box[1]", "docs/Box1", "draft/box[1]", "dist/Box[1]"]) {
+      await mkdir(join(root, path), { recursive: true });
+      await writeFile(join(root, path, "notes.txt"), "");
+    }
+    const result = await search({ query: "Box[1]", mode: "both", case_sensitive: true });
+    expect(result).toMatchObject({ ok: true, data: { itemCount: 1 } });
+    expect(result.content).toContain("docs/Box[1]/notes.txt");
+
+    const insensitive = await search({ query: "box[1]", mode: "names" });
+    expect(insensitive).toMatchObject({ ok: true, data: { itemCount: 2 } });
+    expect(insensitive.content).toContain("draft/box[1]/notes.txt");
+    expect(insensitive.content).not.toContain("dist/");
+  }, 30_000);
+
+  test("keeps a dot query literal when the search root is a dot", async () => {
+    const { root, search } = await fixture();
+    await writeFile(join(root, "README"), "");
+    await writeFile(join(root, "notes.txt"), "");
+    const result = await search({ query: ".", path: ".", mode: "names" });
+    expect(result).toMatchObject({ ok: true, data: { itemCount: 1 } });
+    expect(result.content).toContain("notes.txt");
+  }, 20_000);
+
   test("searches an individual file literally without shell expansion", async () => {
     const { root, search } = await fixture();
     const query = 'needle "quoted" & $literal \\';
@@ -140,7 +203,7 @@ describe.each([
     }
   }, 30_000);
 
-  test("excludes ignored folders and junctions from content search", async () => {
+  test("excludes ignored folders and junctions from content and path matches", async () => {
     const { context, root, search } = await fixture();
     for (const folder of [".git", "node_modules", ".runtime"]) {
       await mkdir(join(root, folder));
@@ -158,6 +221,11 @@ describe.each([
     expect(result).toMatchObject({ ok: true, data: { itemCount: 0 } });
     expect(result.content).not.toContain("secret");
     expect(result.content).not.toContain("outside");
+    for (const query of [".runtime", "redirect"]) {
+      expect(await search({ query, mode: "names" })).toMatchObject({
+        ok: true, data: { itemCount: 0 },
+      });
+    }
     expect(await search({ path: "redirect", query: "needle" })).toMatchObject({
       ok: false,
       errorCode: expect.stringMatching(/^runtime_tool_path_/),

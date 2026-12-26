@@ -1,9 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations.js";
 import { resolveRegisteredToolCapabilityCatalog } from "../adapters/registered-tool-worker-capabilities/catalog.js";
-import { getCodeModeOperationIds, getCodeModeOperationSpecs } from "../capabilities/code-mode/request-registry.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
-import { CORE_TOOL_CONTRACTS } from "../capabilities/core-tool-contracts.js";
 import { createSchedulingToolModule } from "../capabilities/scheduling/tool-module.js";
 import type { ToolApprovalController } from "../ports.js";
 import { createSchedulerRuntimeFixture } from "./support/scheduler-runtime-fixture.js";
@@ -85,33 +83,6 @@ test("only the explicit reasoning action offers reasoning controls to the model"
   expect(selected.effect).toBe("mutation");
   expect([...selected.controls.required].sort()).toEqual(["jobId", "reasoningMode"]);
   expect(Object.keys(selected.controls.properties).sort()).toEqual(["jobId", "reasoningBudgetTokens", "reasoningMode"]);
-});
-
-test("Code Mode exposes an eligible plugin read but no native schedule schemas, even by explicit ID", async () => {
-  const { scheduler, config } = await fixture();
-  const schedules = createSchedulingToolModule(scheduler, config, async () => {});
-  const { codeMode } = CORE_TOOL_CONTRACTS;
-  const unused = vi.fn();
-  const registry = createConfiguredToolRegistry(undefined, [
-    schedules,
-    {
-      definition: { name: codeMode.name, routingCapability: "semantic_lookup" },
-      normalInvocation: codeMode.normalInvocation, implementation: unused,
-    },
-    {
-      definition: { name: "lookup", pluginName: "fixture", routingCapability: "semantic_lookup" },
-      normalInvocation: { version: 1, operations: [{
-        operationId: "read_title", summary: "Read a title.", effect: "read_only", approval: "request_policy",
-        input: { type: "object", properties: {}, required: [], additionalProperties: false },
-      }] },
-      implementation: unused,
-    },
-  ]);
-  const ids = schedules.normalInvocation.operations.map(op => op.operationId);
-  expect(ids).toEqual(expect.arrayContaining(["get", "list", "create_once", "update", action]));
-  expect(getCodeModeOperationIds(registry, "full_plus")).toEqual(["read_title"]);
-  const specs = getCodeModeOperationSpecs(registry, "full_plus", [...ids, "read_title"]);
-  expect(specs.map(spec => spec.operationId)).toEqual(["read_title"]);
 });
 
 test("saved create and update approvals can still carry explicit reasoning controls", async () => {

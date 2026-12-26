@@ -4,6 +4,99 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 3.0.0 - 2026-12-26
+
+ABot 3.0.0 can find a message in an earlier chat, link you back to it
+and show you which memories it saved. **Before upgrading from 2.9.0**,
+review the changes below to bundled tools, permissions and Studio workflows.
+
+### Breaking changes and upgrade notes
+
+- **Project files and attachments.** ABot no longer bundles `filesystem`,
+  `filesystem-ea`, `document-reader`, `code-outline`, `json-inspector`,
+  `project-orientation` or `capability-brief`. Use Local Search for names
+  and text, and a compatible plugin or authorized shell commands for project
+  edits. Extracting text from a chat attachment requires a compatible reader.
+  Resources still indexes supported files independently. See
+  [Migrating file and document tools](docs/plugins.md#migrating-file-and-document-tools).
+- **Shell access.** Saved rules for retired tools do not grant access to
+  `exec`. Review your model and plugin settings. Ask and Full require
+  approval for each enabled `exec` action. Full+ runs it automatically.
+  Shell edits do not create per-file restore points, even in the sandbox.
+- **Studio automations.** Republish workflows that use plugin operations,
+  including tools assigned to an agent. The plugin contract changed, so
+  older revisions can stop with `automation_contract_changed`. Replace
+  retired steps and exclude generated files and archives from watched
+  folders. [Publish a new revision](docs/troubleshooting.md#abot-studio-reports-automation_contract_changed)
+  and start a new run. Replaying an old run checks its original revision.
+- **Chat permissions.** The Runtime now saves the tool permission mode
+  with each conversation. Chats without a saved mode open in Ask, even if
+  the browser remembers another mode. New drafts use your last selection.
+  Changing modes leaves active requests, queued sends and pending approvals
+  on their original settings.
+- **Pending writes.** If the Execution Agent requested a tool while
+  drafting a file in 2.9.0, an approval tied to that handoff cannot
+  resume after the upgrade. Cancel the wait and submit the request again.
+- **Code Mode.** The experimental script runner has been removed. Existing
+  profiles still load, but `plugins.codeMode` has no effect.
+
+### Added
+
+- In a regular chat, the Execution Agent (EA) can search visible messages
+  in other regular chats in the same environment and read the conversation
+  around a match. Follow a link in the Web UI reply to the original message.
+  Search results can reach the selected model. The usual approvals apply.
+  To disable this capability, add `session_history` to `plugins.deny`.
+- EA can look for matching file names, table names and chat excerpts in
+  one search when multiple sources are available. Local Search also finds
+  files by parent folder name. Name searches skip file contents and rows.
+- With long-term memory enabled, use **View memory** after a reply or
+  **Session memories** in the conversation menu to see what ABot saved.
+  The Web UI can warn you when an explicit save fails, even if other
+  memories in the same reply were saved.
+- In Full+, ask EA or SUPER to correct or forget one fact you explicitly
+  saved in chat. Records edited in Memory must be managed there. Forgetting
+  a fact leaves the conversation history intact.
+
+### Changed
+
+- EA can search and reread the original tool output after a long task
+  has been summarized. Large results can be summarized in sections. SUPER
+  carries confirmed file changes between workers and into review.
+- EA and SUPER detect repeating sequences of up to three tool decisions
+  and warn the model before blocking another repetition.
+- Shell commands default to the request's work folder when `cwd` is omitted.
+  Sandboxed commands using the same source folder now wait for the previous
+  command to finish syncing, even across chats. Waiting counts toward the
+  timeout. Edits outside this queue can still be overwritten.
+- Collapsed thinking previews show the latest lines. When you create a
+  schedule, ABot asks the model to write its prompt in your language.
+
+### Fixed
+
+- If a sandboxed command deletes a file but its replacement cannot be
+  exported, ABot withholds the sync to protect the original. Diagnostics
+  distinguish files excluded on input from outputs that could not sync.
+- Steering a SUPER Worker preserves tool results that finished before the
+  interruption. A rejected steering message stays in the draft.
+- Skipping a missed Agent schedule no longer triggers the next run early.
+- `abot start` reports a busy Web UI port and explains how to change it.
+  `abot add-model --default` updates response steps that used the previous
+  default and preserves steps assigned to other profiles.
+
+### For plugin and host developers
+
+- Use `catalogGroups` for discovery and return `ok` and `content` with
+  evidence of any changes. The loader accepts valid legacy declarations
+  but discards `effect`, `routingCapability` and `resultReferences`.
+  `mutationSuccessResult` is now a deprecated alias of `successResult`.
+  For plugins that also support 2.9.0, keep its required manifest fields
+  and `producedNewInformation` result flag. See the
+  [plugin migration guide](docs/plugins.md#reporting-results-and-upgrading-plugins).
+- Hosts can read the optional fourth argument to `EventSink.completed`
+  for links to chat messages. Each reference identifies a range in the
+  plain reply text using UTF-16 offsets.
+
 ## 2.9.0 - 2026-12-19
 
 ABot 2.9.0 brings your agents and their conversations together on Home.

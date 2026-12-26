@@ -64,7 +64,6 @@ export async function createSuperCompactionSourceFixture(
     callId: "call-2",
     executionId: "capability-execution-1",
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "Catalog read",
     content: "Complete catalog evidence.",
     references: [{ kind: "tool_target", target }],

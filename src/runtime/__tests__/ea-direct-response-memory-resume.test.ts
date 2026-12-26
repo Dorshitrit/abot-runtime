@@ -87,7 +87,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)("saved %s app
   const memoryCandidates = [{
     content, tags: ["style"], target: "k1", score: 90,
     reason: "The current user directly states this preference.",
-    reinforced: true, explicitRequestQuote: null,
+    reinforced: true, explicitlyRequested: false, sourceRef: null,
   }];
   const script = createExecApprovalScript(
     policy,

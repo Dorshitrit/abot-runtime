@@ -17,7 +17,7 @@ import {
 } from "../observability/debug-logger.js";
 import { bindCapabilityDependencyResults } from "../orchestration/worker-capabilities/binding/dependency-results.js";
 
-const PRODUCER_OBJECTIVE = 'Read evidence/source-01.md and preserve its exact "MID FACT" code.';
+const PRODUCER_OBJECTIVE = 'Read orders/receipt.md and preserve its exact "Order ID" value.';
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
@@ -69,7 +69,7 @@ async function createDependency(
   });
   const head = await commit(ledger, {
     authority: "active_role", type: "open_child", callerCallId: "call-1",
-    roleId: consumerRole, objective: "Read evidence/source-02.md using only relevant prior findings.",
+    roleId: consumerRole, objective: "Read orders/invoice.md using only relevant prior findings.",
     dependencyResultRefs: ["result-1"],
   });
   return { head, call: head.state.calls.find(({ callId }) => callId === "call-3")! };

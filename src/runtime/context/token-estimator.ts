@@ -28,7 +28,7 @@ export function estimateTextTokens(
   );
 }
 
-export function estimateAsciiCharacterTokens(
+function estimateAsciiCharacterTokens(
   characterCount: number,
   config: ModelTokenEstimationConfig = {},
 ): number {
@@ -41,21 +41,7 @@ export function estimateAsciiCharacterTokens(
   );
 }
 
-/** Plain ASCII characters that the estimator counts as the given tokens. */
-export function estimateAsciiCharactersForTokens(
-  tokens: number,
-  config: ModelTokenEstimationConfig = {},
-): number {
-  return Math.floor(
-    nonNegativeFiniteOrZero(tokens) *
-      positiveOrDefault(
-        config.asciiCharactersPerToken,
-        DEFAULT_ASCII_CHARACTERS_PER_TOKEN,
-      ),
-  );
-}
-
-export function estimateNonAsciiByteTokens(
+function estimateNonAsciiByteTokens(
   byteCount: number,
   config: ModelTokenEstimationConfig = {},
 ): number {

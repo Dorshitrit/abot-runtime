@@ -5,14 +5,58 @@ import {
   buildToolCompletedEventActions,
   buildToolCompletedEventMetadata,
 } from "../../capabilities/tool-event-metadata.js";
+import { parseEventPresentation } from "../../capabilities/tool-definition-validator/event-presentation.js";
 import type {
   ToolDefinition,
+  ToolEventPresentation,
   ToolExecutionResult,
 } from "../../capabilities/tool-types.js";
 import { parseAgentPluginManifest } from "../plugins/manifest-validator.js";
 import { projectToolActivityEvent } from "../../web-ui/app/lib/tool-activity-event.js";
+import { inspectionDisplays } from "./support/inspection-display-fixture.js";
+
+// Consumer plugins can still supply these display contracts.
+const outputPreview = { path: "content", kind: "preview" } as const;
+const externalDisplays: Record<string, ToolEventPresentation> = {
+  ...inspectionDisplays,
+  document_reader: {
+    metadata: {
+      source: { param: "source", kind: "string" },
+      displayTarget: { param: "path", kind: "string" },
+      sourceMode: { param: "source_mode", kind: "string" },
+      startChar: { param: "start_char", kind: "number" },
+      maxChars: { param: "max_chars", kind: "number" },
+    },
+    resultMetadata: {
+      outputPreview,
+      startChar: { path: "data.startChar", kind: "number" },
+      endChar: { path: "data.endChar", kind: "number" },
+      totalCharacters: { path: "data.totalCharacters", kind: "number" },
+      inputBytes: { path: "data.inputBytes", kind: "number" },
+      sourceTruncated: { path: "data.truncated", kind: "boolean" },
+    },
+  },
+  read_file: {
+    metadata: { path: { param: "path", kind: "string" } },
+    resultMetadata: {
+      outputPreview,
+      sourceTruncated: { path: "data.truncation.truncated", kind: "boolean" },
+    },
+  },
+  write_file: {
+    metadata: { path: { param: "path", kind: "string" } },
+    resultMetadata: { outputPreview },
+  },
+};
 
 function definition(plugin: string, tool: string): ToolDefinition {
+  if (plugin === "external-files") {
+    return {
+      name: tool,
+      params: {},
+      eventPresentation: parseEventPresentation(tool, externalDisplays[tool]),
+    };
+  }
   const raw = JSON.parse(readFileSync(`plugins/${plugin}/plugin.json`, "utf8"));
   const manifest = parseAgentPluginManifest(raw, plugin);
   const capability = manifest.extensions["ai.abot.runtime"].capabilities[tool]!;
@@ -48,11 +92,11 @@ function project(
   );
 }
 
-describe("packaged tool display outcomes", () => {
-  test("the registered document tool name reaches the UI with its actual working-path target", () => {
-    const tool = definition("document-reader", "document_reader").name;
+describe("tool display outcomes", () => {
+  test("an external document tool reaches the UI with its actual working-path target", () => {
+    const tool = "document_reader";
     const meta = project(
-      "document-reader",
+      "external-files",
       tool,
       {
         startChar: 0,
@@ -85,7 +129,7 @@ describe("packaged tool display outcomes", () => {
 
   test("project inspection exposes the selected target and actual configured scope", () => {
     const metadata = project(
-      "project-orientation",
+      "external-files",
       "inspect_project",
       {
         target: "workspace/project",
@@ -116,7 +160,7 @@ describe("packaged tool display outcomes", () => {
         : "JSON syntax is invalid: config.json\nLocation: line 4, column 2";
       expect(
         project(
-          "json-inspector",
+          "external-files",
           "inspect_json",
           {
             path: "config.json",
@@ -134,14 +178,9 @@ describe("packaged tool display outcomes", () => {
     },
   );
 
-  test.each([
-    ["project-orientation", "inspect_project"],
-    ["json-inspector", "inspect_json"],
-    ["code-outline", "inspect_code_outline"],
-    ["document-reader", "document_reader"],
-  ])(
+  test.each(["inspect_project", "inspect_json", "inspect_code_outline", "document_reader"])(
     "%s display target leaves canonical completion references unchanged",
-    (plugin, tool) => {
+    (tool) => {
       const execution: ToolExecutionResult = {
         tool,
         ok: true,
@@ -153,7 +192,7 @@ describe("packaged tool display outcomes", () => {
       const call = { tool, params: { path: "workspace/project" } };
       const before = JSON.stringify(execution);
       const original = buildToolCompletedEventActions(call, execution);
-      const visible = definition(plugin, tool);
+      const visible = definition("external-files", tool);
       buildToolCompletedEventMetadata(call, execution, visible);
       expect(buildToolCompletedEventActions(call, execution, visible)).toEqual(
         original,
@@ -187,7 +226,7 @@ describe("packaged tool display outcomes", () => {
 
   test("code outline exposes symbol coverage and a bounded structural receipt", () => {
     const metadata = project(
-      "code-outline",
+      "external-files",
       "inspect_code_outline",
       {
         lineCount: 500,
@@ -218,7 +257,7 @@ describe("packaged tool display outcomes", () => {
 
   test("document attachment source survives alongside its bounded returned character window", () => {
     const metadata = project(
-      "document-reader",
+      "external-files",
       "document_reader",
       {
         startChar: 200,
@@ -253,7 +292,7 @@ describe("packaged tool display outcomes", () => {
   test("a complete file with a clipped display is not reported as a partial read", () => {
     expect(
       project(
-        "filesystem",
+        "external-files",
         "read_file",
         {
           truncation: { truncated: false },
@@ -268,7 +307,7 @@ describe("packaged tool display outcomes", () => {
 
   test("a write displays its returned receipt while canonical snapshot framing stays hidden", () => {
     const metadata = project(
-      "filesystem",
+      "external-files",
       "write_file",
       { truncation: { groundingTruncated: true } },
       "Path: notes.txt\nBytes written: 42\nWrite: success",
@@ -284,7 +323,7 @@ describe("packaged tool display outcomes", () => {
     expect(JSON.stringify(metadata)).not.toContain("EXACT COMMITTED");
     expect(
       project(
-        "filesystem",
+        "external-files",
         "write_file",
         {
           stateAlreadySatisfied: true,

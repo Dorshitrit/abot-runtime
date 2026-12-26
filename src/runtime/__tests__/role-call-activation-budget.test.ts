@@ -120,7 +120,6 @@ describe("canonical role activation budget", () => {
       callId: "call-1",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       exactResult: {
         kind: "generic_capability_result_v1",
         authority: "capability_adapter",
@@ -128,7 +127,6 @@ describe("canonical role activation budget", () => {
         ok: true,
         payload: {
           outcome: "succeeded",
-          observedEffect: "observation",
           content: "Read the file.",
         },
       },

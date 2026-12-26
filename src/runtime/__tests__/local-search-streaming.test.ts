@@ -167,7 +167,7 @@ describe("local-search streaming ripgrep boundary", () => {
         },
       },
     });
-    expect(result.content).toContain("Filename matches:");
+    expect(result.content).toContain("File path matches:");
     expect(result.content).not.toContain("Content matches:");
     expect(result.content).toContain("Additional matches were omitted.");
   });

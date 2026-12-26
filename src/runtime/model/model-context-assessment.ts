@@ -1,6 +1,6 @@
 import { projectProviderEstimateMessages } from "./provider-estimate-messages.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
-import { assessOptionalProviderProjection } from "./optional-provider-assessment.js";
+import { assessOptionalProviderProjection, assessProviderSupplement } from "./optional-provider-assessment.js";
 import { assessRequestMessagesBudget, resolveRequestBudgetInputTokens, type RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
 import { resolveReservedInputTarget } from "./context-compaction-budget-measurement.js";
 import { projectBoundExecutionPreviews } from "../context/request-tool-results-message-binding.js";
@@ -19,7 +19,7 @@ export function projectProviderFormat(
   const reference = controller?.optionalReference;
   const withReference = !!reference?.variant && messages.includes(reference.message);
   if (controller?.checkpointVariant?.matches(messages))
-    return { format: controller.checkpointVariant.format(withReference) };
+    return { format: controller.checkpointVariant.format(withReference, messages) };
   if (reference?.variant && withReference)
     return { format: reference.variant.format };
   return params.format === undefined ? {} : { format: params.format };
@@ -53,7 +53,7 @@ export function createModelContextAssessment(input: {
     const view = measuredViews.get(assessment) ?? projectWire(projectBase(messages));
     reference?.onDelivery?.(view.includes(reference.message), view);
     const variant = controller?.checkpointVariant;
-    variant?.onDelivery(variant.matches(view));
+    variant?.onDelivery(variant.matches(view), view);
     return view;
   };
   const countWire = async (projected: ChatMessage[], abortSignal: AbortSignal) => {
@@ -94,6 +94,12 @@ export function createModelContextAssessment(input: {
     signal.throwIfAborted();
     const base = projectBase(messages);
     const optional = controller?.projectOptionalProviderContext?.(base);
+    // A larger optional input can fail provider counting. Keep cancellation and supersession fatal.
+    const tryCount = (messages: ChatMessage[]) => countWire(messages, signal).catch(() => {
+      assertCurrent();
+      signal.throwIfAborted();
+      return undefined;
+    });
     // Try once against all existing evidence. An optional addition must never evict a row
     // or trigger compaction. A newly compacted input gets its own fresh assessment.
     let offer = reference;
@@ -107,13 +113,7 @@ export function createModelContextAssessment(input: {
           const withReference = [...messages.slice(0, index + 1), current.message, ...messages.slice(index + 1)];
           const projected = current.projectHistory?.(withReference) ?? withReference;
           const full = current.variant?.project(projected) ?? projected;
-          // A provider may reject the larger count request itself. The unchanged input must
-          // still pass its own count, and cancellation or supersession always takes priority.
-          const assessment = await countWire(full, signal).catch(() => {
-            assertCurrent();
-            signal.throwIfAborted();
-            return undefined;
-          });
+          const assessment = await tryCount(full);
           if (assessment?.fits && resolveRequestBudgetInputTokens(assessment.budget) <=
               resolveReservedInputTarget(assessment, current.nextStepReserveTokens, input.targetInputTokens)) {
             return { messages: full, assessment };
@@ -122,15 +122,21 @@ export function createModelContextAssessment(input: {
       }
       return { messages, assessment: await countWire(messages, signal) };
     };
+    const tryCountOffer = async (candidate: readonly ChatMessage[]) => {
+      const messages = projectWire(candidate);
+      const assessment = await tryCount(messages);
+      return assessment && { messages, assessment };
+    };
     const selected = optional
-      ? await assessOptionalProviderProjection(optional, count, input.targetInputTokens)
+      ? await assessOptionalProviderProjection(optional, count, input.targetInputTokens, tryCountOffer)
       : await count(base);
-    measuredViews.set(selected.assessment, selected.messages);
-    return selected.assessment;
+    const admitted = await assessProviderSupplement(selected, optional?.supplement, tryCount, input.targetInputTokens);
+    measuredViews.set(admitted.assessment, admitted.messages);
+    return admitted.assessment;
   };
   const hasOptionalProviderProjection = (messages: readonly ChatMessage[]) =>
     !!reference || !!controller?.projectOptionalProviderContext?.(projectBase(messages));
-  return { assess, projectEnvelope, hasOptionalProviderProjection };
+  return { assess, projectEnvelope, hasOptionalProviderProjection, assessProviderMessages: countWire };
 }
 
 function isSchemaFormat(

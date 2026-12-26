@@ -1,5 +1,4 @@
 import type { CapabilityDiscovery } from "../../orchestration/role-calls/capability-discovery.js";
-import type { RootNestedOperationAdmission } from "../../request/root-contract.js";
 import type { UserInteractionProposal } from "../../user-interactions/contracts.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import type { MemoryRecallDecision } from "../memory-recall-decision.js";
@@ -31,7 +30,7 @@ export const EXECUTION_AGENT_RESPONSE_MODEL_STEP =
 export const EXECUTION_AGENT_DECISION_ACTIONS = Object.freeze([
   "search_tools",
   "read_skills",
-  "enter_code_mode",
+  "search_local_data",
   "respond",
   "blocked",
   "invoke_capability",
@@ -122,7 +121,6 @@ export type ExecutionAgentInvokeAuditorDecision = Readonly<
 type ExecutionAgentAction =
   | MemoryRecallDecision
   | (ExecutionAgentDecisionPresentation & { readonly action: "search_tools"; readonly query: string; readonly target?: string })
-  | (ExecutionAgentDecisionPresentation & { readonly action: "enter_code_mode"; readonly operationIds: readonly string[] })
   | (ExecutionAgentDecisionPresentation & ExecutionResultLineSelection & { readonly action: "read_result_lines" })
   | (ExecutionAgentDecisionPresentation & ExecutionResultSearchSelection & { readonly action: "search_result_text" })
   | (ExecutionAgentDecisionPresentation & { readonly action: "run_notes"; readonly mode: "save" | "search"; readonly text: string })
@@ -160,7 +158,7 @@ export type ExecutionAgentResolvedCapabilityInvocation = Readonly<
 /** The EA applies input-only actions before returning a decision to the kernel. */
 export type ExecutionAgentKernelDecision = Exclude<
   ExecutionAgentDecision,
-  { action: "search_tools" | "enter_code_mode" | "read_result_lines" | "search_result_text" | "run_notes" }
+  { action: "search_tools" | "read_result_lines" | "search_result_text" | "run_notes" }
 >;
 
 export type ExecutionAgentResolvedDecision =
@@ -185,7 +183,6 @@ export type ExecutionAgentResolvedDecision =
 export type ExecutionAgentDecisionOutcome = Readonly<{
   decision: ExecutionAgentResolvedDecision;
   steeringVersion: number;
-  nestedOperationAdmission?: RootNestedOperationAdmission;
 }>;
 
 export type ExecutionAgentDecisionValidationStage =
@@ -212,10 +209,7 @@ export type ExecutionAgentDecisionContractOptions = Readonly<{
   searchTargetDescription?: string;
   referenceAction?: ReferenceTextAction;
   skillRead?: SkillReadOffer;
-  /** Eligible reads offered for entry on this decision only. Omitted while authoring the script. */
-  codeModeEntryOperationIds?: readonly string[];
-  /** Underlying reads selected for the active script. */
-  codeModeOperationIds?: readonly string[];
+  localSearch?: readonly CapabilityDescriptor[];
   allowResultRange?: boolean;
   /** Internal validation only. Applies to one already replayed selection in the current step. */
   replayedResultSelection?: string;

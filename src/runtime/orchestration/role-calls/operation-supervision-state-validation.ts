@@ -1,13 +1,9 @@
 import {
-  advanceRoleOperationSupervisionSettlement,
-  createInitialRoleOperationSupervisionState,
-  findRoleOperationSupervisionEntry,
   isRoleOperationFingerprint,
   isRoleOperationOutcomeFingerprintForOutcome,
   isRoleOperationTrackingCount,
   type RoleOperationSupervisionEntry,
   type RoleOperationSupervisionInterventionRecord,
-  type RoleOperationSupervisionSettlement,
   type RoleOperationSupervisionState,
 } from "./operation-supervision.js";
 import {
@@ -16,30 +12,6 @@ import {
   SUPERVISION_LIMITS,
 } from "./supervision-thresholds.js";
 import { isRoleCapabilityId } from "./contracts.js";
-
-export function isRoleOperationSupervisionSettlementHistoryValid(
-  settlements: readonly RoleOperationSupervisionSettlement[],
-): boolean {
-  let state = createInitialRoleOperationSupervisionState();
-  for (const settlement of settlements) {
-    const fingerprint = settlement.actionFingerprint;
-    const outcomeFingerprint = settlement.outcomeFingerprint;
-    if (fingerprint && outcomeFingerprint) {
-      const existing = findRoleOperationSupervisionEntry(state, {
-        capabilityId: settlement.capabilityId,
-        actionFingerprint: fingerprint,
-      });
-      if (
-        existing?.stage === "warning" &&
-        existing.outcomeFingerprint === outcomeFingerprint
-      ) {
-        return false;
-      }
-    }
-    state = advanceRoleOperationSupervisionSettlement(state, settlement);
-  }
-  return true;
-}
 
 export function isRoleOperationSupervisionState(
   value: unknown,

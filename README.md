@@ -123,23 +123,24 @@ The bundled public plugins cover:
 
 | Area | Capabilities |
 |---|---|
-| Files and documents | Read, create, and edit files; extract document content |
-| Development | Inspect projects, code structure, and JSON configuration |
+| Project files | Read, create, and edit text files with authorized shell commands |
+| Development | Inspect project structure, source code, and JSON with authorized shell commands |
 | Local search | Find relevant content in accessible files |
 | Commands and systems | Execute commands, inspect system information, and discover or launch applications where supported |
 | Web research | Fetch public pages and search supported sources |
 | Explicit memory | Save and retrieve records through dedicated memory tools |
 
 Select the plugins and tools available to your agent, then extend the catalog
-with your own plugins through the public Plugin SDK.
+with your own plugins through the public Plugin SDK. To extract text from file
+attachments, [install a compatible reader](docs/plugins.md#migrating-file-and-document-tools).
 
 Sensitive actions follow the selected approval mode. Tool availability also
 depends on platform support, installed dependencies, and OS permissions.
 With command isolation off, approved commands run with the Runtime user's OS
 permissions. Enable command isolation in onboarding or Settings to run EXEC and
-SYSTEM terminal commands in an isolated workspace. With a local project selected,
-ABot reports confirmed Full+ writes and changes awaiting review. Without a
-selected project, work stays in the session and its files are available to download.
+SYSTEM terminal commands in an isolated workspace. ABot syncs supported changes
+to the selected local project or configured agent work folder. In a temporary
+workspace, files are available to download.
 
 For Web access:
 
@@ -173,16 +174,20 @@ Studio supports:
 
 - Sequential steps and parallel branches
 - Connected inputs and reusable saved agents
-- Starter templates for research, documents, development, and operations
+- Starter templates based on the available tool operations
 - Manual runs, schedules, and folder polling
 - Retained step outputs and execution records
 - Separate draft, publication, activation, pause, and stop controls
 
-For example, turn incoming documents into briefs, compare several sources,
-or run a repeatable project inspection.
+For example, compare public sources, compile a reading list from a local
+search, or review system health.
 
 Conversations can help create and edit workflow drafts. Publication, activation,
 and execution remain separate actions.
+
+If you published a workflow under the previous plugin contract, review and
+[publish a new revision](docs/troubleshooting.md#abot-studio-reports-automation_contract_changed)
+before running it again.
 
 ## Memory that carries useful context forward
 

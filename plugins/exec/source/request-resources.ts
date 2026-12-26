@@ -12,6 +12,7 @@ import type {
 import { ExecPluginError } from "./errors.js";
 import { ExecTerminalDelivery } from "./terminal-delivery.js";
 import { isExecOutputBody } from "./output-files.js";
+import { isSandboxEntryCount, isSandboxExclusionList } from "./sandbox-diagnostics.js";
 
 type SavedExecution = Readonly<{
   processId: string;
@@ -29,6 +30,7 @@ type SavedExecution = Readonly<{
 
 /** Serializes only terminal output; a live child is never restored or replayed. */
 export class ExecRequestResources {
+  private readonly closing?: AbortController;
   private readonly owned = new Map<string, string>();
   private readonly restored = new Map<string, SavedExecution>();
   private readonly deliveries = new Map<string, ExecTerminalDelivery>();
@@ -40,12 +42,16 @@ export class ExecRequestResources {
   ) {
     const state = preparation?.requestState;
     if (!state) return;
+    this.closing = new AbortController();
     const saved = state.read("exec.terminal.v1");
     if (saved !== undefined) this.restore(saved);
     state.register("exec.terminal.v1", {
       snapshot: () => this.snapshot(),
       dispose: () => this.dispose(),
     });
+  }
+  get disposalSignal(): AbortSignal | undefined {
+    return this.closing?.signal;
   }
   started(
     processId: string,
@@ -136,6 +142,8 @@ export class ExecRequestResources {
     }
   }
   private async dispose() {
+    // Stop waiting and opening commands before cancelling any process that could free a slot.
+    this.closing?.abort();
     for (const [processId, scope] of this.owned) {
       try {
         await this.manager.cancel({ processId, scope });
@@ -181,12 +189,18 @@ function isSavedExecution(value: unknown): value is SavedExecution {
       (!value.execution.sandboxed || !isConfirmedSandboxWriteCount(value.snapshot.appliedFiles))) return false;
   const receipt = value.snapshot.workspace;
   if (receipt !== undefined && (!value.execution.sandboxed || !isRecord(receipt) ||
-      ![receipt.includedFiles, receipt.excludedInputs, receipt.excludedOutputs].every(
-        count => typeof count === "number" && Number.isSafeInteger(count) && count >= 0 && count <= 24000,
-      ))) return false;
+      ![receipt.includedFiles, receipt.excludedInputs, receipt.excludedOutputs].every(isSandboxEntryCount))) return false;
+  if (receipt?.exclusions !== undefined &&
+      !isSandboxExclusionList(receipt.exclusions, receipt.excludedInputs, receipt.excludedOutputs)) return false;
+  if (value.snapshot.sandboxWritebackWithheld !== undefined && (
+      value.snapshot.sandboxWritebackWithheld !== true || !value.execution.sandboxed ||
+      value.snapshot.appliedFiles !== undefined || value.snapshot.changeSetId !== undefined ||
+      receipt?.temporary || receipt?.fileReceiptId || receipt?.directoriesChanged)) return false;
   if (receipt?.fileReceiptId !== undefined && (typeof receipt.fileReceiptId !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.fileReceiptId))) return false;
   if (receipt?.temporary !== undefined &&
       (receipt.temporary !== true || value.snapshot.appliedFiles !== undefined)) return false;
+  if (receipt?.directoriesChanged !== undefined &&
+      (receipt.directoriesChanged !== true || receipt.temporary)) return false;
   if (receipt?.remainingChanges !== undefined &&
       (receipt.temporary || !value.snapshot.changeSetId || !isSandboxRemainingChanges(receipt.remainingChanges, value.snapshot.appliedFiles))) return false;
   const before = value.execution.filesystemStateBefore;

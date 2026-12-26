@@ -1,4 +1,4 @@
-/** Capability-owned placement of control selection; execution contracts stay unchanged. */
+/** @deprecated Accepted only for validating legacy plugin declarations. Omit for new plugins. */
 export type ToolControlsRefinement =
   | "mechanical_when_complete"
   | "fused_with_selection";

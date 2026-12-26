@@ -100,30 +100,34 @@ function sharedFixture(
   return { params, budget, countInputTokens, validate };
 }
 
-test("uses the invoking consumer first while limiting the shared checkpoint to its smallest window", () => {
+const smallInput = 32_000 - 2_048 - 500;
+const largeInput = 120_000 - 2_048 - 500;
+
+test("uses the invoking consumer first and plans for the smallest available input", () => {
   const { budget } = sharedFixture();
   expect(budget.consumer).toBe("worker.decision");
   expect(budget.admission.invocation.profile.id).toBe("large");
-  expect(budget.checkpointTokenAllowance).toBe(9_600);
+  expect(budget.checkpointTokenAllowance).toBe(smallInput);
   expect(
     budget.consumers.map(({ consumer, checkpointTokenAllowance }) => [
       consumer,
       checkpointTokenAllowance,
     ]),
   ).toEqual([
-    ["worker.decision", 36_000],
-    ["worker.result", 9_600],
+    ["worker.decision", largeInput],
+    ["worker.result", smallInput],
   ]);
 });
 
 test.each([
-  [9_600, true],
-  [9_601, false],
+  [9_601, true],
+  [smallInput, true],
+  [smallInput + 1, false],
 ] as const)(
   "measures the smaller consumer independently at its inclusive %i-token boundary",
   async (smallTokens, accepted) => {
     const fixture = sharedFixture({
-      tokens: (step) => (step === "worker.result" ? smallTokens : 9_000),
+      tokens: (step) => (step === "worker.result" ? smallTokens : smallInput + 1),
     });
     const result = await fixture.validate();
     expect(result.ok).toBe(accepted);

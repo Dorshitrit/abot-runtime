@@ -21,7 +21,7 @@ afterEach(async () => { vi.restoreAllMocks(); await rm(home, {force: true, recur
 const stage = () => stageSandboxWorkspace({sourceRoot: project, scratchParent: scratch, stateDir: state, relativeCwd: "."});
 const add = (path: string, after: string): ReviewChange => ({path, before: null, after, executable: false});
 const sync = (source: Awaited<ReturnType<typeof stage>>, changes: ReviewChange[], signal = new AbortController().signal) =>
-  syncWorkspace(project, source.baseline, changes, undefined, scratch, signal);
+  syncWorkspace(project, source.baseline, changes, undefined, scratch, signal).then(result => result.appliedPaths);
 const absent = (path: string) => expect(lstat(join(project, path))).rejects.toMatchObject({code: "ENOENT"});
 
 test("a later command applies its edits, creations and deletion even when another command finished first", async () => {

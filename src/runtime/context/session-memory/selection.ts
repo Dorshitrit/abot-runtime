@@ -55,6 +55,11 @@ export function selectSessionMemoryProjection(params: {
       historyMessages.map((message) => toRequestHistoryMessage(message, params.source.scope)),
     ),
     compactableTurnCount,
+    ...(protectedTurnCount && uncoveredTurns.length ? { recent: {
+      turns: uncoveredTurns.length - compactableTurnCount,
+      messages: uncoveredTurns.slice(compactableTurnCount)
+        .reduce((count, turn) => count + turn.userMessages.length + 1, 0),
+    } } : {}),
     checkpointRevision: params.checkpoint?.revision ?? 0,
     sourceRevision: params.source.sourceRevision,
   });

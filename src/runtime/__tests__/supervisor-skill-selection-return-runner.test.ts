@@ -66,11 +66,6 @@ test.each(["completed", "failed"] as const)(
       },
       decide(input) {
         const phase = supervisorFormatName(input);
-        if (phase === "supervisor_working_directory") {
-          expect(jsonMessages(input).filter(({ kind }) => kind === "runtime_core_skill_read_v1"))
-            .toEqual(capturedGuidance);
-          return JSON.stringify({ workingDirectory: "." });
-        }
         if (phase === "supervisor_resume_skill_routing") {
           expect(jsonMessages(input).filter(({ kind }) => kind === "runtime_core_skill_read_v1"))
             .toEqual(capturedGuidance);

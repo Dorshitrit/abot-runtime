@@ -81,15 +81,16 @@ function featureFixture(supported = true) {
   const prepareConversation = vi.fn(() => true);
   const shell = { showToast: vi.fn(), activateWorkspace: vi.fn(() => true), setSessionsDrawerOpen: vi.fn() };
   const onSessionCreated = vi.fn();
+  const preferences = createClientPreferences(sidebarStorage());
   const feature = createProjectsFeature({
     onSessionCreated,
     dom, state, client, shell, conversationSession,
-    preferences: createClientPreferences(sidebarStorage()),
+    preferences,
     selectedEnvironmentId: () => environmentId, renderSessions: vi.fn(),
     prepareConversation,
   });
   feature.bind();
-  return { feature, client, dom, state, history, conversationSession, shell, prepareConversation, onSessionCreated,
+  return { feature, client, dom, state, history, conversationSession, shell, prepareConversation, onSessionCreated, preferences,
     setEnvironment: (value: string) => { environmentId = value; },
   };
 }
@@ -164,6 +165,14 @@ describe("project draft UI ownership", () => {
     expect(f.dom.newProjectButton.focus).not.toHaveBeenCalled();
     expect(f.state.currentSessionId).toBe("existing");
     expect(f.client.createProject).not.toHaveBeenCalled();
+  });
+
+  test("new project chat inherits the last explicit permission before its first request", async () => {
+    const f = featureFixture();
+    await f.preferences.saveLastToolPermissionMode("full_plus");
+    clickProjectHeader(f);
+    await vi.waitFor(() => expect(f.conversationSession.openSession).toHaveBeenCalledWith("created-session"));
+    expect(f.client.createProjectSession).toHaveBeenCalledExactlyOnceWith("project-one", "prod", "full_plus");
   });
 
   test("project header activation closes the existing creation draft without stealing focus", async () => {

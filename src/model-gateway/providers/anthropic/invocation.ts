@@ -22,7 +22,7 @@ export async function invokeAnthropicMessages(
 ): Promise<ModelProviderInvocationResult> {
   const streamOptions = {
     toolOutputName: resolveAnthropicToolOutputName(options.payload),
-    reportContextWindowCutoff: params.requestBody.modelStep === "execution.file_payload.raw",
+    reportContextWindowCutoff: params.endpoint === "chat" && params.requestBody.modelStep !== undefined,
     disconnectionEvidence: new AnthropicResponseDisconnectionEvidence(params.abortSignal),
   };
   // The trace decodes the same response a second time, so only the result stream reports a deviation.

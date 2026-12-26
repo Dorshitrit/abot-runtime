@@ -1,12 +1,13 @@
+import { executionFileScopeFixture } from "./support/execution-file-handoff-fixture.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RequestToolResult } from "../context/request-tool-results.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
-import type { OperationInputResultReference } from "../orchestration/capability-adapters/result.js";
 import type { ModelGatewayClient } from "../ports.js";
-import { decision, filesystemScopeFixture, messages, capsules } from "./support/filesystem-scope-integration-fixture.js";
+import { decision, messages, capsules } from "./support/filesystem-scope-integration-fixture.js";
+import { filePayloadOutput } from "./support/execution-file-output-fixture.js";
 import { compactContinuation, readCompactionEnvelope } from "./support/semantic-compaction-contract-fixture.js";
 import { semanticCompactionReplacementSlots } from "./support/semantic-compaction-replacement-fixture.js";
 
@@ -31,25 +32,81 @@ function nativeResults(input: readonly ChatMessage[]): RequestToolResult[] {
     .map(message => (JSON.parse(message.content) as { result: RequestToolResult }).result);
 }
 
-type CompactedRangeOrigin = {
-  executionId: string;
-  capabilityId: string;
-  controls: { path: string; start_line?: number; end_line?: number };
-  references: readonly OperationInputResultReference[];
-};
-
-function projectedRange(reads: readonly CompactedRangeOrigin[], line: number) {
-  const entry = reads.find(row => row.capabilityId === "read_text" && row.controls.path === targetPath &&
-    row.controls.start_line === line && row.controls.end_line === line);
-  if (!entry) throw new Error(`missing settled read for line ${line}`);
-  const reference = entry.references.find(ref =>
-    ref.kind === "operation_input" && ref.consumerOperationId === "edit_text" && ref.inputParam === "range_ref");
-  if (!reference) throw new Error(`missing range issued by ${entry.executionId}`);
-  return { executionId: entry.executionId, value: reference.value };
+function readRange(text: unknown) {
+  const value = typeof text === "string" && /^range_ref: (\S+)$/mu.exec(text)?.[1];
+  if (!value) throw new Error("missing range in the original tool text");
+  return value;
 }
 
-test("a compacted creation supplies a reference without its body until the author edits that file", async () => {
-  const f = await filesystemScopeFixture("execution-agent-v1", 32_000, ["filesystem-ea.create_text", "filesystem-ea.edit_text"]);
+test.each(["execution.decision", "execution.file_payload.raw"] as const)(
+  "the writer retrieves omitted names after %s compaction and writes once without another external read", async foldAt => {
+    const f = await executionFileScopeFixture(32_000, ["read_text", "create_text"]);
+    const names = Array.from({ length: 12 }, (_, index) => `Person-${index + 1}`);
+    const root = f.config.paths.agentWorkDir;
+    const compact = {
+      step: "context.compact" as const,
+      output: (input: Parameters<typeof messages>[0]) => JSON.stringify({
+        sourceDigests: semanticCompactionReplacementSlots(readCompactionEnvelope(messages(input)), () => "Twelve participants."),
+        continuation: compactContinuation({ nextStep: "Write all names." }),
+      }),
+    };
+    const script = f.script([
+      { step: "execution.decision", output: decision({ action: "search_tools", query: "read create text" }) },
+      { step: "execution.decision", output: decision({ action: "invoke_capability", capabilityId: "read_text",
+        workingDirectory: ".", selectionControls: { path: "source.txt", start_line: 1, end_line: 12 } }) },
+      ...(foldAt === "execution.decision" ? [compact] : []),
+      { step: "execution.decision", output: decision({ action: "invoke_capability", capabilityId: "create_text",
+        operationObjective: "List all participants.", selectionControls: { path: "names.txt" } }) },
+      ...(foldAt === "execution.file_payload.raw" ? [compact] : []),
+      { step: "execution.file_payload.raw", output: input => {
+        expect(JSON.stringify(messages(input))).not.toContain("Person-");
+        return filePayloadOutput(messages(input), JSON.stringify({ action: "search_result_text", query: "Person-" }), "lookup");
+      } },
+      { step: "execution.file_payload.raw", output: input => {
+        const result = capsules(input, "runtime_writer_lookup_v1")[0]!.result as { matches: { resultRef: string; field: string }[] };
+        const { resultRef, field } = result.matches[0]!;
+        return filePayloadOutput(messages(input), JSON.stringify({
+          action: "read_result_lines", resultRef, field, startLine: 0, endLine: 49,
+        }), "lookup");
+      } },
+      { step: "execution.file_payload.raw", output: input => {
+        const result = capsules(input, "runtime_writer_lookup_v1").at(-1)!.result as { text: string };
+        const recovered = result.text.match(/Person-\d+/g);
+        expect(recovered).toEqual(names);
+        return recovered!.join("\n");
+      } },
+      { step: "execution.decision", output: input => {
+        expect(capsules(input, "runtime_writer_lookup_v1")).toEqual([]);
+        expect(nativeResults(messages(input)).map(row => row.capabilityId))
+          .toEqual(foldAt === "execution.decision" ? ["create_text"] : ["read_text", "create_text"]);
+        return decision({ action: "respond" });
+      } },
+      { step: "execution.response", output: "Done." },
+    ]);
+    const countInputTokens: NonNullable<ModelGatewayClient["countInputTokens"]> = async input => {
+      const wire = input.messages as ChatMessage[];
+      const hasRead = input.modelStep === foldAt && (foldAt === "execution.decision"
+        ? nativeResults(wire).some(row => row.capabilityId === "read_text")
+        : wire.some(message => message.content.startsWith("Canonical runtime context:") && message.content.includes("Person-1")));
+      return { inputTokens: hasRead ? 32_000 : 1000, profileId: "scripted", provider: "openai",
+        model: "scripted", contextWindowTokens: 32_000, source: "provider_input_token_count" };
+    };
+    try {
+      await writeFile(join(root, "source.txt"), names.join("\n"));
+      await f.run({ ...script.model, countInputTokens });
+      for (const step of script.invoke.mock.settledResults) {
+        if (step.type === "rejected") throw step.value;
+      }
+      script.assertComplete();
+      expect(await readFile(join(root, "names.txt"), "utf8")).toBe(names.join("\n"));
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+test("EA can search the creation receipt for an edit range after compaction without replaying the draft", async () => {
+  const f = await executionFileScopeFixture(32_000, ["create_text", "edit_text"]);
   const draft = "DRAFT_ONLY_MARKER\n" + "content\n".repeat(500);
   const path = "draft.md";
   let issued: string | undefined;
@@ -64,10 +121,16 @@ test("a compacted creation supplies a reference without its body until the autho
     }) },
     { step: "execution.decision", output: input => {
       expect(JSON.stringify(messages(input))).not.toContain("DRAFT_ONLY_MARKER");
-      const [capsule] = capsules(input, "runtime_operation_input_references_v1");
-      const [origin] = capsule!.operationInputReferences as CompactedRangeOrigin[];
-      expect(origin).toMatchObject({ capabilityId: "create_text", controls: { path } });
-      const range_ref = origin!.references.find(row => row.consumerOperationId === "edit_text")?.value;
+      expect(capsules(input, "runtime_operation_input_references_v1")).toHaveLength(0);
+      expect(JSON.stringify(messages(input))).not.toContain(issued);
+      expect(capsules(input, "runtime_retained_result_ranges_v1")).toHaveLength(1);
+      return decision({ action: "search_result_text", query: "range_ref" });
+    } },
+    { step: "execution.decision", output: input => {
+      const [found] = capsules(input, "runtime_retained_result_lookup_v1");
+      expect(found?.status).toBe("searched");
+      const matches = found?.matches as { text: string }[];
+      const range_ref = readRange(matches[0]?.text);
       expect(range_ref).toBe(issued);
       return decision({ action: "invoke_capability", capabilityId: "edit_text",
         operationObjective: "Replace the draft.", selectionControls: { path, range_ref } });
@@ -102,8 +165,8 @@ test("a compacted creation supplies a reference without its body until the autho
 });
 
 test.each(["matching", "changed", "other_path"] as const)(
-  "a compacted filesystem range remains selectable and the plugin checks its binding (%s)", async binding => {
-    const f = await filesystemScopeFixture("execution-agent-v1", 32_000, ["filesystem-ea.read_text", "filesystem-ea.edit_text"]);
+  "EA can read a selected receipt after two compactions and the plugin still checks the range binding (%s)", async binding => {
+    const f = await executionFileScopeFixture(32_000, ["read_text", "edit_text"]);
     const root = f.config.paths.agentWorkDir;
     const issued = new Map<string, string>();
     const folds: string[][] = [];
@@ -114,7 +177,9 @@ test.each(["matching", "changed", "other_path"] as const)(
       const supplied = messages(input);
       if (input.modelStep === "context.compact") {
         const envelope = readCompactionEnvelope(supplied);
-        expect(envelope.previousSourceDigests?.map(row => row.sourceRef) ?? []).toEqual(folds.flat());
+        expect(envelope).not.toHaveProperty("previousSourceDigests");
+        expect(envelope.newSources?.[0]?.sourceKey).toBe(`source_${folds.flat().length}`);
+        if (folds.length) expect(envelope.previousContinuation?.currentState).toBe("Two lines are being checked.");
         folds.push(envelope.newSources!.map(source => source.sourceRef));
         return { text: JSON.stringify({
           sourceDigests: semanticCompactionReplacementSlots(envelope, () => "Observed a selected line."),
@@ -136,27 +201,34 @@ test.each(["matching", "changed", "other_path"] as const)(
         expect(capsules(input, "runtime_semantic_compaction_checkpoint_v2")).toHaveLength(1);
         expect(JSON.stringify(supplied)).not.toContain("FIRST_WINDOW");
         expect(JSON.stringify(supplied)).not.toContain("SECOND_WINDOW");
-        const capsule = capsules(input, "runtime_operation_input_references_v1")[0];
-        const reads = capsule?.operationInputReferences as CompactedRangeOrigin[] | undefined;
-        expect(reads, "The EA decision must retain both plugin-issued references after two folds").toBeDefined();
-        expect(reads).toHaveLength(2);
-        const first = projectedRange(reads!, 1);
-        const second = projectedRange(reads!, 2);
-        expect(first.value).toBe(issued.get(first.executionId));
-        expect(second.value).toBe(issued.get(second.executionId));
-        expect(first.value).not.toBe(second.value);
+        expect(capsules(input, "runtime_operation_input_references_v1")).toHaveLength(0);
+        for (const value of issued.values()) expect(JSON.stringify(supplied)).not.toContain(value);
+        const [manifest] = capsules(input, "runtime_retained_result_ranges_v1");
+        const sources = manifest?.sources as { sourceId: string; resultRef: string }[];
+        expect(sources).toHaveLength(2);
+        const first = sources.find(source => source.sourceId === "#1");
+        if (!first) throw new Error("missing first retained tool result");
+        return { text: decision({ action: "read_result_lines", field: "content",
+          resultRef: first.resultRef, startLine: 0, endLine: 3 }), meta: {} };
+      }
+      if (decisionCount === 5) {
+        const [found] = capsules(input, "runtime_retained_result_lookup_v1");
+        expect(found?.status).toBe("read");
+        const range_ref = readRange(found?.text);
+        expect(range_ref).toBe([...issued.values()][0]);
+        expect(range_ref).not.toBe([...issued.values()][1]);
         if (binding === "changed") await writeFile(join(root, targetPath), "EXTERNAL CHANGE\n");
         return { text: decision({
           action: "invoke_capability", capabilityId: "edit_text", operationObjective: "Replace only the first observed line.",
-          selectionControls: { path: binding === "other_path" ? otherPath : targetPath, range_ref: first.value },
+          selectionControls: { path: binding === "other_path" ? otherPath : targetPath, range_ref },
         }), meta: {} };
       }
       const edit = nativeResults(supplied).find(row => row.capabilityId === "edit_text");
       editOutcome = edit?.outcome;
       if (binding !== "matching") {
-        expect(edit).toMatchObject({ observedEffect: "none", adapterResult: {
+        expect(edit).toMatchObject({ adapterResult: {
           kind: "runtime_capability_rejection_v1", stage: "before_external_execution",
-          code: binding === "changed" ? "filesystem_target_changed" : "ea_range_invalid",
+          code: binding === "changed" ? "filesystem_target_changed" : "source_invalid",
         } });
       }
       return { text: decision({ action: "respond" }), meta: {} };
@@ -181,7 +253,7 @@ test.each(["matching", "changed", "other_path"] as const)(
       expect(f.events.filter(event => event.type === "failed")).toEqual([]);
       expect(folds).toEqual([...issued.keys()].map(id => [`tool-result:${id}`]));
       expect(issued.size).toBe(2);
-      expect(decisionCount).toBe(5);
+      expect(decisionCount).toBe(6);
       expect(authors).toBe(binding === "matching" ? 1 : 0);
       expect(editOutcome).toBe(binding === "matching" ? "succeeded" : "failed");
       const expected = { matching: replacement + "SECOND_WINDOW\n", changed: "EXTERNAL CHANGE\n", other_path: original };

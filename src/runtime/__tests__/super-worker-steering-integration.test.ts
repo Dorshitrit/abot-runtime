@@ -1,3 +1,4 @@
+import { withSupervisorPreparation } from "./support/supervisor-model-phases.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../ports.js";
@@ -14,7 +15,6 @@ import { createTestRequestExecutionScope } from "./support/request-execution-sco
 import {
   runnerConfig,
   modelPolicy,
-  separateSupervisorRunnerModelPhases,
 } from "./support/supervisor-runner-model-phases.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 
@@ -65,10 +65,7 @@ function createFixture(
       getAdapters: () => [],
     },
     modelGatewayClient: {
-      invoke: separateSupervisorRunnerModelPhases(invoke, {
-        planner: ".",
-        worker: ".",
-      }),
+      invoke: withSupervisorPreparation(invoke),
       invokeRaw: vi.fn(),
     },
   });

@@ -22,7 +22,6 @@ function fixture(
     capabilityId: "read",
     declaredEffect: "observation",
     outcome: "succeeded",
-    observedEffect: "observation",
     assessment: { content: "Read the source." },
     references: [{ kind: "tool_target", target: "input.txt" }],
   };

@@ -74,6 +74,7 @@ export interface LongTermMemoryController {
   changePage(direction: number): Promise<void>;
   deleteMemory(recordId: string): Promise<void>;
   dispose(): void;
+  locate(id: string, position: number): Promise<boolean>;
   load(): Promise<void>;
   refresh(): Promise<void>;
   refreshAfterPromotion(): Promise<void>;

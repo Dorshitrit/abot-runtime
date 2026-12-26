@@ -66,7 +66,7 @@ export async function mixedWorkerFixture(
             selectedItemIndexes: [0],
           },
         }
-      : {}),
+      : { workingDirectory: "." }),
   });
   for (let index = 0; index < 3; index++) {
     const call = ledger.current().state.calls.at(-1)!;
@@ -88,7 +88,6 @@ export async function mixedWorkerFixture(
       executionId: ledger.current().state.capabilityExecutions.at(-1)!
         .executionId,
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Read target.",
       outcomeFingerprint: "succeeded",
       ...(content ? { content } : {}),

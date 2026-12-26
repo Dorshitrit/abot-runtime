@@ -13,6 +13,9 @@ import {
 } from "./support/semantic-compaction-contract-fixture.js";
 import { semanticCompactionDigestSlots } from "./support/semantic-compaction-model-fixture.js";
 
+// One token beyond this fixture's window after reserving output and safety.
+const oversizedCheckpointTokens = 16_000 - 2_048 - 500 + 1;
+
 test("preserves an aggregate continuation above the former character quota", () => {
   const { source } = semanticContractFixture();
   const continuation = compactContinuation({
@@ -75,7 +78,7 @@ test("repairs an oversized measured checkpoint without altering source bytes or 
   fixture.countInputTokens.mockImplementation(async (input) => {
     const measured = (await originalCounter(input))!;
     const containsLargeDigest = JSON.stringify(input.messages).includes(large);
-    return { ...measured, inputTokens: containsLargeDigest ? 4_801 : 1_000 };
+    return { ...measured, inputTokens: containsLargeDigest ? oversizedCheckpointTokens : 1_000 };
   });
   const candidate = await generateSemanticCompactionCandidateBatched(
     fixture.params,
@@ -136,7 +139,7 @@ test("EA still rejects a long finding when the complete checkpoint exceeds its t
   fixture.countInputTokens.mockImplementation(async input => {
     const measured = (await counter(input))!;
     const checkpoint = JSON.stringify(input.messages).includes(LONG_FINDING);
-    return { ...measured, inputTokens: checkpoint ? 4_801 : measured.inputTokens };
+    return { ...measured, inputTokens: checkpoint ? oversizedCheckpointTokens : measured.inputTokens };
   });
   await expect(generateSemanticCompactionCandidateBatched(fixture.params)).rejects.toMatchObject({
     issues: [expect.objectContaining({ code: "context_compaction_checkpoint_tokens_exceeded" })],
@@ -189,7 +192,7 @@ test("a long list is still refused when the checkpoint exceeds its token budget"
   fixture.countInputTokens.mockImplementation(async (input) => {
     const measured = (await originalCounter(input))!;
     const carriesLongList = JSON.stringify(input.messages).includes(LONG_LIST[24]!);
-    return { ...measured, inputTokens: carriesLongList ? 4_801 : 1_000 };
+    return { ...measured, inputTokens: carriesLongList ? oversizedCheckpointTokens : 1_000 };
   });
   await expect(
     generateSemanticCompactionCandidateBatched(fixture.params),

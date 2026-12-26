@@ -67,9 +67,11 @@ class RequestSessionMemoryController implements RequestSessionMemory {
   async prepare(
     request: Parameters<RequestSessionMemory["prepare"]>[0],
     onProgress?: Parameters<RequestSessionMemory["prepare"]>[1],
+    includeRecent = false,
   ): Promise<PreparedSessionMemoryCheckpoint> {
     const currentProjection = this.project();
-    if (currentProjection.compactableTurnCount === 0) {
+    const count = currentProjection.compactableTurnCount + (includeRecent ? currentProjection.recent?.turns ?? 0 : 0);
+    if (count === 0) {
       throw new Error("session_memory_compaction_not_available");
     }
     const coveredTurnCount = resolveCoveredTurnCount(
@@ -79,8 +81,7 @@ class RequestSessionMemoryController implements RequestSessionMemory {
     if (coveredTurnCount === undefined) {
       throw new Error("session_memory_checkpoint_coverage_invalid");
     }
-    const nextCoveredTurnCount =
-      coveredTurnCount + currentProjection.compactableTurnCount;
+    const nextCoveredTurnCount = coveredTurnCount + count;
     const compactableTurns = this.source.turns.slice(
       coveredTurnCount,
       nextCoveredTurnCount,

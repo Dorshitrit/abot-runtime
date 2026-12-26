@@ -1,4 +1,4 @@
-import { WORKER_CAPABILITY_AUTHORING_OBJECTIVE_MAX_LENGTH } from "../contracts.js";
+import { hasValidWorkerObjective, workerObjectiveField } from "../selection-objective.js";
 import { WORKER_CAPABILITY_INTENT_MAX_LENGTH } from "../contracts.js";
 import {
   partitionWorkerCapabilityControlsSchema,
@@ -67,18 +67,17 @@ function validatePendingSingleCapabilitySelection(
   const descriptor = options.availableCapabilities.find(
     ({ capabilityId }) => capabilityId === pending.capabilityId,
   );
-  if (isValidPendingSingleSelection(pending, descriptor)) return;
+  if (isValidPendingSelection(pending, descriptor)) return;
   throw new Error("worker_pending_capability_selection_invalid");
 }
 
-function isValidPendingSingleSelection(
+function isValidPendingSelection(
   pending: PendingCapabilityInvocation,
   descriptor: WorkerCapabilityDescriptor | undefined,
 ): boolean {
   if (!descriptor) return false;
   if (!hasValidPendingCapabilityIntent(pending)) return false;
-  if (!hasExpectedPendingSelectionControls(pending, descriptor)) return false;
-  return hasExpectedPendingAuthoringObjective(pending, descriptor);
+  return hasExpectedPendingSelectionControls(pending, descriptor);
 }
 
 function hasValidPendingCapabilityBatchSelection(
@@ -90,22 +89,13 @@ function hasValidPendingCapabilityBatchSelection(
   if (!Number.isInteger(options.maxBatchCapabilityExecutions)) return false;
   if (pendingBatch.length > options.maxBatchCapabilityExecutions) return false;
   return pendingBatch.every((pending) =>
-    isValidPendingObservationBatchItem(pending, options.availableCapabilities),
+    isValidPendingSelection(
+      pending,
+      options.availableCapabilities.find(
+        ({ capabilityId }) => capabilityId === pending.capabilityId,
+      ),
+    ),
   );
-}
-
-function isValidPendingObservationBatchItem(
-  pending: PendingCapabilityInvocation,
-  availableCapabilities: readonly WorkerCapabilityDescriptor[],
-): boolean {
-  const descriptor = availableCapabilities.find(
-    ({ capabilityId }) => capabilityId === pending.capabilityId,
-  );
-  if (!descriptor) return false;
-  if (descriptor.effect !== "observation") return false;
-  if (!hasValidPendingCapabilityIntent(pending)) return false;
-  if (!hasExpectedPendingSelectionControls(pending, descriptor)) return false;
-  return hasExpectedPendingAuthoringObjective(pending, descriptor);
 }
 
 function hasValidPendingCapabilityIntent(
@@ -114,20 +104,6 @@ function hasValidPendingCapabilityIntent(
   if (pending.intent.trim() !== pending.intent) return false;
   if (pending.intent.length === 0) return false;
   return pending.intent.length <= WORKER_CAPABILITY_INTENT_MAX_LENGTH;
-}
-
-function hasExpectedPendingAuthoringObjective(
-  pending: PendingCapabilityInvocation,
-  descriptor: WorkerCapabilityDescriptor,
-): boolean {
-  const required = descriptor.requiresPayloadAuthoringObjective === true;
-  if (Object.hasOwn(pending, "authoringObjective") !== required) return false;
-  if (!required) return true;
-  const value = pending.authoringObjective;
-  if (typeof value !== "string") return false;
-  if (value.trim() !== value) return false;
-  if (value.length === 0) return false;
-  return value.length <= WORKER_CAPABILITY_AUTHORING_OBJECTIVE_MAX_LENGTH;
 }
 
 function hasExpectedPendingSelectionControls(
@@ -139,6 +115,7 @@ function hasExpectedPendingSelectionControls(
     descriptor.selectionControlIds,
   );
   if (!partition.ok) return false;
+  if (!hasValidWorkerObjective(pending, workerObjectiveField(partition.value, descriptor.requiresPayloadAuthoringObjective))) return false;
   const expected = partition.value.selectionControlIds.length > 0;
   if (Object.hasOwn(pending, "selectionControls") !== expected) return false;
   return validateWorkerCapabilitySelectionControls(

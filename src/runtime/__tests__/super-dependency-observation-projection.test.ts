@@ -23,7 +23,7 @@ describe("selected SUPER dependency observations", () => {
     const results = projectSelectedDependencyObservations(f.head, f.call);
     expect(results.map(result => result.executionId)).toEqual([f.firstExecutionId, f.nestedExecutionId]);
     expect(results.map(result => result.callId)).toEqual([f.firstProducer.callId, f.nestedProducer.callId]);
-    expect(results.every(result => result.declaredEffect === "mixed" && result.observedEffect === "observation")).toBe(true);
+    expect(results.every(result => result.declaredEffect === "mixed" && !Object.hasOwn(result, "observedEffect"))).toBe(true);
     const projected = projectSuperDependencyObservations(f.head, f.call, f.dependencyResults);
     const serialized = JSON.stringify(projected);
     expect(serialized).toContain("SELECTED_TRANSITIVE_TOOL_ONLY");
@@ -59,24 +59,20 @@ describe("selected SUPER dependency observations", () => {
     expect(JSON.stringify(projected).split("SELECTED_TRANSITIVE_TOOL_ONLY")).toHaveLength(2);
   });
 
-  test.each(["mutation", "none"] as const)("does not transfer a selected result whose actual effect is %s", async observedEffect => {
-    const f = await dependencyObservationFixture({ first: { observedEffect } });
-    expect(projectSelectedDependencyObservations(f.head, f.call).map(result => result.executionId))
-      .toEqual([f.nestedExecutionId]);
-  });
-
   test("retains failed observations as failed evidence without asserting success", async () => {
     const f = await dependencyObservationFixture({ first: { outcome: "failed" } });
     const result = projectSelectedDependencyObservations(f.head, f.call)[0]!;
     expect(result).toMatchObject({ executionId: f.firstExecutionId, declaredEffect: "mixed",
-      observedEffect: "observation", outcome: "failed" });
+      outcome: "failed" });
     expect(result.adapterResult).toMatchObject({ result: { ok: false, exitCode: 1, stdout: SELECTED_SOURCE } });
   });
 
-  test("a failed operation with no observed effect is not promoted into observation evidence", async () => {
-    const f = await dependencyObservationFixture({ first: { outcome: "failed", observedEffect: "none" } });
-    expect(projectSelectedDependencyObservations(f.head, f.call).map(result => result.executionId))
-      .toEqual([f.nestedExecutionId]);
+  test("keeps the next result alongside a failed execution in the selected lineage", async () => {
+    const f = await dependencyObservationFixture({ first: { outcome: "failed" } });
+    expect(projectSelectedDependencyObservations(f.head, f.call)).toMatchObject([
+      { executionId: f.firstExecutionId, outcome: "failed" },
+      { executionId: f.nestedExecutionId, outcome: "succeeded" },
+    ]);
   });
 
   test("rejects a result reference the consumer never selected", async () => {
@@ -144,7 +140,7 @@ describe("selected SUPER dependency observations", () => {
   });
 
   test("keeps summary-only dependency identity without imposing a new receipt requirement", async () => {
-    const f = await dependencyObservationFixture({ first: { observedEffect: "none" }, nested: { observedEffect: "mutation" } });
+    const f = await dependencyObservationFixture({ summaryOnly: true });
     const head = cloneDependencyHead(f.head);
     for (const result of head.state.results) Reflect.deleteProperty(result, "receipt");
     const call = head.state.calls.find(item => item.callId === f.call.callId)!;

@@ -86,8 +86,8 @@ export function createAutomationBuilderToolModule(
         },
       },
       description: "Build or update a complete connected ABot Studio draft with one atomic canonical plan. Use this for multi-step authoring; automations provides discovery, reads and individual edits. Future workflow actions are data to configure, not actions to perform while authoring. The user retains permission, publication and run control.",
-      routingCapability: "semantic_mutation", catalogGroups: ["automations"],
-      developmentRoles: ["auxiliary"], controlsRefinement: "mechanical_when_complete",
+      catalogGroups: ["automations"],
+      controlsRefinement: "mechanical_when_complete",
       payloadChannelSpec: { params: ["planJson"], outputParam: "planJson", generationMode: "raw_text",
         stages: [{ outputParam: "planJson", responseFormat: AUTOMATION_BUILDER_PAYLOAD_FORMAT }] },
     },
@@ -100,7 +100,7 @@ export function createAutomationBuilderToolModule(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { ok: false, content: JSON.stringify(failureDetails(error)), error: message,
-          producedNewInformation: false, data: { mutationEvidence: false } };
+          data: { mutationEvidence: false } };
       }
     },
   };

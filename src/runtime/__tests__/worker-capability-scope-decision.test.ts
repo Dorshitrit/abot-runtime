@@ -38,7 +38,7 @@ function parseRoleDecision(
   };
   return role === "planner"
     ? parsePlannerDecisionOutput(
-        JSON.stringify({ decision: { ...decision, workingDirectory: "." } }),
+        JSON.stringify({ decision }),
         {
           availableChildRoleIds: ["worker"],
           availableWorkerCapabilityCatalog: offeredCatalog,
@@ -158,7 +158,6 @@ test("a Planner plan with repeated group IDs retains its declaration and selecte
     decision: {
       action: "invoke_role",
       roleId: "worker",
-      workingDirectory: "AbotMarketSmoke",
       workerCapabilityScope: repeatedScope,
       plan: { summary: "Create the four requested shop artifacts.", items },
       selectedItemIndexes: [0],
@@ -178,20 +177,20 @@ test("a Planner plan with repeated group IDs retains its declaration and selecte
 });
 
 
-describe("all-groups selection clipping", () => {
+describe("complete worker group selection", () => {
   const offered = catalog(["read", "write", "exec", "knowledge", "automations"]);
   const allContract = createWorkerCapabilityScopeDecisionContract(offered);
   const selected = ["exec", "knowledge", "write", "automations", "read"];
-  const clipped = { catalogGroupIds: ["exec", "knowledge", "write"] };
+  const complete = { catalogGroupIds: selected };
 
-  test("keeps the first three in model order, not catalog order, without mutation", () => {
+  test("keeps every selected group in model order without mutation", () => {
     const input = { catalogGroupIds: [...selected] };
     const before = structuredClone(input);
     const catalogBefore = structuredClone(offered);
     const contractBefore = structuredClone(allContract);
     const parsed = parseWorkerCapabilityScopeDecision(input, allContract);
-    expect(parsed).toEqual(clipped);
-    expect(parseRoleCallWorkerCapabilityScope(parsed)).toEqual(clipped);
+    expect(parsed).toEqual(complete);
+    expect(parseRoleCallWorkerCapabilityScope(parsed)).toEqual(complete);
     expect(Object.isFrozen(parsed)).toBe(true);
     expect(Object.isFrozen(parsed?.catalogGroupIds)).toBe(true);
     expect(input).toEqual(before);
@@ -199,18 +198,18 @@ describe("all-groups selection clipping", () => {
     expect(allContract).toEqual(contractBefore);
   });
 
-  test("deduplicates before clipping and preserves first occurrences", () => {
+  test("deduplicates and preserves first occurrences", () => {
     expect(parseWorkerCapabilityScopeDecision({
       catalogGroupIds: ["exec", "exec", "knowledge", "write", ...selected],
-    }, allContract)).toEqual(clipped);
+    }, allContract)).toEqual(complete);
   });
 
-  test("does not clip a partial selection longer than three", () => {
+  test("keeps all groups in a partial selection", () => {
     const partial = { catalogGroupIds: selected.slice(0, 4) };
     expect(parseWorkerCapabilityScopeDecision(partial, allContract)).toEqual(partial);
   });
 
-  test.each([1, 2, 3])("preserves all selections from a catalog of %i groups", (size) => {
+  test.each([1, 2, 3, 4, 5])("preserves all selections from a catalog of %i groups", (size) => {
     const ids = selected.slice(0, size);
     const small = createWorkerCapabilityScopeDecisionContract(catalog(ids));
     const input = { catalogGroupIds: [...ids].reverse() };
@@ -222,7 +221,7 @@ describe("all-groups selection clipping", () => {
     { catalogGroupIds: ["exec", "knowledge", "write", "automations", null] },
     { catalogGroupIds: ["exec", "knowledge", "write", "automations", " read"] },
     { catalogGroupIds: selected, extra: true },
-  ])("validates the entire selection before clipping: %j", (input) => {
+  ])("validates the entire selection: %j", (input) => {
     expect(parseWorkerCapabilityScopeDecision(input, allContract)).toBeUndefined();
   });
 
@@ -233,9 +232,9 @@ describe("all-groups selection clipping", () => {
       createWorkerCapabilityScopeDecisionContract(catalog(ids)))).toBeUndefined();
   });
 
-  test.each(["planner", "supervisor"] as const)("clips through the %s decision parser", (role) => {
+  test.each(["planner", "supervisor"] as const)("preserves the full selection through the %s decision parser", (role) => {
     expect(parseRoleDecision(role, { catalogGroupIds: selected }, offered)).toMatchObject({
-      ok: true, decision: { workerCapabilityScope: clipped },
+      ok: true, decision: { workerCapabilityScope: complete },
     });
     const partial = { catalogGroupIds: selected.slice(0, 4) };
     expect(parseRoleDecision(role, partial, offered)).toMatchObject({
@@ -246,14 +245,14 @@ describe("all-groups selection clipping", () => {
     }, offered)).toMatchObject({ ok: false, stage: "domain_parser" });
   });
 
-  test("clips initial Supervisor delegation using the same validated rule", () => {
+  test("preserves the full selection during initial Supervisor delegation", () => {
     const decision = {
       action: "invoke_role", roleId: "worker", objective: "Create the requested artifact.",
       workerCapabilityScope: { catalogGroupIds: selected },
     };
     const options = { allowedRoleIds: ["worker"] as const, availableWorkerCapabilityCatalog: offered };
     expect(parseSupervisorDelegationOutput(JSON.stringify({ decision }), options)).toMatchObject({
-      ok: true, decision: { workerCapabilityScope: clipped },
+      ok: true, decision: { workerCapabilityScope: complete },
     });
     expect(parseSupervisorDelegationOutput(JSON.stringify({ decision: {
       ...decision, workerCapabilityScope: { catalogGroupIds: [...selected.slice(0, 4), "unknown"] },

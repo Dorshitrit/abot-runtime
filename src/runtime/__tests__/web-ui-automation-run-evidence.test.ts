@@ -33,6 +33,17 @@ const run = {
 };
 
 describe("ABot Studio run evidence view", () => {
+  it.each(["succeeded", "failed", "uncertain"])("reads a %s plugin write receipt without effect", (outcome) => {
+    const { effect: _effect, ...receipt } = run.report.effectSummary.entries[0]!;
+    const pluginRun = { ...run, report: { ...run.report, effectSummary: { ...run.report.effectSummary,
+      entries: [{ ...receipt, outcome }] } } };
+    const markup = renderAutomationRun({
+      automations: [], selectedAutomationId: "auto-1", selectedRunId: run.id,
+      selectedNodeId: "", runs: [], run: pluginRun, error: "", feedback: "",
+    });
+    expect(markup.includes("Saved file")).toBe(outcome === "succeeded");
+  });
+
   it("leads with the saved final-step result, independently of execution status and receipt actions", () => {
     const value = JSON.stringify({ published: false, reason: "No current source was verified." });
     const markup = renderAutomationReport({ ...run, outputSummary: { entries: [{

@@ -62,8 +62,9 @@ describe("Web runtime setup persistence", () => {
       configPath: config.requestRunner.configPath,
     });
     expect(runner.steps["context.compact"].timeoutMs).toBe(180_000);
+    expect(runner.steps["capability.controls"].timeoutMs).toBe(180_000);
     const otherStepTimeouts = Object.entries(runner.steps)
-      .filter(([stepId]) => stepId !== "context.compact")
+      .filter(([stepId]) => stepId !== "context.compact" && stepId !== "capability.controls")
       .map(([, step]) => step.timeoutMs);
     expect(new Set(otherStepTimeouts)).toEqual(new Set([90_000]));
     expect(config.models?.profiles?.default).toMatchObject({

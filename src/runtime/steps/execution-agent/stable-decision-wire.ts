@@ -3,7 +3,8 @@ import { hasDuplicateJsonObjectMembers } from "../../model/json-object-members.j
 import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
 import { EXECUTION_AGENT_CAPABILITY_BATCH_COUNT_MAX, type ExecutionAgentDecisionContractOptions,
   type ExecutionAgentDecisionParseResult } from "./contracts.js";
-import { parseExecutionAgentDecisionOutput } from "./decision-parsing.js";
+import { parseExecutionAgentDecisionOutput, parseExecutionAgentDecisionRecord } from "./decision-parsing.js";
+import { readRepairBatch } from "./decision-repair-batch.js";
 import { asRecord, issue, rejectEnvelope } from "./decision-validation.js";
 
 type WireSchema = {
@@ -24,29 +25,32 @@ export function parseStableExecutionAgentDecisionOutput(
   text: string,
   contract: ExecutionAgentDecisionContractOptions,
   format: ModelGatewayJsonSchemaFormat,
+  schemaRepair = false,
 ): ExecutionAgentDecisionParseResult {
-  let normalized: string;
+  let normalized: WireRecord | undefined;
   try {
-    normalized = canonicalDecisionText(text, contract, format);
+    normalized = canonicalDecisionRecord(text, contract, format, schemaRepair);
   } catch (error) {
     if (!(error instanceof LossyDecisionJsonError)) throw error;
     return rejectEnvelope([issue("execution_agent_wire_json_invalid", "decision", error.message)]);
   }
-  return parseExecutionAgentDecisionOutput(normalized, contract);
+  return normalized
+    ? parseExecutionAgentDecisionRecord(normalized, contract)
+    : parseExecutionAgentDecisionOutput(text, contract, schemaRepair);
 }
 
-function canonicalDecisionText(
-  text: string, contract: ExecutionAgentDecisionContractOptions, format: ModelGatewayJsonSchemaFormat,
-): string {
+function canonicalDecisionRecord(
+  text: string, contract: ExecutionAgentDecisionContractOptions, format: ModelGatewayJsonSchemaFormat, schemaRepair: boolean,
+): WireRecord | undefined {
   const decoded = parseJsonText(text);
   const outer = readWireEnvelope(decoded);
   const source = outer ? readWireEnvelope(outer) ?? outer : asRecord(decoded);
-  if (typeof source?.action !== "string") return text;
+  if (typeof source?.action !== "string") return undefined;
 
   const schema: WireSchema = format.schema;
   const defs = schema.$defs ?? {};
   const fields = decisionFields([schema.properties?.decision], source, defs);
-  const decision = readDeclaredValues(source, fields);
+  const decision = readDeclaredValues(schemaRepair ? readRepairBatch(source) : source, fields);
   if (isBoundedInvocationList(decision)) {
     const items = fields.get("invocations")?.map(array => array.items) ?? [];
     decision.invocations = decision.invocations.map(value => {
@@ -60,20 +64,24 @@ function canonicalDecisionText(
     if (permitsAbsence && declaredNullable && decision[name] === null) delete decision[name];
   };
   omitNullSlot("workPlan", true);
-  omitNullSlot("interaction", true);
   const selectsCapability = decision.action === "invoke_capability" || decision.action === "invoke_capabilities";
   omitNullSlot("workingDirectory", selectsCapability && contract.includeWorkingDirectory !== true);
-  return JSON.stringify({ decision }, (_key, value: unknown) => {
-    if (typeof value === "number" && !Number.isFinite(value)) {
-      throw new LossyDecisionJsonError("Each decision number must be finite.");
-    }
-    return value;
-  });
+  return decision;
 }
 
 function parseJsonText(text: string): unknown {
   let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { return undefined; }
+  try {
+    parsed = JSON.parse(text, (_key, value: unknown) => {
+      if (typeof value === "number" && !Number.isFinite(value)) {
+        throw new LossyDecisionJsonError("Each decision number must be finite.");
+      }
+      return value;
+    });
+  } catch (error) {
+    if (error instanceof LossyDecisionJsonError) throw error;
+    return undefined;
+  }
   if (hasDuplicateJsonObjectMembers(text)) {
     throw new LossyDecisionJsonError("Each JSON object in a decision must have unique member names.");
   }

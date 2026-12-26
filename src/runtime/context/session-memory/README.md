@@ -10,15 +10,15 @@ checkpoint; it does not create another request loop or compaction engine.
 `request/prepared-execution.ts` chooses the scope from the frozen execution
 policy for a fresh request. The shared predicate in `../execution-history-policy.ts`
 also gates capture and payload consumption. Approval continuation restores the saved scope.
-An old snapshot without a scope retains its original conversation-only behavior.
+Older snapshots without recognized observations keep their original history.
 
 | Contract | Default / SUPER | `execution_agent` |
 | --- | --- | --- |
-| Source | Original conversation text | Same conversation plus bound EA tool observations |
+| Source | Conversation and bound Supervisor receipts | Conversation and bound EA tool observations |
 | Checkpoint field | `sessionMemoryCheckpoint` | `executionSessionMemoryCheckpoint` |
-| Source fingerprints | Existing conversation fingerprint | Also includes the recognized observation bytes |
-| Recent settled turns | Ten protected turns | May be compacted when normal admission requires it |
-| Summary author | Existing policy-selected author | Existing session summary author, with tool facts included |
+| Source fingerprints | Includes recognized Supervisor observation bytes | Includes recognized EA observation bytes |
+| Recent settled turns | Explicit compaction protects ten. Automatic admission can also compact recent turns on overflow | May be compacted when normal admission requires it |
+| Summary author | SUPER compactor with Supervisor receipts | Session summary author with EA tool facts |
 
 The default scope never reads EA observations or the EA checkpoint. Clearing
 history or deleting a turn invalidates both checkpoints. Checkpoint CAS still
@@ -26,6 +26,18 @@ uses the session store's existing mutation boundary, source revision and
 checkpoint revision. No EA checkpoint is copied into the default slot.
 
 ## Evidence path
+
+`request/turn-execution-receipt.ts` stores the same cross-role summaries the
+Supervisor sees during the request. Both policies exclude request-only results.
+The Supervisor decision reads these summaries as prior conversation and falls
+back to counts for old replies. Entry and initial delegation keep their last
+settled turn limit. Later routing uses the uncovered history and checkpoint.
+The Supervisor chooses which details to pass in the child's `objective`.
+Planner and Worker receive no automatic copy of the observations.
+
+The SUPER compactor reads the same historical receipts as the decision.
+The response author sees plain replies and can use facts retained in the
+shared summary. Covered observations stay out of the raw history.
 
 `steps/execution-agent/history-observation.ts` captures settled root tool
 results into the existing assistant-message `observationContent`. When the

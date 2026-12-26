@@ -1,5 +1,3 @@
-import { posix } from "node:path";
-
 import {
   defineRuntimePlugin,
   failureFromError,
@@ -22,26 +20,11 @@ import {
   resolveSearchRoot,
   type SearchRoot,
 } from "./paths.js";
-import {
-  escapeRgGlobLiteral,
-  rgGlobArgs,
-  runRipgrepContentSearch,
-  runRipgrepPathSearch,
-} from "./ripgrep.js";
+import { rgGlobArgs, runRipgrepContentSearch } from "./ripgrep.js";
+import { findNamePaths, lookupVisibleNames } from "./name-search.js";
 
 const DEFAULT_MAX_RESULTS = 40;
 const MAX_RESULTS = 200;
-
-function fileNameMatches(
-  logicalPath: string,
-  query: string,
-  caseSensitive: boolean,
-): boolean {
-  const filename = posix.basename(logicalPath);
-  return caseSensitive
-    ? filename.includes(query)
-    : filename.toLowerCase().includes(query.toLowerCase());
-}
 
 export default defineRuntimePlugin((context) => ({
   handlers: {
@@ -52,6 +35,14 @@ export default defineRuntimePlugin((context) => ({
         runtimePathResolver:
           executionContext?.runtimePathResolver ?? context.runtimePathResolver,
       };
+      if (params.name_lookup === true) {
+        return lookupVisibleNames(
+          pathContext,
+          params.query,
+          params.path,
+          executionContext?.abortSignal,
+        );
+      }
       try {
         const query = readRequiredString(params.query, {
           name: "query",
@@ -80,38 +71,11 @@ export default defineRuntimePlugin((context) => ({
         const candidates: SearchEntry[] = [];
         let sourceTruncated = false;
         if (mode === "names" || mode === "both") {
-          const names = root.isFile
-            ? Object.freeze({
-                items: Object.freeze(
-                  fileNameMatches(root.target.logicalPath, query, caseSensitive)
-                    ? [posix.basename(root.target.logicalPath)]
-                    : [],
-                ),
-                truncated: false,
-              })
-            : await runRipgrepPathSearch(
-                [
-                  "--files",
-                  "--null",
-                  "--hidden",
-                  ...rgGlobArgs(),
-                  caseSensitive ? "--glob" : "--iglob",
-                  `*${escapeRgGlobLiteral(query)}*`,
-                  "--",
-                  root.commandTarget,
-                ],
-                root.commandDirectory,
-                maxResults,
-                executionContext?.abortSignal,
-                root.directoryAuthority,
-              );
-          sourceTruncated ||= names.truncated;
-          for (const rawPath of names.items) {
-            candidates.push({
-              kind: "name",
-              value: qualifyMatchPath(pathContext, root, rawPath),
-            });
-          }
+          const result = await findNamePaths(
+            pathContext, root, [query], caseSensitive, maxResults, executionContext?.abortSignal,
+          );
+          sourceTruncated = result.truncated;
+          for (const value of result.names) candidates.push({ kind: "name", value });
         }
         if ((mode === "content" || mode === "both") && !sourceTruncated) {
           const remaining = maxResults - candidates.length;
@@ -154,7 +118,6 @@ export default defineRuntimePlugin((context) => ({
         const buildResult = (bounded: BudgetedSearchOutput) =>
           successResult({
             content: bounded.content,
-            producedNewInformation: true,
             actions: [
               {
                 type: "inspect_target",
@@ -168,10 +131,6 @@ export default defineRuntimePlugin((context) => ({
               mode,
               logicalRoot: root!.target.logicalPath,
               truncation: bounded.metadata,
-              observationMeta: {
-                kind: "volatile_external",
-                carryPolicy: "never",
-              },
             },
           });
         const bounded = budgetSearchOutput(

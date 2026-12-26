@@ -1,4 +1,5 @@
 import { projectExecutionAgentMemory } from "../../long-term-memory/initial-context.js";
+import { optionalExpandedMemory } from "../../long-term-memory/projection.js";
 import { resolveMemoryRecallSteeringVersion } from "../../long-term-memory/recall-binding.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import {
@@ -77,12 +78,13 @@ export async function runExecutionAgentAuthoredResponse(
   const memoryAuthoringEnabled = memoryContext.authoringEnabled;
   const input = buildExecutionAgentResponseInput(request, {
     ...options,
+    responseGuidance: request.workerCapabilities.responseGuidance?.(),
     ...(memoryAuthoringEnabled
       ? { memoryAuthoringMaxResponseChars: maxResponseChars }
       : {}),
     ...(memoryMessage ? { longTermMemoryMessage: memoryMessage } : {}),
     ...(memoryAuthoringContext
-      ? { memoryAuthoringMessage: memoryAuthoringContext.message }
+      ? { memoryAuthoringContext }
       : {}),
   });
   const reference = await request.workerCapabilities.provider.getDecisionReference?.();
@@ -106,6 +108,7 @@ export async function runExecutionAgentAuthoredResponse(
       modelStep: input.modelStep,
       messages: input.messages,
       contextCompaction,
+      optionalContextProjection: optionalExpandedMemory(memoryContext.memoryMessage, memoryAuthoringContext),
       timeoutReason: "execution_agent_response_timeout",
       invalidOutputReason: "invalid_execution_agent_authored_response",
       maxResponseChars,
@@ -114,10 +117,12 @@ export async function runExecutionAgentAuthoredResponse(
   }
   const { text: finalResponse, ...completion } = await invokeRawFinalResponse({
     request,
+    maxResponseChars,
     boundSteeringVersion,
     modelStep: input.modelStep,
     messages: input.messages,
     contextCompaction,
+    optionalContextProjection: optionalExpandedMemory(memoryContext.memoryMessage),
     timeoutReason: "execution_agent_response_timeout",
     ...(request.automationOutputContract
       ? { format: automationResponseFormat(request.automationOutputContract) }

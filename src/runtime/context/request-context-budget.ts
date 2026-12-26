@@ -58,6 +58,13 @@ export function resolveContextCompactionTriggerInputTokens(
   return Math.ceil(contextWindowTokens * ratio);
 }
 
+export function resolveAvailableInputTokens(budget: RequestContextBudget): number {
+  return budget.contextWindowTokens -
+    budget.outputReserveTokens -
+    budget.safetyReserveTokens -
+    (budget.configuredInstructionReserveTokens ?? 0);
+}
+
 export function assessRequestMessagesBudget(params: {
   messages: readonly ChatMessage[];
   format?: Readonly<{ schema: unknown }>;
@@ -80,11 +87,7 @@ export function assessRequestMessagesBudget(params: {
     attachmentCount * params.budget.attachmentReserveTokens;
   const configuredInstructionReserveTokens =
     params.budget.configuredInstructionReserveTokens ?? 0;
-  const availableInputTokens =
-    params.budget.contextWindowTokens -
-    params.budget.outputReserveTokens -
-    params.budget.safetyReserveTokens -
-    configuredInstructionReserveTokens;
+  const availableInputTokens = resolveAvailableInputTokens(params.budget);
   const estimatedInputTokens =
     estimateMessagesTokens(params.messages, params.budget.tokenEstimation) +
     attachmentReserveTokens +

@@ -114,7 +114,7 @@ export async function prepareSessionWorkspace(stateDir: string, scratch: string,
     });
   }
   return {workspace: {directory: join(scratch, "work"), baseline: {directories, files}},
-    excludedInputs: 0, relativeCwd: cwd, save};
+    excludedInputs: 0, exclusions: [], relativeCwd: cwd, save};
 }
 
 export async function discardSandboxSessionFiles(runtimeDirectory: string, sessionId: string) {

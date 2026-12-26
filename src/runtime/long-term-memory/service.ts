@@ -6,6 +6,7 @@ import type {
 import { processMemoryCandidates } from "./candidate-processing.js";
 import { createLongTermMemorySaveQueue } from "./background-save-queue.js";
 import { emitLongTermMemoryEvent, LONG_TERM_MEMORY_EVENTS } from "./events.js";
+import { applyChatMemoryChange } from "./management/chat-change.js";
 import { createLongTermMemoryManagement } from "./management/service.js";
 import { retrieveLongTermMemories } from "./retrieval.js";
 import { saveObservationMemoryBatch } from "./observation-persistence.js";
@@ -35,8 +36,8 @@ export function createLongTermMemoryService(options: {
     ...(options.now ? { now: options.now } : {}),
     ...(options.createId ? { createId: options.createId } : {}),
   });
-  const processCandidates: LongTermMemoryService["processCandidates"] = async (
-    input,
+  const processCandidates = async (
+    input: Parameters<LongTermMemoryService["processCandidates"]>[0] & { onExplicitSaveFailure?(): void },
   ) => {
     if (!options.enabled || !learning) {
       return Object.freeze({
@@ -54,11 +55,17 @@ export function createLongTermMemoryService(options: {
       management,
       candidates: input.candidates,
       context: input.context,
+      ...(input.onExplicitSaveFailure ? { onExplicitSaveFailure: input.onExplicitSaveFailure } : {}),
       ...(options.now ? { now: options.now } : {}),
     });
   };
   const backgroundSaves = createLongTermMemorySaveQueue({
     process: processCandidates,
+    ...(embeddings ? {
+      applyChange: (change, context) => applyChatMemoryChange({
+        change, context, embeddings, repository: options.repository, now: options.now,
+      }),
+    } : {}),
     ...(options.backgroundSaveTimeoutMs !== undefined
       ? { timeoutMs: options.backgroundSaveTimeoutMs }
       : {}),
@@ -103,13 +110,25 @@ export function createLongTermMemoryService(options: {
       });
     },
     processCandidates,
+    async getSessionMemoryReport(sessionId) {
+      // Capture pending work first. A commit racing this read will always prompt a fresh read.
+      const state = backgroundSaves.sessionState(sessionId);
+      const records = await management.listSessionMemories(sessionId);
+      const items = records.map(({ id, content, position, conversationWrite }) => ({
+        id, text: content, position, requestId: conversationWrite.requestId, action: conversationWrite.action,
+      }));
+      return { ...state, items };
+    },
     scheduleCandidates(input) {
-      if (!options.enabled || input.candidates.length === 0) return;
+      if (!options.enabled) return;
       backgroundSaves.enqueue({
         candidates: input.candidates,
+        rejectedExplicitSave: input.rejectedExplicitSave,
+        memoryChange: input.memoryChange,
         requestId: input.context.requestId,
         sessionId: input.context.sessionId,
       });
+      if (input.candidates.length === 0) return;
       emitLongTermMemoryEvent({
         enabled: options.emitClientEvents,
         context: input.context,

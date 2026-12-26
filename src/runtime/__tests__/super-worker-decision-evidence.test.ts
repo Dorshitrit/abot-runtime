@@ -25,7 +25,7 @@ const dependency = {
 const view: RequestToolResultsView = {
   sourceRevision: 7, scope: { kind: "call", callId: call.callId },
   results: [{ executionId: "obs-2", callId: call.callId, invocationAttempt: 1, capabilityId: "observe",
-    declaredEffect: "observation", outcome: "succeeded", observedEffect: "observation", summary: "Second reading." }],
+    declaredEffect: "observation", outcome: "succeeded", summary: "Second reading." }],
 };
 const task = (row: unknown): ChatMessage => ({
   role: "user", content: JSON.stringify({ ...assignment, dependencyResults: [row] }),

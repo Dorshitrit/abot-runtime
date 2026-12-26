@@ -24,7 +24,6 @@ const ESSENTIAL_FIELDS = [
   "imageAvailable",
   "evidenceScope",
   "requestedEffectVerified",
-  "observationMeta",
 ] as const;
 
 export function serializeComputerObservation(

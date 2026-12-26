@@ -64,7 +64,6 @@ describe("steering during saved approval resume", () => {
       expect(settled).toMatchObject({
         status: "settled",
         outcome: "failed",
-        observedEffect: "none",
         actionFingerprint,
       });
       expect(settled.outcomeFingerprint).toBeNull();

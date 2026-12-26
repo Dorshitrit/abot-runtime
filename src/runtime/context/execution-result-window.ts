@@ -8,15 +8,6 @@ export const EXECUTION_RESULT_TEXT_FIELDS = ["content", "stdout", "stderr", "cha
 
 export type ExecutionResultTextField = (typeof EXECUTION_RESULT_TEXT_FIELDS)[number];
 
-/** The part of one oversized result's text that the result budget lets the agent see. */
-export type ExecutionResultWindow = Readonly<{
-  shownByField: Readonly<Partial<Record<ExecutionResultTextField, number>>>;
-  shownCharacters: number;
-  totalCharacters: number;
-}>;
-
-export const EXECUTION_RESULT_WINDOW_KIND = "runtime_result_window_v1" as const;
-
 function channelText(result: Readonly<Record<string, unknown>>, field: ExecutionResultTextField) {
   const text = field === "change" ? readRecord(result.change)?.content : result[field];
   return typeof text === "string" ? text : undefined;
@@ -31,24 +22,6 @@ export function readExecutionResultTextFields(
     const text = channelText(result, field);
     return text === undefined ? [] : [{ field, text }];
   });
-}
-
-/** Keeps the shown part of each text field. The canonical ledger result is not changed. */
-export function projectWindowedAdapterResult(
-  adapterResult: CapabilityAdapterResult,
-  window: Pick<ExecutionResultWindow, "shownByField">,
-): CapabilityAdapterResult {
-  if (adapterResult.kind !== "registered_tool_execution_result_v1") return adapterResult;
-  const result = { ...adapterResult.result };
-  for (const { field, text } of readExecutionResultTextFields(adapterResult)) {
-    const prefix = text.slice(0, window.shownByField[field] ?? text.length);
-    if (field === "change") {
-      result.change = { ...result.change, content: prefix };
-      continue;
-    }
-    result[field] = prefix;
-  }
-  return { ...adapterResult, result };
 }
 
 /** Compare with a single visible channel, never with hidden text or unrelated metadata. */
@@ -83,49 +56,6 @@ export function matchesExecutionAdapterResultView(shown: unknown, expected: Capa
   if (isDeepStrictEqual(shown, expected)) return true;
   const projected = omitRepresentedExecutionOutputPreview(expected);
   return projected !== expected && isDeepStrictEqual(shown, projected);
-}
-
-/** Sizes refer to the original stored fields. An empty projected string can represent a nonempty field. */
-export function describeClippedExecutionFields(window: ExecutionResultWindow, exact: CapabilityAdapterResult | undefined) {
-  return readExecutionResultTextFields(exact).flatMap(({ field, text }) => {
-    const shown = window.shownByField[field] ?? text.length;
-    return shown < text.length ? [{ field, shown, total: text.length }] : [];
-  });
-}
-
-export function buildExecutionResultWindowNotice(window: ExecutionResultWindow, exact: CapabilityAdapterResult) {
-  const shown = window.shownCharacters.toLocaleString("en-US");
-  const total = window.totalCharacters.toLocaleString("en-US");
-  return {
-    kind: EXECUTION_RESULT_WINDOW_KIND,
-    authority: "runtime_context_budget",
-    presenceEffect: "passive_view_limit_not_failure_user_intent_or_next_action",
-    clippedFields: describeClippedExecutionFields(window, exact),
-    notice: `Shown: ${shown} of ${total} UTF-16 code units. For each clipped field, shown is its visible prefix length and total its stored length. A field with shown 0 and total greater than 0 was wholly omitted. Its content is unknown in this view.`,
-  };
-}
-
-/**
- * Validate all fields against the original with the declared text prefixes. Preview eligibility
- * is based on those visible prefixes, including when the original contains additional text.
- */
-export function isWindowedViewOfAdapterResult(
-  view: Readonly<{ adapterResult?: unknown; presentation?: unknown }>,
-  exact: CapabilityAdapterResult,
-): boolean {
-  if (readRecord(view.presentation)?.kind !== EXECUTION_RESULT_WINDOW_KIND) return false;
-  if (exact.kind !== "registered_tool_execution_result_v1") return false;
-  const shown = readRecord(view.adapterResult);
-  const shownResult = readRecord(shown?.result);
-  if (!shownResult) return false;
-  const shownByField: Partial<Record<ExecutionResultTextField, number>> = {};
-  for (const { field } of readExecutionResultTextFields(exact)) {
-    const prefix = channelText(shownResult, field);
-    if (prefix === undefined) return false;
-    shownByField[field] = prefix.length;
-  }
-  const expected = projectWindowedAdapterResult(exact, { shownByField });
-  return matchesExecutionAdapterResultView(shown, expected);
 }
 
 function readRecord(value: unknown): Record<string, unknown> | undefined {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
+import { PUBLIC_PLUGIN_IDS } from "../../../scripts/public-snapshot/contracts.js";
 import { parseEventResultMetadata } from "../../capabilities/tool-definition-validator/event-result-metadata.js";
 import { parseEventPresentation } from "../../capabilities/tool-definition-validator/event-presentation.js";
 import { parseAgentPluginManifest } from "../plugins/manifest-validator.js";
@@ -8,15 +9,7 @@ import { parseAgentPluginManifest } from "../plugins/manifest-validator.js";
 const PROJECTION = { outputPreview: { path: "content", kind: "preview" } };
 
 describe("result presentation declaration validation", () => {
-  test.each([
-    "filesystem",
-    "memory",
-    "local-search",
-    "project-orientation",
-    "json-inspector",
-    "code-outline",
-    "document-reader",
-  ])("accepts packaged %s declarations through both validators", (name) => {
+  test.each(PUBLIC_PLUGIN_IDS)("accepts packaged %s declarations through both validators", (name) => {
     const raw = JSON.parse(readFileSync(`plugins/${name}/plugin.json`, "utf8"));
     const manifest = parseAgentPluginManifest(raw, name);
     const capabilities = manifest.extensions["ai.abot.runtime"].capabilities;

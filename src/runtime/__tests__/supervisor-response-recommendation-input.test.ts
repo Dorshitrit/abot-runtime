@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { isInvocationContextMessage } from "../../model-gateway/protocol/invocation-context.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RequestToolResultsView } from "../context/request-tool-results.js";
+import { isRequestToolResultsMessageBoundToView } from "../context/request-tool-results-message-binding.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -90,7 +91,6 @@ const SETTLED_RESULTS = {
       capabilityId: "example.observe",
       declaredEffect: "observation",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "The requested external state was observed.",
     },
   ],
@@ -145,22 +145,27 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 describe("Supervisor response-recommendation projection", () => {
-  test("adds a single change notice to the answer instructions only for confirmed effects", () => {
-    const instructions = (results: RequestToolResultsView["results"]) =>
-      buildSupervisorResponseInput(request, { call, toolResults: { sourceRevision: 3, results } })
-        .context.messages[0]!.content;
+  test("leaves interpretation of successful and failed receipts to the answer model", () => {
+    const instructions = (results: RequestToolResultsView["results"]) => {
+      const toolResults = { sourceRevision: 3, results };
+      const { messages } = buildSupervisorResponseInput(request, { call, toolResults }).context;
+      const receipts = messages.filter(message => isRequestToolResultsMessageBoundToView(message, toolResults));
+      expect(receipts).toHaveLength(1);
+      expect(messages.slice(-2)).toEqual([{ role: "user", content: CURRENT_PROMPT }, receipts[0]]);
+      expect(JSON.parse(receipts[0]!.content)).toMatchObject({ authority: "reference_data", results });
+      return messages[0]!.content;
+    };
     const observation = SETTLED_RESULTS.results[0]!;
     const change = {
       ...observation, executionId: "execution-2", declaredEffect: "mixed",
-      observedEffect: "mutation", summary: "Updated the selected item.",
+      summary: "Updated the selected item.",
     } as const;
     const baseline = instructions([observation]);
     const confirmed = instructions([observation, change]);
-    expect(confirmed).toContain(baseline);
-    expect(confirmed.length).toBeGreaterThan(baseline.length);
+    expect(confirmed).toBe(baseline);
+    expect(confirmed).not.toBe(responseMessages()[0]!.content);
     expect(instructions([change, { ...change, executionId: "execution-3" }])).toBe(confirmed);
-    expect(instructions([{ ...change, declaredEffect: "mutation", observedEffect: "none" }])).toBe(baseline);
-    expect(instructions([{ ...change, outcome: "failed", observedEffect: "indeterminate" }])).toBe(baseline);
+    expect(instructions([{ ...change, declaredEffect: "mutation" }])).toBe(baseline);
     expect(instructions([{ ...change, outcome: "failed" }])).toBe(baseline);
   });
 

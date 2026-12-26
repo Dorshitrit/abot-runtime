@@ -5,9 +5,6 @@ import type {
   ToolNormalInvocationOperation,
 } from "../../capabilities/tool-types.js";
 import { coreToolDelegationDescription, coreToolRelatedRead, coreToolSearchTerms } from "./core-tool-contracts.js";
-import { indexAvailableReferenceSources } from "./reference-source-operations.js";
-
-export type CodeModeOperationSpec = Pick<ToolNormalInvocationOperation, "operationId" | "input" | "resultDataSchema">;
 
 /** A native request extension may bind one bounded text edit to its own operation.
  * Only the field value comes from the model. The binding never comes from stored data. */
@@ -60,6 +57,15 @@ export function relatedToolReads(
 
 /** A provider may offer passive context separately from tool discovery. */
 export type ToolContextReference = Readonly<{
+  /** Native, fixed guidance for the initial procedure decision only. Never include stored or user-supplied text. */
+  procedureGateText?: string;
+  /** Fixed lookup guidance for initial routing, bound to an offered native Worker read. */
+  supervisorRouting?: Readonly<{
+    toolName: string;
+    operationId: string;
+    groupId: ToolAvailabilityEntry["catalogGroups"][number];
+    text: string;
+  }>;
   catalog?: Record<string, unknown>;
   search?: ToolSearchReference;
   unavailableOperationIds?: readonly string[];
@@ -75,7 +81,10 @@ export type ToolContextReference = Readonly<{
 }>;
 
 /** Native tools can describe their purpose once in the delegation brief, independently of operation summaries. */
-export type DiscoveryTool = ToolAvailabilityEntry & Readonly<Pick<ToolDefinition, "description">>;
+export type DiscoveryTool = ToolAvailabilityEntry & Readonly<Pick<ToolDefinition, "description"> & {
+  /** Operation-specific aliases, distinct from keywords shared by the entire tool. */
+  operationSearchTerms?: string;
+}>;
 type CatalogPurpose = "delegation" | "search";
 
 /** Passive request-effective tool facts, independent of execution services. */
@@ -83,8 +92,6 @@ export interface ToolAvailabilitySource {
   /** Omit selected when the consumer needs context only, without a tool catalog. */
   getDecisionReference?(selected?: readonly string[]): Promise<ToolContextReference | undefined>;
   getAvailableTools(purpose?: CatalogPurpose): readonly DiscoveryTool[] | undefined;
-  getCodeModeOperationIds?(): readonly string[];
-  getCodeModeOperationSpecs?(operationIds: readonly string[]): readonly CodeModeOperationSpec[];
 }
 
 function projectNativeDelegationMetadata(
@@ -101,14 +108,15 @@ function projectNativeDelegationMetadata(
 }
 
 /** Enrich only the search index. Descriptors, delegation and execution keep the original summary. */
-function catalogSummary(
+function catalogSearchMetadata(
   { toolName, definition }: RegisteredToolNormalInvocation,
   operation: ToolNormalInvocationOperation,
   purpose?: CatalogPurpose,
-): string {
-  if (purpose !== "search") return operation.summary;
-  const action = definition.pluginName ? undefined : coreToolSearchTerms(toolName, operation.operationId);
-  return [operation.summary, ...(definition.searchKeywords ?? []), action].filter(Boolean).join(" ");
+): Pick<DiscoveryTool, "summary" | "operationSearchTerms"> {
+  if (purpose !== "search") return { summary: operation.summary };
+  const operationSearchTerms = definition.pluginName ? undefined : coreToolSearchTerms(toolName, operation.operationId);
+  const summary = [operation.summary, ...(definition.searchKeywords ?? [])].join(" ");
+  return { summary, ...(operationSearchTerms ? { operationSearchTerms } : {}) };
 }
 
 export function projectAvailableTools(
@@ -117,9 +125,8 @@ export function projectAvailableTools(
 ): readonly DiscoveryTool[] | undefined {
   if (registrations === undefined) return undefined;
 
-  const referenceSources = indexAvailableReferenceSources(registrations);
   const entries = registrations.flatMap((registration) =>
-    registration.contract.operations.map((operation) =>
+    registration.contract.operations.filter(operation => !operation.protocol).map((operation) =>
       Object.freeze({
         toolName: registration.toolName,
         ...projectNativeDelegationMetadata(registration, operation.operationId, purpose),
@@ -130,13 +137,12 @@ export function projectAvailableTools(
           ? { pluginDescription: registration.definition.pluginDescription }
           : {}),
         operationId: operation.operationId,
-        summary: catalogSummary(registration, operation, purpose),
+        ...catalogSearchMetadata(registration, operation, purpose),
         ...(operation.priority !== undefined ? { priority: operation.priority } : {}),
         catalogGroups: Object.freeze([
           ...(registration.definition.catalogGroups ?? ["other"]),
         ]),
-        effect: operation.effect,
-        ...(referenceSources.has(operation) ? { referenceSourceOperationIds: referenceSources.get(operation)! } : {}),
+        ...(operation.effect ? { effect: operation.effect } : {}),
       }),
     ),
   );

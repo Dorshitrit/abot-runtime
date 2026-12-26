@@ -50,6 +50,30 @@ function readProblem(input: Parameters<ModelGatewayClient["invoke"]>[0]) {
 }
 
 describe.each(ROOT_OUTPUT_POLICIES)("$policyId failure delivery", (policy) => {
+  test("commits and delivers one joined answer with no cutoff marker or repeated anchor", async () => {
+    const harness = await createFailureHarness(policy.policyId);
+    const prefix = "Here is the first part, ending with the text ";
+    const output = prefix + "continued.";
+    let responses = 0;
+    const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async input => {
+      if (input.modelStep === policy.decisionStep) return { text: rootRespondOutput(policy.policyId), meta: {} };
+      if (++responses === 1) return { text: prefix, meta: { providerCompletionReason: "length" } };
+      const tail = JSON.parse((input.messages as ChatMessage[]).at(-2)!.content);
+      expect(tail.precedingText + tail.anchor).toBe(prefix.slice(-Math.floor(prefix.length / 2)));
+      return { text: tail.anchor + "continued.", meta: { providerCompletionReason: "stop" } };
+    }));
+    await harness.run(invoke);
+    const terminal = harness.events.filter(({ type }) => type === "completed" || type === "failed");
+    expect(terminal).toEqual([expect.objectContaining({ type: "completed", output })]);
+    expect(terminal[0]?.outputStopReason).toBeUndefined();
+    const session = await harness.sessionStore.getSessionById("failure-session");
+    const replies = session?.messages.filter(({ role }) => role === "assistant");
+    expect(replies).toEqual([expect.objectContaining({ content: output })]);
+    expect(replies?.[0]?.outputStopReason).toBeUndefined();
+    expect(JSON.stringify(session)).not.toContain("runtime_answer_tail_v1");
+    expect(responses).toBe(2);
+  });
+
   test.each(["stop", "length", "max_tokens", "max_output_tokens"])(
     "persists and delivers one visible final answer for %s", async (reason) => {
       const harness = await createFailureHarness(policy.policyId);
@@ -60,7 +84,9 @@ describe.each(ROOT_OUTPUT_POLICIES)("$policyId failure delivery", (policy) => {
         return { text: answer, meta: { providerCompletionReason: reason } };
       }));
       await harness.run(invoke);
-      expect(rootWorkCalls(invoke).map(([input]) => input.modelStep)).toEqual([policy.decisionStep, policy.responseStep]);
+      expect(rootWorkCalls(invoke).map(([input]) => input.modelStep)).toEqual([
+        policy.decisionStep, policy.responseStep, ...(reason === "stop" ? [] : [policy.responseStep]),
+      ]);
       const terminal = harness.events.filter(({ type }) => type === "completed" || type === "failed");
       expect(terminal).toEqual([expect.objectContaining({ type: "completed", output: answer })]);
       expect(terminal[0]?.disposition).not.toBe("blocked");

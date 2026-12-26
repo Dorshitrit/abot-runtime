@@ -1,4 +1,5 @@
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
+import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
 import { buildCoreSkillReadContextMessages } from "../../context/core-skill-read-context.js";
 import { projectLatestSettledConversationTurn, projectRequestContext } from "../../context/request-context.js";
 import { projectSupervisorExecutedTurnHistory } from "../../context/supervisor-executed-turn-history.js";
@@ -17,6 +18,7 @@ import { projectSupervisorProcedureMemory } from "./procedure-memory.js";
 import { SUPER_SKILL_GUIDANCE_INSTRUCTION } from "../supervisor-skill-instructions.js";
 import { SUPERVISOR_HISTORY_INSTRUCTIONS } from "./history-instructions.js";
 import { buildSupervisorMemoryAvailabilityInstructions } from "./prompt.js";
+import { createSupervisorEntryHistory } from "./entry-history.js";
 
 export type SupervisorProcedureGateDecision = Readonly<
   | { requiresProcedure: true }
@@ -24,16 +26,17 @@ export type SupervisorProcedureGateDecision = Readonly<
 >;
 
 export const SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS = [
-  "You are ABot's Supervisor. ABot can use tools to carry out work on the user's behalf. At this step, decide what outcome the user asked ABot to deliver.",
-  "Choose requiresProcedure=true when ABot needs to inspect, create, change, or run something to deliver that outcome. This includes saving, deleting, sending, scheduling, or checking current files, systems, or external state, even when the user wants the result reported in chat.",
-  "Choose requiresProcedure=false when the chat reply itself fulfills the request using information already available, or when a clarification from the user is necessary.",
+  "You are ABot, an AI agent that performs tasks on behalf of the user. When users ask you to do something, they expect you to actually do it for them. Sometimes, they simply want a conversation or an answer.",
+  "Execution tools are not shown at this stage. This does not mean they are unavailable.",
+  "For requiresProcedure, decide only whether the user's request requires action. Later steps handle tool selection and execution.",
+  "- Action required → requiresProcedure=true",
+  "- Direct answer or clarification → requiresProcedure=false",
 ] as const;
 
 const PROCEDURE_GATE_INSTRUCTIONS = [
   ...SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS,
   ...SUPERVISOR_HISTORY_INSTRUCTIONS,
-  "Later runtime stages carry out the work, so classify what the request asks for, not what you yourself can do. Tool availability and role/tool selection belong to later stages.",
-  "Do not execute work, plan it, or claim completion. Return only the supplied JSON. If false, include a short response recommendation, not the final answer; it must never claim, simulate or hand back to the user work that the request asked to have done.",
+  "Return only the requested JSON. Skip planning, execution and completion claims. For false, give a brief responseRecommendation instead of a final answer. Never simulate the requested work or hand it back to the user.",
 ].join("\n");
 
 export function createSupervisorProcedureGateFormat(): ModelGatewayJsonSchemaFormat {
@@ -114,7 +117,19 @@ function projectProcedureMemoryContext(request: RequestExecutionScope, options: 
   });
 }
 
-export function buildSupervisorProcedureGateInput(request: RequestExecutionScope, options: ProcedureGateContextOptions) {
+/** Read only the request-bound presence projection, never a catalog or an author's reference. */
+export async function prepareSupervisorProcedureGateInput(request: RequestExecutionScope, options: ProcedureGateContextOptions) {
+  const reference = await request.capabilities.provider.getDecisionReference?.();
+  request.abortSignal.throwIfAborted();
+  assertBoundModelStepSteeringCurrent(resolveRequestSteeringInbox(request.requestSteering), options.boundSteeringVersion);
+  const text = reference?.procedureGateText;
+  const presence = text ? markInvocationContextMessage({ role: "system", content: text }) : undefined;
+  return buildSupervisorProcedureGateInput(request, options, presence);
+}
+
+export function buildSupervisorProcedureGateInput(
+  request: RequestExecutionScope, options: ProcedureGateContextOptions, presence?: ChatMessage,
+) {
   const format = createSupervisorProcedureGateFormat();
   const memory = projectProcedureMemoryContext(request, options);
   const skillMessages = buildCoreSkillReadContextMessages(options.skillReadHead, "delegate");
@@ -127,22 +142,28 @@ export function buildSupervisorProcedureGateInput(request: RequestExecutionScope
     ...(request.reasoningPreference ? { reasoningPreference: request.reasoningPreference } : {}),
     ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
   });
+  const baseInstructions = [options.entryInstructions ?? PROCEDURE_GATE_INSTRUCTIONS,
+    ...buildSupervisorMemoryAvailabilityInstructions(request.longTermMemory, "gate"),
+    ...(hasSkillReadContext ? [SUPER_SKILL_GUIDANCE_INSTRUCTION] : [])].join("\n");
   const context = projectRequestContext({
-    instructions: [options.entryInstructions ?? PROCEDURE_GATE_INSTRUCTIONS,
-      ...buildSupervisorMemoryAvailabilityInstructions(request.longTermMemory),
-      ...(hasSkillReadContext ? [SUPER_SKILL_GUIDANCE_INSTRUCTION] : []),
-      ...(memory ? [memory.instructions] : [])].join("\n"), format,
+    instructions: memory ? `${baseInstructions}\n${memory.instructions}` : baseInstructions, format,
     prompt: request.prompt, budget,
     ...(request.attachments ? { attachments: request.attachments } : {}),
-    historyMessages: projectSupervisorExecutedTurnHistory(projectLatestSettledConversationTurn(request.historyMessages) ?? []),
-    // Keep the source turn whole; exact admission rejects an oversized envelope.
+    historyMessages: projectSupervisorExecutedTurnHistory(projectLatestSettledConversationTurn(request.historyMessages) ?? [], request.sessionMemory),
+    // Measure the whole turn before considering a smaller view.
     historyRetention: "compaction_managed",
-    referenceMessages: [...skillMessages, ...(memory?.message ? [memory.message] : [])],
+    referenceMessages: [...skillMessages, ...(memory?.message ? [memory.message] : []), ...(presence ? [presence] : [])],
     ...(memory?.continuationMessages ? { continuationMessages: memory.continuationMessages } : {}),
     diagnostic: options.diagnostic, onEvent: request.onEvent,
     deferCompactionFailure: true,
   });
-  return { modelStep: SUPERVISOR_DECISION_MODEL_STEP, format, context };
+  // Passive references are optional. A requested lookup stays paired with its receipt and instructions.
+  const passive = memory?.message;
+  const policy = context.messages[0];
+  const optionalContextProjection = passive || presence ? (messages: readonly ChatMessage[]) =>
+    messages.filter(message => message !== passive && message !== presence).map(message =>
+      passive && message === policy && message.role === "system" ? { ...message, content: baseInstructions } : message) : undefined;
+  return { modelStep: SUPERVISOR_DECISION_MODEL_STEP, format, context, optionalContextProjection };
 }
 
 export async function runSupervisorProcedureGate(request: RequestExecutionScope, options: ProcedureGateContextOptions): Promise<{ decision: SupervisorProcedureGateDecision; steeringVersion: number }> {
@@ -151,14 +172,16 @@ export async function runSupervisorProcedureGate(request: RequestExecutionScope,
   const startedAt = Date.now();
   try {
     assertBoundModelStepSteeringCurrent(steering, options.boundSteeringVersion);
-    const input = buildSupervisorProcedureGateInput(request, { ...options, diagnostic });
+    const input = await prepareSupervisorProcedureGateInput(request, { ...options, diagnostic });
     traceDebug("runtime.supervisor", "model.started", {
       ...diagnostic, outputContract: input.format.name, messageCount: input.context.messages.length,
     });
     const accepted = await invokeStructuredModelStep({
       request, modelStep: SUPERVISOR_DECISION_MODEL_STEP,
       messages: input.context.messages, format: input.format,
-      boundSteeringVersion: options.boundSteeringVersion, contextRetention: "exact",
+      optionalContextProjection: input.optionalContextProjection,
+      boundSteeringVersion: options.boundSteeringVersion,
+      ...createSupervisorEntryHistory(request, options.boundSteeringVersion)(input.context),
       configuredInstructionPolicy: "omit",
       timeoutReason: "supervisor_decision_timeout", invalidOutputReason: "invalid_supervisor_decision",
       parse(text) {

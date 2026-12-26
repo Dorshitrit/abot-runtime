@@ -190,7 +190,6 @@ async function executeObservation(ledger: RoleCallLedger): Promise<string> {
     executionId: begun.effect.executionId,
     outcome: "succeeded",
     outcomeFingerprint: "succeeded",
-    observedEffect: "observation",
     summary: "Read one bounded target.",
     exactResult: {
       kind: "generic_capability_result_v1",

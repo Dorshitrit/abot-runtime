@@ -68,6 +68,8 @@ export async function restoreNormalInvocation(params: {
     resolved.binding.operation.operationId !== target.operation.operationId
   )
     throw invalid();
+  if ((source.registration.definition.pluginName || target.registration.definition.pluginName) &&
+      (source.registration !== target.registration || source.operation !== target.operation)) throw invalid();
   if (source.operation.effect !== target.operation.effect) throw invalid();
   for (const binding of [source, target]) {
     if (

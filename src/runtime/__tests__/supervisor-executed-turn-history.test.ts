@@ -11,6 +11,10 @@ import type { RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import { projectTurnExecutionReceipt } from "../request/turn-execution-receipt.js";
 import { snapshotRequestHistory } from "../session/request-history.js";
 import { buildSupervisorProcedureGateInput } from "../steps/supervisor-decision/procedure-gate.js";
+import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
+import { buildPlannerDecisionInput } from "../steps/planner-decision/input.js";
+import { projectRequestSource } from "../context/request-source.js";
+import { PLANNER_BRIEF_CALL } from "./support/planner-capability-brief-fixture.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 import { createProcedureOrchestrationFixture } from "./support/supervisor-procedure-orchestration-fixture.js";
 
@@ -59,6 +63,89 @@ test.each([
 test("only Supervisor history is rewritten: request history keeps the original text for other roles", () => {
   const [, reply] = snapshotRequestHistory(session(priorReply));
   expect(reply).toMatchObject({ content: priorReply.content, executionReceipt: receipt });
+});
+
+const historicalResult = {
+  executionId: "capability-execution-1", callId: "call-2", invocationAttempt: 1,
+  capabilityId: "execute_command", outcome: "succeeded", summary: "Stored in records/archive.txt",
+};
+
+function followUp(observationContent: string) {
+  const previous = session({ ...priorReply, observationContent });
+  const source = snapshotSessionMemorySource(previous);
+  const f = createProcedureOrchestrationFixture(() => ({ requiresProcedure: true }));
+  const request = deriveTestRequestExecutionScope(f.request, {
+    historyMessages: snapshotRequestHistory(previous),
+    sessionMemory: {
+      snapshot: () => ({ kind: "request_session_memory_v1", source, persistedCheckpointRevision: 0 }),
+      project: () => selectSessionMemoryProjection({ sessionId: "session", source }),
+      prepare: async () => { throw new Error("unexpected_compaction"); },
+    },
+  });
+  const gate = buildSupervisorProcedureGateInput(request, {
+    diagnostic: { requestId: request.requestId, modelStep: "supervisor.decision" },
+  });
+  const delegation = buildSupervisorDelegationInput(request, { toolResults: { sourceRevision: 0, results: [] } });
+  return { request, gate, delegation };
+}
+
+test("the Supervisor receives past evidence once without adding it to the child's conversation or current results", () => {
+  const { request, gate, delegation } = followUp(JSON.stringify({
+    kind: "runtime_supervisor_tool_observation_v1", requestId: "prior", results: [historicalResult],
+  }));
+  for (const { context } of [gate, delegation]) {
+    const history = context.messages.filter(({ role }) => role === "assistant");
+    expect(history).toHaveLength(1);
+    expect(JSON.parse(history[0]!.content)).toMatchObject({
+      authority: "prior_conversation", requestId: "prior", assistantResponse: priorReply.content,
+      toolObservation: { results: [historicalResult] },
+    });
+    expect(JSON.stringify(context.messages).split(historicalResult.summary)).toHaveLength(2);
+    expect(context.messages.at(-1)).toMatchObject({ role: "user", content: request.prompt });
+  }
+  const childSource = projectRequestSource({ ...request, modelStep: "worker.decision", callId: "call-2" });
+  expect(childSource.precedingTurn?.assistant.content).toBe(priorReply.content);
+  expect(JSON.stringify(childSource)).not.toContain(historicalResult.summary);
+});
+
+test("Planner receives the selected target in its objective without inheriting the other history", () => {
+  const { request } = followUp(JSON.stringify({
+    kind: "runtime_supervisor_tool_observation_v1", requestId: "prior",
+    results: [historicalResult, { ...historicalResult, executionId: "second", summary: "A separate observation." }],
+  }));
+  const objective = "Update records/archive.txt.";
+  const { context } = buildPlannerDecisionInput(request, {
+    call: { ...PLANNER_BRIEF_CALL, objective, workingDirectory: undefined },
+    availableChildRoleIds: ["worker"], toolResults: { sourceRevision: 0, results: [] },
+  });
+  const input = JSON.stringify(context.messages);
+  expect(input).toContain(objective);
+  expect(input).not.toContain(historicalResult.summary);
+  expect(input).not.toContain("A separate observation.");
+});
+
+test("a Supervisor receipt retains durable references and drops request-local handles", () => {
+  const page = { table: "Lists", start: 64 };
+  const references = [{ kind: "tool_target", target: JSON.stringify({ ...page, row: "r12345678" }) }];
+  const { delegation } = followUp(JSON.stringify({
+    kind: "runtime_supervisor_tool_observation_v1", requestId: "prior",
+    results: [{ ...historicalResult, capabilityId: "read_tables", references, summary: "The second page." }],
+  }));
+  const reply = delegation.context.messages.find(message => message.role === "assistant")!;
+  expect(JSON.parse(reply.content).toolObservation.results[0]).toMatchObject({
+    summary: "The second page.", references: [{ kind: "tool_target", target: JSON.stringify(page) }],
+  });
+});
+
+test.each([
+  ["other policy", "runtime_execution_tool_observation_v1", "prior", historicalResult],
+  ["other request", "runtime_supervisor_tool_observation_v1", "unrelated", historicalResult],
+  ["private result", "runtime_supervisor_tool_observation_v1", "prior", { ...historicalResult, adapterResult: {} }],
+] as const)("the Supervisor falls back to counts for %s", (_, kind, requestId, result) => {
+  const { delegation } = followUp(JSON.stringify({ kind, requestId, results: [result] }));
+  const reply = delegation.context.messages.find(message => message.role === "assistant")!;
+  expect(JSON.parse(reply.content).executedCapabilities).toEqual(receipt.capabilities);
+  expect(reply.content).not.toContain(historicalResult.summary);
 });
 
 const rootHistory = (reply: SessionMessage, scope?: "execution_agent") => selectSessionMemoryProjection({

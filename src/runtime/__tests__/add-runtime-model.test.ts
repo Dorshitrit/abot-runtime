@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { resolveModelInvocation } from "../../model-gateway/invocation-policy.js";
+import { loadRuntimeConfig } from "../config.js";
+import { loadRequestRunnerConfig } from "../config/runner/loader.js";
+import { createRequestModelPolicy } from "../config/runner/model-policy.js";
 import { createInitRuntimeValidationFixture } from "./support/init-runtime-validation-fixture.js";
 
 const rootDir = resolve(import.meta.dirname, "../../..");
@@ -117,7 +121,7 @@ describe("add-runtime-model", () => {
     });
   });
 
-  it("changes only the selected default when --default is explicit", async () => {
+  it("uses the new default for decisions and responses after local setup", async () => {
     const targetRoot = await fixtures.createInitializedConsumer();
     const runnerPath = join(targetRoot, "local", "request-runner.config.json");
     const runnerBefore = await readJson(runnerPath);
@@ -141,18 +145,30 @@ describe("add-runtime-model", () => {
         defaults: {
           ...asRecord(asRecord(runnerBefore.models).defaults),
           profileId: "luna",
+          steps: {
+            "supervisor.response": "luna",
+            "worker.result": "luna",
+            "execution.response": "luna",
+            "tool_payload.raw": "toolPayload.raw",
+          },
         },
       },
     });
     expect(asRecord(asRecord(runner.models).defaults).profileId).toBe("luna");
     expect(runner.schemaVersion).toBe(2);
     expect(asRecord(runner.stepDefaults)).toEqual({ timeoutMs: 90_000 });
-    expect(asRecord(asRecord(runner.models).defaults).steps).toEqual({
-      "supervisor.response": "default",
-      "worker.result": "default",
-      "execution.response": "default",
-      "tool_payload.raw": "toolPayload.raw",
+    const config = loadRuntimeConfig({
+      rootDir: targetRoot,
+      env: { LLM_RUNTIME_CONFIG_FILE: "local/runtime.config.json" },
     });
+    const modelPolicy = createRequestModelPolicy({
+      platformPolicy: config.models,
+      runnerConfig: loadRequestRunnerConfig(config.requestRunner),
+    });
+    for (const modelStep of ["execution.decision", "execution.response", "supervisor.response", "worker.result"] as const) {
+      const { profile } = resolveModelInvocation({ modelStep, modelPolicy, agentMode: "fast" });
+      expect(profile).toMatchObject({ id: "luna", provider: "openai" });
+    }
     const runtime = await readJson(
       join(targetRoot, "local", "runtime.config.json"),
     );
@@ -160,6 +176,38 @@ describe("add-runtime-model", () => {
       "default",
       "luna",
     ]);
+  });
+
+  it("follows a second default switch without rewriting custom, omitted or unrelated steps", async () => {
+    const targetRoot = await fixtures.createInitializedConsumer();
+    const runnerPath = join(targetRoot, "local", "request-runner.config.json");
+    const first = runAdd(targetRoot, [
+      "--profile", "first", "--provider", "openai", "--model", "first-model", "--default",
+    ]);
+    expect(first.status, first.stderr).toBe(0);
+    const runner = await readJson(runnerPath);
+    const defaults = asRecord(asRecord(runner.models).defaults);
+    defaults.steps = {
+      "supervisor.response": "default",
+      "execution.response": " first ",
+      "execution.decision": "first",
+      "tool_payload.raw": "toolPayload.raw",
+    };
+    await writeFile(runnerPath, JSON.stringify(runner));
+    const second = runAdd(targetRoot, [
+      "--profile", "second", "--provider", "anthropic", "--model", "claude-haiku-5-5", "--default",
+    ]);
+    expect(second.status, second.stderr).toBe(0);
+    const updated = await readJson(runnerPath);
+    expect(asRecord(updated.models).defaults).toEqual({
+      profileId: "second",
+      steps: {
+        "supervisor.response": "default",
+        "execution.response": "second",
+        "execution.decision": "first",
+        "tool_payload.raw": "toolPayload.raw",
+      },
+    });
   });
 
   it("updates a legacy v1 default without adding schema or step declarations", async () => {
@@ -199,6 +247,12 @@ describe("add-runtime-model", () => {
         defaults: {
           ...asRecord(asRecord(before.models).defaults),
           profileId: "luna",
+          steps: {
+            ...asRecord(asRecord(asRecord(before.models).defaults).steps),
+            "supervisor.response": "luna",
+            "worker.result": "luna",
+            "execution.response": "luna",
+          },
         },
       },
     });

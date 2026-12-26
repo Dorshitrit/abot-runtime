@@ -228,8 +228,9 @@ describe("init-runtime", () => {
         timeoutMs: provider === "openai" ? 300_000 : 90_000,
         source: provider === "openai" ? "model_calibration" : "runner",
       });
+      expect(loadedRunner.steps["capability.controls"].timeoutMs).toBe(180_000);
       const otherStepTimeouts = Object.entries(loadedRunner.steps)
-        .filter(([stepId]) => stepId !== "context.compact")
+        .filter(([stepId]) => stepId !== "context.compact" && stepId !== "capability.controls")
         .map(([, step]) => step.timeoutMs);
       expect(new Set(otherStepTimeouts)).toEqual(new Set([90_000]));
       const expectedResponseMethodologyRefs = [

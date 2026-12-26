@@ -76,11 +76,9 @@ function hasConflictingFileOutputReceipt(
 
 function canPublishFileOutput(
   result: ToolExecutionResult,
-  effect: ToolNormalInvocationEffect,
+  effect?: ToolNormalInvocationEffect,
 ): boolean {
-  if (!result.ok) return false;
-  if (result.data?.mutationEvidence !== true) return false;
-  return effect !== "read_only";
+  return result.ok && effect !== "read_only";
 }
 
 function omitReservedFileOutput(
@@ -123,7 +121,7 @@ export function createFileOutputPresentation(
     finish(
       result: ToolExecutionResult,
       metadata: ToolEventMetadata | undefined,
-      effect: ToolNormalInvocationEffect,
+      effect?: ToolNormalInvocationEffect,
     ): ToolEventMetadata | undefined {
       finished = true;
       const base = omitReservedFileOutput(metadata);

@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import {
-  createWorkerControlsFusionFixture, FUSION_CAPABILITY,
-} from "./support/worker-controls-fusion-fixture.js";
+  createWorkerControlsFixture, STAGED_CAPABILITY,
+} from "./support/worker-controls-fixture.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -18,14 +18,13 @@ type Reply = "timeout" | "invalid" | "valid";
 const controls = { query: "assigned query", maxItems: 5 };
 const selection = {
   action: "invoke_capability",
-  capabilityId: FUSION_CAPABILITY.capabilityId,
+  capabilityId: STAGED_CAPABILITY.capabilityId,
   intent: "Observe the requested items.",
+  operationObjective: "Return up to five items matching the assigned query.",
 };
 
 async function runStagedWorker(replies: readonly Reply[]) {
-  const fixture = await createWorkerControlsFusionFixture([
-    { ...FUSION_CAPABILITY, controlsRefinement: undefined },
-  ]);
+  const fixture = await createWorkerControlsFixture();
   const signals: AbortSignal[] = [];
   fixture.invoke.mockImplementation(async (input) => {
     if (input.modelStep === "worker.decision") {

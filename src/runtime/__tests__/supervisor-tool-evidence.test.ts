@@ -148,7 +148,7 @@ test("a root-owned exact result remains eligible alongside child evidence and re
   });
   const executionId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
   await commit(f.ledger, { authority: "runtime", type: "settle_capability_execution",
-    callId: root.callId, executionId, outcome: "succeeded", observedEffect: "observation",
+    callId: root.callId, executionId, outcome: "succeeded",
     summary: "Root observed an independent result.", outcomeFingerprint: "succeeded",
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
       ok: true, payload: { content: "ROOT_RAW_EXACT_BODY" } },
@@ -258,7 +258,7 @@ async function fixture(throughPlanner = false) {
     const executionId = base.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
     ids.push(executionId);
     await commit(base.ledger, { authority: "runtime", type: "settle_capability_execution",
-      callId: base.call.callId, executionId, outcome: "succeeded", observedEffect: "observation",
+      callId: base.call.callId, executionId, outcome: "succeeded",
       summary, outcomeFingerprint: "succeeded", content: output,
       exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
         result: { tool: "read", ok: true, producedNewInformation: true, content: output } },

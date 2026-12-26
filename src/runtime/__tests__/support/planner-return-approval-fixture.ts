@@ -9,10 +9,7 @@ import {
   deriveTestRequestExecutionScope,
   rebindTestRequestExecutionPolicy,
 } from "./request-execution-scope.js";
-import {
-  supervisorFormatName,
-  withSupervisorPreparation,
-} from "./supervisor-model-phases.js";
+import { withSupervisorPreparation } from "./supervisor-model-phases.js";
 
 export const plannerObjective = "Coordinate the exact original target action.";
 export const workerObjective = "Observe the original target and report its outcome.";
@@ -32,8 +29,6 @@ export function createPlannerReturnApprovalFixture(approved: boolean) {
   let workerCount = 0;
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(
     withSupervisorPreparation(async (input) => {
-      if (supervisorFormatName(input) === "supervisor_working_directory")
-        return { text: JSON.stringify({ workingDirectory: "." }), meta: {} };
       if (input.modelStep === "supervisor.decision") {
         routeCount += 1;
         return {

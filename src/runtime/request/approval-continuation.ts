@@ -63,11 +63,10 @@ export function validateRequestApprovalContinuation(
   });
   // Validate every returning caller as well as the leaf before an approved
   // effect can run. Unrelated, already settled calls are not resumed.
-  const hasCurrentCapabilityCatalog = capabilities !== undefined;
-  if (!hasCurrentCapabilityCatalog) return;
   assertFilePayloadApprovalCompatible({
-    head: ledger.current(), call, group: continuation.preparedGroup, capabilities,
+    head: ledger.current(), call, group: continuation.preparedGroup,
   });
+  if (!capabilities) return;
   const resumedCalls = [
     ...continuation.callers.map((cursor) => cursor.callerCall),
     call,

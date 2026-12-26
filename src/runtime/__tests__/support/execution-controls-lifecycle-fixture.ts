@@ -50,13 +50,16 @@ export function executionControlsLifecycleFixture(options: {
     summary: "Apply one explicitly selected target.",
     effect: "mutation" as const,
     catalogGroups: ["files"],
+    // EA selects the scope. The required target still needs controls refinement.
+    selectionControlIds: ["scope"],
     controls: {
       type: "object" as const,
       additionalProperties: false as const,
       properties: {
+        scope: { type: "string" as const, minLength: 1, maxLength: 30 },
         target: { type: "string" as const, minLength: 1, maxLength: 200 },
       },
-      required: ["target"],
+      required: ["scope", "target"],
     },
   };
   function prepared(
@@ -86,7 +89,6 @@ export function executionControlsLifecycleFixture(options: {
         performed(executionId, controls);
         return {
           outcome: "succeeded",
-          observedEffect: "mutation",
           summary: `Applied ${controls.target}.`,
           exactResult: {
             kind: "generic_capability_result_v1",
@@ -127,7 +129,6 @@ export function executionControlsLifecycleFixture(options: {
     WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]
   >(async () => ({
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: `Target ${TARGET}.`,
     content: `${RAW_EVIDENCE}:${"source detail ".repeat(700)}:${TARGET}`,
     references: [{ kind: "tool_target", target: TARGET }],
@@ -181,6 +182,7 @@ export function executionControlsLifecycleFixture(options: {
       return encode({
         action: "invoke_capability",
         capabilityId: descriptor.capabilityId,
+        selectionControls: { scope: "project" },
         operationObjective: `Apply only ${TARGET}.`,
         controlsEvidenceExecutionIds: needsSource
           ? ["capability-execution-1"]

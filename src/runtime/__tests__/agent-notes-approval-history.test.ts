@@ -69,6 +69,8 @@ test.each([false, true])("approval resume keeps Notes out of history after acces
       toolPermissionMode: "ask", agentMode: "reasoning", modelPreference: { profileId: "scripted", scope: "all" },
     }, { durableApprovals: true, approvalAvailable: true }], peer);
     expect(outcome).toMatchObject({ kind: "awaiting_approval" });
+    const beforeResume = script.invoke.mock.calls.length;
+    expect(JSON.stringify(script.invoke.mock.calls.at(-1)![0].format)).toContain("search_local_data");
     expect(JSON.stringify(script.invoke.mock.calls[2]![0].messages)).toContain(details);
     expect(await db.query({ kind: "notes" })).toMatchObject({ notes: "New summary" });
     const [approval] = await owner.call("request.approvals", [sessionId], peer) as LocalPendingToolApproval[];
@@ -81,6 +83,10 @@ test.each([false, true])("approval resume keeps Notes out of history after acces
     expect(result).toEqual({ accepted: true });
     await owner.whenIdle?.();
     script.assertComplete();
+    // The unrelated marker can resume, but only one search source is still authorized.
+    const resumed = script.invoke.mock.calls[beforeResume]![0];
+    expect(resumed.modelStep).toBe("execution.decision");
+    expect(JSON.stringify(resumed.format)).not.toContain("search_local_data");
     const session = await owner.call("sessions.getSessionById", [sessionId], peer) as SessionRecord;
     const history = projectExecutionHistoryContent(session.messages.at(-1)!);
     expect(history).toContain("Reusable marker");

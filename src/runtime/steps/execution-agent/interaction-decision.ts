@@ -1,4 +1,3 @@
-import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
 import {
   USER_INTERACTION_TEXT_MAX_LENGTH,
   type UserInteractionProposal,
@@ -7,14 +6,31 @@ import type {
   ExecutionAgentDecisionContractOptions,
   ExecutionAgentDecisionParseResult,
 } from "./contracts.js";
+import { READ_RESULT_LINES_ACTION, SEARCH_RESULT_TEXT_ACTION } from "./result-range-contract.js";
 
 const INTERACTION_ACTIONS = new Set([
-  "search_tools", "recall_memory", "read_skills",
+  "search_tools", "search_local_data", "recall_memory", "read_skills",
   "invoke_capability", "invoke_capabilities", "invoke_planner", "invoke_auditor",
 ]);
 
 function canAttachExecutionInteraction(action: unknown, referenceAction?: string): boolean {
   return typeof action === "string" && (action === referenceAction || INTERACTION_ACTIONS.has(action));
+}
+
+function isEmptyUpdate(value: unknown): boolean {
+  if (value == null) return true;
+  if (typeof value === "string") return !value.trim();
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value !== "object") return false;
+  const proposal = value as Record<string, unknown>;
+  if (Object.keys(proposal).some(key => key !== "kind" && key !== "text")) return false;
+  if (proposal.kind != null && proposal.kind !== "message") return false;
+  return proposal.text == null || (typeof proposal.text === "string" && !proposal.text.trim());
+}
+
+/** These decisions stay inside the agent and have no user-facing delivery step. */
+function isInternalObservation(action: unknown): boolean {
+  return action === READ_RESULT_LINES_ACTION || action === SEARCH_RESULT_TEXT_ACTION || action === "run_notes";
 }
 
 function nullableInteractionSchema(): Record<string, unknown> {
@@ -59,35 +75,25 @@ export function addExecutionInteractionSchemas(
 }
 
 export function parseDecisionWithInteraction(
-  text: string,
+  record: Record<string, unknown>,
   options: ExecutionAgentDecisionContractOptions,
   parseAction: (
-    text: string,
+    action: Record<string, unknown>,
     options: ExecutionAgentDecisionContractOptions,
   ) => ExecutionAgentDecisionParseResult,
 ): ExecutionAgentDecisionParseResult {
-  let decoded: unknown;
-  try {
-    decoded = JSON.parse(text.trim());
-  } catch {
-    return parseAction(text, options);
-  }
-  const record = readStructuredDecisionEnvelope(decoded);
-  if (!record || !Object.hasOwn(record, "interaction"))
-    return parseAction(text, options);
+  if (!Object.hasOwn(record, "interaction")) return parseAction(record, options);
+  const { interaction: proposal, ...action } = record;
+  if (isEmptyUpdate(proposal) || isInternalObservation(record.action)) return parseAction(action, options);
   if (options.allowUserInteraction !== true)
     return rejectInteraction("User interactions are unavailable for this decision.");
   if (!canAttachExecutionInteraction(record.action, options.referenceAction?.name))
-    return rejectInteraction("Only a nonterminal execution action may include interaction.");
-  const interaction = record.interaction === null
-    ? undefined
-    : parseMessageProposal(record.interaction);
-  if (record.interaction !== null && !interaction)
+    return rejectInteraction("Only an action offering interaction may include a user update.");
+  const interaction = parseMessageProposal(proposal);
+  if (!interaction)
     return rejectInteraction("interaction must be null or one bounded message with kind and text.");
-  const { interaction: _proposal, ...action } = record;
-  const parsed = parseAction(JSON.stringify({ decision: action }), options);
+  const parsed = parseAction(action, options);
   if (!parsed.ok) return parsed;
-  if (!interaction) return parsed;
   return {
     ok: true,
     decision: Object.freeze({ ...parsed.decision, interaction }),

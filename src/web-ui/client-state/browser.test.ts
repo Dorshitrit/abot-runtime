@@ -70,7 +70,6 @@ test("fresh browser and different server port retain acknowledged preferences an
   await preferences.saveEnvironmentId("prod");
   await preferences.saveSessionIdForEnvironment("prod", "saved-chat");
   await preferences.saveLastToolPermissionMode("full_plus");
-  await preferences.saveSessionModes({ "saved-chat": { toolPermissionMode: "ask", savedAt: 1 } });
   await preferences.saveModelPreferences({ "saved-chat": "chosen-model" }, { prod: "chosen-model" });
   await first.client.setItem("abot.spark.launcher.position.v1", '{"x":90,"y":120}');
   await createHomeGuidancePreferences(first.client).markReviewed("prod", { id: "memory", updatedAt: "v1" });
@@ -83,6 +82,8 @@ test("fresh browser and different server port retain acknowledged preferences an
   vi.stubGlobal("localStorage", { getItem() { throw new Error("Old storage must not be read"); } });
   const second = await serve(directory);
   expect(second.url).not.toBe(first.url);
+  expect(second.client.getItem("abot-web.lastToolPermissionMode")).toBe("full_plus");
+  expect(second.client.getItem("abot-web.sessionModes")).toBeNull();
   expect(JSON.parse(second.client.getItem("abot-web.pinnedSessions"))).toEqual(["saved-chat"]);
   expect(createServerComposerQueue(second.client).peek({ environmentId: "prod", sessionId: "saved-chat" })).toMatchObject({ text: "Keep this text", toolPermissionMode: "ask" });
   expect(second.client.snapshot()).toEqual(first.client.snapshot());

@@ -1,10 +1,13 @@
 import { expect, test } from "vitest";
+import { projectAnthropicFormat } from "../../model-gateway/structured-output/projection.js";
+import { validateJsonSchemaValue } from "../model/json-schema-value.js";
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../model-gateway/types.js";
 import { invokeStructuredModelStep } from "../model/invoke-structured-step.js";
 import type { CapabilityDescriptor } from "../orchestration/capability-adapters/index.js";
 import { createExecutionAgentDecisionFormat, parseExecutionAgentDecisionOutput } from "../steps/execution-agent/index.js";
 import { resolveExecutionDecisionRepairFormat } from "../steps/execution-agent/decision-repair-format.js";
 import { parseStableExecutionAgentDecisionOutput } from "../steps/execution-agent/stable-decision-wire.js";
+import { projectStableExecutionDecisionFormat } from "../steps/execution-agent/stable-decision-format.js";
 import { createControlsEvidenceFixture } from "./support/execution-controls-evidence-fixture.js";
 
 const reader = {
@@ -28,6 +31,57 @@ const selection = {
 const extras = { controlsEvidenceExecutionIds: [], operationObjective: "discard this free-form value" };
 const wire = (decision: Record<string, unknown>) => JSON.stringify({ decision });
 
+test("an unreadable decision can be repaired in a single complete provider response", async () => {
+  const f = await createControlsEvidenceFixture();
+  const offered = { ...contract, maxBatchCapabilityExecutions: 2 };
+  const initial = createExecutionAgentDecisionFormat(offered);
+  const rejected = JSON.stringify({ decision: '{"action":"invoke_capability","capabilityId":"' });
+  f.invoke.mockResolvedValueOnce({ text: rejected, meta: {} })
+    .mockResolvedValueOnce({ text: wire(selection), meta: {} });
+  const result = await invokeStructuredModelStep({
+    request: f.request, modelStep: "execution.decision", format: initial,
+    messages: [{ role: "user", content: "Inspect the selected range." }],
+    timeoutReason: "decision timeout", invalidOutputReason: "invalid decision",
+    parse: (text, _signal, repair) => parseExecutionAgentDecisionOutput(text, offered, repair === "json_schema_violation"),
+    resolveRepairFormat: resolveExecutionDecisionRepairFormat,
+  });
+  expect(f.invoke).toHaveBeenCalledTimes(2);
+  const attempt = f.invoke.mock.calls[1]![0].format as ModelGatewayJsonSchemaFormat;
+  const projected = projectAnthropicFormat(attempt);
+  if (projected.transport !== "json_output") throw new Error("expected a projected repair");
+  expect(projected.subsetIndex).toBe(0);
+  expect(validateJsonSchemaValue(projected.schema, { decision: selection })).toBeUndefined();
+  expect(validateJsonSchemaValue(projected.schema, { decision: {
+    action: selection.action, capabilityId: reader.capabilityId,
+  } })).toBeDefined();
+  expect(projectAnthropicFormat(attempt, { isRefusedResponseSchema: schema =>
+    JSON.stringify(schema) === JSON.stringify(projected.schema),
+  })).toMatchObject({ transport: "json_output", subsetIndex: 1 });
+  expect(result).toMatchObject(selection);
+  expect(f.ledger.current().state.capabilityExecutions).toHaveLength(0);
+});
+
+test.each(["stable", "standard"])("%s batch repair restores order only on the repair attempt", mode => {
+  const offered = { ...contract, maxBatchCapabilityExecutions: 2 };
+  const stable = projectStableExecutionDecisionFormat(offered, offered.capabilities);
+  const parse = (invocations: unknown, repair = true) => {
+    const text = wire({ action: "invoke_capabilities", invocations });
+    return mode === "stable" ? parseStableExecutionAgentDecisionOutput(text, offered, stable, repair)
+      : parseExecutionAgentDecisionOutput(text, offered, repair);
+  };
+  const first = { capabilityId: reader.capabilityId, selectionControls: selection.selectionControls };
+  const second = { ...first, selectionControls: { ...first.selectionControls, start_line: 50 } };
+  const batch = { first, remaining: [second] };
+  const canonical = parse([first, second], false);
+  expect(canonical.ok).toBe(true);
+  expect(parse(batch)).toEqual(canonical);
+  expect(parse(batch, false).ok).toBe(false);
+  expect(parse({ first, remaining: [] }).ok).toBe(false);
+  expect(parse({ first, remaining: [second, first] }).ok).toBe(false);
+  expect(parse({ ...batch, extra: first }).ok).toBe(false);
+  expect(parse({ first, remaining: [{ ...second, capabilityId: "unknown" }] }).ok).toBe(false);
+});
+
 test("accepts unused evidence on the first decision and returns the original selection", async () => {
   const f = await createControlsEvidenceFixture();
   f.invoke.mockResolvedValueOnce({ text: wire({ ...selection, controlsEvidenceExecutionIds: ["unused"] }), meta: {} });
@@ -42,10 +96,50 @@ test("accepts unused evidence on the first decision and returns the original sel
   expect(accepted).not.toHaveProperty("controlsEvidenceExecutionIds");
 });
 
+test("unused null fields do not spend a repair call or replace a required selection", async () => {
+  const f = await createControlsEvidenceFixture();
+  const proposed = { ...selection, invocations: null, decision_note: null };
+  f.invoke.mockResolvedValueOnce({ text: wire(proposed), meta: {} });
+  const accepted = await invokeStructuredModelStep({
+    request: f.request, modelStep: "execution.decision", format,
+    messages: [{ role: "user", content: "Inspect the selected range." }],
+    timeoutReason: "decision timeout", invalidOutputReason: "invalid decision",
+    parse: text => parseStableExecutionAgentDecisionOutput(text, contract, format),
+  });
+  expect(f.invoke).toHaveBeenCalledTimes(1);
+  expect(accepted).toMatchObject(selection);
+  expect(accepted).not.toHaveProperty("invocations");
+  expect(accepted).not.toHaveProperty("decision_note");
+  expect(parseExecutionAgentDecisionOutput(wire({ ...proposed, selectionControls: null }), contract).ok).toBe(false);
+});
+
+test("only absent values disappear from the explanation of a rejected proposal", () => {
+  for (const value of [false, 0, "", "null", [], {}, { path: "other.txt" }]) {
+    const rejected = parseExecutionAgentDecisionOutput(wire({ ...selection, unused: null, constraint: value }), contract);
+    if (rejected.ok) throw new Error("unexpected_selection");
+    expect(JSON.parse(rejected.repairReference!)).toMatchObject({ unexpectedFields: ["constraint"] });
+  }
+});
+
+test("a later null cannot hide a duplicate constraint or a competing decision", () => {
+  const duplicate = wire({ ...selection, constraint: null }).replace('"constraint":null', '"constraint":1,"constraint":null');
+  for (const text of [duplicate, wire({ ...selection, decision: null }), JSON.stringify({ decision: selection, extra: null })]) {
+    expect(parseExecutionAgentDecisionOutput(text, contract).ok).toBe(false);
+    expect(parseStableExecutionAgentDecisionOutput(text, contract, format).ok).toBe(false);
+  }
+});
+
+test("unwrapping interaction must not turn an overflowing constraint into an absent field", () => {
+  const options = { ...contract, allowUserInteraction: true };
+  const text = wire({ ...selection, interaction: null, constraint: 1 }).replace('"constraint":1', '"constraint":1e400');
+  expect(parseExecutionAgentDecisionOutput(text, options).ok).toBe(false);
+  expect(parseStableExecutionAgentDecisionOutput(text, options, createExecutionAgentDecisionFormat(options)).ok).toBe(false);
+});
+
 test("repair exposes the previous valid selection once and still validates every proposed correction", async () => {
   const f = await createControlsEvidenceFixture();
   const invalid = { ...selection, ...extras, selectionControls: { path: 42, start_line: 25 } };
-  f.invoke.mockResolvedValueOnce({ text: wire({ ...selection, ...extras }), meta: {} })
+  f.invoke.mockResolvedValueOnce({ text: wire({ ...selection, ...extras, unused: null }), meta: {} })
     .mockResolvedValueOnce({ text: wire(invalid), meta: {} })
     .mockResolvedValueOnce({ text: wire(selection), meta: {} });
   const messages: ChatMessage[] = [{ role: "user", content: "Inspect the existing file." }];

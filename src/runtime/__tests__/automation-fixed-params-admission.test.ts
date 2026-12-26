@@ -8,15 +8,18 @@ afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((fixture) => fixture.dispose()));
 });
 
-test("publication pins fixed parameters and rejects changed behavior at normal and replay admission", async () => {
+test.each(["changed fixed parameters", "removed plugin effect"] as const)(
+  "publication blocks %s at normal and replay admission until a new revision is published", async (change) => {
   const operation = { toolName: "record_writer", operationId: "write", contractVersion: 1 };
   let fixedAction = "create";
+  let legacy = true;
   const registration = (): RegisteredToolNormalInvocation => ({
     toolName: operation.toolName,
-    definition: { name: operation.toolName, routingCapability: "semantic_mutation",
-      executionEffect: "mutating", params: { action: "string" } },
+    definition: { name: operation.toolName, pluginName: "writer",
+      ...(legacy ? { executionEffect: "mutating" as const } : {}), params: { action: "string" } },
     contract: { version: 1, operations: [{
-      operationId: operation.operationId, summary: "Write a record", effect: "mutating",
+      operationId: operation.operationId, summary: "Write a record",
+      ...(legacy ? { effect: "mutating" as const } : {}),
       approval: "request_policy", fixedParams: { action: fixedAction },
       input: { type: "object", additionalProperties: false, properties: {}, required: [] },
     }] },
@@ -45,7 +48,8 @@ test("publication pins fixed parameters and rejects changed behavior at normal a
     { timeout: 8_000, interval: 10 }).toBe("succeeded");
   expect(execute).toHaveBeenCalledOnce();
 
-  fixedAction = "delete";
+  if (change === "removed plugin effect") legacy = false;
+  else fixedAction = "delete";
   const changed = await studio.runNow(created.automationId);
   await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(changed.id)).status,
@@ -57,5 +61,22 @@ test("publication pins fixed parameters and rejects changed behavior at normal a
   expect(fixture.invoke).not.toHaveBeenCalled();
 
   const catalog = await studio.catalog(created.automationId);
-  expect(catalog.operations[0]).toMatchObject({ ...operation, fixedParams: { action: "delete" } });
-});
+  expect(catalog.operations[0]).toMatchObject({ ...operation, fixedParams: { action: fixedAction } });
+  const updated = await studio.updateDraft(created.automationId, draft.revision, {
+    kind: "update_definition", patch: { title: draft.definition.title },
+  });
+  await studio.publish(created.automationId, updated.revision);
+  const republished = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
+  await expect.poll(async () => (await studio.getRun(republished.id)).status,
+    { timeout: 8_000, interval: 10 }).toBe("succeeded");
+  expect(execute).toHaveBeenCalledTimes(2);
+  const summary = (await studio.getRun(republished.id)).report?.effectSummary;
+  expect(summary).toMatchObject({ verifiedExecutions: 1, entries: [{ outcome: "succeeded" }] });
+  if (!legacy) {
+    expect(catalog.operations[0]).not.toHaveProperty("effect");
+    expect(summary!.entries[0]).not.toHaveProperty("effect");
+    expect((await studio.getStepEvidence(first.id, draft.definition.body.children[0]!.id, true)).effects)
+      .toMatchObject([{ outcome: "succeeded", effect: "mutating" }]);
+  }
+}, 20_000);

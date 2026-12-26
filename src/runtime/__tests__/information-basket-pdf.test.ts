@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import { extractBasketPdfText } from "../information-basket/pdf-source-reader.js";
 import { configureBasket, createBasketFixture, waitForBasketSource } from "./support/information-basket-fixture.js";
-import { platformDocument } from "./document-reader-platform-fixtures.js";
+import { informationBasketDocument } from "./support/information-basket-document-fixture.js";
 
 const fixtures: Awaited<ReturnType<typeof createBasketFixture>>[] = [];
 afterEach(async () => {
@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 describe("Information Basket PDF sources", () => {
   test("the source runtime extracts PDF text under tsx and retains invalid-content errors", async () => {
-    const { bytes, expected } = await platformDocument("pdf");
+    const { bytes, expected } = await informationBasketDocument("pdf");
     const readerUrl = new URL("../information-basket/pdf-source-reader.ts", import.meta.url).href;
     const script = [
       "const { extractBasketPdfText } = await import(" + JSON.stringify(readerUrl) + ");",
@@ -37,7 +37,7 @@ describe("Information Basket PDF sources", () => {
   }, 35_000);
 
   test("extracts a real PDF through an isolated process and indexes/reads its original", async () => {
-    const { bytes, expected } = await platformDocument("pdf");
+    const { bytes, expected } = await informationBasketDocument("pdf");
     expect(await extractBasketPdfText(Buffer.from(bytes))).toContain(expected);
     const fixture = await createBasketFixture();
     fixtures.push(fixture);
@@ -52,7 +52,7 @@ describe("Information Basket PDF sources", () => {
   }, 20_000);
 
   test("settles active cancellation only after stopping its parser process", async () => {
-    const { bytes } = await platformDocument("pdf");
+    const { bytes } = await informationBasketDocument("pdf");
     const controller = new AbortController();
     const pending = extractBasketPdfText(Buffer.from(bytes), controller.signal);
     controller.abort();

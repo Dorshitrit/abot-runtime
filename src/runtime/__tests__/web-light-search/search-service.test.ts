@@ -45,7 +45,6 @@ describe("Light search service evidence and bounded crawling", () => {
     });
     expect(result).toMatchObject({
       ok: true,
-      producedNewInformation: true,
       data: {
         hasData: true,
         itemCount: 1,
@@ -58,9 +57,10 @@ describe("Light search service evidence and bounded crawling", () => {
             cache: { hits: 0, misses: 2 },
           },
         },
-        observationMeta: { kind: "volatile_external", carryPolicy: "never" },
       },
     });
+    expect(result).not.toHaveProperty("data.observationMeta");
+    expect(result).not.toHaveProperty("producedNewInformation");
     expect(fixture.requests.map(({ url }) => url)).toEqual([
       "https://publisher.example/robots.txt",
       source.entryUrls[0],

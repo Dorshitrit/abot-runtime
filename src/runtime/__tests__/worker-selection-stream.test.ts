@@ -22,6 +22,7 @@ const selection = {
 } as const;
 const item = {
   capabilityId: capability.capabilityId, intent: 'Check the source with "quoted" text } ] {.',
+  operationObjective: "Read the first section of the selected source.",
   selectionControls: { resource: 'אבוט\\"{}' },
 };
 const copies = (entry: unknown, n = 8) => Array.from({ length: n }, () => entry);
@@ -30,7 +31,8 @@ const direct = (invocations: unknown[]) => JSON.stringify({ decision: { action: 
 test.each([1, 7, 4096])("direct selections are compared as complete objects across %i-character chunks", size => {
   const notify = vi.fn();
   const detector = new StreamArrayRepetition(workerSelectionStreamPolicy(selection, "direct")!, notify);
-  const reordered = { selectionControls: item.selectionControls, intent: item.intent, capabilityId: item.capabilityId };
+  const reordered = { selectionControls: item.selectionControls, operationObjective: item.operationObjective,
+    intent: item.intent, capabilityId: item.capabilityId };
   const prefix = direct([...copies(item, 7), reordered]).slice(0, -4);
   for (let i = 0; i < prefix.length; i += size) detector.accept(prefix.slice(i, i + size));
   expect(notify).not.toHaveBeenCalled();
@@ -38,12 +40,13 @@ test.each([1, 7, 4096])("direct selections are compared as complete objects acro
   expect(notify).toHaveBeenCalledExactlyOnceWith(8, true);
 });
 
-test("different targets or intents, interrupted runs and lookalike text outside the selected array pass", () => {
+test("different targets, objectives or intents and lookalike text outside the selected array pass", () => {
   const notify = vi.fn();
   const detector = new StreamArrayRepetition(workerSelectionStreamPolicy(selection, "fused")!, notify);
   const invocations = [
     ...Array.from({ length: 100 }, (_, i) => ({ ...item, selectionControls: { resource: String(i) } })),
     ...copies(item, 7), { ...item, intent: "Check a different section." }, ...copies(item, 7),
+    { ...item, operationObjective: "Read the next section of the selected source." }, ...copies(item, 7),
   ];
   detector.accept(JSON.stringify({
     extra: { selection: { invocations: copies(item) } },
@@ -60,7 +63,8 @@ test("observe repeated intent without a bound target, then still detect a later 
   const deferred = { ...capability, capabilityId: "sample.deferred", selectionControlIds: [] };
   const policy = workerSelectionStreamPolicy({ ...selection, availableCapabilities: [capability, deferred] }, "direct")!;
   const detector = new StreamArrayRepetition(policy, notify);
-  detector.accept(direct([...copies({ capabilityId: deferred.capabilityId, intent: item.intent }, 94), ...copies(item)]));
+  const unbound = { capabilityId: deferred.capabilityId, intent: item.intent, operationObjective: item.operationObjective };
+  detector.accept(direct([...copies(unbound, 94), ...copies(item)]));
   expect(notify.mock.calls).toEqual([[8, false], [8, true]]);
 });
 

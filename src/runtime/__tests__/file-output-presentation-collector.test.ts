@@ -18,8 +18,6 @@ const successfulMutation = {
   tool: "write_file",
   ok: true,
   content: "saved",
-  producedNewInformation: true,
-  data: { mutationEvidence: true },
 };
 
 function rootIdentity(path: string) {
@@ -181,14 +179,26 @@ describe("file output origin collector", () => {
   });
 
   test.each([
+    { ok: true, reported: true, published: true },
+    { ok: true, reported: false, published: false },
+    { ok: false, reported: true, published: false },
+    { ok: false, reported: false, published: false },
+  ])("plugin file output requires both success ($ok) and a valid report ($reported)", ({
+    ok, reported, published,
+  }) => {
+    for (const data of [undefined, { mutationEvidence: false }, { mutationEvidence: true }]) {
+      const { collector, report } = fixture();
+      if (reported) collector.report(report);
+      const receipt = collector.finish({ ...successfulMutation, ok, data }, undefined);
+      if (published) expect(receipt?.fileOutput).toMatchObject({ relativePath: "report.txt" });
+      else expect(receipt).toBeUndefined();
+    }
+  });
+
+  test.each([
     {
       label: "failed mutation",
       result: { ...successfulMutation, ok: false },
-      effect: "mutating" as const,
-    },
-    {
-      label: "no-op mutation",
-      result: { ...successfulMutation, data: { mutationEvidence: false } },
       effect: "mutating" as const,
     },
     {

@@ -2,7 +2,7 @@ import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { ModelStep } from "../../../shared/model-steps.js";
 import type { RootAuthoredResponse } from "../../long-term-memory/contracts.js";
 import { invokeStructuredModelStep } from "../../model/invoke-structured-step.js";
-import type { ModelStepContextCompactionController } from "../../model/model-step-port.js";
+import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "../../model/model-step-port.js";
 import type { BoundRequestModelInvocationContext } from "../../request/contracts.js";
 import {
   parseRootAuthoredResponse,
@@ -19,6 +19,7 @@ export function invokeRootAuthoredResponse(params: {
   timeoutReason: string;
   invalidOutputReason: string;
   contextCompaction?: ModelStepContextCompactionController;
+  optionalContextProjection?: ModelStepOptionalContextProjection;
   maxResponseChars?: number;
   validateFinalResponse?: RootFinalResponseValidator;
   memoryAuthoringContext?: ConversationMemoryAuthoringContext;
@@ -27,8 +28,9 @@ export function invokeRootAuthoredResponse(params: {
     request: params.request,
     boundSteeringVersion: params.boundSteeringVersion,
     modelStep: params.modelStep,
-    format: createRootAuthoredResponseFormat(params.maxResponseChars),
+    format: createRootAuthoredResponseFormat(params.maxResponseChars, params.memoryAuthoringContext),
     messages: params.messages,
+    optionalContextProjection: params.optionalContextProjection,
     timeoutReason: params.timeoutReason,
     invalidOutputReason: params.invalidOutputReason,
     ...(params.contextCompaction

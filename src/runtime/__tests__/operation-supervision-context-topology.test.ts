@@ -330,7 +330,6 @@ async function commitObservation(ledger: RoleCallLedger): Promise<void> {
     callId: call.callId,
     executionId: execution.executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "Observed the exact target.",
     exactResult: exactResult(),
     outcomeFingerprint: OUTCOME_FINGERPRINT,

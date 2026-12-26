@@ -1,3 +1,5 @@
+import { LOCAL_NAME_SEARCH_PROTOCOL } from "../../../../capabilities/local-name-search.js";
+import { projectLocalNameResult } from "./local-name-result.js";
 import {
   resolveApprovalBeforeDispatch, steeringDispatchRejection,
 } from "./steering-admission.js";
@@ -7,7 +9,6 @@ import {
   createRegisteredToolResultBudget,
   assertRegisteredToolResultMetadataFits,
 } from "./result-budget.js";
-import { projectOperationInputReferences } from "../../registered-tool-worker-capabilities/operation-input-references.js";
 import { randomUUID } from "node:crypto";
 import {
   buildToolCompletedEventActions,
@@ -120,12 +121,10 @@ export function createPreparedNormalInvocation(params: {
       executorIdentity?: ToolEventExecutorIdentity,
       selectedReferences?: readonly CapabilityResultReference[],
       executionFreshness?: WorkerCapabilityExecutionFreshness,
-      admittedOperationIds?: readonly string[],
     ) =>
       executePreparedNormalInvocation({
         ...params,
         selectedReferences,
-        admittedOperationIds,
         ...(executionFreshness ? { executionFreshness } : {}),
         ...(approvalRequest ? { approvalRequest } : {}),
         ...(decision ? { decision, decisionRecorded } : {}),
@@ -136,7 +135,6 @@ export function createPreparedNormalInvocation(params: {
 }
 
 async function executePreparedNormalInvocation(params: {
-  admittedOperationIds?: readonly string[];
   executionFreshness?: WorkerCapabilityExecutionFreshness;
   selectedReferences?: readonly CapabilityResultReference[];
   executionId?: string;
@@ -158,7 +156,6 @@ async function executePreparedNormalInvocation(params: {
   const resultBudget = createRegisteredToolResultBudget({
     call: params.call,
     definition: params.target.registration.definition,
-    operation: params.target.operation,
     selectedReferences: params.selectedReferences,
   });
   assertRegisteredToolResultMetadataFits(resultBudget);
@@ -207,7 +204,7 @@ async function executePreparedNormalInvocation(params: {
       actionFingerprint: params.actionFingerprint,
       source: identity(params.source),
       target: identity(params.target),
-      effect: params.target.operation.effect,
+      ...(params.target.operation.effect ? { effect: params.target.operation.effect } : {}),
     },
   );
   const abortedBeforeDispatch = params.executor.abortSignal.aborted;
@@ -264,7 +261,6 @@ async function executePreparedNormalInvocation(params: {
           toolPermissionMode: params.executor.toolPermissionMode,
           ...(params.executionId && params.target.registration.definition.requiresRequestBinding &&
             !params.target.registration.definition.pluginName ? { executionId: params.executionId } : {}),
-          ...(params.admittedOperationIds ? { admittedOperationIds: params.admittedOperationIds } : {}),
           ...(params.executionIdentity
             ? { executionIdentity: params.executionIdentity }
             : {}),
@@ -278,6 +274,7 @@ async function executePreparedNormalInvocation(params: {
           : {}),
       },
     });
+    if (params.source.operation.protocol === LOCAL_NAME_SEARCH_PROTOCOL) result = projectLocalNameResult(result);
   } catch (error) {
     await params.executor.effectPersistence?.afterEffect({
       executionId: effectExecutionId,
@@ -313,11 +310,10 @@ async function executePreparedNormalInvocation(params: {
     : completedMeta;
   const settled = Object.freeze({
     status: "executed" as const,
-    effect: params.target.operation.effect,
+    ...(params.target.operation.effect ? { effect: params.target.operation.effect } : {}),
     result,
     completionActions,
   });
-  const { operationInputReferences } = projectOperationInputReferences(result, params.target.operation);
   await params.executor.effectPersistence?.afterEffect({
     executionId: effectExecutionId,
     outcome: settled,
@@ -331,5 +327,5 @@ async function executePreparedNormalInvocation(params: {
     ...(completedEventMeta ? { meta: completedEventMeta } : {}),
     ...(completedCopy ?? {}),
   });
-  return operationInputReferences ? Object.freeze({ ...settled, operationInputReferences }) : settled;
+  return settled;
 }

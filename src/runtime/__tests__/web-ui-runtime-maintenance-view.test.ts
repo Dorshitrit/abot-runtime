@@ -109,9 +109,14 @@ test("feature refreshes persisted queues before both view owners even if one fai
 });
 
 function viewFixture() {
-  const state = { currentSessionId: "one", sessions: [{ id: "one" }, { id: "failed" }], sessionModels: { one: "m", failed: "keep" }, sessionModes: { one: "ask", failed: "ask" }, lastModelByEnvironment: {} };
+  const sessionModes = {
+    [JSON.stringify(["dev", "one"])]: { toolPermissionMode: "full_plus" },
+    [JSON.stringify(["dev", "failed"])]: { toolPermissionMode: "full_access" },
+    [JSON.stringify(["prod", "one"])]: { toolPermissionMode: "ask" },
+  };
+  const state = { currentSessionId: "one", sessions: [{ id: "one" }, { id: "failed" }], sessionModels: { one: "m", failed: "keep" }, sessionModes, lastModelByEnvironment: {} };
   const preferences = { sessionIdForEnvironment: () => "one", loadSessionSidebar: () => ({ archivedSessionIds: ["one", "failed"], orderedSessionIds: ["one", "failed"] }),
-    saveSessionModes: vi.fn(), saveModelPreferences: vi.fn(), saveSessionSidebar: vi.fn(), saveSessionIdForEnvironment: vi.fn() };
+    saveModelPreferences: vi.fn(), saveSessionSidebar: vi.fn(), saveSessionIdForEnvironment: vi.fn() };
   const input = { result: { ...sessionResult(), complete: false, failedSessionIds: ["failed"] }, environmentId: "dev", getEnvironmentId: () => "dev", state, preferences,
     preserveSessionDraft: vi.fn(), restoreSessionDraft: vi.fn(), clearSessionDraft: vi.fn(), refreshComposer: vi.fn(), clearCurrentSession: vi.fn(), loadSessions: vi.fn(), refreshDashboard: vi.fn(), forgetDeletedSessionPins: vi.fn() };
   return input;
@@ -120,12 +125,18 @@ test("view cleanup touches acknowledged targets, preserves failed sessions and c
   const f = viewFixture(); await reconcileRuntimeSessionReset(f);
   expect(f.clearSessionDraft.mock.calls).toEqual([[{ environmentId: "dev", sessionId: "one" }, true], [{ environmentId: "dev", sessionId: "spark" }, false]]);
   expect(f.state.sessions).toEqual([{ id: "failed" }]); expect(f.state.sessionModels).toEqual({ failed: "keep" });
+  expect(f.state.sessionModes).toEqual({
+    [JSON.stringify(["dev", "failed"])]: { toolPermissionMode: "full_access" },
+    [JSON.stringify(["prod", "one"])]: { toolPermissionMode: "ask" },
+  });
   expect(f.clearCurrentSession).toHaveBeenCalledOnce(); expect(f.forgetDeletedSessionPins).toHaveBeenCalledWith(["one"]);
   expect(f.preferences.saveSessionSidebar).toHaveBeenCalledWith("dev", { archivedSessionIds: ["failed"], orderedSessionIds: ["failed"] });
   expect(f.preferences.saveSessionIdForEnvironment).toHaveBeenCalledWith("dev", ""); expect(f.refreshComposer).toHaveBeenCalledOnce();
 });
 test("view cleanup invalidates captured drafts without refreshing another environment", async () => {
   const f = viewFixture(); f.getEnvironmentId = () => "prod"; await reconcileRuntimeSessionReset(f);
+  expect(f.state.sessionModes[JSON.stringify(["dev", "one"])]).toBeUndefined();
+  expect(f.state.sessionModes[JSON.stringify(["prod", "one"])]).toEqual({ toolPermissionMode: "ask" });
   expect(f.clearSessionDraft).toHaveBeenCalledWith({ environmentId: "dev", sessionId: "spark" }, false);
   expect(f.loadSessions).not.toHaveBeenCalled(); expect(f.refreshComposer).not.toHaveBeenCalled();
 });

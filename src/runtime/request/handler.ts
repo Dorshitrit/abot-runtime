@@ -252,6 +252,7 @@ class RequestHandlingSession {
       throw new Error(this.lifecycle.timedOutReason);
     await finalizeRequest({
       rawOutput: result.output,
+      projectReplyReferences: prepared.projectReplyReferences,
       outputStopReason: result.outputStopReason,
       disposition: result.disposition,
       outputTextMode: result.outputTextMode,

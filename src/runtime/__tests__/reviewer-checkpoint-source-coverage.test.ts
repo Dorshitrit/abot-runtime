@@ -31,7 +31,7 @@ test("a bound Worker's Skill checkpoint is covered only by the exact guidance se
     controlsJson: "{}", intent: "Inspect the source.", actionFingerprint: hash("inspect") });
   const execution = ledger.current().state.capabilityExecutions.at(-1)!;
   await commit({ authority: "runtime", type: "settle_capability_execution", callId: worker.callId,
-    executionId: execution.executionId, outcome: "succeeded", observedEffect: "observation",
+    executionId: execution.executionId, outcome: "succeeded",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: { ok: true, tool: "inspect_document", content: "Inspection complete.", producedNewInformation: true } } });
   const head = ledger.current();
@@ -80,7 +80,7 @@ test("a bound Worker's Skill checkpoint is covered only by the exact guidance se
   for (const messages of [[], changed]) {
     const partial = project(messages);
     expect(partial.projectionComplete).toBe(false);
-    expect(JSON.stringify(createReviewerDecisionFormat(partial).schema)).not.toContain('"pass"');
+    expect(JSON.stringify(createReviewerDecisionFormat(partial).schema)).toContain('"pass"');
   }
 });
 

@@ -1,5 +1,6 @@
 import type WebSocket from "ws";
 import { completionDisplayFields, type OutputStopReason } from "../../shared/completion-disposition.js";
+import type { SessionReference } from "../../shared/session-references.js";
 
 import { traceDebug } from "../observability/debug-logger.js";
 import { enrichEventPayload } from "./event-status.js";
@@ -138,10 +139,14 @@ export class RuntimeEventBus {
     });
   }
 
-  completed(output: string, disposition?: "blocked", outputStopReason?: OutputStopReason): void {
+  completed(
+    output: string, disposition?: "blocked", outputStopReason?: OutputStopReason,
+    sessionReferences?: readonly SessionReference[],
+  ): void {
     this.publish({
       type: "completed",
       ...completionDisplayFields(disposition, outputStopReason),
+      ...(!disposition && sessionReferences?.length ? { sessionReferences } : {}),
       requestId: this.options.requestId,
       output,
     });

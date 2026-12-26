@@ -55,9 +55,6 @@ it("carries scoped catalog evidence through the full SUPER draft-authoring and r
   const decision = (value: unknown) => ({ text: JSON.stringify({ decision: value }), meta: {} });
   fixture.invoke.mockImplementation(withSupervisorPreparation(async (input) => {
     const messages = input.messages as readonly ChatMessage[];
-    const format = input.format;
-    if (typeof format === "object" && format?.name === "supervisor_working_directory")
-      return { text: JSON.stringify({ workingDirectory: "." }), meta: {} };
     phases.push(String(input.modelStep));
     if (input.modelStep === "supervisor.decision") {
       supervisorTurns += 1;

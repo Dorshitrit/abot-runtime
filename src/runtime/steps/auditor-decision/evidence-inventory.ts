@@ -49,9 +49,8 @@ export function projectAuditorEvidenceInventory(
         callId: execution.callId,
         invocationAttempt: execution.invocationAttempt,
         capabilityId: entry.capabilityId,
-        declaredEffect: entry.declaredEffect,
+        ...(entry.declaredEffect ? { declaredEffect: entry.declaredEffect } : {}),
         outcome: entry.outcome,
-        observedEffect: entry.observedEffect,
         summaryPreview: preview(projectResultSummary(execution)),
         targetPreviews: Object.freeze(
           references
@@ -135,9 +134,8 @@ function projectCapabilityEvidence(
     kind: "capability_result" as const,
     executionId: execution.executionId,
     capabilityId: execution.capabilityId,
-    declaredEffect: execution.declaredEffect,
+    ...(execution.declaredEffect ? { declaredEffect: execution.declaredEffect } : {}),
     outcome: execution.outcome!,
-    observedEffect: execution.observedEffect!,
     ...(execution.assessment ? { assessment: execution.assessment } : {}),
     ...(execution.references !== undefined
       ? { references: execution.references }
@@ -148,8 +146,7 @@ function projectCapabilityEvidence(
 
 function hasSettledEvidence(execution: RoleCapabilityExecution): boolean {
   if (execution.status !== "settled") return false;
-  if (execution.outcome === null || execution.observedEffect === null)
-    return false;
+  if (execution.outcome === null) return false;
   return isValidSettledCapabilityText(execution, ROLE_CALL_RESULT_MAX_LENGTH);
 }
 

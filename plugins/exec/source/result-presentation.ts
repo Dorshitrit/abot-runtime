@@ -11,6 +11,7 @@ import {
 } from "./filesystem-observer.js";
 import { summarizeExecFilesystemObservation } from "./filesystem-summary.js";
 import { terminalExecError } from "./errors.js";
+import { sandboxResultDiagnostics } from "./sandbox-diagnostics.js";
 import type {
   ExecActionSummary,
   ExecFilesystemDelta,
@@ -66,6 +67,8 @@ export function runningResult(
   resultBudget?: ToolResultBudget,
 ): ToolImplementationOutput {
   const nextCursor = snapshot.nextCursor ?? 1;
+  const waitSearchHint =
+    "If wait_for_process is not currently selectable, search for it by its exact name.";
   const rendered = renderedOutput(
     [
       `Command: ${execution.commandPreview}`,
@@ -77,15 +80,15 @@ export function runningResult(
       streamReceipt(snapshot.stdout, "stdout"),
       "STDERR since the previous observation:",
       streamReceipt(snapshot.stderr, "stderr"),
-      "Continue this exact process with exec_wait; do not run the command again.",
+      "Continue this exact process with the wait_for_process operation, using the process ID and cursor above.",
+      waitSearchHint,
+      "execute_command cannot continue a running process; it would only start a new command.",
     ],
   );
   return deliverPluginTextResult({
     ok: false,
-    producedNewInformation: false,
     errorCode: "exec_process_running",
-    error:
-      "The command is still running. Continue it with exec_wait using the returned process ID and cursor.",
+    error: `The command is still running. Continue it with the wait_for_process operation, using the returned process ID and cursor, not with execute_command. ${waitSearchHint}`,
     content: rendered.content,
     stdout: snapshot.stdout.text,
     stderr: snapshot.stderr.text,
@@ -94,10 +97,6 @@ export function runningResult(
       processStatus: "running",
       nextCursor,
       outputBounds: outputBoundsData(snapshot, rendered.metadata),
-      observationMeta: {
-        kind: "volatile_external",
-        carryPolicy: "never",
-      },
     },
   }, EXEC_CONTEXT_TEXT_FIELDS, resultBudget);
 }
@@ -158,6 +157,15 @@ function renderExecFilesystemEffect(action: ExecActionSummary): string {
   return `- ${action.type}${target}${state ? ` (${state})` : ""}`;
 }
 
+export function execSandboxWriteReceipt(snapshot: ExecProcessSnapshot) {
+  const writes = projectSandboxWriteReceipt(snapshot);
+  const directoriesChanged = snapshot.workspace?.directoriesChanged === true && !snapshot.workspace.temporary;
+  const change = directoriesChanged
+    ? { content: [writes.change?.content, "The host applied directory changes to the source folder."].filter(Boolean).join(" ") }
+    : writes.change;
+  return { data: writes.data, change, directoriesChanged };
+}
+
 export async function finalizeExecResult(params: {
   snapshot: ExecProcessSnapshot;
   execution: PendingExecExecution;
@@ -170,11 +178,13 @@ export async function finalizeExecResult(params: {
     params.cancellationIsSuccess === true &&
     snapshot.terminationReason === "cancelled";
   const filesystemDelta = execution.sandboxed ? null : await captureFilesystemDelta(execution);
-  const writes = execution.sandboxed ? projectSandboxWriteReceipt(snapshot) : undefined;
+  const writes = execution.sandboxed ? execSandboxWriteReceipt(snapshot) : undefined;
+  const diagnostics = execution.sandboxed ? sandboxResultDiagnostics(snapshot) : undefined;
   const filesystemSummary = execution.sandboxed
     ? "Execution environment: sandbox."
     : summarizeExecFilesystemObservation(filesystemDelta, execution.cwd.logicalPath);
-  const observedStateChange = filesystemDelta?.observedStateChange === true || writes?.data.mutationEvidence === true;
+  const observedStateChange = filesystemDelta?.observedStateChange === true ||
+    (writes?.data.appliedFiles ?? 0) > 0 || writes?.directoriesChanged === true;
   const change =
     observedStateChange && filesystemDelta
       ? projectExecFilesystemEvidence(
@@ -186,8 +196,6 @@ export async function finalizeExecResult(params: {
   const ok = exitCode === 0 || cancellationIsSuccess;
   const inconclusiveSuccess =
     exitCode === 0 && !commandHasData && !observedStateChange && !writes?.data.changeSetId;
-  const producedNewInformation =
-    observedStateChange || Boolean(writes?.data.changeSetId) || cancellationIsSuccess || (ok && commandHasData);
   const actions = filesystemDelta?.actions ?? [];
   const resultSummary = cancellationIsSuccess
     ? "Result summary: the running command was cancelled."
@@ -207,6 +215,7 @@ export async function finalizeExecResult(params: {
       ...(execution.sandboxed && snapshot.workspace ? [
         `The isolated copy contained ${snapshot.workspace.includedFiles} files. Excluded entries: ${snapshot.workspace.excludedInputs} at input and ${snapshot.workspace.excludedOutputs} at export.`,
       ] : []),
+      ...(diagnostics?.lines ?? []),
       "STDOUT:",
       streamReceipt(snapshot.stdout, "stdout"),
       "STDERR:",
@@ -217,23 +226,16 @@ export async function finalizeExecResult(params: {
   const processStatus = snapshot.terminationReason ?? "completed";
   const data = {
     ...(commandHasData ? { hasData: true } : {}),
-    ...(observedStateChange ? { mutationEvidence: true } : {}),
     processId: snapshot.processId,
     processStatus,
     outputBounds: outputBoundsData(snapshot, rendered.metadata),
     ...(execution.sandboxed
       ? { sandboxed: true, ...(snapshot.workspace ? {workspace: snapshot.workspace} : {}), ...writes?.data }
       : { filesystemObservation: filesystemDelta?.observation ?? { available: false } }),
-    observationMeta: {
-      kind: "volatile_external" as const,
-      carryPolicy: "never" as const,
-    },
   };
   const common = {
     content: rendered.content,
     ...(change ? { change } : {}),
-    progress: observedStateChange || cancellationIsSuccess,
-    producedNewInformation,
     actions: [...actions],
     exitCode,
     stdout: snapshot.stdout.text,
@@ -246,7 +248,8 @@ export async function finalizeExecResult(params: {
   const failure = inconclusiveSuccess
     ? { errorCode: "no_observable_result", message: resultSummary }
     : terminalExecError(snapshot.terminationReason, exitCode, execution);
-  const failureSummary = `${failure.message} ${filesystemSummary}`;
+  const failureSummary = [diagnostics?.message ?? failure.message, filesystemSummary, diagnostics?.failureDetail]
+    .filter(Boolean).join(" ");
   return deliverPluginTextResult({
     ok: false,
     ...common,

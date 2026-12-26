@@ -113,7 +113,7 @@ describe("request runner config versioning", () => {
     expect(loaded.models.defaults.steps["capability.controls"]).toBe(
       "capability.controls",
     );
-    expect(loaded.steps["capability.controls"]?.timeoutMs).toBe(90_000);
+    expect(loaded.steps["capability.controls"]?.timeoutMs).toBe(180_000);
     expect(loaded.models.defaults.steps["worker.evidence"]).toBe("worker.evidence");
     expect(loaded.steps["worker.evidence"]?.timeoutMs).toBe(90_000);
     expect(Object.keys(loaded.models.defaults.steps)).toEqual([
@@ -140,6 +140,25 @@ describe("request runner config versioning", () => {
     expect(loadRequestRunnerConfig({ configPath: sparseV2Path })).toEqual(
       loadRequestRunnerConfig({ configPath: legacyPath }),
     );
+  });
+
+  test("defaults controls to three minutes while preserving longer defaults and explicit timeouts", () => {
+    const config = createSparseV2Config();
+    const steps = config.steps as Record<string, unknown>;
+    steps["capability.controls"] = { instructionRefs: ["./controls.md"] };
+    const configPath = createConfigPath(config);
+    writeFileSync(join(dirname(configPath), "controls.md"), "Verify the target.");
+    const loaded = loadRequestRunnerConfig({ configPath });
+    expect(loaded.steps["capability.controls"].timeoutMs).toBe(180_000);
+    expect(loaded.steps["execution.decision"].timeoutMs).toBe(90_000);
+
+    config.stepDefaults = { timeoutMs: 240_000 };
+    delete steps["capability.controls"];
+    expect(loadRequestRunnerConfig({ configPath: createConfigPath(config) })
+      .steps["capability.controls"].timeoutMs).toBe(240_000);
+    steps["capability.controls"] = { timeoutMs: 45_000 };
+    expect(loadRequestRunnerConfig({ configPath: createConfigPath(config) })
+      .steps["capability.controls"].timeoutMs).toBe(45_000);
   });
 
   test.each(["legacy-v1", "v2"])(

@@ -19,7 +19,6 @@ test("recall after a child with no tool results stays on evidence-aware routing"
     classifyProcedure: () => ({ requiresProcedure: true }),
     delegate: () => ({ action: "invoke_role", roleId: "worker", objective: "Explain the requested distinction." }),
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return childResult;
       expect(supervisorFormatName(input)).toBe("supervisor_decision_with_memory_candidates");
@@ -49,7 +48,6 @@ test("an initial recall still consumes the global limit on later post-child rout
       return { action: "invoke_role", roleId: "worker", objective: "Observe the requested current state." };
     },
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "No external observation was available.";
       expect(supervisorFormatName(input)).toBe("supervisor_decision_with_memory_candidates");
@@ -128,7 +126,6 @@ test("steering cannot reset a recall budget already consumed by a superseded loo
       return { action: "invoke_role", roleId: "worker", objective: "Observe the requested current state." };
     },
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "Current state remains unknown.";
       expect(supervisorFormatName(input)).toBe("supervisor_decision_with_memory_candidates");

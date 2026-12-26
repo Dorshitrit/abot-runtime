@@ -346,7 +346,7 @@ describe("Single Execution Agent structured decision", () => {
     });
   });
 
-  test("accepts only independent observation capabilities in a batch", () => {
+  test("keeps independent batch controls immutable and validates each staged operation", () => {
     const accepted = parseExecutionAgentDecisionOutput(
       JSON.stringify({
         decision: {
@@ -391,31 +391,25 @@ describe("Single Execution Agent structured decision", () => {
       );
     }
 
-    const mutation = parseExecutionAgentDecisionOutput(
-      JSON.stringify({
-        decision: {
-          action: "invoke_capabilities",
-          invocations: [
-            {
-              capabilityId: "observe_project",
-            },
-            {
-              capabilityId: "write_file",
-              selectionControls: { path: "index.html" },
-            },
-          ],
-        },
-      }),
-      {
-        capabilities: [observeProject, writeFile],
-        maxBatchCapabilityExecutions: 2,
+    const mutation = parseExecutionAgentDecisionOutput(JSON.stringify({
+      decision: {
+        action: "invoke_capabilities",
+        invocations: [
+          { capabilityId: "observe_project" },
+          { capabilityId: "write_file", selectionControls: { path: "index.html" } },
+        ],
       },
-    );
+    }), { capabilities: [observeProject, writeFile], maxBatchCapabilityExecutions: 2 });
     expect(mutation).toMatchObject({
       ok: false,
       issues: expect.arrayContaining([
         expect.objectContaining({
-          code: "execution_agent_capability_batch_effect_invalid",
+          code: "execution_agent_operation_objective_invalid",
+          path: "decision.invocations.1.operationObjective",
+        }),
+        expect.objectContaining({
+          code: "execution_agent_controls_evidence_invalid",
+          path: "decision.invocations.1.controlsEvidenceExecutionIds",
         }),
       ]),
     });

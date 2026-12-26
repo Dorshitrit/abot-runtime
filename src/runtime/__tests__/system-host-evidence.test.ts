@@ -121,15 +121,14 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
         independentOutcomeCheck: "not_performed",
         processStatus: "completed",
         spawnedProcess: null,
-        observationMeta: { kind: "volatile_external", carryPolicy: "never" },
       },
     });
+    expect(receipt.data).not.toHaveProperty("observationMeta");
     expect(receipt.data).not.toHaveProperty("mutationEvidence");
     expect(receipt.data).not.toHaveProperty("catalogApplication");
     expect(receipt.data).not.toHaveProperty("currentStateEvidence");
     expect(observeMixedProcessReceipt(receipt)).toMatchObject({
       outcome: "succeeded",
-      observedEffect: "observation",
     });
   });
 
@@ -165,7 +164,6 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
     expect(receipt.data).not.toHaveProperty("applicationRunning");
     expect(observeMixedProcessReceipt(receipt)).toMatchObject({
       outcome: "succeeded",
-      observedEffect: "observation",
     });
   });
 
@@ -235,7 +233,6 @@ describe("process receipts preserve the exact scope of observed evidence", () =>
       expect(summarizeObservation(receipt.content)).toBe(receipt.content);
       expect(observeMixedProcessReceipt(receipt)).toMatchObject({
         outcome: "succeeded",
-        observedEffect: "observation",
         exactResult: {
           kind: "registered_tool_execution_result_v1",
           result: {

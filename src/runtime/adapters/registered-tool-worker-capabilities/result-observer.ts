@@ -5,7 +5,6 @@ import type {
 } from "../../../capabilities/tool-types.js";
 import type { WorkerCapabilityAdapterResult } from "../../orchestration/worker-capabilities/index.js";
 import type { RegisteredToolNormalInvocationResult } from "../registered-tool-normal-invocations.js";
-import { confirmsMutation, successfulObservationOutput, confirmsMixedObservation } from "./operation-input-references.js";
 import { executionProtocolError } from "./errors.js";
 import { createRegisteredToolWorkerFailureOutcomeFingerprint } from "./failure-outcome-fingerprint.js";
 import {
@@ -35,13 +34,10 @@ type ObservedExternalResult = Readonly<{
 
 export function observeExternalResult(
   input: RegisteredToolNormalInvocationResult,
-  expectedEffect: "read_only" | "mutating" | "mixed",
+  expectedEffect: "read_only" | "mutating" | "mixed" | undefined,
   selectedReferences: readonly RoleCapabilityResultReference[] = [],
 ): ObservedExternalResult {
-  const observed = classifyExternalResult(
-    input,
-    expectedEffect,
-  );
+  const observed = projectExternalResult(input, expectedEffect);
   const exactResult = captureRegisteredToolResult(input, selectedReferences);
   // Failure identity depends on completed actions, independent of selected controls.
   const completionReferences =
@@ -74,9 +70,36 @@ export function observeExternalResult(
   });
 }
 
-function classifyExternalResult(
+function confirmsMutation(result: ToolExecutionResult): boolean {
+  return result.ok && result.data?.mutationEvidence === true;
+}
+
+function successfulObservationOutput(result: ToolExecutionResult): string | undefined {
+  return result.ok ? nonEmpty(result.content) : undefined;
+}
+
+function confirmsMixedObservation(result: ToolExecutionResult): boolean {
+  if (!result.ok) return false;
+  return successfulObservationOutput(result) !== undefined ||
+    result.data?.currentStateEvidence === true ||
+    result.data?.stateAlreadySatisfied === true;
+}
+
+function successfulResult(
+  completionActions: readonly ToolActionSummary[],
+): ProjectedExternalResult {
+  const references = projectToolTargetReferences(completionActions);
+  return Object.freeze({
+    result: Object.freeze({
+      outcome: "succeeded",
+      ...(references.length > 0 ? { references } : {}),
+    }),
+  });
+}
+
+function projectExternalResult(
   input: RegisteredToolNormalInvocationResult,
-  expectedEffect: "read_only" | "mutating" | "mixed",
+  expectedEffect: "read_only" | "mutating" | "mixed" | undefined,
 ): ProjectedExternalResult {
   if (!isPlainRecord(input)) {
     throw executionProtocolError("result_not_object");
@@ -89,7 +112,6 @@ function classifyExternalResult(
     return Object.freeze({
       result: Object.freeze({
         outcome: "failed",
-        observedEffect: "none",
       }),
       sourceIssueCode,
     });
@@ -100,6 +122,15 @@ function classifyExternalResult(
   const result = input.result as unknown;
   validateToolExecutionResult(result);
   const execution = result as ToolExecutionResult;
+  if (expectedEffect === undefined) {
+    // Plugin payloads are evidence for the model. Only the status controls settlement.
+    if (execution.ok) return successfulResult(input.completionActions);
+    return {
+      result: { outcome: "failed" },
+      sourceIssueCode: safeIssueCode(execution.errorCode) ?? "tool_execution_failed",
+    };
+  }
+  // Only Runtime-owned operations declare an effect. Their receipts are internal.
   if (expectedEffect === "mixed") {
     return observeMixedResult(execution, input.completionActions);
   }
@@ -115,26 +146,16 @@ function classifyExternalResult(
       return Object.freeze({
         result: Object.freeze({
           outcome: "failed",
-          observedEffect: "none",
           summary: "The observation capability returned no usable result.",
         }),
         sourceIssueCode: "observation_output_missing",
       });
     }
-    const references = projectToolTargetReferences(input.completionActions);
-    return Object.freeze({
-      result: Object.freeze({
-        outcome: "succeeded",
-        observedEffect: "observation",
-        ...(references.length > 0 ? { references } : {}),
-      }),
-    });
+    return successfulResult(input.completionActions);
   }
   return Object.freeze({
     result: Object.freeze({
       outcome: "failed",
-      observedEffect:
-        execution.data?.currentStateEvidence === true ? "observation" : "none",
       ...(!nonEmpty(execution.error) && !nonEmpty(execution.content)
         ? { summary: "The observation capability reported an execution failure." } : {}),
     }),
@@ -147,36 +168,18 @@ function observeMixedResult(
   execution: ToolExecutionResult,
   completionActions: readonly ToolActionSummary[],
 ): ProjectedExternalResult {
-  if (confirmsMutation(execution)) {
-    const references = projectToolTargetReferences(completionActions);
-    return Object.freeze({
-      result: Object.freeze({
-        outcome: "succeeded",
-        observedEffect: "mutation",
-        ...(references.length > 0 ? { references } : {}),
-      }),
-    });
-  }
+  if (confirmsMutation(execution)) return successfulResult(completionActions);
   if (confirmsMixedObservation(execution)) {
     return Object.freeze({
       result: Object.freeze({
         outcome: "succeeded",
-        observedEffect: "observation",
         ...(!nonEmpty(execution.content) ? { summary: "The capability confirmed the requested external state without a mutation." } : {}),
       }),
     });
   }
-  const observedEffect =
-    execution.data?.mutationEvidence === true
-      ? ("mutation" as const)
-      : execution.data?.currentStateEvidence === true ||
-          execution.data?.stateAlreadySatisfied === true
-        ? ("observation" as const)
-        : ("none" as const);
   return Object.freeze({
     result: Object.freeze({
       outcome: "failed",
-      observedEffect,
       ...(!nonEmpty(execution.error) && !nonEmpty(execution.content)
         ? { summary: (execution.ok
             ? "The mixed capability returned no usable observation or mutation evidence."
@@ -194,27 +197,10 @@ function observeMutationResult(
   execution: ToolExecutionResult,
   completionActions: readonly ToolActionSummary[],
 ): ProjectedExternalResult {
-  if (confirmsMutation(execution)) {
-    const references = projectToolTargetReferences(completionActions);
-    return Object.freeze({
-      result: Object.freeze({
-        outcome: "succeeded",
-        observedEffect: "mutation",
-        ...(references.length > 0 ? { references } : {}),
-      }),
-    });
-  }
-  const observedEffect =
-    execution.data?.mutationEvidence === true
-      ? ("mutation" as const)
-      : execution.data?.currentStateEvidence === true ||
-          execution.data?.stateAlreadySatisfied === true
-        ? ("observation" as const)
-        : ("none" as const);
+  if (confirmsMutation(execution)) return successfulResult(completionActions);
   return Object.freeze({
     result: Object.freeze({
       outcome: "failed",
-      observedEffect,
       ...(!nonEmpty(execution.error) && !nonEmpty(execution.content)
         ? { summary: (execution.ok
             ? "The capability returned no explicit mutation evidence."

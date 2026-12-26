@@ -54,7 +54,7 @@ export function fileWindowResult(
 ): FilePayloadInput["settledCapabilityResults"][number] {
   return {
     executionId, callId: "call-1", invocationAttempt: 2, capabilityId: "read_text",
-    declaredEffect: "observation", outcome: "succeeded", observedEffect: "observation",
+    declaredEffect: "observation", outcome: "succeeded",
     references: [{ kind: "tool_target", target: "selected.txt" }],
     adapterResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",

@@ -21,6 +21,7 @@ import { EXECUTION_AGENT_V1_EXECUTION_POLICY } from "../../request/role-executor
 export async function runtimePathRejectionFixture(options: {
   root: string;
   role: "root" | "worker";
+  workerDirectory?: string | null;
   preparationError?: unknown;
   executeError?: unknown;
 }) {
@@ -115,7 +116,7 @@ export async function runtimePathRejectionFixture(options: {
     await commit({
       authority: "active_role", type: "open_child", callerCallId: "call-1",
       roleId: "worker", objective: "Write the requested text.",
-      workingDirectory: "Project",
+      ...(options.workerDirectory === null ? {} : { workingDirectory: options.workerDirectory ?? "Project" }),
     });
   } else {
     await commit({

@@ -135,7 +135,7 @@ test("SUPER root RAW compacts canonical Skill bytes in an isolated scope and res
   await commitSkillFixture(fixture.ledger, {
     authority: "runtime", type: "settle_capability_execution", callId: input.call.callId,
     executionId: fixture.ledger.current().state.capabilityExecutions[0]!.executionId,
-    outcome: "succeeded", observedEffect: "mutation", summary: "Skill saved.",
+    outcome: "succeeded", summary: "Skill saved.",
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter",
       status: "executed", ok: true, payload: { skillId: "saved-guidance" } },
   });

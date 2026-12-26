@@ -409,6 +409,8 @@ const requiredPaths = [
   "dist/src/web-ui/app/styles/42-runtime-setup-plugins.css",
   "src/runtime/scheduler/README.md",
   "src/runtime/local-host/README.md",
+  "CONTRIBUTING.md",
+  "SECURITY.md",
   "dist/scripts/add-runtime-model.js",
   "dist/scripts/runtime-model-addition.js",
   "dist/scripts/configure-long-term-memory.js",
@@ -680,6 +682,7 @@ const requiredPaths = [
   "docs/known-limitations.md",
   "docs/long-term-memory.md",
   "docs/plugins.md",
+  "docs/plugin-updates.md",
   "docs/troubleshooting.md",
   "docs/runtime-library.md",
   "docs/runtime-public-contracts.md",
@@ -713,7 +716,7 @@ const totalSize = pack.files.reduce((sum, file) => sum + file.size, 0);
 // so legitimate production modules can move the count by more than one.
 // These ceilings include the six Home connection-card assets in the verified package inventory.
 // Includes Information Basket modules/declarations and Web assets.
-// Also includes EA compaction policy and project-orientation paging sources/bundles.
+// Also includes EA compaction policy.
 // Chat-upload registration adds three production modules with declarations.
 // Includes SUPER Worker steering handoff and approval freshness modules.
 // EA tool history adds nine production modules plus their declarations.

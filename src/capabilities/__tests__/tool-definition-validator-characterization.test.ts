@@ -59,7 +59,6 @@ describe("tool definition validator characterization", () => {
 
     expect(parsed).toEqual({
       name: "characterization_writer",
-      routingCapability: "filesystem_mutation",
       catalogGroups: ["other"],
       eventPresentation: {
         metadata: {
@@ -311,7 +310,6 @@ describe("tool definition validator characterization", () => {
     expect(validated?.definition).toEqual({
       name: "projected_lookup",
       description: "Look up host-owned information.",
-      routingCapability: "semantic_lookup",
       catalogGroups: ["other"],
     });
     expect(validated?.definition).not.toHaveProperty("params");

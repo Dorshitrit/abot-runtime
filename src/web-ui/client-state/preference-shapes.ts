@@ -1,7 +1,6 @@
 import { isReasoningPreferenceMap } from "./reasoning-preference-shape.js";
 import { ClientStateError } from "./contracts.js";
 
-const modes = new Set(["ask", "full_access", "full_plus"]);
 export function isPreferenceObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -10,12 +9,6 @@ function isStringList(value: unknown): value is string[] {
 }
 function hasOnlyFields(value: Record<string, unknown>, fields: string[]): boolean {
   return Object.keys(value).every((key) => fields.includes(key));
-}
-function isSessionMode(value: unknown): boolean {
-  if (!isPreferenceObject(value)) return false;
-  if (!hasOnlyFields(value, ["toolPermissionMode", "savedAt"])) return false;
-  if (typeof value.toolPermissionMode !== "string" || !modes.has(value.toolPermissionMode)) return false;
-  return Number.isFinite(value.savedAt);
 }
 function isSidebarPreference(value: unknown): boolean {
   if (!isPreferenceObject(value)) return false;
@@ -51,7 +44,6 @@ function hasPreferenceShape(key: string, value: unknown): boolean {
   if (key === "abot.spark.launcher.position.v1") return isLauncherPosition(value);
   if (key.startsWith("abot-web.homeGuidance.")) return isGuidancePreference(value);
   if (!isPreferenceObject(value)) return false;
-  if (key === "abot-web.sessionModes") return Object.values(value).every(isSessionMode);
   if (key === "abot-web.sessionSidebarByEnvironment") return Object.values(value).every(isSidebarPreference);
   return Object.values(value).every((item) => typeof item === "string");
 }

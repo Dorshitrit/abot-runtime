@@ -195,7 +195,6 @@ async function settle(
     callId: continuation.preparedGroup.callId,
     executionId,
     outcome: approved ? "succeeded" : "failed",
-    observedEffect: approved ? "observation" : "none",
     summary: approved ? "Observed." : "The user declined.",
     exactResult: {
       kind: "generic_capability_result_v1",

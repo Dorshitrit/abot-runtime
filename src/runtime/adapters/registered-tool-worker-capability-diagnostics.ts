@@ -186,7 +186,6 @@ export function traceRegisteredToolWorkerCapabilityExecutionCompleted(
       ? { sourceIssueCode: details.sourceIssueCode }
       : {}),
     outcome: result.outcome,
-    observedEffect: result.observedEffect,
     summaryLength: sizes.summaryChars,
     contentLength: sizes.contentChars + (result.content?.length ?? 0),
     completionActionCount: details.completionActions.length,

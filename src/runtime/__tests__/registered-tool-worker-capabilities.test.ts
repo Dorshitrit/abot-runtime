@@ -294,8 +294,6 @@ describe("registered ordinary tool Worker capability provider", () => {
           summary: "Inspect current system state.",
           effect: "observation",
           catalogGroups: ["other"],
-          routingCapability: "filesystem_inspection",
-          developmentRoles: ["inspect", "verify"],
           controls: {
             type: "object",
             additionalProperties: false,
@@ -322,7 +320,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "succeeded",
-          observedEffect: "observation",
         },
         toolResult,
       ),
@@ -510,7 +507,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
     ).resolves.toMatchObject({
       outcome: "succeeded",
-      observedEffect: "mutation",
     });
     expect(author).toHaveBeenCalledOnce();
     expect(execute).toHaveBeenCalledExactlyOnceWith(
@@ -815,7 +811,7 @@ describe("registered ordinary tool Worker capability provider", () => {
           controls: { path: "workspace/shared.txt" },
           settledCapabilityResults: [],
         }),
-      ).resolves.toMatchObject({ outcome: "failed", observedEffect: "none",
+      ).resolves.toMatchObject({ outcome: "failed",
         exactResult: { code: "runtime_tool_path_outside_working_directory", stage: "before_external_execution" },
       });
       expect(execute).not.toHaveBeenCalled();
@@ -871,7 +867,7 @@ describe("registered ordinary tool Worker capability provider", () => {
         controls: { path: "../outside-secret.txt" },
         settledCapabilityResults: [],
       }),
-    ).resolves.toMatchObject({ outcome: "failed", observedEffect: "none",
+    ).resolves.toMatchObject({ outcome: "failed",
       exactResult: { code: "runtime_tool_path_traversal", stage: "before_external_execution" },
     });
     expect(author).not.toHaveBeenCalled();
@@ -953,7 +949,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
       expected: {
         outcome: "succeeded",
-        observedEffect: "mutation",
       },
     },
     {
@@ -964,7 +959,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
       expected: {
         outcome: "succeeded",
-        observedEffect: "mutation",
       },
     },
     {
@@ -974,7 +968,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
       expected: {
         outcome: "failed",
-        observedEffect: "observation",
       },
     },
     {
@@ -982,7 +975,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       result: executionResult(),
       expected: {
         outcome: "failed",
-        observedEffect: "none",
       },
     },
   ])(
@@ -1024,7 +1016,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         summary: "Mutate one exact selected value.",
         effect: "mutation",
         catalogGroups: ["other"],
-        routingCapability: "filesystem_inspection",
         controls: {
           type: "object",
           additionalProperties: false,
@@ -1063,7 +1054,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
       expected: {
         outcome: "succeeded",
-        observedEffect: "observation",
       },
     },
     {
@@ -1074,12 +1064,11 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
       expected: {
         outcome: "succeeded",
-        observedEffect: "mutation",
       },
     },
   ])(
-    "reports a mixed operation's concrete $label effect",
-    async ({ result, expected }) => {
+    "preserves the mixed operation's exact $label receipt",
+    async ({ label, result, expected }) => {
       const provider =
         createRegisteredToolWorkerCapabilityProvider<TestContext>({
           getRequestToolRegistry: () =>
@@ -1095,7 +1084,7 @@ describe("registered ordinary tool Worker capability provider", () => {
               ],
               execute: vi.fn(async () => result),
             }),
-          requestId: `request-mixed-${expected.observedEffect}`,
+          requestId: `request-mixed-${label}`,
           sessionId: "session-mixed",
           abortSignal: new AbortController().signal,
           toolPermissionMode: "full_access",
@@ -1134,7 +1123,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         capabilityId: "inspect_system_state",
         declaredEffect: "observation" as const,
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Observed total memory: 31.2 GiB.",
         adapterResult: Object.freeze({
           kind: "generic_capability_result_v1" as const,
@@ -1143,7 +1131,6 @@ describe("registered ordinary tool Worker capability provider", () => {
           ok: true,
           payload: Object.freeze({
             outcome: "succeeded" as const,
-            observedEffect: "observation" as const,
             summary: "Observed total memory: 31.2 GiB.",
           }),
         }),
@@ -1241,7 +1228,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "succeeded",
-          observedEffect: "mutation",
         },
         toolResult,
       ),
@@ -1342,11 +1328,11 @@ describe("registered ordinary tool Worker capability provider", () => {
       errorCode: "file_syntax_repair_invalid",
     });
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
-      getRequestToolRegistry: () =>
-        createRegistry({
-          registrations: [targetAwareRegistration],
-          execute: vi.fn(async () => toolResult),
-        }),
+      getRequestToolRegistry: () => createRegistry({
+        registrations: [targetAwareRegistration],
+        prepareSharedState: (state = {}) => ({ ...state, runtimePaths: { agentWorkDir: process.cwd() } }),
+        execute: vi.fn(async () => toolResult),
+      }),
       requestId: "request-failed-targeted-write",
       sessionId: "session-failed-targeted-write",
       abortSignal: new AbortController().signal,
@@ -1389,7 +1375,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "failed",
-          observedEffect: "none",
           references: [{ kind: "tool_target", target: "project/style.css" }],
         },
         toolResult,
@@ -1454,7 +1439,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         withRuntimeRejectionExactResult(
           {
             outcome: "failed",
-            observedEffect: "none",
           },
           "payload_body_too_small",
           "The capability payload could not be prepared.",
@@ -1568,7 +1552,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
     ).resolves.toMatchObject({
       outcome: "succeeded",
-      observedEffect: "mutation",
     });
     expect(author).toHaveBeenCalledOnce();
     expect(author.mock.calls[0]?.[0].stage).toMatchObject({
@@ -1669,7 +1652,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
     ).resolves.toMatchObject({
       outcome: "succeeded",
-      observedEffect: "mutation",
     });
     expect(author).toHaveBeenCalledTimes(2);
     expect(author.mock.calls.map(([input]) => input.stage?.index)).toEqual([
@@ -1725,7 +1707,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRuntimeRejectionExactResult(
         {
           outcome: "failed",
-          observedEffect: "none",
         },
         "payload_model_output_invalid",
         "The capability payload could not be prepared.",
@@ -1785,7 +1766,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         withRuntimeRejectionExactResult(
           {
             outcome: "failed",
-            observedEffect: "none",
           },
           "payload_model_output_invalid",
           "The capability payload could not be prepared.",
@@ -2040,7 +2020,6 @@ describe("registered ordinary tool Worker capability provider", () => {
           capabilityId: "write_complete_file",
           declaredEffect: "mutation" as const,
           outcome: "succeeded" as const,
-          observedEffect: "mutation" as const,
           summary: "Related artifacts were created.",
           adapterResult: {
             kind: "generic_capability_result_v1" as const,
@@ -2049,7 +2028,6 @@ describe("registered ordinary tool Worker capability provider", () => {
             ok: true,
             payload: {
               outcome: "succeeded",
-              observedEffect: "mutation",
               summary: "Related artifacts were created.",
             },
           },
@@ -2302,7 +2280,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         withRegisteredExactResult(
           {
             outcome: "succeeded",
-            observedEffect: "mutation",
             references: [{ kind: "tool_target", target: "Project/target.txt" }],
           },
           toolResult,
@@ -2372,7 +2349,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         withRuntimeRejectionExactResult(
           {
             outcome: "failed",
-            observedEffect: "none",
             references: [{ kind: "tool_target", target: "Project/target.txt" }],
           },
           "payload_model_output_invalid",
@@ -2511,7 +2487,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       executionId: seeded.effect.executionId,
       outcome: "succeeded",
       outcomeFingerprint: "succeeded",
-      observedEffect: "observation",
       summary: "Seeded the prior bounded observation.",
       exactResult: {
         kind: "generic_capability_result_v1",
@@ -2913,7 +2888,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         capabilityId: "inspect_system_state",
         declaredEffect: "observation",
         outcome: "succeeded",
-        observedEffect: "observation",
         adapterResult: {
           kind: "registered_tool_execution_result_v1",
           authority: "registered_plugin",
@@ -2993,7 +2967,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRuntimeRejectionExactResult(
         {
           outcome: "failed",
-          observedEffect: "none",
         },
         "payload_context_budget_exceeded",
         "The capability payload could not be prepared.",
@@ -3082,7 +3055,6 @@ describe("registered ordinary tool Worker capability provider", () => {
         withRuntimeRejectionExactResult(
           {
             outcome: "failed",
-            observedEffect: "none",
           },
           "payload_body_too_small",
           "The capability payload could not be prepared.",
@@ -3173,14 +3145,12 @@ describe("registered ordinary tool Worker capability provider", () => {
     {
       label: "without current-state evidence",
       data: undefined,
-      observedEffect: "none",
     },
     {
       label: "with current-state evidence",
       data: { currentStateEvidence: true },
-      observedEffect: "observation",
     },
-  ])("maps an executed failure $label", async ({ data, observedEffect }) => {
+  ])("maps an executed failure $label", async ({ data }) => {
     const toolResult = executionResult({
       ok: false,
       content: "Partial state.",
@@ -3215,7 +3185,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "failed",
-          observedEffect,
         },
         toolResult,
       ),
@@ -3250,7 +3219,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "failed",
-          observedEffect: "none",
           summary: "The observation capability returned no usable result.",
         },
         toolResult,
@@ -3300,7 +3268,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "succeeded",
-          observedEffect: "observation",
         },
         toolResult,
       ),
@@ -3344,7 +3311,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRuntimeRejectionExactResult(
         {
           outcome: "failed",
-          observedEffect: "none",
         },
         "normal_invocation_target_unavailable",
         "The normalized tool is not enabled in the selected request profile.",
@@ -3365,7 +3331,6 @@ describe("registered ordinary tool Worker capability provider", () => {
           sourceStatus: "rejected",
           sourceIssueCode: "normal_invocation_target_unavailable",
           outcome: "failed",
-          observedEffect: "none",
         }),
       ]),
     );
@@ -3507,7 +3472,7 @@ describe("registered ordinary tool Worker capability provider", () => {
           registrations: [registration("system_probe", [operation()])],
           execute: vi.fn(async () => ({
             ...executionResult(),
-            producedNewInformation: "yes",
+            ok: "yes",
           })) as unknown as ToolRegistry["execute"],
         }),
       requestId: "request-malformed",
@@ -3576,7 +3541,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "succeeded",
-          observedEffect: "observation",
         },
         toolResult,
       ),
@@ -3638,7 +3602,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       }),
     ).resolves.toMatchObject({
       outcome: "succeeded",
-      observedEffect: "observation",
     });
     expect(author).toHaveBeenCalledOnce();
     expect(execute).toHaveBeenCalledExactlyOnceWith(
@@ -3681,7 +3644,7 @@ describe("registered ordinary tool Worker capability provider", () => {
         settledCapabilityResults: [],
       }),
     ).resolves.toEqual(withRegisteredExactResult(
-      { outcome: "succeeded", observedEffect: "observation" }, toolResult,
+      { outcome: "succeeded" }, toolResult,
     ));
   });
 
@@ -3718,7 +3681,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "failed",
-          observedEffect: "none",
         },
         toolResult,
       ),
@@ -3758,7 +3720,6 @@ describe("registered ordinary tool Worker capability provider", () => {
       withRegisteredExactResult(
         {
           outcome: "succeeded",
-          observedEffect: "observation",
         },
         toolResult,
       ),
@@ -3776,7 +3737,6 @@ describe("registered ordinary tool Worker capability provider", () => {
           event: "adapter.execution_completed",
           sourceStatus: "executed",
           outcome: "succeeded",
-          observedEffect: "observation",
         }),
       ]),
     );
@@ -3870,7 +3830,6 @@ describe("registered ordinary tool Worker capability provider", () => {
           event: "adapter.execution_completed",
           sourceStatus: "executed",
           outcome: "succeeded",
-          observedEffect: "observation",
           summaryLength: 0,
           contentLength: outputSecret.length,
           completionActionCount: 0,
@@ -3942,7 +3901,7 @@ function registration(
     ]),
   );
   const effects = new Set(operations.map((candidate) => candidate.effect));
-  const executionEffect: ToolNormalInvocationEffect =
+  const executionEffect: ToolNormalInvocationEffect | undefined =
     effects.size === 1 ? operations[0]!.effect : "mixed";
   return {
     toolName,

@@ -35,19 +35,30 @@ export function hasSupervisorWorkerSteeringHandoff(
 export function buildCompletedSupervisorChildContinuationParts(
   head?: RoleCallLedgerHead,
 ): readonly RequestContextPinnedPart[] {
+  const history = projectCompletedSupervisorChildHistory(head);
+  if (!history) return [];
+  return buildSupervisorChildContinuationParts({
+    currentCallId: history.callerCallId, currentInvocationAttempt: history.invocationAttempt,
+    resume: history,
+  });
+}
+
+/** Previous results survive a root tool call, without a new child steering handoff. */
+export function projectCompletedSupervisorChildHistory(
+  head?: RoleCallLedgerHead,
+): SupervisorResumeContext | undefined {
   const root = head?.state.calls.find(({ callId }) => callId === head.state.rootCallId);
-  if (!head || !root) return [];
+  if (!head || !root) return undefined;
   const completedChildren = root.childCallIds.flatMap((childCallId) => {
     if (head.state.calls.find(({ callId }) => callId === childCallId)?.status !== "completed") return [];
     return [projectStoredCompletedRoleChild(head.state, { callerCallId: root.callId, childCallId }, head.policy)];
   });
   const returned = completedChildren.at(-1);
-  if (!returned) return [];
-  return buildSupervisorChildContinuationParts({
-    currentCallId: root.callId, currentInvocationAttempt: root.activationCount,
-    resume: { callerCallId: root.callId, invocationAttempt: root.activationCount,
-      returnedChildCallId: returned.childCallId, returnedResultRef: returned.resultRef, completedChildren },
-  });
+  if (!returned) return undefined;
+  return {
+    callerCallId: root.callId, invocationAttempt: root.activationCount,
+    returnedChildCallId: returned.childCallId, returnedResultRef: returned.resultRef, completedChildren,
+  };
 }
 
 export function buildSupervisorContinuationMessages(
@@ -223,16 +234,10 @@ function validateCompletedChild(
   if (!hasValidCompletedChildReceiptProjection(child)) {
     throw new Error("supervisor_resume_child_invalid");
   }
-  const workingDirectory = normalizeRoleCallWorkingDirectory(
-    child.workingDirectory,
-  );
-  const workingDirectoryRequired =
-    child.roleId === "planner" || child.roleId === "worker";
   if (
-    (workingDirectoryRequired &&
-      (workingDirectory === undefined ||
-        workingDirectory !== child.workingDirectory)) ||
-    (!workingDirectoryRequired && child.workingDirectory !== undefined)
+    child.workingDirectory !== undefined &&
+    ((child.roleId !== "planner" && child.roleId !== "worker") ||
+      normalizeRoleCallWorkingDirectory(child.workingDirectory) !== child.workingDirectory)
   ) {
     throw new Error("supervisor_resume_child_invalid");
   }

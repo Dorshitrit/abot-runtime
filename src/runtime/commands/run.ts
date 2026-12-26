@@ -1,6 +1,7 @@
 import type WebSocket from "ws";
 import { RequestLifecycle } from "../orchestration/lifecycle/request-lifecycle.js";
 import { traceDebug } from "../observability/debug-logger.js";
+import { sessionCreationForRequest } from "../request/input.js";
 import { resolveRequestDependencies } from "../request/dependencies.js";
 import type {
   RequestHandlerOptions,
@@ -41,7 +42,7 @@ export async function handleCommandRun(
   const sessionId = String(message.sessionId).trim();
   const dependencies = resolveRequestDependencies(options);
   const store = dependencies.sessionStore;
-  const session = await store.getOrCreateSession(sessionId);
+  const session = await store.getOrCreateSession(sessionId, sessionCreationForRequest(message));
   if (
     session.requests?.some((request) => request.requestId === message.requestId)
   )

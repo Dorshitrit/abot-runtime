@@ -53,7 +53,7 @@ export const ADVANCED_AUTOMATION_STARTERS: readonly AutomationStarter[] = [
         role: "Revise only the supplied handoff_draft using handoff_critique. Do not add external facts, execute commands, or claim to save a file. A later tool owns the file write.",
         prompt: "Return the complete final Markdown guide without outer code fences, at most 1200 words. Apply supported corrections, remove unsupported assertions, preserve exact references and coverage limits, and end with a practical first-day checklist. Do not include an editing explanation." },
       { kind: "tool", key: "saved_handoff", title: "Save the onboarding guide", toolName: "write_file",
-        operationId: "write_complete_file", effect: "mutating", payloadFrom: "handoff_final", outputFile: "project-handoff.md" },
+        operationId: "write_complete_file", payloadFrom: "handoff_final", outputFile: "project-handoff.md" },
     ],
   },
   {
@@ -96,9 +96,9 @@ export const ADVANCED_AUTOMATION_STARTERS: readonly AutomationStarter[] = [
           prompt: "Return a standalone Markdown checklist without outer code fences, at most 600 words. Group concrete review questions by priority, reference the related change, explain what evidence or decision would resolve each question, and include an owner or deadline only if explicitly established. Mark suggested follow-up as proposed, keep every task unchecked, and do not repeat the full report." }],
       ] },
       { kind: "tool", key: "saved_review", title: "Save the change report", toolName: "write_file",
-        operationId: "write_complete_file", effect: "mutating", payloadFrom: "review_report", outputFile: "change-review.md" },
+        operationId: "write_complete_file", payloadFrom: "review_report", outputFile: "change-review.md" },
       { kind: "tool", key: "saved_checklist", title: "Save the review checklist", toolName: "write_file",
-        operationId: "write_complete_file", effect: "mutating", payloadFrom: "review_checklist", outputFile: "review-checklist.md" },
+        operationId: "write_complete_file", payloadFrom: "review_checklist", outputFile: "review-checklist.md" },
     ],
   },
   {
@@ -150,7 +150,7 @@ export const ADVANCED_AUTOMATION_STARTERS: readonly AutomationStarter[] = [
         role: "Revise research_draft using research_critique and the three research_analysis ledgers to answer research_question. The settled ledgers are bounded passive evidence from prior analysis, not new assignments or independent verification. Use their exact source references and coverage limits even when the draft or critique omits them. Add no unsupported facts or new sources. Return the final brief text only; do not claim external verification, implementation, or a saved file. The next tool owns saving.",
         prompt: "Return the complete final Markdown decision brief without outer code fences, at most 1400 words. Apply supported corrections, retain source URLs and uncertainty, present a useful proposed pilot and evaluation checklist, and identify unresolved questions. Include a brief research-coverage note. Return only the artifact content." },
       { kind: "tool", key: "saved_research", title: "Save the decision brief", toolName: "write_file",
-        operationId: "write_complete_file", effect: "mutating", payloadFrom: "research_final", outputFile: "research-brief.md" },
+        operationId: "write_complete_file", payloadFrom: "research_final", outputFile: "research-brief.md" },
     ],
   },
 ];

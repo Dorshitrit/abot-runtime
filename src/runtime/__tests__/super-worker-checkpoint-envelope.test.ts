@@ -141,7 +141,15 @@ test("an already fitting full envelope uses the initial handoff and zero correct
   const f = fixture("fits");
   expect((await f.run()).assessment.fits).toBe(true);
   expect(f.correctiveSources).toEqual([]);
-  expect(f.invoke).toHaveBeenCalledTimes(8);
+  expect(f.invoke).toHaveBeenCalledTimes(1);
+  const [input] = f.invoke.mock.calls[0]!;
+  expect(input.modelStep).toBe("super.compact.continuation");
+  const messages = input.messages as readonly ChatMessage[];
+  const { baseCapsule } = JSON.parse(messages.find(message => message.role === "user")!.content);
+  expect(baseCapsule.previousContinuation.content).toContain(f.previous.continuation.currentState);
+  expect(baseCapsule.sourceSlices).toMatchObject(f.receipts.slice(1).map(receipt => ({
+    sourceRef: receipt.executionId, sourceFingerprint: hash(JSON.stringify(receipt)),
+  })));
 });
 
 test("remeasures a normal controls envelope after 29,539 falls to 27,781 above its hard cap", async () => {

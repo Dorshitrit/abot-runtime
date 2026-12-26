@@ -11,10 +11,7 @@ import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/d
 import { buildSupervisorDecisionInput } from "../steps/supervisor-decision/input.js";
 import { createSupervisorDecisionFormat } from "../steps/supervisor-decision/format.js";
 import { buildSupervisorDecisionInstructions } from "../steps/supervisor-decision/prompt.js";
-import {
-  buildSupervisorWorkingDirectoryInput,
-  createSupervisorWorkingDirectoryFormat,
-} from "../steps/supervisor-decision/working-directory.js";
+import { buildSupervisorContinuationMessages } from "../steps/supervisor-decision/resume.js";
 import { createMemoryRecallHarness } from "./support/memory-recall-runner.js";
 import { createInMemoryLongTermMemoryRepository } from "../adapters/long-term-memory/in-memory-repository.js";
 import { createLongTermMemoryService } from "../long-term-memory/service.js";
@@ -69,6 +66,12 @@ test.each(["initial", "completed", "failed"] as const)(
       }),
     };
     const configured = buildSupervisorDecisionInput(request, options);
+    const instructions = configured.context.messages[0]!.content;
+    if (phase === "initial") expect(instructions).not.toContain("missing_evidence");
+    else {
+      expect(instructions).toMatch(/missing_evidence.*reuse existing results.*read-only check/);
+      expect(instructions).toMatch(/Repeat or change work only when evidence shows/);
+    }
     for (const steps of [request.runnerConfig.steps, installationConfig.steps, {}]) {
       const runnerConfig = { ...request.runnerConfig, steps };
       const input = buildSupervisorDecisionInput({ ...request, runnerConfig }, options);
@@ -163,28 +166,21 @@ test("keeps bounded child evidence guidance conditional without copying it into 
   expect(resumed.length).toBeLessThan(10_000);
 });
 
-test("keeps the frozen working-directory phase identical with configured and installed steps without routing appendices", () => {
-  const request = createRequest();
-  const routing = buildSupervisorDecisionInput(request, { toolResults });
-  const frozenDecision = { action: "invoke_role" as const, roleId: "planner" as const, objective: "Create the requested project." };
-  const directory = buildSupervisorWorkingDirectoryInput(routing.context, { frozenDecision });
-  const projected = projectConfiguredStepMessages({
-    runnerConfig: request.runnerConfig, modelStep: directory.modelStep, messages: directory.messages,
-  });
-  expect(directory.format).toEqual(createSupervisorWorkingDirectoryFormat());
-  expect(directory.format.schema).toMatchObject({ required: ["workingDirectory"], additionalProperties: false });
-  expect(directory.messages[0]!.content).not.toBe(routing.context.messages[0]!.content);
-  expect(JSON.parse(directory.messages.at(-1)!.content)).toMatchObject({
-    kind: "runtime_supervisor_frozen_invocation_v1", roleId: frozenDecision.roleId, objective: frozenDecision.objective,
-  });
-  expect(projected.blockCount).toBe(0);
-  expect(projected.messages).toEqual(directory.messages);
-  const installedRouting = buildSupervisorDecisionInput({
-    ...request, runnerConfig: { ...request.runnerConfig, steps: installationConfig.steps },
-  }, { toolResults });
-  const installedDirectory = buildSupervisorWorkingDirectoryInput(installedRouting.context, { frozenDecision });
-  expect(directory.messages).toEqual(installedDirectory.messages);
-  expect(directory.format).toEqual(installedDirectory.format);
+test.each(["planner", "worker"] as const)("resumes a %s with an absent or previously bound directory", (roleId) => {
+  const original = createReturnedChildContext("completed");
+  const { workingDirectory, workerCapabilityScope, ...base } = original.completedChildren[0]!;
+  const child = { ...base, roleId, ...(roleId === "worker" ? { workerCapabilityScope } : {}) };
+  function project(directory?: string) {
+    const messages = buildSupervisorContinuationMessages({
+      currentCallId: original.callerCallId,
+      currentInvocationAttempt: original.invocationAttempt,
+      resume: { ...original, completedChildren: [{ ...child, ...(directory !== undefined ? { workingDirectory: directory } : {}) }] },
+    });
+    return JSON.parse(messages[0]!.content);
+  }
+  expect(project()).not.toHaveProperty("workingDirectory");
+  expect(project(workingDirectory)).toMatchObject({ roleId, workingDirectory, objective: child.objective });
+  expect(() => project("../outside")).toThrow("supervisor_resume_child_invalid");
 });
 
 test("compacts settled child continuation without emitting inner lifecycle events", () => {

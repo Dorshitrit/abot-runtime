@@ -74,7 +74,6 @@ function validateToolNodeInputs(node: ToolNode, operation: AutomationCatalogOper
       ...operation.input,
       required: operation.input.required.filter((name) => Object.hasOwn(literalValues, name)),
     },
-    effect: operation.effect,
     approval: operation.approval,
     ...(operation.payload ? { payload: operation.payload } : {}),
   } as const;
@@ -157,6 +156,7 @@ export function validateAutomationPublication(input: {
         continue;
       }
       if (node.kind === "tool") issues.push(...validateToolNodeInputs(node, operation));
+      // Plugins can create files even without a payload or a path input.
       if (operation.effect !== "read_only") sourceMayReceiveGeneratedFiles = true;
       if (operation.approval === "always" && input.grantMode !== "full_plus") {
         issues.push({ code: "automation_approval_required", path, message: "This operation needs an interactive approval in Full mode." });

@@ -116,7 +116,7 @@ function throwStreamError(
   });
   const description = `model_stream_error: ${errorText}`;
   if (message.providerCompletionReason === "max_output_tokens" || message.providerCompletionReason === "model_context_window_exceeded") {
-    throw new ModelGatewayOutputLimitError(description);
+    throw new ModelGatewayOutputLimitError(description, message.providerCompletionReason);
   }
   throw new ModelGatewayInvocationError(
     "stream",

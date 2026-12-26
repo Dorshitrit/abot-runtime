@@ -63,7 +63,7 @@ export function validateCapabilityContinuation(
     if (params.after === params.before) {
       return { ok: false, issueCode: "ledger_not_advanced" };
     }
-    if (params.after.revision !== params.before.revision + 2) {
+    if (!hasExactCapabilityProgress(params.before, params.after, params.executionIds.length)) {
       return { ok: false, issueCode: "revision_advance_invalid" };
     }
     if (params.after.policy !== params.before.policy) {
@@ -154,17 +154,16 @@ export function validateCapabilityContinuation(
       if (executionIssue) {
         return { ok: false, issueCode: executionIssue };
       }
-      if (
-        params.executionIds.length > 1 &&
-        execution.declaredEffect !== "observation"
-      ) {
-        return { ok: false, issueCode: "execution_batch_effect_invalid" };
-      }
     }
     return { ok: true, call: nextCall };
   } catch {
     return { ok: false, issueCode: "continuation_state_invalid" };
   }
+}
+
+/** One admission, followed by one receipt per execution. */
+function hasExactCapabilityProgress(before: RoleCallLedgerHead, after: RoleCallLedgerHead, count: number): boolean {
+  return after.revision === before.revision + 1 + count;
 }
 
 export function validateOperationSupervisionInterventionContinuation(
@@ -391,7 +390,6 @@ function validateSettledExecution(
   if (
     execution.status !== "settled" ||
     execution.outcome === null ||
-    execution.observedEffect === null ||
     !execution.exactResult
   ) {
     return "execution_not_settled";

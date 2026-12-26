@@ -4,6 +4,8 @@ import { SessionService } from "../../sessions/session-service.js";
 import { getRequestFinalState, toClientReplayEvent, toSnapshotMessage } from "../../sessions/record/projection.js";
 import type { SessionMessage, SessionRequestRecord } from "../../sessions/types.js";
 import { publishCompletedOutput } from "../../shared/completion-disposition.js";
+import { createRuntimeEventBus } from "../events/runtime-emitter.js";
+import { finalizeResponse } from "../orchestration/final-response/finalization.js";
 import { handleRunRequestWithOutcome } from "../request/handler.js";
 import type { RequestCompletionDisposition } from "../request/result.js";
 import {
@@ -161,4 +163,55 @@ test("unknown persisted reasons are ignored by replay, final state, and chat his
   expect(toClientReplayEvent(event)).not.toHaveProperty("outputStopReason");
   expect(getRequestFinalState(request)).not.toHaveProperty("outputStopReason");
   expect(toSnapshotMessage("chat", message, [request])).not.toHaveProperty("outputStopReason");
+});
+
+const reference = { start: 4, end: 8, sessionId: "prior", messageId: "msg-3", requestId: "source", createdAt: 1234 };
+
+test.each(["memory", "disk"])("inline chat references survive live delivery, replay and %s storage", async mode => {
+  const h = await createFailureHarness();
+  const sessionsDir = h.runtimeConfig.paths.sessionsDir;
+  const sessionStore = mode === "memory" ? h.sessionStore : new SessionService({ sessionsDir });
+  const sessionId = "current";
+  const requestId = "answer";
+  const output = "See Trip for details.";
+  const sessionReferences = [reference];
+  await sessionStore.appendMessage(sessionId, "user", output, { requestId, sessionReferences });
+  await sessionStore.startRequestStream(sessionId, requestId);
+  const events = createRuntimeEventBus({
+    requestId,
+    ws: { send: (raw: string) => h.events.push(JSON.parse(raw)) } as unknown as WebSocket,
+    persist: payload => sessionStore.appendRequestEvent(sessionId, requestId, payload),
+  });
+  await finalizeResponse({
+    sessionId, requestId, sessionStore, events, agentMode: "reasoning", output, sessionReferences,
+  });
+  await events.drain();
+  const reopened = mode === "memory" ? sessionStore : new SessionService({ sessionsDir });
+  const replay = await reopened.getRequestReplayById(requestId);
+  const snapshot = await reopened.getSessionSnapshot(sessionId, { includeRequests: false });
+  const completed = { output, sessionReferences };
+  expect(h.events.find(item => item.type === "completed")).toMatchObject(completed);
+  expect(replay?.events.at(-1)).toMatchObject(completed);
+  expect(replay?.finalState).toMatchObject(completed);
+  expect(snapshot?.messages[0]).not.toHaveProperty("sessionReferences");
+  expect(snapshot?.messages[1]).toMatchObject({ role: "assistant", text: output, sessionReferences });
+});
+
+test("replay and history omit invalid reference spans and out-of-band event references", () => {
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  const event = {
+    seqNo: 1, type: "completed", requestId: "request", timestamp,
+    payload: { output: "Short", sessionReferences: [reference] },
+  };
+  const request: SessionRequestRecord = {
+    requestId: "request", sessionId: "chat", status: "completed", createdAt: timestamp, updatedAt: timestamp,
+    lastSeqNo: 1, events: [event],
+  };
+  expect(toClientReplayEvent(event)).not.toHaveProperty("sessionReferences");
+  expect(getRequestFinalState(request)).not.toHaveProperty("sessionReferences");
+  expect(toSnapshotMessage("chat", {
+    id: "msg-1", role: "assistant", content: event.payload.output, createdAt: timestamp, sessionReferences: [reference],
+  }, [request])).not.toHaveProperty("sessionReferences");
+  event.payload.output = "See Trip";
+  expect(toClientReplayEvent({ ...event, type: "event" })).not.toHaveProperty("sessionReferences");
 });

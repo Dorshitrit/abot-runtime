@@ -68,7 +68,6 @@ async function settleContextCapability(ledger: RoleCallLedger) {
       callId: call.callId,
       executionId: begun.commit.effect.executionId,
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Exact state observed.",
       exactResult: {
         kind: "generic_capability_result_v1",
@@ -77,7 +76,6 @@ async function settleContextCapability(ledger: RoleCallLedger) {
         ok: true,
         payload: {
           outcome: "succeeded",
-          observedEffect: "observation",
           summary: "EXACT_TOOL_PROOF",
         },
       },

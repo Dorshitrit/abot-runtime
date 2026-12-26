@@ -1,3 +1,4 @@
+import { createSessionHistorySource } from "../../sessions/search/source.js";
 import { SessionService } from "../../sessions/session-service.js";
 import type { SessionRecord } from "../../sessions/types.js";
 import type { SessionStore } from "../ports.js";
@@ -13,6 +14,7 @@ export function createFileSessionStore(
 ): SessionStore {
   const service = new SessionService(options);
   return {
+    ...(options.sessionsDir ? { sessionHistory: createSessionHistorySource(options.sessionsDir) } : {}),
     requestLifecycle: service.requestLifecycle,
     assertInteractiveSession: service.assertInteractiveSession.bind(service),
     createAutomationSession: service.createAutomationSession.bind(service),
@@ -29,6 +31,7 @@ export function createFileSessionStore(
     getSessionSnapshot: service.getSessionSnapshot.bind(service),
     getRequestReplayById: service.getRequestReplayById.bind(service),
     updateSessionTitle: service.updateSessionTitle.bind(service),
+    setSessionToolPermissionMode: service.setSessionToolPermissionMode.bind(service),
     updateSessionRuntimeMode: service.updateSessionRuntimeMode.bind(service),
     appendMessage: service.appendMessage.bind(service),
     appendContextEntry: service.appendContextEntry.bind(service),

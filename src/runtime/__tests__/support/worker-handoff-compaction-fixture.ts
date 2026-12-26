@@ -211,7 +211,6 @@ async function appendLateHandoffEvidence(ledger: RoleCallLedger) {
     executionId: ledger.current().state.capabilityExecutions.at(-1)!
       .executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "Read later target.",
     content: LATE_HANDOFF_MARKER,
     exactResult: {

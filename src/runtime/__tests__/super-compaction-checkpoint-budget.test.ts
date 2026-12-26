@@ -18,9 +18,13 @@ import {
 import { buildCheckpointMessage } from "../context/semantic-compaction/checkpoint-message.js";
 import { projectSuperContinuation } from "../context/super-compaction/continuation-projection.js";
 
+// The fixture reserves 2,048 tokens for output and 500 for safety.
+const availableInput = 16_000 - 2_048 - 500;
+
 function fixture(
   finalCheckpointTokens: number,
   continuation = "Observed receipts retained; the original assignment remains open.",
+  receiptCount = 12,
 ) {
   const checkpointCounts: number[] = [];
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async () => ({
@@ -66,7 +70,7 @@ function fixture(
     // Use the supplied measurement unchanged, including the final checkpoint.
     modelGatewayClient: { ...original.modelGatewayClient, countInputTokens },
   });
-  const sources = Array.from({ length: 12 }, (_, index) => {
+  const sources = Array.from({ length: receiptCount }, (_, index) => {
     const content = `Receipt ${index}: check ${index} passed; full suite not run.`;
     return {
       sourceRef: `receipt-${index}`,
@@ -96,8 +100,9 @@ function fixture(
   return { params, sources, invoke, checkpointCounts };
 }
 
-test("admits twelve short retained receipts when writing targets exceed a 16k consumer allowance", async () => {
-  const f = fixture(1_200);
+test("admits short retained receipts when writing targets exceed the consumer's available input", async () => {
+  const f = fixture(4_000, undefined, 48);
+  expect(1_000 + 1_000 + f.sources.length * 256).toBeGreaterThan(availableInput);
   const candidate = await generateSuperCompactionCandidate(f.params);
 
   expect(candidate.sourceDigests).toHaveLength(f.sources.length);
@@ -108,22 +113,23 @@ test("admits twelve short retained receipts when writing targets exceed a 16k co
       digest: `Retained source (verbatim):\n${source.content}\nEnd of retained source.`,
     });
   }
-  expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual(
-    Array(12).fill("super.compact.continuation"),
-  );
-  // 4,800 - 1,000 skeleton - 1,000 handoff < twelve 256-character targets.
-  expect(f.checkpointCounts).toEqual([1_000, 1_200]);
+  expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual(["super.compact.continuation"]);
+  const messages = f.invoke.mock.calls[0]![0].messages as readonly ChatMessage[];
+  const { baseCapsule } = JSON.parse(messages.find(message => message.role === "user")!.content);
+  expect(baseCapsule.sourceSlices).toMatchObject(f.sources);
+  expect(f.checkpointCounts).toEqual([1_000, 4_000]);
 });
 
-test("rejects an actually oversized checkpoint after retaining the same receipts", async () => {
-  const f = fixture(4_801);
+test("rejects a retained checkpoint one token over the consumer's available input", async () => {
+  const f = fixture(availableInput + 1);
 
   await expect(generateSuperCompactionCandidate(f.params)).rejects.toThrow(
     "context_compaction_checkpoint_tokens_exceeded",
   );
 
-  expect(f.invoke).toHaveBeenCalledTimes(12);
-  expect(f.checkpointCounts).toEqual([1_000, 4_801, 4_801]); // Includes the smallest source-backed excerpt.
+  expect(f.invoke).toHaveBeenCalledTimes(1);
+  // Even the smallest source-backed excerpt is too large.
+  expect(f.checkpointCounts).toEqual([1_000, availableInput + 1, availableInput + 1]);
 });
 
 test.each([2_119, 4_096])(
@@ -133,11 +139,11 @@ test.each([2_119, 4_096])(
       "Observed evidence; remaining work. "
         .repeat(length)
         .slice(0, length - 1) + ".";
-    const f = fixture(4_800, handoff);
+    const f = fixture(availableInput, handoff);
     const candidate = await generateSuperCompactionCandidate(f.params);
     expect(candidate.continuation.currentState).toBe(handoff);
-    expect(f.checkpointCounts).toEqual([1_000, 4_800]);
-    expect(f.invoke).toHaveBeenCalledTimes(12);
+    expect(f.checkpointCounts).toEqual([1_000, availableInput]);
+    expect(f.invoke).toHaveBeenCalledTimes(1);
 
     const store = f.params.request.contextCompactionStore!;
     store.commit(candidate);
@@ -161,12 +167,12 @@ test.each([2_119, 4_096])(
 );
 
 test("rejects an over-budget RAW handoff without committing or retrying", async () => {
-  const f = fixture(4_801, "x".repeat(2_119));
+  const f = fixture(availableInput + 1, "x".repeat(2_119));
   await expect(generateSuperCompactionCandidate(f.params)).rejects.toThrow(
     "context_compaction_checkpoint_tokens_exceeded",
   );
-  expect(f.checkpointCounts).toEqual([1_000, 4_801, 4_801]);
-  expect(f.invoke).toHaveBeenCalledTimes(12);
+  expect(f.checkpointCounts).toEqual([1_000, availableInput + 1, availableInput + 1]);
+  expect(f.invoke).toHaveBeenCalledTimes(1);
   expect(
     f.params.request.contextCompactionStore!.get(f.params.scopeId),
   ).toBeUndefined();

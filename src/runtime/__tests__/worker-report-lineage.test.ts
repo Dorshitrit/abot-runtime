@@ -29,7 +29,7 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
   const plannerInputs: InvalidOutputModelInput[] = [];
   let nextReading = 0;
   const execute = vi.fn(async () => ({
-    outcome: "succeeded" as const, observedEffect: "observation" as const, summary: "Assigned source read.",
+    outcome: "succeeded" as const, summary: "Assigned source read.",
     content: sourceReadings[nextReading++]!,
   }));
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
@@ -82,7 +82,10 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
 
 async function collectWorkerChain(secondWorkerReads: boolean) {
   const { makeRequest, execute, workerInputs, plannerInputs } = createWorkerChain(secondWorkerReads);
-  await expect(runRequestRunner(makeRequest())).resolves.toEqual({ output: "Checks complete.", executionReceipt: expect.any(Object) });
+  await expect(runRequestRunner(makeRequest())).resolves.toEqual({
+    output: "Checks complete.", executionReceipt: expect.any(Object),
+    finalObservation: { observationContent: expect.any(String) },
+  });
   expect(execute).toHaveBeenCalledTimes(secondWorkerReads ? 2 : 1);
   expect(plannerInputs).toHaveLength(2);
   expect(workerInputs.map(inputs => inputs.length)).toEqual([2, secondWorkerReads ? 2 : 1, 1]);
@@ -114,7 +117,7 @@ test("a Worker and its Planner each receive a directly selected shared report on
   const children = readInvalidOutputCapsules(planner, "runtime_child_result");
   const second = JSON.parse(children[1]!.summary);
   expect(second.executionOutcomes).toContainEqual(expect.objectContaining({
-    executionId: "capability-execution-2", callId: "call-4", outcome: "succeeded", observedEffect: "observation",
+    executionId: "capability-execution-2", callId: "call-4", outcome: "succeeded"
   }));
   for (const input of [planner, thirdWorker]) {
     for (const reading of sourceReadings) expectVisibleOnce(input, reading);
@@ -157,7 +160,7 @@ test("durable approval restores a no-tool sibling's report lineage before execut
       async execute(id) {
         expect(approved).toBe(true);
         writes.push(id);
-        return { outcome: "succeeded", observedEffect: "mutation", summary: "Recorded the reviewed result." };
+        return { outcome: "succeeded", summary: "Recorded the reviewed result." };
       },
     };
   }

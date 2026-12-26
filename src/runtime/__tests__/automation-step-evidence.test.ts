@@ -69,6 +69,23 @@ function fixture() {
 }
 
 describe("ABot Studio saved step evidence", () => {
+  it.each([true, false])("verifies a plugin receipt by its outcome (ok=%s)", async (ok) => {
+    const { state, saved, results } = fixture();
+    saved.set("store-result", { text: longText, receipt: { ok,
+      completionActions: [{ type: "write_file", target: "/tmp/news.txt" }] } });
+    const summary = await readAutomationRunEffectSummary({ definition, state, results, runId: run.id });
+    expect(summary).toMatchObject({ verifiedExecutions: 1, unresolvedAttempts: 0,
+      entries: [{ outcome: ok ? "succeeded" : "failed", actions: [{ type: "write_file" }] }] });
+    expect(summary.entries[0]).not.toHaveProperty("effect");
+  });
+
+  it.each([{}, { ok: true, effect: "unexpected" }])("rejects an invalid receipt %j", async (receipt) => {
+    const { state, saved, results } = fixture();
+    saved.set("store-result", { text: longText, receipt });
+    await expect(readAutomationRunEffectSummary({ definition, state, results, runId: run.id }))
+      .rejects.toThrow("automation_result_invalid");
+  });
+
   it("projects exact committed input, output and receipt; full output requires explicit read", async () => {
     const { reader, state, results } = fixture();
     const preview = await reader.get(run.id, "store");

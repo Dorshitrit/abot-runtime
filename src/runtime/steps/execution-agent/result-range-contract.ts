@@ -7,9 +7,10 @@ import { exactKeys, issue } from "./decision-validation.js";
 
 export const READ_RESULT_LINES_ACTION = "read_result_lines";
 export const SEARCH_RESULT_TEXT_ACTION = "search_result_text";
+export const MAX_SELECTED_RESULT_LOOKUPS = 6;
 const RESULT_REF_MAX_LENGTH = 128;
 const QUERY_MAX_LENGTH = 256;
-const MAX_SEARCH_TERMS = 4;
+const MAX_SEARCH_TERMS = 10;
 
 export type ExecutionResultLineSelection = Readonly<{
   resultRef: string;
@@ -27,24 +28,26 @@ export function resultSelection(value: ExecutionResultLineSelection | ExecutionR
   return { resultRef, field, startLine, endLine };
 }
 
-export function resultLineSelectionProperties() {
+export function resultLineSelectionProperties(bounds: "schema" | "parser" = "schema") {
+  const minimum = bounds === "schema" ? { minimum: 0 } : {};
   return {
     resultRef: {
       type: "string", minLength: 1, maxLength: RESULT_REF_MAX_LENGTH,
       description: "Copy the saved result reference from this request's inventory or search matches.",
     },
     field: { type: "string", enum: [...EXECUTION_RESULT_TEXT_FIELDS] },
-    startLine: { type: "integer", minimum: 0, description: "First line to read, starting at zero." },
-    endLine: { type: "integer", minimum: 0, description: "Last line to include. For a single line, use startLine here." },
+    startLine: { type: "integer", ...minimum, description: "First line to read, starting at zero." },
+    endLine: { type: "integer", ...minimum, description: "Last line to include. For a single line, use startLine here." },
   };
 }
 
-export function resultTextSearchProperties() {
+export function resultTextSearchProperties(scope = "all saved outputs") {
   const literal = { type: "string", minLength: 1, maxLength: QUERY_MAX_LENGTH, pattern: "^[^\\r\\n]+$" };
   return {
     query: {
-      anyOf: [literal, { type: "array", items: literal, minItems: 1, maxItems: MAX_SEARCH_TERMS }],
-      description: `Search all saved outputs for case-sensitive literals. Send up to ${MAX_SEARCH_TERMS} independent terms together (OR). queryIndexes start at zero. outputCoverage follows query order.`,
+      // The parser and source reader bound search work without suggesting a target query size.
+      anyOf: [literal, { type: "array", items: literal, minItems: 1 }],
+      description: `Search ${scope} for case-sensitive literals. An array matches any term (OR). queryIndexes start at zero. outputCoverage follows query order.`,
     },
   };
 }
@@ -82,7 +85,9 @@ export function parseResultLookupDecision(
   exactKeys(record, ["action", "query", ...presentationKeys], issues, "decision");
   if (isRetainedTextSearchQuery(record.query)) return { action, query: record.query };
   issues.push(issue("execution_result_query_invalid", "decision.query",
-    `Supply one literal or an array of up to ${MAX_SEARCH_TERMS}. Each must be 1–${QUERY_MAX_LENGTH} characters on one line.`));
+    Array.isArray(record.query) && record.query.length > MAX_SEARCH_TERMS
+      ? "Too many search terms. Retry with fewer terms."
+      : `Supply a literal or a nonempty array of literals. Each must be 1–${QUERY_MAX_LENGTH} characters on one line.`));
   return undefined;
 }
 

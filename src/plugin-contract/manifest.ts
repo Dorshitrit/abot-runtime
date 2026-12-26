@@ -5,12 +5,11 @@ import type {
   ToolEventPresentation,
   ToolNormalInvocationApproval,
   ToolNormalInvocationAttachmentInput,
-  ToolNormalInvocationEffect,
   ToolNormalInvocationFixedValue,
   ToolNormalInvocationInput,
+  ToolNormalInvocationOperation,
   ToolNormalInvocationPayload,
   ToolNormalInvocationOutputChannels,
-  ToolResultDataSchema,
   ToolOperationResultReference,
   ToolPayloadChannelSpec,
   ToolRoutingCapability,
@@ -29,15 +28,14 @@ export const ABOT_RUNTIME_EXTENSION_VERSION = 1 as const;
 
 export type AgentPluginOperationManifest = Readonly<{
   summary: string;
+  /** Opt into a shared request and result contract under the operation's own permissions. */
+  protocol?: ToolNormalInvocationOperation["protocol"];
   priority?: number;
-  /** This operation requires direct invocation to deliver its complete result. */
-  directInvocationOnly?: boolean;
   outputChannels?: ToolNormalInvocationOutputChannels;
-  resultDataSchema?: ToolResultDataSchema;
+  /** @deprecated Omit this field. Return identifiers in ordinary tool results and validate them on use. */
   resultReferences?: readonly ToolOperationResultReference[];
   input: ToolNormalInvocationInput;
   selectionControlIds?: readonly string[];
-  effect: ToolNormalInvocationEffect;
   approval: ToolNormalInvocationApproval;
   fixedParams?: Readonly<Record<string, ToolNormalInvocationFixedValue>>;
   payload?: ToolNormalInvocationPayload;
@@ -49,10 +47,13 @@ export type AgentPluginCapabilityManifest = Readonly<{
   description: string;
   /** Optional search metadata for this capability. Up to 16 nonempty terms or phrases of up to 64 characters each. */
   searchKeywords?: readonly string[];
-  routingCapability: ToolRoutingCapability;
+  /** @deprecated Omit for new runtimes. Use catalogGroups for discovery. */
+  routingCapability?: ToolRoutingCapability;
+  /** @deprecated Omit this field. Declare inputs and guidance through operations and skills. */
   controlsRefinement?: ToolControlsRefinement;
   catalogGroups?: readonly ToolCatalogGroup[];
   skills: readonly string[];
+  /** @deprecated Omit this field. Role selection belongs to the model. */
   developmentRoles?: readonly ToolDevelopmentRole[];
   eventPresentation?: ToolEventPresentation;
   payloadChannelSpec?: ToolPayloadChannelSpec;

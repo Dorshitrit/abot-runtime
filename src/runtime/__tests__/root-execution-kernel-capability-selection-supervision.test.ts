@@ -117,7 +117,6 @@ describe("root capability-selection supervision terminal behavior", () => {
     const physicalExecution = vi.fn(async () =>
       Object.freeze({
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Read exact.txt.",
       }),
     );

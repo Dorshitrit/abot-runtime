@@ -11,7 +11,7 @@ import {
   removePluginSelectionFixtures,
 } from "./plugin-selection-fixture.js";
 
-const WINDOWS_COHORT = ["capability-brief", "code-outline", "document-reader", "exec", "filesystem", "filesystem-ea", "gmail", "google-calendar", "json-inspector", "local-search", "memory", "project-orientation", "system", "system-probe", "web"];
+const WINDOWS_COHORT = ["exec", "gmail", "google-calendar", "local-search", "memory", "system", "system-probe", "web"];
 
 afterEach(async () => {
   vi.unstubAllGlobals();
@@ -48,10 +48,10 @@ describe("public native Windows plugin cohort", () => {
     const plugins = loadConfiguredRuntimePlugins(config);
     expect(plugins.map(({ id }) => id).sort()).toEqual(WINDOWS_COHORT);
     const capabilities = plugins.flatMap((plugin) => plugin.capabilities);
-    const brief = capabilities.find((tool) => tool.definition.name === "capability_brief")!;
-    expect(await brief.execute({}, { sharedState: { availableTools: [] } })).toMatchObject({
+    const memory = capabilities.find((tool) => tool.definition.name === "memory_get")!;
+    expect(await memory.execute({})).toMatchObject({
       ok: true,
-      data: { source: "request_effective_tool_registry", toolOperationCount: 0 },
+      data: { itemCount: 0, hasData: false },
     });
   });
 });

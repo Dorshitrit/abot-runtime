@@ -1,4 +1,7 @@
 import { projectCapabilityBrief } from "../../context/capability-brief.js";
+import { resolveCapabilityBriefHeadroom } from "../../context/capability-brief-budget.js";
+import type { RequestContextPinnedPart } from "../../context/request-context-contracts.js";
+import { estimateMessageTokens } from "../../context/token-estimator.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { buildCoreSkillReadContextMessages } from "../../context/core-skill-read-context.js";
 import { resolveMemoryRecallSteeringVersion } from "../../long-term-memory/recall-binding.js";
@@ -24,14 +27,16 @@ import { SUPER_SKILL_DELEGATION_INSTRUCTION, SUPER_SKILL_GUIDANCE_INSTRUCTION } 
  */
 export function buildSupervisorDelegationInput(
   request: SupervisorDecisionInputRequest,
-  options: Parameters<typeof buildSupervisorDecisionInput>[1] & { fusedRouting?: boolean },
+  options: Parameters<typeof buildSupervisorDecisionInput>[1] & {
+    fusedRouting?: boolean; gateRequiresProcedure?: boolean; routingGuidance?: ChatMessage;
+  },
 ): ReturnType<typeof buildSupervisorDecisionInput> {
   const allowedRoleIds = [...new Set(options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS)]
     .filter((role) => role === "worker" || role === "planner");
   const availableWorkerCapabilityCatalog = allowedRoleIds.includes("worker")
     ? (options.availableWorkerCapabilityCatalog ?? []) : [];
   const allowMemoryRecall = options.allowMemoryRecall === true && options.memoryRecallMessage === undefined;
-  const continuationParts = [];
+  const continuationParts: RequestContextPinnedPart[] = [];
   if (options.memoryRecallMessage) {
     const diagnostic = options.diagnostic;
     if (!diagnostic?.callId || !diagnostic.invocationAttempt)
@@ -58,6 +63,7 @@ export function buildSupervisorDelegationInput(
       hasWorkerCapabilityCatalog: availableWorkerCapabilityCatalog.length > 0,
       allowedRoleIds, allowMemoryRecall, hasMemoryRecallContext: options.memoryRecallMessage !== undefined,
       fusedRouting: options.fusedRouting,
+      gateRequiresProcedure: options.gateRequiresProcedure,
     }),
     ...(hasSkillReadContext ? [SUPER_SKILL_GUIDANCE_INSTRUCTION, SUPER_SKILL_DELEGATION_INSTRUCTION] : []),
     ...buildSparkConversationInstructions(request.sessionKind),
@@ -69,14 +75,13 @@ export function buildSupervisorDelegationInput(
     ...(!options.memoryRecallMessage && options.initialMemoryMessage ? [options.initialMemoryMessage] : []),
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
   ];
-  const historyMessages = projectSupervisorExecutedTurnHistory(projectLatestSettledConversationTurn(request.historyMessages) ?? []);
+  const historyMessages = projectSupervisorExecutedTurnHistory(projectLatestSettledConversationTurn(request.historyMessages) ?? [], request.sessionMemory);
   const contextInput: Parameters<typeof projectRequestContext>[0] = {
     instructions: scheduledExecution.instructions,
     format,
     prompt: request.prompt,
     historyMessages,
-    // Keep this single source turn whole. The exact model-step admission still
-    // accounts for it and rejects oversize input before any child is dispatched.
+    // The fused entry and routing phases share one overflow summary.
     historyRetention: "compaction_managed",
     referenceMessages,
     continuationParts,
@@ -101,10 +106,18 @@ export function buildSupervisorDelegationInput(
     additionalBudgetMessages: options.capabilityBriefBudgetMessages,
   });
   if (artifactPathsProjection) referenceMessages.push(artifactPathsProjection.message);
-  const projected = projectRequestContext({
-    ...contextInput,
-    instructions: artifactPathsProjection?.instructions ?? contextInput.instructions,
-  });
+  const finalInput = { ...contextInput, instructions: artifactPathsProjection?.instructions ?? contextInput.instructions };
+  const guidance = options.routingGuidance;
+  if (guidance && estimateMessageTokens(guidance, budget.tokenEstimation) <= resolveCapabilityBriefHeadroom({
+    context: finalInput, additionalBudgetMessages: options.capabilityBriefBudgetMessages,
+  })) {
+    // Keep the recall call and its receipt together. Guidance is never part of the tool result.
+    if (continuationParts.length) continuationParts.push({
+      sourceRef: "supervisor-routing-guidance", category: "role_continuation", retention: "exact", messages: [guidance],
+    });
+    else referenceMessages.push(guidance);
+  }
+  const projected = projectRequestContext(finalInput);
   const selectedIds = new Set(projected.selectedHistoryMessageIds);
   const context = {
     ...projected,

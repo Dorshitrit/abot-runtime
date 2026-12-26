@@ -13,15 +13,17 @@ import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import { appendRequestSteeringContext } from "../../request/request-steering-context.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
 import { SUPERVISOR_DECISION_MODEL_STEP } from "./contracts.js";
-import { createSupervisorEntryMemoryFormat, parseSupervisorEntryMemoryOutput, SUPERVISOR_ENTRY_MEMORY_INSTRUCTIONS, type SupervisorEntryMemoryDecision } from "./entry-memory-contract.js";
+import { buildSupervisorEntryMemoryInstructions, createSupervisorEntryMemoryFormat, parseSupervisorEntryMemoryOutput, type SupervisorEntryMemoryDecision } from "./entry-memory-contract.js";
 import { parseFusedSupervisorEntry } from "./fused-contracts.js";
 import { buildSupervisorMemoryConfiguredGuidance, hasCompatibleSupervisorMemoryConfiguration } from "./memory-authoring-configuration.js";
 import type { SupervisorPresentationOptions } from "./presentation.js";
 import type { buildSupervisorProcedureGateInput } from "./procedure-gate.js";
 import { projectSupervisorProcedureMemory } from "./procedure-memory.js";
 import type { runSupervisorDecision } from "./run.js";
+import type { createSupervisorEntryHistory } from "./entry-history.js";
 
 type EntryOptions = Readonly<{
+  history: ReturnType<typeof createSupervisorEntryHistory>;
   input: ReturnType<typeof buildSupervisorProcedureGateInput>;
   format: ModelGatewayJsonSchemaFormat;
   eligibleIds: readonly string[];
@@ -48,12 +50,13 @@ export async function invokeSupervisorEntryDecision(
     messages: fused?.messages ?? options.input.context.messages,
     format: fused?.format ?? options.format,
     boundSteeringVersion: options.boundSteeringVersion,
-    contextRetention: "exact", configuredInstructionPolicy: "omit",
+    ...(fused ? { contextRetention: "exact" as const } : options.history(options.input.context)),
+    configuredInstructionPolicy: "omit",
     timeoutReason: "supervisor_decision_timeout", invalidOutputReason: "invalid_supervisor_decision",
-    ...(fused ? { optionalContextProjection: (messages: readonly ChatMessage[]) => {
+    optionalContextProjection: fused ? (messages: readonly ChatMessage[]) => {
       if (!hasParsedOutput) throw new SupervisorEntryMemoryBudgetFallback();
       return messages;
-    } } : {}),
+    } : options.input.optionalContextProjection,
     parse(text) {
       hasParsedOutput = true;
       return fused ? parseSupervisorEntryMemoryOutput(text, options.eligibleIds, options.presentation, fused.context)
@@ -90,14 +93,14 @@ async function prepareSupervisorEntryMemory(request: RequestExecutionScope, opti
   request.abortSignal.throwIfAborted();
   assertBoundModelStepSteeringCurrent(steering, options.boundSteeringVersion);
   if (!canAuthorConversationMemory(request, context)) return undefined;
-  const format = createSupervisorEntryMemoryFormat(options.format);
+  const format = createSupervisorEntryMemoryFormat(options.format, context);
   const first = baseMessages[0];
   if (first?.role !== "system") throw new Error("supervisor_entry_memory_policy_missing");
   const baseContract = `Exact output JSON Schema: ${JSON.stringify(options.format.schema)}`;
   if (first.content.split(baseContract).length !== 2) throw new Error("supervisor_entry_memory_contract_missing");
   const instructions = first.content.replace(baseContract, `Exact output JSON Schema: ${JSON.stringify(format.schema)}`);
   const messages: ChatMessage[] = [
-    { ...first, content: [instructions, SUPERVISOR_ENTRY_MEMORY_INSTRUCTIONS,
+    { ...first, content: [instructions, buildSupervisorEntryMemoryInstructions(context),
       buildSupervisorMemoryConfiguredGuidance(request)].filter(Boolean).join("\n\n") },
     ...(context ? [markInvocationContextMessage(context.message)] : []), ...baseMessages.slice(1),
   ];

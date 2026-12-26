@@ -32,7 +32,7 @@ export async function resultHandoffFixture(options: { checkpoint: boolean; press
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async input => {
     if (input.modelStep === "worker.decision") return workerFusedReply(input, { action: "return_result" }, assessment);
     if (input.modelStep === "planner.decision") return { text: JSON.stringify({ decision: {
-      action: "invoke_role", roleId: "worker", workingDirectory: ".", planItemIds: ["plan-call-2-item-3"],
+      action: "invoke_role", roleId: "worker", planItemIds: ["plan-call-2-item-3"],
     } }), meta: {} };
     if (input.modelStep === "super.compact.whole_source") {
       const capsule = JSON.parse((input.messages as readonly ChatMessage[]).at(-1)!.content);
@@ -83,7 +83,7 @@ export async function resultHandoffFixture(options: { checkpoint: boolean; press
     invocationAttempt: activeCall().activationCount, capabilityId: "read_source", declaredEffect: "observation",
     intent: "Inspect the source.", controlsJson: "{}", actionFingerprint: hash("Read the source.") });
   const settleRead = async () => commit({ authority: "runtime", type: "settle_capability_execution", callId: activeCall().callId,
-    executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId, outcome: "succeeded", observedEffect: "observation",
+    executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId, outcome: "succeeded",
     summary: "Source inspected.", exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter",
       status: "executed", ok: true, payload: { content: "Observed the selected source." } } });
   const workerDecision = () => {

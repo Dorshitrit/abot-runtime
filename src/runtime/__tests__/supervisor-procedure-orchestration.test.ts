@@ -78,7 +78,7 @@ test("one Skill read reaches fused routing, Worker and the returning Supervisor 
         .toHaveLength(1);
       expect(procedureMessages(input).some(({ content }) => content === PROCEDURE_SOURCE)).toBe(true);
       expect(JSON.stringify(input.format)).toContain("workerCapabilityScope");
-      return { action: "invoke_role", roleId: "worker", objective, workerCapabilityScope, workingDirectory: "." };
+      return { action: "invoke_role", roleId: "worker", objective, workerCapabilityScope };
     }
     if (input.modelStep === "worker.decision") {
       const text = JSON.stringify(input.messages);
@@ -91,8 +91,9 @@ test("one Skill read reaches fused routing, Worker and the returning Supervisor 
         .toMatchObject({ currentRequest: PROCEDURE_PROMPT, precedingTurn: {
           assistant: { id: "prior-assistant", content: PROCEDURE_SOURCE, requestId: "prior" },
         } });
-      expect(procedureCapsules(input).find(({ kind }) => kind === "runtime_worker_assignment"))
-        .toMatchObject({ objective, workingDirectory: "." });
+      const assignment = procedureCapsules(input).find(({ kind }) => kind === "runtime_worker_assignment");
+      expect(assignment).toMatchObject({ objective });
+      expect(assignment).not.toHaveProperty("workingDirectory");
       return { assessment: { requiresExecution: false, established: "", remaining: "", evidenceRefs: [] }, selection: { action: "task_completed" } };
     }
     if (input.modelStep === "worker.result") return "The bounded assignment returned its result.";
@@ -137,7 +138,7 @@ test.each(["entry", "routing"] as const)("steering during fused %s discards the 
       expect(checkpoint).toBe("routing");
       if (++delegations === 1) {
         expect(f.requestSteering.append({ steerId: "supersede-delegation", text: updated }).ok).toBe(true);
-        return { action: "invoke_role", roleId: "worker", objective: "STALE_PROCEDURE_OBJECTIVE", workerCapabilityScope: { catalogGroupIds: ["write"] }, workingDirectory: "." };
+        return { action: "invoke_role", roleId: "worker", objective: "STALE_PROCEDURE_OBJECTIVE", workerCapabilityScope: { catalogGroupIds: ["write"] } };
       }
       expect(delegations).toBe(2);
       expect(JSON.stringify(input.messages)).toContain(updated);

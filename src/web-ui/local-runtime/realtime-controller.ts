@@ -148,6 +148,7 @@ export class LocalRealtimeController {
         environment: environmentId,
         output: replay.finalState.output,
         ...outputStopReasonFields(replay.finalState.outputStopReason),
+        ...(replay.finalState.sessionReferences ? { sessionReferences: replay.finalState.sessionReferences } : {}),
       });
     }
     if (replay?.finalState?.status === "failed") {

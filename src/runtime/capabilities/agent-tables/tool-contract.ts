@@ -1,3 +1,4 @@
+import { LOCAL_NAME_SEARCH_PROTOCOL, LOCAL_NAME_SEARCH_QUERY_MAX_LENGTH } from "../../../capabilities/normal-invocation/contracts.js";
 import type { ToolNormalInvocationContract } from "../../../capabilities/tool-types.js";
 import { AGENT_NOTES_DETAILS_LIMIT, AGENT_NOTES_LIMIT } from "../../../agent-database/notes.js";
 import { DELEGATED_TABLE_HELP, TABLE_OPERATIONS, TABLE_OPERATIONS_HELP } from "./documentation.js";
@@ -28,7 +29,6 @@ function operation(mode: "read" | "write", route: "direct" | "delegated") {
       ? "Update Agent Notes directly. Create or edit persistent personal tables, lists, rows and columns. Delete to Trash or restore. Append with the supplied structure or read first. Read before editing or deleting existing data."
       : "Read Agent Notes details. Search, read, filter or sum persistent personal tables and lists. Find tables by name, description or cell. List Trash."),
     effect: write ? "mixed" : "read_only",
-    directInvocationOnly: true,
     approval: "request_policy",
     fixedParams: { mode },
     input: {
@@ -54,7 +54,19 @@ function tableContract(route: "direct" | "delegated") {
   } as const satisfies ToolNormalInvocationContract;
 }
 
-export const agentTablesContract = tableContract("direct");
+const directOperations = tableContract("direct").operations;
+export const agentTablesContract = {
+  version: 1,
+  operations: [...directOperations, {
+    operationId: "search_table_names", protocol: LOCAL_NAME_SEARCH_PROTOCOL,
+    summary: "Find matching personal table names without reading rows or notes.",
+    approval: "request_policy", effect: "read_only", fixedParams: { mode: "lookup" },
+    input: {
+      type: "object", additionalProperties: false, required: ["query"],
+      properties: { query: { type: "string", minLength: 1, maxLength: LOCAL_NAME_SEARCH_QUERY_MAX_LENGTH } },
+    },
+  }],
+} as const satisfies ToolNormalInvocationContract;
 export const delegatedTablesContract = tableContract("delegated");
 
 export function isRequestOnlyTableResult({ operation }: Readonly<Record<string, unknown>>): boolean {
@@ -71,7 +83,7 @@ const updateGuidance =
 
 /** Only the request binding needs the names to validate a selected target. */
 export function tableReference(nameCount: number, selected: readonly string[]) {
-  const usage = agentTablesContract.operations.flatMap(operation => {
+  const usage = directOperations.flatMap(operation => {
     if (!selected.includes(operation.operationId)) return [];
     const actions = operation.input.properties.operation.enum;
     return [[operation.operationId, Object.fromEntries(actions.map(name => [name, TABLE_OPERATIONS_HELP[name]]))]];

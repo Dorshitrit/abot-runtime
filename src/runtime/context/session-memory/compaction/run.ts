@@ -5,7 +5,7 @@ import { invokeStructuredModelStep } from "../../../model/invoke-structured-step
 import { resolveModelContextAdmission } from "../../../model/model-context-budget.js";
 import type { BoundRequestModelInvocationContext } from "../../../request/contracts.js";
 import { isExecutionSessionMemoryScope } from "../../../../sessions/memory/checkpoint-scope.js";
-import { selectLargestFittingPrefix } from "./batching.js";
+import { selectLargestFittingPrefix } from "../../compaction-batching.js";
 import { createSessionMemoryCompactionFormat } from "./format.js";
 import { parseSessionMemoryCompactionOutput } from "./parser.js";
 import { hasSessionMemoryRepairHeadroom } from "./repair-headroom.js";

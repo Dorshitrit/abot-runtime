@@ -103,7 +103,7 @@ describe("knowledge Skills as an ordinary core tool", () => {
     const result = await f.execute("list_skills", {});
     expect(result).toMatchObject({
       status: "executed", effect: "read_only",
-      result: { ok: true, tool: "abot_skills", producedNewInformation: true },
+      result: { ok: true, tool: "abot_skills" },
     });
     if (result.status !== "executed") throw new Error("fixture_execution_rejected");
     expect(JSON.parse(result.result.content)).toEqual({
@@ -153,7 +153,7 @@ describe("knowledge Skills as an ordinary core tool", () => {
     const result = await f.execute("read_skill", { skillId });
     expect(result).toMatchObject({
       status: "executed",
-      result: { ok: false, errorCode, producedNewInformation: false },
+      result: { ok: false, errorCode },
     });
     expect(JSON.stringify(result)).not.toContain("PRIVATE_BODY_94c");
     expect(f.onEvent.mock.calls.at(-1)).toMatchObject([

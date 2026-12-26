@@ -1,3 +1,4 @@
+import { localNameSearchResult, localNameSearchTerms } from "../../../capabilities/local-name-search.js";
 import { createHash } from "node:crypto";
 import { TableError, type AgentTableAccess } from "../../../agent-database/index.js";
 import { fields, label, nameKey } from "../../../agent-database/validation.js";
@@ -62,6 +63,16 @@ export function createTableOperations(database: AgentTableAccess, budget: Execut
   }
 
   return {
+    // Discovery must not consume the next-decision insert schema or Notes references.
+    async searchNames(query: string) {
+      const terms = localNameSearchTerms(query).map(nameKey);
+      const { tables } = await catalog(database);
+      const names = tables.map(table => table.name).filter(name => {
+        const key = nameKey(name);
+        return terms.some(term => key.includes(term));
+      });
+      return localNameSearchResult(names, false);
+    },
     async context(insertInto?: string) {
       refs.observeNotes(undefined);
       refs.observeInsertTarget(undefined);

@@ -101,7 +101,7 @@ function validateRequestedBundle(
   if (code)
     return issue(
       code,
-      "Request a complete admissible evidence bundle that has not already been reviewed for this work snapshot.",
+      "If an unreviewed bundle can help, request it with all needed IDs. You can also use a lookup if offered or give a verdict, including gaps for missing proof.",
     );
   if (!hasRequestedNeededEvidence(needed, ids as string[]))
     return issue(

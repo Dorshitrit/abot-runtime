@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, lstatSync } from "node:fs";
 import { open, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { workspaceLimits } from "../workspace/contracts.js";
+import { collectExclusions } from "../workspace/exclusions.js";
 import { omissionForName, protectedWorkspaceText } from "../workspace/policy.js";
 import type { GuestProjectFileTracking } from "./project-file-tracking.js";
 
@@ -20,9 +21,35 @@ export function fingerprint(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+// npm installs into the disposable guest before the command starts. Only that
+// unchanged tree is an input. A new file anywhere inside it is an excluded output.
+// Both scans run on a quiescent tree. Never follow links or read package contents.
+export async function installedModulesStamp(directory: string, signal: AbortSignal) {
+  const hash = createHash("sha256");
+  let entries = 0;
+  async function visit(path: string, depth: number): Promise<boolean> {
+    signal.throwIfAborted();
+    if (++entries > workspaceLimits.entries || depth > workspaceLimits.depth) return false;
+    const stat = lstatSync(path, {bigint: true});
+    hash.update(JSON.stringify([path, String(stat.dev), String(stat.ino), String(stat.ctimeNs), String(stat.mtimeNs), String(stat.size)]));
+    if (stat.isDirectory()) {
+      for await (const entry of await opendir(path)) {
+        if (entry.name.includes("\ufffd") || !await visit(join(path, entry.name), depth + 1)) return false;
+      }
+    }
+    return true;
+  }
+  try {
+    if (await visit(join(directory, "node_modules"), 0)) return hash.digest("hex");
+  } catch {
+    // Unreadable metadata cannot justify ignoring an excluded output.
+    signal.throwIfAborted();
+  }
+}
+
 /** Only read the quiescent, disposable Linux tree after its PID namespace has closed. */
 export async function collectGuestChanges(directory: string, baseline: ReadonlyMap<string, InputFingerprint>, signal: AbortSignal,
-  tracking?: GuestProjectFileTracking, originalDirectories?: ReadonlySet<string>) {
+  tracking?: GuestProjectFileTracking, originalDirectories?: ReadonlySet<string>, installedModules?: string) {
   const remaining = new Set(baseline.keys());
   const inputDirectories = new Set(originalDirectories);
   const missingDirectories = new Set(originalDirectories);
@@ -35,7 +62,8 @@ export async function collectGuestChanges(directory: string, baseline: ReadonlyM
   const changes: GuestChange[] = [];
   const renameSources = new Map<string, string>();
   const equivalentDestinations: GuestChange[] = [];
-  let entries = 0, readBytes = 0, changeBytes = 0, omitted = 0;
+  const exclusions = collectExclusions("export");
+  let entries = 0, readBytes = 0, changeBytes = 0;
   function include(change: GuestChange) {
     changeBytes += change.after === null ? 0 : Buffer.byteLength(change.after);
     if (changes.length >= changeLimits.count || changeBytes > changeLimits.bytes) throw new Error("sandbox_diff_limit");
@@ -48,7 +76,8 @@ export async function collectGuestChanges(directory: string, baseline: ReadonlyM
       signal.throwIfAborted();
       if (++entries > workspaceLimits.entries) throw new Error("sandbox_diff_inventory_limit");
       const path = parent ? parent + "/" + entry.name : entry.name;
-      if (!relativeName(path)) { ++omitted; continue; }
+      if (path === "node_modules" && installedModules && installedModules === await installedModulesStamp(directory, signal)) continue;
+      if (!relativeName(path)) { exclusions.add(omissionForName(entry.name) ?? "unsupportedName", path); continue; }
       const original = baseline.get(path);
       remaining.delete(path);
       if (entry.isDirectory()) {
@@ -59,7 +88,7 @@ export async function collectGuestChanges(directory: string, baseline: ReadonlyM
       }
       if (!entry.isFile()) {
         if (original || inputDirectories.has(path)) throw new Error("sandbox_diff_type_changed");
-        ++omitted;
+        exclusions.add(entry.isSymbolicLink() ? "linked" : "special", path);
         continue;
       }
       if (inputDirectories.has(path)) throw new Error("sandbox_diff_type_changed");
@@ -68,7 +97,7 @@ export async function collectGuestChanges(directory: string, baseline: ReadonlyM
         const stat = await fd.stat({bigint: true});
         if (!stat.isFile() || stat.nlink !== 1n || stat.size > workspaceLimits.fileBytes) {
           if (original) throw new Error("sandbox_diff_unsupported_change");
-          ++omitted;
+          exclusions.add(!stat.isFile() ? "special" : stat.nlink !== 1n ? "linked" : "oversized", path);
           continue;
         }
         readBytes += Number(stat.size);
@@ -80,10 +109,10 @@ export async function collectGuestChanges(directory: string, baseline: ReadonlyM
         if (unchanged && !source) continue;
         let after: string;
         try { after = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data); }
-        catch { if (original) throw new Error("sandbox_diff_binary_change"); ++omitted; continue; }
+        catch { if (original) throw new Error("sandbox_diff_binary_change"); exclusions.add("binary", path); continue; }
         if (after.includes("\0") || protectedWorkspaceText(after)) {
           if (original) throw new Error("sandbox_diff_protected_change");
-          ++omitted;
+          exclusions.add(after.includes("\0") ? "binary" : "secretContent", path);
           continue;
         }
         const change = {path, after, executable};
@@ -108,6 +137,9 @@ export async function collectGuestChanges(directory: string, baseline: ReadonlyM
     const removed = await tracking?.removed(path);
     include({path, after: null, executable: false, ...(removed ? {removed: true} : {})});
   }
+  const details = exclusions.details();
+  const omitted = details.reduce((sum, entry) => sum + entry.count, 0);
   return {changes: changes.map(change => renameSources.has(change.path)
-    ? {...change, renamedFrom: renameSources.get(change.path)!} : change), omitted, ...(directories ? {directories} : {})};
+    ? {...change, renamedFrom: renameSources.get(change.path)!} : change), omitted,
+    ...(omitted ? {exclusions: details} : {}), ...(directories ? {directories} : {})};
 }

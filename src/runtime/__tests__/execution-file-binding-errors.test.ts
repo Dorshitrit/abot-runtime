@@ -91,7 +91,7 @@ test.each([
   for (const input of [nextDecision, response]) {
     const native = nativeResult(input, "edit_text");
     expect(native.result).toMatchObject({
-      outcome: "failed", observedEffect: "none", adapterResult: expectedRejection,
+      outcome: "failed", adapterResult: expectedRejection,
     });
     expect(native.message.content.split(message)).toHaveLength(2);
     expect(native.message.toolCallId).toBe(native.result.executionId);

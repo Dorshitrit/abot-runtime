@@ -3,7 +3,7 @@ import type { RequestToolResult } from "./request-tool-results.js";
 import type { SemanticCompactionCheckpoint, SemanticCompactionSource } from "./semantic-compaction/contracts.js";
 import type { SuperWorkerCompactionSidecar } from "./super-worker-compaction-sidecar.js";
 import type { PlannerDependencySelection } from "./super-planner-dependency-binding.js";
-import { createCapabilityResultCompactionSource } from "./capability-result-compaction-source.js";
+import { createCapabilityResultCompactionSource, matchesCapabilityResultSource } from "./capability-result-compaction-source.js";
 import { CompactionSourceInvariantError } from "./compaction-source-invariant.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
 import { projectCheckpointMessages, scanCompactionSources } from "./model-step-compaction-projection.js";
@@ -187,7 +187,7 @@ function requireCanonicalObservationSource(
 ): SemanticCompactionSource {
   const source = createCapabilityResultCompactionSource(observation);
   const canonical = overrides.get(source.sourceRef);
-  if (!canonical || canonical.content !== source.content || canonical.sourceFingerprint !== source.sourceFingerprint || JSON.stringify(observation) !== source.content)
+  if (!canonical || !matchesCapabilityResultSource(canonical, source) || JSON.stringify(observation) !== source.content)
     throw new CompactionSourceInvariantError("context_compaction_dependency_source_changed", source.sourceRef);
   return canonical;
 }

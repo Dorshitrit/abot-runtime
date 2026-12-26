@@ -122,6 +122,7 @@ function assertRequiredFiles(): void {
     "docs/bridge-compatibility.md",
     "docs/known-limitations.md",
     "docs/plugins.md",
+    "docs/plugin-updates.md",
     "docs/running-locally.md",
     "docs/tool-execution-result-evidence-contract.md",
     "docs/troubleshooting.md",

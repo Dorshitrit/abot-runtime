@@ -13,7 +13,6 @@ import {
   type SupervisorDecisionValidationIssue,
   type SupervisorDelegateRoleId,
   type SupervisorRoutingDecision,
-  type SupervisorWorkingDirectoryRoutingDecision,
 } from "./contracts.js";
 
 const SUPERVISOR_LOG_SCOPE = "runtime.supervisor";
@@ -179,7 +178,6 @@ export function traceSupervisorDecisionAccepted(params: {
     responseRecommendationLength: supervisorResponseRecommendationLength(
       params.decision,
     ),
-    ...workingDirectoryDiagnosticFields(params.decision),
     ...(params.decision.title
       ? { titleLength: params.decision.title.length }
       : {}),
@@ -271,7 +269,6 @@ export function traceSupervisorModelCompleted(params: {
     ...baseFields(params.diagnostic),
     durationMs: params.durationMs,
     selectedAction: params.decision.action,
-    ...workingDirectoryDiagnosticFields(params.decision),
     ...(params.decision.action === "invoke_role"
       ? {
           selectedRoleId: params.decision.roleId,
@@ -289,97 +286,16 @@ export function traceSupervisorModelCompleted(params: {
   });
 }
 
-export function traceSupervisorWorkingDirectoryContextProjected(params: {
-  diagnostic: SupervisorDecisionDiagnosticContext;
-  sourceContext: RequestContextProjection;
-  messages: readonly Readonly<{ content: string }>[];
-  format: ModelGatewayJsonSchemaFormat;
-  frozenDecision: SupervisorWorkingDirectoryRoutingDecision;
-}): void {
-  traceDebug(SUPERVISOR_LOG_SCOPE, "context.projected", {
-    ...baseFields(params.diagnostic),
-    selectedHistoryMessageCount:
-      params.sourceContext.selectedHistoryMessageIds.length,
-    omittedHistoryMessageCount:
-      params.sourceContext.omittedHistoryMessageIds.length,
-    messageCount: params.messages.length,
-    messageCharacterCount: params.messages.reduce(
-      (total, message) => total + message.content.length,
-      0,
-    ),
-    referenceMessageCount: 1,
-    frozenRoleId: params.frozenDecision.roleId,
-    frozenObjectiveLength: params.frozenDecision.objective.length,
-    schemaCharacterCount: JSON.stringify(params.format.schema).length,
-    sourceContextEstimatedInputTokens:
-      params.sourceContext.budget.estimatedInputTokens,
-    availableInputTokens: params.sourceContext.budget.availableInputTokens,
-  });
-}
-
-export function traceSupervisorWorkingDirectoryOutputAccepted(params: {
-  diagnostic: SupervisorDecisionDiagnosticContext;
-  outputLength: number;
-  workingDirectoryLength: number;
-}): void {
-  traceDebug(SUPERVISOR_LOG_SCOPE, "working_directory.accepted", {
-    ...baseFields(params.diagnostic),
-    validationStage: "domain_parser",
-    outputLength: params.outputLength,
-    workingDirectoryIncluded: true,
-    workingDirectoryLength: params.workingDirectoryLength,
-  });
-}
-
-export function traceSupervisorWorkingDirectoryOutputRejected(params: {
-  diagnostic: SupervisorDecisionDiagnosticContext;
-  outputLength: number;
-  validationStage: "json_envelope" | "domain_parser";
-  issues: readonly SupervisorDecisionValidationIssue[];
-}): void {
-  traceDebug(SUPERVISOR_LOG_SCOPE, "working_directory.rejected", {
-    ...baseFields(params.diagnostic),
-    validationStage: params.validationStage,
-    outputLength: params.outputLength,
-    issueCount: params.issues.length,
-    issues: boundedIssues(params.issues),
-  });
-}
-
-export function traceSupervisorWorkingDirectoryModelStarted(params: {
-  diagnostic: SupervisorDecisionDiagnosticContext;
-  messageCount: number;
-  messageCharacterCount: number;
-  frozenDecision: SupervisorWorkingDirectoryRoutingDecision;
-}): void {
-  traceDebug(SUPERVISOR_LOG_SCOPE, "model.started", {
-    ...baseFields(params.diagnostic),
-    messageCount: params.messageCount,
-    messageCharacterCount: params.messageCharacterCount,
-    frozenRoleId: params.frozenDecision.roleId,
-    frozenObjectiveLength: params.frozenDecision.objective.length,
-    outputContract: "working_directory_only",
-  });
-}
-
 export function traceSupervisorDecisionPhaseSuperseded(params: {
   diagnostic: SupervisorDecisionDiagnosticContext;
   routingSteeringVersion: number;
   currentSteeringVersion: number;
-  workingDirectorySteeringVersion?: number;
-  checkpoint: "before_working_directory" | "after_working_directory";
 }): void {
   traceDebug(SUPERVISOR_LOG_SCOPE, "decision.phase_superseded", {
     ...baseFields(params.diagnostic),
-    checkpoint: params.checkpoint,
+    checkpoint: "after_routing",
     routingSteeringVersion: params.routingSteeringVersion,
     currentSteeringVersion: params.currentSteeringVersion,
-    ...(params.workingDirectorySteeringVersion === undefined
-      ? {}
-      : {
-          workingDirectorySteeringVersion:
-            params.workingDirectorySteeringVersion,
-        }),
   });
 }
 
@@ -423,24 +339,6 @@ function boundedIssues(
   issues: readonly SupervisorDecisionValidationIssue[],
 ): readonly Readonly<{ code: string; path: string }>[] {
   return issues.map(({ code, path }) => ({ code, path }));
-}
-
-function workingDirectoryDiagnosticFields(
-  decision: SupervisorDecision | SupervisorRoutingDecision,
-): Readonly<{
-  workingDirectoryIncluded: boolean;
-  workingDirectoryLength: number;
-}> {
-  const workingDirectory =
-    decision.action === "invoke_role" &&
-    (decision.roleId === "planner" || decision.roleId === "worker") &&
-    "workingDirectory" in decision
-      ? decision.workingDirectory
-      : undefined;
-  return {
-    workingDirectoryIncluded: workingDirectory !== undefined,
-    workingDirectoryLength: workingDirectory?.length ?? 0,
-  };
 }
 
 function projectSupervisorAllowedActions(params: {

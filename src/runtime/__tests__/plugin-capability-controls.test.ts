@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 async function fixture(
-  plugins: RuntimePluginConfig = { allow: ["filesystem", "system-probe"] },
+  plugins: RuntimePluginConfig = { allow: ["web", "system-probe"] },
 ) {
   const rootDir = await mkdtemp(join(tmpdir(), "plugin-capability-controls-"));
   roots.push(rootDir);
@@ -51,8 +51,8 @@ function capabilityState(snapshot: RuntimePluginSnapshot) {
   );
 }
 
-function filesystem(snapshot: RuntimePluginSnapshot) {
-  return snapshot.plugins.find((plugin) => plugin.id === "filesystem")!;
+function webPlugin(snapshot: RuntimePluginSnapshot) {
+  return snapshot.plugins.find((plugin) => plugin.id === "web")!;
 }
 
 function compiledCapabilityIds(
@@ -87,24 +87,24 @@ function compiledCapabilityIds(
 }
 
 describe("individual plugin capability controls", () => {
-  test("disabling read_file preserves every sibling and other plugin, with canonical loader parity", async () => {
+  test("disabling web_fetch preserves every sibling and other plugin, with canonical loader parity", async () => {
     const options = await fixture();
     const before = getRuntimePluginSnapshot(options);
     const expected = {
       ...capabilityState(before),
-      "filesystem.read_file": false,
+      "web.web_fetch": false,
     };
     const result = await setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
-      capabilityId: "read_file",
+      pluginId: "web",
+      capabilityId: "web_fetch",
       enabled: false,
     });
     expect(capabilityState(result)).toEqual(expected);
-    expect(filesystem(result)).toMatchObject({
+    expect(webPlugin(result)).toMatchObject({
       pluginEnabled: true,
       state: "partial",
     });
-    expect(result.selection.deny).toEqual(["filesystem.read_file"]);
+    expect(result.selection.deny).toEqual(["web.web_fetch"]);
     const saved = JSON.parse(await readFile(options.configPath, "utf8"));
     expect(saved.models).toEqual(options.config.models);
     expect(compiledCapabilityIds(options.rootDir, saved.plugins)).toEqual(
@@ -114,12 +114,12 @@ describe("individual plugin capability controls", () => {
         .sort(),
     );
     const restored = await setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
-      capabilityId: "read_file",
+      pluginId: "web",
+      capabilityId: "web_fetch",
       enabled: true,
     });
     expect(capabilityState(restored)).toEqual(capabilityState(before));
-    expect(filesystem(restored).pluginEnabled).toBe(true);
+    expect(webPlugin(restored).pluginEnabled).toBe(true);
   });
 
   test("concurrent capability saves through aliases preserve both selections", async () => {
@@ -129,28 +129,28 @@ describe("individual plugin capability controls", () => {
     const before = capabilityState(getRuntimePluginSnapshot(options));
     await Promise.all([
       setRuntimePluginEnabled(options, {
-        pluginId: "filesystem",
-        capabilityId: "read_file",
+        pluginId: "web",
+        capabilityId: "web_fetch",
         enabled: false,
       }),
       setRuntimePluginEnabled(
         { ...options, configPath: aliasPath },
         {
-          pluginId: "filesystem",
-          capabilityId: "write_file",
+          pluginId: "web",
+          capabilityId: "web_search",
           enabled: false,
         },
       ),
     ]);
     const snapshot = getRuntimePluginSnapshot(options);
     expect(snapshot.selection.deny).toEqual([
-      "filesystem.read_file",
-      "filesystem.write_file",
+      "web.web_fetch",
+      "web.web_search",
     ]);
     expect(capabilityState(snapshot)).toEqual({
       ...before,
-      "filesystem.read_file": false,
-      "filesystem.write_file": false,
+      "web.web_fetch": false,
+      "web.web_search": false,
     });
     expect(await readFile(aliasPath, "utf8")).toBe(
       await readFile(options.configPath, "utf8"),
@@ -161,13 +161,13 @@ describe("individual plugin capability controls", () => {
     const options = await fixture();
     const outcomes = await Promise.allSettled([
       setRuntimePluginEnabled(options, {
-        pluginId: "filesystem",
+        pluginId: "web",
         capabilityId: "not_declared",
         enabled: false,
       }),
       setRuntimePluginEnabled(options, {
-        pluginId: "filesystem",
-        capabilityId: "read_file",
+        pluginId: "web",
+        capabilityId: "web_fetch",
         enabled: false,
       }),
     ]);
@@ -177,7 +177,7 @@ describe("individual plugin capability controls", () => {
     });
     expect(outcomes[1].status).toBe("fulfilled");
     expect(getRuntimePluginSnapshot(options).selection.deny).toEqual([
-      "filesystem.read_file",
+      "web.web_fetch",
     ]);
   });
 
@@ -187,34 +187,34 @@ describe("individual plugin capability controls", () => {
       deny: ["unrelated_rule"],
     });
     const before = getRuntimePluginSnapshot(options);
-    expect(filesystem(before)).toMatchObject({
+    expect(webPlugin(before)).toMatchObject({
       pluginEnabled: true,
       state: "disabled",
     });
     const result = await setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
-      capabilityId: "read_file",
+      pluginId: "web",
+      capabilityId: "web_fetch",
       enabled: true,
     });
     expect(capabilityState(result)).toEqual({
       ...capabilityState(before),
-      "filesystem.read_file": true,
+      "web.web_fetch": true,
     });
     expect(result.selection.allow).toEqual([
-      "filesystem.read_file",
       "system-probe",
+      "web.web_fetch",
     ]);
     expect(result.selection.deny).toEqual(["unrelated_rule"]);
     const saved = JSON.parse(await readFile(options.configPath, "utf8"));
     expect(compiledCapabilityIds(options.rootDir, saved.plugins)).toEqual([
-      "filesystem.read_file",
       "system-probe.system_probe",
+      "web.web_fetch",
     ]);
   });
 
   test("all children may be disabled while the parent remains enabled and a child can be restored", async () => {
     const options = await fixture();
-    const ids = filesystem(getRuntimePluginSnapshot(options)).capabilities.map(
+    const ids = webPlugin(getRuntimePluginSnapshot(options)).capabilities.map(
       (capability) => capability.id,
     );
     await writeFile(
@@ -222,12 +222,12 @@ describe("individual plugin capability controls", () => {
       JSON.stringify({
         ...options.config,
         plugins: {
-          allow: ["filesystem"],
-          deny: ids.map((id) => `filesystem.${id}`),
+          allow: ["web"],
+          deny: ids.map((id) => `web.${id}`),
         },
       }),
     );
-    const before = filesystem(getRuntimePluginSnapshot(options));
+    const before = webPlugin(getRuntimePluginSnapshot(options));
     expect(before).toMatchObject({
       pluginEnabled: true,
       state: "disabled",
@@ -237,11 +237,11 @@ describe("individual plugin capability controls", () => {
       before.capabilities.every((capability) => !capability.blockedByPolicy),
     ).toBe(true);
     const result = await setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
-      capabilityId: "read_file",
+      pluginId: "web",
+      capabilityId: "web_fetch",
       enabled: true,
     });
-    expect(filesystem(result)).toMatchObject({
+    expect(webPlugin(result)).toMatchObject({
       pluginEnabled: true,
       state: "partial",
       selectedCapabilityCount: 1,
@@ -251,16 +251,16 @@ describe("individual plugin capability controls", () => {
   test.each([
     { enabled: false, allow: ["*"] },
     { allow: ["*"], deny: ["*"] },
-    { allow: ["*"], deny: ["filesystem"] },
-    { allow: ["*"], deny: ["read_file", "filesystem.read_file"] },
+    { allow: ["*"], deny: ["web"] },
+    { allow: ["*"], deny: ["web_fetch", "web.web_fetch"] },
   ])(
     "broad policy remains explicit and blocked updates do not write: %j",
     async (selection) => {
       const options = await fixture(selection);
       const before = await readFile(options.configPath, "utf8");
-      const capability = filesystem(
+      const capability = webPlugin(
         getRuntimePluginSnapshot(options),
-      ).capabilities.find((entry) => entry.id === "read_file")!;
+      ).capabilities.find((entry) => entry.id === "web_fetch")!;
       expect(capability).toMatchObject({
         enabled: false,
         blockedByPolicy: true,
@@ -268,8 +268,8 @@ describe("individual plugin capability controls", () => {
       expect(capability.blockedReason).toEqual(expect.any(String));
       await expect(
         setRuntimePluginEnabled(options, {
-          pluginId: "filesystem",
-          capabilityId: "read_file",
+          pluginId: "web",
+          capabilityId: "web_fetch",
           enabled: true,
         }),
       ).rejects.toMatchObject({
@@ -292,7 +292,7 @@ describe("individual plugin capability controls", () => {
       const before = await readFile(options.configPath, "utf8");
       await expect(
         setRuntimePluginEnabled(options, {
-          pluginId: "filesystem",
+          pluginId: "web",
           capabilityId,
           enabled: false,
         }),
@@ -348,24 +348,24 @@ describe("individual plugin capability controls", () => {
     manifest.name = "selection-collision";
     const extension = manifest.extensions[ABOT_RUNTIME_EXTENSION];
     extension.capabilities = {
-      filesystem: Object.values(extension.capabilities)[0],
+      web: Object.values(extension.capabilities)[0],
     };
     const directory = join(options.rootDir, "plugins", manifest.name);
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, "plugin.json"), JSON.stringify(manifest));
     const before = getRuntimePluginSnapshot(options);
     const disabled = await setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
+      pluginId: "web",
       enabled: false,
     });
     expect(
-      disabled.plugins.find((plugin) => plugin.id === "filesystem"),
+      disabled.plugins.find((plugin) => plugin.id === "web"),
     ).toMatchObject({ state: "disabled", pluginEnabled: false });
     expect(
-      disabled.plugins.filter((plugin) => plugin.id !== "filesystem"),
-    ).toEqual(before.plugins.filter((plugin) => plugin.id !== "filesystem"));
+      disabled.plugins.filter((plugin) => plugin.id !== "web"),
+    ).toEqual(before.plugins.filter((plugin) => plugin.id !== "web"));
     const enabled = await setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
+      pluginId: "web",
       enabled: true,
     });
     expect(enabled.plugins).toEqual(before.plugins);

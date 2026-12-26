@@ -79,16 +79,6 @@ function readOpenAIError(data: unknown): string {
   );
 }
 
-function readOpenAIIncompleteReason(data: unknown): string {
-  const event = readRecord(data);
-  const response = readRecord(event.response);
-  const incompleteDetails = readRecord(response.incomplete_details);
-  const reason = incompleteDetails.reason;
-  return typeof reason === "string" && reason.trim().length > 0
-    ? reason.trim()
-    : "unknown_reason";
-}
-
 function isMessageItemEvent(event: Record<string, unknown>): boolean {
   return event.type === "response.output_item.added" || event.type === "response.output_item.done";
 }
@@ -188,28 +178,30 @@ export class OpenAIResponsesStreamNormalizer {
   private consumeIncompleteResponse(
     data: unknown,
   ): NormalizedOpenAIStreamEvent[] {
-    const reason = readOpenAIIncompleteReason(data);
     const response = readRecord(readRecord(data).response);
+    if (response.error != null) return this.fail(readOpenAIError(response));
+    const reason = readRecord(response.incomplete_details).reason;
     const incompleteStatus = response.status === "incomplete" ||
       (!this.options.requireCompletedResponse && response.status === undefined);
-    if (this.options.finalAnswerText && incompleteStatus && reason === "max_output_tokens") {
+    if (!incompleteStatus || reason !== "max_output_tokens") {
+      const detail = (typeof reason === "string" && reason.trim()) || "unknown_reason";
+      return this.fail(`openai response incomplete: ${detail}`);
+    }
+    if (this.options.finalAnswerText) {
       this.terminal = true;
       const text = this.finishStructuredOutput(response, "output_limit");
       return text.some(isStreamError) ? text : [...text, doneEvent(readOpenAIUsage(data), reason)];
     }
-    if (this.options.reportOutputLimit && reason === "max_output_tokens") {
+    if (this.options.reportOutputLimit) {
       this.terminal = true;
       if (this.options.requireCompletedResponse) {
         return [{ type: "error", error: `openai response incomplete: ${reason}`, providerCompletionReason: reason }];
       }
       return [doneEvent(readOpenAIUsage(data), reason)];
     }
-    if (this.options.requireCompletedResponse) return this.fail(`openai response incomplete: ${reason}`);
-    if (!this.options.functionOutputName && reason === "max_output_tokens") {
-      return this.complete(readOpenAIUsage(data), reason, readRecord(data).response);
-    }
-    this.terminal = true;
-    return [{ type: "error", error: `openai response incomplete: ${reason}` }];
+    if (this.options.requireCompletedResponse || this.options.functionOutputName)
+      return this.fail(`openai response incomplete: ${reason}`);
+    return this.complete(readOpenAIUsage(data), reason, response);
   }
 
   private consumeMessageItem(event: Record<string, unknown>): NormalizedOpenAIStreamEvent[] {

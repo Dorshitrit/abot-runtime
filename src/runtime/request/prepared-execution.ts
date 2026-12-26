@@ -3,11 +3,15 @@ import { hasExecutionHistoryAuthority } from "../context/execution-history-polic
 import { captureRequestReasoningPreference } from "./reasoning-preference.js";
 import { projectRequestModelSelection } from "./model-selection-presentation.js";
 import { bindRequestWorkingDirectory } from "../capabilities/request-working-directory.js";
+import { prepareSessionHistory } from "../capabilities/session-history/request.js";
+import { createSessionReplyReferences } from "../capabilities/session-history/inline-references.js";
 import { prepareAgentTables } from "../capabilities/agent-tables/request.js";
-import { projectExecutionResultBudget, resolveExecutionResultBudget } from "../steps/execution-agent/capability-result-budget.js";
+import { projectExecutionExcerptBudget, resolveExecutionExcerptBudget } from "../steps/execution-agent/capability-result-budget.js";
 import { resolveModelContextBudget } from "../model/model-context-budget.js";
 import { MODEL_STEPS } from "../../shared/model-steps.js";
 import { prepareSandboxCommandPaths } from "./sandbox-command-paths.js";
+import { createSandboxFileWriteReader } from "../command-sandbox/review/file-writes.js";
+import { hasSuperContextContract } from "../context/super-context-policy.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
 import { isSparkSession } from "../../sessions/spark-session.js";
 import type { AgentMode } from "../../shared/types.js";
@@ -113,6 +117,7 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
         sessionId,
         requestId,
         rawAttachments: input.rawAttachments,
+        sessionCreation: input.sessionCreation,
         sessionStore,
         attachmentStore: dependencies.attachmentStore,
         activation: options.approvalExecution?.activation,
@@ -309,6 +314,9 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     workingDirectory: requestWorkingDirectory,
     onDispose: resources.onRequestDispose, resume: resume?.snapshot,
   }) : undefined;
+  if (commandPaths?.project && options.runtimeConfig && hasSuperContextContract(executionPolicy.authority, "delegated.reviewer")) {
+    resources.readFileWrites = createSandboxFileWriteReader(options.runtimeConfig.paths.runtimeDir, sessionId, requestId);
+  }
   const toolRegistry = options.toolRegistry?.prepareRequest
     ? await options.toolRegistry.prepareRequest({
         requestId,
@@ -324,22 +332,33 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
         onRequestDispose: resources.onRequestDispose,
       })
     : options.toolRegistry;
-  const extension = await prepareAgentTables({
+  const binding = {
     config: options.runtimeConfig, seed, authority: executionPolicy.authority, state: resources.state,
     currentProfile: resume && seed.executionPolicySelection?.primaryProfileId
       ? loaded.modelExecutionPolicies?.[seed.executionPolicySelection.primaryProfileId] : undefined,
+    resumed: !!resume, automation: !!opened?.session.automationOrigin,
+  };
+  let replyReferences: ReturnType<typeof createSessionReplyReferences> | undefined;
+  const history = await prepareSessionHistory({
+    ...binding, source: options.sessionStore?.sessionHistory,
+    registerCitationResolver(resolve, available) {
+      replyReferences = createSessionReplyReferences(resolve, available);
+    },
+  });
+  const extension = await prepareAgentTables({
+    ...binding,
     resultBudget: () => executionPolicy.authority.rootContractId === "execution_agent"
-      ? resolveExecutionResultBudget(seed)
-      : projectExecutionResultBudget(resolveModelContextBudget({
+      ? resolveExecutionExcerptBudget(seed)
+      : projectExecutionExcerptBudget(resolveModelContextBudget({
           runnerConfig: seed.runnerConfig, agentMode: seed.agentMode, modelStep: MODEL_STEPS.WORKER_DECISION,
           modelPreference: seed.modelPreference, modelPolicy: seed.modelPolicy, reasoningPreference: seed.reasoningPreference,
         })),
-    resumed: !!resume, automation: !!opened?.session.automationOrigin,
   });
   lifecycle.signal.throwIfAborted();
   resources.assertRestoredStateClaimed();
   const request = createRequestExecutionScope({
     seed,
+    responseGuidance: replyReferences?.guidance,
     ...(options.informationBasket ? { informationBasket: options.informationBasket } : {}),
     ...(options.knowledgeSkillStore ? { knowledgeSkillStore: options.knowledgeSkillStore } : {}),
     requestWorkingDirectory,
@@ -350,8 +369,7 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     createWorkerCapabilities: (view, filesystemScope) =>
       createRequestWorkerCapabilityProvider({
         request: view,
-        ...(extension ? { extension } : {}),
-        scheduled: seed.scheduledExecution !== undefined,
+        extensions: [...(extension ? [extension] : []), ...(history ? [{ module: history }] : [])],
         requestWorkingDirectory,
         ...(filesystemScope ? { filesystemScope } : {}),
         executionPolicyAuthority: executionPolicy.authority,
@@ -370,6 +388,7 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
   return {
     request,
     seed,
+    projectReplyReferences: replyReferences?.project,
     events,
     callbacks,
     durable,

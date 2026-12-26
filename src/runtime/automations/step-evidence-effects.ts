@@ -116,11 +116,12 @@ function directToolEffect(node: AutomationStepNode, attempt: AutomationAttemptRe
     throw new Error("automation_result_invalid");
   const receipt = saved.receipt as { ok?: unknown; effect?: unknown; errorCode?: unknown; completionActions?: unknown };
   if (typeof receipt.ok !== "boolean") throw new Error("automation_result_invalid");
-  if (receipt.effect !== "read_only" && receipt.effect !== "mutating" && receipt.effect !== "mixed")
+  if (receipt.effect !== undefined && receipt.effect !== "read_only" &&
+      receipt.effect !== "mutating" && receipt.effect !== "mixed")
     throw new Error("automation_result_invalid");
   return { attemptId: attempt.id, nodeId: node.id, operation: node.operation,
     outcome: originalOutcome(attempt, receipt.ok ? "succeeded" : "failed"),
-    effect: receipt.effect,
+    ...(receipt.effect ? { effect: receipt.effect } : {}),
     ...completionActions(receipt.completionActions),
     ...(typeof receipt.errorCode === "string" ? { errorCode: receipt.errorCode } : {}),
     ...(lateEvidence ? { lateEvidence } : {}) };
@@ -142,7 +143,10 @@ function agentEffect(node: AutomationStepNode, attempt: AutomationAttemptRecord,
     throw new Error("automation_result_invalid");
   let original: "succeeded" | "failed" | "rejected" | "uncertain" = "rejected";
   if (outcome.status === "uncertain") original = "uncertain";
-  if (outcome.status === "executed") original = outcome.result?.ok === true ? "succeeded" : "failed";
+  if (outcome.status === "executed") {
+    if (typeof outcome.result?.ok !== "boolean") throw new Error("automation_result_invalid");
+    original = outcome.result.ok ? "succeeded" : "failed";
+  }
   const effect = outcome.effect === "read_only" || outcome.effect === "mutating" || outcome.effect === "mixed"
     ? outcome.effect : undefined;
   let errorCode: string | undefined;
@@ -207,7 +211,7 @@ export async function readAutomationRunEffectSummary(input: {
   const entries = all.slice(0, MAX_REPORTED_EFFECTS);
   return { total: attempts.length, omitted: attempts.length - entries.length,
     verifiedExecutions: all.filter((item) =>
-      item.effect && (item.outcome === "succeeded" || item.outcome === "failed")).length,
+      item.outcome === "succeeded" || item.outcome === "failed").length,
     unresolvedAttempts: all.filter((item) =>
       item.outcome === "uncertain" || item.outcome === "pending").length,
     entries };

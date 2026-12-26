@@ -1,3 +1,4 @@
+import { withSupervisorPreparation } from "./support/supervisor-model-phases.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../ports.js";
@@ -7,7 +8,7 @@ import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/d
 import { runRequestRunner } from "../request/runner.js";
 import { createRequestSteeringInbox, REQUEST_STEERING_MESSAGE_KIND } from "../request/request-steering.js";
 import { createTestRequestExecutionScope } from "./support/request-execution-scope.js";
-import { runnerConfig, modelPolicy, separateSupervisorRunnerModelPhases } from "./support/supervisor-runner-model-phases.js";
+import { runnerConfig, modelPolicy } from "./support/supervisor-runner-model-phases.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -34,11 +35,11 @@ function capabilityDescriptor(capabilityId: string, group: "read" | "write"): Wo
 test("latest steering supersedes a resumed Planner decision and only its fresh Worker receives the new tool allocation", async () => {
   const steering = createRequestSteeringInbox({ requestId: "steering-reallocation" });
   const executeRead = vi.fn<WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]>(async () => ({
-    outcome: "succeeded", observedEffect: "observation", summary: "Read the original artifact.",
+    outcome: "succeeded", summary: "Read the original artifact.",
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true, payload: { source: "original" } },
   }));
   const executeWrite = vi.fn<WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]>(async () => ({
-    outcome: "succeeded", observedEffect: "mutation", summary: "Created the newest artifact.",
+    outcome: "succeeded", summary: "Created the newest artifact.",
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true, payload: { artifact: "newest" } },
   }));
   const adapters: readonly WorkerCapabilityAdapter<RequestCapabilityExecutionView>[] = [
@@ -82,7 +83,7 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
       const child = capsules(input, "runtime_child_result").at(-1)!;
       const report = JSON.parse(child.summary as string);
       expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1", callId: "call-4",
-        executionOutcomes: [{ capabilityId: "fixture.write", outcome: "succeeded", observedEffect: "mutation" }] });
+        executionOutcomes: [{ capabilityId: "fixture.write", outcome: "succeeded" }] });
       expect(child.evidence).toMatchObject({ requestToolResults: { results: [
         expect.objectContaining({ adapterResult: expect.objectContaining({ payload: { artifact: "newest" } }) }),
       ] } });
@@ -118,9 +119,12 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
     onAcknowledgement: vi.fn(), onSessionTitle: vi.fn(async () => undefined), onThinkingDelta: vi.fn(),
     onThinkingTrace: vi.fn(), onAnswerToken: vi.fn(), onEvent: vi.fn(),
     workerCapabilityProvider: { getDescriptors: () => adapters.map(({ descriptor }) => descriptor), getAdapters: () => adapters },
-    modelGatewayClient: { invoke: separateSupervisorRunnerModelPhases(invoke, { planner: ".", worker: "." }), invokeRaw: vi.fn() },
+    modelGatewayClient: { invoke: withSupervisorPreparation(invoke), invokeRaw: vi.fn() },
   });
-  await expect(runRequestRunner(request)).resolves.toEqual({ output: "The newest artifact was created.", executionReceipt: expect.any(Object) });
+  await expect(runRequestRunner(request)).resolves.toEqual({
+    output: "The newest artifact was created.", executionReceipt: expect.any(Object),
+    finalObservation: { observationContent: expect.any(String) },
+  });
   expect(plannerDecisions).toBe(4);
   expect(workerDecisions).toBe(2);
   expect(invoke.mock.calls.some(([input]) => input.modelStep === "worker.result")).toBe(false);

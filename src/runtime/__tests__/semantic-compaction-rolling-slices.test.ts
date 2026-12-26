@@ -28,8 +28,9 @@ type SliceEnvelope = {
 };
 
 test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
-  "%s carries all rolling digests through contiguous UTF-8 source slices",
+  "%s carries its required digests through contiguous UTF-8 source slices",
   async (policy) => {
+    const ea = policy === "execution-agent-v1";
     const fixture = semanticContractFixture({ policy });
     const earlierSource = {
       sourceRef: "earlier",
@@ -84,7 +85,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         text: JSON.stringify({
           continuation: compactContinuation(),
           sourceDigests: {
-            source_0: `Earlier digest replacement ${invoked.length}`,
+            ...(!ea && { source_0: `Earlier digest replacement ${invoked.length}` }),
             source_1: `Source covered through byte ${envelope.sourceSlice.range.endByteExclusive}`,
           },
         }),
@@ -97,7 +98,8 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       sources: [source],
     });
     expect(invoked.length).toBeGreaterThan(1);
-    expect(invoked[0]?.previousCheckpoint?.sourceDigests).toEqual([
+    if (ea) expect(invoked[0]).not.toHaveProperty("previousCheckpoint");
+    else expect(invoked[0]?.previousCheckpoint?.sourceDigests).toEqual([
       expect.objectContaining({
         sourceKey: "source_0",
         digest: "Earlier digest",
@@ -106,6 +108,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     expect(invoked[0]).not.toHaveProperty("partialSourceFold");
     let nextByte = 0;
     for (const [index, envelope] of invoked.entries()) {
+      if (ea) expect(envelope).toHaveProperty("previousContinuation", compactContinuation());
       const slice = envelope.sourceSlice;
       expect(slice).toMatchObject({
         sourceKey: "source_1",
@@ -125,12 +128,12 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         expect(envelope).not.toHaveProperty("previousCheckpoint");
         expect(envelope.partialSourceFold).toEqual({
           coveredThroughByte: nextByte,
-          continuation: compactContinuation(),
+          ...(!ea && { continuation: compactContinuation() }),
           sourceDigests: [
-            expect.objectContaining({
+            ...(ea ? [] : [expect.objectContaining({
               sourceKey: "source_0",
               digest: `Earlier digest replacement ${index}`,
-            }),
+            })]),
             expect.objectContaining({
               sourceKey: "source_1",
               digest: `Source covered through byte ${nextByte}`,
@@ -148,7 +151,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       {
         sourceRef: earlierSource.sourceRef,
         sourceFingerprint: earlierSource.sourceFingerprint,
-        digest: `Earlier digest replacement ${invoked.length}`,
+        digest: ea ? "Earlier digest" : `Earlier digest replacement ${invoked.length}`,
       },
       {
         sourceRef: source.sourceRef,

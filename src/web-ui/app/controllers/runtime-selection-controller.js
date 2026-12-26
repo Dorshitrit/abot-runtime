@@ -1,6 +1,5 @@
 import { modelSelectorOptions } from "../lib/model-selector-options.js";
 import { escapeAttribute, escapeHtml, textOf } from "../lib/text-format.js";
-import { normalizeToolPermissionMode } from "../lib/tool-permission-mode.js";
 import { createReasoningModeController } from "./reasoning-mode-controller.js";
 import { createToolPermissionModeController } from "./tool-permission-mode-controller.js";
 import { createSessionRunSelection } from "./session-run-selection.js";
@@ -141,9 +140,6 @@ export function createRuntimeSelectionController({
 
   function loadPreferences() {
     state.pinnedSessionIds = preferences.loadPinnedSessions();
-    state.sessionModes = preferences.loadSessionModes(
-      normalizeToolPermissionMode,
-    );
     const models = preferences.loadModelPreferences();
     state.sessionModels = models.sessionModels;
     state.lastModelByEnvironment = models.lastModelByEnvironment;
@@ -212,9 +208,10 @@ export function createRuntimeSelectionController({
 
   const {
     clearSessionMode, currentToolPermissionMode, initializeSessionMode: initializeToolSessionMode,
-    renderPermissionMode, setToolPermissionMode,
+    renderPermissionMode, setToolPermissionMode, permissionSettings,
+    capturePermissionRead, applySessionPermission, refreshSessionPermission, submittedSessionPermission,
   } = createToolPermissionModeController({
-    state, dom, preferences, recordControlEvent, getComposerSessionId,
+    state, dom, preferences, recordControlEvent, getComposerSessionId, client, selectedEnvironmentId,
   });
 
   const { renderAgentMode, loadAgentMode, setAgentMode, selectedReasoningPreference } = createReasoningModeController({
@@ -317,6 +314,7 @@ export function createRuntimeSelectionController({
     });
   }
   function applySessionSnapshot(payload, scope) {
+    applySessionPermission(payload, scope);
     if (!runSelection.applySnapshot(payload, scope)) return false;
     if (renderedRunControlsKey === currentRunControlsKey()) return false;
     applyModelSelection();
@@ -336,7 +334,7 @@ export function createRuntimeSelectionController({
   }
   return {
     applyModelSelection,
-    applySessionSnapshot, observeRunEvent,
+    capturePermissionRead, applySessionSnapshot, observeRunEvent,
     pruneEmptyDraftSelections,
     retireSessionSelection: runSelection.retireSessionSelection,
     clearRunSelection: () => { runSelection.pruneEmptyDraftSelections(); runSelection.clear(); applyModelSelection(); },
@@ -346,7 +344,7 @@ export function createRuntimeSelectionController({
       textOf(state.sessionModels[sessionId]) || preferredModel() || state.defaultModelProfileId),
     clearSessionMode,
     configuredEnvironmentOptions,
-    currentToolPermissionMode,
+    currentToolPermissionMode, permissionSettings, refreshSessionPermission, submittedSessionPermission,
     initializeSessionMode,
     environmentOptions,
     loadAgentMode,

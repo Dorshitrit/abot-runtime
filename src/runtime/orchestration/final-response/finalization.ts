@@ -4,6 +4,7 @@ import type {
   SessionThinkingTraceEntry,
 } from "../../../sessions/types.js";
 import type { AgentMode } from "../../../shared/types.js";
+import type { SessionReference } from "../../../shared/session-references.js";
 import { outputStopReasonFields, publishCompletedOutput, type OutputStopReason } from "../../../shared/completion-disposition.js";
 import type { EventSink, SessionStore } from "../../ports.js";
 import { defaultRuntimeSessionStore } from "../../adapters/default-session-adapters.js";
@@ -17,6 +18,7 @@ export async function finalizeResponse(params: {
   agentMode: AgentMode;
   output: string;
   outputStopReason?: OutputStopReason;
+  sessionReferences?: readonly SessionReference[];
   disposition?: "blocked";
   grounding?: SessionMessageGrounding;
   observationMeta?: SessionMessageObservationMeta;
@@ -27,10 +29,12 @@ export async function finalizeResponse(params: {
   persistResponse?: (message: SessionTerminalMessage) => Promise<void>;
 }): Promise<void> {
   const sessionStore = params.sessionStore ?? defaultRuntimeSessionStore;
+  const sessionReferences = params.disposition ? undefined : params.sessionReferences;
   const metadata = {
     lastAgentMode: params.agentMode,
     requestId: params.requestId,
     ...outputStopReasonFields(params.outputStopReason),
+    ...(sessionReferences?.length ? { sessionReferences } : {}),
     ...(params.grounding ? { grounding: params.grounding } : {}),
     ...(params.observationMeta
       ? { observationMeta: params.observationMeta }
@@ -55,5 +59,5 @@ export async function finalizeResponse(params: {
   }
   params.afterPersist?.();
   params.events.event("thinking.completed");
-  publishCompletedOutput(params.events, params.output, params.disposition, params.outputStopReason);
+  publishCompletedOutput(params.events, params.output, params.disposition, params.outputStopReason, sessionReferences);
 }

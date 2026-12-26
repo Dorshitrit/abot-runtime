@@ -35,7 +35,6 @@ function resultBoundsFailure(code: string, message: string) {
   return {
     ok: false as const,
     content: message,
-    producedNewInformation: false,
     error: message,
     errorCode: code,
   };
@@ -98,6 +97,7 @@ export function enforcePluginResultByteBudget(
 
 export type SuccessResultInput = ResultCommon & Readonly<ResultContent> &
   Readonly<{
+    /** @deprecated Omit this field. Return the actual result in content. */
     producedNewInformation?: boolean;
   }>;
 
@@ -112,8 +112,6 @@ export function successResult(
       ...(input.change !== undefined ? { change: input.change } : {}),
       ...(input.media !== undefined ? { media: input.media } : {}),
       content: input.content,
-      producedNewInformation: input.producedNewInformation ?? true,
-      ...(input.progress !== undefined ? { progress: input.progress } : {}),
       ...(input.actions !== undefined ? { actions: input.actions } : {}),
       ...(input.exitCode !== undefined ? { exitCode: input.exitCode } : {}),
       ...(input.stdout !== undefined ? { stdout: input.stdout } : {}),
@@ -123,6 +121,9 @@ export function successResult(
     resultBudget,
   );
 }
+
+/** @deprecated Use successResult and include any change receipt in the result. */
+export const mutationSuccessResult = successResult;
 
 export type FailureResultInput = ResultCommon & Partial<Readonly<ResultContent>> &
   Readonly<{
@@ -143,8 +144,6 @@ export function failureResult(
       ...(input.change !== undefined ? { change: input.change } : {}),
       ...(input.media !== undefined ? { media: input.media } : {}),
       content: input.content ?? input.message,
-      producedNewInformation: false,
-      ...(input.progress !== undefined ? { progress: input.progress } : {}),
       ...(input.actions !== undefined ? { actions: input.actions } : {}),
       ...(input.exitCode !== undefined ? { exitCode: input.exitCode } : {}),
       ...(input.stdout !== undefined ? { stdout: input.stdout } : {}),

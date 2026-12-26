@@ -64,7 +64,7 @@ describe.each(ROOT_OUTPUT_POLICIES)(
         ]);
         expect(rootWorkCalls(invoke).map(([input]) => input.modelStep)).toEqual([
           policy.decisionStep,
-          ...(phase === "response" ? [policy.responseStep] : []),
+          ...(phase === "response" ? [policy.responseStep, policy.responseStep] : [policy.decisionStep]),
         ]);
         expect(result.output).not.toContain(PARTIAL_OUTPUT);
         expect(invoke.mock.calls.filter(([input]) => input.modelStep === "degraded.finalization")).toEqual([]);
@@ -132,7 +132,7 @@ describe.each(ROOT_OUTPUT_POLICIES)(
         expect(ledger.current().state.calls).toEqual([
           expect.objectContaining({ status: "completed", activationCount: 1 }),
         ]);
-        expect(rootWorkCalls(invoke).map(([input]) => input.modelStep)).toEqual([policy.decisionStep]);
+        expect(rootWorkCalls(invoke).map(([input]) => input.modelStep)).toEqual([policy.decisionStep, policy.decisionStep]);
         expect(invoke.mock.calls.filter(([input]) => input.modelStep === "degraded.finalization")).toEqual([]);
         expect(request.onAnswerToken).not.toHaveBeenCalled();
       },

@@ -93,6 +93,7 @@ export function projectOperationSupervisionLinkedEvidence(
   call: RoleCallFrame,
   notice: RoleOperationSupervisionNotice,
   embedSameCall = false,
+  projection: "visible" | "storage" = "visible",
 ): OperationSupervisionEvidenceEntry {
   const execution = head.state.capabilityExecutions.find(
     ({ executionId }) => executionId === notice.originExecutionId,
@@ -101,7 +102,7 @@ export function projectOperationSupervisionLinkedEvidence(
     throw new Error("operation_supervision_evidence_origin_invalid");
   }
   const { acceptedAction, adapterResult, ...receipt } =
-    projectCanonicalRequestToolResult(head, execution);
+    projectCanonicalRequestToolResult(head, execution, projection);
   if (!acceptedAction || !adapterResult) {
     throw new Error("operation_supervision_evidence_result_invalid");
   }
@@ -140,7 +141,6 @@ function isLinkedSettledExecution(
   Readonly<{
     status: "settled";
     outcome: Exclude<RoleCapabilityExecution["outcome"], null>;
-    observedEffect: Exclude<RoleCapabilityExecution["observedEffect"], null>;
   }> {
   return (
     execution !== undefined &&
@@ -149,7 +149,6 @@ function isLinkedSettledExecution(
     execution.actionFingerprint === notice.actionFingerprint &&
     execution.outcome === notice.priorOutcome &&
     execution.outcomeFingerprint === notice.outcomeFingerprint &&
-    execution.observedEffect !== null &&
     execution.exactResult !== undefined
   );
 }

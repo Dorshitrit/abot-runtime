@@ -35,7 +35,6 @@ function sourceFor(
     capabilityId: "read",
     declaredEffect: "observation",
     outcome: "succeeded",
-    observedEffect: "observation",
     ...(assessment ? { assessment: { content: assessment } } : {}),
     references: [{ kind: "tool_target", target: "input.txt" }],
     adapterResult: {

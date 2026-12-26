@@ -388,7 +388,6 @@ describe("exhausted child model output", () => {
             callId: call.callId,
             executionId,
             outcome: "succeeded",
-            observedEffect: "mutation",
             summary: "Requested result saved.",
             exactResult: {
               kind: "generic_capability_result_v1",
@@ -423,7 +422,6 @@ describe("exhausted child model output", () => {
     expect(completedExecutions).toHaveLength(1);
     expect(completedExecutions[0]).toMatchObject({
       outcome: "succeeded",
-      observedEffect: "mutation",
       exactResult: {
         payload: { content: "Saved result remains established." },
       },

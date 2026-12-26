@@ -1,28 +1,25 @@
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import { resolvePayloadModelTimeout } from "../../orchestration/worker-capabilities/payload-author-failure.js";
 import { resolveRequestModelStepInvoker } from "../../model/invoke-step.js";
-import { ModelOutputIncompleteError, resolveOutputIncompleteError } from "../../model/provider-completion.js";
+import { createOutputRetryClaim, ModelOutputIncompleteError, resolveOutputIncompleteError } from "../../model/provider-completion.js";
 import { ModelInputBudgetExceededError } from "../../context/request-context-budget.js";
 import { ModelProviderFailure } from "../../model/provider-failure.js";
-import { ModelGatewayOutputLimitError } from "../../../model-gateway/client/invocation-error.js";
 import { isProviderContextOverflowError } from "../../../model-gateway/protocol/provider-context-overflow.js";
 import type { WorkerCapabilityPayloadAuthor } from "../../orchestration/worker-capabilities/payload-contracts.js";
 import type { ExecutionPolicyAuthoritySnapshot } from "../../orchestration/role-calls/index.js";
 import { normalizePayloadBody } from "../../orchestration/worker-capabilities/payload-body-normalization.js";
+import { fileLookupSession } from "./lookup.js";
 import { isFilePayloadAssignmentValid } from "./binding.js";
 import { buildFilePayloadInput, type FilePayloadRequest } from "./context.js";
 import { createFilePayloadCompactionController } from "./compaction.js";
 import { FilePayloadAuthorDeclinedError, parseFilePayloadOutput } from "./output.js";
 import { PayloadEvidenceRequiredError } from "../../capabilities/payload-evidence-required.js";
-import { FilePayloadToolHandoff } from "../../capabilities/file-payload-tool-handoff.js";
-import { buildFilePayloadTools, parseFilePayloadToolSelection, type FilePayloadToolCatalog } from "./tools.js";
 
 /** Only a source-bound EA file operation enters this isolated content author. */
 export function routeFilePayloadAuthor(
   request: FilePayloadRequest,
   legacy: WorkerCapabilityPayloadAuthor,
   authority?: ExecutionPolicyAuthoritySnapshot,
-  toolCatalog?: () => FilePayloadToolCatalog,
 ): WorkerCapabilityPayloadAuthor {
   return Object.freeze({ async author(input) {
     if (!input.preparedPayload) return legacy.author(input);
@@ -30,52 +27,48 @@ export function routeFilePayloadAuthor(
       return { status: "failed", code: "payload_context_invalid" };
     }
     let projection;
-    let tools;
     try {
-      tools = toolCatalog ? await buildFilePayloadTools(toolCatalog(), input) : undefined;
-      projection = buildFilePayloadInput(request, input, tools);
+      projection = buildFilePayloadInput(request, input);
     }
     catch { return { status: "failed", code: "payload_context_invalid" }; }
     const modelStep = MODEL_STEPS.EXECUTION_FILE_PAYLOAD_RAW;
+    const lookups = fileLookupSession(request, input, projection);
     try {
-      const body = await resolveRequestModelStepInvoker(request).invoke({
-        modelStep, messages: projection.messages,
-        contextCompaction: createFilePayloadCompactionController(request, input, projection),
-        boundSteeringVersion: input.requestSteering!.version,
-        timeoutReason: "execution_file_payload_timeout",
-        accept(text, diagnostics) {
-          const incomplete = resolveOutputIncompleteError(diagnostics, modelStep);
-          if (incomplete) throw incomplete;
-          let body;
-          try { body = parseFilePayloadOutput(text, projection.outputProtocol); }
-          catch (error) {
-            if (!(error instanceof FilePayloadToolHandoff) || !tools) throw error;
-            parseFilePayloadToolSelection(error.selection, tools.contract);
-            return error;
-          }
-          const bytes = Buffer.byteLength(body, "utf8");
-          if (bytes > projection.outputByteLimit) throw new Error("payload_body_too_large");
-          if (bytes < input.contract.minBytes) throw new Error("payload_body_too_small");
-          if (!normalizePayloadBody(body, input.preparedPayload?.responseFormat).ok) throw new Error("payload_model_output_invalid");
-          return body;
-        },
-      });
-      if (body instanceof FilePayloadToolHandoff) throw body;
-      return { status: "authored", body };
+      const invoker = resolveRequestModelStepInvoker(request);
+      const contextCompaction = createFilePayloadCompactionController(request, input, projection);
+      const takeOutputRetry = createOutputRetryClaim();
+      for (;;) {
+        const output = await invoker.invoke({
+          modelStep, ...lookups.invocation(), contextCompaction, takeOutputRetry,
+          boundSteeringVersion: input.requestSteering!.version,
+          timeoutReason: "execution_file_payload_timeout",
+          accept(text, diagnostics) {
+            const incomplete = resolveOutputIncompleteError(diagnostics, modelStep);
+            if (incomplete) throw incomplete;
+            const body = parseFilePayloadOutput(text, projection.outputProtocol);
+            if (typeof body !== "string") return body;
+            const bytes = Buffer.byteLength(body, "utf8");
+            if (bytes > projection.outputByteLimit) throw new Error("payload_body_too_large");
+            if (bytes < input.contract.minBytes) throw new Error("payload_body_too_small");
+            if (!normalizePayloadBody(body, input.preparedPayload?.responseFormat).ok) throw new Error("payload_model_output_invalid");
+            return body;
+          },
+        });
+        if (typeof output === "string") return { status: "authored", body: output };
+        lookups.collect(output);
+      }
     } catch (error) {
       if (request.abortSignal.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
       if (error instanceof FilePayloadAuthorDeclinedError || error instanceof PayloadEvidenceRequiredError) throw error;
-      if (error instanceof FilePayloadToolHandoff && tools) {
-        throw error;
-      }
       const timeout = resolvePayloadModelTimeout(error, modelStep);
       if (timeout) return timeout;
+      if (lookups.hasReplies && error instanceof ModelInputBudgetExceededError && error.modelStep === modelStep && error.inputBudget) {
+        throw new PayloadEvidenceRequiredError("The requested excerpt cannot fit alongside the accepted file change. Provide a smaller excerpt.");
+      }
       if (error instanceof ModelInputBudgetExceededError && error.modelStep === modelStep)
         return { status: "failed", code: "payload_context_budget_exceeded", ...(error.inputBudget ? { inputBudget: error.inputBudget } : {}) };
-      if (error instanceof ModelProviderFailure && error.modelStep === modelStep) {
-        if (isProviderContextOverflowError(error)) return { status: "failed", code: "payload_context_budget_exceeded" };
-        if (error.cause instanceof ModelGatewayOutputLimitError) return { status: "failed", code: "payload_output_limit_exceeded" };
-      }
+      if (error instanceof ModelProviderFailure && error.modelStep === modelStep && isProviderContextOverflowError(error))
+        return { status: "failed", code: "payload_context_budget_exceeded" };
       if (error instanceof ModelOutputIncompleteError && error.modelStep === modelStep)
         return { status: "failed", code: "payload_output_limit_exceeded" };
       return { status: "failed", code: payloadFailureCode(error) };

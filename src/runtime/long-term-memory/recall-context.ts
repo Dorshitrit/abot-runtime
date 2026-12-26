@@ -55,17 +55,21 @@ export function projectRootMemoryRecallMessage(params: {
     ),
   };
   const selected: RecallProjection[] = [];
-  const includedIds = new Set<string>();
+  const newerIds = new Set<string>();
+  let remainingSlots = ROLE_MEMORY_RECALL_RECORD_LIMIT_MAX;
   for (const recall of [...recalls].reverse()) {
     const projection = selectRecallProjection(
       recall,
       selected,
-      includedIds,
+      newerIds,
+      remainingSlots,
       scope,
     );
+    // The newest receipt owns each ID, even when the whole lookup was omitted.
+    for (const record of recall.result!.records) newerIds.add(record.id);
     if (!projection) continue;
     selected.unshift(projection);
-    for (const record of projection.memories) includedIds.add(record.id);
+    remainingSlots -= projection.memories.length;
   }
   return Object.freeze({
     role: "system",
@@ -86,7 +90,8 @@ function isCurrentSettledMemoryRecall(
 function selectRecallProjection(
   recall: RoleMemoryRecall,
   selected: readonly RecallProjection[],
-  includedIds: ReadonlySet<string>,
+  newerIds: ReadonlySet<string>,
+  remainingSlots: number,
   scope: RecallProjectionScope,
 ): RecallProjection | undefined {
   const result = recall.result!;
@@ -107,12 +112,8 @@ function selectRecallProjection(
   });
   if (!fitsRecallProjection(scope, [project(), ...selected])) return undefined;
   for (const record of result.records) {
-    if (includedIds.has(record.id)) continue;
-    if (
-      includedIds.size + records.length >=
-      ROLE_MEMORY_RECALL_RECORD_LIMIT_MAX
-    )
-      break;
+    if (records.length >= remainingSlots) break;
+    if (newerIds.has(record.id)) continue;
     records.push(record);
     if (!fitsRecallProjection(scope, [project(), ...selected])) records.pop();
   }

@@ -36,7 +36,7 @@ test.each(["supervisor_fused_routing"] as const)(
   "%s drops optional paths on measured hard overflow, preserving exact mandatory source above the compaction trigger", async (phase) => {
     const f = fixture(phase);
     const before = f.request.contextCompactionStore?.snapshot?.();
-    await expect(f.run()).resolves.toMatchObject({ decision: { action: "invoke_role", workingDirectory: ".exact-artifacts" } });
+    await expect(f.run()).resolves.toMatchObject({ decision: { action: "invoke_role", objective: "Update the saved news summary." } });
     const counted = f.countInputTokens.mock.calls.map(([input]) => input).filter((input) => modelFormatName(input) === phase);
     expect(counted).toHaveLength(2);
     expect(modelMessages(counted[0]!).filter(isArtifactMessage)).toHaveLength(1);
@@ -84,7 +84,7 @@ test("exact retention never consults semantic controllers; only the explicit opt
   await expect(invokeModelStep(input)).rejects.toThrow("request_context_final_envelope_exceeds_window");
   expect(f.invoke).not.toHaveBeenCalled();
   await expect(invokeModelStep({ ...input, optionalContextProjection: createSupervisorArtifactPathsOptionalProjection({
-    projection: f.input.artifactPathsProjection, includeInstructions: true,
+    projection: f.input.artifactPathsProjection,
   }) })).resolves.toBe("accepted");
   for (const callback of Object.values(controller)) expect(callback).not.toHaveBeenCalled();
   expect(f.countInputTokens).toHaveBeenCalledTimes(3);

@@ -34,6 +34,20 @@ async function startFixture(frames: readonly unknown[], hold = false, trackProje
 }
 
 const done = {type: "done", exitCode: 0, timedOut: false, omitted: 0};
+
+test("the bridge keeps only bounded, safe export diagnostics and supports a counts-only guest", async () => {
+  const paths = ['report".txt', "../outside", "/host", 'keys/.env"file', 'private.key/sub".txt', 'C:/host".txt'];
+  const detail = {stage: "export", reason: "unsupportedName", paths, count: paths.length, extra: "private"};
+  const binary = {stage: "export", reason: "binary", count: 4,
+    paths: ["backup.tar.gz", "secrets.txt", "../private.gz", ".hidden.gz"]};
+  const child = await startFixture([{...done, omitted: paths.length + binary.count, exclusions: [detail, binary]}]);
+  await expect(child.completion).resolves.toMatchObject({
+    exclusions: [{stage: "export", reason: "unsupportedName", paths: ['report".txt'], count: paths.length},
+      {stage: "export", reason: "binary", paths: ["backup.tar.gz"], count: 4}],
+  });
+  const legacy = await startFixture([{...done, omitted: 1}]);
+  await expect(legacy.completion).resolves.toEqual({exitCode: 0, omitted: 1, changes: []});
+});
 const data = Buffer.from("after").toString("base64");
 
 test("delivers the separate command pipes and returns the reviewed text after clean bridge exit", async () => {

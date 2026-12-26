@@ -21,6 +21,7 @@ import {
   type WorkerCapabilityPayloadModelPort,
 } from "../orchestration/worker-capabilities/index.js";
 import { normalizeCompletedAdapterExecution } from "../orchestration/worker-capabilities/execution/adapter-result-normalization.js";
+import { restorePreparationRejection } from "../orchestration/worker-capabilities/execution/preparation-rejection.js";
 import { projectWorkerCapabilityPayloadSourceProvenance } from "../orchestration/worker-capabilities/payload-source-provenance.js";
 import { buildSupervisorContinuationMessages } from "../steps/supervisor-decision/resume.js";
 import { projectWorkerPayloadDependencyResults } from "../steps/worker-decision/payload-dependency-results.js";
@@ -199,16 +200,33 @@ test("preserves a long sibling result through dependency projection and payload 
 
 test("keeps the independent adapter summary envelope bounded", () => {
   expect(
-    normalizeCompletedAdapterExecution(
-      {
-        outcome: "succeeded",
-        observedEffect: "observation",
-        summary: LARGE_RESULT,
-      },
-      "observation",
-    ),
+    normalizeCompletedAdapterExecution({
+      outcome: "succeeded",
+      summary: LARGE_RESULT,
+    }),
   ).toMatchObject({
     ok: false,
     issueCode: "adapter_result_summary_invalid",
   });
+});
+
+test.each(["none", "indeterminate"])("restores a legacy %s rejection without publishing its old label", async observedEffect => {
+  const result = { outcome: "failed" as const, summary: "Rejected.", failureOutcomeFingerprint: null };
+  const snapshot = {
+    kind: "capability_preparation_rejection_v1",
+    actionFingerprint: "rejection",
+    acceptedControls: {},
+    result: { ...result, observedEffect },
+  };
+  const restored = restorePreparationRejection(snapshot)!;
+  await expect(restored.execute("execution-1")).resolves.toEqual(result);
+  expect(snapshot.result.observedEffect).toBe(observedEffect);
+  expect(restored.snapshot).toEqual(snapshot);
+  expect(normalizeCompletedAdapterExecution(snapshot.result)).toMatchObject({
+    ok: false,
+    issueCode: "adapter_result_shape_invalid",
+  });
+  expect(() => restorePreparationRejection({
+    ...snapshot, result: { ...result, observedEffect: "invalid" },
+  })).toThrow("capability_preparation_snapshot_invalid");
 });

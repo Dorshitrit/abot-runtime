@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type WebSocket from "ws";
 import { createAgentDatabase } from "../../agent-database/index.js";
 import { withFileLock } from "../adapters/long-term-memory/file-lock.js";
+import { TABLE_SUPERVISOR_ROUTING_TEXT, tableProcedureGateText } from "../capabilities/agent-tables/documentation.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { createKnowledgeSkillsToolModule } from "../capabilities/knowledge-skills/tool-module.js";
 import { buildRuntimeModelExecutionPolicy } from "../config/model-execution-policy.js";
 import { isCapabilityBriefMessage } from "../context/capability-brief.js";
 import { REQUEST_TOOL_RESULTS_MESSAGE_KIND, type RequestToolResult } from "../context/request-tool-results.js";
@@ -11,14 +14,16 @@ import {
   capsules, decision, filesystemScopeFixture, messages, type FilesystemModelInput, type FilesystemScriptCall,
 } from "./support/filesystem-scope-integration-fixture.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
+import { fixtureFileReader, fixtureFileWriter } from "./support/file-output-handler-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
 const policy = "supervisor-worker-v1";
+const presenceText = tableProcedureGateText({ hasActiveTables: true, hasAgentNotes: true });
 const objective = "Check my travel plans.";
 const privateData = /Destinations|PrivateCity|Reykjavik/;
-const excluded = /agent_notes_v1|Agent Notes|Prefer quiet rooms|Private detail|note_details|update_notes/i;
+const excluded = /agent_notes_v1|Prefer quiet rooms|Private detail|note_details|update_notes|personal_tables_presence_v1|hasActiveTables|hasAgentNotes/i;
 const tableOperations = {
   read_tables: ["catalog", "read", "trash"],
   manage_tables: ["create", "rows", "schema", "delete", "restore"],
@@ -29,7 +34,10 @@ function wire(input: FilesystemModelInput) {
 }
 
 async function run(enabled: boolean, tables: string | undefined, steps: FilesystemScriptCall[], prompt = objective) {
-  const f = await filesystemScopeFixture(policy, 32_000, ["filesystem.read_file", "filesystem.write_file"]);
+  const f = await filesystemScopeFixture(policy, 32_000, ["fixture-files.read_file", "fixture-files.write_file"]);
+  const toolRegistry = createConfiguredToolRegistry(f.config, [
+    createKnowledgeSkillsToolModule(), fixtureFileReader, fixtureFileWriter,
+  ]);
   onTestFinished(f.close);
   const database = createAgentDatabase({
     runtimeDirectory: f.config.paths.runtimeDir, environmentId: f.config.runtimeId, withLock: withFileLock,
@@ -51,8 +59,15 @@ async function run(enabled: boolean, tables: string | undefined, steps: Filesyst
     type: "run_request", requestId: "table-access", sessionId: "filesystem-session", input: prompt,
     agentMode: "reasoning", toolPermissionMode: "ask", modelPreference: { profileId: "scripted", scope: "all" },
   }, {
-    runtimeConfig: { ...f.config, modelExecutionPolicies: { scripted: profile } },
-    sessionStore: f.sessions, toolRegistry: f.registry, modelGatewayClient: script.model,
+    runtimeConfig: {
+      ...f.config,
+      // The selected profile must not inherit the default model's opt-in.
+      models: { ...f.config.models!, defaults: { profileId: "unselected" }, profiles: {
+        ...f.config.models!.profiles, unselected: { ...f.config.models!.profiles!.scripted!, model: "unselected" },
+      } },
+      modelExecutionPolicies: { scripted: profile, unselected: { policy, tables: "enabled" } },
+    },
+    sessionStore: f.sessions, toolRegistry, modelGatewayClient: script.model,
     toolApprovalController: { requestToolApproval: approval },
   });
   script.assertComplete();
@@ -62,6 +77,23 @@ async function run(enabled: boolean, tables: string | undefined, steps: Filesyst
     "supervisor.decision", ...steps.map(step => step.step), "supervisor.decision", "supervisor.response",
   ]);
   for (const call of calls) expect(wire(call)).not.toMatch(excluded);
+  for (const [i, call] of calls.entries()) {
+    const routing = messages(call).filter(m => m.content.includes(TABLE_SUPERVISOR_ROUTING_TEXT));
+    if (i === 1 && enabled && tables === "enabled") {
+      expect(routing).toEqual([{ role: "system", content: TABLE_SUPERVISOR_ROUTING_TEXT }]);
+      expect(messages(call).slice(-2)).toEqual([...routing, { role: "user", content: prompt }]);
+    } else {
+      expect(routing).toEqual([]);
+    }
+    const hints = messages(call).filter(m => m.content.includes(presenceText));
+    if (i === 0 && enabled && tables === "enabled") {
+      expect(hints).toEqual([{ role: "system", content: presenceText }]);
+      expect(messages(call).at(-1)).toMatchObject({ role: "user", content: prompt });
+    } else {
+      expect(hints).toEqual([]);
+      expect(wire(call)).not.toMatch(/Agent Notes/i);
+    }
+  }
   const receipts = f.events.filter(event => event.name === "tool.completed" && event.tool === "agent_tables");
   return { calls, receipts, database };
 }
@@ -78,13 +110,13 @@ function expectTablesBrief(input: FilesystemModelInput) {
   expect(briefs).toHaveLength(1);
   const brief = briefs[0]!.content;
   expect(brief).toMatch(/\btables:\s+agent_tables\b/);
-  expect(brief).toMatch(/\bread:[^|\n]*\bfilesystem\b/);
-  expect(brief).toMatch(/\bwrite:[^|\n]*\bfilesystem\b/);
+  expect(brief).toMatch(/\bread:[^|\n]*\bfixture-files\b/);
+  expect(brief).toMatch(/\bwrite:[^|\n]*\bfixture-files\b/);
   const descriptions = brief.split(/\n| \| /).filter(entry => /\bagent_tables:\s/.test(entry));
   expect(descriptions).toHaveLength(1);
   expect(descriptions[0]).toMatch(/\blists?\b/i);
   expect(descriptions[0]).toMatch(/\brecords?\b/i);
-  expect(descriptions[0]).not.toMatch(/read_file|write_file|filesystem/i);
+  expect(descriptions[0]).not.toMatch(/read_file|write_file|fixture-files|filesystem/i);
   expect(wire(input)).not.toMatch(/read_tables|manage_tables|argumentsJson|insertSchema|columnOffset/);
   expect(wire(input)).not.toMatch(privateData);
 }
@@ -107,11 +139,12 @@ function expectTableControls(input: FilesystemModelInput, capabilityId: keyof ty
 function tableCall(
   capabilityId: keyof typeof tableOperations,
   operation: string,
+  operationObjective: string,
   args: Record<string, unknown> | ((input: FilesystemModelInput) => Record<string, unknown>),
 ): FilesystemScriptCall[] {
   return [
     { step: "worker.decision", output: input => workerFusedReply(input, {
-      action: "invoke_capability", capabilityId, intent: "Apply the requested table operation.",
+      action: "invoke_capability", capabilityId, operationObjective, intent: "Apply the requested table operation.",
     }).text },
     { step: "capability.controls", output: input => {
       expectTableControls(input, capabilityId);
@@ -138,10 +171,14 @@ it.each([false, true])("SUPER scopes catalog and row reads to the selected Worke
       }] } }) },
   ] : [directWorker("tables")];
   const steps: FilesystemScriptCall[] = [
-    ...route, ...tableCall("read_tables", "catalog", {}), ...tableCall("read_tables", "read", { table: "Destinations" }), done,
+    ...route,
+    ...tableCall("read_tables", "catalog", "Find tables related to travel plans.", {}),
+    ...tableCall("read_tables", "read", "Read the Destinations table.", { table: "Destinations" }),
+    done,
   ];
   if (planner) steps.push({ step: "planner.decision", output: decision({ action: "return_result", result: "Checked." }) });
   const { calls, receipts } = await run(true, "enabled", steps);
+  expect(wire(calls[0]!)).not.toMatch(/read_tables|manage_tables|agent_tables/);
   const firstWorker = calls.findIndex(input => input.modelStep === "worker.decision");
   for (const input of calls.slice(1, firstWorker)) expectTablesBrief(input);
   for (const input of calls.slice(0, firstWorker + 2)) expect(wire(input)).not.toMatch(privateData);
@@ -176,11 +213,11 @@ it("creates a table, reads a row and edits that exact row through SUPER controls
   const table = "Travel list";
   const { calls, receipts, database } = await run(true, "enabled", [
     directWorker("tables", prompt),
-    ...tableCall("manage_tables", "create", {
+    ...tableCall("manage_tables", "create", "Create Travel list with Oslo in the City column.", {
       name: table, columns: [{ name: "City", type: "text" }], rows: [{ City: "Oslo" }],
     }),
-    ...tableCall("read_tables", "read", { table }),
-    ...tableCall("manage_tables", "rows", input => {
+    ...tableCall("read_tables", "read", "Find the Oslo row in Travel list.", { table }),
+    ...tableCall("manage_tables", "rows", "Replace Oslo with Bergen in the identified row.", input => {
       const results = capsules(input, REQUEST_TOOL_RESULTS_MESSAGE_KIND)
         .flatMap(source => source.results as RequestToolResult[]);
       const receipt = results.find(result => result.capabilityId === "read_tables")?.adapterResult;

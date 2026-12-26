@@ -36,7 +36,6 @@ export function createPreparedWorkerInvocation(
     intent?: string;
     controls: Readonly<Record<string, unknown>>;
     executionFreshness?: WorkerCapabilityExecutionFreshness;
-    admittedOperationIds?: readonly string[];
   },
   normalPreparation: RegisteredToolPreparedNormalInvocation,
   selectedTargetReferences: ReturnType<typeof projectSelectedTargetReferences>,
@@ -101,7 +100,6 @@ export function createPreparedWorkerInvocation(
           input.call,
           selectedTargetReferences,
           input.executionFreshness,
-          input.admittedOperationIds,
         );
         if (
           input.executionFreshness &&

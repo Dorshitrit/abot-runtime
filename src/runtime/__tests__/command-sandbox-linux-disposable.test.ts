@@ -42,6 +42,36 @@ test.skipIf(!enabled)("captures child stdio from Node and reads npm project meta
   } finally { await disposeLinuxPrivateTree(directory); }
 }, 45_000);
 
+test.skipIf(!enabled)("runs commands that Debian links through the alternatives directory", async () => {
+  const parent = "/run/abot-sandbox/" + process.getuid!();
+  await verifyLinuxSandboxScratch(parent);
+  const directory = await mkdtemp(join(parent, "acceptance-alternatives-"));
+  try {
+    await writeFile(join(directory, "input.txt"), "fixture value\n", { mode: 0o600 });
+    const child = await startLinuxSandbox({ directory, relativeCwd: ".", timeoutMs: 15_000,
+      command: "awk '{ print $1 }' input.txt && which awk" });
+    const [out, , result] = await Promise.all([text(child.stdout), text(child.stderr), child.completion]);
+    expect(out).toBe("fixture\n/usr/bin/awk\n");
+    expect(result).toEqual({ exitCode: 0 });
+  } finally { await disposeLinuxPrivateTree(directory); }
+}, 30_000);
+
+test.skipIf(!enabled)("identifies content with the system file database in the isolated view", async () => {
+  const parent = "/run/abot-sandbox/" + process.getuid!();
+  await verifyLinuxSandboxScratch(parent);
+  const directory = await mkdtemp(join(parent, "acceptance-file-"));
+  try {
+    await writeFile(join(directory, "note.txt"), "fixture value\n");
+    await writeFile(join(directory, "document.txt"), "%PDF-1.7\n%%EOF\n");
+    const child = await startLinuxSandbox({ directory, relativeCwd: ".", timeoutMs: 15_000,
+      command: "file -b note.txt && file -b --mime-type document.txt" });
+    const [out, err, result] = await Promise.all([text(child.stdout), text(child.stderr), child.completion]);
+    expect(result).toEqual({ exitCode: 0 });
+    expect(err).toBe("");
+    expect(out).toBe("ASCII text\napplication/pdf\n");
+  } finally { await disposeLinuxPrivateTree(directory); }
+}, 30_000);
+
 test.skipIf(!enabled)("cancels a waiting process before releasing its scratch directory", async () => {
   const parent = "/run/abot-sandbox/" + process.getuid!();
   await verifyLinuxSandboxScratch(parent);

@@ -65,7 +65,6 @@ async function appendWork(ledger: RoleCallLedger, length: number) {
     callId: call.callId,
     executionId: started.effect.executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "s".repeat(600),
     references: [{ kind: "tool_target", target: "path/" + "t".repeat(500) }],
     exactResult: {

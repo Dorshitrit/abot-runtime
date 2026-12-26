@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { commitSessionToolPermissionMode, sessionPermissionCreationFields } from "../../sessions/tool-permission-mode.js";
+import type { ToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
 import { outputStopReasonFields } from "../../shared/completion-disposition.js";
+import { sessionReferenceFields } from "../../shared/session-references.js";
 import {
   assertSessionProjectUnchanged,
   copySessionProject,
@@ -80,6 +83,7 @@ export function createInMemorySessionStore(
     getSessionSnapshot: store.getSessionSnapshot.bind(store),
     getRequestReplayById: store.getRequestReplayById.bind(store),
     updateSessionTitle: store.updateSessionTitle.bind(store),
+    setSessionToolPermissionMode: store.setSessionToolPermissionMode.bind(store),
     updateSessionRuntimeMode: store.updateSessionRuntimeMode.bind(store),
     appendMessage: store.appendMessage.bind(store),
     appendContextEntry: store.appendContextEntry.bind(store),
@@ -120,6 +124,7 @@ class InMemorySessionStore {
     options: SessionCreationOptions = {},
   ): Promise<SessionRecord> {
     assertValidSessionId(sessionId);
+    const permission = sessionPermissionCreationFields(options);
     const existing = this.sessions.get(sessionId);
     if (existing) {
       assertSessionProjectUnchanged(existing, options.project);
@@ -134,6 +139,7 @@ class InMemorySessionStore {
         ? { project: copySessionProject(options.project) }
         : {}),
       ...sessionKindCreationFields(sessionId, options),
+      ...permission,
       createdAt: timestamp,
       updatedAt: timestamp,
       lastAgentMode: "reasoning",
@@ -241,6 +247,13 @@ class InMemorySessionStore {
     });
   }
 
+  async setSessionToolPermissionMode(sessionId: string, mode: ToolPermissionMode): Promise<ToolPermissionMode | null> {
+    assertValidSessionId(sessionId);
+    return this.runSessionMutation(sessionId, () => commitSessionToolPermissionMode(
+      this.sessions.get(sessionId) ?? null, mode, (record) => this.saveSession(record),
+    ));
+  }
+
   async updateSessionRuntimeMode(
     sessionId: string,
     runtimeModeId: string | null,
@@ -281,6 +294,7 @@ class InMemorySessionStore {
       observationMeta?: SessionMessageObservationMeta;
       observationContent?: string;
       outputStopReason?: SessionMessage["outputStopReason"];
+      sessionReferences?: SessionMessage["sessionReferences"];
       executionReceipt?: SessionMessage["executionReceipt"];
       thinkingTrace?: SessionThinkingTraceEntry[];
       source?: SessionMessageSource;
@@ -315,6 +329,7 @@ class InMemorySessionStore {
         observationMeta: options.observationMeta,
         observationContent: options.observationContent,
         ...outputStopReasonFields(role === "assistant" && options.outputStopReason),
+        ...sessionReferenceFields(content, role === "assistant" && options.sessionReferences),
         ...(options.executionReceipt ? { executionReceipt: options.executionReceipt } : {}),
         thinkingTrace: options.thinkingTrace,
       });

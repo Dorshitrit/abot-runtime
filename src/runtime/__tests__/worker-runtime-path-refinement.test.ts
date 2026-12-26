@@ -31,7 +31,6 @@ describe("Worker runtime path refinement", () => {
           capabilityId: "example.current",
           declaredEffect: "observation" as const,
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           summary: "The current result already carries one exact target.",
           references: Object.freeze([
             Object.freeze({

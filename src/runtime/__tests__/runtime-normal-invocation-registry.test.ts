@@ -14,7 +14,7 @@ import {
   loadConfiguredRuntimePlugins,
   runtimePluginsToToolModules,
 } from "../plugins/loader.js";
-import type { RuntimeConfig } from "../ports.js";
+import type { RuntimeConfig, ToolRegistry } from "../ports.js";
 import { loadPublicRuntimeConfig } from "./public-runtime-config-fixture.js";
 
 const roots: string[] = [];
@@ -25,13 +25,30 @@ afterEach(async () => {
   );
 });
 
-function loadPublicPluginConfig(): RuntimeConfig {
-  return loadPublicRuntimeConfig(["document-reader", "filesystem"]);
+function workerProvider(
+  registry: ToolRegistry,
+  events: Array<{ name: string; payload: Record<string, unknown> }> = [],
+) {
+  return createRegisteredToolWorkerCapabilityProvider<Record<string, never>>({
+    getRequestToolRegistry: () => registry,
+    requestId: "request-manifest-provider",
+    sessionId: "session-manifest-provider",
+    abortSignal: new AbortController().signal,
+    toolPermissionMode: "full_access",
+    payloadAuthor: {
+      author: async () => ({
+        status: "failed",
+        code: "payload_model_unavailable",
+      }),
+    },
+    nextApprovalId: () => "approval-unused",
+    onEvent: (name, payload) => events.push({ name, payload }),
+  });
 }
 
 describe("manifest-derived ordinary invocation registry", () => {
   test("projects the configured plugin catalog without a second tool list", () => {
-    const config = loadPublicPluginConfig();
+    const config = loadPublicRuntimeConfig(["system-probe", "web"]);
     const plugins = loadConfiguredRuntimePlugins(config);
     const manifestOperations = plugins
       .flatMap((plugin) => plugin.capabilities)
@@ -59,43 +76,12 @@ describe("manifest-derived ordinary invocation registry", () => {
         })),
       )
       .sort(compareOperation);
-    const provider = createRegisteredToolWorkerCapabilityProvider<
-      Record<string, never>
-    >({
-      getRequestToolRegistry: () => registry,
-      requestId: "request-filesystem-selection-controls",
-      sessionId: "session-filesystem-selection-controls",
-      abortSignal: new AbortController().signal,
-      toolPermissionMode: "full_access",
-      payloadAuthor: {
-        author: async () => ({
-          status: "failed",
-          code: "payload_model_unavailable",
-        }),
-      },
-      nextApprovalId: () => "approval-unused",
-      onEvent: () => {},
-    });
-
     expect(plugins.length).toBeGreaterThan(0);
     expect(manifestOperations.length).toBeGreaterThan(0);
     expect(registeredOperations.filter(({ toolName }) => toolName !== "abot_skills"))
       .toEqual(manifestOperations);
     expect(registeredOperations.filter(({ toolName }) => toolName === "abot_skills")
       .map(({ operationId }) => operationId)).toEqual(["create_skill", "list_skills", "read_skill", "read_skills", "update_skill"]);
-    expect(
-      registeredOperations.find(
-        ({ operationId }) => operationId === "inspect_target",
-      ),
-    ).toMatchObject({ selectionControlIds: ["path"] });
-    expect(
-      provider
-        .getDescriptors()
-        .find(({ capabilityId }) => capabilityId === "inspect_target"),
-    ).toMatchObject({
-      selectionControlIds: ["path"],
-      runtimePathControlIds: ["path"],
-    });
     expect(
       registry
         .listDefinitions()
@@ -109,8 +95,8 @@ describe("manifest-derived ordinary invocation registry", () => {
     ].sort());
   });
 
-  test("scopes document-reader working paths exactly once through the full provider", async () => {
-    const root = await mkdtemp(join(tmpdir(), "document-reader-provider-"));
+  test("scopes file search paths exactly once through the full provider", async () => {
+    const root = await mkdtemp(join(tmpdir(), "local-search-provider-"));
     roots.push(root);
     const agentWorkDir = join(root, "agent-work");
     const workspaceDir = join(root, "workspace");
@@ -119,12 +105,12 @@ describe("manifest-derived ordinary invocation registry", () => {
       mkdir(workspaceDir, { recursive: true }),
     ]);
     await writeFile(
-      join(agentWorkDir, "Project", "report.txt"),
-      "Provider-scoped document",
+      join(agentWorkDir, "Project", "report.json"),
+      JSON.stringify({ providerScoped: true }),
       "utf8",
     );
 
-    const loadedConfig = loadPublicPluginConfig();
+    const loadedConfig = loadPublicRuntimeConfig(["local-search"]);
     const config: RuntimeConfig = {
       ...loadedConfig,
       paths: {
@@ -138,38 +124,22 @@ describe("manifest-derived ordinary invocation registry", () => {
       name: string;
       payload: Record<string, unknown>;
     }> = [];
-    const provider = createRegisteredToolWorkerCapabilityProvider<
-      Record<string, never>
-    >({
-      getRequestToolRegistry: () => registry,
-      requestId: "request-document-reader-provider",
-      sessionId: "session-document-reader-provider",
-      abortSignal: new AbortController().signal,
-      toolPermissionMode: "full_access",
-      payloadAuthor: {
-        author: async () => ({
-          status: "failed",
-          code: "payload_model_unavailable",
-        }),
-      },
-      nextApprovalId: () => "approval-unused",
-      onEvent: (name, payload) => events.push({ name, payload }),
-    });
+    const provider = workerProvider(registry, events);
     const descriptor = provider
       .getDescriptors()
-      .find(({ capabilityId }) => capabilityId === "read_document");
+      .find(({ capabilityId }) => capabilityId === "search_local_files");
     const adapter = provider
       .getAdapters()
-      .find(({ descriptor }) => descriptor.capabilityId === "read_document");
+      .find(({ descriptor }) => descriptor.capabilityId === "search_local_files");
     expect(descriptor).toMatchObject({ runtimePathControlIds: ["path"] });
-    if (!adapter) throw new Error("document-reader adapter missing");
+    if (!adapter) throw new Error("Local search adapter missing");
 
     const call: RoleCallFrame = Object.freeze({
-      callId: "call-document-reader",
+      callId: "call-local-search",
       parentCallId: "call-root",
       roleId: "worker",
       depth: 1,
-      objective: "Read the current project document.",
+      objective: "Inspect the current project report.",
       dependencyResultRefs: [],
       status: "active",
       childCallIds: Object.freeze([]),
@@ -182,23 +152,22 @@ describe("manifest-derived ordinary invocation registry", () => {
         context: {},
         call,
         executionId,
-        intent: "Read the current project document.",
-        controls: { source_mode: "working_path", path },
+        intent: "Inspect the current project report.",
+        controls: { path, query: "providerScoped", mode: "content" },
         settledCapabilityResults: [],
       });
 
-    const relative = await execute("report.txt", "execution-relative");
+    const relative = await execute("report.json", "execution-relative");
     const alreadyQualified = await execute(
-      "Project/report.txt",
+      "Project/report.json",
       "execution-already-qualified",
     );
     for (const result of [relative, alreadyQualified]) {
       expect(result).toMatchObject({
         outcome: "succeeded",
-        observedEffect: "observation",
         exactResult: {
           kind: "registered_tool_execution_result_v1",
-          result: { content: expect.stringContaining("Provider-scoped document") },
+          result: { content: expect.stringContaining("providerScoped") },
         },
       });
       expect(result).not.toHaveProperty("summary");
@@ -210,9 +179,9 @@ describe("manifest-derived ordinary invocation registry", () => {
     expect(completedEvents).toHaveLength(2);
     for (const event of completedEvents) {
       expect(event.payload).toMatchObject({
-        tool: "document_reader",
+        tool: "local_search",
         ok: true,
-        meta: { path: "Project/report.txt" },
+        meta: { searchRoot: "Project/report.json" },
       });
       expect(JSON.stringify(event.payload)).not.toContain(root);
     }
@@ -237,8 +206,9 @@ describe("manifest-derived ordinary invocation registry", () => {
     }).getByName("host_lookup");
     expect(projected).toMatchObject({
       params: { query: "string" },
-      executionEffect: "read_only",
+      catalogGroups: ["host-tools"],
     });
+    expect(projected).not.toHaveProperty("executionEffect");
 
     const registry = expectLegacyAndFullPlusInventories(
       createDefaultToolRegistry(config),
@@ -247,7 +217,8 @@ describe("manifest-derived ordinary invocation registry", () => {
       "abot_skills",
       "host_lookup",
     ]);
-    expect(registry.listNormalInvocations?.()).toMatchObject([
+    const registrations = registry.listNormalInvocations?.();
+    expect(registrations).toMatchObject([
       { toolName: "abot_skills" },
       {
         toolName: "host_lookup",
@@ -256,13 +227,18 @@ describe("manifest-derived ordinary invocation registry", () => {
           operations: [
             {
               operationId: "lookup",
-              effect: "read_only",
               approval: "request_policy",
+              selectionControlIds: ["query"],
             },
           ],
         },
       },
     ]);
+    expect(registrations?.[1]?.contract.operations[0]).not.toHaveProperty("effect");
+    expect(
+      workerProvider(registry).getDescriptors()
+        .find(({ capabilityId }) => capabilityId === "lookup"),
+    ).toMatchObject({ selectionControlIds: ["query"] });
     await expect(
       registry.execute({ tool: "host_lookup", params: { query: "runtime" } }),
     ).resolves.toMatchObject({ ok: true, content: "result:runtime" });
@@ -344,6 +320,7 @@ async function writeManifestPlugin(
               operations: {
                 lookup: {
                   summary: "Look up host-owned information.",
+                  selectionControlIds: ["query"],
                   input: {
                     type: "object",
                     additionalProperties: false,

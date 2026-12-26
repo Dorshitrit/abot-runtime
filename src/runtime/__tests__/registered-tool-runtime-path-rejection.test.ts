@@ -31,6 +31,22 @@ afterEach(async () => {
 });
 
 describe("registered runtime path rejections", () => {
+  test.each([
+    [null, "../outside.txt", "runtime_tool_path_traversal"],
+    [null, "outside.txt", "runtime_tool_path_outside_configured_roots"],
+    ["Project", "sibling.txt", "runtime_tool_path_outside_working_directory"],
+  ] as const)("enforces the mapped target boundary for Worker base %s and path %s", async (workerDirectory, target, code) => {
+    const fixture = await runtimePathRejectionFixture({ root, role: "worker", workerDirectory });
+    expect(fixture.call.workingDirectory).toBe(workerDirectory ?? undefined);
+    const path = target.startsWith("..") ? target : join(workerDirectory ? root : temporaryRoot, target);
+    await fixture.run(path);
+    expect(fixture.ledger.current().state.capabilityExecutions[0]).toMatchObject({
+      outcome: "failed",
+      exactResult: { stage: "before_external_execution", code },
+    });
+    expectNoEffect(fixture);
+  });
+
   test.each(["root", "worker"] as const)(
     "%s preserves the exact pre-execution reason through canonical settlement",
     async (role) => {
@@ -51,7 +67,7 @@ describe("registered runtime path rejections", () => {
       });
       const execution = fixture.ledger.current().state.capabilityExecutions[0]!;
       expect(execution).toMatchObject({
-        status: "settled", outcome: "failed", observedEffect: "none",
+        status: "settled", outcome: "failed",
         exactResult: {
           kind: "runtime_capability_rejection_v1", authority: "runtime",
           status: "rejected", stage: "before_external_execution", code,
@@ -69,7 +85,7 @@ describe("registered runtime path rejections", () => {
         expect(content).toMatchObject({
           authority: "canonical_role_call_ledger",
           presenceEffect: "runtime_result_only_not_user_intent",
-          result: { observedEffect: "none", adapterResult: execution.exactResult },
+          result: { adapterResult: execution.exactResult },
         });
         expect(String(message.content)).not.toContain(deniedPath);
       }
@@ -91,7 +107,7 @@ describe("registered runtime path rejections", () => {
     expectNoEffect(fixture);
 
     const result = await prepared.execute("capability-execution-1");
-    expect(result).toMatchObject({ outcome: "failed", observedEffect: "none" });
+    expect(result).toMatchObject({ outcome: "failed" });
     expect(result).toHaveProperty("failureOutcomeFingerprint",
       createRegisteredToolWorkerFailureOutcomeFingerprint(result.exactResult!));
     const saved = JSON.parse(JSON.stringify(prepared.snapshot));
@@ -128,7 +144,7 @@ describe("registered runtime path rejections", () => {
         tool: "path_writer", params: { path: "Project/allowed.txt", content: "Requested content." },
       });
       expect(fixture.ledger.current().state.capabilityExecutions[0]).toMatchObject({
-        outcome: "succeeded", observedEffect: "mutation",
+        outcome: "succeeded",
         exactResult: { kind: "registered_tool_execution_result_v1", status: "executed" },
       });
       expect(fixture.onEvent.mock.calls.map(([name]) => name)).toEqual([
@@ -150,7 +166,7 @@ describe("registered runtime path rejections", () => {
     await fixture.run("Project/allowed.txt");
     const execution = fixture.ledger.current().state.capabilityExecutions[0]!;
     expect(execution).toMatchObject({
-      outcome: "failed", observedEffect: "indeterminate",
+      outcome: "failed",
       exactResult: { kind: "generic_capability_result_v1", payload: { content: "The capability failed before returning a valid result." } },
     });
     expect(execution.exactResult).not.toHaveProperty("stage");
@@ -170,7 +186,7 @@ describe("registered runtime path rejections", () => {
     expect(fixture.requestToolApproval).toHaveBeenCalledOnce();
     const execution = fixture.ledger.current().state.capabilityExecutions[0]!;
     expect(execution).toMatchObject({
-      outcome: "failed", observedEffect: "indeterminate",
+      outcome: "failed",
       exactResult: { kind: "generic_capability_result_v1" },
     });
     expect(fixture.onEvent.mock.calls.map(([name]) => name)).toContain("tool.started");
@@ -187,7 +203,7 @@ describe("runtime-owned path reason projection", () => {
       ));
       expect(rejected).toMatchObject({
         status: "rejected", sourceIssueCode: code,
-        result: { outcome: "failed", observedEffect: "none" },
+        result: { outcome: "failed" },
         exactResult: { code, stage: "before_external_execution", authority: "runtime" },
       });
       const exact = rejected!.exactResult;

@@ -28,7 +28,6 @@ test.each([undefined, { content: "different reference" }, { content: "second sou
       capabilityId: "tool",
       declaredEffect: "observation",
       outcome: "succeeded",
-      observedEffect: "observation",
       ...(assessment ? { assessment } : {}),
       references: [],
       adapterResult: {
@@ -75,7 +74,6 @@ test("A4 registered adapter retains a single exact output and freezes source byt
     capabilityId: "read",
     declaredEffect: "observation",
     outcome: "succeeded",
-    observedEffect: "observation",
     adapterResult: adapter,
   };
   const source = createCapabilityResultCompactionSource(result);
@@ -143,7 +141,7 @@ test("B4 copied messages and missing/stale SUPER sidecars reject before compacto
   expect(invoke).not.toHaveBeenCalled();
 });
 
-test("A6 supersession retains original identity but only eligible evidence is newly folded", async () => {
+test("A6 distinct evidence for the same target retains both source identities during compaction", async () => {
   const { request, ledger, call, head, view, commit } =
     await createSuperCompactionSourceFixture();
   const original = readSuperWorkerCompactionSidecar(view)!.sources[0]!;
@@ -164,7 +162,6 @@ test("A6 supersession retains original identity but only eligible evidence is ne
     callId: call.callId,
     executionId: "capability-execution-2",
     outcome: "succeeded",
-    observedEffect: "mutation",
     summary: "Catalog updated",
     references: first.references,
     exactResult: {
@@ -184,7 +181,7 @@ test("A6 supersession retains original identity but only eligible evidence is ne
   });
   const sidecar = readSuperWorkerCompactionSidecar(next)!;
   expect(sidecar.sources[0]).toEqual(original);
-  expect(sidecar.eligibleExecutionIds).toEqual(["capability-execution-2"]);
+  expect(sidecar.eligibleExecutionIds).toEqual([first.executionId, "capability-execution-2"]);
   const controller = createModelStepCompactionController(request, {
     call,
     sourceRevision: current.revision,
@@ -200,8 +197,8 @@ test("A6 supersession retains original identity but only eligible evidence is ne
     request.contextCompactionStore!.snapshot!().sources.map(
       (source) => source.sourceRef,
     ),
-  ).toEqual(["capability-execution-2"]);
-  expect(buildRequestToolResultsMessage(next).content).not.toContain(
+  ).toEqual([first.executionId, "capability-execution-2"]);
+  expect(buildRequestToolResultsMessage(next).content).toContain(
     "Complete catalog evidence.",
   );
 });

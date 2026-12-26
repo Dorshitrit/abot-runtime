@@ -5,16 +5,16 @@ export function buildWorkerCapabilityPayloadRepairHint(
 ): string {
   const issue = input.issues[0];
   return [
-    "Your previous payload was rejected before it reached a tool, file mutation, or user response.",
-    "Correct the same immutable payload assignment; do not change its assignment objective, capability, target, or controls.",
+    "The rejected payload never reached a tool, changed a file or went to the user.",
+    "Fix only the payload. Keep its objective, capability, target and controls unchanged.",
     `Repair attempt: ${input.repairAttempt}.`,
     `Validation issue: ${issue?.message ?? "Return the complete required payload."} (${issue?.code ?? "payload_output_invalid"}).`,
     issue?.code === "payload_model_output_invalid"
-      ? "Return exactly one valid JSON value matching the frozen response format and nothing else. Do not return an explanation or Markdown fences."
+      ? "Return only one valid JSON value in the required format. Omit explanations and Markdown fences."
       : issue?.code === "payload_body_too_small"
-        ? "Return only the complete non-empty payload required by the accepted assignment. Do not return an explanation or Markdown fences unless the payload itself requires them."
+        ? "Return only the complete, non-empty payload. Include explanations or Markdown fences only if required in the payload."
         : issue?.code === "payload_body_too_large"
-          ? "Return only the complete payload required by the accepted assignment within its byte limit. Remove only unnecessary repetition or padding; do not return an explanation or Markdown fences unless the payload itself requires them."
-          : "Return only the complete payload required by the accepted assignment. Be concise, do not repeat text or add padding, and do not return an explanation or Markdown fences unless the payload itself requires them.",
+          ? "Fit the complete payload within its byte limit. Trim only unnecessary repetition or padding. Include explanations or Markdown fences only if required in the payload."
+          : "Return only the complete payload without unnecessary repetition or padding. Include explanations or Markdown fences only if required in the payload.",
   ].join("\n");
 }

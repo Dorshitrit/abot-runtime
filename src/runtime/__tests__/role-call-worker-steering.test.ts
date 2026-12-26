@@ -101,7 +101,6 @@ async function settle(
     callId,
     executionId,
     outcome: "succeeded",
-    observedEffect: "mutation",
     summary: "Artifact written.",
     exactResult: {
       kind: "generic_capability_result_v1",

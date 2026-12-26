@@ -13,7 +13,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
-const selection = { pluginId: "json-inspector", enabled: false };
+const selection = { pluginId: "local-search", enabled: false };
 
 async function fixture() {
   const rootDir = await mkdtemp(join(tmpdir(), "setup-plugins-"));
@@ -63,13 +63,13 @@ test("the saved setup revision can select a plugin and its capability before App
   expect(await put(f.routes)).toMatchObject({ status: 409, payload: { error: "plugin_mutation_unavailable" } });
   expect(await put(f.routes, f.revision)).toMatchObject({ status: 200, payload: { ok: true } });
   const disabled = JSON.parse(await readFile(f.configPath, "utf8"));
-  expect(disabled.plugins.disabledPluginIds).toContain("json-inspector");
+  expect(disabled.plugins.disabledPluginIds).toContain("local-search");
   const reopened = f.restoredRoutes();
   expect((await put(reopened, f.revision, { ...selection, enabled: true })).status).toBe(200);
-  expect((await put(reopened, f.revision, { ...selection, capabilityId: "inspect_json" })).status).toBe(200);
+  expect((await put(reopened, f.revision, { ...selection, capabilityId: "local_search" })).status).toBe(200);
   const after = JSON.parse(await readFile(f.configPath, "utf8"));
-  expect(after.plugins.disabledPluginIds ?? []).not.toContain("json-inspector");
-  expect(after.plugins.deny).toContain("json-inspector.inspect_json");
+  expect(after.plugins.disabledPluginIds ?? []).not.toContain("local-search");
+  expect(after.plugins.deny).toContain("local-search.local_search");
   expect(after.models).toEqual(before.models);
   expect((await f.setup.status()).editableConnection?.revision).toBe(f.revision);
   expect(f.activate).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ test("an edited or finalized revision cannot write, and a queued request still b
 test("a setup header does not grant admission to plugin configuration or accept malformed revision values", async () => {
   const f = await fixture();
   const before = await readFile(f.configPath, "utf8");
-  expect(await put(f.routes, f.revision, { settings: { defaultDepth: 4 } }, "runtime/plugins/configuration/json-inspector"))
+  expect(await put(f.routes, f.revision, { settings: { timeoutMs: 30000 } }, "runtime/plugins/configuration/exec"))
     .toMatchObject({ status: 409, payload: { error: "plugin_mutation_unavailable" } });
   for (const invalid of ["", [f.revision, f.revision]]) {
     expect(await put(f.routes, invalid)).toMatchObject({ status: 400, payload: { error: "invalid_setup_revision" } });
@@ -113,5 +113,5 @@ test("a selection waiting for the config lock rechecks the receipt against the w
   expect(await selectionWrite).toMatchObject({ status: 409, payload: { error: "setup_configuration_changed" } });
   const stored = JSON.parse(await readFile(f.configPath, "utf8"));
   expect(stored.models).toEqual({ profiles: {} });
-  expect(stored.plugins?.disabledPluginIds ?? []).not.toContain("json-inspector");
+  expect(stored.plugins?.disabledPluginIds ?? []).not.toContain("local-search");
 });

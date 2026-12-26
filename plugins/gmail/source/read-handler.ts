@@ -89,7 +89,7 @@ export function createGmailReadHandler(root: string, identity: string, tool: str
             content: evidence.operation === "search_threads"
               ? searchSummary(evidence, Boolean(input.pageToken || review))
               : "Gmail returned the available messages in this thread.",
-            data: { authority: "untrusted_email_content", observationMeta: { kind: "volatile_external", carryPolicy: "never" }, ...evidence,
+            data: { authority: "untrusted_email_content", ...evidence,
               ...(evidence.operation === "search_threads" && evidence.morning && evidence.nextPageToken
                 ? { nextPageToken: pages.encode(evidence.morning, evidence.nextPageToken) } : {}) },
           }, context?.resultBudget);

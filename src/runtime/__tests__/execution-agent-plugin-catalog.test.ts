@@ -182,7 +182,7 @@ describe("Plugin discovery metadata", () => {
       expect(capsules(initial, ACTIVE_KIND)).toEqual([]);
       const opened = inputs[1]!;
       expect(capsules(opened, ACTIVE_KIND)).toEqual([expect.objectContaining({
-        matches: [{ capabilityId: "inspect_opaque_item", summary: SUMMARY, effect: "observation" }],
+        matches: [{ capabilityId: "inspect_opaque_item", summary: SUMMARY }],
       })]);
       expect(JSON.stringify(opened.format)).toContain("itemId");
       for (const input of inputs) {

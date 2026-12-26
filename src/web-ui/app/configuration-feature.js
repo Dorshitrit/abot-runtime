@@ -310,6 +310,12 @@ export function createConfigurationFeature({
   return {
     ...configWorkspace,
     onMemoryPromoted: longTermMemoryController.refreshAfterPromotion,
+    async showSessionMemory({ id, position }) {
+      memoryWorkspace.activate("memories");
+      if (!await longTermMemoryController.locate(id, position)) return false;
+      if (dom.memoryWorkspacePanel.hidden) return false;
+      return longTermMemoryManager.focusRecord(id);
+    },
     activePluginTab: pluginManager.activeTab,
     openPluginRoute: pluginManager.openRoute,
     openComputerSetup: computerAccess.open,

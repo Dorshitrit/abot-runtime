@@ -8,7 +8,6 @@ export type StarterToolStep = Readonly<{
   operationId: string;
   controls?: Readonly<Record<string, AutomationJsonValue>>;
   controlInputs?: Readonly<Record<string, string>>;
-  effect?: "mutating";
   payloadFrom?: string;
   outputFile?: string;
 }>;

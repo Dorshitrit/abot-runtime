@@ -63,7 +63,7 @@ test.each(["eof", "done"] as const)("valid RAW ending at %s cannot reach a regis
   try {
     const payload = createCompletionPayloadExecution(fixture);
     await expect(payload.run()).resolves.toMatchObject({
-      outcome: "failed", observedEffect: "none",
+      outcome: "failed",
       exactResult: { code: "payload_model_invocation_failed", stage: "before_external_execution" },
     });
     expect(payload.execute).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ test("the same completed RAW reaches the registered mutation with exact bytes", 
   const fixture = await openAICompletionGateway([{ text: COMPLETE_RAW_BODY }]);
   try {
     const payload = createCompletionPayloadExecution(fixture);
-    await expect(payload.run()).resolves.toMatchObject({ outcome: "succeeded", observedEffect: "mutation" });
+    await expect(payload.run()).resolves.toMatchObject({ outcome: "succeeded" });
     expect(payload.execute).toHaveBeenCalledOnce();
     await expect(readFile(payload.target, "utf8")).resolves.toBe(COMPLETE_RAW_BODY);
     expect(fixture.invoke).toHaveBeenCalledOnce();

@@ -70,12 +70,3 @@ function hasScheduledExecutionOrigin(
 ): reference is NonNullable<RequestExecutionSeed["scheduledExecution"]> {
   return reference !== undefined;
 }
-
-export function isScheduledExecutionContextMessage(
-  message: ChatMessage,
-): boolean {
-  if (message.role !== "system") return false;
-  return message.content.startsWith(
-    `{"kind":${JSON.stringify(SCHEDULED_EXECUTION_CONTEXT_KIND)},`,
-  );
-}

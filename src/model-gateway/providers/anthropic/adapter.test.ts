@@ -7,7 +7,7 @@ import { createProviderEnvelopeFingerprint, estimateProviderEnvelopeInputTokens 
 import { getProviderParameterCapabilities } from "../parameter-capabilities.js";
 import { createBuiltInModelProviderAdapterRegistry } from "../registry.js";
 import {
-  ANTHROPIC_TEST_KEY_ENV, anthropicParams, anthropicRequest, messageDelta, messageStart, messageStop, sse, textBlock,
+  ANTHROPIC_TEST_KEY_ENV, anthropicParams, anthropicRequest, messageDelta, messageStart, messageStop, sse, textBlock, toolUseBlock,
 } from "./__tests__/anthropic-fixture.js";
 import { createChatHandler, createInputTokenCountHandler, type GatewayResponse } from "../../server.js";
 import { createInputTokenMeasurementStore } from "../../server/input-token-measurements.js";
@@ -54,7 +54,10 @@ describe("anthropic provider adapter", () => {
 
   test.each([
     { modelStep: "execution.file_payload.raw", reason: "model_context_window_exceeded", stop: true, typed: true },
-    { modelStep: "execution.decision", reason: "model_context_window_exceeded", stop: true, typed: false },
+    { modelStep: "execution.decision", reason: "model_context_window_exceeded", stop: true, typed: true },
+    { modelStep: "supervisor.response", reason: "model_context_window_exceeded", stop: true, typed: true },
+    { modelStep: undefined, reason: "model_context_window_exceeded", stop: true, typed: false },
+    { modelStep: "execution.decision", reason: "model_context_window_exceeded", stop: false, typed: false },
     { modelStep: "execution.file_payload.raw", reason: "model_context_window_exceeded", stop: false, typed: false },
     { modelStep: "execution.file_payload.raw", reason: "pause_turn", stop: true, typed: false },
   ] as const)("classifies $reason for $modelStep only with a terminal message (stop=$stop)", async ({ modelStep, reason, stop, typed }) => {
@@ -77,9 +80,33 @@ describe("anthropic provider adapter", () => {
     }
   });
 
-  test("an upstream error containing the cutoff name remains an ordinary file-author failure", async () => {
+  test.each(['{"command":', '{"command":"untrusted"}'])("a terminal window cutoff withholds tool input %s from Controls", async input => {
+    const request = anthropicRequest({ modelStep: "capability.controls", format: {
+      type: "json_schema", name: "controls", schema: { type: "object", properties: { command: { type: "string" } } },
+    } });
+    const body = [messageStart, ...toolUseBlock(0, "controls", input),
+      messageDelta("model_context_window_exceeded"), messageStop];
+    const result = await adapter.invoke(anthropicParams(request, async () => new Response(sse(body))));
+    if (result.kind !== "chat") throw new Error("expected chat stream");
+    const events: ModelGatewayEvent[] = [];
+    await result.stream({ emit: event => events.push(event) });
+    expect(events).toEqual([{
+      type: "error", error: "anthropic response incomplete: model_context_window_exceeded",
+      providerCompletionReason: "model_context_window_exceeded",
+    }]);
+    expect(() => applyStreamLine(JSON.stringify(events[0]), {}, "")).toThrow(ModelGatewayOutputLimitError);
+  });
+
+  test("a context-window cutoff still rejects raw collection", async () => {
+    const body = [messageStart, ...textBlock(0, "partial"), messageDelta("model_context_window_exceeded"), messageStop];
+    const request = anthropicRequest({ modelStep: "execution.file_payload.raw" });
+    await expect(adapter.invoke(anthropicParams(request, async () => new Response(sse(body)), "raw")))
+      .rejects.toThrow("anthropic_stream_error: anthropic response incomplete: model_context_window_exceeded");
+  });
+
+  test.each(["execution.file_payload.raw", "capability.controls"])("an upstream error containing the cutoff name stays untyped for %s", async modelStep => {
     const body = [messageStart, { type: "error", error: { message: "model_context_window_exceeded" } }];
-    const result = await adapter.invoke(anthropicParams(anthropicRequest({ modelStep: "execution.file_payload.raw" }),
+    const result = await adapter.invoke(anthropicParams(anthropicRequest({ modelStep }),
       async () => new Response(sse(body))));
     if (result.kind !== "chat") throw new Error("expected chat stream");
     const events: ModelGatewayEvent[] = [];

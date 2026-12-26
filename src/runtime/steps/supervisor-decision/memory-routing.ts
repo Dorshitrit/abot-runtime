@@ -16,6 +16,7 @@ export type SupervisorMemoryRouting = Readonly<{
   format: ModelGatewayJsonSchemaFormat;
   instructionAppendix: string;
   context?: ConversationMemoryAuthoringContext;
+  changeSource?: ChatMessage;
 }>;
 
 /** Internal pre-dispatch fallback: preserve the existing compaction/authoring path. */
@@ -49,27 +50,30 @@ export async function prepareSupervisorMemoryRouting(
   assertBoundModelStepSteeringCurrent(steering, options.steeringVersion);
   request.abortSignal.throwIfAborted();
   const snapshot = steering.snapshot();
+  // Only share display data from an automatic reference still present after projection.
+  const baseMessages = options.contextCompaction.project(options.input.context.messages);
   const passive = options.initialMemoryMessage;
   const context = await prepareConversationMemoryAuthoring(request, snapshot,
-    passive && options.input.context.messages.includes(passive) ? passive : undefined);
+    passive && baseMessages.includes(passive) ? passive : undefined);
   request.abortSignal.throwIfAborted();
   assertBoundModelStepSteeringCurrent(steering, options.steeringVersion);
   if (!canAuthorConversationMemory(request, context)) return undefined;
-  // Reuse already committed projections, without starting a new compaction cycle.
-  const baseMessages = options.contextCompaction.project(options.input.context.messages);
   const first = baseMessages[0];
   if (first?.role !== "system" || options.input.context.omittedHistoryMessageIds.length > 0) return undefined;
-  const instructionAppendix = [buildSupervisorMemoryRoutingInstructions(),
+  const instructionAppendix = [buildSupervisorMemoryRoutingInstructions(context),
     buildSupervisorMemoryConfiguredGuidance(request)].filter(Boolean).join("\n\n");
   const messages: ChatMessage[] = [
     { ...first, content: `${first.content}\n\n${instructionAppendix}` },
     ...(context ? [markInvocationContextMessage(context.message)] : []),
     ...baseMessages.slice(1),
   ];
-  const format = createSupervisorMemoryRoutingFormat(options.input.format);
+  const format = createSupervisorMemoryRoutingFormat(options.input.format, context);
   // Canonical invocation admission measures the complete provider envelope before
   // deciding whether to defer memory. Without a count it retains the same estimate.
-  return { messages, format, instructionAppendix, ...(context ? { context } : {}) };
+  const borrowsTarget = context?.displayEntries.some(entry =>
+    "contentAndTagsFrom" in entry && context.chatChangeRefs?.includes(entry.ref));
+  return { messages, format, instructionAppendix, ...(context ? { context } : {}),
+    ...(passive && borrowsTarget ? { changeSource: passive } : {}) };
 }
 
 function traceFallback(request: RequestExecutionScope, reason: string): void {

@@ -151,7 +151,7 @@ describe("community plugin installation", () => {
         pluginSource,
         sourceFetcher(
           await communityArchive({
-            manifest: communityManifest("community-example", "dev_view"),
+            manifest: communityManifest("community-example", "local_search"),
           }),
         ),
       ),

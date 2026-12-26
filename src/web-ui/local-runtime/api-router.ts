@@ -71,6 +71,7 @@ import {
   sendJson,
 } from "./http.js";
 import { LocalRequestExecution } from "./request-execution.js";
+import { readHttpRequestReplay } from "./http-request-replay.js";
 import { LongTermMemoryManagementRoutes } from "./memory-management-routes.js";
 import { LongTermMemoryOnboardingRoutes } from "./memory-onboarding-routes.js";
 import { ScheduleManagementRoutes } from "./schedule-management-routes.js";
@@ -620,6 +621,7 @@ export class LocalRuntimeApiRouter {
         method,
         segments,
         request: req,
+        pendingSessionCreation: (id) => this.requests.pendingSessionCreation(environmentId, id),
         url, body,
         environmentId,
         environment,
@@ -631,6 +633,7 @@ export class LocalRuntimeApiRouter {
     if (handleChatCommandCatalog(method, route, res)) return;
     if (method === "POST" && route === "chat/messages") {
       if (!await acceptOrdinaryChatSession(environment.services.config.paths.runtimeDir, body?.sessionId, res)) return;
+      if (body?.initializeSessionPermission === true && !acceptConfigMutationRequest(req, res)) return;
       await this.requests.start(
         res,
         body ?? {},
@@ -647,21 +650,15 @@ export class LocalRuntimeApiRouter {
       segments[2] === "events"
     ) {
       const afterSeq = Number(url.searchParams.get("afterSeq") || 0);
-      const normalizedAfterSeq = Number.isFinite(afterSeq) ? afterSeq : 0;
-      const replay = await environment.services.sessions.getRequestReplayById(
-        segments[1],
-        normalizedAfterSeq,
-        url.searchParams.get("sessionId") || undefined,
-      );
+      const replay = await readHttpRequestReplay({
+        sessions: environment.services.sessions,
+        requests: this.requests,
+        requestId: segments[1],
+        afterSeq: Number.isFinite(afterSeq) ? afterSeq : 0,
+        environmentId,
+        sessionId: url.searchParams.get("sessionId") || undefined,
+      });
       if (!replay) {
-        const active = this.requests.activeReplay(
-          segments[1],
-          normalizedAfterSeq,
-        );
-        if (active) {
-          sendJson(res, 200, active);
-          return;
-        }
         sendJson(res, 404, {
           ok: false,
           error: "request_events_not_found",

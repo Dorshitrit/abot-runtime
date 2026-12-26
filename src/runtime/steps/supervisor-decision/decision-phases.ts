@@ -1,15 +1,17 @@
+import type { ChatMessage } from "../../../model-gateway/types.js";
+import { optionalExpandedMemory } from "../../long-term-memory/projection.js";
 import { invokeStructuredModelStep, StructuredModelInvalidOutputError, type StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import { isCapabilityBriefMessage } from "../../context/capability-brief.js";
+import { withSuperFileWriteEvidence } from "../../context/super-file-write-evidence.js";
 import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "../../model/model-step-port.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import type { RequestSteeringInbox } from "../../request/request-steering.js";
-import type { SupervisorDecision, SupervisorDecisionOutcome, SupervisorDecisionDiagnosticContext, SupervisorRoutingDecision, SupervisorWorkingDirectoryDecision, SupervisorWorkingDirectoryRoutingDecision } from "./contracts.js";
-import { traceSupervisorDecisionPhaseSuperseded, traceSupervisorModelCompleted, traceSupervisorModelFailed, traceSupervisorModelStarted, traceSupervisorWorkingDirectoryModelStarted } from "./diagnostics.js";
+import type { SupervisorDecision, SupervisorDecisionOutcome, SupervisorDecisionDiagnosticContext, SupervisorRoutingDecision } from "./contracts.js";
+import { traceSupervisorModelCompleted, traceSupervisorModelFailed, traceSupervisorModelStarted } from "./diagnostics.js";
 import { buildSupervisorDecisionInput } from "./input.js";
 import { parseSupervisorDecisionOutput } from "./parser.js";
 import { parseSupervisorDelegationOutput } from "./delegation-contract.js";
-import { createSupervisorArtifactPathsOptionalProjection, type SupervisorArtifactPathsProjection } from "./artifact-paths.js";
-import { buildSupervisorWorkingDirectoryInput, mergeSupervisorWorkingDirectory, parseSupervisorWorkingDirectoryOutput } from "./working-directory.js";
+import { createSupervisorArtifactPathsOptionalProjection } from "./artifact-paths.js";
 import type { MemoryCandidate } from "../../long-term-memory/contracts.js";
 import { parseSupervisorMemoryRoutingOutput } from "./memory-fusion.js";
 import { deferSupervisorMemoryRouting, SupervisorMemoryRoutingBudgetFallback, type SupervisorMemoryRouting } from "./memory-routing.js";
@@ -31,10 +33,12 @@ export function createDecisionOutcome(
 
 export async function runRoutingPhase(params: {
   request: RequestExecutionScope;
+  initialMemoryMessage?: ChatMessage;
   requestSteering: RequestSteeringInbox;
   boundSteeringVersion?: number;
   input: ReturnType<typeof buildSupervisorDecisionInput>;
   diagnostic: SupervisorDecisionDiagnosticContext;
+  toolEvidenceInput: Parameters<typeof withSuperFileWriteEvidence>[2];
   contextCompaction: ModelStepContextCompactionController;
   resumeSkillRouting?: SupervisorResumeSkillRouting;
   memoryRouting?: SupervisorMemoryRouting & Readonly<{
@@ -63,13 +67,18 @@ export async function runRoutingPhase(params: {
     const parseRoutingOutput = params.input.delegationOnly
       ? parseSupervisorDelegationOutput
       : parseSupervisorDecisionOutput;
+    // Only the selected routing controller receives optional paths, including after fusion fallback.
+    const { contextCompaction, ...policy } = resolveSupervisorRoutingContextPolicy(params, () => hasParsedFusedOutput);
     const accepted = await invokeStructuredModelStep<AcceptedSupervisorPhase<SupervisorRoutingDecision | SupervisorResumeSkillRead>>({
       request: params.request,
       boundSteeringVersion: params.boundSteeringVersion,
       modelStep: params.input.modelStep,
       format: params.memoryRouting?.format ?? params.input.format,
       messages: params.memoryRouting?.messages ?? params.input.context.messages,
-      ...resolveSupervisorRoutingContextPolicy(params, () => hasParsedFusedOutput),
+      ...policy,
+      ...(contextCompaction ? {
+        contextCompaction: await withSuperFileWriteEvidence(contextCompaction, params.request, params.toolEvidenceInput),
+      } : {}),
       timeoutReason: "supervisor_decision_timeout",
       invalidOutputReason: "invalid_supervisor_decision",
       parse: (text) => {
@@ -114,7 +123,7 @@ export async function runRoutingPhase(params: {
 }
 
 function resolveSupervisorRoutingContextPolicy(
-  params: Pick<Parameters<typeof runRoutingPhase>[0], "request" | "input" | "memoryRouting" | "contextCompaction" | "resumeSkillRouting">,
+  params: Pick<Parameters<typeof runRoutingPhase>[0], "request" | "input" | "memoryRouting" | "contextCompaction" | "resumeSkillRouting" | "initialMemoryMessage">,
   hasParsedFusedOutput: () => boolean,
 ): Readonly<{
   contextRetention?: "exact";
@@ -137,80 +146,20 @@ function resolveSupervisorRoutingContextPolicy(
       throw new SupervisorResumeSkillRoutingBudgetFallback();
     },
   };
-  if (!params.input.delegationOnly) return { contextCompaction: params.contextCompaction };
+  if (!params.input.delegationOnly) return {
+    contextCompaction: params.contextCompaction,
+    optionalContextProjection: optionalExpandedMemory(params.initialMemoryMessage),
+  };
   return {
     contextRetention: "exact",
-    optionalContextProjection: (messages) => {
+    optionalContextProjection: optionalExpandedMemory(params.initialMemoryMessage, undefined, messages => {
       const projected = createSupervisorArtifactPathsOptionalProjection({
-        projection: params.input.artifactPathsProjection, includeInstructions: true,
+        projection: params.input.artifactPathsProjection,
       })?.(messages) ?? messages;
       const brief = params.input.context.messages.find(isCapabilityBriefMessage);
       return brief ? projected.filter((message) => message !== brief) : projected;
-    },
+    }),
   };
-}
-
-export async function runWorkingDirectoryPhase(params: {
-  request: RequestExecutionScope;
-  requestSteering: RequestSteeringInbox;
-  boundSteeringVersion?: number;
-  input: ReturnType<typeof buildSupervisorWorkingDirectoryInput>;
-  frozenDecision: SupervisorWorkingDirectoryRoutingDecision;
-  diagnostic: SupervisorDecisionDiagnosticContext;
-  contextCompaction: ModelStepContextCompactionController;
-  exactContext?: boolean;
-  artifactPathsProjection?: SupervisorArtifactPathsProjection;
-}): Promise<AcceptedSupervisorPhase<SupervisorWorkingDirectoryDecision>> {
-  const startedAt = Date.now();
-  traceSupervisorWorkingDirectoryModelStarted({
-    diagnostic: params.diagnostic,
-    messageCount: params.input.messages.length,
-    messageCharacterCount: params.input.messages.reduce(
-      (total, message) => total + message.content.length,
-      0,
-    ),
-    frozenDecision: params.frozenDecision,
-  });
-
-  try {
-    const accepted = await invokeStructuredModelStep({
-      request: params.request,
-      boundSteeringVersion: params.boundSteeringVersion,
-      modelStep: params.input.modelStep,
-      format: params.input.format,
-      messages: params.input.messages,
-      ...(params.exactContext
-        ? {
-            contextRetention: "exact" as const,
-            optionalContextProjection: createSupervisorArtifactPathsOptionalProjection({
-              projection: params.artifactPathsProjection, includeInstructions: false,
-            }),
-          }
-        : { contextCompaction: params.contextCompaction }),
-      timeoutReason: "supervisor_decision_timeout",
-      invalidOutputReason: "invalid_supervisor_decision",
-      parse: (text) =>
-        captureAcceptedPhase(
-          parseSupervisorWorkingDirectoryOutput(text, {
-            diagnostic: params.diagnostic,
-            filesystemScope: params.request.workerCapabilities.filesystemScope,
-          }),
-          params.requestSteering,
-        ),
-    });
-    traceSupervisorModelCompleted({
-      diagnostic: params.diagnostic,
-      decision: mergeSupervisorWorkingDirectory(
-        params.frozenDecision,
-        accepted.decision,
-      ),
-      durationMs: Date.now() - startedAt,
-    });
-    return accepted;
-  } catch (error: unknown) {
-    tracePhaseFailure(params.diagnostic, startedAt, error);
-    throw error;
-  }
 }
 
 function captureAcceptedPhase<T>(
@@ -229,15 +178,6 @@ function captureAcceptedPhase<T>(
   });
 }
 
-export function requiresWorkingDirectory(
-  decision: SupervisorRoutingDecision,
-): decision is SupervisorWorkingDirectoryRoutingDecision {
-  return (
-    decision.action === "invoke_role" &&
-    (decision.roleId === "planner" || decision.roleId === "worker")
-  );
-}
-
 function tracePhaseFailure(
   diagnostic: SupervisorDecisionDiagnosticContext,
   startedAt: number,
@@ -248,26 +188,5 @@ function tracePhaseFailure(
     durationMs: Date.now() - startedAt,
     errorType: error instanceof Error && error.name ? error.name : typeof error,
     invalidStructuredOutput: error instanceof StructuredModelInvalidOutputError,
-  });
-}
-
-export function tracePhaseSuperseded(params: {
-  diagnostic: SupervisorDecisionDiagnosticContext;
-  requestSteering: RequestSteeringInbox;
-  routingSteeringVersion: number;
-  workingDirectorySteeringVersion?: number;
-  checkpoint: "before_working_directory" | "after_working_directory";
-}): void {
-  traceSupervisorDecisionPhaseSuperseded({
-    diagnostic: params.diagnostic,
-    routingSteeringVersion: params.routingSteeringVersion,
-    currentSteeringVersion: params.requestSteering.snapshot().version,
-    ...(params.workingDirectorySteeringVersion === undefined
-      ? {}
-      : {
-          workingDirectorySteeringVersion:
-            params.workingDirectorySteeringVersion,
-        }),
-    checkpoint: params.checkpoint,
   });
 }

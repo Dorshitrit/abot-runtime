@@ -133,9 +133,10 @@ export async function createExecApprovalFixture(disabled = false) {
       const actions: readonly ApprovalScriptAction[] = options.ordinary
         ? [{ capabilityId: "read_approval_fixture", controls: {} }]
         : EXEC_APPROVAL_COMMANDS.slice(0, options.commandCount ?? 1).map(
-            (command) => ({
+            (command, index) => ({
               capabilityId: "execute_command",
-              controls: { command, cwd: "." },
+              operationObjective: "Perform the exact fixture action.",
+              controls: index === 0 ? { command } : { command, cwd: null },
             }),
           );
       const model = createExecApprovalScript(

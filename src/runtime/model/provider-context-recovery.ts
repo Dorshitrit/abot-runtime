@@ -1,11 +1,11 @@
-import { resolveOutputHeadroomInputTarget } from "../../model-gateway/policy/output-headroom.js";
-import type { ModelOutputIncompleteError } from "./provider-completion.js";
+import { resolveAvailableOutputGain } from "../../model-gateway/policy/output-headroom.js";
+import { isCompactionStep, ModelOutputIncompleteError } from "./provider-completion.js";
 import { isDeepStrictEqual } from "node:util";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { PROVIDER_CONTEXT_OVERFLOW, providerContextOverflowMarker } from "../../model-gateway/protocol/provider-context-overflow.js";
 import { traceDebug } from "../observability/debug-logger.js";
 import type { RequestModelInvocationView } from "../request/contracts.js";
-import { resolveRequestBudgetInputTokens, type RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
+import { ModelInputBudgetExceededError, resolveRequestBudgetInputTokens, type RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
 import { admitCompactedContext, isCompactedEnvelopeAdmissible } from "./context-compaction-admission.js";
 import type { ModelStepContextCompactionController } from "./context-compaction-contracts.js";
 import type { ContextCompactionIdentity } from "./context-compaction-diagnostics.js";
@@ -13,6 +13,8 @@ import { createModelContextAssessment } from "./model-context-assessment.js";
 import type { ResolvedModelContextAdmission } from "./model-context-budget.js";
 import type { ModelStepInvocationInput } from "./model-step-port.js";
 import { awaitModelStepWork } from "./model-step-acceptance.js";
+import { buildModelRepairAttemptMessages } from "./repair-prompts.js";
+import { isCompactionSteeringSuperseded } from "./model-step-steering.js";
 
 /** One extra provider call for a logical step; steering cannot replenish this allowance. */
 export class ProviderContextRecovery {
@@ -22,6 +24,7 @@ export class ProviderContextRecovery {
     messages: ChatMessage[];
     invoke(messages: ChatMessage[]): Promise<T>;
     recover?: (signal: AbortSignal, cutoff?: ModelOutputIncompleteError) => Promise<ChatMessage[]>;
+    reconsider(signal: AbortSignal): Promise<ChatMessage[] | undefined>;
     inspectCutoff?(result: T): ModelOutputIncompleteError | undefined;
     onOutputRetry?(response: T): void;
     signal: AbortSignal;
@@ -44,21 +47,25 @@ export class ProviderContextRecovery {
     }
 
     input.signal.throwIfAborted();
-    if (this.attempted || !input.recover) return response;
+    if (this.attempted) return response;
     const cutoff = input.inspectCutoff?.(response);
     if (!cutoff) return response;
     this.attempted = true;
-    let messages: ChatMessage[];
-    try {
-      messages = await awaitModelStepWork(() => input.recover!(input.signal, cutoff), input.signal);
-    } catch (error) {
-      input.signal.throwIfAborted();
-      if (error === cutoff) return response;
-      throw error;
+    let messages: ChatMessage[] | undefined;
+    if (input.recover) {
+      try {
+        messages = await awaitModelStepWork(() => input.recover!(input.signal, cutoff), input.signal);
+      } catch (error) {
+        input.signal.throwIfAborted();
+        if (error !== cutoff) throw error;
+      }
     }
+    const strategy = messages ? "reduced_input" : "reconsider";
+    messages ??= await awaitModelStepWork(() => input.reconsider(input.signal), input.signal);
     input.signal.throwIfAborted();
+    if (!messages) return response;
     input.onOutputRetry?.(response);
-    traceDebug("runtime.model", "output_incomplete.retry", input.identity);
+    traceDebug("runtime.model", "output_incomplete.retry", { ...input.identity, strategy });
     return input.invoke(messages);
   }
 
@@ -67,6 +74,35 @@ export class ProviderContextRecovery {
     if (typeof recover !== "function") return false;
     return providerContextOverflowMarker(error) === PROVIDER_CONTEXT_OVERFLOW;
   }
+}
+
+/** Preserve the exact delivered evidence and format. Never send the incomplete output back as instructions. */
+export async function reconsiderAfterOutputLimit(input: {
+  requestId: string;
+  modelStep: string;
+  sentMessages: readonly ChatMessage[];
+  promptCacheBoundaryBeforeMessage?: ChatMessage;
+  assessProviderMessages(messages: ChatMessage[], signal: AbortSignal): Promise<RequestMessagesBudgetAssessment>;
+  signal: AbortSignal;
+  assertCurrent(): void;
+}): Promise<ChatMessage[] | undefined> {
+  input.assertCurrent();
+  const messages = buildModelRepairAttemptMessages(
+    input.sentMessages,
+    "The previous response was cut off at the output token limit. Return a shorter, complete response that preserves the required content and format.",
+    input.promptCacheBoundaryBeforeMessage,
+  );
+  const assessment = await input.assessProviderMessages(messages, input.signal).catch(error => {
+    input.signal.throwIfAborted();
+    input.assertCurrent();
+    if (!(error instanceof Error) || error.name === "AbortError" || isCompactionSteeringSuperseded(error)) throw error;
+    traceDebug("runtime.model", "output_incomplete.reconsider_measurement_failed", {
+      requestId: input.requestId, modelStep: input.modelStep, errorType: error.name,
+    });
+    return undefined;
+  });
+  input.assertCurrent();
+  return assessment?.fits ? messages : undefined;
 }
 
 /** Rebuild and readmit the whole consumer envelope before any decision is accepted. */
@@ -90,17 +126,22 @@ export function createProviderContextRecoveryPreparation(input: Readonly<{
     };
     assertCurrent();
     const rejectedInputTokens = resolveRequestBudgetInputTokens(input.assessment.budget);
-    const headroomTarget = cutoff && resolveOutputHeadroomInputTarget({
-      invocation: input.admission.invocation, policy: input.request.modelPolicy,
-      measuredInputTokens: input.assessment.budget.measuredInputTokens,
-      providerInputTokens: cutoff.providerInputTokens, providerOutputTokens: cutoff.providerOutputTokens,
-    });
-    if (cutoff && headroomTarget === undefined) throw cutoff;
-    const targetInputTokens = headroomTarget ?? Math.max(0, Math.min(
+    let targetInputTokens = Math.max(0, Math.min(
       Math.floor(rejectedInputTokens * 0.75),
       input.assessment.budget.availableInputTokens,
       input.assessment.budget.compactionTriggerInputTokens - 1,
     ));
+    if (cutoff) {
+      const availableGain = resolveAvailableOutputGain({
+        invocation: input.admission.invocation, policy: input.request.modelPolicy,
+        measuredInputTokens: input.assessment.budget.measuredInputTokens,
+        providerInputTokens: cutoff.providerInputTokens, providerOutputTokens: cutoff.providerOutputTokens,
+      });
+      if (availableGain === undefined) throw cutoff;
+      // Neither a decision nor a writer's incomplete prefix predicts the missing output.
+      // Admission still requires a strictly smaller measured provider input.
+      targetInputTokens = rejectedInputTokens - 1;
+    }
     const originalMessages = JSON.stringify(input.messages);
     const originalMeasured = input.assessment.budget.measuredInputTokens !== undefined;
     const measurement = createModelContextAssessment({
@@ -109,7 +150,10 @@ export function createProviderContextRecoveryPreparation(input: Readonly<{
       invocationTailMessages: input.invocationTailMessages,
       assertCurrent, abortSignal: signal, targetInputTokens,
     });
-    if (measurement.hasOptionalProviderProjection(input.messages)) {
+    // New evidence goes through compaction. A verified checkpoint
+    // with no new sources can free space through its optional view alone.
+    if (measurement.hasOptionalProviderProjection(input.messages) &&
+        (!cutoff || input.controller.hasExhaustedVerifiedCompactionSources?.(input.messages) === true)) {
       const assessment = await measurement.assess(input.messages, signal);
       assertCurrent();
       if (cutoff && assessment.budget.measuredInputTokens === undefined) throw cutoff;
@@ -137,7 +181,7 @@ export function createProviderContextRecoveryPreparation(input: Readonly<{
       },
     }).catch((error: unknown) => {
       assertCurrent();
-      if (cutoff && isUnreducedRecoveryInput(error)) throw cutoff;
+      if (cutoff && isUnreducedRecoveryInput(error, input.identity.modelStep)) throw cutoff;
       throw error;
     });
     assertCurrent();
@@ -145,7 +189,12 @@ export function createProviderContextRecoveryPreparation(input: Readonly<{
   };
 }
 
-function isUnreducedRecoveryInput(error: unknown): boolean {
+function isUnreducedRecoveryInput(error: unknown, consumer: string): boolean {
+  // Failing a stricter recovery target leaves the already admitted input usable.
+  if (error instanceof ModelOutputIncompleteError) return isCompactionStep(error.modelStep);
+  if (error instanceof ModelInputBudgetExceededError)
+    return isCompactionStep(error.modelStep) || (error.modelStep === consumer &&
+      error.message === "context_compaction_envelope_exceeds_available_input");
   if (!(error instanceof Error)) return false;
   return error.message === "context_compaction_sources_empty" || error.message === "context_compaction_projection_not_reduced";
 }

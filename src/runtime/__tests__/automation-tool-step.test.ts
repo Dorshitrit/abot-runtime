@@ -10,17 +10,18 @@ const node = {
   controls: {},
 } as const;
 
-function fixture(effect: "read_only" | "mutating" = "read_only") {
+function fixture(effect: "read_only" | "mutating" | "plugin" = "read_only") {
   const registration: RegisteredToolNormalInvocation = {
     toolName: "sample_tool",
     definition: {
       name: "sample_tool", routingCapability: "semantic_lookup",
-      executionEffect: effect, params: { key: "string" },
+      ...(effect === "plugin" ? { pluginName: "sample-plugin" } : { executionEffect: effect }),
+      params: { key: "string" },
     },
     contract: {
       version: 1,
       operations: [{
-        operationId: "read", summary: "Read a value", effect,
+        operationId: "read", summary: "Read a value", ...(effect === "plugin" ? {} : { effect }),
         approval: "request_policy",
         input: {
           type: "object", additionalProperties: false,
@@ -77,8 +78,8 @@ describe("automation direct tool execution", () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
-  it("blocks a revoked grant after preparation and before effect dispatch", async () => {
-    const { registry, grant, execute } = fixture();
+  it.each(["read_only", "plugin"] as const)("blocks a revoked %s grant before dispatch", async (source) => {
+    const { registry, grant, execute } = fixture(source);
     let reads = 0;
     const afterEffect = vi.fn(async () => undefined);
     const result = await executeAutomationToolStep({
@@ -114,7 +115,7 @@ describe("automation direct tool execution", () => {
     expect(afterEffect).toHaveBeenCalledWith(expect.any(Object), result, true);
   });
 
-  it.each(["read_only", "mutating"] as const)(
+  it.each(["read_only", "mutating", "plugin"] as const)(
     "settles a definite %s abort during prepared execution before Tool dispatch",
     async (effect) => {
       const { registry, grant, execute } = fixture(effect);
@@ -140,7 +141,7 @@ describe("automation direct tool execution", () => {
     },
   );
 
-  it.each(["read_only", "mutating"] as const)(
+  it.each(["read_only", "mutating", "plugin"] as const)(
     "keeps the effect distinction when %s dispatch itself rejects on abort",
     async (effect) => {
       const { registry, grant, execute } = fixture(effect);
@@ -156,7 +157,7 @@ describe("automation direct tool execution", () => {
         requestId: "request1", abortSignal: abort.signal,
         beforeEffect: async () => undefined, afterEffect,
       });
-      const expected = effect === "mutating"
+      const expected = effect !== "read_only"
         ? { kind: "uncertain", code: "automation_effect_uncertain" }
         : { kind: "rejected", code: "request_aborted" };
       expect(result).toMatchObject(expected);
@@ -182,8 +183,8 @@ describe("automation direct tool execution", () => {
       message: "Error: independent_tool_failure" });
   });
 
-  it("passes only a trusted source handle to the selected normal invocation", async () => {
-    const { registry, grant, execute } = fixture();
+  it.each(["read_only", "plugin"] as const)("passes only a trusted source handle to the selected %s invocation", async (source) => {
+    const { registry, grant, execute } = fixture(source);
     const sourceAttachments = [{
       id: "/runtime/attachments/snapshot.txt", kind: "file" as const,
       mimeType: "text/plain", absolutePath: "/runtime/attachments/snapshot.txt",

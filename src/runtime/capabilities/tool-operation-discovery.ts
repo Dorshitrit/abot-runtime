@@ -1,8 +1,26 @@
 import type { ToolRegistry } from "../ports.js";
-import type { ToolModuleDeclaration } from "../../capabilities/tool-types.js";
+import type { RegisteredToolNormalInvocation, ToolModuleDeclaration, ToolNormalInvocationOperation } from "../../capabilities/tool-types.js";
 import type { ToolCapabilityDiscovery } from "../../capabilities/tool-request-discovery.js";
 import { validateToolModuleDeclarations } from "../../capabilities/tool-definition-validator.js";
 import { prepareRequestToolModules } from "./request-module-preparation.js";
+
+/** Project path bindings with their operations so a removed sibling cannot invalidate a retained tool. */
+export function selectToolOperations(
+  registration: RegisteredToolNormalInvocation,
+  selected: (operation: ToolNormalInvocationOperation) => boolean,
+): RegisteredToolNormalInvocation[] {
+  const { contract, definition } = registration;
+  const operations = contract.operations.filter(selected);
+  if (operations.length === contract.operations.length) return [registration];
+  if (!operations.length) return [];
+  const { runtimePathBindings, ...rest } = definition;
+  const bindings = runtimePathBindings?.filter(binding => operations.some(op => op.operationId === binding.operationId));
+  return [{
+    ...registration, contract: { ...contract, operations },
+    definition: bindings?.length === runtimePathBindings?.length ? definition :
+      { ...rest, ...(bindings?.length ? { runtimePathBindings: bindings } : {}) },
+  }];
+}
 
 /** Catalog consumers receive metadata, never permission to execute unbound handlers. */
 export async function discoverToolOperations(registry: ToolRegistry) {

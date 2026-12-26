@@ -6,6 +6,7 @@ import type { SandboxProjectIdentity } from "../request-authority.js";
 import { capturedIdentity, sameDirectoryIdentity, workspaceLimits,
   type DirectoryRequest, type WorkspaceBaselineFile, type WorkspaceIdentity, type WorkspaceOmissions } from "./contracts.js";
 import { checkStagedIgnores, gitWorkspaceInventory, workspaceIgnoreContext, type GitInventory } from "./git-inventory.js";
+import { collectExclusions } from "./exclusions.js";
 import { checkProjectSourceRoot, isWithin, omissionForName, protectedWorkspaceText, requiredProjectManifest } from "./policy.js";
 import { createPosixStageReader, workspaceLinuxMount, type ReadInput } from "./posix-directory.js";
 import { createWindowsStageReader } from "./windows-stage-reader.js";
@@ -71,8 +72,7 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
   const inventory = await gitWorkspaceInventory(sourceRoot, scratchParent, signal, protectedPaths, sourceRoot === trustedAgentWorkRoot);
   const directory = await mkdtemp(join(scratchParent, "sandbox-workspace-"));
   const dispose = () => rm(directory, { recursive: true, force: true });
-  const omitted: WorkspaceOmissions = { protectedPath: 0, ignored: 0, special: 0, linked: 0,
-    binary: 0, secretContent: 0, unsupportedName: 0, dependencyTree: 0, oversized: 0 };
+  const exclusions = collectExclusions("input");
   const files = new Map<string, WorkspaceBaselineFile>();
   const directories = new Map<string, WorkspaceIdentity>([["", rootIdentity]]);
 
@@ -84,7 +84,7 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
     protectedPaths, sourceRoot === trustedAgentWorkRoot, names))?.directories;
   function omit(reason: keyof WorkspaceOmissions, path: string) {
     if (requiredProjectManifest(path)) throw new Error("sandbox_workspace_manifest_omitted");
-    ++omitted[reason];
+    exclusions.add(reason, path);
     omittedPaths.add(path);
   }
   let reader: ReturnType<typeof createPosixStageReader> | undefined;
@@ -152,9 +152,13 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
         if (++fileCount > workspaceLimits.files) throw new Error("sandbox_workspace_file_limit");
         const size = entry.identity.size;
         const oversized = size > workspaceLimits.fileBytes;
-        if (!Number.isSafeInteger(size) || size < 0 || (oversized && !selectedProject))
-          throw new Error("sandbox_workspace_file_limit");
+        if (!Number.isSafeInteger(size) || size < 0) throw new Error("sandbox_workspace_file_limit");
         if (oversized) {
+          if (!selectedProject) {
+            exclusions.add("oversized", path);
+            const exclusion = exclusions.details().find(entry => entry.reason === "oversized");
+            throw Object.assign(new Error("sandbox_workspace_file_limit"), {exclusion});
+          }
           omit("oversized", path);
           continue;
         }
@@ -198,7 +202,7 @@ export async function stageSandboxWorkspace(input: StageWorkspaceRequest) {
     return { directory, cwd: join(directory, relativeCwd), sourceRoot,
       baseline: { rootIdentity, files, directories, omittedPaths, ignoreFingerprint, protectedPaths: [...protectedPaths],
         trustedAgentWorkRoot, selectedProject: selectedPersonalProject },
-      receipt: { includedFiles: files.size, includedBytes, omitted }, dispose };
+      receipt: { includedFiles: files.size, includedBytes, omitted: exclusions.omitted, exclusions: exclusions.details() }, dispose };
   } catch (error) {
     await dispose();
     signal.throwIfAborted();

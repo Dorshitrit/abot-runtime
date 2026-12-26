@@ -32,7 +32,6 @@ function fixture(options: Parameters<typeof createMemoryRecallHarness>[0]) {
 }
 
 function finishWorker(input: RecallModelInput) {
-  if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
   if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
   expect(input.modelStep).toBe("worker.result");
   return "The initial check is complete.";
@@ -98,7 +97,6 @@ test("each direct Worker, Planner and Reviewer return opens one selection, while
     },
     decide(input) {
       const phase = supervisorFormatName(input);
-      if (phase === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (phase === "supervisor_decision") {
         routes++;
         expect(selections).toBe(routes);
@@ -178,7 +176,7 @@ test("repairing a rejected delegation cannot reopen selection before the child r
   expect(f.gatewayInvoke.mock.calls.filter(([input]) => input.modelStep === "worker.decision")).toHaveLength(1);
 });
 
-test("steering during combined directory and route selection keeps accepted Skill selection closed", async () => {
+test("steering during route selection keeps accepted Skill selection closed", async () => {
   let routes = 0;
   const update = "Answer the updated question without delegating.";
   const selectSkills = vi.fn(() => ({ action: "continue" }));
@@ -187,8 +185,8 @@ test("steering during combined directory and route selection keeps accepted Skil
     classifyProcedure: () => ({ requiresProcedure: true }),
     delegate(input) {
       if (++routes === 1) {
-        expect(f.requestSteering.append({ steerId: "directory-update", text: update }).ok).toBe(true);
-        return { action: "invoke_role", roleId: "worker", objective: "The obsolete delegated request.", workingDirectory: "." };
+        expect(f.requestSteering.append({ steerId: "route-update", text: update }).ok).toBe(true);
+        return { action: "invoke_role", roleId: "worker", objective: "The obsolete delegated request." };
       }
       expect(JSON.stringify(input.messages)).toContain(update);
       return { action: "respond", responseRecommendation: "Answer the updated question." };

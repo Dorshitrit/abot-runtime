@@ -5,7 +5,6 @@ import { buildSparkConversationInstructions } from "../context/spark-conversatio
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { runRequestRunner } from "../request/runner.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
-import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 import { initiative, memoryFor, ordinaryTurn, session } from "./support/initiative-session-memory-fixture.js";
 import { createMemoryRecallHarness, modelMessages, recallCapsules,
   type RecallPolicy } from "./support/memory-recall-runner.js";
@@ -27,7 +26,6 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
         delegate: () => ({ action: "invoke_role", roleId: "worker", objective: "Identify whether earlier stored suggestions are needed." }),
         retrieve: async () => ({ available: true, records: [] }),
         decide(input) {
-          if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
           if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
           if (input.modelStep === "worker.result") return "The earlier suggestion should be checked by the root.";
           decisionCount += 1;
@@ -62,8 +60,7 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
         { role: "user", content: prompt }];
       const conversationContents = new Set(expectedConversation.map(({ content }) => content));
       const inputs = harness.invoke.mock.calls.map(([input]) => input)
-        .filter((input) => input.modelStep !== "worker.decision" && input.modelStep !== "worker.result"
-          && supervisorFormatName(input) !== "supervisor_working_directory");
+        .filter((input) => input.modelStep !== "worker.decision" && input.modelStep !== "worker.result");
       expect(inputs.filter(({ modelStep }) => String(modelStep).endsWith("response")).length).toBeGreaterThan(0);
       for (const [index, input] of inputs.entries()) {
         const messages = modelMessages(input);

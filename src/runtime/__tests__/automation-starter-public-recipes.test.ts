@@ -1,3 +1,5 @@
+import { documentInput } from "./support/automation-document-input-fixture.js";
+import { fixtureReadOperation, fixtureWriteOperation } from "./support/file-output-handler-fixture.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -21,13 +23,40 @@ function publicOperations(): AutomationCatalogOperation[] {
         toolName, operationId, pluginName, contractVersion: 1, catalogGroups: [],
         permissionMode: capability.requiredPermissionMode ?? "full_access",
         label: operation.summary, input: operation.input,
-        effect: operation.effect, approval: operation.approval,
+        approval: operation.approval,
         ...(operation.payload ? { payload: operation.payload } : {}),
       }));
     });
   });
 }
-const operations = publicOperations();
+const bundled = publicOperations();
+const external = {
+  pluginName: "fixture-files", contractVersion: 1, catalogGroups: [],
+  permissionMode: "full_access", approval: "request_policy",
+} as const;
+const filePath = { type: "string", minLength: 1, maxLength: 1024 } as const;
+const inspections: AutomationCatalogOperation[] = [
+  { ...external, toolName: "inspect_json", operationId: "inspect_json", label: "Inspect JSON",
+    input: { type: "object", additionalProperties: false, required: ["path"],
+      properties: { path: filePath, maxDepth: { type: "integer", minimum: 0, maximum: 6 } } } },
+  { ...external, toolName: "inspect_code_outline", operationId: "inspect_code_outline", label: "Inspect code",
+    input: { type: "object", additionalProperties: false, required: ["path"],
+      properties: { path: filePath, maxSymbols: { type: "integer", minimum: 1, maximum: 160 } } } },
+  { ...external, toolName: "inspect_project", operationId: "inspect_project", label: "Inspect project",
+    input: { type: "object", additionalProperties: false, required: [], properties: {
+      path: { ...filePath, minLength: 0 },
+      depth: { type: "integer", minimum: 0, maximum: 6 },
+      maxEntries: { type: "integer", minimum: 1, maximum: 250 },
+    } } },
+];
+const operations: AutomationCatalogOperation[] = [
+  ...bundled,
+  ...inspections,
+  { ...external, ...fixtureReadOperation, toolName: "read_file", label: fixtureReadOperation.summary },
+  { ...external, toolName: "document_reader", operationId: "read_document", label: "Read a document",
+    effect: "read_only", input: documentInput },
+  { ...external, ...fixtureWriteOperation, toolName: "write_file", label: fixtureWriteOperation.summary },
+];
 const EXPECTED_PUBLIC_RECIPE_IDS = [
   "code-handoff",
   "document-brief",
@@ -72,7 +101,22 @@ describe("public Studio starter recipes", () => {
     expect(AUTOMATION_STARTERS.map(({ id }) => id).sort()).toEqual(EXPECTED_PUBLIC_RECIPE_IDS);
   });
 
-  test("offers seven small and three advanced recipes using only public installed contracts", () => {
+  test("the bundled catalog hides recipes missing a compatible operation without substituting exec", () => {
+    const visible = listAutomationStarters(bundled).map(({ id }) => id).sort();
+    expect(visible).toEqual(["local-search-brief", "machine-health", "source-comparison"]);
+    for (const id of EXPECTED_PUBLIC_RECIPE_IDS.filter((id) => !visible.includes(id))) {
+      expect(() => definition(id, bundled)).toThrow("automation_template_unavailable");
+    }
+  });
+
+  test("file operations alone cannot enable recipes that also require inspection providers", () => {
+    const filesOnly = operations.filter((operation) => !inspections.includes(operation));
+    const visible = listAutomationStarters(filesOnly).map(({ id }) => id).sort();
+    expect(EXPECTED_PUBLIC_RECIPE_IDS.filter((id) => !visible.includes(id)))
+      .toEqual(["code-handoff", "json-review", "project-map"]);
+  });
+
+  test("offers seven small and three advanced recipes when compatible file providers are installed", () => {
     const cards = listAutomationStarters(operations);
     expect(cards.map((card) => card.id).sort()).toEqual(EXPECTED_PUBLIC_RECIPE_IDS);
     expect(cards.length).toBeLessThanOrEqual(10);

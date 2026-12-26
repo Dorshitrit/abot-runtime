@@ -1,10 +1,10 @@
 export * from "./bounds.js";
+export { CoreCatalogGroup } from "../capabilities/tool-catalog-groups.js";
 export { readBoundedRegularFile, type BoundedRegularFileReadFailure, type BoundedRegularFileReadSuccess, type BoundedRegularFileReadResult } from "./files.js";
 export * from "./parameters.js";
 export * from "./paths.js";
 export * from "./plugin.js";
 export * from "./results.js";
-export * from "./mutation-result.js";
 export * from "./sandbox-write-receipt.js";
 export * from "./context-text-result.js";
 export * from "../capabilities/tool-media.js";
@@ -19,3 +19,5 @@ export type {
   ToolRequestState,
   ToolRequestPreparationContext,
 } from "../capabilities/tool-request-resources.js";
+export { localNameSearchResult, localNameSearchTerms, LOCAL_NAME_SEARCH_LIMIT,
+  LOCAL_NAME_SEARCH_PROTOCOL, LOCAL_NAME_SEARCH_QUERY_MAX_LENGTH } from "../capabilities/local-name-search.js";

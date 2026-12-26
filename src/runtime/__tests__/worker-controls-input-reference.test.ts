@@ -45,6 +45,7 @@ const documented: WorkerCapabilityDescriptor = {
 const selection = {
   capabilityId: descriptor.capabilityId,
   intent: "Inspect the selected source.",
+  operationObjective: "Inspect the selected file without filtering.",
   selectionControls: { path: "requested.txt" },
   guidance: "",
 };
@@ -77,7 +78,7 @@ async function fixture(descriptors: readonly WorkerCapabilityDescriptor[], maxCa
   const head = ledger.current();
   const call = head.state.calls.find(({ callId }) => callId === head.state.activeCallId)!;
   const execute = vi.fn(async () => ({
-    outcome: "succeeded" as const, observedEffect: "observation" as const,
+    outcome: "succeeded" as const,
     summary: "Unused adapter result.",
   }));
   const binding = createWorkerCapabilityBinding({
@@ -120,6 +121,7 @@ describe("selected Worker controls input reference", () => {
     const pending = assignment.pendingCapabilitySelection;
     expect(input.modelStep).toBe("capability.controls");
     expect(pending.capabilityId).toBe(selection.capabilityId);
+    expect(pending.operationObjective).toBe(selection.operationObjective);
     expect(pending.selectionControls).toEqual({ path: "requested.txt" });
     expect(pending.remainingControls).toEqual({
       type: "object", additionalProperties: false,
@@ -189,7 +191,10 @@ describe("selected Worker controls input reference", () => {
       },
     };
     const pending = JSON.parse(buildWorkerAssignmentPrompt(nonSuperSession)).pendingCapabilitySelection;
-    expect(pending).toEqual({ capabilityId: selection.capabilityId, selectionControls: selection.selectionControls });
+    expect(pending).toEqual({
+      capabilityId: selection.capabilityId, operationObjective: selection.operationObjective,
+      selectionControls: selection.selectionControls,
+    });
     expect(pending).not.toHaveProperty("remainingControls");
     expect(pending).not.toHaveProperty("controlsReference");
   });
@@ -206,8 +211,8 @@ describe("selected Worker controls input reference", () => {
     const base = await fixture([documented, other]);
     const invocations = [
       selection,
-      { ...selection, selectionControls: { path: "second.txt" } },
-      { capabilityId: other.capabilityId, intent: "Count the source.", guidance: "" },
+      { ...selection, operationObjective: "Find the second file's header.", selectionControls: { path: "second.txt" } },
+      { capabilityId: other.capabilityId, intent: "Count the source.", operationObjective: "Count all visible items.", guidance: "" },
     ];
     const input = buildWorkerDecisionInput(base.request, {
       ...base.options, selectedCapabilityBatchExecution: { invocations },
@@ -215,6 +220,8 @@ describe("selected Worker controls input reference", () => {
     const pending = capsule(input.context.messages, "runtime_worker_capability_execution_assignment").pendingCapabilityBatchSelection;
     expect(pending.map((entry: { slot: string }) => entry.slot)).toEqual(["invocation_1", "invocation_2", "invocation_3"]);
     expect(pending.map((entry: { capabilityId: string }) => entry.capabilityId)).toEqual(invocations.map(({ capabilityId }) => capabilityId));
+    expect(pending.map((entry: { operationObjective: string }) => entry.operationObjective))
+      .toEqual(invocations.map(({ operationObjective }) => operationObjective));
     expect(pending[0].selectionControls).toEqual({ path: "requested.txt" });
     expect(pending[1].selectionControls).toEqual({ path: "second.txt" });
     expect(pending[0].remainingControls).toEqual(pending[1].remainingControls);
@@ -232,6 +239,7 @@ describe("selected Worker controls input reference", () => {
     const base = await fixture([documented, other, sameSchemaDifferentCapability], 100);
     const invocations = Array.from({ length: 95 }, (_, index) => ({
       ...selection, capabilityId: index % 7 === 0 ? other.capabilityId : index % 11 === 0 ? sameSchemaDifferentCapability.capabilityId : documented.capabilityId,
+      operationObjective: `Read the header of requested-${index}.txt.`,
       selectionControls: { path: `requested-${index}.txt` }, guidance: index % 7 === 0 ? "OTHER guidance" : "INSPECT guidance",
     }));
     const input = buildWorkerDecisionInput(base.request, {
@@ -246,6 +254,7 @@ describe("selected Worker controls input reference", () => {
     expect(slots.filter((row: { remainingControls?: object }) => row.remainingControls)).toHaveLength(3);
     for (const [index, row] of slots.entries()) {
       expect(row.slot).toBe(`invocation_${index + 1}`);
+      expect(row.operationObjective).toBe(invocations[index]!.operationObjective);
       if (!row.controlsInputFrom) {
         expect(row).toEqual(original[index]);
         continue;

@@ -117,7 +117,6 @@ describe("exec Agent Plugin parity", () => {
     expect(capabilities.exec.skills).toEqual(["exec_skill"]);
     expect(capabilities.exec.runtimePathBindings).toBeUndefined();
     expect(capabilities.exec.operations.execute_command).toMatchObject({
-      effect: "mixed",
       approval: "always",
     });
   });
@@ -149,7 +148,6 @@ describe("exec Agent Plugin parity", () => {
               operationId,
               summary: operation.summary,
               input: operation.input,
-              effect: operation.effect,
               approval: operation.approval,
               ...(operation.fixedParams
                 ? { fixedParams: operation.fixedParams }
@@ -190,6 +188,7 @@ describe("exec Agent Plugin parity", () => {
       .getDescriptors()
       .find(({ capabilityId }) => capabilityId === "execute_command");
 
+    expect(descriptor?.controls.required).toEqual(["command"]);
     expect(descriptor?.controls.properties.command).toEqual({
       type: "string",
       minLength: 1,
@@ -210,7 +209,7 @@ describe("exec Agent Plugin parity", () => {
       handlers.exec?.({ command: "printf agent > agent.txt", cwd: "." }),
     ).resolves.toMatchObject({
       ok: true,
-      data: { mutationEvidence: true },
+      change: { content: expect.stringContaining("agent.txt (created)") },
     });
     await expect(
       handlers.exec?.({
@@ -219,7 +218,7 @@ describe("exec Agent Plugin parity", () => {
       }),
     ).resolves.toMatchObject({
       ok: true,
-      data: { mutationEvidence: true },
+      change: { content: expect.stringContaining("workspace.txt (created)") },
     });
     await expect(
       readFile(join(runtimePaths.agentWorkDir, "agent.txt"), "utf8"),
@@ -237,7 +236,7 @@ describe("exec Agent Plugin parity", () => {
     expect(logical).not.toHaveProperty("change");
   });
 
-  test("bootstraps a new project from the explicit agent root and rejects a missing cwd", async () => {
+  test("bootstraps a new project from the default agent root and rejects a nonexistent explicit cwd", async () => {
     const runtimePaths = await createRuntimePaths();
     const { handlers } = loadPlugin(runtimePaths);
     const projectPath = join(runtimePaths.agentWorkDir, "NewProject");
@@ -245,11 +244,10 @@ describe("exec Agent Plugin parity", () => {
 
     const created = await handlers.exec?.({
       command: "mkdir -p NewProject && printf ready > NewProject/marker.txt",
-      cwd: ".",
     });
     expect(created).toMatchObject({
       ok: true,
-      data: { mutationEvidence: true },
+      change: { content: expect.stringContaining("NewProject/marker.txt (created)") },
     });
     expect(created?.actions).toEqual(
       expect.arrayContaining([
@@ -279,7 +277,7 @@ describe("exec Agent Plugin parity", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  test("projects explicit filesystem postconditions through the existing mutation result contract", async () => {
+  test("reports explicit filesystem changes in the command receipt", async () => {
     const runtimePaths = await createRuntimePaths();
     const { handlers } = loadPlugin(runtimePaths);
     const existingPath = join(runtimePaths.agentWorkDir, "existing.txt");
@@ -298,13 +296,13 @@ describe("exec Agent Plugin parity", () => {
     expect(result).toMatchObject({
       ok: true,
       data: {
-        mutationEvidence: true,
         filesystemObservation: {
           complete: true,
           actionsTruncated: false,
         },
       },
     });
+    expect(result?.data).not.toHaveProperty("mutationEvidence");
     const change = result?.change?.content;
     expect(result?.content).not.toContain("write_file: created.txt");
     expect(change).toContain("- write_file: created.txt (created)");
@@ -338,7 +336,6 @@ describe("exec Agent Plugin parity", () => {
     expect(result).toMatchObject({
       ok: true,
       data: {
-        mutationEvidence: true,
         filesystemObservation: {
           complete: true,
           actionLimit: 64,
@@ -447,7 +444,7 @@ describe("exec Agent Plugin parity", () => {
       ),
     ).resolves.toMatchObject({
       ok: true,
-      progress: true,
+      content: expect.stringContaining("Process status: cancelled"),
       exitCode: 130,
       data: { processStatus: "cancelled" },
     });

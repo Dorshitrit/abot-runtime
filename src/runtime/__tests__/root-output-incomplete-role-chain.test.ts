@@ -150,6 +150,8 @@ test.each(["decision", "response"] as const)(
         incomplete: true,
       });
     }
+    // Only the exhausted root step runs again. No previously completed child is reactivated.
+    script.push(script.at(-1)!);
     let next = 0;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
       const entry = script[next++];

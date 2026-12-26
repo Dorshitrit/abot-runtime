@@ -135,9 +135,6 @@ export class CapabilityInvocationPreparer<TContext> {
       candidate.capabilityId,
       BATCH_CAPABILITY_LOOKUP_ISSUES,
     );
-    if (adapter.descriptor.effect !== "observation") {
-      this.#rejectSelection("batch_effect_invalid", candidate.capabilityId);
-    }
     const intent = normalizeCapabilityIntent(candidate.intent);
     if (!intent.ok) {
       this.#rejectSelection(

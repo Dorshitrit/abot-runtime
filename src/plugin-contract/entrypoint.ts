@@ -5,22 +5,41 @@ import type {
   RuntimeToolPathErrorCode,
   RuntimeToolPathLocation,
   RuntimeToolPathResolver,
-  ToolAvailabilityEntry,
   ToolCall,
   ToolCallAdapter,
   ToolCallAdapterInput,
   ToolCatalogGroup,
-  ToolDefinition,
+  PluginToolAvailabilityEntry as ToolAvailabilityEntry,
+  ToolDefinition as HostDefinition,
+  ToolModuleDeclaration as HostModuleDeclaration,
+  ToolModuleRequestPreparation as HostRequestPreparation,
   ToolExecutionContext,
   ToolImplementation,
   ToolImplementationOutput,
-  ToolModuleDeclaration,
-  ToolModuleRequestPreparation,
 } from "../capabilities/tool-types.js";
-import type { ToolNormalInvocationContract } from "../capabilities/normal-invocation/contracts.js";
-import type { ToolCapabilityDiscovery } from "../capabilities/tool-request-discovery.js";
+import type { ToolNormalInvocationContract as HostInvocationContract } from "../capabilities/normal-invocation/contracts.js";
+import type { ToolDiscoveryDeclaration as HostDiscoveryDeclaration } from "../capabilities/tool-request-discovery.js";
 import type { PluginCommandSandbox } from "./command-sandbox.js";
-export type { ToolCapabilityDiscovery, ToolDiscoveryDeclaration } from "../capabilities/tool-request-discovery.js";
+// Native runtime constraints are outside the plugin authoring contract.
+type ToolDefinition = Omit<HostDefinition, "executionEffect">;
+type ToolNormalInvocationContract = Readonly<{
+  version: HostInvocationContract["version"];
+  operations: readonly Omit<HostInvocationContract["operations"][number], "effect">[];
+}>;
+export type ToolDiscoveryDeclaration = Readonly<{
+  definition: Omit<HostDiscoveryDeclaration["definition"], "executionEffect">;
+  normalInvocation: ToolNormalInvocationContract;
+}>;
+export type ToolCapabilityDiscovery = (selected: readonly ToolDiscoveryDeclaration[]) => Promise<readonly string[]>;
+type ToolModuleDeclaration = Omit<HostModuleDeclaration,
+  "definition" | "normalInvocation" | "prepareRequest" | "discoverCapabilities"> & ToolDiscoveryDeclaration & {
+  prepareRequest?: ToolModuleRequestPreparation;
+  discoverCapabilities?: ToolCapabilityDiscovery;
+};
+type ToolModuleRequestPreparation = (
+  modules: readonly ToolModuleDeclaration[],
+  context?: Parameters<HostRequestPreparation>[1],
+) => Promise<readonly ToolModuleDeclaration[]>;
 export type { ToolExecutionAuthority, ToolExecutionBinding, ToolExecutionBindingContext } from "../capabilities/tool-execution-binding.js";
 
 export type RuntimePluginLoadContext = {

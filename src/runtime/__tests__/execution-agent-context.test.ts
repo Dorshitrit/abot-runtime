@@ -406,7 +406,6 @@ describe("Execution Agent bounded context", () => {
   test("keeps audit available when a prior review has no canonical audit binding", async () => {
     const adapter = createAdapter(observePrimary, {
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Primary file observed.",
     });
     const { request } = createRequest([observePrimary], {
@@ -494,12 +493,10 @@ describe("Execution Agent bounded context", () => {
       matches: [
         {
           capabilityId: observePrimary.capabilityId,
-          effect: observePrimary.effect,
           summary: observePrimary.summary,
         },
         {
           capabilityId: observeSecondary.capabilityId,
-          effect: observeSecondary.effect,
           summary: observeSecondary.summary,
         },
       ],
@@ -533,7 +530,6 @@ describe("Execution Agent bounded context", () => {
       label: "success",
       adapterResult: {
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "  Primary file observed exactly.\n",
         content: "\texact-primary-data  ",
       },
@@ -542,7 +538,6 @@ describe("Execution Agent bounded context", () => {
       label: "failure",
       adapterResult: {
         outcome: "failed" as const,
-        observedEffect: "none" as const,
         summary: "\nPrimary file was unavailable.  ",
         content: "  exact-primary-failure\t",
         failureOutcomeFingerprint: `sha256:${"f".repeat(64)}`,
@@ -631,7 +626,6 @@ describe("Execution Agent bounded context", () => {
         adapterResult.outcome === "failed"
           ? {
               outcome: adapterResult.outcome,
-              observedEffect: adapterResult.observedEffect,
               summary: adapterResult.summary,
               content: adapterResult.content,
             }
@@ -642,7 +636,7 @@ describe("Execution Agent bounded context", () => {
         presenceEffect: "runtime_result_only_not_user_intent", invocationAttempt: 2,
         result: {
           executionId: "capability-execution-1", capabilityId: observePrimary.capabilityId,
-          outcome: adapterResult.outcome, observedEffect: adapterResult.observedEffect,
+          outcome: adapterResult.outcome,
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -658,13 +652,11 @@ describe("Execution Agent bounded context", () => {
   test("projects one ordered batch action followed by exact success and failure results", async () => {
     const primaryResult = {
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Primary observed.",
       content: "primary-data",
     };
     const secondaryEvidence = {
       outcome: "failed" as const,
-      observedEffect: "indeterminate" as const,
       summary: "Secondary observation failed.",
       content: "secondary-failure",
     };
@@ -759,7 +751,7 @@ describe("Execution Agent bounded context", () => {
         result: {
           executionId: "capability-execution-1",
           capabilityId: observePrimary.capabilityId,
-          outcome: primaryResult.outcome, observedEffect: primaryResult.observedEffect,
+          outcome: primaryResult.outcome,
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -773,7 +765,7 @@ describe("Execution Agent bounded context", () => {
         invocationAttempt: 2,
         result: {
           executionId: "capability-execution-2", capabilityId: observeSecondary.capabilityId,
-          outcome: secondaryEvidence.outcome, observedEffect: secondaryEvidence.observedEffect,
+          outcome: secondaryEvidence.outcome,
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -813,7 +805,6 @@ describe("Execution Agent bounded context", () => {
       callId: call.callId,
       executionId: execution.executionId,
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Large result captured canonically.",
       exactResult: {
         kind: "registered_tool_execution_result_v1",
@@ -913,7 +904,6 @@ describe("Execution Agent bounded context", () => {
         executionId: execution.executionId,
         outcome: "succeeded",
         outcomeFingerprint: "succeeded",
-        observedEffect: "observation",
         summary: "Observed the exact prior Worker value.",
         exactResult: {
           kind: "generic_capability_result_v1",

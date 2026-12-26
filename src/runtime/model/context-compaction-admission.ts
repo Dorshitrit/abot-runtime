@@ -120,7 +120,6 @@ export async function admitCompactedContext(
   );
   let current: CompactionEnvelope = params;
   const retained: RetainedStage[] = [];
-  const committedScopes: string[] = [];
   let commitInProgress: ModelStepCompactionStage["compactionScope"] | undefined;
   let activeStage: ModelStepCompactionStage | undefined;
   let lastCandidate: RequestMessagesBudgetAssessment | undefined;
@@ -143,7 +142,7 @@ export async function admitCompactedContext(
       diagnostics.trace("admitted", {
         outcome: "admitted",
         reason: "optional_context_removed_within_budget",
-        committedScopes,
+        committedScopes: diagnostics.committedScopes,
         ...compactionMeasurement(current.assessment),
         afterInputTokens: resolveRequestBudgetInputTokens(
           current.assessment.budget,
@@ -162,7 +161,7 @@ export async function admitCompactedContext(
       diagnostics.trace("admitted", {
         outcome: "admitted",
         reason: "verified_compacted_evidence_within_budget",
-        committedScopes,
+        committedScopes: diagnostics.committedScopes,
         ...compactionMeasurement(current.assessment),
         afterInputTokens: resolveRequestBudgetInputTokens(
           current.assessment.budget,
@@ -337,31 +336,31 @@ export async function admitCompactedContext(
         outcome: "started",
         compactionScope: entry.compactionScope,
         scopeId: entry.preparation.scopeId,
-        committedScopes: [...committedScopes],
+        committedScopes: diagnostics.committedScopes,
       });
       // The active store commits synchronously; observe the preparation contract's
       // optional promise as well so rejection cannot escape finalization.
       await entry.preparation.commit();
-      committedScopes.push(entry.compactionScope);
+      diagnostics.recordCommit(entry.compactionScope, entry.preparation);
       commitInProgress = undefined;
       diagnostics.trace("commit", {
         outcome: "committed",
         compactionScope: entry.compactionScope,
         scopeId: entry.preparation.scopeId,
-        committedScopes: [...committedScopes],
+        committedScopes: diagnostics.committedScopes,
       });
       params.assertNotAborted();
     }
     params.assertNotAborted();
     diagnostics.trace("admitted", {
       outcome: "admitted",
-      committedScopes,
+      committedScopes: diagnostics.committedScopes,
       ...compactionMeasurement(current.assessment),
       afterInputTokens: resolveRequestBudgetInputTokens(
         current.assessment.budget,
       ),
     });
-    diagnostics.complete(current.assessment, retained[0]!);
+    diagnostics.complete(current.assessment);
     params.assertNotAborted();
     return current;
   } catch (error: unknown) {
@@ -377,7 +376,7 @@ export async function admitCompactedContext(
           : "failed",
         activeScope: activeStage?.compactionScope,
         activeScopeId: activeStage?.scopeId,
-        committedScopes,
+        committedScopes: diagnostics.committedScopes,
         commitInProgress,
         historyPersistenceOutcome:
           commitInProgress === "session_history"

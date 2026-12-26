@@ -6,26 +6,44 @@ import { candidateKnowledge } from "./maturation/context.js";
 import { isCandidateUnexpired } from "./maturation/retention.js";
 import { normalizeMemoryText } from "./policies/normalization.js";
 
+export function isUnreinforcedZero({ assessment }: MemoryCandidate): boolean {
+  return assessment?.score === 0 && assessment.reinforced === false &&
+    assessment.explicitlyRequested !== true && !assessment.target;
+}
+
+export function hasActiveContent(snapshot: LongTermMemoryRepositorySnapshot, key: string, now: number): boolean {
+  return snapshot.records.some(record => normalizeMemoryText(record.content) === key) ||
+    !!activeCandidate(snapshot, key, now);
+}
+
+function activeCandidate(snapshot: LongTermMemoryRepositorySnapshot, key: string, now: number) {
+  return snapshot.learningCandidates?.find((record) =>
+    isCandidateUnexpired(record, now) && normalizeMemoryText(record.content) === key);
+}
+
 /** Translate conversation proposals; all admission and persistence stay in maturation. */
 export function prepareConversationDecisions(input: {
   candidates: readonly MemoryCandidate[];
   snapshot: LongTermMemoryRepositorySnapshot;
-  context: LongTermMemoryRequestContext;
   now: number;
 }) {
-  const { snapshot, context, now } = input;
-  const evidence = conversationEvidence(input.candidates, context, now);
+  const { snapshot, now } = input;
   const entries = new Map<string, LearningKnowledgeEntry>();
   const decisions: LearningMemoryDecision[] = [];
   let duplicateCount = 0;
+  let rejectedCount = 0;
   for (const candidate of input.candidates) {
     const key = normalizeMemoryText(candidate.content);
     const assessment = candidate.assessment;
     const existingMemory = snapshot.records.find((record) => normalizeMemoryText(record.content) === key);
     if (existingMemory && !assessment?.target) { duplicateCount += 1; continue; }
-    const exactCandidate = snapshot.learningCandidates?.find((record) =>
-      isCandidateUnexpired(record, now) && normalizeMemoryText(record.content) === key);
+    const exactCandidate = activeCandidate(snapshot, key, now);
     const target = assessment?.target ?? (exactCandidate ? candidateKnowledge(exactCandidate) : undefined);
+    // A zero can downgrade an existing candidate, including an implicit exact match.
+    if (!target && isUnreinforcedZero(candidate)) {
+      rejectedCount += 1;
+      continue;
+    }
     if (target && !target.mutable) { duplicateCount += 1; continue; }
     if (target && entries.has(`${target.kind}:${target.id}`)) { duplicateCount += 1; continue; }
     if (target) entries.set(`${target.kind}:${target.id}`, target);
@@ -46,10 +64,10 @@ export function prepareConversationDecisions(input: {
     repositoryRevision: snapshot.revision, knowledgeRevision: snapshot.knowledgeRevision ?? snapshot.revision,
     referenceTime: new Date(now).toISOString(), entries: [...entries.values()], omitted: 0,
   };
-  return { evidence, decisions, knowledge, duplicateCount };
+  return { decisions, knowledge, duplicateCount, rejectedCount };
 }
 
-function conversationEvidence(candidates: readonly MemoryCandidate[], context: LongTermMemoryRequestContext, now: number): ConversationMemoryEvidence {
+export function conversationEvidence(candidates: readonly MemoryCandidate[], context: LongTermMemoryRequestContext, now: number): ConversationMemoryEvidence {
   const assessments = candidates.flatMap((candidate) => candidate.assessment ? [candidate.assessment] : []);
   const evidence = assessments[0]?.evidence ?? {
     sourceSessionId: context.sessionId, sourceRequestId: context.requestId,

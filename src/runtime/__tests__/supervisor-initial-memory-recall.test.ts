@@ -2,6 +2,7 @@ import { workerFusedDecision } from "./support/worker-evidence-script.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { runRequestRunner } from "../request/runner.js";
+import * as delegationPrompt from "../steps/supervisor-decision/delegation-prompt.js";
 import { createRequestExecutionScope } from "../request/execution-scope.js";
 import { builtinKnowledgeSkillStore } from "../knowledge-skills/catalog.js";
 import { WHAT_CAN_I_DO_SKILL } from "../knowledge-skills/builtins/what-can-i-do.js";
@@ -17,6 +18,7 @@ afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
 test.each(["found", "empty", "unavailable", "oversized"] as const)(
   "initial recall routes %s before responding with the full receipt", async outcome => {
+    const routing = vi.spyOn(delegationPrompt, "buildSupervisorDelegationInstructions");
     let routes = 0;
     const record = outcome === "oversized"
       ? { ...MEMORY_RECORD, content: "WHOLE_LARGE_FACT ".repeat(100) } : MEMORY_RECORD;
@@ -48,6 +50,7 @@ test.each(["found", "empty", "unavailable", "oversized"] as const)(
       decide: () => { throw new Error("Unexpected legacy decision or child"); },
     });
     await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
+    expect(routing.mock.calls.map(([options]) => options.gateRequiresProcedure)).toEqual([true, false]);
     expect(f.memory.retrieve.mock.calls.map(([input]) => input.query)).toEqual([REQUEST_PROMPT, RECALL_QUERY]);
     expect(f.getAdapters).not.toHaveBeenCalled();
     const calls = f.gatewayInvoke.mock.calls.map(([input]) => input);
@@ -85,6 +88,7 @@ test.each([true, false])("a direct answer with memory enabled=%s never requests 
 });
 
 test("the builtin overview still reaches direct response without adding a final-response capability catalog", async () => {
+  const routing = vi.spyOn(delegationPrompt, "buildSupervisorDelegationInstructions");
   const f = createMemoryRecallHarness({
     policy: "supervisor-worker-v1", enabled: false,
     selectSkills: () => ({ action: "read_skills", skillIds: [WHAT_CAN_I_DO_SKILL.skillId] }),
@@ -109,6 +113,7 @@ test("the builtin overview still reaches direct response without adding a final-
   });
   await expect(runRequestRunner(request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
   expect(store.read).toHaveBeenCalledExactlyOnceWith(WHAT_CAN_I_DO_SKILL.skillId);
+  expect(routing.mock.calls.map(([options]) => options.gateRequiresProcedure)).toEqual([false]);
   const responses = f.gatewayInvoke.mock.calls.map(([input]) => input).filter(input => input.modelStep === "supervisor.response");
   expect(responses).toHaveLength(1);
   expect(jsonMessages(responses[0]!)).toContainEqual(expect.objectContaining({
@@ -145,7 +150,6 @@ test.each(["found", "empty", "unavailable", "oversized"] as const)(
         return { action: "invoke_role", roleId: "worker", objective };
       },
       decide(input) {
-        if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
         if (input.modelStep === "worker.decision") {
           expect(JSON.stringify(input.messages)).toContain(objective);
           return workerFusedDecision(input, { action: "return_result" });
@@ -181,7 +185,6 @@ test("a true re-gate can select Planner and preserve its completed child result"
       return { action: "invoke_role", roleId: "planner", objective };
     },
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "planner.decision") {
         if (++plannerCalls === 1) return {
           action: "invoke_role", roleId: "worker",
@@ -214,7 +217,6 @@ test("disabled memory does not expose recall at the initial delegation boundary"
       return { action: "invoke_role", roleId: "worker", objective: "Observe the requested current state." };
     },
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "No external observation was available.";
       return { action: "respond" };

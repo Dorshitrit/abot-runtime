@@ -1,10 +1,11 @@
+import { executionFileScopeFixture } from "./support/execution-file-handoff-fixture.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type WebSocket from "ws";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { handleRunRequest } from "../request/handler.js";
-import { capsules, decision, filesystemScopeFixture, messages } from "./support/filesystem-scope-integration-fixture.js";
+import { capsules, decision, messages } from "./support/filesystem-scope-integration-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
@@ -32,7 +33,7 @@ const cases = [
 
 describe.each(["standard", "stable"] as const)("%s EA decision repair", wire => {
   test.each(cases)("$name must be corrected before any read", async ({ invalid, valid, hint }) => {
-    const fixture = await filesystemScopeFixture("execution-agent-v1", 64_000, ["filesystem-ea.read_text"]);
+    const fixture = await executionFileScopeFixture(64_000, ["read_text"]);
     try {
       const files = "invocations" in valid ? ["first.txt", "second.txt"] : ["first.txt"];
       const contents = files.map(file => Array.from({ length: 30 }, (_, i) => `${file} line ${i + 1}`));

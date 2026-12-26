@@ -1,5 +1,5 @@
 import { projectCompactedCapabilityResultReceipt } from "./compacted-capability-result-receipt.js";
-import { createCapabilityResultCompactionSource } from "./capability-result-compaction-source.js";
+import { createCapabilityResultCompactionSource, matchesCapabilityResultSource } from "./capability-result-compaction-source.js";
 import { matchesCompactedExecutionResult } from "./execution-compacted-evidence.js";
 import type { OperationSupervisionEvidenceEntry } from "./operation-supervision-evidence.js";
 import type { OperationSupervisionEvidenceContext } from "./operation-supervision-evidence-binding.js";
@@ -62,7 +62,6 @@ export function resolveCompactedOperationSupervisionEvidence(
     ...receipt,
     adapterResult: evidence.adapterResult,
   });
-  const operationInputReferences = verifiedObservationInputs(evidence, context.consumer);
   traceDebug("runtime.context.compaction", "supervision.evidence_reused", {
     requestId: context.requestId,
     modelStep: context.consumer,
@@ -83,28 +82,15 @@ export function resolveCompactedOperationSupervisionEvidence(
       callId: receipt.callId,
       invocationAttempt: receipt.invocationAttempt,
       capabilityId: receipt.capabilityId,
-      declaredEffect: receipt.declaredEffect,
+      ...(receipt.declaredEffect ? { declaredEffect: receipt.declaredEffect } : {}),
       outcome: receipt.outcome,
-      observedEffect: receipt.observedEffect,
       ...(compactedReceipt.summary ? { summary: compactedReceipt.summary } : {}),
       ...(compactedReceipt.change ? { change: compactedReceipt.change } : {}),
       ...(compactedReceipt.assessment
         ? { assessment: compactedReceipt.assessment }
         : {}),
-      ...(operationInputReferences ? { operationInputReferences } : {}),
     }),
   });
-}
-
-/** Only the owning EA decision may reuse inputs issued by a successful observation. */
-function verifiedObservationInputs(
-  { receipt, adapterResult }: EmbeddedEvidence,
-  consumer: OperationSupervisionEvidenceContext["consumer"],
-) {
-  if (consumer !== "execution.decision" || receipt.outcome !== "succeeded") return;
-  if (receipt.declaredEffect !== "observation" || receipt.observedEffect !== "observation") return;
-  if (adapterResult.kind !== "registered_tool_execution_result_v1" || !adapterResult.result.ok) return;
-  if (adapterResult.operationInputReferences?.length) return adapterResult.operationInputReferences;
 }
 
 function matchesRegisteredSupervisionResult(
@@ -122,5 +108,5 @@ function matchesRegisteredSupervisionResult(
   if (isNativeResultSource)
     return matchesCompactedExecutionResult(source.content, exactResult);
   const canonical = createCapabilityResultCompactionSource(exactResult);
-  return canonical.sourceFingerprint === source.sourceFingerprint;
+  return matchesCapabilityResultSource(source, canonical);
 }

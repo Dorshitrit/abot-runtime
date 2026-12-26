@@ -67,7 +67,7 @@ test.each(["environment acknowledgement", "refresh"])("startup retains another w
   // A second window commits independent selections after initial preference hydration.
   serverState.preferences["abot-web.sessionModels"] = JSON.stringify({ remote: "remote-model" });
   serverState.preferences["abot-web.lastModelByEnvironment"] = JSON.stringify({ remote: "remote-model" });
-  serverState.preferences["abot-web.sessionModes"] = JSON.stringify({ remote: { toolPermissionMode: "ask", savedAt: 1 } });
+  serverState.preferences["abot-web.lastToolPermissionMode"] = "full_access";
   serverState.revision += 1;
   config.resolve();
   await vi.waitFor(() => expect(loadModels).toHaveBeenCalledOnce());
@@ -80,13 +80,9 @@ test.each(["environment acknowledgement", "refresh"])("startup retains another w
   const sessionModels = state.sessionModels as Record<string, string>;
   sessionModels.local = "local-model";
   await preferences.saveModelPreferences(sessionModels, state.lastModelByEnvironment as Record<string, string>);
-  const modes = state.sessionModes as Record<string, { toolPermissionMode: string; savedAt: number }>;
-  modes.local = { toolPermissionMode: "full_access", savedAt: 2 };
-  await preferences.saveSessionModes(modes);
   expect(JSON.parse(serverState.preferences["abot-web.sessionModels"])).toEqual({ remote: "remote-model", local: "local-model" });
-  expect(JSON.parse(serverState.preferences["abot-web.sessionModes"])).toEqual({
-    remote: { toolPermissionMode: "ask", savedAt: 1 }, local: { toolPermissionMode: "full_access", savedAt: 2 },
-  });
+  expect(serverState.preferences["abot-web.lastToolPermissionMode"]).toBe("full_access");
+  expect(serverState.preferences["abot-web.sessionModes"]).toBeUndefined();
   expect(storage.error()).toBeNull();
 });
 

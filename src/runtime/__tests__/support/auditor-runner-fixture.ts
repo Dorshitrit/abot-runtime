@@ -104,7 +104,6 @@ export function createAuditorRunnerFixture(
       ok: true,
       payload: {
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: `Observed record ${index + 1}.`,
         content: `EXACT_RECORD_${index + 1}:` + "x".repeat(4_096),
       },
@@ -120,7 +119,6 @@ export function createAuditorRunnerFixture(
     if (!record) throw new Error("audit_fixture_unknown_record");
     return {
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: `Observed ${record.path}.`,
       content: record.legacyContent,
       references: record.exactResult.references,

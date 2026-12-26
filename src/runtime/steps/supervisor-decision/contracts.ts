@@ -32,7 +32,6 @@ export const SUPERVISOR_DECISION_PHASES = Object.freeze([
   "procedure_gate",
   "delegation",
   "routing",
-  "working_directory",
 ] as const);
 
 export type SupervisorDelegateRoleId = RuntimeDelegateRoleId;
@@ -61,19 +60,12 @@ export type SupervisorInvokeRoleDecision =
   | Readonly<
       SupervisorInvokeRoleDecisionBase & {
         roleId: "worker";
-        workingDirectory: string;
         workerCapabilityScope?: RoleCallWorkerCapabilityScope;
       }
     >
   | Readonly<
       SupervisorInvokeRoleDecisionBase & {
-        roleId: "planner";
-        workingDirectory: string;
-      }
-    >
-  | Readonly<
-      SupervisorInvokeRoleDecisionBase & {
-        roleId: Exclude<SupervisorDelegateRoleId, "planner" | "worker">;
+        roleId: Exclude<SupervisorDelegateRoleId, "worker">;
       }
     >;
 
@@ -123,15 +115,6 @@ export type SupervisorRoutingDecision =
   | SupervisorRoutingInvokeRoleDecision
   | Readonly<{ action: "author_skill"; acknowledgement?: never; title?: never }>;
 
-export type SupervisorWorkingDirectoryRoutingDecision = Extract<
-  SupervisorRoutingInvokeRoleDecision,
-  Readonly<{ roleId: "planner" | "worker" }>
->;
-
-export type SupervisorWorkingDirectoryDecision = Readonly<{
-  workingDirectory: string;
-}>;
-
 export type SupervisorDecisionValidationStage =
   | "json_envelope"
   | "domain_parser";
@@ -152,14 +135,6 @@ export type SupervisorDecisionParseResult =
 
 export type SupervisorRoutingDecisionParseResult =
   | Readonly<{ ok: true; decision: SupervisorRoutingDecision }>
-  | Readonly<{
-      ok: false;
-      stage: SupervisorDecisionValidationStage;
-      issues: readonly SupervisorDecisionValidationIssue[];
-    }>;
-
-export type SupervisorWorkingDirectoryParseResult =
-  | Readonly<{ ok: true; decision: SupervisorWorkingDirectoryDecision }>
   | Readonly<{
       ok: false;
       stage: SupervisorDecisionValidationStage;

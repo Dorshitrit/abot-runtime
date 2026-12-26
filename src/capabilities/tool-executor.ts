@@ -58,13 +58,11 @@ function underlyingSettlement(
 function finalizeToolExecutionResult(
   result: ToolExecutionResult,
 ): ToolExecutionResult {
-  const { progress, producedNewInformation } = result;
   const actions = result.actions ?? [];
 
-  traceDebug("tools.tool-executor", "tool.progress.signal", {
+  traceDebug("tools.tool-executor", "tool.execution.result", {
     tool: result.tool,
-    progress,
-    producedNewInformation,
+    ok: result.ok,
     actionCount: actions.length,
     actionTypes: actions.map((action) => action.type),
     outputLength: result.content.length,
@@ -124,8 +122,6 @@ export async function executeToolCall(
       ok: false,
       tool: call.tool,
       content: `Tool ${call.tool} not implemented`,
-      progress: false,
-      producedNewInformation: false,
       error: "not_implemented",
       errorCode: "not_implemented",
     });
@@ -162,8 +158,6 @@ export async function executeToolCall(
         ok: false,
         tool: call.tool,
         content: "tool execution aborted",
-        progress: false,
-        producedNewInformation: false,
         error: "tool execution aborted",
         errorCode: "request_aborted",
         interruption: "aborted",
@@ -182,8 +176,6 @@ export async function executeToolCall(
       ok: false,
       tool: call.tool,
       content: message,
-      progress: false,
-      producedNewInformation: false,
       error: message,
       errorCode: code,
       ...(data ? { data } : {}),

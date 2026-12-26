@@ -11,7 +11,7 @@ import type { ModelGatewayClient } from "../ports.js";
 import { createRequestExecutionScope } from "../request/execution-scope.js";
 import {
   buildSupervisorProcedureGateInput, createSupervisorProcedureGateFormat,
-  parseSupervisorProcedureGateOutput, runSupervisorProcedureGate,
+  parseSupervisorProcedureGateOutput, runSupervisorProcedureGate, SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS,
 } from "../steps/supervisor-decision/procedure-gate.js";
 import { createMemoryRecallHarness, modelMessages } from "./support/memory-recall-runner.js";
 import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
@@ -112,6 +112,7 @@ test("projects only instructions and the exact current request when no settled h
   expect(input.modelStep).toBe("supervisor.decision");
   expect(input.context.messages).toHaveLength(2);
   expect(input.context.messages[0]!.role).toBe("system");
+  expect(input.context.messages[0]!.content).toContain(SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS.join("\n"));
   expect(input.context.messages[1]).toEqual({ role: "user", content: f.request.prompt, attachments: f.request.attachments });
   expect(input.context.selectedHistoryMessageIds).toEqual([]);
   expect(input.context.budget.parts.selectedHistoryInputTokens).toBe(0);

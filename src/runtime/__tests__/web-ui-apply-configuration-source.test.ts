@@ -59,7 +59,7 @@ async function saveConcurrentConfiguration(
     }).add({ profileId: "later", providerId: "ollama", model: "later-model" });
   if (kind === "plugin") {
     return setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
+      pluginId: "local-search",
       enabled: false,
     });
   }
@@ -113,8 +113,11 @@ test.each(["model", "plugin", "runner"] as const)(
     expect(gatewayConfig!.plugins).toEqual(replacement.plugins);
     if (kind === "model")
       expect(replacement.models?.profiles).not.toHaveProperty("later");
-    if (kind === "plugin")
-      expect(replacement.plugins?.deny ?? []).not.toContain("filesystem");
+    if (kind === "plugin") {
+      expect(replacement.plugins?.deny ?? []).not.toContain("local-search");
+      expect(replacement.plugins?.disabledPluginIds ?? []).not.toContain("local-search");
+      expect((await fixture.readConfig()).plugins.disabledPluginIds).toContain("local-search");
+    }
     if (kind === "runner")
       expect((await fixture.readRunner()).stepDefaults.timeoutMs).toBe(12345);
   },

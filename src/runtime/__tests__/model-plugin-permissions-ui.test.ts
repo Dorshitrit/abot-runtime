@@ -160,7 +160,8 @@ describe("Supervisor access to Tables", () => {
     expect(tables?.querySelectorAll("option").map((item) => item.value)).toEqual(["", "enabled"]);
     expect(configDashboard.innerHTML).toContain("Requires Agent access in Tables for this environment");
     expect(configDashboard.innerHTML).toContain("read, create, edit, delete and restore lists and tables without approval");
-    expect(configDashboard.innerHTML).toContain("Supervisor models cannot access Agent Notes");
+    expect(configDashboard.innerHTML).toMatch(/first decision.*whether active tables exist.*whether Agent Notes contain text/);
+    expect(configDashboard.innerHTML).toContain("Neither the Supervisor nor its Workers can read or edit Agent Notes");
     expect(configDashboard.innerHTML).toContain("Data may go to cloud models.");
     tables!.value = "enabled";
     configDashboard.dispatch("change", tables);

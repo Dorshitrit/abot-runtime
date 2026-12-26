@@ -8,7 +8,15 @@ export const EXEC_APPROVAL_FINAL = "The requested fixture actions settled.";
 export type ApprovalScriptAction = Readonly<{
   capabilityId: string;
   controls: Readonly<Record<string, unknown>>;
+  operationObjective?: string;
 }>;
+
+function approvalActionSelection(action: ApprovalScriptAction) {
+  if (action.operationObjective) {
+    return { operationObjective: action.operationObjective, controlsEvidenceExecutionIds: [] };
+  }
+  return Object.keys(action.controls).length ? { selectionControls: action.controls } : {};
+}
 
 export function createExecApprovalScript(
   policy: ExecRequestPolicy,
@@ -34,14 +42,9 @@ export function createExecApprovalScript(
       const action = actions[selectedActions - 1];
       expect(action, "unexpected controls refinement").toBeDefined();
       const controls = action!.controls;
-      const decision =
-        policy === "execution-agent-v1"
-          ? {
-              invocations: {
-                invocation_1: { disposition: "execute", controls },
-              },
-            }
-          : { action: "invoke_capability", controls };
+      const decision = policy === "execution-agent-v1"
+        ? { invocations: { invocation_1: { disposition: "execute", controls } } }
+        : { action: "invoke_capability", controls };
       return { text: JSON.stringify({ decision }), meta: {} };
     }
     if (input.modelStep === "supervisor.decision") {
@@ -80,12 +83,13 @@ export function createExecApprovalScript(
           capabilityId: action.capabilityId,
           ...(policy === "execution-agent-v1"
             ? {
-                ...(requiresAuthoredControls(action)
-                  ? { operationObjective: "Perform the exact fixture action.", controlsEvidenceExecutionIds: [] }
-                  : {}),
+                ...approvalActionSelection(action),
                 ...(selectedActions === 0 ? { workingDirectory: "." } : {}),
               }
-            : { intent: "Perform the exact fixture action." }),
+            : {
+                intent: "Perform the exact fixture action.",
+                ...(action.operationObjective ? { operationObjective: action.operationObjective } : {}),
+              }),
         }
       : {
           action: policy === "execution-agent-v1" ? "respond" : "return_result",
@@ -100,8 +104,4 @@ export function createExecApprovalScript(
       throw new Error("approval fixture must not call a raw or live model");
     }),
   };
-}
-
-function requiresAuthoredControls(action: ApprovalScriptAction): boolean {
-  return Object.keys(action.controls).length > 0;
 }

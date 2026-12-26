@@ -5,23 +5,18 @@ import type {
 import type { ToolRegistry } from "../ports.js";
 import type { OperationRef } from "./definition-contracts.js";
 import { sameOperation } from "./permission-grants.js";
-import { discoverToolOperations } from "../capabilities/tool-operation-discovery.js";
+import { discoverToolOperations, selectToolOperations } from "../capabilities/tool-operation-discovery.js";
 
 function selectedRegistrations(
   registrations: readonly RegisteredToolNormalInvocation[],
   selections: readonly OperationRef[],
 ): RegisteredToolNormalInvocation[] {
-  return registrations.flatMap((registration) => {
-    const operations = registration.contract.operations.filter((operation) =>
-      selections.some((selected) => sameOperation(selected, {
-        toolName: registration.toolName,
-        operationId: operation.operationId,
-        contractVersion: registration.contract.version,
-      })));
-    return operations.length > 0
-      ? [{ ...registration, contract: { ...registration.contract, operations } }]
-      : [];
-  });
+  return registrations.flatMap(registration => selectToolOperations(registration, operation =>
+    !operation.protocol && selections.some(selected => sameOperation(selected, {
+      toolName: registration.toolName,
+      operationId: operation.operationId,
+      contractVersion: registration.contract.version,
+    }))));
 }
 
 function admittedAttachmentInput(
@@ -87,7 +82,7 @@ export function scopeToolRegistry(
       const hasScopedAdmission = names.has(call.tool) && admission && invocationId;
       if (!hasScopedAdmission) return Promise.resolve({
         ok: false, tool: call.tool, content: "Operation unavailable to this automation.",
-        producedNewInformation: false, errorCode: "automation_operation_unavailable",
+        errorCode: "automation_operation_unavailable",
       });
       admissions.delete(admission);
       const attachmentInput = admittedAttachmentInput(registrations, call.tool,

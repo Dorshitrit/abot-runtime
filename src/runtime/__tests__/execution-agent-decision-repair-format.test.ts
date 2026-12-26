@@ -4,6 +4,7 @@ import {
   projectAnthropicFormat, projectOllamaFormat, projectOpenAIResponsesFormat,
 } from "../../model-gateway/structured-output/projection.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../model-gateway/types.js";
+import { validateJsonSchemaValue } from "../model/json-schema-value.js";
 import type { CapabilityDescriptor } from "../orchestration/capability-adapters/index.js";
 import { resolveExecutionDecisionRepairFormat } from "../steps/execution-agent/decision-repair-format.js";
 import { createStableExecutionAgentDecisionFormat } from "../steps/execution-agent/stable-decision-format.js";
@@ -14,7 +15,7 @@ import {
 /** An observation with its own control, so it gets a decision variant and a batch alternative of its own. */
 function observation(capabilityId: string, control: string): CapabilityDescriptor {
   return { ...stableReadCapability, capabilityId, controls: { type: "object", additionalProperties: false,
-    properties: { [control]: { type: "string", minLength: 1 } }, required: [control] } };
+    properties: { [control]: { type: "string", minLength: 1, maxLength: 1_024 } }, required: [control] } };
 }
 
 // list_dir shares read_file's controls, so one offered variant carries both capability ids.
@@ -31,7 +32,8 @@ function repairFor(output: unknown, repaired: ModelGatewayJsonSchemaFormat = for
 /** One label per offered variant: the action, a single capability's ids, and a batch's alternatives. */
 function offered(schema: unknown): string[] {
   return stableDecisionVariants(schema as DecisionSchemaNode).map((variant) => {
-    const items = variant.properties!.invocations?.items;
+    const first = variant.properties!.invocations?.properties?.first;
+    const items = first?.$ref ? (schema as DecisionSchemaNode).$defs![first.$ref.slice("#/$defs/".length)] : first;
     const alternatives = items ? (items.anyOf ?? [items]).map((alternative) => alternative.properties!.capabilityId!.enum!.join("+")) : [];
     return [variant.properties!.action!.enum!.join("|"), ...(variant.properties!.capabilityId?.enum ?? []),
       ...(items ? [`[${alternatives.join(",")}]`] : [])].join(":");
@@ -84,9 +86,8 @@ describe("EA decision repair format", () => {
   test("a batch keeps only the capabilities it names, then shrinks to the batch alone and to its first capability", () => {
     const repair = repairFor(batchOf("search_text", "read_file", "search_text", "write_file"));
     expect(repair.subsets.map(offered)).toEqual([
-      // write_file changes state, so it is never a batch alternative; list_dir was not named.
-      ["invoke_capabilities:[read_file,search_text]", "invoke_capability:read_file", "invoke_capability:search_text", "invoke_capability:write_file"],
-      ["invoke_capabilities:[read_file,search_text]"],
+      ["invoke_capabilities:[read_file,search_text,write_file]", "invoke_capability:read_file", "invoke_capability:search_text", "invoke_capability:write_file"],
+      ["invoke_capabilities:[read_file,search_text,write_file]"],
       ["invoke_capability:search_text"],
     ]);
     for (const subset of repair.subsets) {
@@ -94,16 +95,19 @@ describe("EA decision repair format", () => {
     }
   });
 
-  test("a batch that names only capabilities it cannot hold offers them as single calls", () => {
-    expect(repairFor(batchOf("write_file", "write_file")).subsets.map(offered)).toEqual([["invoke_capability:write_file"]]);
+  test("independent writes can be repaired as a batch or a single call", () => {
+    expect(repairFor(batchOf("write_file", "write_file")).subsets.map(offered)).toEqual([
+      ["invoke_capabilities:[write_file]", "invoke_capability:write_file"],
+      ["invoke_capability:write_file"],
+    ]);
   });
 
   test("a batch whose capabilities cannot be read stays whole, then names its capabilities for the next repair", () => {
     const repair = repairFor({ decision: { action: "invoke_capabilities", invocations: "read_file" } });
     expect(repair.kind).toBe("narrowed");
     expect(repair.subsets).toHaveLength(2);
-    expect(offered(repair.subsets[0])).toEqual(["invoke_capabilities:[list_dir+read_file,search_text]"]);
-    expect(repair.subsets[1]).toEqual(repairFor("unreadable").subsets[0]);
+    expect(offered(repair.subsets[0])).toEqual(["invoke_capabilities:[list_dir+read_file,search_text,write_file]"]);
+    expect(repair.subsets[1]).toEqual(repairFor("unreadable").subsets.at(-1));
   });
 
   test.each([
@@ -124,44 +128,68 @@ describe("EA decision repair format", () => {
     ["a JSON array", "[]"],
   ])("shrinks capability variants to their selection for %s and keeps every other action whole", (_case, output) => {
     const repair = repairFor(output);
-    expect(repair.kind).toBe("collapsed");
-    expect(repair.subsets).toHaveLength(1);
-    const collapsed = stableDecisionVariants(repair.subsets[0] as DecisionSchemaNode);
+    expect(repair.kind).toBe("full");
+    expect(repair.subsets).toHaveLength(2);
+    const complete = stableDecisionVariants(repair.subsets[0] as DecisionSchemaNode);
+    const fallback = repair.subsets[1] as DecisionSchemaNode;
+    const collapsed = stableDecisionVariants(fallback);
     expect(collapsed).toHaveLength(original.length);
     original.forEach((variant, index) => {
       const action = variant.properties!.action!.enum![0]!;
+      if (action !== "invoke_capabilities") expect(complete[index]).toEqual(variant);
       if (action === "invoke_capability") {
         expect(collapsed[index]).toEqual({ type: "object", additionalProperties: false, required: ["action", "capabilityId"],
           properties: { action: variant.properties!.action, capabilityId: variant.properties!.capabilityId } });
       } else if (action === "invoke_capabilities") {
         // A batch names its capabilities, so the next repair can narrow to them.
-        expect(collapsed[index]).toEqual({ type: "object", additionalProperties: false, required: ["action", "invocations"],
-          properties: { action: variant.properties!.action, invocations: { type: "array", minItems: 1,
-            items: { type: "object", additionalProperties: false, required: ["capabilityId"],
-              properties: { capabilityId: { type: "string", enum: ["list_dir", "read_file", "search_text"] } } } } } });
+        const batch = collapsed[index]!.properties!.invocations!;
+        expect(batch.required).toEqual(["first", "remaining"]);
+        expect(batch.properties!.remaining!.items).toEqual(batch.properties!.first);
+        expect(fallback.$defs![batch.properties!.first!.$ref!.slice("#/$defs/".length)]).toEqual({
+          type: "object", additionalProperties: false, required: ["capabilityId"],
+          properties: { capabilityId: { type: "string", enum: ["list_dir", "read_file", "search_text", "write_file"] } },
+        });
       } else {
         expect(collapsed[index]).toEqual(variant);
       }
     });
   });
 
+  test("a projected repair always requires at least two batch entries, even after unsupported bounds are removed", () => {
+    const first = { capabilityId: "read_file" };
+    for (const output of ["unreadable", batchOf("read_file")]) {
+      const projected = projectAnthropicFormat({ ...format, enforceableSubsets: repairFor(output).subsets });
+      if (projected.transport !== "json_output") throw new Error("expected an enforceable repair");
+      const variant = stableDecisionVariants(projected.schema as DecisionSchemaNode)
+        .find(v => v.properties!.action!.enum!.includes("invoke_capabilities"))!;
+      const batch = variant.properties!.invocations!;
+      expect(validateJsonSchemaValue(batch, [first])).toBeDefined();
+      expect(validateJsonSchemaValue(batch, { first, remaining: [] })).toBeDefined();
+      expect(validateJsonSchemaValue(batch, { remaining: [first] })).toBeDefined();
+      expect(validateJsonSchemaValue(batch, { first, remaining: [first] })).toBeUndefined();
+    }
+  });
+
   test("a batch named after a collapsed repair is narrowed to the capabilities it names", () => {
-    expect(repairFor(batchOf("read_file", "search_text")).subsets.map(offered)[0]).toEqual(
+    const invocations = { first: { capabilityId: "read_file" }, remaining: [{ capabilityId: "search_text" }] };
+    expect(repairFor({ decision: { action: "invoke_capabilities", invocations } }).subsets.map(offered)[0]).toEqual(
       ["invoke_capabilities:[read_file,search_text]", "invoke_capability:read_file", "invoke_capability:search_text"]);
   });
 
-  test("the first offer of every repair fits the documented limits for an enforced response, unlike the full decision", () => {
+  test("narrowed repairs fit on their first offer, while a large unreadable decision falls back to selections", () => {
     expect(projectAnthropicFormat(format).transport).toBe("tool");
     const outputs = [
       ...original.flatMap((variant) => (variant.properties!.capabilityId?.enum ?? [undefined]).map((capabilityId) =>
         ({ decision: { action: variant.properties!.action!.enum![0], capabilityId } }))),
       batchOf("read_file", "search_text"),
-      "plain text",
     ];
     for (const output of outputs) {
       const projection = projectAnthropicFormat({ ...format, enforceableSubsets: repairFor(output).subsets });
       expect(projection, JSON.stringify(output)).toMatchObject({ transport: "json_output", subsetIndex: 0 });
     }
+    const { subsets } = repairFor("plain text");
+    expect(projectAnthropicFormat({ ...format, enforceableSubsets: subsets }))
+      .toMatchObject({ transport: "json_output", subsetIndex: 1 });
   });
 
   test("a batch too large to enforce with its single calls is enforced as the batch alone", () => {

@@ -18,11 +18,9 @@ export async function reconcileRuntimeSessionReset({
   const writes = [];
   if (deleted.has(selected) || (current && restoredId !== undefined))
     writes.push(preferences.saveSessionIdForEnvironment(environmentId, restoredId ?? ""));
+  for (const sessionId of deleted) delete state.sessionModes[JSON.stringify([environmentId, sessionId])];
   if (!current) { await Promise.all(writes); return; }
-  for (const sessionId of deleted) {
-    delete state.sessionModels[sessionId];
-    delete state.sessionModes[sessionId];
-  }
+  for (const sessionId of deleted) delete state.sessionModels[sessionId];
   state.sessions = state.sessions.filter((session) => !deleted.has(session.id));
   if (deleted.has(state.currentSessionId)) {
     clearCurrentSession();
@@ -32,7 +30,6 @@ export async function reconcileRuntimeSessionReset({
   const sidebar = preferences.loadSessionSidebar(environmentId);
   writes.push(
     forgetDeletedSessionPins([...deleted]),
-    preferences.saveSessionModes(state.sessionModes),
     preferences.saveModelPreferences(state.sessionModels, state.lastModelByEnvironment),
     preferences.saveSessionSidebar(environmentId, {
       archivedSessionIds: sidebar.archivedSessionIds.filter((id) => !deleted.has(id)),

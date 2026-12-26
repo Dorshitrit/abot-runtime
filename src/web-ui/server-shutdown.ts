@@ -6,7 +6,7 @@ import { closeHttpServerImmediately } from "../shared/http-server-shutdown.js";
 export function createWebUiShutdown(
   server: Server,
   webSockets: WebSocketServer,
-  startup: Promise<void> | undefined,
+  getStartup: () => Promise<void> | undefined,
   stopBackend: () => Promise<void> | undefined,
   listenAbort: AbortController,
 ): () => Promise<void> {
@@ -14,6 +14,7 @@ export function createWebUiShutdown(
   return () => {
     if (closing) return closing;
     const wasListening = server.listening;
+    const startup = getStartup();
     const transport = closeHttpServerImmediately(server, webSockets).catch(
       (error: NodeJS.ErrnoException) => {
         if (isPendingListenAlreadyClosed(error, wasListening)) return;

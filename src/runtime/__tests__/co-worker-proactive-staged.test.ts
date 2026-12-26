@@ -291,10 +291,10 @@ describe("SUPER proactive responsibilities", () => {
     const f = await fixture(); const progress = memoryProgress();
     const outputs = [SOURCES, OBJECTIVE, ...CONTENT, TIMING];
     for (const value of outputs.slice(0, stage - 1)) f.invoke.mockResolvedValueOnce(response(value));
-    f.invoke.mockResolvedValueOnce({ text: "Incomplete body", meta: { providerCompletionReason: "length" } });
+    f.invoke.mockResolvedValue({ text: "Incomplete body", meta: { providerCompletionReason: "length" } });
     await expect(f.model.review({ ...input(), progress })).rejects.toThrow("output_incomplete");
     expect(progress.read()?.stages).toHaveLength(stage - 1);
-    expect(f.invoke).toHaveBeenCalledTimes(stage);
+    expect(f.invoke).toHaveBeenCalledTimes(stage + 1);
   });
 
   test.each([3, 4, 5])("resumes after %i accepted stages without paying to rewrite their bodies", async accepted => {

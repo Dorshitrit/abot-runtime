@@ -1,3 +1,4 @@
+import { localSearchProperties } from "./local-search.js";
 import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { directResponseVariants } from "./direct-response-contract.js";
@@ -18,7 +19,6 @@ import {
   canOfferCapabilityBatchSelection,
   normalizeCapabilityDescriptor,
   type CapabilityControlsPartition,
-  type CapabilityDescriptor,
 } from "../../orchestration/capability-adapters/index.js";
 import {
   EXECUTION_AGENT_ACKNOWLEDGEMENT_MAX_LENGTH,
@@ -36,14 +36,12 @@ import { freezeControlsEvidenceEligibility } from "./controls-evidence-contract.
 
 export type PreparedExecutionAgentCapability = Readonly<{
   capabilityId: string;
-  effect: CapabilityDescriptor["effect"];
   partition: CapabilityControlsPartition;
   requiresPayloadAuthoringObjective: boolean;
 }>;
 
 export type PreparedExecutionAgentDecisionContract = Readonly<{
   capabilities: readonly PreparedExecutionAgentCapability[];
-  observationCapabilities: readonly PreparedExecutionAgentCapability[];
   maxBatchCapabilityExecutions: number;
   includeAcknowledgement: boolean;
   includeTitle: boolean;
@@ -62,25 +60,19 @@ export function createExecutionAgentDecisionFormat(
 ): ModelGatewayJsonSchemaFormat {
   const contract = prepareExecutionAgentDecisionContract(options);
   const presentation = presentationSchemas(contract);
-  const codeModeEntry = codeModeEntryProperties(options);
   const capabilityGroups = projectCapabilitySelectionProperties(
     contract.capabilities,
     contract.eligibleControlsEvidenceExecutionIds,
   );
-  const observationGroups = projectCapabilitySelectionProperties(
-    contract.observationCapabilities,
-    contract.eligibleControlsEvidenceExecutionIds,
-  );
   const batchEnabled =
     contract.maxBatchCapabilityExecutions >= 2 &&
-    canOfferCapabilityBatchSelection(
-      contract.observationCapabilities.map((capability) => ({
-        capabilityId: capability.capabilityId,
-        selectionSchema: capability.partition.selectionSchema,
-      })),
-    );
+    canOfferCapabilityBatchSelection(contract.capabilities);
   const variants: Record<string, unknown>[] = [
     ...(options.allowRunNotes ? [exactObject({ action: literal("run_notes"), ...runNoteProperties, ...presentation })] : []),
+    ...(options.localSearch ? [exactObject({
+      action: literal("search_local_data"), ...localSearchProperties(options.localSearch), ...presentation,
+      ...(contract.includeWorkingDirectory ? { workingDirectory: nullable(workingDirectorySchema()) } : {}),
+    })] : []),
     ...(options.skillRead ? [exactObject({
       action: literal("read_skills"), ...skillReadProperties(options.skillRead), ...presentation,
     })] : []),
@@ -90,7 +82,6 @@ export function createExecutionAgentDecisionFormat(
     ...(options.referenceAction ? [exactObject({
       action: literal(options.referenceAction.name), ...referenceActionProperties(options.referenceAction), ...presentation,
     })] : []),
-    ...(codeModeEntry ? [exactObject({ ...codeModeEntry, ...presentation })] : []),
     ...(contract.allowMemoryRecall
       ? [
           createMemoryRecallDecisionSchema({
@@ -110,7 +101,7 @@ export function createExecutionAgentDecisionFormat(
           }),
           ...directResponseVariants(
             options.directResponseMaxLength, presentation,
-            options.directResponseMemoryAuthoring !== undefined,
+            options.directResponseMemoryAuthoring !== undefined, options.directResponseMemoryAuthoring?.context,
           ),
         ]
       : []),
@@ -137,7 +128,7 @@ export function createExecutionAgentDecisionFormat(
               type: "array",
               minItems: 2,
               maxItems: contract.maxBatchCapabilityExecutions,
-              items: projectCapabilitySelectionItemSchema(observationGroups),
+              items: projectCapabilitySelectionItemSchema(capabilityGroups),
             },
             ...presentation,
             ...(contract.includeWorkingDirectory
@@ -188,21 +179,6 @@ export function createExecutionAgentDecisionFormat(
   };
 }
 
-type CodeModeEntryOptions = Pick<ExecutionAgentDecisionContractOptions, "codeModeEntryOperationIds" | "codeModeOperationIds">;
-
-export function offeredCodeModeEntryIds(options: CodeModeEntryOptions): readonly string[] {
-  return options.codeModeOperationIds?.length ? [] : options.codeModeEntryOperationIds ?? [];
-}
-
-export function codeModeEntryProperties(options: CodeModeEntryOptions): Record<string, unknown> | undefined {
-  const operationIds = offeredCodeModeEntryIds(options);
-  if (!operationIds.length) return undefined;
-  return {
-    action: literal("enter_code_mode"),
-    operationIds: { type: "array", minItems: 1, maxItems: operationIds.length, items: enumeration([...operationIds].sort()) },
-  };
-}
-
 function workingDirectorySchema(): Record<string, unknown> {
   return {
     type: "string",
@@ -250,7 +226,6 @@ export function prepareExecutionAgentDecisionContract(
       }
       return Object.freeze({
         capabilityId: normalized.value.capabilityId,
-        effect: normalized.value.effect,
         partition: partition.value,
         requiresPayloadAuthoringObjective:
           normalized.value.requiresPayloadAuthoringObjective === true,
@@ -276,9 +251,6 @@ export function prepareExecutionAgentDecisionContract(
   }
   return Object.freeze({
     capabilities,
-    observationCapabilities: Object.freeze(
-      capabilities.filter(({ effect }) => effect === "observation"),
-    ),
     maxBatchCapabilityExecutions,
     includeAcknowledgement: options.includeAcknowledgement === true,
     includeTitle: options.includeTitle === true,
@@ -316,7 +288,13 @@ function presentationSchemas(
 function projectCapabilitySelectionItemSchema(
   groups: readonly Readonly<Record<string, unknown>>[],
 ): Record<string, unknown> {
-  const variants = groups.map(exactObject);
+  // The single-invocation variant already describes the objective.
+  const variants = groups.map(group => {
+    const objective = group.operationObjective;
+    if (!objective || typeof objective !== "object" || !("description" in objective)) return exactObject(group);
+    const { description: _description, ...constraints } = objective;
+    return exactObject({ ...group, operationObjective: constraints });
+  });
   return variants.length === 1 ? variants[0]! : { anyOf: variants };
 }
 

@@ -1,6 +1,6 @@
 const START_ERRORS = new Set([
   "exec_sandbox_start_failed", "exec_sandbox_busy", "exec_sandbox_unavailable",
-  "exec_sandbox_update_required", "exec_spawn_failed",
+  "exec_sandbox_update_required", "exec_spawn_failed", "exec_cwd_inaccessible",
 ]);
 
 /** Only terminal command events represent a process observation. Approval and preparation keep their own labels. */

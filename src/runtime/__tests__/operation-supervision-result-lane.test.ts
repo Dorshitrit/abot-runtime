@@ -39,7 +39,6 @@ async function resultLaneFixture() {
       executionId: ledger.current().state.capabilityExecutions.at(-1)!
         .executionId,
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Read referenced target.",
       outcomeFingerprint: "succeeded",
       content: EXTRA_EVIDENCE,

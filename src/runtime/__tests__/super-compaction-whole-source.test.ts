@@ -22,7 +22,6 @@ test("two complete Worker sources each take one model call and keep their own ev
       capabilityId: "read",
       declaredEffect: "observation",
       outcome: "succeeded",
-      observedEffect: "observation",
       adapterResult: {
         kind: "registered_tool_execution_result_v1",
         authority: "registered_plugin",

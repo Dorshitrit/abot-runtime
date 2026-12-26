@@ -16,6 +16,17 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
+test("a new working directory must exist before a command can start there", async () => {
+  await expect(run("new-folder")).rejects.toThrow("sandbox_workspace_cwd_unavailable");
+  expect(await readdir(project)).toEqual([]);
+  const parent = await run(".");
+  await parent.dispose();
+  await mkdir(join(project, "new-folder"));
+  const child = await run("new-folder");
+  expect(child.cwd).toBe(join(child.directory, "new-folder"));
+  await child.dispose();
+});
+
 test("stages exact source bytes and keeps the original file identity outside the tool workspace", async () => {
   await mkdir(join(project, "src"));
   const source = "\ufeffhello\r\n";
@@ -87,7 +98,11 @@ test("refuses a protected manifest, broad source, forbidden cwd, over-limit file
   await expect(run(".ssh")).rejects.toThrow("sandbox_workspace_cwd_unavailable");
   await writeFile(join(project, "package.json"), "{}");
   await writeFile(join(project, "large.txt"), Buffer.alloc(2 * 1024 * 1024 + 1, 65));
-  await expect(run()).rejects.toThrow("sandbox_workspace_file_limit");
+  const large = run();
+  await expect(large).rejects.toThrow("sandbox_workspace_file_limit");
+  await expect(large).rejects.toMatchObject({exclusion: {
+    stage: "input", reason: "oversized", count: 1, maxBytes: 2 * 1024 * 1024, paths: ["large.txt"],
+  }});
   const abort = new AbortController(); abort.abort();
   await expect(run(".", abort.signal)).rejects.toThrow();
   expect(await readdir(scratch)).toEqual([]);

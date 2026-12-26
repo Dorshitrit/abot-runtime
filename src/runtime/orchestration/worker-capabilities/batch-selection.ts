@@ -4,7 +4,7 @@ type CapabilityBatchSelectionCandidate = Readonly<{
 
 /**
  * Full invocation identity is available only after controls and payloads are
- * materialized. Any offered observation capability can therefore participate
+ * materialized. Any offered capability can therefore participate
  * in a batch; exact duplicates are coalesced at execution admission.
  */
 export function canOfferWorkerCapabilityBatchSelection(

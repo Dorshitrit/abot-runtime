@@ -1,4 +1,4 @@
-import { bindNestedOperationAdmission } from "./nested-operation-admission.js";
+import { createRequestApprovalGate } from "./approval-wait/approval-gate.js";
 import { createRootExecutionFreshness } from "./capability-execution-freshness.js";
 import { createRoleCapabilityBinding, type WorkerCapabilityBinding } from "../orchestration/worker-capabilities/index.js";
 import { resolveRoleCallTransactions, type RoleCallLedger, type RoleCallLedgerHead, type RoleCallFrame } from "../orchestration/role-calls/index.js";
@@ -37,15 +37,23 @@ export async function prepareRootCapabilityBinding(params: {
     head = established.commit.head;
     call = requireRootCallFrame({ head, callId: call.callId });
   }
+  const adapters = request.workerCapabilities.provider.getAdapters();
+  // For a shared lookup, even inline clients settle each source's approval before
+  // any source reads. A grant revoked while waiting is then checked at dispatch.
+  const approvalGate = request.approvalGate ?? (request.toolApprovalController &&
+    decision.action === "invoke_capabilities" && decision.invocations.every(invocation =>
+      adapters.some(({ descriptor }) => descriptor.capabilityId === invocation.capabilityId && descriptor.localSearchSource))
+    ? createRequestApprovalGate({
+        controller: request.toolApprovalController, signal: request.abortSignal, onEvent: request.onEvent,
+      })
+    : undefined);
   const binding = createRoleCapabilityBinding({
     requestId: request.requestId,
     context: request.workerCapabilities.executionContext,
     call,
     ledger,
-    adapters: bindNestedOperationAdmission(request.workerCapabilities.provider.getAdapters(), activation.nestedOperationAdmission),
-    ...(request.approvalGate
-      ? { approvalGate: request.approvalGate }
-      : {}),
+    adapters,
+    ...(approvalGate ? { approvalGate } : {}),
     ...(request.executionPolicy.authority.capabilityAuthorities.includes("root")
       ? {
           executionFreshness: createRootExecutionFreshness({

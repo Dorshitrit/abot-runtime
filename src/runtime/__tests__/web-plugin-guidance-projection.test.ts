@@ -95,7 +95,8 @@ describe("Web plugin guidance projection", () => {
       )!;
       expect(descriptor.summary).toBe(declared.summary);
       expect(selection).toContain(JSON.stringify(declared.summary));
-      expect(descriptor.effect).toBe("observation");
+      expect(descriptor.catalogGroups).toEqual(["web"]);
+      expect(descriptor).not.toHaveProperty("effect");
       expect(declared.approval).toBe("request_policy");
       expect(descriptor.controls).toEqual({
         type: "object",

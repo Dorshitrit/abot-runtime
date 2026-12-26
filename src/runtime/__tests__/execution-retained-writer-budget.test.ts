@@ -6,7 +6,6 @@ import { createSemanticCompactionSha256Fingerprint as hash } from "../context/se
 import { estimateMessageTokens } from "../context/token-estimator.js";
 import { resolveModelContextBudget } from "../model/model-context-budget.js";
 import { buildExecutionCapabilityResultSource } from "../steps/execution-agent/capability-result-context.js";
-import { resolveExecutionResultBudget } from "../steps/execution-agent/capability-result-budget.js";
 import { projectLookupEvidence, selectRetainedResultView } from "../steps/execution-agent/result-range-context.js";
 import { listRetainedResultRanges } from "../steps/execution-agent/result-range-source.js";
 import { runExecutionAgentResponse } from "../steps/execution-agent/response-run.js";
@@ -34,11 +33,12 @@ test.for([8_192, 32_000])("a %i-token response author admits a line selected by 
     invocationAttempt: initial.activationCount, capabilityId: "evidence.read", declaredEffect: "observation",
     intent: "Inspect the diagnostic.", controlsJson: "{}" });
   const executionId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
+  const stderr = "header\n" + line + "footer";
   const receipt = observeExternalResult({ status: "executed", effect: "read_only", completionActions: [],
     result: { tool: "reader", ok: true, content: "Collected.", stdout: "p".repeat(65_536),
-      stderr: "header\n" + line + "footer", producedNewInformation: true } }, "read_only").result;
+      stderr, producedNewInformation: true } }, "read_only").result;
   const head = await f.commit({ authority: "runtime", type: "settle_capability_execution", callId: initial.callId,
-    executionId, outcome: receipt.outcome, observedEffect: receipt.observedEffect, summary: receipt.summary, exactResult: receipt.exactResult });
+    executionId, outcome: receipt.outcome, summary: receipt.summary, exactResult: receipt.exactResult });
   const call = activeEvidenceCall(head);
   const source = buildExecutionCapabilityResultSource(head, head.state.capabilityExecutions[0]!);
   const store = f.request.contextCompactionStore!;
@@ -51,7 +51,8 @@ test.for([8_192, 32_000])("a %i-token response author admits a line selected by 
     sourceDigests: [{ sourceRef: source.sourceRef, sourceFingerprint: source.sourceFingerprint, digest: "Diagnostic collected." }],
     continuation: compactContinuation({ currentState: "Source collected.", nextStep: "Respond with the verified diagnostic." }) });
   const originalCheckpoint = store.get(scopeId);
-  const [result] = listRetainedResultRanges(head, call, resolveExecutionResultBudget(f.request));
+  const [result] = listRetainedResultRanges(head, call, new Set([executionId]));
+  expect(result!.channels).toContainEqual({ field: "stderr", shown: 0, total: stderr.length, lineCount: 3 });
   const selection = { resultRef: result!.resultRef, field: "stderr" as const, startLine: 1, endLine: 1 };
   const steeringSnapshot = f.steering.snapshot();
   selectRetainedResultView(f.request, call, steeringSnapshot.version, { action: "read_result_lines", ...selection }, head);

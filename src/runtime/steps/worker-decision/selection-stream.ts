@@ -17,7 +17,7 @@ function hasBoundSelectionTarget(
   const issues: WorkerDecisionValidationIssue[] = [];
   const { selectedCapability, controlsPartition, selectionControls } = parseCapabilityInvocation({
     record, availableCapabilities, path: "invocations", includesActionKey: false,
-    observationOnly: true, executionRequiresPendingInvocation: false, decisionPhase: "capability_selection",
+    executionRequiresPendingInvocation: false, decisionPhase: "capability_selection",
     pendingInvocation: undefined, pendingSlotId: undefined,
   }, issues);
   if (issues.length || !selectedCapability || !controlsPartition || !selectionControls) return false;

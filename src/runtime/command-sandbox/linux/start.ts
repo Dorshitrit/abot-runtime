@@ -11,7 +11,7 @@ import { superviseLinuxChild } from "./supervise.js";
 /** Only accept a host-issued, independently staged, private working copy. */
 export async function startLinuxSandbox(input: LinuxSandboxInput): Promise<SandboxCommandProcess> {
   const deadline = Date.now() + input.timeoutMs;
-  const { arch, roots, group, coreutilsAliases } = await linuxPreflight(input);
+  const { arch, roots, group, coreutilsAliases, alternativeSelections } = await linuxPreflight(input);
   const checkTime = () => {
     if (input.signal?.aborted) throw linuxSandboxError("cancelled");
     if (Date.now() >= deadline) throw linuxSandboxError("timeout");
@@ -30,7 +30,7 @@ export async function startLinuxSandbox(input: LinuxSandboxInput): Promise<Sandb
     try {
       await rm(filterPath);
       checkTime();
-      const args = linuxSandboxArgs(input, arch, temp, roots, coreutilsAliases);
+      const args = linuxSandboxArgs(input, arch, temp, roots, coreutilsAliases, alternativeSelections);
       const child = spawn("/usr/bin/bwrap", args, {
         cwd: "/", env: {}, shell: false, stdio: ["ignore", "pipe", "pipe", filter.fd, "pipe", "pipe", "pipe"],
       });

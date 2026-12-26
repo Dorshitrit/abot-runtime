@@ -443,7 +443,11 @@ export function createRealtimeEventController({
       if (requestId) {
         const assistant = activeAssistantForRequest(requestId);
         assistant.streaming = false;
-        if (message.output) assistant.text = textOf(message.output);
+        if (message.output) {
+          assistant.text = textOf(message.output);
+          if (Array.isArray(message.sessionReferences)) assistant.sessionReferences = message.sessionReferences;
+          else delete assistant.sessionReferences;
+        }
         if (message.outputStopReason === "max_output_tokens") assistant.outputStopReason = message.outputStopReason;
       }
       cancelScheduledMessageRender();

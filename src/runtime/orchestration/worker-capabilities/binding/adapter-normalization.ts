@@ -1,5 +1,4 @@
 import { isToolCatalogGroupId } from "../../../../capabilities/tool-types.js";
-import { isToolControlsRefinement } from "../../../../capabilities/controls-refinement.js";
 import { isRoleCapabilityId } from "../../role-calls/index.js";
 import {
   WORKER_CAPABILITY_CONTROL_COUNT_MAX,
@@ -64,7 +63,7 @@ function normalizeCapabilityDescriptor(
   if (!hasValidDescriptorSummary(descriptor.summary)) {
     return { ok: false, issueCode: "descriptor_summary_invalid" };
   }
-  if (!isWorkerCapabilityEffect(descriptor.effect)) {
+  if (descriptor.effect !== undefined && !isWorkerCapabilityEffect(descriptor.effect)) {
     return { ok: false, issueCode: "descriptor_effect_invalid" };
   }
 
@@ -125,7 +124,7 @@ function normalizeCapabilityDescriptor(
     value: Object.freeze({
       capabilityId: descriptor.capabilityId,
       summary: descriptor.summary.trim(),
-      effect: descriptor.effect,
+      ...(descriptor.effect ? { effect: descriptor.effect } : {}),
       controls: controls.value,
       ...(descriptor.preparedPayloadSource ? { preparedPayloadSource: true as const } : {}),
       ...(documentation.value
@@ -185,7 +184,7 @@ function hasValidDescriptorSummary(summary: unknown): summary is string {
 }
 
 function hasValidControlsRefinement(input: unknown): boolean {
-  return input === undefined || isToolControlsRefinement(input);
+  return input === undefined || input === "mechanical_when_complete";
 }
 
 function hasValidPayloadAuthoringRequirement(input: unknown): boolean {

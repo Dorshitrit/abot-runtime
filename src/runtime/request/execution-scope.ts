@@ -81,6 +81,7 @@ export type RequestCapabilityExecutionView = Readonly<
 
 export type RequestWorkerCapabilities = Readonly<{
   filesystemScope?: RuntimeFilesystemScope;
+  responseGuidance?: () => string | undefined;
   provider: WorkerCapabilityAdapterProvider<RequestCapabilityExecutionView> &
     Partial<ToolAvailabilitySource & AvailableSkillsSource & InformationBasketCandidateSource>;
   executionContext: RequestCapabilityExecutionView;
@@ -129,6 +130,7 @@ export type RequestWorkerCapabilityCatalog = Pick<
 export function createRequestExecutionScope(
   input: Readonly<{
     seed: RequestExecutionSeed;
+    responseGuidance?: RequestWorkerCapabilities["responseGuidance"];
     knowledgeSkillStore?: KnowledgeSkillStore;
     informationBasket?: InformationBasketService;
     requestWorkingDirectory?: string;
@@ -164,6 +166,7 @@ export function createRequestExecutionScope(
   const capabilities = Object.freeze({
     provider,
     executionContext,
+    ...(input.responseGuidance ? { responseGuidance: input.responseGuidance } : {}),
     ...(filesystemScope ? { filesystemScope } : {}),
   });
   return createScopeSurface({

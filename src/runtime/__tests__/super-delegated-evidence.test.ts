@@ -12,7 +12,7 @@ import { compactFact, EXCLUDED, plannerDependencyFixture, SOURCE_BODY } from "./
 import { commitDependencyCommand } from "./support/super-dependency-observation-fixture.js";
 import { createInvalidOutputRequest, readInvalidOutputCapsules, type InvalidOutputModelInput } from "./support/invalid-output-request.js";
 import { createTestRequestExecutionScope } from "./support/request-execution-scope.js";
-import { supervisorFormatName, withSupervisorPreparation } from "./support/supervisor-model-phases.js";
+import { withSupervisorPreparation } from "./support/supervisor-model-phases.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 
 const descriptor = {
@@ -32,13 +32,11 @@ test("Planner Workers receive assigned upstream evidence once, alongside precedi
   const supervisors: InvalidOutputModelInput[] = [];
   let next = 0;
   const execute = vi.fn(async () => ({
-    outcome: "succeeded" as const, observedEffect: "observation" as const,
+    outcome: "succeeded" as const,
     summary: "Source inspected.", content: facts[next++]!,
   }));
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async input => {
     if (input.modelStep === "supervisor.decision") {
-      if (supervisorFormatName(input) === "supervisor_working_directory")
-        return { text: JSON.stringify({ workingDirectory: "." }), meta: {} };
       supervisors.push(input);
       if (supervisors.length <= 2) return reply({
         action: "invoke_role", roleId: "worker", workerCapabilityScope,
@@ -148,7 +146,7 @@ test("a Planner delegates its compacted inputs without reopening raw reports or 
   const resumed = restore();
   await commitDependencyCommand(resumed, { authority: "runtime", type: "settle_capability_execution", callId: call.callId,
     executionId: resumed.current().state.capabilityExecutions.at(-1)!.executionId,
-    outcome: "succeeded", observedEffect: "observation", summary: "Checked the assessment.",
+    outcome: "succeeded", summary: "Checked the assessment.",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: { ok: true, tool: "verify", content: "Measurements verified.", producedNewInformation: true } } });
   const restored = resumed.current();

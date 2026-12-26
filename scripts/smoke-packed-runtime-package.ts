@@ -1,6 +1,7 @@
 import { verifyPackedSocketBridge } from "./packed-socket-bridge-probe.js";
 import { verifyPackedLlamaCppSetup } from "./packed-llamacpp-setup-probe.js";
 import { verifyPackedCliModelSetup } from "./packed-cli-model-setup-probe.js";
+import { verifyPackedWebPortConflict } from "./packed-cli-web-startup-probe.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -155,7 +156,6 @@ async function writeConsumerProbePlugin(
             capabilities: {
               [capabilityId]: {
                 description: "Return a deterministic consumer probe result.",
-                routingCapability: "semantic_lookup",
                 skills: [],
                 operations: {
                   probe: {
@@ -166,7 +166,6 @@ async function writeConsumerProbePlugin(
                       properties: {},
                       required: [],
                     },
-                    effect: "read_only",
                     approval: "request_policy",
                   },
                 },
@@ -184,7 +183,7 @@ async function writeConsumerProbePlugin(
     join(pluginDir, "src", "index.cjs"),
     `module.exports = { handlers: { ${JSON.stringify(
       capabilityId,
-    )}: async () => ({ ok: true, content: "consumer probe", producedNewInformation: true }) } };\n`,
+    )}: async () => ({ ok: true, content: "consumer probe" }) } };\n`,
     "utf-8",
   );
 }
@@ -323,9 +322,9 @@ try {
     cliRunnerConfig.stepDefaults?.timeoutMs !== 90_000 ||
     JSON.stringify(cliRunnerConfig.models.defaults.steps) !==
       JSON.stringify({
-        "supervisor.response": "default",
-        "worker.result": "default",
-        "execution.response": "default",
+        "supervisor.response": "hosted",
+        "worker.result": "hosted",
+        "execution.response": "hosted",
         "tool_payload.raw": "toolPayload.raw",
       }) ||
     JSON.stringify(cliRunnerConfig.steps?.["context.compact"]) !==
@@ -431,6 +430,7 @@ try {
     prepareConsumerConfig(packageDir, consumerDir),
     prepareConsumerConfig(packageDir, duplicateConsumerDir),
   ]);
+  await verifyPackedWebPortConflict(cliPath, consumerDir, reserveLoopbackPort);
   await Promise.all([
     writeConsumerProbePlugin(consumerDir, "consumer-probe", "consumer_probe"),
     writeConsumerProbePlugin(

@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import JSZip from "jszip";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
@@ -34,28 +33,12 @@ function loadEntrypoint(pluginName: string) {
   >(pluginName);
 }
 
-function documentReaderLoadContext(
-  input?: Readonly<{
-    attachmentsDir: string;
-    runtimePathResolver?: ReturnType<typeof createRuntimeToolPathResolver>;
-  }>,
-) {
-  return {
-    path: join(rootDir, "plugins", "document-reader", "src", "index.cjs"),
-    runtimePaths: { attachmentsDir: input?.attachmentsDir ?? rootDir },
-    ...(input?.runtimePathResolver
-      ? { runtimePathResolver: input.runtimePathResolver }
-      : {}),
-  };
-}
-
 async function createFixture() {
   const root = await mkdtemp(join(tmpdir(), "read-only-plugin-parity-"));
   const agentWorkDir = join(root, "agent-work");
   const workspaceDir = join(root, "workspace");
-  const attachmentsDir = join(root, "attachments");
   await Promise.all(
-    [agentWorkDir, workspaceDir, attachmentsDir].map((directory) =>
+    [agentWorkDir, workspaceDir].map((directory) =>
       mkdir(directory, { recursive: true }),
     ),
   );
@@ -64,7 +47,6 @@ async function createFixture() {
     root,
     agentWorkDir,
     workspaceDir,
-    attachmentsDir,
     context: {
       sharedState: { runtimePaths: { agentWorkDir, workspaceDir } },
       runtimePathResolver: createRuntimeToolPathResolver({
@@ -73,12 +55,6 @@ async function createFixture() {
       }),
     },
   };
-}
-
-async function zipBytes(files: Record<string, string>) {
-  const zip = new JSZip();
-  for (const [name, content] of Object.entries(files)) zip.file(name, content);
-  return zip.generateAsync({ type: "uint8array" });
 }
 
 afterEach(async () => {
@@ -91,22 +67,23 @@ afterEach(async () => {
 
 describe("read-only Agent Plugins parity", () => {
   test("local-search declares its bounded read-only contract", () => {
-    const manifest = loadManifest("local-search");
-    const extension = manifest.extensions[ABOT_RUNTIME_EXTENSION];
+    const extension = loadManifest("local-search").extensions[ABOT_RUNTIME_EXTENSION];
 
+    expect(extension.catalogGroups).toEqual(["read"]);
+    expect(extension.capabilities.local_search).not.toHaveProperty("routingCapability");
+    expect(extension.capabilities.local_search).not.toHaveProperty("developmentRoles");
+    expect(extension.capabilities.local_search.operations.search_local_files).not.toHaveProperty("effect");
     expect(extension.capabilities.local_search).toMatchObject({
-      routingCapability: "filesystem_inspection",
-      developmentRoles: ["inspect"],
-      runtimePathBindings: [
-        {
-          operationId: "search_local_files",
-          param: "path",
-          base: "worker_working_directory",
-          default: ".",
-        },
-      ],
+      runtimePathBindings: ["search_local_files", "search_file_names"].map(operationId => ({
+        operationId, param: "path", base: "worker_working_directory", default: ".",
+      })),
       skills: ["local_search_skill"],
       operations: {
+        search_file_names: {
+          protocol: "local_name_search_v1",
+          fixedParams: { name_lookup: true },
+          approval: "request_policy",
+        },
         search_local_files: {
           input: {
             type: "object",
@@ -120,7 +97,6 @@ describe("read-only Agent Plugins parity", () => {
             },
             required: ["query"],
           },
-          effect: "read_only",
           approval: "request_policy",
         },
       },
@@ -139,57 +115,6 @@ describe("read-only Agent Plugins parity", () => {
     });
     expect(Object.keys(entrypoint)).toEqual(["handlers"]);
     expect(Object.keys(entrypoint.handlers)).toEqual(["local_search"]);
-  });
-
-  test("document-reader declares its bounded read-only contract", () => {
-    const manifest = loadManifest("document-reader");
-    const extension = manifest.extensions[ABOT_RUNTIME_EXTENSION];
-
-    expect(extension.capabilities.document_reader).toMatchObject({
-      routingCapability: "filesystem_inspection",
-      developmentRoles: ["inspect", "verify"],
-      runtimePathBindings: [
-        {
-          operationId: "read_document",
-          param: "path",
-          base: "worker_working_directory",
-          default: ".",
-        },
-      ],
-      skills: ["document_reader_skill"],
-      operations: {
-        read_document: {
-          input: {
-            type: "object",
-            additionalProperties: false,
-            properties: {
-              source_mode: {
-                type: "string",
-                enum: ["source", "working_path"],
-              },
-              source: { type: "string", minLength: 1, maxLength: 4096 },
-              path: { type: "string", minLength: 1, maxLength: 4096 },
-              start_char: { type: "integer", minimum: 0, maximum: 10000000 },
-              max_chars: { type: "integer", minimum: 1000, maximum: 40000 },
-            },
-            required: [],
-          },
-          effect: "read_only",
-          approval: "request_policy",
-        },
-      },
-    });
-    expect(extension.capabilities.document_reader.description).toEqual(
-      expect.any(String),
-    );
-    expect(
-      extension.capabilities.document_reader.operations.read_document.summary,
-    ).toEqual(expect.any(String));
-    const entrypoint = loadEntrypoint("document-reader")(
-      documentReaderLoadContext(),
-    );
-    expect(Object.keys(entrypoint)).toEqual(["handlers"]);
-    expect(Object.keys(entrypoint.handlers)).toEqual(["document_reader"]);
   });
 
   test("local-search resolves relative and workspace paths from configured roots", async () => {
@@ -229,14 +154,9 @@ describe("read-only Agent Plugins parity", () => {
     );
     expect(rootSearch).toMatchObject({
       ok: true,
-      producedNewInformation: true,
       data: {
         hasData: true,
         mode: "both",
-        observationMeta: {
-          kind: "volatile_external",
-          carryPolicy: "never",
-        },
       },
       actions: [{ type: "inspect_target", target: "." }],
     });
@@ -341,7 +261,6 @@ describe("read-only Agent Plugins parity", () => {
     );
     expect(workspace).toMatchObject({
       ok: true,
-      producedNewInformation: true,
       data: { hasData: true, itemCount: 1, mode: "content" },
       actions: [{ type: "inspect_target", target: "workspace" }],
     });
@@ -399,7 +318,6 @@ describe("read-only Agent Plugins parity", () => {
 
     expect(result).toMatchObject({
       ok: false,
-      producedNewInformation: false,
       errorCode: "local_search_root_not_found",
     });
     expect(result?.content).toBe(
@@ -597,21 +515,14 @@ describe("read-only Agent Plugins parity", () => {
     await symlink(outside, join(fixture.agentWorkDir, "escape"), "dir");
     const search = loadEntrypoint("local-search")(fixture.context).handlers
       .local_search;
-    const reader = loadEntrypoint("document-reader")(
-      documentReaderLoadContext({
-        attachmentsDir: fixture.attachmentsDir,
-        runtimePathResolver: fixture.context.runtimePathResolver,
-      }),
-    ).handlers.document_reader;
-
     await expect(
       search?.({ query: "secret", path: "../outside" }, fixture.context),
     ).resolves.toMatchObject({
       ok: false,
       errorCode: "runtime_tool_path_outside_configured_roots",
     });
-    const escaped = await reader?.(
-      { source: "escape/secret.txt" },
+    const escaped = await search?.(
+      { query: "secret", path: "escape/secret.txt" },
       fixture.context,
     );
     expect(escaped).toMatchObject({
@@ -619,242 +530,5 @@ describe("read-only Agent Plugins parity", () => {
       errorCode: "runtime_tool_path_symlink_escape",
     });
     expect(escaped?.content).not.toContain("do not expose");
-  });
-
-  test("document-reader preserves bounded text and attachment results", async () => {
-    const fixture = await createFixture();
-    await writeFile(
-      join(fixture.agentWorkDir, "long.txt"),
-      "a".repeat(2500),
-      "utf-8",
-    );
-    const attachmentPath = join(fixture.attachmentsDir, "brief.txt");
-    await writeFile(attachmentPath, "Quarterly report ready", "utf-8");
-    const handler = loadEntrypoint("document-reader")(
-      documentReaderLoadContext({
-        attachmentsDir: fixture.attachmentsDir,
-        runtimePathResolver: fixture.context.runtimePathResolver,
-      }),
-    ).handlers.document_reader;
-    const attachmentContext = {
-      sharedState: {
-        runtimePaths: {
-          agentWorkDir: fixture.agentWorkDir,
-          workspaceDir: fixture.workspaceDir,
-        },
-        requestAttachments: [
-          {
-            id: "att-report",
-            kind: "file",
-            mimeType: "text/plain",
-            absolutePath: attachmentPath,
-            name: "report.txt",
-          },
-        ],
-      },
-    };
-
-    const bounded = await handler?.(
-      { source: "long.txt", max_chars: 1000 },
-      fixture.context,
-    );
-    expect(bounded).toMatchObject({
-      ok: true,
-      producedNewInformation: true,
-      data: {
-        mimeType: "text/plain",
-        totalCharacters: 2500,
-        startChar: 0,
-        endChar: 1000,
-        truncated: true,
-      },
-    });
-    expect(bounded?.content).toContain(
-      "Coverage: characters 0-1000 of 2500 (partial)",
-    );
-    expect(bounded?.content).toContain("Next start_char: 1000");
-
-    const attachment = await handler?.(
-      { source: "att-report" },
-      attachmentContext,
-    );
-    expect(attachment).toMatchObject({
-      ok: true,
-      data: { attachmentId: "att-report", mimeType: "text/plain" },
-    });
-    expect(attachment?.content).toContain("Quarterly report ready");
-    expect(attachment?.content).toContain("Attachment id: att-report");
-
-    const attachmentByName = await handler?.(
-      { source: "report.txt" },
-      attachmentContext,
-    );
-    expect(attachmentByName).toMatchObject({
-      ok: true,
-      data: { attachmentId: "att-report", mimeType: "text/plain" },
-    });
-    expect(attachmentByName?.content).toContain("Quarterly report ready");
-  });
-
-  test("document-reader keeps source and working-path lanes authoritative", async () => {
-    const fixture = await createFixture();
-    await writeFile(
-      join(fixture.agentWorkDir, "report.txt"),
-      "Configured-root report ready",
-      "utf-8",
-    );
-    const attachmentPath = join(fixture.attachmentsDir, "brief.txt");
-    await writeFile(attachmentPath, "Attachment report ready", "utf-8");
-    const handler = loadEntrypoint("document-reader")(
-      documentReaderLoadContext({
-        attachmentsDir: fixture.attachmentsDir,
-        runtimePathResolver: fixture.context.runtimePathResolver,
-      }),
-    ).handlers.document_reader;
-    const context = {
-      sharedState: {
-        runtimePaths: {
-          agentWorkDir: fixture.agentWorkDir,
-          workspaceDir: fixture.workspaceDir,
-        },
-        requestAttachments: [
-          {
-            id: "att-report",
-            kind: "file",
-            mimeType: "text/plain",
-            absolutePath: attachmentPath,
-            name: "report.txt",
-          },
-        ],
-      },
-      runtimePathResolver: createRuntimeToolPathResolver({
-        agentWorkDir: fixture.agentWorkDir,
-        workspaceDir: fixture.workspaceDir,
-      }),
-    };
-
-    const missingSource = await handler?.({ path: "report.txt" }, context);
-    expect(missingSource).toMatchObject({
-      ok: false,
-      producedNewInformation: false,
-      errorCode: "document_source_required",
-    });
-
-    const sourceLane = await handler?.(
-      {
-        source_mode: "source",
-        source: "att-report",
-        path: "report.txt",
-      },
-      context,
-    );
-    expect(sourceLane).toMatchObject({
-      ok: true,
-      data: { attachmentId: "att-report", mimeType: "text/plain" },
-    });
-    expect(sourceLane?.content).toContain("Attachment report ready");
-    expect(sourceLane?.content).not.toContain("Configured-root report ready");
-
-    const workingPathLane = await handler?.(
-      {
-        source_mode: "working_path",
-        source: "att-report",
-        path: "report.txt",
-      },
-      context,
-    );
-    expect(workingPathLane).toMatchObject({
-      ok: true,
-      data: { mimeType: "text/plain" },
-    });
-    expect(workingPathLane?.data).not.toHaveProperty("attachmentId");
-    expect(workingPathLane?.content).toContain("Configured-root report ready");
-    expect(workingPathLane?.content).not.toContain("Attachment report ready");
-
-    const missingWorkingPath = await handler?.(
-      { source_mode: "working_path", source: "att-report" },
-      context,
-    );
-    expect(missingWorkingPath).toMatchObject({
-      ok: false,
-      producedNewInformation: false,
-      errorCode: "document_path_required",
-    });
-  });
-
-  test("document-reader working paths preserve configured path safety", async () => {
-    const fixture = await createFixture();
-    const outside = await mkdtemp(join(tmpdir(), "document-reader-outside-"));
-    temporaryRoots.push(outside);
-    const agentDocument = join(fixture.agentWorkDir, "absolute.txt");
-    await writeFile(agentDocument, "Absolute configured document", "utf-8");
-    await writeFile(
-      join(fixture.workspaceDir, "workspace.txt"),
-      "Workspace configured document",
-      "utf-8",
-    );
-    await writeFile(join(outside, "secret.txt"), "Outside secret", "utf-8");
-    const handler = loadEntrypoint("document-reader")(
-      documentReaderLoadContext({
-        attachmentsDir: fixture.attachmentsDir,
-        runtimePathResolver: fixture.context.runtimePathResolver,
-      }),
-    ).handlers.document_reader;
-
-    const workspace = await handler?.(
-      { source_mode: "working_path", path: "workspace/workspace.txt" },
-      fixture.context,
-    );
-    expect(workspace).toMatchObject({ ok: true });
-    expect(workspace?.content).toContain("Workspace configured document");
-
-    const absolute = await handler?.(
-      { source_mode: "working_path", path: agentDocument },
-      fixture.context,
-    );
-    expect(absolute).toMatchObject({ ok: true });
-    expect(absolute?.content).toContain("Absolute configured document");
-
-    for (const path of ["../outside/secret.txt", join(outside, "secret.txt")]) {
-      const rejected = await handler?.(
-        { source_mode: "working_path", path },
-        fixture.context,
-      );
-      expect(rejected).toMatchObject({
-        ok: false,
-        producedNewInformation: false,
-        errorCode: "runtime_tool_path_outside_configured_roots",
-      });
-      expect(rejected?.content).not.toContain("Outside secret");
-    }
-  });
-
-  test("document-reader owns working OOXML extraction", async () => {
-    const fixture = await createFixture();
-    await writeFile(
-      join(fixture.agentWorkDir, "sample.docx"),
-      await zipBytes({
-        "word/document.xml":
-          '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Word summary</w:t></w:r></w:p></w:body></w:document>',
-      }),
-    );
-    const handler = loadEntrypoint("document-reader")(
-      documentReaderLoadContext({
-        attachmentsDir: fixture.attachmentsDir,
-        runtimePathResolver: fixture.context.runtimePathResolver,
-      }),
-    ).handlers.document_reader;
-    const result = await handler?.({ source: "sample.docx" }, fixture.context);
-
-    expect(result).toMatchObject({
-      ok: true,
-      producedNewInformation: true,
-      data: {
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        hasData: true,
-      },
-    });
-    expect(result?.content).toContain("Word summary");
   });
 });

@@ -1,4 +1,5 @@
-import { ModelGatewayInvocationError } from "../../model-gateway/client/invocation-error.js";
+import { ModelGatewayInvocationError, ModelGatewayOutputLimitError } from "../../model-gateway/client/invocation-error.js";
+import type { ModelGatewayInvokeResult } from "../ports.js";
 import { inheritModelGatewayUserMessage } from "../../model-gateway/client/user-message.js";
 import { permitsModelContentTrace } from "../../model-gateway/observability/content-trace-policy.js";
 import type { ModelStep } from "../../shared/model-steps.js";
@@ -20,13 +21,16 @@ export class ModelProviderFailure extends Error {
 }
 
 /** Unrecognized local faults retain their identity and existing failure path. */
-export async function invokeModelProvider<T>(
+export async function invokeModelProvider(
   modelStep: ModelStep,
-  invoke: () => Promise<T>,
-): Promise<T> {
+  invoke: () => Promise<ModelGatewayInvokeResult>,
+): Promise<ModelGatewayInvokeResult> {
   try {
     return await invoke();
   } catch (error: unknown) {
+    // Strict transports discard provisional bytes. Only a typed terminal carries a cutoff.
+    if (error instanceof ModelGatewayOutputLimitError)
+      return { text: "", meta: { providerCompletionReason: error.providerCompletionReason } };
     if (!(error instanceof ModelGatewayInvocationError)) throw error;
     throw new ModelProviderFailure(modelStep, error);
   }

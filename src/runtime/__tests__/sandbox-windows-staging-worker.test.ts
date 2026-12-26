@@ -175,7 +175,7 @@ describe.skipIf(process.platform !== "win32")("native Windows sandbox writeback"
       {path: "nested/note.txt", after: null, executable: false},
       {path: "nested/NOTE.txt", renamedFrom: "nested/note.txt", after: "edited", executable: false},
     ], undefined, scratchParent, AbortSignal.timeout(45_000));
-    expect(result.size).toBe(4);
+    expect(result.appliedPaths.size).toBe(4);
     expect((await readdir(sourceRoot)).sort()).toEqual(["ROOT.txt", "nested"]);
     expect(await readFile(join(sourceRoot, "ROOT.txt"), "utf8")).toBe("root");
     expect(await readdir(join(sourceRoot, "nested"))).toEqual(["NOTE.txt"]);

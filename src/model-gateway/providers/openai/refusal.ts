@@ -23,6 +23,7 @@ export function isOpenAIRefusalEvent(event: Record<string, unknown>): boolean {
   if (event.type === "response.refusal.done") return true;
   if (event.type === "response.output_item.added") return hasOpenAIMessageRefusal(event.item);
   if (event.type === "response.output_item.done") return hasOpenAIMessageRefusal(event.item);
-  if (event.type === "response.completed") return hasOpenAIResponseRefusal(event.response);
+  if (event.type === "response.completed" || event.type === "response.incomplete")
+    return hasOpenAIResponseRefusal(event.response);
   return false;
 }

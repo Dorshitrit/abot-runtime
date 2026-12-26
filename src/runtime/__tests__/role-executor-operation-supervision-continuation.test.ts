@@ -405,7 +405,6 @@ async function settleFailedMutation(ledger: RoleCallLedger): Promise<void> {
     executionId: begun.effect.executionId,
     outcome: "failed",
     outcomeFingerprint: FAILURE_FINGERPRINT,
-    observedEffect: "none",
     summary: "Mutation failed.",
     exactResult: {
       kind: "generic_capability_result_v1",

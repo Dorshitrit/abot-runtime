@@ -86,7 +86,7 @@ test("S14: warning compaction then ASK reload resumes exactly one approved prepa
   ).toHaveLength(controlsBefore);
   expect(f.performed).toHaveBeenCalledExactlyOnceWith(
     "capability-execution-4",
-    { target: "chosen/report.txt" },
+    { scope: "project", target: "chosen/report.txt" },
   );
   expect(compactCalls()).toEqual(beforeApproval);
   // Settling the approved mutation expires the earlier immediate notice.

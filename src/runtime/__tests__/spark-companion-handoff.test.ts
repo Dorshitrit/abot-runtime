@@ -56,7 +56,9 @@ test("SPARK presentation stays on the EA root across SYSTEM selection, controls 
     expect(preparation).toEqual([]);
     for (const [input] of preparation) expect(JSON.stringify(input.messages)).not.toContain(policy);
     expect(rootPresentationSteps).toEqual(["execution.decision", "execution.decision", "execution.decision", "execution.decision", "execution.response"]);
-    expect(childSteps).toEqual(["capability.controls"]);
+    expect(childSteps).toEqual([]);
+    for (const [, operation] of fixture.executeHostOperation.mock.calls)
+      expect(JSON.stringify(operation.params)).not.toContain(policy);
     expect(fixture.executeHostOperation).toHaveBeenCalledTimes(2);
     expect(seed.toolApprovalController!.requestToolApproval).toHaveBeenCalledTimes(2);
     expect(seed.onAnswerToken).toHaveBeenCalledExactlyOnceWith(finalDispatchReport);

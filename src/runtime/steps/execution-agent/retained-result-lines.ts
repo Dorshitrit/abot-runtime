@@ -73,8 +73,8 @@ export function readResultLines(text: string, startLine: number, endLine: number
 export type ResultLineMatch = Readonly<{ line: number; text: string; truncated: boolean }>;
 export type LocatedLineMatch = ResultLineMatch & Readonly<{ start: number; lineStart: number; contentEnd: number }>;
 
-/** One literal hit per matching line. Keep even a match deep inside a single very long line reachable. */
-export function* findResultLines(text: string, query: string, budget: ExecutionResultBudget): Generator<LocatedLineMatch> {
+/** Keep one iterator per line so a dense line cannot monopolize the search queue. */
+export function* findResultLines(text: string, query: string, budget: ExecutionResultBudget) {
   let lineStart = 0;
   let line = 0;
   while (lineStart < text.length) {
@@ -91,17 +91,57 @@ export function* findResultLines(text: string, query: string, budget: ExecutionR
       contentEnd--;
       if (text.charCodeAt(contentEnd - 1) === 13) contentEnd--;
     }
-    const characters = Math.max(MATCH_CONTEXT_CHARACTERS, query.length);
-    const margin = Math.floor((characters - query.length) / 2);
-    let start = safeLineTextBoundary(text, Math.max(lineStart, Math.min(hit - margin, contentEnd - characters)));
-    let cut = boundedEnd(text, start, Math.min(contentEnd, start + characters), budget);
-    if (cut < hit + query.length) {
-      start = hit;
-      cut = boundedEnd(text, start, Math.min(contentEnd, start + characters), budget);
-    }
-    yield { line, text: text.slice(start, cut), truncated: start > lineStart || cut < contentEnd, start, lineStart, contentEnd };
+    yield matchingFragments(text, query, budget, hit, line, lineStart, contentEnd);
     line++;
     lineStart = end;
+  }
+}
+
+/** Reserve both ends before offering the interior of a long line. */
+function* matchingFragments(
+  text: string, query: string, budget: ExecutionResultBudget, hit: number,
+  line: number, lineStart: number, contentEnd: number,
+): Generator<LocatedLineMatch> {
+  const characters = Math.max(MATCH_CONTEXT_CHARACTERS, query.length);
+  const margin = Math.floor((characters - query.length) / 2);
+  function excerpt(at: number, left: number, right = contentEnd): LocatedLineMatch {
+    const centered = Math.min(at - margin, right - characters);
+    let start = safeLineTextBoundary(text, Math.max(Math.min(at, left), centered));
+    let cut = boundedEnd(text, start, Math.min(right, start + characters), budget);
+    if (cut < at + query.length) {
+      start = at;
+      cut = boundedEnd(text, start, Math.min(contentEnd, start + characters), budget);
+    }
+    // Start the next excerpt at a nearby literal instead of splitting its context across rows.
+    if (cut < right) {
+      const trailing = text.lastIndexOf(query, cut - 1);
+      if (trailing >= at + query.length && cut - trailing <= characters - margin) cut = trailing;
+    }
+    return { line, text: text.slice(start, cut), truncated: start > lineStart || cut < contentEnd, start, lineStart, contentEnd };
+  }
+  const first = excerpt(hit, lineStart);
+  yield first;
+  let through = first.start + first.text.length;
+  if (through >= contentEnd || through < hit + query.length) return;
+  const last = text.lastIndexOf(query, contentEnd - query.length);
+  if (last + query.length <= through) return;
+
+  const tailStart = Math.max(through, Math.min(last - margin, contentEnd - characters));
+  // Keep a nearby earlier match with its own context, even at the left edge of the tail.
+  const preceding = text.lastIndexOf(query, tailStart - 1);
+  const split = preceding >= through && tailStart - preceding <= characters - margin
+    ? text.indexOf(query, tailStart) : through;
+  const tail = excerpt(last, split);
+  yield tail;
+  // A literal may straddle the end of an excerpt.
+  while (through - query.length + 1 < tail.start) {
+    const next = text.indexOf(query, through - query.length + 1);
+    if (next < 0 || next >= tail.start) break;
+    const middle = excerpt(next, through, tail.start);
+    yield middle;
+    const edge = middle.start + middle.text.length;
+    if (edge <= through) break;
+    through = edge;
   }
 }
 

@@ -2,14 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { runRequestRunner } from "../request/runner.js";
 import { assertFilePayloadApprovalCompatible } from "../request/execution-file-payload/approval-compatibility.js";
-import { resumeFilePayloadAuthoring } from "../request/execution-file-payload/resume.js";
 import { fileContinuationFixture } from "./support/execution-file-continuation-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 describe("saved RAW handoff approval compatibility", () => {
-  test.each(["mutation", "mixed"] as const)("a parked legacy %s auxiliary cannot bypass RAW policy on cold restore", async (effect) => {
+  test.each(["observation", "mutation", "mixed"] as const)("a parked legacy %s auxiliary cannot bypass RAW policy on cold restore", async (effect) => {
     const f = await fileContinuationFixture(effect);
     await f.handoff();
     await f.begin();
@@ -44,29 +43,8 @@ describe("saved RAW handoff approval compatibility", () => {
     expect(JSON.stringify(continuation)).toBe(before);
   });
 
-  test.each(["removed", "no longer a payload source"] as const)("a settled observation does not resume an original writer that is %s", async (change) => {
-    const f = await fileContinuationFixture();
-    await f.handoff();
-    await f.settle(await f.begin());
-    const before = JSON.stringify(f.ledger.current());
-    const writerIndex = f.capabilities.findIndex(({ capabilityId }) => capabilityId === "document.write");
-    if (change === "removed") f.capabilities.splice(writerIndex, 1);
-    else {
-      const { preparedPayloadSource: _preparedPayloadSource, ...writer } = f.capabilities[writerIndex]!;
-      f.capabilities[writerIndex] = writer;
-    }
-
-    await expect(resumeFilePayloadAuthoring(f.request, {
-      head: f.ledger.current(), call: f.call(), steeringSnapshot: f.steering.snapshot(),
-    })).resolves.toBeUndefined();
-    expect(f.restore).not.toHaveBeenCalled();
-    expect(f.execute).not.toHaveBeenCalled();
-    expect(f.invoke).not.toHaveBeenCalled();
-    expect(JSON.stringify(f.ledger.current())).toBe(before);
-  });
-
-  test("a parked parent write after a settled legacy mutation is rejected before hydration", async () => {
-    const f = await fileContinuationFixture("mutation");
+  test.each(["observation", "mutation", "mixed"] as const)("a parked parent write after a settled legacy %s is rejected before hydration", async (effect) => {
+    const f = await fileContinuationFixture(effect);
     await f.handoff();
     await f.settle(await f.begin());
     await f.begin("document.write", "report.txt");
@@ -102,11 +80,11 @@ describe("saved RAW handoff approval compatibility", () => {
     expect(f.execute).toHaveBeenCalledTimes(1);
   });
 
-  test("an original write prepared after observation still restores without reauthoring", async () => {
+  test("a different target after an old observation still restores without reauthoring", async () => {
     const f = await fileContinuationFixture();
     await f.handoff();
     await f.settle(await f.begin());
-    await f.begin("document.write", "report.txt");
+    await f.begin("document.write", "unrelated.txt");
     const result = await runRequestRunner(f.request, { durableApproval: true, continuation: f.checkpoint() });
     expect(result.kind).toBe("completed");
     expect(f.restore).toHaveBeenCalledTimes(1);
@@ -121,7 +99,7 @@ describe("saved RAW handoff approval compatibility", () => {
     const head = f.ledger.current();
     expect(() => assertFilePayloadApprovalCompatible({
       head: { ...head, policy: { ...head.policy, authority: { ...head.policy.authority, rootContractId: "supervisor" } } },
-      call: f.call(), group: f.checkpoint().preparedGroup, capabilities: f.capabilities,
+      call: f.call(), group: f.checkpoint().preparedGroup,
     })).not.toThrow();
   });
 });

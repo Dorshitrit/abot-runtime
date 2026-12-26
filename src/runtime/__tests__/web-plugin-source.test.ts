@@ -188,7 +188,6 @@ describe("web plugin entrypoint", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      producedNewInformation: true,
       data: {
         hasData: true,
         itemCount: 1,
@@ -271,7 +270,6 @@ describe("web plugin entrypoint", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      producedNewInformation: true,
       data: {
         hasData: true,
         itemCount: 1,

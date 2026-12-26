@@ -21,7 +21,7 @@ afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
 async function scenario(enabled: boolean, steps: FilesystemScriptCall[], stable = false, capacity = 32_000, source = first,
   expectedRevision = 1) {
-  const f = await filesystemScopeFixture("execution-agent-v1", capacity, ["filesystem.write_file"]);
+  const f = await filesystemScopeFixture("execution-agent-v1", capacity);
   try {
     const database = createAgentDatabase({ runtimeDirectory: f.config.paths.runtimeDir,
       environmentId: f.config.runtimeId, withLock: withFileLock });
@@ -68,8 +68,8 @@ it.each([false, true])("EA discovers table names only on request and can create 
     { step: "execution.decision", output: input => {
       const matches = capsules(input, "runtime_tool_search_results_v1").at(-1)?.matches;
       expect(matches).toEqual(expect.arrayContaining([
-        expect.objectContaining({ capabilityId: "read_tables", effect: "observation" }),
-        expect.objectContaining({ capabilityId: "manage_tables", effect: "mixed" }),
+        { capabilityId: "read_tables", summary: expect.any(String) },
+        { capabilityId: "manage_tables", summary: expect.any(String) },
       ]));
       const contract = JSON.stringify([input.messages, input.format]);
       const guidance = capsules(input, kind)[0]?.updateGuidance;

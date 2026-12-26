@@ -36,7 +36,7 @@ function fixture(hasUnsentDraft = () => true) {
   vi.stubGlobal("document", { createElement: () => control() });
   const selection = createRuntimeSelectionController({
     state, dom, getComposerSessionId: () => home ? "home" : state.currentSessionId, getComposerIsHome: () => home, hasUnsentDraft,
-    preferences: { loadPinnedSessions: () => [], loadSessionModes: () => ({}), saveSessionModes: vi.fn(),
+    preferences: { loadPinnedSessions: () => [],
       loadLastToolPermissionMode: () => "ask", saveLastToolPermissionMode: vi.fn(),
       loadModelPreferences: () => ({ sessionModels: state.sessionModels, lastModelByEnvironment: state.lastModelByEnvironment }),
       loadReasoningPreference,
@@ -48,6 +48,18 @@ function fixture(hasUnsentDraft = () => true) {
   return { selection, state, dom, saved, setAgentMode, modelSync, attachmentPolicy, loadReasoningPreference, scope, setHome(value: boolean) { home = value; selection.applyModelSelection(); } };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+test("conversation permission follows the current snapshot independently of model selection", () => {
+  const f = fixture();
+  const scope = f.scope();
+  f.selection.applySessionSnapshot({ sessionId: "chat", toolPermissionMode: "full_access" }, scope);
+  expect(f.selection.currentToolPermissionMode()).toBe("full_access");
+  f.state.sessionViewVersion++;
+  f.selection.applySessionSnapshot({ sessionId: "chat", toolPermissionMode: "full_plus" }, scope);
+  expect(f.selection.currentToolPermissionMode()).toBe("full_access");
+  f.selection.applySessionSnapshot({ sessionId: "chat" }, f.scope());
+  expect(f.selection.currentToolPermissionMode()).toBe("ask");
+});
 
 test("clearing a deleted conversation immediately restores preferred model and reasoning", () => {
   const f = fixture();

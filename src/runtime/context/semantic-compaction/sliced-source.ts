@@ -1,4 +1,3 @@
-import { ModelOutputIncompleteError } from "../../model/provider-completion.js";
 import { invokeSemanticCompactionFold } from "./candidate-invocation.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import { projectOwnedCompactionSourceInput } from "../compaction-source-input.js";
@@ -11,7 +10,6 @@ import {
   assertValidSemanticCompactionCheckpoint,
   CONTEXT_COMPACTION_MODEL_STEP,
   type SemanticCompactionCandidate,
-  type SemanticCompactionDigest,
   type SemanticCompactionSource,
 } from "./contracts.js";
 import { createSemanticCompactionFormat } from "./format.js";
@@ -22,14 +20,11 @@ import {
   buildSemanticCompactionSliceUpdateMessages,
   type SemanticCompactionFoldState,
 } from "./generation-input.js";
-import { hasExclusiveExecutionCompactionConsumers } from "./continuation-contract.js";
-import { resolvePriorCompactionSourceDigests } from "./inherited-source-digests.js";
 import {
   resolveCutSourceRetryEndBoundary,
   resolveOutputIncompleteRetryEndBoundary,
   type OutputIncompleteBatchRetry,
 } from "./output-incomplete-retry.js";
-import { parseSemanticCompactionOutput } from "./parser.js";
 import { assessSemanticCompactionRepairHeadroom, SEMANTIC_COMPACTION_SLICE_VALIDATION } from "./repair-headroom.js";
 import { prepareReplacementCompactionBudget } from "./replacement-budget.js";
 
@@ -82,11 +77,10 @@ export async function generateSemanticCompactionSlicedSource(
       throw new Error("context_compaction_source_slice_exceeds_budget");
     }
     params.onProgress?.({ step: "processing", completedBytes: selected.slice.range.startByte, totalBytes: selected.slice.range.totalBytes });
-    let generated: Awaited<ReturnType<typeof invokeSemanticCompactionSlice>>;
+    let generated: Awaited<ReturnType<typeof invokeSemanticCompactionFold>>;
     try {
-      generated = await invokeSemanticCompactionSlice(
-        params,
-        selected.prepared,
+      generated = await invokeSemanticCompactionFold(
+        params, selected.prepared, SEMANTIC_COMPACTION_SLICE_VALIDATION, selected.slice,
       );
     } catch (error: unknown) {
       const retryEndBoundaryIndex = resolveOutputIncompleteRetryEndBoundary({
@@ -110,9 +104,18 @@ export async function generateSemanticCompactionSlicedSource(
         outputIncompleteRetryEndBoundaryIndex = retryEndBoundaryIndex;
         continue;
       }
-      generated = await recoverCutSemanticCompactionSlice(
-        params, selected.slice, state, error, outputIncompleteRetryEndBoundaryIndex !== undefined,
-      );
+      params.request.abortSignal.throwIfAborted();
+      throw error;
+    }
+    // A measured repair may have shortened an earlier digest. Keep that verified
+    // prefix for the next range without asking the model to write it again.
+    const { retained } = selected.prepared.checkpointBudget;
+    if (selected.endBoundaryIndex < boundaries.length - 1 &&
+        retained.some((row, i) => row.digest !== generated.sourceDigests[i]!.digest)) {
+      const prefix = Object.freeze(generated.sourceDigests.slice(0, retained.length));
+      params = params.previous
+        ? { ...params, previous: { ...params.previous, sourceDigests: prefix } }
+        : { ...params, inheritedSourceDigests: prefix };
     }
     state = Object.freeze({
       continuation: generated.continuation,
@@ -143,19 +146,18 @@ async function prepareSemanticCompactionSliceInputForAdmission(
   params: SemanticCompactionGenerationParams,
   slice: SemanticCompactionSourceSlice,
   state: SemanticCompactionFoldState | undefined,
-  retained?: readonly SemanticCompactionDigest[],
 ) {
   const completeSource = slice.range.endByteExclusive === slice.range.totalBytes;
   const checkpointBudget = prepareReplacementCompactionBudget(params, params.sources, completeSource);
-  const { expectedSources, checkpointTokenAllowance } = checkpointBudget;
+  const { outputSources, retained, checkpointTokenAllowance } = checkpointBudget;
   const format = createSemanticCompactionFormat(
-    retained ? expectedSources.slice(retained.length) : expectedSources,
+    outputSources,
     checkpointTokenAllowance,
     params.projectionRepair ? "omit" : undefined,
-    retained?.length,
+    retained.length,
     params.binding.allowedConsumers,
   );
-  const messages = retained
+  const messages = retained.length
     ? buildSemanticCompactionSliceUpdateMessages(params, slice, state, retained.length)
     : buildSemanticCompactionSliceMessages(params, slice, state);
   const admission = await assessSemanticCompactionMessagesForAdmission(
@@ -174,58 +176,7 @@ async function prepareSemanticCompactionSliceInputForAdmission(
       : {}),
   });
   return Object.freeze({
-    messages, format, checkpointBudget, retained, slice,
+    messages, format, checkpointBudget,
     repairHeadroom,
   });
-}
-
-async function invokeSemanticCompactionSlice(
-  params: SemanticCompactionGenerationParams,
-  prepared: Awaited<
-    ReturnType<typeof prepareSemanticCompactionSliceInputForAdmission>
-  >,
-) {
-  const retained = prepared.retained;
-  const parseOutput: typeof parseSemanticCompactionOutput = retained
-    ? (output, expected) => {
-        const parsed = parseSemanticCompactionOutput(output, expected.slice(retained.length), retained.length, params.binding.allowedConsumers);
-        if (!parsed.ok) return parsed;
-        return { ...parsed, sourceDigests: Object.freeze([...retained, ...parsed.sourceDigests]) };
-      }
-    : parseSemanticCompactionOutput;
-  return invokeSemanticCompactionFold(params, prepared, SEMANTIC_COMPACTION_SLICE_VALIDATION, parseOutput, prepared.slice);
-}
-
-/** The second cut retries this exact byte range once, with only its changed output slot. */
-async function recoverCutSemanticCompactionSlice(
-  params: SemanticCompactionGenerationParams,
-  slice: SemanticCompactionSourceSlice,
-  state: SemanticCompactionFoldState | undefined,
-  error: unknown,
-  wasHalved: boolean,
-) {
-  params.request.abortSignal.throwIfAborted();
-  const previous = resolvePriorCompactionSourceDigests(params);
-  if (
-    !(error instanceof ModelOutputIncompleteError) || !wasHalved || previous.length === 0 ||
-    !hasExclusiveExecutionCompactionConsumers(params.binding.allowedConsumers)
-  ) throw error;
-  // A successful rolling slice may have rewritten earlier summaries. Preserve its latest exact prefix.
-  const retained = state ? state.sourceDigests.slice(0, previous.length) : previous;
-  const store = params.request.contextCompactionStore;
-  const source = params.sources[0]!;
-  if (!store?.materializeSource(source.sourceRef, source.sourceFingerprint)) {
-    throw new Error("context_compaction_source_binding_required");
-  }
-  const allRetainedVerified = previous.every((identity, index) => {
-    const digest = retained[index];
-    return digest?.sourceRef === identity.sourceRef &&
-      digest.sourceFingerprint === identity.sourceFingerprint &&
-      store.materializeSource(identity.sourceRef, identity.sourceFingerprint) !== undefined;
-  });
-  if (!allRetainedVerified) throw new Error("context_compaction_source_binding_required");
-  const prepared = await prepareSemanticCompactionSliceInputForAdmission(params, slice, state, retained);
-  params.request.abortSignal.throwIfAborted();
-  if (!prepared.repairHeadroom.fits) throw error;
-  return invokeSemanticCompactionSlice(params, prepared);
 }

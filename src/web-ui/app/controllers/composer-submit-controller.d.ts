@@ -41,6 +41,7 @@ export interface ComposerSubmitControllerOptions {
   onSubmissionBlocked?(block: ComposerSubmissionBlock): void;
   isComposerVisible?(): boolean;
   allowsActiveRequest?: boolean;
+  updateApprovalHint?(waiting?: Record<string, unknown>): void;
 }
 
 export interface ComposerSubmitController {

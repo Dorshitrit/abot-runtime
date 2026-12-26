@@ -1,4 +1,8 @@
-import { projectUnsharedSuperDependencyResults } from "../../../context/super-dependency-observations.js";
+import {
+  projectUnsharedSuperDependencyResults,
+  projectUnsharedWorkerObjective,
+  parseSharedWorkerAssignment,
+} from "../../../context/super-dependency-observations.js";
 import { resolveConfiguredStepInstructionMetadata } from "../../../config/runner/step-instructions.js";
 import {
   assessRequestMessagesBudget,
@@ -21,7 +25,9 @@ import { WORKER_SESSION_ARTIFACT_PATH_PROJECTION_MAX } from "../runtime-path-ref
 import { buildWorkerEvidenceAssessmentMessage } from "../evidence-assessment.js";
 import {
   buildWorkerEvidenceCapabilitySelectionInstructions,
+  hasFailedWorkerExecution,
   WORKER_ACCEPTED_EVIDENCE_INSTRUCTION,
+  WORKER_FAILURE_CONTROLS,
 } from "../evidence-stage-instructions.js";
 import { projectWorkerCapabilityExecutionGuidance } from "./execution-guidance.js";
 import type {
@@ -45,7 +51,6 @@ export function prepareWorkerPromptContext(
     executionPending: capabilityExecutionPending,
   } = capabilitySelection;
   const {
-    allowedActions,
     capabilitiesAvailable,
     capabilitySelectionRejection,
     capabilityCatalogProjection,
@@ -63,20 +68,16 @@ export function prepareWorkerPromptContext(
   });
   const baseInstructions = capabilityExecutionPending
     ? buildWorkerCapabilityExecutionInstructions({
-        workingDirectoryAvailable: options.call.workingDirectory !== undefined,
         selectedCapabilityBatchExecution:
           selectedCapabilityBatchExecution !== undefined,
         hasDependencyResults: dependencyResults.length > 0,
         hasRequestToolResults: requestToolResultsMessage !== undefined,
-        returnResultAvailable: allowedActions.includes("return_result"),
-        returnFailureAvailable: allowedActions.includes("return_failure"),
         controlsOutputContractAvailable: controlsOutputContract !== undefined,
       })
     : options.evidenceAssessment
       ? buildWorkerEvidenceCapabilitySelectionInstructions()
       : buildWorkerDecisionInstructions({
         capabilitiesAvailable,
-        workingDirectoryAvailable: options.call.workingDirectory !== undefined,
         hasCapabilityResult: resume !== undefined,
         hasDependencyResults: dependencyResults.length > 0,
         hasRequestToolResults: options.requestToolResults.results.length > 0,
@@ -87,6 +88,9 @@ export function prepareWorkerPromptContext(
       });
   const builtInInstructions = [
     baseInstructions,
+    ...(capabilityExecutionPending && hasFailedWorkerExecution(options)
+      ? [WORKER_FAILURE_CONTROLS]
+      : []),
     ...(controlsOutputContract ? [controlsOutputContract] : []),
     ...(capabilityExecutionPending && options.evidenceAssessment
       ? [WORKER_ACCEPTED_EVIDENCE_INSTRUCTION]
@@ -167,13 +171,24 @@ export function projectWorkerDecisionContext(
             budget,
           }).fits,
       });
+  // Keep the original catalog for reselection. Controls already describe each selected operation.
+  const sharedMessages = options.evidenceAssessment?.contextMessages;
+  const referencesForPhase = usesSharedEvidenceContext && capabilityExecutionPending && sharedMessages
+    ? sharedMessages.map(message => {
+        if (message.role !== "user") return message;
+        const assignment = parseSharedWorkerAssignment(message.content, session.callIdentity);
+        if (!assignment) return message;
+        const { availableCapabilities: _flat, availableCapabilityCatalog: _grouped, ...shared } = assignment;
+        return Object.freeze({ ...message, content: JSON.stringify(shared) });
+      })
+    : sharedMessages;
   const referenceMessages = Object.freeze([
     ...(sessionArtifactPathProjection
       ? [sessionArtifactPathProjection.message]
       : []),
-    ...(options.evidenceAssessment
+    ...(options.evidenceAssessment && referencesForPhase
       ? [
-          ...options.evidenceAssessment.contextMessages,
+          ...referencesForPhase,
           buildWorkerEvidenceAssessmentMessage(options.evidenceAssessment),
         ]
       : baseReferenceMessages),
@@ -183,7 +198,7 @@ export function projectWorkerDecisionContext(
     ? buildWorkerAssignmentPrompt(session, "evidence_context")
     : prompt;
   const sharedContextMessages =
-    options.evidenceAssessment?.contextMessages ??
+    sharedMessages ??
     Object.freeze([
       ...referenceMessages,
       Object.freeze({ role: "user" as const, content: sharedPrompt }),
@@ -250,7 +265,7 @@ export function buildWorkerAssignmentPrompt(
     parentCallId: callIdentity.parentCallId,
     depth: callIdentity.depth,
     invocationAttempt: callIdentity.invocationAttempt,
-    objective,
+    objective: projectUnsharedWorkerObjective(objective, callIdentity, options.evidenceAssessment?.contextMessages),
     ...(options.call.workingDirectory !== undefined
       ? { workingDirectory: options.call.workingDirectory }
       : {}),
@@ -305,6 +320,7 @@ function projectPendingCapabilityExecutionAssignment(
 ) {
   const assignment = {
     capabilityId: pending.capabilityId,
+    ...(pending.operationObjective ? { operationObjective: pending.operationObjective } : {}),
     ...(pending.authoringObjective
       ? { authoringObjective: pending.authoringObjective }
       : {}),

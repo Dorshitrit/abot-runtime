@@ -1,3 +1,4 @@
+import { chatChangeInstructions } from "../../long-term-memory/conversation-authoring/chat-change.js";
 import type {
   StructuredModelParseResult,
   StructuredModelValidationIssue,
@@ -55,7 +56,7 @@ export function parseRootAuthoredResponse(
     ok: true as const,
     decision: Object.freeze({
       finalResponse,
-      memoryCandidates: parseConversationMemoryCandidates(envelope.memoryCandidates, options.memoryAuthoringContext),
+      memoryCandidates: parseConversationMemoryCandidates(envelope.memoryCandidates, options.memoryAuthoringContext, envelope.memoryChange),
     }),
   });
 }
@@ -69,10 +70,11 @@ export function createPlainRootAuthoredResponse(
   });
 }
 
-export function buildMemoryAuthoringInstructions(): readonly string[] {
+export function buildMemoryAuthoringInstructions(context?: ConversationMemoryAuthoringContext): readonly string[] {
   return Object.freeze([
-    "Return exactly one structured response matching the supplied schema. finalResponse is the complete user-facing answer and must remain fully useful on its own. memoryCandidates is an array and must be empty when there is nothing durable to propose.",
+    "Return one response matching the schema. Put the complete, standalone user answer in finalResponse. Use an empty memoryCandidates array if nothing durable qualifies.",
     ...CONVERSATION_MEMORY_AUTHORING_INSTRUCTIONS,
+    ...chatChangeInstructions(context),
   ]);
 }
 

@@ -35,7 +35,7 @@ async function commit(ledger: RoleCallLedger, command: unknown) {
 function createAdapter(capabilityId: string) {
   const effect = ["create_skill", "update_skill", "write_file"].includes(capabilityId)
     ? "mutation" as const : "observation" as const;
-  const execute = vi.fn(async () => ({ outcome: "succeeded" as const, observedEffect: effect, summary: "Completed.",
+  const execute = vi.fn(async () => ({ outcome: "succeeded" as const, summary: "Completed.",
     exactResult: { kind: "generic_capability_result_v1" as const, authority: "capability_adapter" as const,
       status: "executed" as const, ok: true, payload: { capabilityId } } }));
   const restore = vi.fn(async (): Promise<WorkerCapabilityPreparedExecution> => ({

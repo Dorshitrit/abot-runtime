@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { validateJsonSchemaValue } from "../model/json-schema-value.js";
+import { createExecutionAgentDecisionFormat, parseExecutionAgentDecisionOutput } from "../steps/execution-agent/index.js";
 import type { ExecutionAgentDecisionContractOptions } from "../steps/execution-agent/contracts.js";
 import { projectStableExecutionDecisionFormat } from "../steps/execution-agent/stable-decision-format.js";
 import { parseStableExecutionAgentDecisionOutput } from "../steps/execution-agent/stable-decision-wire.js";
@@ -41,6 +42,30 @@ function expectRejectedBySchema(decision: object, contract = liveContract) {
 }
 
 describe("EA provider schema follows the live semantic offer", () => {
+  test("both decision formats offer the same operations singly and in a batch, with live scope and evidence checks", () => {
+    const mixed = { ...stableWriteCapability, capabilityId: "sync", effect: "mixed" as const };
+    const capabilities = [...liveContract.capabilities!, mixed];
+    const contract = { ...liveContract, capabilities, maxBatchCapabilityExecutions: 3 };
+    const { capabilityId, operationObjective, selectionControls, controlsEvidenceExecutionIds } = write;
+    const staged = { capabilityId, operationObjective, selectionControls, controlsEvidenceExecutionIds };
+    const independent = { ...staged, capabilityId: mixed.capabilityId, selectionControls: { path: "three.txt" } };
+    const decision = { ...batch, invocations: [readSelection, staged, independent] };
+    expectAccepted(decision, contract);
+    const schema = createExecutionAgentDecisionFormat(contract).schema;
+    expect(validateJsonSchemaValue(schema, { decision })).toBeUndefined();
+    const parse = (last: object) => parseExecutionAgentDecisionOutput(JSON.stringify({
+      decision: { ...decision, invocations: [readSelection, staged, last] },
+    }), contract);
+    expect(parse(independent)).toMatchObject({ ok: true, decision: { action: decision.action, invocations: decision.invocations } });
+    expect(parse({ ...independent, capabilityId: "not_offered" })).toMatchObject({ ok: false });
+    expect(parse({ ...independent, controlsEvidenceExecutionIds: ["not-settled"] })).toMatchObject({ ok: false });
+    const writes = { ...batch, invocations: [staged, independent] };
+    expectAccepted(writes, { ...contract, capabilities: [stableWriteCapability, mixed] });
+    expect(parseStableExecutionAgentDecisionOutput(JSON.stringify({ decision }),
+      { ...contract, maxBatchCapabilityExecutions: 2 }, formatFor(contract)))
+      .toMatchObject({ ok: false });
+  });
+
   test.each([
     { name: "read", decision: read },
     { name: "write", decision: write },

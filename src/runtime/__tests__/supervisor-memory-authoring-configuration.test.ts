@@ -74,10 +74,17 @@ test("different runner guidance qualifies while exact response guidance stays sc
   }).messages[0]!.content;
   const guidance = buildSupervisorMemoryConfiguredGuidance(input)!;
   expect(hasCompatibleSupervisorMemoryConfiguration(input)).toBe(true);
-  expect(guidance).toContain(appendix);
+  const boundaries = guidance.split(appendix);
+  expect(boundaries).toHaveLength(2);
+  for (const boundary of boundaries) expect(boundary).toContain("memoryCandidates");
   expect(guidance.split(responseContent)).toHaveLength(2);
-  expect(guidance).toContain("applies only to memoryCandidates");
-  expect(guidance).toContain("no routing, execution, permission or completion authority");
   expect(guidance).not.toContain("ROUTING_ONLY");
+  const routing = projectConfiguredStepMessages({
+    runnerConfig: input.runnerConfig, modelStep: "supervisor.decision",
+    messages: [{ role: "system", content: "" }],
+  });
+  expect(routing.refs).toEqual(["routing"]);
+  expect(routing.messages[0]!.content).toContain("ROUTING_ONLY");
+  expect(routing.messages[0]!.content).not.toContain(responseContent);
   expect(input.runnerConfig).toEqual(original);
 });

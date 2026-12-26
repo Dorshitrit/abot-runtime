@@ -1,3 +1,5 @@
+import { CoreCatalogGroup } from "../../../capabilities/tool-catalog-groups.js";
+import { LOCAL_NAME_SEARCH_PROTOCOL } from "../../../capabilities/normal-invocation/contracts.js";
 import type {
   RegisteredToolNormalInvocation,
   ToolExecutionRequestContext,
@@ -22,7 +24,7 @@ import type {
 } from "./contracts.js";
 import { RegisteredToolWorkerCapabilityCompositionError } from "./errors.js";
 import { projectRegisteredToolCapabilityControls } from "./control-documentation.js";
-import { projectCoreModelInput } from "../../capabilities/core-tool-contracts.js";
+import { coreLocalTextSearch, projectCoreModelInput } from "../../capabilities/core-tool-contracts.js";
 
 export function resolveRegisteredToolCapabilityCatalog(
   registry: ToolRegistry,
@@ -132,6 +134,7 @@ function validateWorkerOperation(
     );
   }
   if (
+    operation.effect !== undefined &&
     operation.effect !== "read_only" &&
     operation.effect !== "mutating" &&
     operation.effect !== "mixed"
@@ -208,13 +211,20 @@ function projectWorkerDescriptor(
       : operation.effect === "mixed"
         ? ("mixed" as const)
         : ("observation" as const);
-  const catalogGroups = Object.freeze([
-    ...(definition.catalogGroups ?? ["other"]),
-  ]);
+  const localSearchSource = operation.protocol === LOCAL_NAME_SEARCH_PROTOCOL
+    ? { name: definition.name, kind: "names" as const }
+    : coreLocalTextSearch(definition.name, operation.operationId)
+      ? { name: definition.name, kind: "text" as const }
+      : undefined;
+  // Keep the shared lookup scope valid while any authorized source remains on resume.
+  const catalogGroups = Object.freeze(localSearchSource
+    ? [CoreCatalogGroup.SEARCH_LOCAL_DATA]
+    : [...(definition.catalogGroups ?? ["other"])]);
   return Object.freeze({
     capabilityId: operation.operationId,
+    ...(localSearchSource ? { localSearchSource } : {}),
     summary: operation.summary,
-    effect,
+    ...(operation.effect ? { effect } : {}),
     controls: controls.controls,
     ...(preparedPayloadSource ? { preparedPayloadSource: true as const } : {}),
     ...(controls.controlDocumentation
@@ -224,17 +234,13 @@ function projectWorkerDescriptor(
     ...(controlsPartition.value.selectionControlIds.length > 0
       ? { selectionControlIds: controlsPartition.value.selectionControlIds }
       : {}),
-    ...(definition.controlsRefinement
+    ...(definition.pluginName === undefined && definition.controlsRefinement === "mechanical_when_complete"
       ? { controlsRefinement: definition.controlsRefinement }
       : {}),
     ...(operation.payload
       ? { requiresPayloadAuthoringObjective: true as const }
       : {}),
     catalogGroups,
-    routingCapability: definition.routingCapability,
-    ...(definition.developmentRoles
-      ? { developmentRoles: Object.freeze([...definition.developmentRoles]) }
-      : {}),
   });
 }
 

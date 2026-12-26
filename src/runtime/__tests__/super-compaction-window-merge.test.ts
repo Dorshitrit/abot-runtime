@@ -6,6 +6,7 @@ import type { BoundRequestModelInvocationContext } from "../request/contracts.js
 import { resolveModelInvocation } from "../../model-gateway/invocation-policy.js";
 import { createSemanticCompactionSha256Fingerprint } from "../context/semantic-compaction/contracts.js";
 import { buildSuperCompactionStageMessages } from "../context/super-compaction/capsule.js";
+import { buildSuperCompactionInstructions } from "../context/super-compaction/instructions.js";
 import { doesSuperCompactionStageFit } from "../context/super-compaction/model-call.js";
 import {
   mergeSuperCompactionWindows,
@@ -254,6 +255,9 @@ describe("SUPER lossless merge retention", () => {
 
   test("allows one compact parent after both reduced children still overflow the joined continuation", async () => {
     const f = fixture(4, 256, true, 200);
+    // Keep the same tight allowance for the capsule even when the system prompt gets shorter.
+    const system = buildSuperCompactionInstructions("continuation", 1000);
+    const availableInputTokens = 530 + Math.ceil(Buffer.byteLength(JSON.stringify(system)) / 4);
     const tokens = (messages: readonly ChatMessage[]) => Math.ceil(Buffer.byteLength(JSON.stringify(messages)) / 4);
     f.countTokens.mockImplementation(async (input) => {
       const invocation = resolveModelInvocation(input);
@@ -264,7 +268,7 @@ describe("SUPER lossless merge retention", () => {
     const policy = f.params.request.modelPolicy!;
     const request = { ...f.params.request, modelPolicy: {
       ...policy, profiles: { ...policy.profiles,
-        "narrow-continuation": { provider: "test", model: "narrow-continuation", contextWindowTokens: 3560 },
+        "narrow-continuation": { provider: "test", model: "narrow-continuation", contextWindowTokens: availableInputTokens + 2048 + 512 },
       },
       defaults: { ...policy.defaults, steps: { ...policy.defaults?.steps,
         "super.compact.continuation": "narrow-continuation",
@@ -281,12 +285,12 @@ describe("SUPER lossless merge retention", () => {
     const finalInput = { request, stage: "continuation" as const,
       baseMessages: result.baseMessages, derived: result.derived, maxCharacters: 1000 };
     expect(await doesSuperCompactionStageFit(finalInput)).toBe(true);
-    expect(tokens(buildSuperCompactionStageMessages(finalInput))).toBeLessThanOrEqual(1000);
+    expect(tokens(buildSuperCompactionStageMessages(finalInput))).toBeLessThanOrEqual(availableInputTokens);
     // Even bare concatenation exceeds the continuation budget; a final semantic
     // reduction is still useful after the deferred children have been reduced.
     const unreducedParent = { ...finalInput,
       derived: { content: base.children.map(({ digest }) => digest).join("\n") } };
-    expect(tokens(buildSuperCompactionStageMessages(unreducedParent))).toBeGreaterThan(1000);
+    expect(tokens(buildSuperCompactionStageMessages(unreducedParent))).toBeGreaterThan(availableInputTokens);
     for (const draft of f.drafts) expect(result.digest).toContain(draft.content);
   });
 

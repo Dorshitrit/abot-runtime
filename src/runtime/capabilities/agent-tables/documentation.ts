@@ -1,5 +1,26 @@
 import { AGENT_NOTES_DETAILS_LIMIT, AGENT_NOTES_LIMIT } from "../../../agent-database/notes.js";
 
+/** Select fixed wording only. Stored names and contents never become instructions. */
+export function tableProcedureGateText(state: { hasActiveTables: boolean; hasAgentNotes: boolean }): string {
+  const tables = state.hasActiveTables
+    ? "The user's saved lists and tables can contain any kind of personal information, including journal entries. " +
+      "You can request a search without a matching Skill. " +
+      "If the answer depends on stored information, set requiresProcedure=true. " +
+      "Later steps check whether it exists and can be shared."
+    : "Tables are enabled, but there are no active tables to search.";
+  const journal = state.hasAgentNotes
+    ? "The separate Agent Notes journal has entries. Only its status is visible here."
+    : "The separate Agent Notes journal is empty.";
+  return [tables, journal].join("\n");
+}
+
+export const TABLE_SUPERVISOR_ROUTING_TEXT =
+  "The user can keep personal information about themselves or others in their saved lists and tables. " +
+  "A memory lookup does not search these records. If they could answer the request, " +
+  'use invoke_role with roleId=worker and catalogGroupIds=["tables"] for a scoped lookup. ' +
+  "Respect the user's choice of source. Searching and sharing are separate decisions. " +
+  "If the scope is unclear, ask where to look. State an access restriction only when there is evidence for it.";
+
 export const TABLE_OPERATIONS = ["catalog", "read", "note_details", "create", "rows", "schema", "delete", "trash", "restore", "notes"] as const;
 export const TABLE_READ_PAGE_SIZE = 10;
 export const TABLE_SCHEMA_PAGE_CHARS = 1_600;

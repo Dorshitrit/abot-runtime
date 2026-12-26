@@ -4,6 +4,7 @@ import type {
   LongTermMemoryRepositorySnapshot,
 } from "./contracts.js";
 import { embedLongTermMemoryTexts } from "./embedding-batches.js";
+import { projectMemoryListItem, withoutConversationWrite } from "./conversation-write.js";
 import { scoreMemory, type ScoredMemory } from "./policies/scoring.js";
 import { ensureCurrentVectorIndex, matchesEmbeddingBinding } from "./vector-index.js";
 
@@ -11,6 +12,7 @@ export async function searchRankedLongTermMemories(params: {
   repository: LongTermMemoryRepository;
   embeddings: LongTermMemoryEmbeddingClient;
   query: string;
+  forManagement?: boolean;
   context: Readonly<{
     abortSignal: AbortSignal;
     debugRequestId?: string;
@@ -41,6 +43,7 @@ export async function searchRankedLongTermMemories(params: {
   });
   return rankSnapshot({
     snapshot: indexedSnapshot,
+    forManagement: params.forManagement,
     query,
     queryVector: queryEmbedding.vectors[0]!,
     modelFingerprint: queryEmbedding.modelFingerprint,
@@ -50,6 +53,7 @@ export async function searchRankedLongTermMemories(params: {
 
 function rankSnapshot(params: {
   snapshot: LongTermMemoryRepositorySnapshot;
+  forManagement?: boolean;
   query: string;
   queryVector: readonly number[];
   modelFingerprint: string;
@@ -68,7 +72,7 @@ function rankSnapshot(params: {
         const memoryVector = vectors.get(record.id);
         return memoryVector
           ? scoreMemory({
-              record,
+              record: params.forManagement ? projectMemoryListItem(record) : withoutConversationWrite(record),
               query: params.query,
               queryVector: params.queryVector,
               memoryVector,

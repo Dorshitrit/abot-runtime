@@ -1,5 +1,4 @@
 import { runWorkerDecisionPhase } from "./decision-phase.js";
-import { isMaterializedWorkerCapabilityDecision } from "./controls-fusion-contract.js";
 import type { WorkerEvidenceAssessmentReceipt } from "./evidence-assessment.js";
 import { bindRoleApprovalWait } from "../../orchestration/role-executors/approval-continuation.js";
 import { isWorkerCapabilityApprovalWait } from "../../orchestration/worker-capabilities/approval-contracts.js";
@@ -41,6 +40,7 @@ import {
   traceWorkerCapabilityRefinementSkipped,
   traceWorkerCapabilitySelectionReopened,
 } from "./diagnostics.js";
+import { projectPendingCapabilitySelection } from "./input/capability-selection.js";
 import {
   projectWorkerPayloadDependencyInput,
   type WorkerDecisionCapabilityResumeSource,
@@ -153,7 +153,6 @@ export async function runWorkerDecision(
     }
     return decision;
   }
-  if (isMaterializedWorkerCapabilityDecision(decision)) return decision;
   if (decision.action === "invoke_capability") {
     assertGuidanceCapabilitiesInScope(options, [decision.capabilityId]);
     const guidance = (
@@ -223,14 +222,7 @@ export async function runWorkerDecision(
     return runWorkerDecision(request, {
       ...options,
       selectedCapabilityExecution: {
-        capabilityId: decision.capabilityId,
-        intent: decision.intent,
-        ...(decision.authoringObjective
-          ? { authoringObjective: decision.authoringObjective }
-          : {}),
-        ...("selectionControls" in decision && decision.selectionControls
-          ? { selectionControls: decision.selectionControls }
-          : {}),
+        ...projectPendingCapabilitySelection(decision),
         guidance,
       },
     });
@@ -259,22 +251,10 @@ export async function runWorkerDecision(
     selectedCapabilityBatchExecution: Object.freeze({
       invocations: Object.freeze(
         decision.invocations.map(
-          ({ capabilityId, intent, ...invocationSelection }) =>
+          invocation =>
             Object.freeze({
-              capabilityId,
-              intent,
-              ...(invocationSelection.authoringObjective
-                ? {
-                    authoringObjective: invocationSelection.authoringObjective,
-                  }
-                : {}),
-              ...("selectionControls" in invocationSelection &&
-              invocationSelection.selectionControls
-                ? {
-                    selectionControls: invocationSelection.selectionControls,
-                  }
-                : {}),
-              guidance: guidanceByCapabilityId.get(capabilityId) ?? "",
+              ...projectPendingCapabilitySelection(invocation),
+              guidance: guidanceByCapabilityId.get(invocation.capabilityId) ?? "",
             }),
         ),
       ),

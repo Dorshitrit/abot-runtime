@@ -23,6 +23,7 @@ function fixture(change: ChangeProjection) {
   } }));
   const controller = preserveSupervisorMemoryRoutingContext({
     project: input => [...input],
+    projectProviderMessages: input => change(input, reference),
     getStages: () => [{ compactionScope: "active_request", scopeId: "guarded-scope", prepare }],
   }, { instructionAppendix: APPENDIX, context });
   return { messages, reference, commit, prepare, controller };
@@ -42,6 +43,7 @@ test.each(invalidProjections)("$name fails before a provisional checkpoint can c
   const f = fixture(change);
   expect(isInvocationContextMessage(f.reference)).toBe(true);
   expect(isInvocationContextMessage({ ...f.reference })).toBe(false);
+  expect(() => f.controller.projectProviderMessages!(f.messages)).toThrow("supervisor_memory_routing_context_changed");
   const attempt = async () => {
     const outcome = await f.controller.getStages()[0]!.prepare(f.messages);
     if (outcome.kind === "prepared") await outcome.preparation.commit();
@@ -53,6 +55,7 @@ test.each(invalidProjections)("$name fails before a provisional checkpoint can c
 
 test("an unchanged bound reference survives preparation and the original commit runs once", async () => {
   const f = fixture(messages => [...messages]);
+  expect(f.controller.projectProviderMessages!(f.messages)[1]).toBe(f.reference);
   const outcome = await f.controller.getStages()[0]!.prepare(f.messages);
   if (outcome.kind !== "prepared") throw new Error("Expected a provisional checkpoint");
   expect(outcome.preparation.messages[1]).toBe(f.reference);

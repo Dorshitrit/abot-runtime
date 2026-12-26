@@ -251,14 +251,14 @@ describe("unified work timeline rendering", () => {
     expect(resultLabels(node)).toEqual(["4 file changes applied · Exit code 1", "Exit code 0"]);
   });
 
-  test("keeps a recorded start error, without inferring file counts or an exit code", () => {
+  test.each(["exec_sandbox_start_failed", "exec_cwd_inaccessible"])("keeps %s as a start error without inferring file counts or an exit code", (errorCode) => {
     const node = setup().render({ events: [
       event("tool.completed", 1, { tool: "exec", ok: false, executionId: "x",
-        meta: { command: "check", errorCode: "exec_sandbox_start_failed" } }),
+        meta: { command: "check", errorCode } }),
       event("tool.completed", 2, { tool: "read_file", ok: true, executionId: "y" }),
     ] });
     expect(resultLabels(node)).toEqual(["Not started", "Completed"]);
-    expect(node.textContent).toContain("exec_sandbox_start_failed");
+    expect(node.textContent).toContain(errorCode);
     expect(node.textContent).not.toMatch(/file changes applied|Exit code|Sent command/);
   });
 

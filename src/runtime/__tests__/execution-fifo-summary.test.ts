@@ -47,8 +47,12 @@ async function fifoFixture(consumer: "execution.decision" | "execution.response"
     head, call, consumer, runNotes: notebook, allowedConsumers: ["execution.decision", "execution.response"],
     steeringSnapshot: f.steering.snapshot(),
   });
-  const prepare = (messages: readonly ChatMessage[], rawLimit: number, recompactFromSources?: true) => controller().getStages()[0]!.prepare(messages, {
-    recompactFromSources,
+  const prepare = (messages: readonly ChatMessage[], rawLimit: number, recovery?: true | "cutoff") => controller().getStages()[0]!.prepare(messages, {
+    recompactFromSources: recovery ? true : undefined,
+    ...(recovery === "cutoff" ? { projectionRepair: {
+      reason: "provider_output_incomplete" as const, originalInputTokens: 2_100,
+      candidateInputTokens: 2_100, targetInputTokens: 500,
+    } } : {}),
     async assessConsumerInput(messages) {
       validateModelGatewayMessages(messages);
       const raw = messages.filter(message => message.role === "tool").length;
@@ -91,6 +95,37 @@ test("source-only decisions and the next compaction retain cross-source findings
   for (const messages of [decision, later, compact.captured[1]!, updated]) {
     expect(JSON.stringify(messages).split(findings[0]!)).toHaveLength(2);
   }
+});
+
+test("a cut decision folds new results with the verified checkpoint without replaying the prior documents", async () => {
+  const findings = ["The two prior reports disagree."];
+  const { compact, input, calls, results, prepare, controller } = await fifoFixture("execution.decision", "sources", findings);
+  const first = await prepare([
+    input[0]!, { role: "assistant", content: "", toolCalls: calls.slice(0, 2) },
+    ...results.slice(0, 2), input.at(-1)!,
+  ], 0);
+  if (first.kind !== "prepared") throw Error("Expected initial checkpoint");
+  await first.preparation.commit();
+  const prior = compact.store.get(first.preparation.scopeId)!;
+  const start = compact.captured.length;
+  const recovered = await prepare(controller().project(input), 0, "cutoff");
+  if (recovered.kind !== "prepared") throw Error("Expected incremental recovery");
+  expect(compact.captured.slice(start)).toHaveLength(1);
+  const envelope = readCompactionEnvelope(compact.captured[start]!);
+  expect(envelope).not.toHaveProperty("previousSourceDigests");
+  expect(envelope.newSources?.map(row => row.sourceKey)).toEqual(["source_2", "source_3"]);
+  expect(envelope.previousContinuation?.findings).toEqual(findings);
+  expect(envelope.newSources?.map(row => row.sourceRef)).toEqual(calls.slice(2).map(call => `tool-result:${call.callId}`));
+  expect(envelope.newSources?.map(row => JSON.parse(row.content).callArguments)).toEqual(calls.slice(2).map(call => call.arguments));
+  expect(compact.store.get(prior.scopeId)).toBe(prior);
+  await recovered.preparation.commit();
+  const next = compact.store.get(prior.scopeId)!;
+  expect(next.sourceDigests.slice(0, 2)).toEqual(prior.sourceDigests);
+  expect(next.sourceDigests.map(row => row.sourceRef)).toEqual(calls.map(call => `tool-result:${call.callId}`));
+  for (const row of next.sourceDigests) {
+    expect(compact.store.materializeSource(row.sourceRef, row.sourceFingerprint)).toBeDefined();
+  }
+  validateModelGatewayMessages(recovered.preparation.messages);
 });
 
 test("historical findings yield to new evidence under pressure without changing the checkpoint", async () => {
@@ -168,6 +203,7 @@ test("a later compaction clears the open excerpts only when committed and keeps 
   const stored = compact.store.get(second.preparation.scopeId)!;
   expect(stored.sourceDigests[0]!.digest).toContain("detail from fold 1");
   expect(stored.sourceDigests[3]!.digest).toContain("detail from fold 2");
+  expect(readCompactionEnvelope(compact.captured[1]!)).not.toHaveProperty("previousSourceDigests");
   expect(JSON.stringify(compact.captured[1])).not.toContain("detail from fold");
 });
 

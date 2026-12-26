@@ -46,7 +46,7 @@ test("setup selections wait for Apply to finish, then a newer editable connectio
   });
   const requireMutationIdle = () => fixture.registry.requirePluginMutationIdle(routes.isApplying, true);
   const select = (selected: string) => setSetupPluginEnabled({ ...fixture, requireMutationIdle },
-    { pluginId: "json-inspector", enabled: false }, selected);
+    { pluginId: "local-search", enabled: false }, selected);
   const completion = routes.applyAndComplete(() => fixture.registry.applyConfiguration());
   let newer: string;
   try {
@@ -63,7 +63,7 @@ test("setup selections wait for Apply to finish, then a newer editable connectio
   expect(await completion).toMatchObject({ status: "restart_required" });
   expect(newer).not.toBe(revision);
   await expect(select(newer)).resolves.toMatchObject({ restartRequired: true });
-  expect((await fixture.readConfig()).plugins.disabledPluginIds).toContain("json-inspector");
+  expect((await fixture.readConfig()).plugins.disabledPluginIds).toContain("local-search");
 });
 
 async function saveRunner(profileId: string, timeoutMs = 12345) {

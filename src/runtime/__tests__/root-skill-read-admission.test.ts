@@ -110,10 +110,10 @@ test("uses full restored ledger identities beyond 32 entries and preserves histo
   });
   await commit(restored, {
     authority: "runtime", type: "settle_capability_execution", callId: "call-2",
-    executionId: "capability-execution-1", outcome: "succeeded", observedEffect: "observation",
+    executionId: "capability-execution-1", outcome: "succeeded",
     summary: "Read the target.", exactResult: {
       kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true,
-      payload: { outcome: "succeeded", observedEffect: "observation", summary: "Read the target." },
+      payload: { outcome: "succeeded", summary: "Read the target." },
     },
   });
   await commit(restored, {

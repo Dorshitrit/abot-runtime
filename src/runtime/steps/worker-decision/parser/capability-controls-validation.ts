@@ -11,10 +11,7 @@ import {
 } from "../../../orchestration/worker-capabilities/index.js";
 import { readWorkerDecisionRecord } from "./decision-shape-validation.js";
 import type { CapabilityInvocationValidationInput } from "./validation-contract.js";
-import {
-  createWorkerDecisionIssue,
-  hasObservationOnlyCapabilityMismatch,
-} from "./validation-contract.js";
+import { createWorkerDecisionIssue } from "./validation-contract.js";
 
 export function partitionSelectedCapabilityControls(
   selectedCapability: WorkerCapabilityDescriptor | undefined,
@@ -43,9 +40,6 @@ export function validateCapabilitySelectionControls(
   issues: WorkerDecisionValidationIssue[],
 ): WorkerCapabilityControls | undefined {
   if (!selectedCapability) return undefined;
-  if (hasObservationOnlyCapabilityMismatch(params, selectedCapability)) {
-    return undefined;
-  }
   if (!controlsPartition) return undefined;
   if (params.decisionPhase !== "capability_selection") return undefined;
   if (controlsPartition.selectionControlIds.length === 0) return undefined;
@@ -79,10 +73,6 @@ export function validateCapabilityExecutionControls(
   issues: WorkerDecisionValidationIssue[],
 ): WorkerCapabilityControls | undefined {
   if (!selectedCapability) {
-    reportNonObjectExecutionControls(params, issues);
-    return undefined;
-  }
-  if (hasObservationOnlyCapabilityMismatch(params, selectedCapability)) {
     reportNonObjectExecutionControls(params, issues);
     return undefined;
   }

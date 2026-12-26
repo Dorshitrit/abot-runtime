@@ -1092,7 +1092,6 @@ describe("neutral Worker capability payload author", () => {
         capabilityId: "inspect_system_state",
         declaredEffect: "observation" as const,
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         assessment: { content: hostileSummary },
         adapterResult: testAdapterResult("prior-success"),
       },
@@ -1103,7 +1102,6 @@ describe("neutral Worker capability payload author", () => {
         capabilityId: "inspect_system_state",
         declaredEffect: "observation" as const,
         outcome: "failed" as const,
-        observedEffect: "none" as const,
         assessment: { content: "A second bounded observation failed." },
         adapterResult: testAdapterResult("prior-failure", false),
       },
@@ -1165,7 +1163,6 @@ describe("neutral Worker capability payload author", () => {
       capabilityId: "inspect_system_state",
       declaredEffect: "observation" as const,
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       assessment: { summary, content },
       adapterResult: testAdapterResult("standard-reference"),
     });
@@ -1257,7 +1254,6 @@ describe("neutral Worker capability payload author", () => {
       capabilityId: "inspect_system_state",
       declaredEffect: "observation" as const,
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       assessment: { summary, content: content[index]! },
       adapterResult: testAdapterResult(`target-only-${index + 1}`),
     }));
@@ -1475,7 +1471,6 @@ describe("neutral Worker capability payload author", () => {
             capabilityId: "inspect_system_state",
             declaredEffect: "observation",
             outcome: "succeeded",
-            observedEffect: "observation",
             assessment: { content: "Observed one value." },
           } as never,
         ],
@@ -1614,7 +1609,6 @@ describe("neutral Worker capability payload author", () => {
           capabilityId: "inspect_system_state",
           declaredEffect: "observation" as const,
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           assessment: { content: settledSecret },
           adapterResult: testAdapterResult("logging-evidence"),
         },
@@ -1675,7 +1669,7 @@ describe("neutral Worker capability payload author", () => {
     const priorUser = "  Prepare the requested note.  ";
     const priorAssistant = "  Exact prior note body\nwith spacing.  ";
     const semanticDigest =
-      "MID-FACT-01-954 and FINAL-MARKER-01-4204 from evidence/source-01.md";
+      "Note ref A17 and receipt ref B42 from documents/archive-notes.md";
     const contextCompactionStore = createRequestContextCompactionStore();
     const checkpoint = commitPayloadSemanticCheckpoint(contextCompactionStore, {
       requestId: "request-bound-payload",
@@ -2028,7 +2022,6 @@ describe("neutral Worker capability payload author", () => {
       capabilityId: "write_complete_file",
       declaredEffect: "mutation" as const,
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       assessment: { summary: "Updated sandbox/exact.json.", content: exactContent },
       adapterResult: testAdapterResult("exact-related"),
       references: Object.freeze([
@@ -2045,7 +2038,6 @@ describe("neutral Worker capability payload author", () => {
       capabilityId: "write_complete_file",
       declaredEffect: "mutation" as const,
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       assessment: { summary: "Updated sandbox/snapshot.txt.", content: snapshotContent },
       adapterResult: testAdapterResult("snapshot-related"),
       references: Object.freeze([
@@ -2173,7 +2165,6 @@ describe("neutral Worker capability payload author", () => {
       capabilityId: "inspect_system_state",
       declaredEffect: "observation" as const,
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       assessment: { summary: "Observed the exact current target.", content: targetContent },
       adapterResult: testAdapterResult("current-target"),
       references: Object.freeze([
@@ -2273,7 +2264,6 @@ describe("neutral Worker capability payload author", () => {
       capabilityId: "write_complete_file",
       declaredEffect: "mutation" as const,
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       assessment: { summary: "Updated the related target.", content: sharedContent },
       adapterResult: testAdapterResult("mismatched-provenance"),
       references: Object.freeze([
@@ -2501,7 +2491,6 @@ describe("neutral Worker capability payload author", () => {
             capabilityId: "inspect_system_state",
             declaredEffect: "observation",
             outcome: "succeeded",
-            observedEffect: "observation",
             assessment: { content: `first:${"a".repeat(2_500)}` },
             adapterResult: testAdapterResult("budget-first"),
           },
@@ -2512,7 +2501,6 @@ describe("neutral Worker capability payload author", () => {
             capabilityId: "inspect_system_state",
             declaredEffect: "observation",
             outcome: "succeeded",
-            observedEffect: "observation",
             assessment: { content: `second:${"b".repeat(2_500)}` },
             adapterResult: testAdapterResult("budget-second"),
           },

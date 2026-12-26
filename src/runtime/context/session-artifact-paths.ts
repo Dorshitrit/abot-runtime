@@ -12,7 +12,7 @@ export type SessionArtifactPathsCapsule = Readonly<{
   representation: "verbatim_settled_tool_target";
   applicability:
     | "selected_capability_runtime_path_control_authoring_refinement_only"
-    | "supervisor_objective_and_working_directory_reference_only";
+    | "supervisor_objective_reference_only";
   nonAuthority: Readonly<{
     addsUserIntent: false;
     addsPendingWork: false;

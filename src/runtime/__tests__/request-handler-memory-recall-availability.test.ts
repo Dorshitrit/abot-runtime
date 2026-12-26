@@ -20,7 +20,6 @@ import {
   createRuntimeConfig,
   disposeCompositionFixtures,
 } from "./support/runtime-composition-fixture.js";
-import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(async () => {
@@ -43,7 +42,6 @@ test.each([
       classifyProcedure: () => ({ requiresProcedure: true }),
       delegate: () => ({ action: "invoke_role", roleId: "worker", objective: "Identify the stored preference needed for the answer." }),
       decide(input) {
-        if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
         if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
         if (input.modelStep === "worker.result") return "The root needs the user's stored preference.";
         const recallOffered = JSON.stringify(input.format).includes(

@@ -44,7 +44,7 @@ async function settle(f: Fixture, summary: string, output = body, generic = fals
   await f.commit({
     authority: "runtime", type: "settle_capability_execution",
     callId: call.callId, executionId: execution.executionId,
-    outcome: "succeeded", observedEffect: "observation", summary, exactResult,
+    outcome: "succeeded", summary, exactResult,
   });
   return f.ledger.current().state.capabilityExecutions.at(-1)!;
 }
@@ -97,7 +97,7 @@ test("decision and response budget one exact copy while canonical source bytes s
     expect(result).not.toHaveProperty("summary");
     expect(result.adapterResult).toEqual(execution.exactResult);
     expect(result).toMatchObject({
-      executionId: execution.executionId, outcome: "succeeded", observedEffect: "observation",
+      executionId: execution.executionId, outcome: "succeeded"
     });
     expect(message.content.split(body)).toHaveLength(2);
     expect(() => validateModelGatewayMessages(input.messages)).not.toThrow();
@@ -143,27 +143,28 @@ test.each([
   expect(JSON.parse(buildExecutionCapabilityResultMessage(head, execution).content).result.assessment).toEqual({ content: summary });
 });
 
-test.each(["other results ".repeat(50), ""])("retains a distinct caveat when the evidence behind it is hidden (case %#)", async hidden => {
+test.each(["other results ".repeat(50), ""])("retains a distinct caveat alongside the full evidence in both views (case %#)", async detail => {
   const prefix = "x".repeat(512);
-  const output = prefix + hidden + " backup_verified=true";
-  const summary = prefix + hidden + " backup_verified=false";
+  const preview = "backup_verified=true";
+  const output = prefix + detail + " " + preview;
+  const summary = prefix + detail + " backup_verified=false";
   const f = await createControlsEvidenceFixture();
-  const execution = await settle(f, summary, output);
+  const execution = await settle(f, summary, output, false, preview);
   const head = f.ledger.current();
   const call = activeEvidenceCall(head);
-  const budget = { tokens: 256 };
-  const agent = resultMessage(buildExecutionContinuationMessages(head, call, [], [], budget));
+  const agent = resultMessage(buildExecutionContinuationMessages(head, call));
   const original = buildExecutionCapabilityResultSource(head, execution);
-  const compactor = createExecutionResultSourceInputProjection(head, call.callId, budget)(original);
+  const compactor = createExecutionResultSourceInputProjection(head, call.callId)(original);
   const compactorResult = JSON.parse(JSON.parse(compactor.content).content).result;
   expect(compactorResult.assessment).toEqual({ content: summary });
   expect(compactorResult.adapterResult).toEqual(JSON.parse(agent.content).result.adapterResult);
   const view = JSON.parse(agent.content).result;
-  const shown = view.adapterResult.result.content;
-  expect(shown).toBe(prefix);
+  expect(view.adapterResult.result.content).toBe(output);
+  expect(view.adapterResult.result.data.eventMeta).not.toHaveProperty("outputPreview");
   expect(view.assessment).toEqual({ content: summary });
   expect(JSON.parse(JSON.parse(original.content).content).result).toMatchObject({
-    assessment: { content: summary }, adapterResult: { result: { content: output } },
+    assessment: { content: summary },
+    adapterResult: { result: { content: output, data: { eventMeta: { outputPreview: preview } } } },
   });
 });
 

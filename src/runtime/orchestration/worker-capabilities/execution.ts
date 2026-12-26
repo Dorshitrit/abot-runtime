@@ -125,7 +125,7 @@ export async function executeBoundWorkerCapabilityBatch<TContext>(params: {
   executionFreshness?: WorkerCapabilityExecutionFreshness;
   approvalGate?: CapabilityApprovalGate;
 }): Promise<WorkerCapabilityBatchAttemptReference> {
-  if (!isExecutableObservationBatch(params.invocations)) {
+  if (params.invocations.length < 2) {
     throw new Error("worker_capability_batch_invalid");
   }
   for (const { adapter } of params.invocations) {
@@ -242,15 +242,4 @@ function projectSingleAttemptAsBatch(
   return Object.freeze({
     executionIds: Object.freeze([result.executionId]),
   });
-}
-
-function isExecutableObservationBatch<TContext>(
-  invocations: readonly Readonly<{
-    adapter: WorkerCapabilityAdapter<TContext>;
-  }>[],
-): boolean {
-  if (invocations.length < 2) return false;
-  return invocations.every(
-    ({ adapter }) => adapter.descriptor.effect === "observation",
-  );
 }

@@ -1,5 +1,4 @@
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
-import type { RuntimeFilesystemScope } from "../../context/runtime-filesystem-scope.js";
 import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema.js";
 import type { StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import { createStructuredDecisionEnvelopeSchema, readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
@@ -9,7 +8,6 @@ import { parseSupervisorDecisionOutput } from "./parser.js";
 import { createSupervisorPresentationFormat, parseSupervisorPresentationOutput, type SupervisorPresentation, type SupervisorPresentationOptions } from "./presentation.js";
 import { createSupervisorProcedureGateFormat, parseSupervisorProcedureGateOutput, type SupervisorProcedureGateDecision } from "./procedure-gate.js";
 import { createSupervisorSkillSelectionFormat, parseSupervisorSkillSelectionOutput, type SupervisorSkillSelection } from "./skill-selection.js";
-import { createSupervisorWorkingDirectoryFormat, mergeSupervisorWorkingDirectory, parseSupervisorWorkingDirectoryOutput } from "./working-directory.js";
 
 export type FusedSupervisorEntry = Readonly<{
   presentation: SupervisorPresentation;
@@ -48,33 +46,17 @@ export function parseFusedSupervisorEntry(text: string, eligibleIds: readonly st
 type FusedRoutingOptions = Parameters<typeof createSupervisorDecisionFormat>[0] & SupervisorPresentationOptions;
 
 export function createFusedSupervisorRoutingFormat(options: FusedRoutingOptions): ModelGatewayJsonSchemaFormat {
-  const directory = createSupervisorWorkingDirectoryFormat().schema.properties as Record<string, unknown>;
-  const variants = decisionVariants(createSupervisorDecisionFormat({ ...options, includeResponseRecommendation: true })).map((variant) => {
-    const properties = variant.properties as Record<string, { enum?: string[] }>;
-    if (!properties.action?.enum?.includes("invoke_role")) return variant;
-    return {
-      ...variant,
-      properties: { ...properties, workingDirectory: directory.workingDirectory },
-      required: [...variant.required as string[], "workingDirectory"],
-    };
-  });
-  return fusedFormat("supervisor_fused_routing", variants);
+  return { ...createSupervisorDecisionFormat({ ...options, includeResponseRecommendation: true }), name: "supervisor_fused_routing" };
 }
 
-export function parseFusedSupervisorRouting(text: string, options: FusedRoutingOptions, filesystemScope?: RuntimeFilesystemScope): StructuredModelParseResult<SupervisorDecision> {
-  const record = decodeDecision(text);
-  if (!record) return invalidFusedDecision("supervisor_fused_routing_invalid");
-  const invokesRole = record.action === "invoke_role";
-  const { workingDirectory, ...routing } = record;
-  if (!invokesRole && Object.hasOwn(record, "workingDirectory")) return invalidFusedDecision("supervisor_fused_directory_unexpected");
-  const accepted = parseSupervisorDecisionOutput(JSON.stringify({ decision: invokesRole ? routing : record }), { ...options, includeResponseRecommendation: true });
+export function parseFusedSupervisorRouting(text: string, options: FusedRoutingOptions): StructuredModelParseResult<SupervisorDecision> {
+  const accepted = parseSupervisorDecisionOutput(text, { ...options, includeResponseRecommendation: true });
   if (!accepted.ok) return accepted;
-  if (accepted.decision.action === "respond" || accepted.decision.action === "recall_memory") return { ok: true, decision: accepted.decision };
-  if (accepted.decision.action !== "invoke_role") return invalidFusedDecision("supervisor_fused_action_invalid");
-  if (accepted.decision.roleId !== "worker" && accepted.decision.roleId !== "planner") return invalidFusedDecision("supervisor_fused_role_invalid");
-  const directory = parseSupervisorWorkingDirectoryOutput(JSON.stringify({ workingDirectory }), { filesystemScope });
-  if (!directory.ok) return directory;
-  return { ok: true, decision: mergeSupervisorWorkingDirectory(accepted.decision, directory.decision) };
+  const { decision } = accepted;
+  if (decision.action === "respond" || decision.action === "recall_memory") return { ok: true, decision };
+  if (decision.action !== "invoke_role") return invalidFusedDecision("supervisor_fused_action_invalid");
+  if (decision.roleId !== "worker" && decision.roleId !== "planner") return invalidFusedDecision("supervisor_fused_role_invalid");
+  return { ok: true, decision };
 }
 
 function decisionVariants(format: ModelGatewayJsonSchemaFormat): Record<string, unknown>[] {

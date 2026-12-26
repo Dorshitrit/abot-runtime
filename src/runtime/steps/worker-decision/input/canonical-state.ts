@@ -2,7 +2,6 @@ import {
   isToolCatalogGroupId,
   type ToolCatalogGroup,
 } from "../../../../capabilities/tool-types.js";
-import { isToolControlsRefinement } from "../../../../capabilities/controls-refinement.js";
 import {
   isRoleCapabilityId,
   projectRoleCallAssignmentScope,
@@ -173,7 +172,7 @@ export function projectCapabilities(
       typeof descriptor !== "object" ||
       descriptor === null ||
       !Object.isFrozen(descriptor) ||
-      descriptorKeys.length < 5 ||
+      descriptorKeys.length < 4 ||
       descriptorKeys.length > 10 ||
       descriptorKeys.some(
         (key) =>
@@ -193,11 +192,11 @@ export function projectCapabilities(
       typeof descriptor.summary !== "string" ||
       descriptor.summary.trim().length === 0 ||
       descriptor.summary.length > WORKER_CAPABILITY_SUMMARY_MAX_LENGTH ||
-      (descriptor.effect !== "observation" &&
+      (descriptor.effect !== undefined && descriptor.effect !== "observation" &&
         descriptor.effect !== "mutation" &&
         descriptor.effect !== "mixed") ||
       (descriptor.controlsRefinement !== undefined &&
-        !isToolControlsRefinement(descriptor.controlsRefinement)) ||
+        descriptor.controlsRefinement !== "mechanical_when_complete") ||
       (descriptor.requiresPayloadAuthoringObjective !== undefined &&
         descriptor.requiresPayloadAuthoringObjective !== true) ||
       !Array.isArray(descriptor.catalogGroups) ||
@@ -253,7 +252,7 @@ export function projectCapabilities(
     return Object.freeze({
       capabilityId: descriptor.capabilityId,
       summary: descriptor.summary,
-      effect: descriptor.effect,
+      ...(descriptor.effect ? { effect: descriptor.effect } : {}),
       controls: controls.value,
       ...(documentation.value
         ? { controlDocumentation: documentation.value }

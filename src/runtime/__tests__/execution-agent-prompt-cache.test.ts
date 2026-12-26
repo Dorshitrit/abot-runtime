@@ -3,7 +3,10 @@ import { buildOpenAIResponsesPayload } from "../../model-gateway/providers/opena
 import { validateModelGatewayMessages } from "../../model-gateway/message-contract.js";
 import type { RequestExecutionScope } from "../request/execution-scope.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
-import { EXECUTION_LOOKUP_GUIDANCE } from "../steps/execution-agent/evidence-reuse-instructions.js";
+import {
+  EXECUTION_EVIDENCE_REUSE_INSTRUCTIONS,
+  EXECUTION_LOOKUP_GUIDANCE,
+} from "../steps/execution-agent/evidence-reuse-instructions.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { activeEvidenceCall, createControlsEvidenceFixture, runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
 import { executionPrefixCachePolicy } from "./support/execution-prefix-cache-fixture.js";
@@ -132,15 +135,19 @@ describe("EA provider prompt cache contract", () => {
     const after = buildExecutionAgentInput(fixture.request, {
       head, call: activeEvidenceCall(head), steeringSnapshot: fixture.steering.snapshot(),
       includeAcknowledgement: false, includeTitle: false, allowPlanner: true, allowAuditor: true,
-      observationGuidance: [],
+      decisionGuidance: [],
     });
     expect(after.messages[0]).toEqual(before.messages[0]);
     expect(after.format).toEqual(before.format);
-    expect(after.messages.findIndex(({ content }) => content === fixture.request.prompt)).toBeLessThan(
-      after.messages.indexOf(after.promptCacheBoundaryBeforeMessage!),
-    );
-    const dynamicSystem = after.messages.slice(1).filter(({ role }) => role === "system");
-    expect(dynamicSystem.length).toBeGreaterThan(0);
-    expect(dynamicSystem.some(({ content }) => content.includes("Use the latest supplied continuation checkpoint"))).toBe(true);
+    const user = after.messages.findIndex(({ role, content }) =>
+      role === "user" && content === fixture.request.prompt);
+    expect(user).toBeGreaterThan(0);
+    expect(user).toBeLessThan(after.messages.indexOf(after.promptCacheBoundaryBeforeMessage!));
+    const guidance = EXECUTION_EVIDENCE_REUSE_INSTRUCTIONS.trim();
+    expect(guidance).not.toBe("");
+    const carriers = after.messages.filter(({ content }) => content.includes(guidance));
+    expect(carriers).toHaveLength(1);
+    expect(carriers[0]?.role).toBe("system");
+    expect(after.messages.indexOf(carriers[0]!)).toBeGreaterThan(user);
   });
 });

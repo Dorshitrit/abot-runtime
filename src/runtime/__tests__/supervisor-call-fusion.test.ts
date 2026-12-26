@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { createRequestExecutionScope } from "../request/execution-scope.js";
 import { runRequestRunner } from "../request/runner.js";
-import { parseFusedSupervisorRouting } from "../steps/supervisor-decision/fused-contracts.js";
+import { createFusedSupervisorRoutingFormat, parseFusedSupervisorRouting } from "../steps/supervisor-decision/fused-contracts.js";
 import { createMemoryRecallHarness, FINAL_RESPONSE } from "./support/memory-recall-runner.js";
 import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 
@@ -60,13 +60,14 @@ test("executes the actual Skill read before offering combined routing", async ()
     .toEqual(["supervisor_fused_entry", "supervisor_fused_routing", "supervisor.response"]);
 });
 
-test("accepts delegation only with the canonical directory and offered scope", () => {
+test("delegates with the offered scope and no model-selected directory", () => {
   const options = {
     includeAcknowledgement: false, includeTitle: false,
     allowedRoleIds: ["worker"] as const,
     availableWorkerCapabilityCatalog: [{ groupId: "web", summary: "Observe external sources.", memberCount: 1, effects: ["observation"] as const }],
   };
-  const decision = { action: "invoke_role", roleId: "worker", objective: "Observe current source facts.", workerCapabilityScope: { catalogGroupIds: ["web"] }, workingDirectory: "." };
+  const decision = { action: "invoke_role", roleId: "worker", objective: "Observe current source facts.", workerCapabilityScope: { catalogGroupIds: ["web"] } };
+  expect(JSON.stringify(createFusedSupervisorRoutingFormat(options).schema)).not.toContain("workingDirectory");
   expect(parseFusedSupervisorRouting(JSON.stringify({ decision }), options)).toMatchObject({ ok: true, decision });
   expect(parseFusedSupervisorRouting(JSON.stringify({ decision: { ...decision, workingDirectory: "../outside" } }), options).ok).toBe(false);
   expect(parseFusedSupervisorRouting(JSON.stringify({ decision: { ...decision, workerCapabilityScope: { catalogGroupIds: ["other"] } } }), options).ok).toBe(false);

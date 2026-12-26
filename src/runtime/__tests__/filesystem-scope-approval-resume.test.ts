@@ -93,9 +93,14 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       },
       implementation: execute,
     };
+    const base = policy === "execution-agent-v1" ? "LUNA" : null;
+    const path = base ? "approved.txt" : "LUNA/approved.txt";
     const model = createExecApprovalScript(
       policy,
-      [{ capabilityId: "save_file", controls: { path: "approved.txt" } }],
+      [{
+        capabilityId: "save_file", controls: { path },
+        ...(policy === "supervisor-worker-v1" ? { operationObjective: `Save the marker at ${path}.` } : {}),
+      }],
       "write",
     );
     const invoke = model.invoke.getMockImplementation()!;
@@ -113,6 +118,9 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
           expect(JSON.stringify(input.format)).toContain(JSON.stringify(capabilityId));
         }
         expect(offer).not.toHaveProperty("latestSearch");
+        expect(offer?.searchHistory).toEqual({ attemptsThisRequest: 2, recent: [
+          { query: "marker", returned: 3, attempts: 1 }, { query: "unmatched", returned: 0, attempts: 1 },
+        ] });
         expect(JSON.stringify(input.format)).not.toContain('"inspect_archive"');
         expect(JSON.stringify(input.format)).not.toContain('"keepToolIds"');
       }
@@ -121,16 +129,11 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         requestedMissingTool = true;
         return { text: JSON.stringify({ decision: { action: "search_tools", query: "unmatched" } }), meta: {} };
       }
-      const directorySelection =
-        typeof input.format === "object" &&
-        input.format?.name === "supervisor_fused_routing";
-      if (directorySelection) {
-        assertFilesystemScope(input, originalRoot, null, true, {});
-      } else if (
+      if (
         input.modelStep === "capability.controls" ||
         ["worker.evidence", "worker.decision", "worker.result"].includes(input.modelStep!)
       ) {
-        assertFilesystemScope(input, originalRoot, "LUNA", false, {
+        assertFilesystemScope(input, originalRoot, base, false, {
           save_file: ["path"],
         });
       } else if (input.modelStep === "execution.decision") {
@@ -151,11 +154,11 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         else expect(capsules(input, RUNTIME_FILESYSTEM_SCOPE_KIND)).toEqual([]);
       } else expect(capsules(input, RUNTIME_FILESYSTEM_SCOPE_KIND)).toEqual([]);
       const result = await invoke(input);
-      if (!directorySelection && input.modelStep !== "execution.decision") return result;
+      if (input.modelStep !== "execution.decision") return result;
       const parsed = JSON.parse(result.text);
       const selected = parsed.decision;
       if (selected.action === "search_tools") selected.query = "marker";
-      if (input.modelStep === "execution.decision" && selected.action === "invoke_capability") {
+      if (selected.action === "invoke_capability") {
         expect(offer).toMatchObject({ latestSearch: { query: "unmatched", outcome: "no_matches" } });
         expect(JSON.stringify(input.format)).not.toContain('"keepToolIds"');
       }
@@ -261,7 +264,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       );
       expect(resumedScopes.length).toBeGreaterThan(0);
       for (const scope of resumedScopes) {
-        expect(scope).toMatchObject({ agentWorkRoot: originalRoot, workingDirectory: "LUNA" });
+        expect(scope).toMatchObject({ agentWorkRoot: originalRoot, workingDirectory: base });
         expect((scope.applicability as Record<string, unknown>).pathControls)
           .toEqual({ save_file: ["path"] });
       }
@@ -276,7 +279,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
         model.invoke.mock.calls.filter(
           ([input]) => input.modelStep === "capability.controls",
         ),
-      ).toHaveLength(1);
+      ).toHaveLength(policy === "execution-agent-v1" ? 0 : 1);
       expect(
         await resumed.call("request.approvals", ["filesystem-session"], peer),
       ).toEqual([]);

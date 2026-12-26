@@ -74,7 +74,7 @@ export function assertFilesystemScope(
 export async function filesystemScopeFixture(
   policy: RequestExecutionPolicyId,
   capacity = 32_000,
-  pluginAllow: readonly string[] = ["filesystem.write_file"],
+  pluginAllow: readonly string[] = [],
   sandboxAgentWorkDir?: string,
 ) {
   const base = await createProjectFixture();
@@ -90,7 +90,7 @@ export async function filesystemScopeFixture(
       enabled: false,
       rotation: { maxFileSizeMb: 1, maxFiles: 1, maxAgeDays: 1 },
     },
-    plugins: { enabled: true, allow: [...pluginAllow] },
+    plugins: { enabled: pluginAllow.length > 0, allow: [...pluginAllow] },
     models: {
       defaults: { profileId: "scripted" },
       providers: { injected: { type: "openai" } },

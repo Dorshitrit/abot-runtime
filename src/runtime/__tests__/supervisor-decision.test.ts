@@ -1,4 +1,3 @@
-import { readOpeningRepairInstruction } from "./support/repair-attempt-instruction.js";
 import { withSupervisorPreparation } from "./support/supervisor-model-phases.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ModelGatewayAttachment } from "../../model-gateway/types.js";
@@ -14,7 +13,6 @@ import {
 } from "./support/request-execution-scope.js";
 import type { ModelGatewayClient } from "../ports.js";
 import { createRequestSteeringInbox } from "../request/request-steering.js";
-import { ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH } from "../orchestration/role-calls/index.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -28,15 +26,9 @@ import { createPlannerDecisionFormat } from "../steps/planner-decision/format.js
 import {
   buildSupervisorDecisionInput as buildSupervisorDecisionInputCore,
   buildSupervisorDecisionInstructions,
-  buildSupervisorWorkingDirectoryInput,
-  buildSupervisorWorkingDirectoryInstructions,
   createSupervisorDecisionFormat,
-  createSupervisorWorkingDirectoryFormat,
-  mergeSupervisorWorkingDirectory,
   parseSupervisorDecisionOutput,
-  parseSupervisorWorkingDirectoryOutput,
   runSupervisorDecision,
-  SUPERVISOR_FROZEN_INVOCATION_KIND,
   SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH,
   SUPERVISOR_DECISION_MODEL_STEP,
   SUPERVISOR_DELEGATE_ROLE_IDS,
@@ -59,7 +51,6 @@ const REQUEST_TOOL_RESULTS = Object.freeze({
       capabilityId: "example.observe",
       declaredEffect: "observation",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "One request-wide observation.",
     }),
   ]),
@@ -519,215 +510,6 @@ describe("Supervisor decision feasibility contract", () => {
         }),
       ]),
     });
-  });
-
-  test("keeps workingDirectory in one strict second phase and freezes the merge", () => {
-    const format = createSupervisorWorkingDirectoryFormat();
-    expect(format).toMatchObject({
-      type: "json_schema",
-      name: "supervisor_working_directory",
-      strict: true,
-      schema: {
-        type: "object",
-        required: ["workingDirectory"],
-        additionalProperties: false,
-        properties: {
-          workingDirectory: {
-            type: "string",
-            minLength: 1,
-            maxLength: ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
-          },
-        },
-      },
-    });
-    expect(format.postValidatedSchemaConstraints).toEqual([
-      {
-        keyword: "maxLength",
-        path: "/properties/workingDirectory/maxLength",
-      },
-    ]);
-
-    const scope = parseSupervisorWorkingDirectoryOutput(
-      JSON.stringify({ workingDirectory: "  projects\\demo//./src  " }),
-    );
-    expect(scope).toEqual({
-      ok: true,
-      decision: { workingDirectory: "projects/demo/src" },
-    });
-    expect(Object.isFrozen(scope.ok && scope.decision)).toBe(true);
-
-    const frozenRouting = parseSupervisorDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Apply the bounded project mutation.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-        acknowledgement: "Starting the bounded project update.",
-        title: "Project update",
-      }),
-      {
-        includeAcknowledgement: true,
-        includeTitle: true,
-        allowedRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      },
-    );
-    expect(frozenRouting.ok).toBe(true);
-    if (!frozenRouting.ok || !scope.ok) return;
-    const merged = mergeSupervisorWorkingDirectory(
-      frozenRouting.decision as Extract<
-        typeof frozenRouting.decision,
-        { action: "invoke_role"; roleId: "worker" }
-      >,
-      scope.decision,
-    );
-    expect(merged).toEqual({
-      action: "invoke_role",
-      roleId: "worker",
-      objective: "Apply the bounded project mutation.",
-      workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      acknowledgement: "Starting the bounded project update.",
-      title: "Project update",
-      workingDirectory: "projects/demo/src",
-    });
-    expect(Object.isFrozen(merged)).toBe(true);
-    expect(
-      merged.action === "invoke_role" &&
-        merged.roleId === "worker" &&
-        Object.isFrozen(merged.workerCapabilityScope),
-    ).toBe(true);
-
-    for (const invalid of [
-      {},
-      { workingDirectory: "../outside" },
-      { workingDirectory: "/absolute" },
-      { workingDirectory: "C:\\absolute" },
-      {
-        workingDirectory: "x".repeat(
-          ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH + 1,
-        ),
-      },
-      { workingDirectory: WORKING_DIRECTORY, roleId: "reviewer" },
-    ]) {
-      expect(
-        parseSupervisorWorkingDirectoryOutput(JSON.stringify(invalid)),
-      ).toMatchObject({
-        ok: false,
-      });
-    }
-    expect(
-      parseSupervisorDecisionOutput(
-        decisionText({
-          action: "invoke_role",
-          roleId: "planner",
-          objective: "Coordinate the bounded outcome.",
-          workingDirectory: WORKING_DIRECTORY,
-        }),
-      ),
-    ).toMatchObject({
-      ok: false,
-      issues: expect.arrayContaining([
-        expect.objectContaining({ code: "supervisor_decision_shape_invalid" }),
-      ]),
-    });
-  });
-
-  test("projects the exact routing context and frozen invocation into the working-directory phase", () => {
-    const objective =
-      "Update the existing project at projects/supervisor-owned and keep its connected artifacts intact.";
-    const source = buildSupervisorDecisionInput(
-      createRequest({
-        prompt:
-          "Update the existing project and preserve its current behavior.",
-        historyMessages: [
-          {
-            id: "history-1",
-            role: "user",
-            content: "The project is projects/supervisor-owned.",
-            createdAt: "2026-08-10T00:00:00.000Z",
-          },
-        ],
-      }),
-      {
-        toolResults: REQUEST_TOOL_RESULTS,
-        diagnostic: {
-          requestId: "scope-input-request",
-          modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-          decisionPhase: "routing",
-          rootCallId: "call-1",
-          callId: "call-1",
-          parentCallId: null,
-          depth: 0,
-          invocationAttempt: 2,
-        },
-        resume: {
-          callerCallId: "call-1",
-          invocationAttempt: 2,
-          returnedChildCallId: "call-2",
-          returnedResultRef: "result-1",
-          completedChildren: [
-            {
-              callerCallId: "call-1",
-              childCallId: "call-2",
-              resultRef: "result-1",
-              roleId: "researcher",
-              objective: "Identify the relevant existing project.",
-              dependencyResultRefs: [],
-              outcome: "completed",
-              summary: "The exact project was identified.",
-            },
-          ],
-        },
-      },
-    );
-    const frozenDecision = Object.freeze({
-      action: "invoke_role" as const,
-      roleId: "planner" as const,
-      objective,
-      acknowledgement: "I will update the existing project.",
-      title: "Project update",
-    });
-    const scope = buildSupervisorWorkingDirectoryInput(source.context, {
-      frozenDecision,
-      diagnostic: {
-        requestId: "scope-input-request",
-        modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-        decisionPhase: "working_directory",
-        rootCallId: "call-1",
-        callId: "call-1",
-        parentCallId: null,
-        depth: 0,
-        invocationAttempt: 2,
-      },
-    });
-
-    expect(scope.messages.slice(1, -1)).toEqual(
-      source.context.messages.slice(1),
-    );
-    expect(scope.messages[0]?.content).toBe(
-      buildSupervisorWorkingDirectoryInstructions(),
-    );
-    expect(JSON.parse(scope.messages.at(-1)!.content)).toEqual({
-      kind: SUPERVISOR_FROZEN_INVOCATION_KIND,
-      authority: "canonical_runtime_state",
-      roleId: "planner",
-      objective,
-    });
-    expect(JSON.stringify(scope.format.schema)).not.toContain("roleId");
-    expect(JSON.stringify(scope.format.schema)).not.toContain("objective");
-    expect(JSON.stringify(scope.format.schema)).not.toContain(
-      "workerCapabilityScope",
-    );
-    expect(
-      scope.messages.some((message) =>
-        message.content.includes("runtime_child_result"),
-      ),
-    ).toBe(true);
-    expect(
-      scope.messages.some((message) =>
-        message.content.includes("runtime_request_tool_results_v1"),
-      ),
-    ).toBe(true);
   });
 
   test("projects only mechanically available child roles and supports a respond-only boundary", () => {
@@ -1555,8 +1337,6 @@ describe("Supervisor decision feasibility contract", () => {
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const secretPrompt = "PROMPT_SECRET_SHOULD_NOT_BE_LOGGED";
     const secretObjective = "OBJECTIVE_SECRET_SHOULD_NOT_BE_LOGGED";
-    const secretWorkingDirectory =
-      "projects/WORKING_DIRECTORY_SECRET_SHOULD_NOT_BE_LOGGED";
     const secretAcknowledgement =
       "ACKNOWLEDGEMENT_SECRET_SHOULD_NOT_BE_LOGGED".repeat(8);
     let logs: Record<string, unknown>[] = [];
@@ -1583,16 +1363,6 @@ describe("Supervisor decision feasibility contract", () => {
           diagnostic: {
             requestId: "diagnostic-request",
             modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-          },
-        },
-      );
-      parseSupervisorWorkingDirectoryOutput(
-        JSON.stringify({ workingDirectory: secretWorkingDirectory }),
-        {
-          diagnostic: {
-            requestId: "diagnostic-request",
-            modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-            decisionPhase: "working_directory",
           },
         },
       );
@@ -1659,8 +1429,6 @@ describe("Supervisor decision feasibility contract", () => {
           event: "decision.accepted",
           validationStage: "domain_parser",
           selectedAction: "respond",
-          workingDirectoryIncluded: false,
-          workingDirectoryLength: 0,
         }),
         expect.objectContaining({
           scope: "runtime.supervisor",
@@ -1668,15 +1436,6 @@ describe("Supervisor decision feasibility contract", () => {
           validationStage: "domain_parser",
           selectedAction: "invoke_role",
           selectedRoleId: "planner",
-          workingDirectoryIncluded: false,
-          workingDirectoryLength: 0,
-        }),
-        expect.objectContaining({
-          scope: "runtime.supervisor",
-          event: "working_directory.accepted",
-          decisionPhase: "working_directory",
-          workingDirectoryIncluded: true,
-          workingDirectoryLength: secretWorkingDirectory.length,
         }),
         expect.objectContaining({
           scope: "runtime.supervisor",
@@ -1715,7 +1474,6 @@ describe("Supervisor decision feasibility contract", () => {
     const serializedLogs = JSON.stringify(logs);
     expect(serializedLogs).not.toContain(secretPrompt);
     expect(serializedLogs).not.toContain(secretObjective);
-    expect(serializedLogs).not.toContain(secretWorkingDirectory);
     expect(serializedLogs).not.toContain(secretAcknowledgement);
   });
 
@@ -1880,10 +1638,10 @@ describe("Supervisor decision feasibility contract", () => {
     }
   });
 
-  test("surfaces output-limit truncation without parsing or repair", async () => {
+  test("surfaces a repeated cutoff without parsing or schema repair", async () => {
     configureDebugLogger({ enabled: true });
     const truncatedOutput = '{"decision":{"action":"respond"';
-    const invoke = vi.fn().mockResolvedValueOnce({
+    const invoke = vi.fn().mockResolvedValue({
       text: truncatedOutput,
       meta: {
         providerCompletionReason: "max_output_tokens",
@@ -1932,10 +1690,10 @@ describe("Supervisor decision feasibility contract", () => {
         providerOutputTokens: 4_096,
       });
 
-      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(invoke).toHaveBeenCalledTimes(2);
       expect(parse).not.toHaveBeenCalled();
-      expect(invoke.mock.calls[0]?.[0].modelStep).toBe(
-        SUPERVISOR_DECISION_MODEL_STEP,
+      expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual(
+        [SUPERVISOR_DECISION_MODEL_STEP, SUPERVISOR_DECISION_MODEL_STEP],
       );
 
       const logs = consoleLog.mock.calls.map(
@@ -2001,7 +1759,7 @@ describe("Supervisor decision feasibility contract", () => {
       stage: "provider_completion",
       providerCompletionReason: "length",
     });
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
   test("invokes the dedicated Supervisor step with call-scoped diagnostics", async () => {
@@ -2097,9 +1855,19 @@ describe("Supervisor decision feasibility contract", () => {
     expect(JSON.stringify(logs)).not.toContain("Bounded discussion");
   });
 
-  test("skips the working-directory phase for respond, Researcher, and Reviewer", async () => {
+  test("finishes a single routing call for every offered role or a direct answer", async () => {
     const cases = [
       { allowedRoleIds: [] as const, decision: directRespondDecision() },
+      {
+        allowedRoleIds: ["worker"] as const,
+        toolResults: REQUEST_TOOL_RESULTS,
+        decision: { action: "invoke_role" as const, roleId: "worker" as const, objective: "Read reports/latest.txt." },
+      },
+      {
+        allowedRoleIds: ["planner"] as const,
+        toolResults: REQUEST_TOOL_RESULTS,
+        decision: { action: "invoke_role" as const, roleId: "planner" as const, objective: "Create the requested files in reports/." },
+      },
       {
         allowedRoleIds: ["researcher"] as const,
         decision: {
@@ -2139,7 +1907,7 @@ describe("Supervisor decision feasibility contract", () => {
             depth: 0,
             invocationAttempt: 1,
           },
-          toolResults: EMPTY_REQUEST_TOOL_RESULTS,
+          toolResults: scenario.toolResults ?? EMPTY_REQUEST_TOOL_RESULTS,
           allowedRoleIds: scenario.allowedRoleIds,
         }),
       ).resolves.toEqual({
@@ -2153,8 +1921,7 @@ describe("Supervisor decision feasibility contract", () => {
     }
   });
 
-  test("after existing evidence repairs only workingDirectory and preserves the frozen routing decision", async () => {
-    configureDebugLogger({ enabled: true });
+  test("hands the exact objective, Worker scope and presentation to the caller after one routing decision", async () => {
     const objective =
       "Update the existing project projects/supervisor-owned completely.";
     const routing = {
@@ -2164,106 +1931,39 @@ describe("Supervisor decision feasibility contract", () => {
       acknowledgement: "I will update the existing project.",
       title: "Existing project update",
     };
-    const invoke = vi
-      .fn()
-      .mockResolvedValueOnce({ text: decisionText({ action: routing.action, roleId: routing.roleId, objective, workerCapabilityScope: routing.workerCapabilityScope }), meta: {} })
-      .mockResolvedValueOnce({
-        text: JSON.stringify({
-          workingDirectory: WORKING_DIRECTORY,
-          roleId: "planner",
-        }),
-        meta: {},
-      })
-      .mockResolvedValueOnce({
-        text: JSON.stringify({ workingDirectory: WORKING_DIRECTORY }),
-        meta: {},
-      });
+    const invoke = vi.fn<ModelGatewayClient["invoke"]>(async () => ({
+      text: decisionText({ action: routing.action, roleId: routing.roleId, objective, workerCapabilityScope: routing.workerCapabilityScope }),
+      meta: {},
+    }));
     const request = createRequest({
       shouldGenerateSessionTitle: true,
       modelGatewayClient: { invoke: withSupervisorPreparation(invoke, { present: () => ({ acknowledgement: routing.acknowledgement, title: routing.title }) }), invokeRaw: vi.fn() },
     });
-    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-    let decision;
-    try {
-      decision = await runSupervisorDecision(request, {
-        call: {
-          rootCallId: "call-1",
-          callId: "call-1",
-          parentCallId: null,
-          depth: 0,
-          invocationAttempt: 1,
-        },
-        toolResults: REQUEST_TOOL_RESULTS,
-        includeAcknowledgement: true,
-        includeTitle: true,
-        allowedRoleIds: ["worker", "planner"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      });
-      const logs = consoleLog.mock.calls.map(
-        ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
-      );
-      expect(logs).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            scope: "runtime.supervisor",
-            event: "working_directory.rejected",
-            decisionPhase: "working_directory",
-            issues: [
-              {
-                code: "supervisor_working_directory_shape_invalid",
-                path: "workingDirectory",
-              },
-            ],
-          }),
-          expect.objectContaining({
-            scope: "runtime.model",
-            event: "step.repair.started",
-            modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-            repairAttempt: 1,
-          }),
-        ]),
-      );
-    } finally {
-      consoleLog.mockRestore();
-    }
-
-    expect(decision).toEqual({
-      decision: { ...routing, workingDirectory: WORKING_DIRECTORY },
-      steeringVersion: 0,
+    const outcome = await runSupervisorDecision(request, {
+      call: {
+        rootCallId: "call-1",
+        callId: "call-1",
+        parentCallId: null,
+        depth: 0,
+        invocationAttempt: 1,
+      },
+      toolResults: REQUEST_TOOL_RESULTS,
+      includeAcknowledgement: true,
+      includeTitle: true,
+      allowedRoleIds: ["worker", "planner"],
+      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
     });
-    expect(Object.isFrozen(decision)).toBe(true);
-    expect(Object.isFrozen(decision!.decision)).toBe(true);
-    expect(invoke).toHaveBeenCalledTimes(3);
-    expect(
-      invoke.mock.calls.map(([input]) =>
-        typeof input.format === "object" && input.format !== null
-          ? input.format.name
-          : undefined,
-      ),
-    ).toEqual([
-      "supervisor_decision",
-      "supervisor_working_directory",
-      "supervisor_working_directory",
-    ]);
-    const repairMessages = invoke.mock.calls[2]?.[0].messages as readonly { role: string; content: string }[];
-    expect(readOpeningRepairInstruction(repairMessages)).toMatchObject({
-      role: "system",
-      content: expect.stringContaining(
-        "supervisor_working_directory_shape_invalid",
-      ),
-    });
-    expect(JSON.stringify(invoke.mock.calls[1]?.[0].format)).not.toContain(
-      "roleId",
-    );
-    expect(JSON.stringify(invoke.mock.calls[1]?.[0].format)).not.toContain(
-      "catalogGroupIds",
-    );
+    expect(outcome).toEqual({ decision: routing, steeringVersion: 0 });
+    expect(Object.isFrozen(outcome)).toBe(true);
+    expect(Object.isFrozen(outcome.decision)).toBe(true);
+    expect(invoke).toHaveBeenCalledOnce();
+    expect(invoke.mock.calls[0]![0].format).toMatchObject({ name: "supervisor_decision" });
   });
 
-  test("reselects evidence-aware routing when steering arrives between routing and workingDirectory", async () => {
+  test("reselects evidence-aware routing when steering changes before handoff", async () => {
     configureDebugLogger({ enabled: true });
     const requestSteering = createRequestSteeringInbox({
-      requestId: "supervisor-steering-between-phases",
+      requestId: "supervisor-steering-before-handoff",
     });
     const staleObjective = "Update the stale project target.";
     const currentObjective = "Update the steered project target.";
@@ -2297,33 +1997,12 @@ describe("Supervisor decision feasibility contract", () => {
             meta: {},
           };
         }
-        const frozenCapsule = (
-          input.messages as readonly { content: string }[]
-        ).find((message) => {
-          try {
-            return (
-              (JSON.parse(message.content) as { kind?: unknown }).kind ===
-              SUPERVISOR_FROZEN_INVOCATION_KIND
-            );
-          } catch {
-            return false;
-          }
-        });
-        expect(frozenCapsule).toBeDefined();
-        expect(JSON.parse(frozenCapsule!.content)).toMatchObject({
-          roleId: "planner",
-          objective: currentObjective,
-        });
-        expect(frozenCapsule!.content).not.toContain(staleObjective);
-        return {
-          text: JSON.stringify({ workingDirectory: WORKING_DIRECTORY }),
-          meta: {},
-        };
+        throw new Error("unexpected extra model invocation");
       },
     );
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const request = createRequest({
-      requestId: "supervisor-steering-between-phases",
+      requestId: "supervisor-steering-before-handoff",
       requestSteering,
       modelGatewayClient: { invoke, invokeRaw: vi.fn() },
       onThinkingTrace: vi.fn((trace) => {
@@ -2333,7 +2012,7 @@ describe("Supervisor decision feasibility contract", () => {
           invocationCount === 1
         ) {
           requestSteering.append({
-            steerId: "steer-between-phases",
+            steerId: "steer-before-handoff",
             text: "Use the steered project target instead.",
           });
         }
@@ -2366,17 +2045,16 @@ describe("Supervisor decision feasibility contract", () => {
         action: "invoke_role",
         roleId: "planner",
         objective: currentObjective,
-        workingDirectory: WORKING_DIRECTORY,
       },
       steeringVersion: 1,
     });
-    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(invoke).toHaveBeenCalledTimes(2);
     expect(logs).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           scope: "runtime.supervisor",
           event: "decision.phase_superseded",
-          checkpoint: "before_working_directory",
+          checkpoint: "after_routing",
           routingSteeringVersion: 0,
           currentSteeringVersion: 1,
         }),

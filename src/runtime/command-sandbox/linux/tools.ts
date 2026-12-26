@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { lstat, readlink, realpath } from "node:fs/promises";
 import { posix } from "node:path";
 import { promisify } from "node:util";
-import { coreutilsAlias, linuxSandboxError } from "./plan.js";
+import { coreutilsAlias, fileMagicDatabase, linuxSandboxError } from "./plan.js";
 
 export async function systemPath(path: string, file = false): Promise<void> {
   const [stat, actual] = await Promise.all([lstat(path), realpath(path)]);
@@ -19,6 +19,23 @@ export async function systemDirectoryTree(path: string): Promise<void> {
   const segments = path.split("/").slice(1);
   for (let depth = 1; depth <= segments.length; depth++) {
     await systemPath("/" + segments.slice(0, depth).join("/"));
+  }
+}
+
+/** Use the packaged database directly, without following the host's magic symlinks. */
+export async function discoverFileMagic(mounts: readonly string[]): Promise<string[]> {
+  const directory = posix.dirname(fileMagicDatabase);
+  if (mounts.includes(directory) || mounts.includes(fileMagicDatabase)) return [];
+  try {
+    await systemPath("/usr/bin/file", true);
+    await systemDirectoryTree(directory);
+    const stat = await lstat(fileMagicDatabase);
+    if (!stat.isFile() || stat.uid !== 0 || stat.nlink !== 1 || stat.size === 0) return [];
+    if ((stat.mode & 0o6022) !== 0 || (stat.mode & 0o004) === 0) return [];
+    return [fileMagicDatabase];
+  } catch {
+    // Missing or untrusted optional data must not prevent unrelated commands.
+    return [];
   }
 }
 

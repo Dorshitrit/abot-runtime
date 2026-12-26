@@ -273,7 +273,6 @@ __export(index_exports, {
   default: () => index_default
 });
 module.exports = __toCommonJS(index_exports);
-var import_node_path5 = require("node:path");
 
 // src/plugin-sdk/bounds.ts
 function sanitizeJsonText(value) {
@@ -407,7 +406,6 @@ function resultBoundsFailure(code, message) {
   return {
     ok: false,
     content: message,
-    producedNewInformation: false,
     error: message,
     errorCode: code
   };
@@ -466,8 +464,6 @@ function successResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content,
-      producedNewInformation: input.producedNewInformation ?? true,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -486,8 +482,6 @@ function failureResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content ?? input.message,
-      producedNewInformation: false,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -513,6 +507,34 @@ function failureFromError(error, options) {
 
 // src/capabilities/tool-media.ts
 var TOOL_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+// src/capabilities/local-name-search.ts
+var LOCAL_NAME_SEARCH_QUERY_MAX_LENGTH = 120;
+var LOCAL_NAME_SEARCH_LIMIT = 8;
+var MAX_RESULT_CHARS = 2400;
+function localNameSearchTerms(query) {
+  const text = query.trim();
+  if (!text) return [];
+  const words = text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  return [.../* @__PURE__ */ new Set([text, ...words.filter((word) => word.length >= 3)])];
+}
+var EMPTY_NAMES_PAGE_SCOPE = "Names only. Item contents were not searched. Before concluding that the information is missing, use another tool to search contents or list the items.";
+function localNameSearchResult(names, truncated) {
+  const matches = [];
+  for (const name of names) {
+    if (matches.length === LOCAL_NAME_SEARCH_LIMIT || JSON.stringify({ matches: [...matches, name], truncated: false }).length > MAX_RESULT_CHARS) {
+      truncated = true;
+      break;
+    }
+    matches.push(name);
+  }
+  const completeMiss = matches.length === 0 && !truncated;
+  return {
+    ok: true,
+    content: JSON.stringify({ matches, truncated, ...completeMiss ? { scope: EMPTY_NAMES_PAGE_SCOPE } : {} }),
+    data: { itemCount: matches.length }
+  };
+}
 
 // plugins/local-search/source/errors.ts
 var LocalSearchError = class extends Error {
@@ -546,9 +568,9 @@ function render(params) {
     `Query: ${sanitizeJsonText(params.query)}`,
     `Mode: ${params.mode}`,
     `Returned matches: ${params.entries.length}${params.truncated ? " (bounded)" : ""}`,
-    ...names.length > 0 ? ["Filename matches:", ...names] : [],
+    ...names.length > 0 ? ["File path matches:", ...names] : [],
     ...content.length > 0 ? ["Content matches:", ...content] : [],
-    ...params.entries.length === 0 ? ["No matches found."] : [],
+    ...params.entries.length === 0 ? [params.mode === "content" ? "No matches found." : "No matching files. Empty folders are not listed."] : [],
     ...params.truncated ? ["Additional matches were omitted."] : []
   ].join("\n");
 }
@@ -1317,8 +1339,8 @@ var IGNORED_GLOBS = Object.freeze([
   "!coverage/**",
   "!.runtime/**"
 ]);
-function rgGlobArgs() {
-  return Object.freeze(IGNORED_GLOBS.flatMap((glob) => ["--glob", glob]));
+function rgGlobArgs(flag = "--glob") {
+  return Object.freeze(IGNORED_GLOBS.flatMap((glob) => [flag, glob]));
 }
 function escapeRgGlobLiteral(value) {
   return [...value].map(
@@ -1594,13 +1616,72 @@ function runRipgrepContentSearch(args, cwd, maxResults, signal, stdinFd, directo
   );
 }
 
+// plugins/local-search/source/name-search.ts
+var import_node_path5 = require("node:path");
+async function findNamePaths(context, root, terms, caseSensitive, limit, signal, scope = "file_paths") {
+  if (root.isFile) {
+    const filename = import_node_path5.posix.basename(root.target.logicalPath);
+    const matches = terms.some((term) => caseSensitive ? filename.includes(term) : filename.toLowerCase().includes(term.toLowerCase()));
+    return { names: matches ? [qualifyMatchPath(context, root, filename)] : [], truncated: false };
+  }
+  const flag = caseSensitive ? "--glob" : "--iglob";
+  const globs = terms.flatMap((term) => {
+    const pattern = `*${escapeRgGlobLiteral(term)}*`;
+    return scope === "file_paths" ? [flag, pattern, flag, `**/${pattern}/**`] : [flag, pattern];
+  });
+  const filters = [
+    ...globs,
+    ...rgGlobArgs(flag),
+    ...scope === "visible_filenames" ? [flag, "!**/.*"] : []
+  ];
+  const result = await runRipgrepPathSearch(
+    ["--files", "--null", "--hidden", ...filters, "--", root.commandTarget],
+    root.commandDirectory,
+    limit,
+    signal,
+    root.directoryAuthority
+  );
+  return {
+    names: result.items.map((item) => qualifyMatchPath(context, root, item)),
+    truncated: result.truncated
+  };
+}
+async function lookupVisibleNames(context, rawQuery, path2, signal) {
+  let root;
+  try {
+    const query = readRequiredString(rawQuery, {
+      name: "query",
+      maxLength: LOCAL_NAME_SEARCH_QUERY_MAX_LENGTH
+    });
+    const terms = localNameSearchTerms(query);
+    if (terms.length === 0) throw new Error("A search term is required.");
+    root = await resolveSearchRoot(context, path2);
+    if (root.target.logicalPath.split("/").some((part) => part.startsWith(".") && part !== ".")) {
+      throw new Error("Name discovery requires a visible search root.");
+    }
+    const result = await findNamePaths(
+      context,
+      root,
+      terms,
+      false,
+      LOCAL_NAME_SEARCH_LIMIT,
+      signal,
+      "visible_filenames"
+    );
+    return localNameSearchResult(result.names, result.truncated);
+  } catch {
+    return failureResult({
+      errorCode: "source_lookup_incomplete",
+      message: "Filename search incomplete."
+    });
+  } finally {
+    await root?.close().catch(() => void 0);
+  }
+}
+
 // plugins/local-search/source/index.ts
 var DEFAULT_MAX_RESULTS = 40;
 var MAX_RESULTS = 200;
-function fileNameMatches(logicalPath, query, caseSensitive) {
-  const filename = import_node_path5.posix.basename(logicalPath);
-  return caseSensitive ? filename.includes(query) : filename.toLowerCase().includes(query.toLowerCase());
-}
 var index_default = defineRuntimePlugin((context) => ({
   handlers: {
     async local_search(params, executionContext = void 0) {
@@ -1609,6 +1690,14 @@ var index_default = defineRuntimePlugin((context) => ({
         ...context,
         runtimePathResolver: executionContext?.runtimePathResolver ?? context.runtimePathResolver
       };
+      if (params.name_lookup === true) {
+        return lookupVisibleNames(
+          pathContext,
+          params.query,
+          params.path,
+          executionContext?.abortSignal
+        );
+      }
       try {
         const query = readRequiredString(params.query, {
           name: "query",
@@ -1635,34 +1724,16 @@ var index_default = defineRuntimePlugin((context) => ({
         const candidates = [];
         let sourceTruncated = false;
         if (mode === "names" || mode === "both") {
-          const names = root.isFile ? Object.freeze({
-            items: Object.freeze(
-              fileNameMatches(root.target.logicalPath, query, caseSensitive) ? [import_node_path5.posix.basename(root.target.logicalPath)] : []
-            ),
-            truncated: false
-          }) : await runRipgrepPathSearch(
-            [
-              "--files",
-              "--null",
-              "--hidden",
-              ...rgGlobArgs(),
-              caseSensitive ? "--glob" : "--iglob",
-              `*${escapeRgGlobLiteral(query)}*`,
-              "--",
-              root.commandTarget
-            ],
-            root.commandDirectory,
+          const result = await findNamePaths(
+            pathContext,
+            root,
+            [query],
+            caseSensitive,
             maxResults,
-            executionContext?.abortSignal,
-            root.directoryAuthority
+            executionContext?.abortSignal
           );
-          sourceTruncated ||= names.truncated;
-          for (const rawPath of names.items) {
-            candidates.push({
-              kind: "name",
-              value: qualifyMatchPath(pathContext, root, rawPath)
-            });
-          }
+          sourceTruncated = result.truncated;
+          for (const value of result.names) candidates.push({ kind: "name", value });
         }
         if ((mode === "content" || mode === "both") && !sourceTruncated) {
           const remaining = maxResults - candidates.length;
@@ -1704,7 +1775,6 @@ var index_default = defineRuntimePlugin((context) => ({
         }
         const buildResult = (bounded2) => successResult({
           content: bounded2.content,
-          producedNewInformation: true,
           actions: [
             {
               type: "inspect_target",
@@ -1717,11 +1787,7 @@ var index_default = defineRuntimePlugin((context) => ({
             itemCount: bounded2.entries.length,
             mode,
             logicalRoot: root.target.logicalPath,
-            truncation: bounded2.metadata,
-            observationMeta: {
-              kind: "volatile_external",
-              carryPolicy: "never"
-            }
+            truncation: bounded2.metadata
           }
         });
         const bounded = budgetSearchOutput(

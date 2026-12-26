@@ -33,7 +33,6 @@ const WORKER_OBJECTIVE = "Create the requested artifact.";
 function testExactCapabilityResult(
   input: Readonly<{
     outcome: "succeeded" | "failed";
-    observedEffect: "none" | "observation" | "mutation" | "indeterminate";
     summary: string;
   }>,
 ) {
@@ -162,11 +161,9 @@ async function settleObservationCapability(
       callId: call.callId,
       executionId,
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Observed.",
       exactResult: testExactCapabilityResult({
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: "Observed.",
       }),
     },
@@ -208,30 +205,19 @@ async function settleObservationCapabilityBatch(
     throw new Error("capability batch begin failed");
   }
   const executionIds = begun.effect.executionIds;
-  const settled = await ledger.apply({
-    expectedHead: begun.head,
-    command: {
-      authority: "runtime",
-      type: "settle_capability_batch",
-      callId: call.callId,
-      settlements: executionIds.map((executionId, index) => {
-        const summary = `Observed source ${index + 1}.`;
-        return {
-          executionId,
-          outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
-          summary,
-          exactResult: testExactCapabilityResult({
-            outcome: "succeeded",
-            observedEffect: "observation",
-            summary,
-          }),
-        };
-      }),
-    },
-  });
-  if (!settled.ok || settled.effect.type !== "capability_batch_settled") {
-    throw new Error("capability batch settle failed");
+  // A later sibling can finish first. Continuation references still use admission order.
+  for (const [index, executionId] of [...executionIds.entries()].reverse()) {
+    const result = { outcome: "succeeded", summary: `Observed source ${index + 1}.` } as const;
+    const settled = await ledger.apply({
+      expectedHead: ledger.current(),
+      command: {
+        authority: "runtime", type: "settle_capability_execution", callId: call.callId, executionId,
+        ...result, exactResult: testExactCapabilityResult(result),
+      },
+    });
+    if (!settled.ok || settled.effect.type !== "capability_execution_settled" || settled.effect.executionId !== executionId) {
+      throw new Error("capability settle failed");
+    }
   }
   return executionIds;
 }
@@ -1987,7 +1973,6 @@ describe("mechanical role executor registry", () => {
             declaredEffect: "observation" as const,
             status: "settled" as const,
             outcome: "succeeded" as const,
-            observedEffect: "observation" as const,
             summary: "Observed.",
           }),
         ]),

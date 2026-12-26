@@ -41,6 +41,7 @@ export async function repairMeasuredCheckpointCapacity(
   candidate: SemanticCompactionCandidate,
   measurement: CheckpointCapacityAssessment,
   measure: (candidate: SemanticCompactionCandidate, signal: AbortSignal) => Promise<CheckpointCapacityAssessment>,
+  retainedCount: number,
   coveredSlice?: SemanticCompactionSourceSlice,
 ): Promise<SemanticCompactionCandidate> {
   const { abortSignal } = params.request;
@@ -51,6 +52,7 @@ export async function repairMeasuredCheckpointCapacity(
     params.request.contextCompactionStore?.materializeSource(sourceRef, sourceFingerprint));
   const missingEvidence = new Map<number, string>();
   for (const [index, row] of candidate.sourceDigests.entries()) {
+    if (index < retainedCount) continue;
     if (/[\p{L}\p{N}]/u.test(row.digest)) continue;
     const source = sources[index];
     const content = source && readCoveredSource(params, source, coveredSlice).trim();
@@ -63,72 +65,83 @@ export async function repairMeasuredCheckpointCapacity(
     .filter(({ index, length }) => sources[index] &&
       (missingEvidence.has(index) || length > MINIMUM_DIGEST_WRITING_TARGET ||
         excerptCheckpointEvidence(candidate.sourceDigests[index]!.digest, 0).length < length));
-  if (!reducible.length) throw measurement.failure();
-  // Preserve the real continuation, exact source keys and digests whose originals are unavailable.
-  // The floor is only a measurement. It can never become a candidate for admission or commit.
-  const eligible = new Set(reducible.map(({ index }) => index));
-  const floor = await measure({ ...candidate, sourceDigests: candidate.sourceDigests.map(
-    (digest, index) => eligible.has(index) ? { ...digest, digest: "." } : digest,
-  ) }, abortSignal);
-  assertCurrent();
-  const exceededFloor = floor.sizes.filter(size => !size.fits);
-  if (exceededFloor.length) {
-    traceDebug("runtime.context.compaction", "checkpoint.floor_rejected", {
-      requestId: params.request.requestId, scopeId: params.scopeId, exceeded: exceededFloor,
-    });
-    throw measurement.failure();
-  }
-  const fraction = Math.min(1, ...measurement.sizes.map((size, index) =>
-    (size.availableInputTokens - floor.sizes[index]!.inputTokens) /
-    Math.max(1, size.inputTokens - floor.sizes[index]!.inputTokens)));
+  // Keep earlier evidence intact whenever the new digests can absorb the deficit.
+  // Only widen a failed repair. Its model call limits and measured progress carry over.
+  const fresh = reducible.filter(row => row.index >= retainedCount);
+  const passes = fresh.length && fresh.length < reducible.length ? [fresh, reducible] : [reducible];
+  const attemptedSources = new Set<number>();
   let consecutiveUnchanged = 0;
-  const ranked = reducible.filter(({ length }) => length > MINIMUM_DIGEST_WRITING_TARGET)
-    .sort((a, b) => b.length - a.length).slice(0, MAX_TARGETED_SOURCES);
-  for (const { index, length } of ranked) {
+  for (const rows of passes) {
+    if (!rows.length) break;
+    // Preserve the real continuation, exact source keys and digests whose originals are unavailable.
+    // The floor is only a measurement. It can never become a candidate for admission or commit.
+    const eligible = new Set(rows.map(({ index }) => index));
+    const floor = await measure({ ...candidate, sourceDigests: candidate.sourceDigests.map(
+      (digest, index) => eligible.has(index) ? { ...digest, digest: "." } : digest,
+    ) }, abortSignal);
     assertCurrent();
-    const targetCharacters = Math.max(MINIMUM_DIGEST_WRITING_TARGET, Math.floor(length * fraction));
-    const attempted = await tightenSourceDigest(params, candidate, sources[index]!, index, targetCharacters, coveredSlice);
-    assertCurrent();
-    if (!attempted) continue; // The admissible originals later in this pass can still contribute.
-    const replacement = attempted.digest;
-    if (!replacement || replacement.length >= length) {
-      if (++consecutiveUnchanged >= MAX_CONSECUTIVE_UNCHANGED) break;
+    const exceededFloor = floor.sizes.filter(size => !size.fits);
+    if (exceededFloor.length) {
+      traceDebug("runtime.context.compaction", "checkpoint.floor_rejected", {
+        requestId: params.request.requestId, scopeId: params.scopeId, exceeded: exceededFloor,
+      });
       continue;
     }
-    const digests = [...candidate.sourceDigests];
-    digests[index] = Object.freeze({ ...digests[index]!, digest: replacement });
-    const updated = Object.freeze({ ...candidate, sourceDigests: Object.freeze(digests) });
-    const next = await measure(updated, abortSignal);
-    assertCurrent();
-    const improved = next.sizes.findIndex((size, i) => size.inputTokens < measurement.sizes[i]!.inputTokens);
-    if (improved < 0 || next.sizes.some((size, i) => size.inputTokens > measurement.sizes[i]!.inputTokens)) {
-      if (++consecutiveUnchanged >= MAX_CONSECUTIVE_UNCHANGED) break;
-      continue;
+    const fraction = Math.min(1, ...measurement.sizes.map((size, index) =>
+      (size.availableInputTokens - floor.sizes[index]!.inputTokens) /
+      Math.max(1, size.inputTokens - floor.sizes[index]!.inputTokens)));
+    const ranked = rows.filter(({ index, length }) => length > MINIMUM_DIGEST_WRITING_TARGET && !attemptedSources.has(index))
+      .sort((a, b) => b.length - a.length).slice(0, MAX_TARGETED_SOURCES - attemptedSources.size);
+    for (const { index, length } of ranked) {
+      if (consecutiveUnchanged >= MAX_CONSECUTIVE_UNCHANGED) break;
+      assertCurrent();
+      attemptedSources.add(index);
+      const targetCharacters = Math.max(MINIMUM_DIGEST_WRITING_TARGET, Math.floor(length * fraction));
+      const attempted = await tightenSourceDigest(params, candidate, sources[index]!, index, targetCharacters, coveredSlice);
+      assertCurrent();
+      if (!attempted) continue; // The admissible originals later in this pass can still contribute.
+      const replacement = attempted.digest;
+      if (!replacement || replacement.length >= length) {
+        consecutiveUnchanged++;
+        continue;
+      }
+      const digests = [...candidate.sourceDigests];
+      digests[index] = Object.freeze({ ...digests[index]!, digest: replacement });
+      const updated = Object.freeze({ ...candidate, sourceDigests: Object.freeze(digests) });
+      const next = await measure(updated, abortSignal);
+      assertCurrent();
+      const improved = next.sizes.findIndex((size, i) => size.inputTokens < measurement.sizes[i]!.inputTokens);
+      if (improved < 0 || next.sizes.some((size, i) => size.inputTokens > measurement.sizes[i]!.inputTokens)) {
+        consecutiveUnchanged++;
+        continue;
+      }
+      consecutiveUnchanged = 0;
+      traceDebug("runtime.context.compaction", "checkpoint.source_reduced", {
+        requestId: params.request.requestId, scopeId: params.scopeId, sourceIndex: index,
+        beforeInputTokens: measurement.sizes[improved]!.inputTokens, afterInputTokens: next.sizes[improved]!.inputTokens,
+        availableInputTokens: next.sizes[improved]!.availableInputTokens,
+      });
+      candidate = updated;
+      measurement = next;
+      if (next.sizes.every(size => size.fits)) {
+        if (missingEvidence.size) break;
+        assertValidSemanticCompactionCheckpoint(candidate);
+        return candidate;
+      }
     }
-    consecutiveUnchanged = 0;
-    traceDebug("runtime.context.compaction", "checkpoint.source_reduced", {
-      requestId: params.request.requestId, scopeId: params.scopeId, sourceIndex: index,
-      beforeInputTokens: measurement.sizes[improved]!.inputTokens, afterInputTokens: next.sizes[improved]!.inputTokens,
-      availableInputTokens: next.sizes[improved]!.availableInputTokens,
+    const excerpt = await fitCheckpointEvidenceExcerpts(candidate, (row, index, maximum) =>
+      eligible.has(index) ? excerptCheckpointEvidence(missingEvidence.get(index) ?? row.digest, maximum) : row.digest, async updated => {
+      assertCurrent();
+      const next = await measure(updated, abortSignal);
+      assertCurrent();
+      return next.sizes.every((size, i) => size.fits && size.inputTokens <= rejectedSizes[i]!.inputTokens);
     });
-    candidate = updated;
-    measurement = next;
-    if (next.sizes.every(size => size.fits)) {
-      if (missingEvidence.size) break;
-      assertValidSemanticCompactionCheckpoint(candidate);
-      return candidate;
+    if (excerpt) {
+      assertValidSemanticCompactionCheckpoint(excerpt);
+      return excerpt;
     }
   }
-  const excerpt = await fitCheckpointEvidenceExcerpts(candidate, (row, index, maximum) =>
-    eligible.has(index) ? excerptCheckpointEvidence(missingEvidence.get(index) ?? row.digest, maximum) : row.digest, async updated => {
-    assertCurrent();
-    const next = await measure(updated, abortSignal);
-    assertCurrent();
-    return next.sizes.every((size, i) => size.fits && size.inputTokens <= rejectedSizes[i]!.inputTokens);
-  });
-  if (!excerpt) throw measurement.failure();
-  assertValidSemanticCompactionCheckpoint(excerpt);
-  return excerpt;
+  throw measurement.failure();
 }
 
 async function tightenSourceDigest(

@@ -7,11 +7,14 @@ import { deleteSessionAttachmentsIfSupported } from "./attachment-routes.js";
 import { WebSessionReadStates } from "../session-read-state/service.js";
 import { sendJson } from "./http.js";
 import { sendCommandResults } from "./command-results.js";
+import { handleSessionPermission } from "./session-permissions.js";
+import { sendSessionMemories } from "./session-memories.js";
 import type { WorkspaceChangeNotifier } from "./workspace-notifications.js";
 import { isSparkSession, SPARK_SESSION_ID } from "../../sessions/spark-session.js";
 
 type SessionRouteRequest = {
   request?: IncomingMessage;
+  pendingSessionCreation?(sessionId: string): Promise<void> | undefined;
   url?: URL;
   method: string;
   segments: string[];
@@ -64,7 +67,12 @@ export class WebSessionRoutes {
       sendJson(response, code === "agent_session_requires_agents_workspace" ? 409 : 503, { ok: false, error: code });
       return true;
     }
+    if (action === "permission") return handleSessionPermission(request, sessionId, this.notifyChanged);
     const sessions = environment.services.sessions;
+    if (method === "GET" && action === "memories") {
+      await sendSessionMemories(response, environment.services, sessionId);
+      return true;
+    }
     if (method === "GET" && action === "command-results") {
       await sendCommandResults(request.request, response, request.url, environmentId, environment, sessionId);
       return true;

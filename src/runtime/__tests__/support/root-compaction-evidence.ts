@@ -47,29 +47,26 @@ export async function settleRootEvidence(
     const begin = options.batch
       ? { type: "begin_capability_batch", entries }
       : { type: "begin_capability_execution", ...entries[0] };
-    await commit(ledger, {
+    const begun = await commit(ledger, {
       authority: "active_role",
       callId: "call-1",
       invocationAttempt: 1,
       ...begin,
     });
-    const settlements = entries.map((_, index) => ({
-      executionId: `capability-execution-${index + 1}`,
-      outcome: "succeeded",
-      observedEffect: "observation",
-      summary: ACTIVE_FACT,
-      exactResult: {
-        kind: "generic_capability_result_v1",
-        authority: "capability_adapter",
-        status: "executed",
-        ok: true,
-        payload: { content: `${ACTIVE_FACT} ${"source detail ".repeat(180)}` },
-      },
-    }));
-    const settle = options.batch
-      ? { type: "settle_capability_batch", settlements }
-      : { type: "settle_capability_execution", ...settlements[0] };
-    await commit(ledger, { authority: "runtime", callId: "call-1", ...settle });
+    for (const { executionId } of begun.head.state.capabilityExecutions.slice(-entries.length)) {
+      await commit(ledger, {
+        authority: "runtime", type: "settle_capability_execution", callId: "call-1", executionId,
+        outcome: "succeeded",
+        summary: ACTIVE_FACT,
+        exactResult: {
+          kind: "generic_capability_result_v1",
+          authority: "capability_adapter",
+          status: "executed",
+          ok: true,
+          payload: { content: `${ACTIVE_FACT} ${"source detail ".repeat(180)}` },
+        },
+      });
+    }
     return undefined;
   }
   if (!options.fullChain) {

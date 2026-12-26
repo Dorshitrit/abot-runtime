@@ -1,4 +1,5 @@
 import { hasSettledMemoryRecallActivationRange } from "../../orchestration/role-calls/memory-recall-state-validation.js";
+import { CONTROLS_OUTPUT_LIMIT_EXPLANATION } from "../../context/output-limit-explanation.js";
 import type {
   RoleCallFrame,
   RoleCallLedgerHead,
@@ -46,6 +47,9 @@ function projectCapabilityReconsideration(
   reconsideration: RoleCapabilitySelectionReconsideration,
   supervision: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
+  const { cause } = reconsideration;
+  const outputLimited = cause.kind === "refinement_invalid_output" &&
+    cause.validationStage === "provider_completion" && cause.issues.some(issue => issue.code === "output_incomplete");
   return {
     kind: EXECUTION_CAPABILITY_RECONSIDERATION_MESSAGE_KIND,
     authority: "canonical_role_call_ledger",
@@ -55,7 +59,8 @@ function projectCapabilityReconsideration(
     invocationAttempt: reconsideration.invocationAttempt,
     steeringVersion: reconsideration.steeringVersion,
     fingerprint: reconsideration.fingerprint,
-    cause: reconsideration.cause,
+    cause,
+    ...(outputLimited ? { outputLimitExplanation: CONTROLS_OUTPUT_LIMIT_EXPLANATION } : {}),
     selection: {
       action: reconsideration.selection.action,
       workingDirectory: reconsideration.selection.workingDirectory,

@@ -24,6 +24,7 @@ export async function supervisionClosureFixture(
   options: {
     batch?: boolean;
     repeatBoth?: boolean;
+    alternating?: boolean;
     duplicateReference?: boolean;
     summary?: string;
     registeredOutput?: string;
@@ -53,21 +54,25 @@ export async function supervisionClosureFixture(
     },
   });
   await commit(ledger, { authority: "runtime", type: "create_root" });
-  for (let round = 0; round < 3; round++) {
+  const rounds = options.alternating ? 5 : 3;
+  for (let round = 0; round < rounds; round++) {
     const call = ledger.current().state.calls[0]!;
     const entries = Array.from(
       { length: options.batch ? 2 : 1 },
-      (_, index) => ({
-        capabilityId: "files.read",
-        declaredEffect: "observation",
-        intent: "Read exact target.",
-        controlsJson: JSON.stringify({ path: `target-${index}.txt` }),
-        actionFingerprint: hash(
-          index === 0 || options.repeatBoth
-            ? `action-${index}`
-            : `action-${round}-${index}`,
-        ),
-      }),
+      (_, slot) => {
+        const index = options.alternating ? round % 2 : slot;
+        return {
+          capabilityId: "files.read",
+          declaredEffect: "observation",
+          intent: "Read exact target.",
+          controlsJson: JSON.stringify({ path: `target-${index}.txt` }),
+          actionFingerprint: hash(
+            index === 0 || options.repeatBoth || options.alternating
+              ? `action-${index}`
+              : `action-${round}-${index}`,
+          ),
+        };
+      },
     );
     const beforeCount = ledger.current().state.capabilityExecutions.length;
     await commit(ledger, {
@@ -79,28 +84,18 @@ export async function supervisionClosureFixture(
       invocationAttempt: call.activationCount,
       ...(options.batch ? { entries } : entries[0]),
     });
-    const settlements = ledger
-      .current()
-      .state.capabilityExecutions.slice(beforeCount)
-      .map((execution) => ({
-        executionId: execution.executionId,
+    for (const { executionId } of ledger.current().state.capabilityExecutions.slice(beforeCount)) {
+      await commit(ledger, {
+        authority: "runtime", type: "settle_capability_execution", callId: call.callId, executionId,
         outcome: "succeeded",
-        observedEffect: "observation",
         outcomeFingerprint: "succeeded",
         summary: options.summary ?? "Read target.",
         ...(options.duplicateReference
           ? { content: "EXACT_REFERENCE_ONCE" }
           : {}),
-        exactResult: supervisionFixtureResult(execution.executionId, options),
-      }));
-    await commit(ledger, {
-      authority: "runtime",
-      type: options.batch
-        ? "settle_capability_batch"
-        : "settle_capability_execution",
-      callId: call.callId,
-      ...(options.batch ? { settlements } : settlements[0]),
-    });
+        exactResult: supervisionFixtureResult(executionId, options),
+      });
+    }
   }
   const head = ledger.current();
   const call = head.state.calls[0]!;
@@ -108,8 +103,8 @@ export async function supervisionClosureFixture(
   const capsule = buildImmediateOperationSupervisionEvidenceMessage(
     head,
     call,
-  )!;
-  const messages = [capsule, ...native];
+  );
+  const messages = capsule ? [capsule, ...native] : native;
   const optionsForController = {
     call: { ...call, objective: request.prompt },
     sourceRevision: head.revision,
@@ -156,7 +151,10 @@ export async function supervisionClosureFixture(
     head,
     call,
     native,
-    capsule,
+    get capsule() {
+      if (!capsule) throw new Error("Expected a repeated decision");
+      return capsule;
+    },
     messages,
     optionsForController,
     controller,

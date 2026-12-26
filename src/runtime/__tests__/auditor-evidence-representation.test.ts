@@ -25,7 +25,6 @@ function originalEvidence(): AuditorCapabilityEvidence {
     capabilityId: "fixture.write",
     declaredEffect: "mutation",
     outcome: "succeeded",
-    observedEffect: "mutation",
     references,
     adapterResult: {
       kind: "registered_tool_execution_result_v1",
@@ -67,7 +66,6 @@ function reviewRepresentation(source: readonly AuditorCapabilityEvidence[]) {
       capabilityId: entry.capabilityId,
       declaredEffect: entry.declaredEffect,
       outcome: entry.outcome,
-      observedEffect: entry.observedEffect,
       summaryPreview: {
         text: "Preview",
         originalChars: 7,

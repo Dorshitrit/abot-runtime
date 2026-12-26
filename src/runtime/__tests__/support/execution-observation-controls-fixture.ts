@@ -74,7 +74,7 @@ export function createObservationControlsFixture(options: {
     const controls = { ...input.controls };
     adapterControls.push(controls);
     return {
-      outcome: "succeeded", observedEffect: "observation",
+      outcome: "succeeded",
       summary: `Observed lines ${String(controls.start_line)}-${String(controls.end_line)}.`,
       content: options.compactFirstRead && adapterControls.length === 1
         ? rawMarker.repeat(500) : "The selected range was observed.",
@@ -91,7 +91,7 @@ export function createObservationControlsFixture(options: {
       execute: async () => {
         if (!approved) throw new Error("unexpected_unapproved_observation");
         adapterControls.push({ ...controls });
-        return { outcome: "succeeded", observedEffect: "observation", summary: "Observed the approved source window." };
+        return { outcome: "succeeded", summary: "Observed the approved source window." };
       },
     };
   }

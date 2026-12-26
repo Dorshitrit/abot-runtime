@@ -1,4 +1,5 @@
 import { escapeHtml } from "./lib/text-format.js";
+import { normalizeToolPermissionMode } from "./lib/tool-permission-mode.js";
 import { createProjectsController } from "./controllers/projects-controller.js";
 import { createProjectCreation } from "./components/project-creation.js";
 import { renderProjectSessionGroups } from "./components/project-session-groups.js";
@@ -27,6 +28,7 @@ export function createProjectsFeature({
     client,
     confirmAction,
     getEnvironmentId: selectedEnvironmentId,
+    getInitialToolPermissionMode: () => preferences?.loadLastToolPermissionMode?.(normalizeToolPermissionMode) ?? "ask",
     isRuntimeReady,
     getConversationRevision: () =>
       `${state.currentSessionId}:${state.sessionViewVersion}`,

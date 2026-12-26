@@ -70,7 +70,7 @@ test.each([false, true])("the root's next range reaches the adapter after prior 
       invocationAttempt: 2,
       result: {
         executionId: "capability-execution-1", capabilityId: observationDescriptor.capabilityId,
-        outcome: firstResult.outcome, observedEffect: firstResult.observedEffect,
+        outcome: firstResult.outcome,
         adapterResult: { payload: {
           summary: firstResult.summary, content: firstResult.content,
         } },

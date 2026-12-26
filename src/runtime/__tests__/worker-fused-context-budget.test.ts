@@ -20,6 +20,11 @@ test.each([
   { contextWindowTokens: 10_000, needsRepair: true, includePathCapability: true },
   { contextWindowTokens: 8_000, needsRepair: false, includePathCapability: false },
 ])("admits non-path selection at $contextWindowTokens with repair=$needsRepair without compaction or controls", async ({ contextWindowTokens, needsRepair, includePathCapability }) => {
+  // Keep the full schema above the 8K window's compaction trigger with one copy of the task.
+  const objective = contextWindowTokens === 8_000
+    ? "Look up the release summary for these changes: " +
+      Array.from({ length: 40 }, (_, i) => `component-${i}: release checkpoint`).join(", ")
+    : "Explain why small checkpoints reduce implementation risk.";
   const ledger = createRoleCallLedger({ requestId: "worker-request", policy: { limits: {
     maxDepth: 4, maxCalls: 8, maxCapabilityExecutions: 8,
     maxObjectiveChars: 16_000, maxResultChars: 64_000, maxResponseChars: 64_000,
@@ -27,7 +32,7 @@ test.each([
   for (const command of [
     { authority: "runtime", type: "create_root" },
     { authority: "active_role", type: "open_child", callerCallId: "call-1", roleId: "worker",
-      objective: "Explain why small checkpoints reduce implementation risk." },
+      objective },
   ]) {
     const committed = await ledger.apply({ expectedHead: ledger.current(), command });
     if (!committed.ok) throw new Error(committed.code);
@@ -37,7 +42,7 @@ test.each([
   const controls = Object.freeze({ query: "runtime release summary" });
   const pathExecute = vi.fn<WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]>();
   const queryExecute = vi.fn<WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]>(async () => ({
-    outcome: "succeeded", observedEffect: "observation", summary: "Found the requested release summary.",
+    outcome: "succeeded", summary: "Found the requested release summary.",
   }));
   const adapters: readonly WorkerCapabilityAdapter<RequestCapabilityExecutionView>[] = [
     { descriptor: {
@@ -116,6 +121,7 @@ test.each([
   if (contextWindowTokens === 8_000) {
     const invocation = invoke.mock.calls[0]![0];
     const messages = invocation.messages as readonly ChatMessage[];
+    expect(messages.filter(({ content }) => content.includes(objective))).toHaveLength(1);
     const format = invocation.format as ModelGatewayJsonSchemaFormat;
     const contract = messages.at(-1)!;
     if (contract.role !== "system") throw new Error("Worker trailing output contract missing");

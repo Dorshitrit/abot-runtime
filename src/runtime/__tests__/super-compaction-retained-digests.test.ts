@@ -19,6 +19,12 @@ import { deriveTestRequestExecutionScope } from "./support/request-execution-sco
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
+const reservedTokens = 2_048 + 500;
+const availableInput = 16_000 - reservedTokens;
+// Four bytes per token. The saved checkpoint fits on its own, but a new
+// receipt and its handoff take the complete checkpoint over available input.
+const nearFullDigestLength = 52_000;
+
 test("retains an above-target old digest when the measured complete checkpoint fits", async () => {
   const f = fixture();
   const old = source("old-0"), fresh = source("fresh-0");
@@ -30,7 +36,7 @@ test("retains an above-target old digest when the measured complete checkpoint f
   expect(candidate.sourceDigests[0]).toEqual(previous.sourceDigests[0]);
   expect(f.calls.map(({ sourceRef, step }) => [sourceRef, step])).toEqual(freshCalls(fresh));
   expect(finalMeasurements(f)).toHaveLength(1);
-  expect(finalMeasurements(f)[0]!.tokens).toBeLessThanOrEqual(4_800);
+  expect(finalMeasurements(f)[0]!.tokens).toBeLessThanOrEqual(availableInput);
   expect(candidate.continuation.currentState).toBe(handoff(fresh));
   expect(f.request.contextCompactionStore!.get(f.params.scopeId)).toBe(previous);
 });
@@ -38,13 +44,13 @@ test("retains an above-target old digest when the measured complete checkpoint f
 test("reduces an old canonical source only after actual overflow, without replaying fresh work", async () => {
   const f = fixture();
   const old = source("old-0"), fresh = source("fresh-0");
-  const previous = seedPrevious(f, [old], [17_000]);
+  const previous = seedPrevious(f, [old], [nearFullDigestLength]);
   const candidate = await generateSuperCompactionCandidate({ ...f.params, previous, sources: [fresh], sourceRevision: 2 });
-  expect(checkpointTokens(previous)).toBeLessThanOrEqual(4_800);
+  expect(checkpointTokens(previous)).toBeLessThanOrEqual(availableInput);
   const counts = finalMeasurements(f);
   expect(counts).toHaveLength(2);
-  expect(counts[0]!.tokens).toBeGreaterThan(4_800);
-  expect(counts[1]!.tokens).toBeLessThanOrEqual(4_800);
+  expect(counts[0]!.tokens).toBeGreaterThan(availableInput);
+  expect(counts[1]!.tokens).toBeLessThanOrEqual(availableInput);
   expect(f.calls.map(({ sourceRef, step }) => [sourceRef, step])).toEqual([
     ...freshCalls(fresh), [old.sourceRef, "super.compact.coverage"], [old.sourceRef, "super.compact.content"],
   ]);
@@ -61,7 +67,7 @@ test("reduces an old canonical source only after actual overflow, without replay
 test("a corrective fold reads the owner view of materialized prior sources", async () => {
   const f = fixture();
   const old = source("old-0"), fresh = source("fresh-0");
-  const previous = seedPrevious(f, [old], [17_000]);
+  const previous = seedPrevious(f, [old], [nearFullDigestLength]);
   const content = "A verified partial result from the old source.".repeat(35);
   const modelInput = { sourceRef: old.sourceRef, content, sourceFingerprint: hash(content) };
   const candidate = await generateSuperCompactionCandidate({
@@ -77,12 +83,13 @@ test("a corrective fold reads the owner view of materialized prior sources", asy
 test("stops after the first old reduction fits and leaves the other old digest unchanged", async () => {
   const f = fixture();
   const old = [source("old-0"), source("old-1")], fresh = source("fresh-0");
-  const previous = seedPrevious(f, old, [8_600, 8_600]);
+  const previous = seedPrevious(f, old, [nearFullDigestLength / 2, nearFullDigestLength / 2]);
+  expect(checkpointTokens(previous)).toBeLessThanOrEqual(availableInput);
   const candidate = await generateSuperCompactionCandidate({ ...f.params, previous, sources: [fresh], sourceRevision: 2 });
   const counts = finalMeasurements(f);
   expect(counts).toHaveLength(2);
-  expect(counts[0]!.tokens).toBeGreaterThan(4_800);
-  expect(counts[1]!.tokens).toBeLessThanOrEqual(4_800);
+  expect(counts[0]!.tokens).toBeGreaterThan(availableInput);
+  expect(counts[1]!.tokens).toBeLessThanOrEqual(availableInput);
   expect(candidate.sourceDigests[0]).not.toEqual(previous.sourceDigests[0]);
   expect(candidate.sourceDigests[1]).toEqual(previous.sourceDigests[1]);
   expect(candidate.sourceDigests[2]).toEqual(counts[0]!.digests[2]);
@@ -93,13 +100,13 @@ test("stops after the first old reduction fits and leaves the other old digest u
 test("uses every consumer's real profile and reduces for the smaller effective allowance", async () => {
   const f = fixture({ unequalConsumers: true });
   const old = source("old-0"), fresh = source("fresh-0");
-  const previous = seedPrevious(f, [old], [8_000]);
+  const previous = seedPrevious(f, [old], [9_300]);
   const candidate = await generateSuperCompactionCandidate({ ...f.params, previous, sources: [fresh], sourceRevision: 2 });
   const counts = finalMeasurements(f);
   expect(counts.map(({ profileId }) => profileId)).toEqual(["large", "narrow", "large", "narrow"]);
-  expect(counts[0]!.tokens).toBeLessThanOrEqual(19_200);
-  expect(counts[1]!.tokens).toBeGreaterThan(2_400);
-  expect(counts[3]!.tokens).toBeLessThanOrEqual(2_400);
+  expect(counts[0]!.tokens).toBeLessThanOrEqual(64_000 - reservedTokens);
+  expect(counts[1]!.tokens).toBeGreaterThan(8_000 - reservedTokens);
+  expect(counts[3]!.tokens).toBeLessThanOrEqual(8_000 - reservedTokens);
   expect(candidate.sourceDigests[0]).not.toEqual(previous.sourceDigests[0]);
   expect(candidate.continuation.currentState).toBe(handoff(fresh));
 });
@@ -107,7 +114,7 @@ test("uses every consumer's real profile and reduces for the smaller effective a
 test("a checkpoint counter error propagates without generating an old replacement", async () => {
   const f = fixture();
   const old = source("old-0"), fresh = source("fresh-0");
-  const previous = seedPrevious(f, [old], [17_000]);
+  const previous = seedPrevious(f, [old], [nearFullDigestLength]);
   const failure = new Error("checkpoint_counter_unavailable");
   f.hooks.onCheckpoint = () => { throw failure; };
   await expect(generateSuperCompactionCandidate({ ...f.params, previous, sources: [fresh], sourceRevision: 2 })).rejects.toBe(failure);
@@ -118,7 +125,7 @@ test("a checkpoint counter error propagates without generating an old replacemen
 test("cancellation while reducing an old source preserves the previous checkpoint", async () => {
   const f = fixture();
   const old = source("old-0"), fresh = source("fresh-0");
-  const previous = seedPrevious(f, [old], [17_000]);
+  const previous = seedPrevious(f, [old], [nearFullDigestLength]);
   const reason = new DOMException("Retained digest reduction cancelled.", "AbortError");
   f.hooks.onCall = ({ sourceRef, step }) => {
     if (sourceRef === old.sourceRef && step === "super.compact.content") f.abort.abort(reason);
@@ -130,15 +137,15 @@ test("cancellation while reducing an old source preserves the previous checkpoin
 });
 
 test("an irreducible final checkpoint fails once without changing the saved checkpoint or handoff", async () => {
-  const f = fixture({ freshHandoff: "NEW_HANDOFF:" + "h".repeat(21_000) });
+  const f = fixture({ freshHandoff: "NEW_HANDOFF:" + "h".repeat(availableInput * 4) });
   const old = source("old-0"), fresh = source("fresh-0");
-  const previous = seedPrevious(f, [old], [17_000]);
+  const previous = seedPrevious(f, [old], [nearFullDigestLength]);
   await expect(generateSuperCompactionCandidate({ ...f.params, previous, sources: [fresh], sourceRevision: 2 }))
     .rejects.toThrow("context_compaction_checkpoint_tokens_exceeded");
   const counts = finalMeasurements(f);
   expect(counts.length).toBeGreaterThanOrEqual(3);
   expect(counts.length).toBeLessThanOrEqual(9); // Original, re-folded source, minimum, and at most six larger excerpt probes.
-  expect(counts.every(({ tokens }) => tokens > 4_800)).toBe(true);
+  expect(counts.every(({ tokens }) => tokens > availableInput)).toBe(true);
   expect(counts[1]!.continuation).toBe(counts[0]!.continuation);
   expect(counts[1]!.digests[1]).toEqual(counts[0]!.digests[1]);
   expect(f.calls.map(({ sourceRef, step }) => [sourceRef, step])).toEqual([

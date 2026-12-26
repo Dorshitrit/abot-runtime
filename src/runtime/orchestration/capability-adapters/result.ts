@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { hasValidResultContent, isValidResultSummary } from "../../../capabilities/result-content.js";
 import type { ToolActionSummary, ToolExecutionResult } from "../../../capabilities/tool-types.js";
 import { PAYLOAD_EVIDENCE_REQUIRED } from "../../capabilities/payload-evidence-required.js";
@@ -11,9 +12,7 @@ import {
   ROLE_CAPABILITY_RESULT_REFERENCE_LIMIT_MAX,
   ROLE_CAPABILITY_RESULT_REFERENCE_TARGET_MAX_LENGTH,
 } from "../role-calls/contracts.js";
-
-import { normalizeOperationInputResultReferences, type OperationInputResultReference } from "./operation-input-result-reference.js";
-export { OPERATION_INPUT_REFERENCE_LIMIT_MAX, OPERATION_INPUT_REFERENCE_VALUE_MAX_LENGTH, type OperationInputResultReference } from "./operation-input-result-reference.js";
+import { validLegacyOperationInputs } from "./legacy-operation-inputs.js";
 
 export const CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
 
@@ -46,7 +45,6 @@ export type RegisteredToolCapabilityResult = Readonly<{
   /** Exact text channels and JSON-safe metadata captured at invocation. */
   result: CanonicalToolExecutionResult;
   references?: readonly CapabilityResultReference[];
-  operationInputReferences?: readonly OperationInputResultReference[];
 }>;
 
 export type RuntimeCapabilityRejectionResult = Readonly<{
@@ -101,6 +99,15 @@ export function normalizeCapabilityAdapterResult(
   }
 }
 
+/** Compare a fingerprinted receipt with either its original or its validated current view. */
+export function matchesStoredAdapterResult(stored: unknown, current: unknown): boolean {
+  if (!isPlainRecord(stored) || stored.kind !== "registered_tool_execution_result_v1" ||
+      !Object.hasOwn(stored, "operationInputReferences")) return isDeepStrictEqual(stored, current);
+  const normalized = normalizeCapabilityAdapterResult(stored);
+  if (!normalized.ok) return false;
+  return isDeepStrictEqual(stored, current) || isDeepStrictEqual(normalized.value, current);
+}
+
 /** Capture a custom adapter without an explicit evidence envelope. */
 export function captureGenericCapabilityAdapterResult(
   input: unknown,
@@ -119,14 +126,10 @@ function captureGenericCapabilityAdapterResultUnsafe(
     !isPlainRecord(input) ||
     !hasExactKeys(
       input,
-      ["outcome", "observedEffect"],
+      ["outcome"],
       ["summary", "content", "references", "exactResult"],
     ) ||
     (input.outcome !== "succeeded" && input.outcome !== "failed") ||
-    (input.observedEffect !== "none" &&
-      input.observedEffect !== "observation" &&
-      input.observedEffect !== "mutation" &&
-      input.observedEffect !== "indeterminate") ||
     (input.summary === undefined && input.content === undefined) ||
     !isValidResultSummary(input.summary) ||
     (input.content !== undefined &&
@@ -137,7 +140,6 @@ function captureGenericCapabilityAdapterResultUnsafe(
   const references = normalizeReferences(input.references);
   const payload = captureJsonValue({
     outcome: input.outcome,
-    observedEffect: input.observedEffect,
     content: input.content ?? input.summary,
     ...(input.content && input.summary && input.summary !== input.content ? { summary: input.summary } : {}),
   });
@@ -188,17 +190,21 @@ function normalizeRegisteredToolResult(
   }
   const result = captureToolExecutionResult(input.result);
   const references = normalizeReferences(input.references);
-  const operationInputReferences = input.operationInputReferences === undefined ? undefined :
-    normalizeOperationInputResultReferences(captureJsonValue(input.operationInputReferences));
-  if (!result || references === null || operationInputReferences === null || (operationInputReferences && !result.ok)) return undefined;
-  return Object.freeze({
+  if (!result || references === null) return undefined;
+  const receipt = Object.freeze({
     kind: "registered_tool_execution_result_v1" as const,
     authority: "registered_plugin" as const,
     status: "executed" as const,
     result,
     ...(references ? { references } : {}),
-    ...(operationInputReferences ? { operationInputReferences } : {}),
   });
+  if (input.operationInputReferences !== undefined) {
+    const legacy = captureJsonValue(input.operationInputReferences);
+    if (!result.ok || !validLegacyOperationInputs(legacy)) return undefined;
+    const original = { ...receipt, operationInputReferences: legacy };
+    if (!assessResultEnvelopeBytes(original, measureToolContextTextBytes(result)).fits) return undefined;
+  }
+  return receipt;
 }
 
 function normalizeRuntimeRejection(
@@ -271,9 +277,11 @@ function captureToolExecutionResult(
     !isPlainRecord(input) ||
     !hasExactKeys(
       input,
-      ["ok", "tool", "content", "producedNewInformation"],
+      ["ok", "tool", "content"],
       [
-        "summary", "change", "progress",
+        // Keep old receipt bytes intact for existing approvals and compaction digests.
+        "producedNewInformation", "progress",
+        "summary", "change",
         "actions",
         "exitCode",
         "stdout",
@@ -289,7 +297,7 @@ function captureToolExecutionResult(
     typeof input.tool !== "string" ||
     input.tool.trim().length === 0 ||
     !hasValidResultContent(input) ||
-    typeof input.producedNewInformation !== "boolean" ||
+    (input.producedNewInformation !== undefined && typeof input.producedNewInformation !== "boolean") ||
     (input.progress !== undefined && typeof input.progress !== "boolean") ||
     (input.exitCode !== undefined &&
       (typeof input.exitCode !== "number" ||
@@ -329,22 +337,11 @@ function validActions(input: unknown): boolean {
 function validToolData(input: unknown): boolean {
   if (input === undefined) return true;
   if (!isPlainRecord(input)) return false;
-  const booleanFields = [
-    "hasData",
-    "mutationEvidence",
-    "currentStateEvidence",
-    "stateAlreadySatisfied",
-  ];
   return !(
-    booleanFields.some(
-      (field) =>
-        input[field] !== undefined && typeof input[field] !== "boolean",
-    ) ||
+    (input.hasData !== undefined && typeof input.hasData !== "boolean") ||
     (input.itemCount !== undefined &&
       (typeof input.itemCount !== "number" ||
         !Number.isFinite(input.itemCount))) ||
-    (input.observationMeta !== undefined &&
-      !isPlainRecord(input.observationMeta)) ||
     (input.eventMeta !== undefined && !isPlainRecord(input.eventMeta)) ||
     captureJsonValue(input) === undefined
   );

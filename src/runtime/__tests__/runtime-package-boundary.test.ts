@@ -1,4 +1,6 @@
 import { access, readFile } from "node:fs/promises";
+import { posix } from "node:path";
+import { PUBLIC_PACKAGE_FILES } from "../../../scripts/public-snapshot/contracts.js";
 import { describe, expect, test } from "vitest";
 
 const SUPPORTED_NODE_RANGE = "^20.19.0 || >=22.12.0 <26 || >=26.15.1";
@@ -130,3 +132,24 @@ describe("runtime package boundary", () => {
     );
   });
 });
+
+test.each(["README.md", "docs/plugins.md"])(
+  "relative documentation links in %s survive both publication steps",
+  async (source) => {
+    const raw = await readFile(source, "utf8");
+    const manifest = JSON.parse(await readFile("public-snapshot.manifest.json", "utf8"));
+    const local = JSON.parse(await readFile("package.json", "utf8"));
+    const snapshot = [...manifest.files, ...manifest.directories.map((dir: string) => dir + "/")];
+    const links = [...raw.matchAll(/\]\(([^:#?\s)]+\.md)(?:#[^)]*)?\)/gu)];
+    expect(links.length).toBeGreaterThan(0);
+    for (const [, relative] of links) {
+      const target = posix.join(posix.dirname(source), relative);
+      await access(target);
+      const coversTarget = (path: string) =>
+        path.endsWith("/") ? target.startsWith(path) : path === target;
+      expect(snapshot.some(coversTarget), target).toBe(true);
+      expect(local.files.some(coversTarget), target).toBe(true);
+      expect(PUBLIC_PACKAGE_FILES.some(coversTarget), target).toBe(true);
+    }
+  },
+);

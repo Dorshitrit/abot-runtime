@@ -1,20 +1,18 @@
 import type { WorkerCapabilityDescriptor } from "../../orchestration/worker-capabilities/index.js";
 import {
-  projectWorkerCapabilityAffordances,
-  type WorkerCapabilityAffordance,
-} from "./capability-affordances.js";
+  projectCapabilityAffordances,
+  type CapabilityAffordance,
+} from "../capability-affordances.js";
 
 export const WORKER_CAPABILITY_CATALOG_COLUMNS = Object.freeze([
   "capabilityId",
   "summary",
-  "effect",
   "catalogGroups",
 ] as const);
 
 export type WorkerCapabilityCatalogEntry = readonly [
   capabilityId: string,
   summary: string,
-  effect: WorkerCapabilityDescriptor["effect"],
   catalogGroups: readonly string[],
 ];
 
@@ -26,7 +24,7 @@ type WorkerCapabilityCatalogPromptPayload =
       }>;
     }>
   | Readonly<{
-      availableCapabilities: readonly WorkerCapabilityAffordance[];
+      availableCapabilities: readonly CapabilityAffordance[];
     }>;
 
 export type WorkerCapabilityCatalogProjection = Readonly<{
@@ -43,7 +41,7 @@ export function projectWorkerCapabilitySelectionCatalog(
   capabilities: readonly WorkerCapabilityDescriptor[],
 ): WorkerCapabilityCatalogProjection {
   const flatPayload = Object.freeze({
-    availableCapabilities: projectWorkerCapabilityAffordances(capabilities),
+    availableCapabilities: projectCapabilityAffordances(capabilities),
   });
   const byGroupId = new Map<string, Set<string>>();
   for (const capability of capabilities) {
@@ -58,11 +56,10 @@ export function projectWorkerCapabilitySelectionCatalog(
       .sort(({ capabilityId: left }, { capabilityId: right }) =>
         compareIds(left, right),
       )
-      .map(({ capabilityId, summary, effect, catalogGroups }) =>
+      .map(({ capabilityId, summary, catalogGroups }) =>
         Object.freeze([
           capabilityId,
           summary,
-          effect,
           Object.freeze([...(catalogGroups ?? [])].sort(compareIds)),
         ] as const),
       ),
@@ -87,7 +84,7 @@ export function projectWorkerCapabilitySelectionCatalog(
     promptPayload,
     groupCount: byGroupId.size,
     membershipCount: entries.reduce(
-      (total, [, , , catalogGroups]) => total + catalogGroups.length,
+      (total, [, , catalogGroups]) => total + catalogGroups.length,
       0,
     ),
     projectedCharacterCount: JSON.stringify(promptPayload).length,

@@ -312,6 +312,21 @@ describe("long-term memory Web UI controller", () => {
 });
 
 describe("long-term memory Web UI presentation", () => {
+  test("displays explicit chat saves separately from API additions and isolates the text direction", () => {
+    const markup = renderMemoryRecordList(createMemoryManagerView({
+      enabled: true, available: true, total: 2, offset: 0, limit: 20,
+      query: "", loading: false, mutation: "", message: "", error: "", editor: null,
+      items: [
+        { ...STORED_RECORD, origin: "management_api", savedFromChat: true, content: "הכיסא שלי כחול." },
+        { ...STORED_RECORD, id: "memory/2", origin: "management_api" },
+      ],
+    }));
+    expect(markup.match(/Saved from chat/g)).toHaveLength(1);
+    expect(markup.match(/Added through API/g)).toHaveLength(1);
+    expect(markup).toContain('dir="auto">הכיסא שלי כחול.</div>');
+    expect(markup).toContain('dir="auto">Alex prefers concise answers.</div>');
+  });
+
   test("parses tags, confirms the exact record, and renders only safe fields", () => {
     const view = createMemoryManagerView({
       enabled: true,

@@ -113,7 +113,7 @@ test("SUPER ignores candidate providers and keeps ordinary procedure routing", a
     const name = typeof input.format === "object" ? input.format?.name : undefined;
     if (name === "supervisor_fused_entry") return { requiresProcedure: true };
     expect(name).toBe("supervisor_fused_routing");
-    return { action: "invoke_role", roleId: "worker", objective: "Perform the explicit task.", workingDirectory: "." };
+    return { action: "invoke_role", roleId: "worker", objective: "Perform the explicit task." };
   });
   const request = createRequestExecutionScope({
     seed: f.request, executionPolicy: f.request.executionPolicy,

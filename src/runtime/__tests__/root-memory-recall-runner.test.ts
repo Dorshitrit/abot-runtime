@@ -6,7 +6,6 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { runRequestRunner } from "../request/runner.js";
-import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 import {
   createMemoryRecallHarness,
   FINAL_RESPONSE,
@@ -35,7 +34,6 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
         classifyProcedure: () => ({ requiresProcedure: true }),
         delegate: () => ({ action: "invoke_role", roleId: "worker", objective: "Identify the saved preference needed for the answer." }),
         decide(input) {
-          if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
           if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
           if (input.modelStep === "worker.result") return "The answer needs the stored preference available to the root.";
           decisionCount += 1;
@@ -96,8 +94,7 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
       expect(harness.invokeRaw).not.toHaveBeenCalled();
       const allInputs = harness.invoke.mock.calls.map(([input]) => input);
       const inputs = allInputs.filter((input) =>
-        input.modelStep !== "worker.decision" && input.modelStep !== "worker.result"
-        && supervisorFormatName(input) !== "supervisor_working_directory");
+        input.modelStep !== "worker.decision" && input.modelStep !== "worker.result");
       const workerSteps = allInputs.filter(({ modelStep }) => modelStep === "worker.decision" || modelStep === "worker.result");
       expect(workerSteps.map(({ modelStep }) => modelStep))
         .toEqual(policy === "supervisor-worker-v1" ? ["worker.decision", "worker.result"] : []);
@@ -163,7 +160,6 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
           delegate: () => ({ action: "invoke_role", roleId: "worker", objective: "Identify whether stored preferences are required." }),
           retrieve: async () => retrieval,
           decide(input) {
-            if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
             if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
             if (input.modelStep === "worker.result") return "The root should check the relevant stored preference.";
             decisionCount += 1;

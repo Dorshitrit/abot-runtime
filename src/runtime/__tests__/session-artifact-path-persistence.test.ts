@@ -22,7 +22,6 @@ import {
 function testExactCapabilityResult(
   input: Readonly<{
     outcome: "succeeded" | "failed";
-    observedEffect: "none" | "observation" | "mutation" | "indeterminate";
     summary: string;
   }>,
 ) {
@@ -90,11 +89,9 @@ async function buildSettledLedger(): Promise<RoleCallLedger> {
     callId: "call-2",
     executionId: "capability-execution-1",
     outcome: "succeeded",
-    observedEffect: "mutation",
     summary: "Created two targets.",
     exactResult: testExactCapabilityResult({
       outcome: "succeeded",
-      observedEffect: "mutation",
       summary: "Created two targets.",
     }),
     references: [
@@ -118,11 +115,9 @@ async function buildSettledLedger(): Promise<RoleCallLedger> {
     callId: "call-2",
     executionId: "capability-execution-2",
     outcome: "failed",
-    observedEffect: "none",
     summary: "Did not establish the failed target.",
     exactResult: testExactCapabilityResult({
       outcome: "failed",
-      observedEffect: "none",
       summary: "Did not establish the failed target.",
     }),
     references: [{ kind: "tool_target", target: "ignored/failure.txt" }],
@@ -143,11 +138,9 @@ async function buildSettledLedger(): Promise<RoleCallLedger> {
     callId: "call-2",
     executionId: "capability-execution-3",
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "Refreshed one target.",
     exactResult: testExactCapabilityResult({
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Refreshed one target.",
     }),
     references: [{ kind: "tool_target", target: "news/news.txt" }],

@@ -196,7 +196,6 @@ function resultBoundsFailure(code, message) {
   return {
     ok: false,
     content: message,
-    producedNewInformation: false,
     error: message,
     errorCode: code
   };
@@ -255,8 +254,6 @@ function successResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content,
-      producedNewInformation: input.producedNewInformation ?? true,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -275,8 +272,6 @@ function failureResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content ?? input.message,
-      producedNewInformation: false,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -4341,8 +4336,7 @@ function lightSearchFailureResult(error) {
     data: {
       hasData: false,
       itemCount: 0,
-      eventMeta: { lightSearch: error.metadata },
-      observationMeta: { kind: "volatile_external", carryPolicy: "never" }
+      eventMeta: { lightSearch: error.metadata }
     }
   });
 }
@@ -4872,18 +4866,12 @@ function createWebPlugin(context, dependencies = {}) {
         return successWithSourceReceipts(
           {
             content: presentation.content,
-            progress: true,
-            producedNewInformation: true,
             data: {
               hasData: true,
               itemCount: pages.length,
               eventMeta: {
                 urls: pages.map(({ finalUrl }) => finalUrl),
                 partialUrls: pages.filter(({ partialContent }) => partialContent).map(({ finalUrl }) => finalUrl)
-              },
-              observationMeta: {
-                kind: "volatile_external",
-                carryPolicy: "never"
               }
             }
           },
@@ -4903,8 +4891,6 @@ function createWebPlugin(context, dependencies = {}) {
         return successWithSourceReceipts(
           {
             content: search.content,
-            progress: search.hits.length > 0,
-            producedNewInformation: search.hits.length > 0,
             data: {
               hasData: search.hits.length > 0,
               itemCount: search.hits.length,
@@ -4929,10 +4915,6 @@ function createWebPlugin(context, dependencies = {}) {
                 ),
                 coverage: search.coverage,
                 ...projectLightSearchEventMeta(search.lightSearch)
-              },
-              observationMeta: {
-                kind: "volatile_external",
-                carryPolicy: "never"
               }
             }
           },

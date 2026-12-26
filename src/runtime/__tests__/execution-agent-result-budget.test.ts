@@ -5,23 +5,13 @@ import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/d
 import type { CanonicalToolExecutionResult } from "../orchestration/capability-adapters/result.js";
 import type { RoleCapabilityExecution } from "../orchestration/role-calls/index.js";
 import {
-  allocateExecutionResultWindow,
-  projectExecutionResultBudgetCharacters,
-  resolveExecutionResultBudget,
-  type ExecutionResultBudget,
-} from "../steps/execution-agent/capability-result-budget.js";
-import {
   buildExecutionCapabilityResultSource,
   createExecutionResultSourceInputProjection,
 } from "../steps/execution-agent/capability-result-context.js";
 import {
-  EXECUTION_RESULT_WINDOW_KIND,
-  buildExecutionResultWindowNotice,
-  isWindowedViewOfAdapterResult,
   matchesExecutionAdapterResultView,
   omitRepresentedExecutionOutputPreview,
   projectVisibleExecutionEvidence,
-  projectWindowedAdapterResult,
 } from "../context/execution-result-window.js";
 import { buildExecutionDecisionContractMessage } from "../steps/execution-agent/decision-contract-context.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
@@ -35,14 +25,11 @@ afterEach(() => resetDebugLoggerConfig());
 type Fixture = Awaited<ReturnType<typeof createControlsEvidenceFixture>>;
 type TextFields = Pick<CanonicalToolExecutionResult, "content" | "stdout" | "stderr" | "change">;
 
-/** 100 tokens are 200 ASCII characters under the default estimate. */
-const SMALL_BUDGET: ExecutionResultBudget = { tokens: 100 };
-
 function settledExecution(executionId: string, fields: TextFields): RoleCapabilityExecution {
   return {
     executionId, callId: "call-1", invocationAttempt: 1, capabilityId: "evidence.read",
     declaredEffect: "observation", controlsJson: "{}", status: "settled", outcome: "succeeded",
-    outcomeFingerprint: null, observedEffect: "observation",
+    outcomeFingerprint: null,
     exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: { ok: true, tool: "evidence.read", producedNewInformation: true, ...fields },
@@ -71,61 +58,23 @@ async function addRegisteredResult(f: Fixture, content: string, summary?: string
   return f.ledger.current().state.capabilityExecutions.at(-1)!;
 }
 
-/** A little more text than the budget shows, and still within the adapter's own result size limit. */
-function overBudgetEvidence(limit: number): string {
-  const row = "evidence row\n";
-  return row.repeat(Math.ceil(limit / row.length) + 40);
-}
-
 function readResultView(message: { content: string }) {
   return JSON.parse(message.content).result;
 }
 
-test("a result within the budget is shown whole", () => {
-  expect(allocateExecutionResultWindow(settledExecution("a", { content: "x".repeat(200) }), SMALL_BUDGET)).toBeUndefined();
-});
-
-test("only the result that exceeds the budget is cut, whatever else its batch returned", () => {
-  const batch = [
-    settledExecution("fits", { content: "x".repeat(150) }),
-    settledExecution("exceeds", { content: "y".repeat(250) }),
-    settledExecution("also-fits", { content: "z".repeat(150) }),
-  ];
-  const windows = batch.map((execution) => allocateExecutionResultWindow(execution, SMALL_BUDGET));
-  expect(windows[0]).toBeUndefined();
-  expect(windows[1]).toMatchObject({ shownCharacters: 200, totalCharacters: 250 });
-  expect(windows[2]).toBeUndefined();
-});
-
-test("text that costs more tokens per character gets fewer characters", () => {
-  const ascii = allocateExecutionResultWindow(settledExecution("a", { content: "x".repeat(500) }), SMALL_BUDGET);
-  const hebrew = allocateExecutionResultWindow(settledExecution("a", { content: "ש".repeat(500) }), SMALL_BUDGET);
-  expect(ascii!.shownCharacters).toBe(200);
-  expect(hebrew!.shownCharacters).toBe(100);
-});
-
-test("content, stdout, stderr and change of one result share the budget in that order", () => {
-  const execution = settledExecution("a", { content: "o".repeat(150), stdout: "s".repeat(150),
-    stderr: "e".repeat(10), change: { content: "updated" } });
-  expect(allocateExecutionResultWindow(execution, SMALL_BUDGET)).toEqual({
-    shownByField: { content: 150, stdout: 50, stderr: 0, change: 0 }, shownCharacters: 200, totalCharacters: 317,
-  });
-});
-
-test("a consumer that expects the exact result recognizes only its declared window", () => {
-  const execution = settledExecution("a", { content: "o".repeat(150), stdout: "s".repeat(150) });
-  const exact = execution.exactResult!;
-  const window = allocateExecutionResultWindow(execution, SMALL_BUDGET)!;
-  const shown = projectWindowedAdapterResult(exact, window);
-  const presentation = buildExecutionResultWindowNotice(window, exact);
-  expect(isWindowedViewOfAdapterResult({ adapterResult: shown, presentation }, exact)).toBe(true);
-  // A cut that is not declared, changed text and a changed non-text field are all rejected.
-  expect(isWindowedViewOfAdapterResult({ adapterResult: shown }, exact)).toBe(false);
-  const changedText = { ...shown, result: { ...(shown as { result: object }).result, content: "x".repeat(10) } };
-  expect(isWindowedViewOfAdapterResult({ adapterResult: changedText, presentation }, exact)).toBe(false);
-  const changedOutcome = { ...shown, result: { ...(shown as { result: object }).result, ok: false } };
-  expect(isWindowedViewOfAdapterResult({ adapterResult: changedOutcome, presentation }, exact)).toBe(false);
-});
+test.each(["content", "stdout", "stderr", "change"] as const)(
+  "the exact view rejects incomplete or altered %s, including Unicode tails",
+  field => {
+    const content = "a".repeat(40_000) + "\r\nסוף 🧵";
+    const fields = (text: string) => field === "change" ? { change: { content: text, summary: "Changed" } } : { [field]: text };
+    const receipt = (text: string) => settledExecution("a", { content: "Read.", ...fields(text) }).exactResult!;
+    const exact = receipt(content);
+    expect(matchesExecutionAdapterResultView(receipt(content), exact)).toBe(true);
+    expect(matchesExecutionAdapterResultView(receipt(content.slice(0, 32_000)), exact)).toBe(false);
+    expect(matchesExecutionAdapterResultView(receipt(content + "!"), exact)).toBe(false);
+    expect(projectVisibleExecutionEvidence({ adapterResult: exact })).toEqual({ adapterResult: exact });
+  },
+);
 
 test("only a nonempty preview already visible in the presented content may be omitted", () => {
   const preview = "🧵 the exact text";
@@ -170,86 +119,32 @@ test.each(["stdout", "stderr", "change"])("only a complete preview in visible %s
   }
 });
 
-test.each(["content", "stdout", "change"])("cut %s retains previews unless fully visible in its prefix", (field) => {
-  const content = "header: initially visible text; more text afterwards";
-  const channel = (text: string) => field === "change" ? { change: { content: text } } : { [field]: text };
-  const base = { kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
-    status: "executed", result: { ok: true, tool: "read", producedNewInformation: true, content: "", ...channel(content) } } as const;
-  const length = content.indexOf(";");
-  const window = { shownByField: { [field]: length }, shownCharacters: length, totalCharacters: content.length };
-  const presentation = buildExecutionResultWindowNotice(window, base);
-  for (const preview of ["initially", "text; more", "afterwards"]) {
-    const data = { eventMeta: { outputPreview: preview, source: true } };
-    const exact = { ...base, result: { ...base.result, data } };
-    const shown = projectWindowedAdapterResult(exact, window);
-    const omitted = { ...exact, result: { ...exact.result, ...channel(content.slice(0, length)), data: { eventMeta: { source: true } } } };
-    const canOmit = preview === "initially";
-    expect(omitRepresentedExecutionOutputPreview(shown)).toEqual(canOmit ? omitted : shown);
-    expect(isWindowedViewOfAdapterResult({ adapterResult: shown, presentation }, exact)).toBe(true);
-    expect(isWindowedViewOfAdapterResult({ adapterResult: omitted, presentation }, exact)).toBe(canOmit);
-    expect(matchesExecutionAdapterResultView(omitted, exact)).toBe(false);
-  }
-});
-
-test("a window changes only the visible change prefix and keeps distinct supplemental evidence", () => {
-  const change = { content: "a separate change", summary: "Modified one entry." };
-  const execution = settledExecution("a", { content: "x".repeat(190), change });
-  const exact = execution.exactResult!;
-  const window = allocateExecutionResultWindow(execution, SMALL_BUDGET)!;
-  const adapterResult = projectWindowedAdapterResult(exact, window);
-  const presentation = buildExecutionResultWindowNotice(window, exact);
-  expect(adapterResult).toMatchObject({ result: { change: { content: "a separate", summary: change.summary } } });
-  expect(presentation.clippedFields).toEqual([{ field: "change", shown: 10, total: change.content.length }]);
-  expect(isWindowedViewOfAdapterResult({ adapterResult, presentation }, exact)).toBe(true);
-  expect(projectVisibleExecutionEvidence({ adapterResult })).toEqual({ adapterResult });
-  expect(projectVisibleExecutionEvidence({ adapterResult: exact })).toEqual({ adapterResult: exact });
-  expect(exact).toMatchObject({ result: { change: { content: "a separate change", summary: change.summary } } });
-  if (adapterResult.kind !== "registered_tool_execution_result_v1") throw new Error(adapterResult.kind);
-  for (const altered of [{ ...change, content: "x separate" }, { content: "a separate", summary: "Other" }]) {
-    const forged = { ...adapterResult, result: { ...adapterResult.result, change: altered } };
-    expect(isWindowedViewOfAdapterResult({ adapterResult: forged, presentation }, exact)).toBe(false);
-  }
-});
-
-test("the agent reads the cut text with a notice while the ledger source stays whole", async () => {
+test("each result stays intact before context admission, irrespective of its share of the window", async () => {
   const f = await createControlsEvidenceFixture();
-  const budget = resolveExecutionResultBudget(f.request);
-  const limit = projectExecutionResultBudgetCharacters(budget);
-  const content = overBudgetEvidence(limit);
-  const execution = await addRegisteredResult(f, content);
-  const head = f.ledger.current();
-  const call = activeEvidenceCall(head);
-
-  const shown = readResultView(buildExecutionContinuationMessages(head, call, [], [], budget).at(-1)!);
-  expect(shown.adapterResult.result.content).toBe(content.slice(0, limit));
-  expect(shown.presentation.kind).toBe(EXECUTION_RESULT_WINDOW_KIND);
-  expect(shown.presentation.notice).toContain(limit.toLocaleString("en-US"));
-  expect(shown.presentation.notice).toContain(content.length.toLocaleString("en-US"));
-
-  const whole = readResultView(buildExecutionContinuationMessages(head, call).at(-1)!);
-  expect(whole.adapterResult.result.content).toBe(content);
-  expect(whole).not.toHaveProperty("presentation");
-  const canonical = JSON.parse(buildExecutionCapabilityResultSource(head, execution).content);
-  expect(readResultView(canonical).adapterResult.result.content).toBe(content);
+  const contents = ["short", "תצפית 🧵\n".repeat(5_000), "x".repeat(95_000) + "\nlast line"];
+  for (const content of contents) await addRegisteredResult(f, content);
+  const messages = buildExecutionContinuationMessages(f.ledger.current()).filter(message => message.role === "tool");
+  const views = messages.map(readResultView);
+  expect(views.map(row => row.adapterResult.result.content)).toEqual(contents);
+  for (const view of views) expect(view).not.toHaveProperty("presentation");
 });
 
-test("the compactor reads a cut result exactly as the agent saw it and other sources unchanged", async () => {
+test("the compactor receives the complete source while unrelated source identities stay untouched", async () => {
   const f = await createControlsEvidenceFixture();
-  const budget = resolveExecutionResultBudget(f.request);
-  const content = overBudgetEvidence(projectExecutionResultBudgetCharacters(budget));
+  const content = "evidence row\n".repeat(8_000) + "tail 🧵";
   const small = await addRegisteredResult(f, "short evidence", "An independent summary.");
   const large = await addRegisteredResult(f, content);
   const head = f.ledger.current();
   const call = activeEvidenceCall(head);
-  const projectInput = createExecutionResultSourceInputProjection(head, call.callId, budget);
+  const projectInput = createExecutionResultSourceInputProjection(head, call.callId);
 
   const stored = buildExecutionCapabilityResultSource(head, large);
   const input = projectInput(stored);
-  const agentView = buildExecutionContinuationMessages(head, call, [], [], budget).at(-1)!;
+  const agentView = buildExecutionContinuationMessages(head, call).at(-1)!;
   expect(input.sourceRef).toBe(stored.sourceRef);
   expect(input.content).toBe(JSON.stringify(agentView));
   expect(input.sourceFingerprint).toBe(hash(input.content));
-  expect(readResultView(JSON.parse(input.content)).adapterResult.result.content.length).toBeLessThan(content.length);
+  expect(readResultView(JSON.parse(input.content)).adapterResult.result.content).toBe(content);
   // The stored identity is the canonical result, so approval restore and digests still bind to it.
   expect(readResultView(JSON.parse(stored.content)).adapterResult.result.content).toBe(content);
 
@@ -257,11 +152,10 @@ test("the compactor reads a cut result exactly as the agent saw it and other sou
   expect(projectInput(untouched)).toBe(untouched);
 });
 
-test("the decision contract states the budget and the decision input shows the same cut", async () => {
-  const f = await createControlsEvidenceFixture({ modelPolicy: executionPrefixCachePolicy });
-  const budget = resolveExecutionResultBudget(f.request);
-  const limit = projectExecutionResultBudgetCharacters(budget);
-  await addRegisteredResult(f, "x".repeat(limit + 500));
+test.each([true, false])("no artificial result limit is advertised or applied with prompt cache %s", async cached => {
+  const f = await createControlsEvidenceFixture(cached ? { modelPolicy: executionPrefixCachePolicy } : {});
+  const content = "x".repeat(33_000) + " tail";
+  await addRegisteredResult(f, content);
   const head = f.ledger.current();
   const input = buildExecutionAgentInput(f.request, {
     head, call: activeEvidenceCall(head), steeringSnapshot: f.steering.snapshot(),
@@ -270,16 +164,18 @@ test("the decision contract states the budget and the decision input shows the s
   const contract = runtimeCapsule(input.messages, "runtime_execution_decision_contract_v1") as {
     limits: Record<string, unknown>;
   };
-  expect(contract.limits.resultBudgetChars).toBe(limit);
+  if (cached) expect(contract.limits).not.toHaveProperty("resultBudgetChars");
+  expect(JSON.stringify(input.messages)).not.toMatch(/resultBudgetChars|most text one result|runtime_result_window_v1/);
+  expect(runtimeCapsule(input.messages, "runtime_retained_result_ranges_v1")).toBeUndefined();
   const result = input.messages.find(({ role }) => role === "tool")!;
-  expect(readResultView(result).adapterResult.result.content).toHaveLength(limit);
+  expect(readResultView(result).adapterResult.result.content).toBe(content);
 });
 
 test("a decision without offered capabilities keeps its limits unchanged", () => {
   const message = buildExecutionDecisionContractMessage({
     requestId: "request", callId: "call-1", activationCount: 1,
     instructions: {} as never, contract: { capabilities: [] } as never,
-    remainingExecutions: 3, resultBudgetCharacters: 500,
+    remainingExecutions: 3,
   });
   expect(JSON.parse(message.content).limits).not.toHaveProperty("resultBudgetChars");
 });

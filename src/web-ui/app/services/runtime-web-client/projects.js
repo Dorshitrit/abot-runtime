@@ -29,10 +29,10 @@ export function createProjectRequests({
       requestProjects(path("/" + encodeURIComponent(projectId), environmentId), {
         method: "DELETE", body: "{}",
       }),
-    createProjectSession: (projectId, environmentId) =>
+    createProjectSession: (projectId, environmentId, toolPermissionMode) =>
       requestProjects(
         path(`/${encodeURIComponent(projectId)}/sessions`, environmentId),
-        { method: "POST", body: "{}" },
+        { method: "POST", body: JSON.stringify({ toolPermissionMode }) },
       ),
   };
 }

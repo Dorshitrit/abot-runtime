@@ -1,5 +1,6 @@
+import { visibleStoredReceipt } from "../../orchestration/role-calls/legacy-result-receipt.js";
 import { isDeepStrictEqual } from "node:util";
-import { projectExecutionHistoryContent } from "../../../sessions/memory/execution-observation.js";
+import { projectExecutionHistoryContent, SUPERVISOR_TOOL_OBSERVATION_KIND } from "../../../sessions/memory/execution-observation.js";
 import type { SessionMessage } from "../../../sessions/types.js";
 import { coreToolHistoryProjection } from "../../capabilities/core-tool-contracts.js";
 import { normalizeCapabilityAdapterResult } from "../../orchestration/capability-adapters/result.js";
@@ -15,12 +16,19 @@ function projectHistoricalTargets(row: Record<string, unknown>, project: (target
   return { ...row, references };
 }
 
-/** Never rewrite stored observations, free-form summaries or unknown legacy shapes. */
-export function projectHistoricalExecutionResult(row: unknown): unknown {
+function projectHistoricalReceipt(row: unknown): unknown {
   if (!isRecord(row)) return row;
+  const history = coreToolHistoryProjection(row.capabilityId);
+  return history ? projectHistoricalTargets(row, history.target) : row;
+}
+
+/** Never rewrite stored observations, free-form summaries or unknown legacy shapes. */
+export function projectHistoricalExecutionResult(stored: unknown): unknown {
+  if (!isRecord(stored)) return stored;
+  const row = stored.representation === "original" || stored.representation === "compacted"
+    ? visibleStoredReceipt(stored) : stored;
   if (row.representation === "compacted" && typeof row.summary === "string" && !row.adapterResult) {
-    const history = coreToolHistoryProjection(row.capabilityId);
-    return history ? projectHistoricalTargets(row, history.target) : row;
+    return projectHistoricalReceipt(row);
   }
   if (row.representation !== "original" || !isRecord(row.adapterResult)) return row;
   if (row.adapterResult.kind !== "registered_tool_execution_result_v1" &&
@@ -44,4 +52,8 @@ export function projectHistoricalExecutionResult(row: unknown): unknown {
 
 export function projectVisibleExecutionHistoryContent(message: SessionMessage): string {
   return projectExecutionHistoryContent(message, projectHistoricalExecutionResult);
+}
+
+export function projectVisibleSupervisorHistoryContent(message: SessionMessage): string {
+  return projectExecutionHistoryContent(message, projectHistoricalReceipt, SUPERVISOR_TOOL_OBSERVATION_KIND);
 }

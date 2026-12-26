@@ -90,9 +90,9 @@ session-bound reference validation:
 `attachmentStore`.
 
 Attachment references use `kind: "image" | "file"`. Supported images continue
-through the model vision input. Supported document files are exposed to the
-request-bound `document_reader` capability by id/name; their binary payload is
-never inserted into model context. The `local-search` plugin can search bounded
+through the model vision input. A compatible plugin can resolve files from
+`requestAttachments` for the current request. The Runtime never inserts binary
+document payloads into model context. The `local-search` plugin can search bounded
 filenames or text only beneath configured agent-work and workspace roots.
 
 ## EventSink
@@ -261,8 +261,12 @@ not in parser or runtime orchestration code.
 
 ## ToolDefinition And ToolExecutionResult
 
-`ToolDefinition.routingCapability` and `developmentRoles` are tool metadata
-retained for compatibility. They must not select a request path or role.
+`ToolDefinition.routingCapability` and `developmentRoles` are deprecated.
+The loader validates them for older plugins and discards them. The same
+applies to legacy plugin `controlsRefinement`. Operation `priority` ranks eligible matches in tool search.
+Use [catalog groups](plugins.md#manifest-contract) for discovery. The plugin
+reports success or failure in `ok` and supplies evidence of any changes in the
+execution result. Permissions and approval requirements still apply to each call.
 Model-facing availability and controls come from the registered
 `normalInvocation` contract.
 
@@ -294,18 +298,15 @@ public envelope contains:
 - `content` holds the exact operation text
 - `summary` optionally provides a distinct description of that text
 - `change` optionally carries an independent change receipt in the same `ResultContent` shape
-- `progress`: step made runtime progress
-- `producedNewInformation`: step revealed new information
-- `actions`: tool-owned structured action summaries
-- optional process and failure fields: `exitCode`, `stdout`, `stderr`, `error`,
-  and `errorCode`
-- `data.mutationEvidence`: tool observed or applied mutation evidence
-- `data.stateAlreadySatisfied`: requested state was already satisfied
-- `data.hasData`: inspection returned useful data
-- `data.observationMeta`: carry policy for future request context
+- `actions` optionally records tool-owned action summaries
+- `exitCode`, `stdout`, `stderr`, `error`, `errorCode` and `interruption` convey process and failure details
+- `data` optionally carries structured output for model evidence and automation bindings
+- `media` and `contextTextFields` support image and large-text delivery
 
-Failed execution does not count as progress. A successful tool step proves only
-the reported result, not overall completion.
+Only `ok` and `content` are required from the plugin. The tool identity comes
+from the registry. A successful call only establishes its reported result.
+The [plugin migration guide](plugins.md#reporting-results-and-upgrading-plugins)
+lists the deprecated result fields and older host requirements.
 
 The complete result is a mandatory canonical evidence object. Before capability
 settlement, the Runtime validates that it contains only plain JSON-safe data and

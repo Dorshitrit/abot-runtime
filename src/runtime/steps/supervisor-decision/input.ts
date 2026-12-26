@@ -41,7 +41,11 @@ import {
   buildSupervisorDecisionInstructions,
   buildSupervisorMemoryAvailabilityInstructions,
 } from "./prompt.js";
-import { buildSupervisorContinuationPart, hasSupervisorWorkerSteeringHandoff } from "./resume.js";
+import {
+  buildSupervisorContinuationPart,
+  hasSupervisorWorkerSteeringHandoff,
+  projectCompletedSupervisorChildHistory,
+} from "./resume.js";
 import { buildSupervisorMemoryRecallContinuationParts } from "./memory-recall-continuation.js";
 import { canRecommendDirectSupervisorResponse } from "./response-recommendation.js";
 
@@ -139,9 +143,10 @@ export function buildSupervisorDecisionInput(
       requestId: request.requestId,
       modelStep: SUPERVISOR_DECISION_MODEL_STEP,
     } satisfies SupervisorDecisionDiagnosticContext);
-  const continuation = options.resume
+  const history = options.resume ?? projectCompletedSupervisorChildHistory(options.skillReadHead);
+  const continuation = history
     ? {
-        resume: options.resume,
+        resume: history,
         currentCallId: requireSupervisorCallId(diagnostic),
         currentInvocationAttempt:
           requireSupervisorInvocationAttempt(diagnostic),
@@ -189,8 +194,8 @@ export function buildSupervisorDecisionInput(
       includeTitle,
       includeResponseRecommendation,
       allowedRoleIds,
-      hasCompletedChildResult: options.resume !== undefined,
-      hasWorkerSteeringHandoff: continuation !== undefined &&
+      hasCompletedChildResult: history !== undefined,
+      hasWorkerSteeringHandoff: options.resume !== undefined && continuation !== undefined &&
         hasSupervisorWorkerSteeringHandoff(continuation),
       hasRequestToolResults: options.toolResults.results.length > 0,
       availableWorkerCapabilityCatalog,
@@ -216,7 +221,7 @@ export function buildSupervisorDecisionInput(
       ...(options.memoryRecallMessage
         ? buildSupervisorMemoryRecallContinuationParts({
             memoryRecallMessage: options.memoryRecallMessage,
-            ...(options.resume ? { resume: options.resume } : {}),
+            ...(history ? { resume: history } : {}),
             currentCallId: requireSupervisorCallId(diagnostic),
             currentInvocationAttempt: requireSupervisorInvocationAttempt(diagnostic),
           })
@@ -264,9 +269,9 @@ export function buildSupervisorDecisionInput(
       (count, part) => count + part.messages.length,
       0,
     ) ?? 0,
-    completedChildResultCount: options.resume?.completedChildren.length ?? 0,
+    completedChildResultCount: history?.completedChildren.length ?? 0,
     completedChildSummaryLength:
-      options.resume?.completedChildren.reduce(
+      history?.completedChildren.reduce(
         (total, child) => total + child.summary.length,
         0,
       ) ?? 0,

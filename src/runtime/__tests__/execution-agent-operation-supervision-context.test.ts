@@ -127,7 +127,6 @@ describe("Execution Agent operation supervision context", () => {
       executedControls.push(input.controls);
       return {
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: exactResult,
         content: `${exactResult}-reference`,
       };
@@ -196,7 +195,6 @@ describe("Execution Agent operation supervision context", () => {
                 status: "executed",
                 payload: {
                   outcome: "succeeded",
-                  observedEffect: "observation",
                   summary: exactResults[2],
                   content: `${exactResults[2]}-reference`,
                 },
@@ -268,7 +266,7 @@ describe("Execution Agent operation supervision context", () => {
     });
     expect(observation?.results).toEqual(exactResults.map((summary, index) => expect.objectContaining({
       executionId: `capability-execution-${index + 1}`, capabilityId: descriptor.capabilityId, representation: "original",
-      adapterResult: expect.objectContaining({ payload: { outcome: "succeeded", observedEffect: "observation",
+      adapterResult: expect.objectContaining({ payload: { outcome: "succeeded",
         summary, content: `${summary}-reference` } }),
     })));
     expect(execute).toHaveBeenCalledTimes(3);

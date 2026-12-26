@@ -46,7 +46,7 @@ async function settleOwnObservation(fixture: Fixture) {
   await commitDependencyCommand(fixture.ledger, {
     authority: "runtime", type: "settle_capability_execution",
     callId: fixture.call.callId, executionId,
-    outcome: "succeeded", observedEffect: "observation", summary: "Final source observed.",
+    outcome: "succeeded", summary: "Final source observed.",
     exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: { ok: true, tool: "exec", content: "Final source observed.", stdout: OWN_SOURCE,

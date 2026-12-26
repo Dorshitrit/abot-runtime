@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ModelGatewayPolicyConfig, ModelStepCalibrationConfig } from "../../model-gateway/types.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import type { ModelGatewayClient } from "../ports.js";
-import type { ConversationMemoryAuthoringContext } from "../long-term-memory/conversation-authoring/context.js";
+import { buildConversationMemoryAuthoringContext } from "../long-term-memory/conversation-authoring/context.js";
 import { createRequestSteeringInbox } from "../request/request-steering.js";
 import { createExecutionAgentDecisionFormat } from "../steps/execution-agent/format.js";
 import { parseExecutionAgentDecisionOutput } from "../steps/execution-agent/parser.js";
@@ -208,18 +208,17 @@ test("an unresolved response profile cannot silently enable inline answering", a
 test("direct memory authoring requires its candidate lane and binds proposals to server-owned user evidence", () => {
   const content = "The user prefers concise explanations.";
   const userMessage = "Remember that I prefer concise explanations.";
-  const context: ConversationMemoryAuthoringContext = {
-    evidence: { sourceSessionId: "session", sourceRequestId: "request",
-      observedAt: "2026-10-13T10:00:00.000Z", evidenceDigest: "source-digest" },
-    targets: new Map(), displayEntries: [], omitted: 0, userMessages: [userMessage],
-    message: { role: "system", content: "{}" },
-  };
+  const context = buildConversationMemoryAuthoringContext(
+    { sessionId: "session", requestId: "request", prompt: userMessage },
+    { version: 0, updates: [] },
+    { entries: [], omitted: 0, referenceTime: "2026-10-13T10:00:00.000Z" },
+  );
   const options = { directResponseMaxLength: 1024, directResponseMemoryAuthoring: { context } };
   const directVariant = respondVariants(createExecutionAgentDecisionFormat(options).schema)
     .find((variant) => Object.hasOwn(variant.properties as object, "response"));
   expect(directVariant).toMatchObject({ required: ["action", "response", "memoryCandidates"] });
   const candidate = { content, tags: ["style"], target: null, score: 90,
-    reason: "The current user states this preference.", reinforced: true, explicitRequestQuote: userMessage };
+    reason: "The current user states this preference.", reinforced: true, explicitlyRequested: true, sourceRef: context.sources[0]!.ref };
   const parsed = parseExecutionAgentDecisionOutput(JSON.stringify({ decision: {
     action: "respond", response: "Understood.", memoryCandidates: [candidate],
   } }), options);
@@ -238,16 +237,15 @@ test("direct memory authoring requires its candidate lane and binds proposals to
 });
 
 test("invalid candidate targets cannot acquire update authority through a direct answer", () => {
-  const context: ConversationMemoryAuthoringContext = {
-    evidence: { sourceSessionId: "session", sourceRequestId: "request",
-      observedAt: "2026-10-13T10:00:00.000Z", evidenceDigest: "source-digest" },
-    targets: new Map(), displayEntries: [], omitted: 0, userMessages: ["I prefer short answers."],
-    message: { role: "system", content: "{}" },
-  };
+  const context = buildConversationMemoryAuthoringContext(
+    { sessionId: "session", requestId: "request", prompt: "I prefer short answers." },
+    { version: 0, updates: [] },
+    { entries: [], omitted: 0, referenceTime: "2026-10-13T10:00:00.000Z" },
+  );
   expect(parseExecutionAgentDecisionOutput(JSON.stringify({ decision: {
     action: "respond", response: "Understood.", memoryCandidates: [{
       content: "The user prefers short answers.", tags: [], target: "invented-ref", score: 90,
-      reason: "Current input.", reinforced: true, explicitRequestQuote: null,
+      reason: "Current input.", reinforced: true, explicitlyRequested: false, sourceRef: null,
     }],
   } }), { directResponseMaxLength: 1024, directResponseMemoryAuthoring: { context } }))
     .toMatchObject({ ok: true, decision: { response: "Understood.", memoryCandidates: [] } });

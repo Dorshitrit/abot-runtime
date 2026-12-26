@@ -94,26 +94,6 @@ function withTestCapabilityInvocation(command: unknown): unknown {
         record.exactResult ?? createTestCapabilityResultEnvelope(record),
     };
   }
-  if (
-    record.type === "settle_capability_batch" &&
-    Array.isArray(record.settlements)
-  ) {
-    return {
-      ...record,
-      settlements: record.settlements.map((result) =>
-        typeof result === "object" && result !== null && !Array.isArray(result)
-          ? {
-              ...(result as Record<string, unknown>),
-              exactResult:
-                (result as Record<string, unknown>).exactResult ??
-                createTestCapabilityResultEnvelope(
-                  result as Record<string, unknown>,
-                ),
-            }
-          : result,
-      ),
-    };
-  }
   if (record.type === "begin_capability_execution") {
     return {
       ...record,
@@ -152,7 +132,6 @@ function createTestCapabilityResultEnvelope(result: Record<string, unknown>) {
     ok: result.outcome === "succeeded",
     payload: {
       outcome: result.outcome,
-      observedEffect: result.observedEffect,
       content: result.content ?? result.summary,
       ...(typeof result.content === "string" ? { summary: result.summary } : {}),
     },
@@ -1458,7 +1437,6 @@ describe("canonical role-call ledger", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Observed.",
     });
     expect(settled.state.calls[1]).toMatchObject({
@@ -1662,7 +1640,6 @@ describe("canonical role-call ledger", () => {
             controlsJson: '{"path":"project/a.txt","depth":2}',
             status: "running",
             outcome: null,
-            observedEffect: null,
           },
         ],
       },
@@ -1676,7 +1653,6 @@ describe("canonical role-call ledger", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "  One bounded observation was captured.  ",
       references: [{ kind: "tool_target", target: "project/index.html" }],
     });
@@ -1688,7 +1664,6 @@ describe("canonical role-call ledger", () => {
           executionId: "capability-execution-1",
           status: "settled",
           outcome: "succeeded",
-          observedEffect: "observation",
           exactResult: { payload: { content: "  One bounded observation was captured.  " } },
           references: [{ kind: "tool_target", target: "project/index.html" }],
         },
@@ -1716,7 +1691,6 @@ describe("canonical role-call ledger", () => {
       callId: "call-1",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Observed.",
     } as const;
 
@@ -1778,7 +1752,7 @@ describe("canonical role-call ledger", () => {
     );
   });
 
-  test("atomically begins and settles one observation-only capability batch", async () => {
+  test("rejects mismatched receipts and resumes only after both read operations settle", async () => {
     const ledger = createLedger();
     await commit(ledger, { authority: "runtime", type: "create_root" });
     await commit(ledger, {
@@ -1849,36 +1823,39 @@ describe("canonical role-call ledger", () => {
           authority: "runtime",
           type: "settle_capability_execution",
           callId: "call-2",
-          executionId: "capability-execution-1",
+          executionId: "capability-execution-3",
           outcome: "succeeded",
-          observedEffect: "observation",
           summary: "First source.",
         }),
       }),
     ).toMatchObject({ ok: false, code: "capability_execution_mismatch" });
     expect(ledger.current()).toBe(begun);
 
+    const partial = await commit(ledger, {
+      authority: "runtime",
+      type: "settle_capability_execution",
+      callId: "call-2",
+      executionId: "capability-execution-2",
+      outcome: "failed",
+      summary: "Second source was unavailable.",
+    });
+    expect(partial).toMatchObject({
+      revision: 4,
+      state: {
+        calls: [{}, { callId: "call-2", status: "waiting_for_capability", activationCount: 1 }],
+        capabilityExecutions: [{ status: "running" }, { status: "settled", outcome: "failed" }],
+      },
+    });
     const settled = await commit(ledger, {
       authority: "runtime",
-      type: "settle_capability_batch",
+      type: "settle_capability_execution",
       callId: "call-2",
-      settlements: [
-        {
-          executionId: "capability-execution-1",
-          outcome: "succeeded",
-          observedEffect: "observation",
-          summary: "First source.",
-        },
-        {
-          executionId: "capability-execution-2",
-          outcome: "failed",
-          observedEffect: "none",
-          summary: "Second source was unavailable.",
-        },
-      ],
+      executionId: "capability-execution-1",
+      outcome: "succeeded",
+      summary: "First source.",
     });
     expect(settled).toMatchObject({
-      revision: 4,
+      revision: 5,
       state: {
         calls: [{}, { callId: "call-2", status: "active", activationCount: 2 }],
         capabilityExecutions: [
@@ -1889,7 +1866,7 @@ describe("canonical role-call ledger", () => {
     });
   });
 
-  test("rejects non-observation, partial, reordered, and over-budget batches atomically", async () => {
+  test("rejects unknown effects, excess operations, and incomplete or unbound receipts without changing state", async () => {
     const ledger = createLedger({ maxCapabilityExecutions: 2 });
     await commit(ledger, { authority: "runtime", type: "create_root" });
     await commit(ledger, {
@@ -1917,7 +1894,7 @@ describe("canonical role-call ledger", () => {
             },
             {
               capabilityId: "example.write",
-              declaredEffect: "mutation",
+              declaredEffect: "unknown",
               intent: "Write source B.",
               controlsJson: "{}",
             },
@@ -1977,16 +1954,10 @@ describe("canonical role-call ledger", () => {
         expectedHead: begun,
         command: withTestCapabilityInvocation({
           authority: "runtime",
-          type: "settle_capability_batch",
+          type: "settle_capability_execution",
           callId: "call-2",
-          settlements: [
-            {
-              executionId: "capability-execution-1",
-              outcome: "succeeded",
-              observedEffect: "observation",
-              summary: "First.",
-            },
-          ],
+          outcome: "succeeded",
+          summary: "Missing execution ID.",
         }),
       }),
     ).toMatchObject({ ok: false, code: "invalid_command" });
@@ -1996,22 +1967,11 @@ describe("canonical role-call ledger", () => {
         expectedHead: begun,
         command: withTestCapabilityInvocation({
           authority: "runtime",
-          type: "settle_capability_batch",
+          type: "settle_capability_execution",
           callId: "call-2",
-          settlements: [
-            {
-              executionId: "capability-execution-2",
-              outcome: "succeeded",
-              observedEffect: "observation",
-              summary: "Second.",
-            },
-            {
-              executionId: "capability-execution-1",
-              outcome: "succeeded",
-              observedEffect: "observation",
-              summary: "First.",
-            },
-          ],
+          executionId: "capability-execution-3",
+          outcome: "succeeded",
+          summary: "No third operation was admitted.",
         }),
       }),
     ).toMatchObject({ ok: false, code: "capability_execution_mismatch" });
@@ -2019,8 +1979,8 @@ describe("canonical role-call ledger", () => {
   });
 
   test.each(["observation", "mutation"] as const)(
-    "settles a mixed declaration with its concrete successful %s effect",
-    async (observedEffect) => {
+    "preserves %s evidence as content for a successful mixed operation",
+    async (evidence) => {
       const ledger = createLedger();
       await commit(ledger, { authority: "runtime", type: "create_root" });
       await commit(ledger, {
@@ -2044,19 +2004,19 @@ describe("canonical role-call ledger", () => {
         callId: "call-2",
         executionId: "capability-execution-1",
         outcome: "succeeded",
-        observedEffect,
-        summary: `The mixed capability produced a concrete ${observedEffect}.`,
+        summary: evidence,
       });
 
       expect(settled.state.capabilityExecutions[0]).toMatchObject({
         declaredEffect: "mixed",
         outcome: "succeeded",
-        observedEffect,
+        exactResult: { payload: { content: evidence } },
       });
+      expect(settled.state.capabilityExecutions[0]).not.toHaveProperty("observedEffect");
     },
   );
 
-  test("records failed outcome independently from an observed mutation", async () => {
+  test("preserves failure despite a declared mutation", async () => {
     const ledger = createLedger();
     await commit(ledger, { authority: "runtime", type: "create_root" });
     await commit(ledger, {
@@ -2080,7 +2040,6 @@ describe("canonical role-call ledger", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "failed",
-      observedEffect: "mutation",
       summary: "The operation failed after a mutation was observed.",
     });
 
@@ -2090,7 +2049,6 @@ describe("canonical role-call ledger", () => {
         {
           status: "settled",
           outcome: "failed",
-          observedEffect: "mutation",
         },
       ],
     });
@@ -2124,7 +2082,6 @@ describe("canonical role-call ledger", () => {
           callId: "call-2",
           executionId: "capability-execution-1",
           outcome: "succeeded",
-          observedEffect: "observation",
           summary: "Stale.",
         }),
       }),
@@ -2154,12 +2111,12 @@ describe("canonical role-call ledger", () => {
           executionId: "capability-execution-1",
           outcome: "succeeded",
           observedEffect: "mutation",
-          summary: "Wrong effect.",
+          summary: "Retired execution field.",
         }),
       }),
     ).toMatchObject({
       ok: false,
-      code: "capability_execution_mismatch",
+      code: "invalid_command",
     });
     expect(ledger.current()).toBe(begun);
 
@@ -2169,7 +2126,6 @@ describe("canonical role-call ledger", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Observed.",
     });
     const settled = ledger.current();
@@ -2182,7 +2138,6 @@ describe("canonical role-call ledger", () => {
           callId: "call-2",
           executionId: "capability-execution-1",
           outcome: "succeeded",
-          observedEffect: "observation",
           summary: "Replay.",
         }),
       }),
@@ -2273,7 +2228,6 @@ describe("canonical role-call ledger", () => {
       callId: "call-2",
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Observed.",
     });
     expect(
@@ -2337,8 +2291,8 @@ describe("canonical role-call ledger", () => {
           type: "settle_capability_execution",
           callId: "call-2",
           executionId: "capability-execution-1",
-          outcome: "succeeded",
           observedEffect: "mutation",
+          outcome: "succeeded",
           summary: capabilitySummary,
         }),
       });
@@ -2349,7 +2303,6 @@ describe("canonical role-call ledger", () => {
         executionId: "capability-execution-1",
         outcome: "succeeded",
         outcomeFingerprint: "succeeded",
-        observedEffect: "observation",
         summary: capabilitySummary,
       });
       await commit(ledger, {
@@ -2362,7 +2315,7 @@ describe("canonical role-call ledger", () => {
         authority: "runtime", type: "settle_capability_execution",
         callId: "call-2", executionId: "capability-execution-2",
         outcome: "succeeded", outcomeFingerprint: "succeeded",
-        observedEffect: "observation", summary: capabilitySummary,
+        summary: capabilitySummary,
       });
       await commit(ledger, {
         authority: "active_role", type: "begin_capability_execution",
@@ -2374,7 +2327,7 @@ describe("canonical role-call ledger", () => {
         authority: "runtime", type: "settle_capability_execution",
         callId: "call-2", executionId: "capability-execution-3",
         outcome: "succeeded", outcomeFingerprint: "succeeded",
-        observedEffect: "observation", summary: capabilitySummary,
+        summary: capabilitySummary,
       });
       await commit(ledger, {
         authority: "active_role", type: "begin_capability_execution",
@@ -2414,7 +2367,6 @@ describe("canonical role-call ledger", () => {
         executionId: "capability-execution-4",
         outcome: "succeeded",
         outcomeFingerprint: "succeeded",
-        observedEffect: "mutation",
         summary: capabilitySummary,
       });
       await commit(ledger, {
@@ -2435,7 +2387,6 @@ describe("canonical role-call ledger", () => {
         executionId: "capability-execution-5",
         outcome: "succeeded",
         outcomeFingerprint: "succeeded",
-        observedEffect: "mutation",
         summary: capabilitySummary,
       });
       await commit(ledger, {
@@ -2510,20 +2461,17 @@ describe("canonical role-call ledger", () => {
           executionId: "capability-execution-1",
           actionFingerprint,
           outcome: "succeeded",
-          observedEffect: "observation",
           summaryLength: 0, contentLength: capabilitySummary.length,
         }),
         expect.objectContaining({
           scope: "runtime.role_calls",
-          event: "operation.supervision_reset",
+          event: "capability.execution_settled",
           callId: "call-2",
           executionId: "capability-execution-4",
           invocationAttempt: 5,
           capabilityId: "example.mutate",
           actionFingerprint: mutationFingerprint,
-          cause: "successful_observed_mutation",
-          clearedEntryCount: 1,
-          clearedInterventionCount: 1,
+          outcome: "succeeded",
         }),
         expect.objectContaining({
           scope: "runtime.role_calls",
@@ -2540,11 +2488,10 @@ describe("canonical role-call ledger", () => {
           scope: "runtime.role_calls",
           event: "transition.rejected",
           commandType: "settle_capability_execution",
-          rejectionCode: "capability_execution_mismatch",
+          rejectionCode: "invalid_command",
           attemptedCallId: "call-2",
           attemptedExecutionId: "capability-execution-1",
           attemptedOutcome: "succeeded",
-          attemptedObservedEffect: "mutation",
           capabilityId: "example.observe",
           declaredEffect: "observation",
           invocationAttempt: 1,
@@ -2564,7 +2511,7 @@ describe("canonical role-call ledger", () => {
     );
     expect(
       logs.filter((entry) => entry.event === "operation.supervision_reset"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     const serialized = JSON.stringify(logs);
     expect(serialized).not.toContain(objective);
     expect(serialized).not.toContain(summary);

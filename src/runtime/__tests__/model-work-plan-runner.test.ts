@@ -235,7 +235,6 @@ describe("EA model work-plan declarations through the shared request runner", ()
     fixture.execute.mockResolvedValueOnce({
       outcome: "failed",
       failureOutcomeFingerprint: null,
-      observedEffect: "none",
       summary: "Fixture observation failed.",
       exactResult: {
         kind: "generic_capability_result_v1",
@@ -321,6 +320,7 @@ describe("EA model work-plan declarations through the shared request runner", ()
         return {
           action: "invoke_capability",
           capabilityId: "fixture.update",
+          selectionControls: { scope: "project" },
           workingDirectory: ".",
           operationObjective:
             "Apply the bounded update to the first requested record.",
@@ -339,8 +339,16 @@ describe("EA model work-plan declarations through the shared request runner", ()
       ...original.descriptor,
       capabilityId: "fixture.update",
       summary: "Apply one bounded record update.",
-      effect: "mutation" as const,
-      selectionControlIds: [],
+      selectionControlIds: ["scope"],
+      controls: {
+        type: "object" as const,
+        additionalProperties: false as const,
+        properties: {
+          scope: { type: "string" as const, minLength: 1, maxLength: 30 },
+          target: { type: "string" as const, minLength: 1, maxLength: 100 },
+        },
+        required: ["scope", "target"],
+      },
     };
     const request = createTestRequestExecutionScope({
       ...fixture.request,

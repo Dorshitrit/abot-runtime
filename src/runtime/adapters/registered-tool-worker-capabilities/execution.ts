@@ -234,7 +234,9 @@ async function prepareRegisteredToolWorkerCapability<TContext>(
     controls: input.controls,
     runtimePathBindings:
       params.projection.runtimePathBindings ?? Object.freeze([]),
-    workingDirectory: input.call.workingDirectory,
+    // A delegated Worker without a narrower binding still has the request root
+    // as its boundary. This applies only to manifest-mapped path controls.
+    workingDirectory: input.call.workingDirectory ?? (input.call.roleId === "worker" ? "." : undefined),
     sharedState: params.sharedState,
   });
   const selectedTargetReferences = projectSelectedTargetReferences(

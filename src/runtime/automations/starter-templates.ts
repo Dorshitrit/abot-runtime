@@ -20,7 +20,7 @@ function hasCompatibleStarterControls(
     operationId: operation.operationId, summary: operation.label,
     input: { ...operation.input,
       required: operation.input.required.filter((name) => Object.hasOwn(values, name)) },
-    effect: operation.effect, approval: operation.approval,
+    approval: operation.approval,
     ...(operation.payload ? { payload: operation.payload } : {}),
   } as const;
   return validateToolNormalInvocationInput(contract, values).ok;
@@ -31,7 +31,7 @@ function matchesStarterOperation(
 ): boolean {
   if (candidate.toolName !== step.toolName) return false;
   if (candidate.operationId !== step.operationId) return false;
-  if (candidate.effect !== (step.effect ?? "read_only")) return false;
+  if (candidate.effect && candidate.effect !== (step.outputFile ? "mutating" : "read_only")) return false;
   // A new draft cannot inherit or manufacture a FULL+ grant.
   if (candidate.permissionMode === "full_plus") return false;
   if (candidate.approval !== "request_policy") return false;

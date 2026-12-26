@@ -29,7 +29,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-async function fixture(effect: "read_only" | "mutating" | "mixed", onFailure: "stop" | "skip" = "skip",
+async function fixture(effect: "read_only" | "mutating" | "mixed" | undefined, onFailure: "stop" | "skip" = "skip",
   settlement: "abort_race" | "adapter_receipt" = "abort_race") {
   const root = await mkdtemp(join(tmpdir(), "automation-graph-tool-timeout-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
@@ -48,9 +48,9 @@ async function fixture(effect: "read_only" | "mutating" | "mixed", onFailure: "s
   const registration: RegisteredToolNormalInvocation = {
     toolName: operation.toolName,
     definition: { name: operation.toolName, routingCapability: "semantic_lookup",
-      executionEffect: effect, params: {} },
+      ...(effect ? { executionEffect: effect } : { pluginName: "bounded-plugin" }), params: {} },
     contract: { version: 1, operations: [{ operationId: operation.operationId,
-      summary: "Perform a bounded operation", effect, approval: "request_policy",
+      summary: "Perform a bounded operation", ...(effect ? { effect } : {}), approval: "request_policy",
       input: { type: "object", additionalProperties: false, properties: {}, required: [] },
     }] },
   };
@@ -116,6 +116,7 @@ async function fixture(effect: "read_only" | "mutating" | "mixed", onFailure: "s
 test.each([
   { effect: "read_only", nodeStatus: "skipped", attemptState: "settled", errorCode: "request_aborted" },
   { effect: "mutating", nodeStatus: "failed", attemptState: "uncertain", errorCode: "automation_effect_uncertain" },
+  { effect: undefined, nodeStatus: "failed", attemptState: "uncertain", errorCode: "automation_effect_uncertain" },
 ] as const)("$effect tool timeout keeps durable receipts and fails the graph", async (expected) => {
   const f = await fixture(expected.effect);
   vi.useFakeTimers();
@@ -166,6 +167,8 @@ test.each([
   { effect: "read_only", onFailure: "stop", stopped: false, interruption: true, code: "adapter_cancelled", status: "failed" },
   { effect: "mutating", onFailure: "skip", stopped: true, interruption: true, code: "adapter_cancelled", status: "failed" },
   { effect: "mixed", onFailure: "stop", stopped: true, interruption: true, code: "adapter_cancelled", status: "failed" },
+  { effect: undefined, onFailure: "skip", stopped: true, interruption: true, code: "adapter_cancelled", status: "failed" },
+  { effect: undefined, onFailure: "stop", stopped: false, interruption: false, code: "adapter_failure", status: "failed" },
 ] as const)("durable adapter receipt: $effect/$onFailure/$code, stopped=$stopped", async (expected) => {
   const f = await fixture(expected.effect, expected.onFailure, "adapter_receipt");
   vi.useFakeTimers();
@@ -181,7 +184,7 @@ test.each([
   const state = await f.persistence.read();
   expect(state.executions[0]?.nodes[0]).toMatchObject({ status: expected.status, resultRef: expect.any(String) });
   expect(state.attempts).toHaveLength(1);
-  const uncertain = expected.effect !== "read_only";
+  const uncertain = expected.interruption && expected.effect !== "read_only";
   expect(state.attempts[0]?.state).toBe(uncertain ? "uncertain" : "settled");
   const saved = await f.results.read(state.results[0]!);
   if (uncertain) {
@@ -190,6 +193,7 @@ test.each([
   } else {
     expect(saved).toMatchObject({ receipt: { ok: false, errorCode: expected.code,
       ...(expected.interruption ? { interruption: "aborted" } : {}) } });
+    if (!expected.effect) expect(saved).not.toHaveProperty("receipt.effect");
   }
   expect(f.implementation).toHaveBeenCalledOnce();
 });
@@ -199,6 +203,7 @@ test.each([
   { effect: "read_only", onFailure: "skip", status: "cancelled", attemptState: "settled" },
   { effect: "mutating", onFailure: "stop", status: "failed", attemptState: "uncertain" },
   { effect: "mutating", onFailure: "skip", status: "failed", attemptState: "uncertain" },
+  { effect: undefined, onFailure: "skip", status: "failed", attemptState: "uncertain" },
 ] as const)("user stop preserves $effect receipts with onFailure=$onFailure", async (expected) => {
   const f = await fixture(expected.effect, expected.onFailure);
   vi.useFakeTimers();

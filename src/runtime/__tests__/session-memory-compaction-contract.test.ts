@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { selectLargestFittingPrefix } from "../context/session-memory/compaction/batching.js";
+import { selectLargestFittingPrefix } from "../context/compaction-batching.js";
 import { parseSessionMemoryCompactionOutput } from "../context/session-memory/compaction/parser.js";
 
 describe("session memory compaction contract", () => {

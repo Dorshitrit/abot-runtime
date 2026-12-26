@@ -2,6 +2,7 @@ import { hasSuperContextContract } from "../../../context/super-context-policy.j
 import { projectSupervisorSkillCapabilityAdapters } from "../supervisor-skill-authority.js";
 import { fencePreparedExecution } from "./execution-freshness.js";
 import { restorePreparationRejection } from "./preparation-rejection.js";
+import { markRestoredWithoutDeclaration } from "../../role-calls/command-dispatch/capability-settlement.js";
 import { isDeepStrictEqual } from "node:util";
 import type { RoleCallLedger, RoleCallFrame } from "../../role-calls/index.js";
 import type {
@@ -46,7 +47,7 @@ export async function resolvePreparedGroupApproval<TContext>(params: {
       return {
         executionId: params.executionIds[index]!,
         capabilityId: adapter.descriptor.capabilityId,
-        declaredEffect: adapter.descriptor.effect,
+        ...(adapter.descriptor.effect ? { declaredEffect: adapter.descriptor.effect } : {}),
         ...(intent !== undefined ? { intent } : {}),
         ...(authoringObjective ? { authoringObjective } : {}),
         controls: prepared.acceptedControls,
@@ -149,7 +150,9 @@ export async function restoreCapabilityApprovalGroup<TContext>(params: {
         admitted.intent !== entry.intent ||
         !isDeepStrictEqual(JSON.parse(admitted.controlsJson), entry.controls) ||
         !adapter ||
-        adapter.descriptor.effect !== entry.declaredEffect
+        // Older approvals include a discarded plugin classification. Match the actual
+        // controls, registration, fingerprint and restored approval below.
+        (adapter.descriptor.effect !== undefined && adapter.descriptor.effect !== entry.declaredEffect)
       )
         throw new Error("prepared_approval_execution_mismatch");
       const prepared =
@@ -179,6 +182,11 @@ export async function restoreCapabilityApprovalGroup<TContext>(params: {
       return {
         adapter,
         prepared,
+        // Keep the saved declaration for all identity checks. Only this exact
+        // restored invocation may drop it when its receipt is committed.
+        ...(admitted.declaredEffect && adapter.descriptor.effect === undefined
+          ? { legacyPluginExecution: admitted }
+          : {}),
         ...(entry.intent !== undefined ? { intent: entry.intent } : {}),
         controls: entry.controls,
       };
@@ -200,6 +208,9 @@ export async function restoreCapabilityApprovalGroup<TContext>(params: {
         params.executionFreshness?.token.kind === "worker_steering_v1" &&
         !params.executionFreshness.isCurrent();
       if (!staleWorker) applyDecisions(group, invocations, decisions);
+      for (const invocation of invocations) {
+        if (invocation.legacyPluginExecution) markRestoredWithoutDeclaration(invocation.legacyPluginExecution);
+      }
       return settleAdmittedPreparedGroup({
         ledger: params.ledger,
         expectedHead: head,

@@ -57,10 +57,9 @@ export function includeEarlierLookupEvidence(
   }
   return {
     rowCount: candidates + (other?.rowCount ?? 0),
-    maximumEvidenceCharacters: other?.maximumEvidenceCharacters,
-    render(rows, characters) {
+    render(rows) {
       const visible = Math.min(rows, candidates);
-      const base = other?.render(rows - visible, characters) ?? messages;
+      const base = other?.render(rows - visible) ?? messages;
       const selected = newestFirst.slice(0, visible).reverse();
       if (visible < newestFirst.length) selected.push({ role: "user", content: JSON.stringify({
         kind: "runtime_retained_result_coverage_v1", authority: "canonical_role_call_ledger",

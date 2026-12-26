@@ -7,6 +7,7 @@ import { createRealtimeEventController } from "../../web-ui/app/controllers/real
 // @ts-expect-error Browser receipt projection has no declaration.
 import { conversationFileEvidence } from "../../web-ui/app/lib/conversation-files-evidence.js";
 import { createSessionRunSelection } from "../../web-ui/app/controllers/session-run-selection.js";
+import { createToolPermissionModeController } from "../../web-ui/app/controllers/tool-permission-mode-controller.js";
 
 type RecordValue = Record<string, unknown>;
 
@@ -37,7 +38,22 @@ function createHydrationHarness(payload: RecordValue) {
   };
   const getScope = () => ({ environmentId, sessionId: state.currentSessionId, viewVersion: state.sessionViewVersion });
   const observed = createSessionRunSelection({ getScope, getComposerScope: getScope });
-  const onSessionSnapshot = vi.fn((value: RecordValue, scope: ReturnType<typeof getScope>) => observed.applySnapshot(value, scope));
+  const control = () => ({
+    innerHTML: "", title: "", disabled: false, hidden: false, classList: { toggle: vi.fn() },
+    focus: vi.fn(), setAttribute: vi.fn(), querySelectorAll: () => [],
+  });
+  const save = vi.fn(async (sessionId: string, toolPermissionMode: string) => ({ sessionId, toolPermissionMode }));
+  const permissions = createToolPermissionModeController({
+    state: Object.assign(state, { config: { backend: "runtime" }, sessionModes: {}, permissionModeMenuOpen: false }),
+    dom: { permissionModeButton: control(), permissionModeMenu: control() },
+    preferences: { loadLastToolPermissionMode: () => "ask", saveLastToolPermissionMode: vi.fn() },
+    client: { setSessionPermission: save }, recordControlEvent: vi.fn(),
+    getComposerSessionId: () => state.currentSessionId, selectedEnvironmentId: () => environmentId,
+  });
+  const onSessionSnapshot = vi.fn((value: RecordValue, scope: ReturnType<typeof getScope>) => {
+    permissions.applySessionPermission(value, scope);
+    return observed.applySnapshot(value, scope);
+  });
   const onResetRunSelection = vi.fn(() => observed.clear());
   const client = {
     markSessionRead: vi.fn(async () => ({})), listSessions: vi.fn(async () => ({ sessions: [] })),
@@ -51,6 +67,7 @@ function createHydrationHarness(payload: RecordValue) {
     sessions: { titleOf: () => "Saved", byId: () => undefined, setCurrentTitle: vi.fn(), applyTitle: vi.fn(), applyReadState: vi.fn() },
     sessionQueue: { peek: () => null, rebindBlocked: vi.fn() }, conversationView: { reset: vi.fn() },
     applyConversationChrome: vi.fn(), applyModelSelection: vi.fn(), onSessionSnapshot, onResetRunSelection,
+    capturePermissionRead: permissions.capturePermissionRead,
     renderSessions: vi.fn(), renderMessages: vi.fn(), updateComposerSendState: vi.fn(), setMessageStatus: vi.fn(),
     sendRealtime: vi.fn(), handleRealtimeMessage: (event) => realtime.handle(event),
     recordEvent: (event) => realtime.recordEvent(event), recordControlEvent: vi.fn(), reportQueueFailure: vi.fn(),
@@ -68,11 +85,48 @@ function createHydrationHarness(payload: RecordValue) {
     applySessionTitleUpdate: vi.fn(), setMessageActivityStatus: vi.fn(), updateComposerSendState: vi.fn(),
     drainQueuedComposerMessage: vi.fn(), loadSessions: vi.fn(),
   });
-  return { state, client, conversation, realtime, observed, onSessionSnapshot, observeRunEvent, onResetRunSelection,
+  return { state, client, conversation, realtime, observed, onSessionSnapshot, observeRunEvent, onResetRunSelection, permissions, save,
     setEnvironment: (value: string) => { environmentId = value; } };
 }
 
 describe("request model selection across session hydration and realtime", () => {
+  test.each([false, true])("a delayed history response cannot restore revoked permissions (preserve=%s)", async (preserveCurrentWindow) => {
+    const payload = { ...snapshot("chat", selection("first", 1)), toolPermissionMode: "full_plus" };
+    const h = createHydrationHarness(payload);
+    await h.conversation.openSession("chat");
+    expect(h.permissions.currentToolPermissionMode()).toBe("full_plus");
+    const history = deferred<RecordValue>();
+    h.client.loadSession.mockReturnValueOnce(history.promise);
+    const opening = h.conversation.openSession("chat", { preserveCurrentWindow });
+    expect(h.client.loadSession).toHaveBeenCalledTimes(2);
+    await h.permissions.setToolPermissionMode("ask");
+    expect(h.save).toHaveBeenCalledWith("chat", "ask", "dev");
+    history.resolve({ ...payload, modelSelection: selection("newer", 2) });
+    await opening;
+    expect(h.observed.run()?.requestId).toBe("newer");
+    expect(h.permissions.permissionSettings()).toEqual({ toolPermissionMode: "ask" });
+    h.client.loadSession.mockResolvedValueOnce({ ...payload, toolPermissionMode: "full_access" });
+    await h.conversation.openSession("chat");
+    expect(h.permissions.currentToolPermissionMode()).toBe("full_access");
+  });
+
+  test("a history request started during the save is stale even after the save succeeds", async () => {
+    const payload = { ...snapshot("chat", selection("first", 1)), toolPermissionMode: "full_plus" };
+    const h = createHydrationHarness(payload);
+    await h.conversation.openSession("chat");
+    const save = deferred<{ sessionId: string; toolPermissionMode: string }>();
+    h.save.mockReturnValueOnce(save.promise);
+    const saving = h.permissions.setToolPermissionMode("ask");
+    const history = deferred<RecordValue>();
+    h.client.loadSession.mockReturnValueOnce(history.promise);
+    const opening = h.conversation.openSession("chat");
+    save.resolve({ sessionId: "chat", toolPermissionMode: "ask" });
+    await saving;
+    history.resolve(payload);
+    await opening;
+    expect(h.permissions.permissionSettings()).toEqual({ toolPermissionMode: "ask" });
+  });
+
   test("opening a historical target retains the authoritative latest run through older event replay", async () => {
     const latest = selection("latest", 2_000);
     const older = selection("older", 1_000, "historical-model");

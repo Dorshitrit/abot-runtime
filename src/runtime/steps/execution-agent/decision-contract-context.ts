@@ -12,11 +12,13 @@ export function buildExecutionDecisionContractMessage(params: Readonly<{
   instructions: ExecutionAgentInstructionOptions;
   contract: ExecutionAgentDecisionContractOptions;
   remainingExecutions: number;
-  /** Present only while capabilities are offered, so other decisions keep their exact contract. */
-  resultBudgetCharacters?: number;
 }>): ChatMessage {
   const { stableContract: _stable, ...instructions } = params.instructions;
   const contract = params.contract;
+  const directActions = [
+    ...(contract.referenceAction ? [contract.referenceAction.name] : []),
+    ...(contract.localSearch ? ["search_local_data"] : []),
+  ];
   return {
     role: "user",
     content: JSON.stringify({
@@ -34,10 +36,9 @@ export function buildExecutionDecisionContractMessage(params: Readonly<{
         remainingCapabilityExecutions: Math.max(0, params.remainingExecutions),
         maxBatchCapabilityExecutions: contract.maxBatchCapabilityExecutions ?? 0,
         directResponseMaxLength: contract.directResponseMaxLength ?? null,
-        ...projectResultBudgetLimit(contract, params.resultBudgetCharacters),
       },
       offered: {
-        ...(contract.referenceAction ? { directActions: [contract.referenceAction.name] } : {}),
+        ...(directActions.length ? { directActions } : {}),
         capabilityIds: (contract.capabilities ?? []).map(({ capabilityId }) => capabilityId),
         toolSearch: contract.allowToolSearch === true,
         auditCriterionIds: contract.availableAuditCriterionIds ?? [],
@@ -48,13 +49,4 @@ export function buildExecutionDecisionContractMessage(params: Readonly<{
       omissionSemantics: "Only explicitly offered actions, IDs and fields are eligible. Omission grants no availability; the runtime validates this exact decision before execution.",
     }),
   };
-}
-
-function projectResultBudgetLimit(
-  contract: ExecutionAgentDecisionContractOptions,
-  resultBudgetCharacters: number | undefined,
-) {
-  if (resultBudgetCharacters === undefined) return {};
-  if ((contract.capabilities ?? []).length === 0) return {};
-  return { resultBudgetChars: resultBudgetCharacters };
 }

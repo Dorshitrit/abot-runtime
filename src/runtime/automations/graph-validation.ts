@@ -195,7 +195,6 @@ function validateAgentOutput(walk: GraphWalk, node: AgentNode, path: string): vo
         operationId: "result",
         summary: "Automation Agent result",
         input: node.result.schema,
-        effect: "read_only",
         approval: "request_policy",
       }],
     });

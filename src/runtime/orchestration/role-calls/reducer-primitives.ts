@@ -16,8 +16,6 @@ import {
   type RoleCallValidationIssue,
   type RoleCapabilityDeclaredEffect,
   type RoleCapabilityExecution,
-  type RoleCapabilityExecutionOutcome,
-  type RoleCapabilityObservedEffect,
   type RoleCapabilityResultReference,
 } from "./contracts.js";
 import { exactKeys, isRecord } from "../../validation/strict-record.js";
@@ -222,43 +220,6 @@ export function isRoleCapabilityDeclaredEffect(
   value: unknown,
 ): value is RoleCapabilityDeclaredEffect {
   return value === "observation" || value === "mutation" || value === "mixed";
-}
-
-export function isRoleCapabilityObservedEffect(
-  value: unknown,
-): value is RoleCapabilityObservedEffect {
-  return (
-    value === "none" ||
-    value === "observation" ||
-    value === "mutation" ||
-    value === "indeterminate"
-  );
-}
-
-export function isSettledObservedEffectCompatible(params: {
-  declaredEffect: RoleCapabilityDeclaredEffect;
-  outcome: RoleCapabilityExecutionOutcome;
-  observedEffect: unknown;
-}): params is {
-  declaredEffect: RoleCapabilityDeclaredEffect;
-  outcome: RoleCapabilityExecutionOutcome;
-  observedEffect: RoleCapabilityObservedEffect;
-} {
-  if (!isRoleCapabilityObservedEffect(params.observedEffect)) return false;
-  if (params.outcome === "succeeded") {
-    return params.declaredEffect === "mixed"
-      ? params.observedEffect === "observation" ||
-          params.observedEffect === "mutation"
-      : params.observedEffect === params.declaredEffect;
-  }
-  return (
-    params.observedEffect === "none" ||
-    params.observedEffect === "indeterminate" ||
-    params.observedEffect === "observation" ||
-    (params.observedEffect === "mutation" &&
-      (params.declaredEffect === "mutation" ||
-        params.declaredEffect === "mixed"))
-  );
 }
 
 export function issue(code: string, path: string): RoleCallValidationIssue {

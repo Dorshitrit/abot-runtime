@@ -13,7 +13,6 @@ describe("tool registry", () => {
       {
         name: "custom_lookup",
         description: "Look up host-owned information.",
-        routingCapability: "semantic_lookup",
         catalogGroups: ["read"],
         executionEffect: "read_only",
         params: { query: "string" },

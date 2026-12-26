@@ -44,7 +44,7 @@ async function reviewFixture(inheritedCheckpoint: boolean, fresh = { summary: fr
     declaredEffect: "observation", intent: "Verify the latest result.", controlsJson: "{}" });
   const freshId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
   await commitDependencyCommand(f.ledger, { authority: "runtime", type: "settle_capability_execution",
-    callId: f.call.callId, executionId: freshId, outcome: "succeeded", observedEffect: "observation",
+    callId: f.call.callId, executionId: freshId, outcome: "succeeded",
     summary: fresh.summary, content: fresh.body,
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
       ok: true, payload: { detail: fresh.body } } });
@@ -116,7 +116,7 @@ test.each([
     expect(f.gateway.invoke).toHaveBeenCalledTimes(1);
   });
 
-test("a verified digest is retained whole or omitted with a gap, even beside a much larger fresh observation", async () => {
+test("a verified digest is retained whole or marked as omitted beside a larger fresh observation", async () => {
   const f = await reviewFixture(true, {summary: freshSummary, body: "A new observation. ".repeat(300)});
   function project(maxTokens: number) {
     return projectReviewerReviewSnapshot({requestId: f.requestId, requestObjective: f.prompt, ledger: f.ledger,
@@ -136,14 +136,14 @@ test("a verified digest is retained whole or omitted with a gap, even beside a m
       expect(body === undefined || body === verified[index]).toBe(true);
     }
     expect(tight.projectionComplete).toBe(false);
-    expect(JSON.stringify(createReviewerDecisionFormat(tight).schema)).not.toContain('"pass"');
+    expect(JSON.stringify(createReviewerDecisionFormat(tight).schema)).toContain('"pass"');
   }
 });
 
 test("ordinary adapter text that resembles a compacted evidence envelope retains ordinary budget limits", () => {
   const raw = JSON.stringify({kind: "runtime_reviewer_compacted_evidence_v1", source: {digest: "unverified ".repeat(2_000)}});
   const snapshot = projectReviewerFinalEvidence([{executionId: "execution-1", outcome: "succeeded",
-    observedEffect: "observation", summary: "An adapter supplied JSON", content: raw, subjectRef: "call:call-2"}], {maxTokens: 100});
+    summary: "An adapter supplied JSON", content: raw, subjectRef: "call:call-2"}], {maxTokens: 100});
   expect(snapshot.evidence[0]!.content).toContain("[runtime projection omitted");
   expect(snapshot.evidence[0]!.content).not.toBe(raw);
   expect(snapshot.projectionComplete).toBe(false);

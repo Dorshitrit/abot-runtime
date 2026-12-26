@@ -20,7 +20,6 @@ export function settledSource(
     capabilityId: "fixture.write",
     declaredEffect: "mutation",
     outcome: "succeeded",
-    observedEffect: "mutation",
     ...(content ? { assessment: { content } } : {}),
     references: [{ kind: "tool_target", target: "artifact.txt" }],
     adapterResult: {

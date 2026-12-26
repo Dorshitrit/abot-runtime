@@ -45,7 +45,7 @@ test("current selected source follows conflicting file evidence without losing o
     },
     {
       ...fileWindowResult("recent-edit", "BOUNDED_CHANGED_WINDOW"), capabilityId: "edit_text",
-      declaredEffect: "mutation", observedEffect: "mutation",
+      declaredEffect: "mutation",
       adapterResult: {
         kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
         result: { ok: true, tool: "edit_text", content: "Updated selected.txt.", producedNewInformation: true,

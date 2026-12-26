@@ -134,7 +134,7 @@ test("SUPER supplies captured Skills to Planner and Worker without copying guida
       expect(supervisorFormatName(input)).toBe("supervisor_fused_routing");
       checkGuidance(input);
       return decision({
-        action: "invoke_role", roleId: "planner", workingDirectory: ".",
+        action: "invoke_role", roleId: "planner",
         objective: "Coordinate an explanation of the two supplied reference checks.",
       });
     } },

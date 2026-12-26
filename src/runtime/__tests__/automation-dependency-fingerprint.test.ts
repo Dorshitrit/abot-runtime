@@ -52,6 +52,11 @@ test.each(["tool", "agent"] as const)("%s dependency identity includes fixed exe
   const digest = (entry: AutomationCatalogOperation, extra: AutomationCatalogOperation[] = []) =>
     fingerprintAutomationDependencies({ definition, config: {} as RuntimeConfig, operations: [entry, ...extra] });
   const fixed = { ...catalog, fixedParams: { action: "publish", enabled: true, version: 1 } };
+  const { effect: _effect, ...plugin } = fixed;
+  expect(digest(plugin)).not.toBe(digest(fixed));
+  expect(digest(plugin)).not.toBe(digest({ ...plugin, approval: "always" }));
+  expect(digest(plugin)).not.toBe(digest({ ...plugin, permissionMode: "full_plus" }));
+  expect(digest(plugin)).not.toBe(digest({ ...plugin, fixedParams: { action: "delete" } }));
   expect(digest(fixed)).not.toBe(digest(catalog));
   expect(digest({ ...fixed, fixedParams: { action: "remove", enabled: true, version: 1 } }))
     .not.toBe(digest(fixed));

@@ -63,7 +63,6 @@ export function captureRegisteredToolResult(
       input.result,
       input.completionActions,
       selectedReferences,
-      input.operationInputReferences,
     ),
   );
 }
@@ -84,17 +83,7 @@ export function validateToolExecutionResult(input: unknown): void {
     typeof input.ok !== "boolean" ||
     !nonEmpty(input.tool) ||
     typeof input.content !== "string" ||
-    typeof input.producedNewInformation !== "boolean" ||
-    (input.data !== undefined && !isPlainRecord(input.data)) ||
-    (isPlainRecord(input.data) &&
-      input.data.currentStateEvidence !== undefined &&
-      typeof input.data.currentStateEvidence !== "boolean") ||
-    (isPlainRecord(input.data) &&
-      input.data.mutationEvidence !== undefined &&
-      typeof input.data.mutationEvidence !== "boolean") ||
-    (isPlainRecord(input.data) &&
-      input.data.stateAlreadySatisfied !== undefined &&
-      typeof input.data.stateAlreadySatisfied !== "boolean")
+    (input.data !== undefined && !isPlainRecord(input.data))
   ) {
     throw executionProtocolError("tool_result_invalid");
   }

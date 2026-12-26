@@ -1,4 +1,5 @@
 import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
+import type { StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import {
   projectAuditorEvidenceProjectionStatus,
   type AuditorAssignment,
@@ -14,10 +15,11 @@ import {
 } from "./advisory-receipt.js";
 import { validateAuditorEvidenceCoverage } from "./evidence-coverage.js";
 
-export function parseAuditorDecisionOutput(
+export function parseAuditorDecisionOutput<T = never>(
   text: string,
   assignment: AuditorAssignment,
-): AuditorDecisionParseResult {
+  parseLookup?: (record: Record<string, unknown>) => StructuredModelParseResult<T>,
+): StructuredModelParseResult<AuditorDecision | T> {
   let decoded: unknown;
   try {
     decoded = JSON.parse(text.trim()) as unknown;
@@ -36,6 +38,7 @@ export function parseAuditorDecisionOutput(
       ),
     ]);
   }
+  if (parseLookup && Object.hasOwn(envelope, "action")) return parseLookup(envelope);
   const issues: AuditorDecisionValidationIssue[] = [];
   exactKeys(
     envelope,

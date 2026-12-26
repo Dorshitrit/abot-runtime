@@ -134,7 +134,6 @@ function resultBoundsFailure(code, message) {
   return {
     ok: false,
     content: message,
-    producedNewInformation: false,
     error: message,
     errorCode: code
   };
@@ -193,8 +192,6 @@ function successResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content,
-      producedNewInformation: input.producedNewInformation ?? true,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -213,8 +210,6 @@ function failureResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content ?? input.message,
-      producedNewInformation: false,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -337,7 +332,7 @@ function projectSandboxWriteReceipt(result) {
     ...summary ? { change: { content: summary } } : {},
     data: {
       ...sandboxFiles ? { eventMeta: { sandboxFiles } } : {},
-      ...count ? { appliedFiles: count, mutationEvidence: true } : {},
+      ...count ? { appliedFiles: count } : {},
       ...result.changeSetId ? { changeSetId: result.changeSetId } : {}
     }
   };
@@ -488,7 +483,7 @@ function isHostIdentity(value) {
 function isHostToolResult(value) {
   if (!isHostRecord(value)) return false;
   if (typeof value.ok !== "boolean") return false;
-  if (typeof value.producedNewInformation !== "boolean") return false;
+  if (value.producedNewInformation !== void 0 && typeof value.producedNewInformation !== "boolean") return false;
   if (value.data !== void 0 && !isHostRecord(value.data)) return false;
   return hasValidResultContent(value);
 }
@@ -5018,12 +5013,7 @@ function systemApplicationObservation(target, catalog, query, limit, selection =
 }
 function systemApplicationResult(target, catalog, query, limit, selection, budget) {
   const { content, data } = systemApplicationObservation(target, catalog, query, limit, selection);
-  const result = {
-    ok: true,
-    content,
-    producedNewInformation: true,
-    data: { ...data, observationMeta: { kind: "volatile_external", carryPolicy: "never" } }
-  };
+  const result = { ok: true, content, data: { ...data } };
   return enforcePluginResultByteBudget(projectSystemApplicationResultForBudget(result, budget), budget);
 }
 function matchesApplicationQuery(name, id, query) {
@@ -5482,6 +5472,147 @@ function hasUnsupportedTargetArguments(target, args) {
 
 // src/computer-access/sandbox-command.ts
 var import_promises6 = require("node:stream/promises");
+
+// src/computer-access/security/secret-text.ts
+var REDACTED = "[REDACTED]";
+var CREDENTIAL_KEY_SOURCE = String.raw`(?:[A-Za-z][A-Za-z0-9_-]*\.)*(?:[A-Za-z][A-Za-z0-9]*[-_])*(?:password|passwd|pwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|secret[_ -]?access[_ -]?key|recovery[_ -]?code)`;
+var credentialIndicator = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_.-])(?:-{1,2})?(?:${CREDENTIAL_KEY_SOURCE}|(?:proxy-)?authorization)[\s"'\\]*[:=]`,
+  "iu"
+);
+function detectionText(input) {
+  const percentDecoded = input.replace(
+    /%([0-7][0-9a-f])/giu,
+    (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))
+  );
+  return percentDecoded.replace(
+    /\\(?:u00|x|U000000)([0-7][0-9a-fA-F])/gu,
+    (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))
+  );
+}
+function hasPrivateKeyIndicator(text) {
+  return /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/u.test(text);
+}
+function hasUrlCredentials(text) {
+  return /\b[a-z][a-z0-9+.-]*(?::|%3a)(?:\/|%2f){2}[^\s/?#<>]*(?:@|%40)/iu.test(text);
+}
+function hasAuthorizationCredentials(text) {
+  for (const match of text.matchAll(
+    /\b(Bearer|Basic)[ \t]+([A-Za-z0-9._~+/-]+={0,2})/giu
+  )) {
+    if (match[1].toLowerCase() === "bearer") return true;
+    const value = match[2];
+    if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(value)) continue;
+    if (value.length < 8) continue;
+    if (Buffer.from(value, "base64").toString("utf8").includes(":")) return true;
+  }
+  return false;
+}
+function isAwsAccessKeyValue(value, atEnd) {
+  if (/^[A-Z0-9]{16}$/u.test(value)) return true;
+  if (!atEnd) return false;
+  return /^[A-Z0-9]{4,15}$/u.test(value);
+}
+function isRecognizedProviderToken(prefix, value, atEnd) {
+  if (prefix === "AKIA" || prefix === "ASIA")
+    return isAwsAccessKeyValue(value, atEnd);
+  if (value.length >= 20) return true;
+  const partialMinimum = prefix === "sk-" ? 8 : 1;
+  return atEnd && value.length >= partialMinimum;
+}
+function hasProviderToken(text) {
+  const provider = /\b(sk-(?:proj-|svcacct-)?|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA)([A-Za-z0-9_-]+)/gu;
+  for (const match of text.matchAll(provider)) {
+    const atEnd = match.index + match[0].length === text.length;
+    if (isRecognizedProviderToken(match[1], match[2], atEnd)) return true;
+  }
+  return false;
+}
+function compactJoseSegmentCount(header) {
+  try {
+    const value = JSON.parse(
+      Buffer.from(header, "base64url").toString("utf8")
+    );
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+      return void 0;
+    const fields = value;
+    if (typeof fields.alg !== "string") return void 0;
+    return typeof fields.enc === "string" ? 5 : 3;
+  } catch {
+    return void 0;
+  }
+}
+function hasCompactJoseToken(text) {
+  const jose = /\b([A-Za-z0-9_-]+)(?:\.[A-Za-z0-9_-]*)+/gu;
+  for (const match of text.matchAll(jose)) {
+    const parts = match[0].split(".");
+    const capturedAtEnd = match.index + match[0].length === text.length;
+    for (let index = 0; index < parts.length - 1; index += 1) {
+      const expected = compactJoseSegmentCount(parts[index]);
+      if (expected === void 0) continue;
+      if (expected === 3 && parts[index + 1] === "") continue;
+      if (parts.length - index >= expected) return true;
+      if (capturedAtEnd) return true;
+    }
+  }
+  return false;
+}
+function hasSecretIndicator(text) {
+  if (credentialIndicator.test(text)) return true;
+  if (hasPrivateKeyIndicator(text)) return true;
+  if (hasUrlCredentials(text)) return true;
+  if (hasAuthorizationCredentials(text)) return true;
+  if (hasProviderToken(text)) return true;
+  return hasCompactJoseToken(text);
+}
+function redactSecretText(input) {
+  if (hasSecretIndicator(input)) return REDACTED;
+  if (hasSecretIndicator(detectionText(input))) return REDACTED;
+  return input;
+}
+
+// src/computer-access/sandbox-command.ts
+var exportLabels = {
+  binary: "a binary file",
+  unsupportedName: "an entry with an unsupported name",
+  oversized: "a file over the size limit",
+  protected: "a protected entry",
+  linked: "a linked entry",
+  special: "a special entry",
+  dependencyTree: "a dependency folder"
+};
+function isExportReason(reason) {
+  return typeof reason === "string" && Object.hasOwn(exportLabels, reason);
+}
+function withheldWorkspace(error) {
+  if (!(error instanceof Error) || error.message !== "sandbox_sync_destination_omitted") return;
+  const workspace = error.workspace;
+  if (!workspace) return;
+  const { includedFiles, excludedInputs, excludedOutputs, exclusions } = workspace;
+  if (![includedFiles, excludedInputs, excludedOutputs].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 24e3) || !excludedOutputs) return;
+  const counts = { includedFiles, excludedInputs, excludedOutputs };
+  if (!Array.isArray(exclusions) || exclusions.length > 18) return counts;
+  const outputs = [];
+  let remaining = excludedOutputs;
+  for (const item of exclusions) {
+    if (item?.stage !== "export") continue;
+    const { reason, count, paths } = item;
+    if (!isExportReason(reason) || !Number.isSafeInteger(count) || count < 1 || count > remaining || outputs.some((entry) => entry.reason === reason)) return counts;
+    const path = Array.isArray(paths) && ["oversized", "binary", "unsupportedName"].includes(reason) ? paths[0] : void 0;
+    const safe = isSandboxReceiptPath(path) && !/[\p{Cc}\p{Cf}]/u.test(path) && !path.split("/").some((part) => part.startsWith(".")) && redactSecretText(path) === path;
+    outputs.push({ stage: "export", reason, count, ...safe ? { paths: [path] } : {} });
+    remaining -= count;
+  }
+  return remaining ? counts : { ...counts, exclusions: outputs };
+}
+function failedSandboxExport(result) {
+  if (result.status !== "output_failed" || result.exitCode !== null || !result.workspace?.excludedOutputs || result.appliedFiles || result.changeSetId || result.workspace.directoriesChanged || result.workspace.fileReceiptId) return;
+  const outputs = result.workspace.exclusions?.filter((item2) => item2.stage === "export") ?? [];
+  const item = outputs.find((entry) => entry.paths?.length) ?? outputs.find((entry) => entry.reason !== "dependencyTree") ?? outputs[0];
+  const name = item?.paths?.[0];
+  const description = item && isExportReason(item.reason) ? exportLabels[item.reason] : "all outputs";
+  return `The sandbox could not export ${description}${name ? " (" + JSON.stringify(name) + ")" : ""}. No changes to the original files were confirmed. Command output describes the isolated copy.`;
+}
 function nativeSandboxTarget(id) {
   const os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform;
   if (id !== os)
@@ -5536,12 +5667,21 @@ async function runSandboxSystemCommand(sandbox, request, capture, paths) {
       ...appliedFiles ? { appliedFiles } : {},
       ...result.changeSetId ? { changeSetId: result.changeSetId } : {}
     };
-  } catch {
+  } catch (error) {
     cancel();
     child.stdout.destroy();
     child.stderr.destroy();
     await streams;
-    return signal.aborted ? interrupted() : { exitCode: null, stdout: "", stderr: "", status: "output_failed", outputTruncated: true };
+    if (signal.aborted) return interrupted();
+    const workspace = withheldWorkspace(error);
+    return {
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+      status: "output_failed",
+      outputTruncated: true,
+      ...workspace ? { workspace } : {}
+    };
   } finally {
     signal.removeEventListener("abort", cancel);
     capture.end();
@@ -5709,6 +5849,7 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
     result.stderr.length - STREAM_EXCERPT_CHARS
   );
   const writes = projectSandboxWriteReceipt(result);
+  const exportFailure = failedSandboxExport(result);
   const data = {
     evidenceScope,
     evidence: LEGACY_EVIDENCE_LABELS[evidenceScope],
@@ -5724,13 +5865,10 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
     summaryOmittedChars: {
       stdout: stdoutOmittedChars,
       stderr: stderrOmittedChars
-    },
-    observationMeta: {
-      kind: "volatile_external",
-      carryPolicy: "never"
     }
   };
   const content = [
+    ...exportFailure ? [exportFailure] : [],
     `Adapter evidence: ${evidenceScope}. Independent outcome check: not performed. Completion/dispatch alone does not verify the requested application, window or system effect; evaluate command evidence separately.`,
     ...result.workspace ? [`Isolated copy: ${result.workspace.includedFiles} files. Excluded entries: ${result.workspace.excludedInputs} at input and ${result.workspace.excludedOutputs} at export.`] : [],
     `Target: ${target.id} (${target.transport})`,
@@ -5748,7 +5886,6 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
   if (hasSuccessfulSystemObservation(result)) {
     return {
       ok: true,
-      producedNewInformation: true,
       content,
       ...writes.change ? { change: writes.change } : {},
       stdout: result.stdout,
@@ -5760,9 +5897,8 @@ function buildSystemProcessResult(target, result, evidenceScope, application) {
   const errorCode = result.status === "completed" ? "system_command_failed" : `system_${result.status}`;
   return {
     ok: false,
-    producedNewInformation: false,
     errorCode,
-    error: hasUncertainDescendantState(result) ? "System command observation stopped. External or detached descendants may remain; inspect the target before retrying." : "The target did not report successful command completion.",
+    error: exportFailure ?? (hasUncertainDescendantState(result) ? "System command observation stopped. External or detached descendants may remain; inspect the target before retrying." : "The target did not report successful command completion."),
     content,
     ...writes.change ? { change: writes.change } : {},
     stdout: result.stdout,
@@ -5861,10 +5997,7 @@ function createSystemHandlers(run = runSystemProcess, resolveTarget = (id) => re
     const observation = protection ? protectSystemResult(() => protection.protectTargets(observed)) : observed;
     return successResult({
       content: JSON.stringify(observation),
-      data: {
-        ...observation,
-        observationMeta: { kind: "volatile_external", carryPolicy: "never" }
-      }
+      data: { ...observation }
     });
   };
   const command = async (params, context) => {
@@ -6372,13 +6505,13 @@ function hasNativeWindowsRelativeDirectory(call, snapshot) {
 }
 
 // plugins/system/source/security/secret-text.ts
-var REDACTED = "[REDACTED]";
-var CREDENTIAL_KEY_SOURCE = String.raw`(?:[A-Za-z][A-Za-z0-9_-]*\.)*(?:[A-Za-z][A-Za-z0-9]*[-_])*(?:password|passwd|pwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|secret[_ -]?access[_ -]?key|recovery[_ -]?code)`;
-var credentialIndicator = new RegExp(
-  String.raw`(?<![\p{L}\p{N}_.-])(?:-{1,2})?(?:${CREDENTIAL_KEY_SOURCE}|(?:proxy-)?authorization)[\s"'\\]*[:=]`,
+var REDACTED2 = "[REDACTED]";
+var CREDENTIAL_KEY_SOURCE2 = String.raw`(?:[A-Za-z][A-Za-z0-9_-]*\.)*(?:[A-Za-z][A-Za-z0-9]*[-_])*(?:password|passwd|pwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|secret[_ -]?access[_ -]?key|recovery[_ -]?code)`;
+var credentialIndicator2 = new RegExp(
+  String.raw`(?<![\p{L}\p{N}_.-])(?:-{1,2})?(?:${CREDENTIAL_KEY_SOURCE2}|(?:proxy-)?authorization)[\s"'\\]*[:=]`,
   "iu"
 );
-function detectionText(input) {
+function detectionText2(input) {
   const percentDecoded = input.replace(
     /%([0-7][0-9a-f])/giu,
     (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))
@@ -6388,13 +6521,13 @@ function detectionText(input) {
     (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))
   );
 }
-function hasPrivateKeyIndicator(text) {
+function hasPrivateKeyIndicator2(text) {
   return /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/u.test(text);
 }
-function hasUrlCredentials(text) {
+function hasUrlCredentials2(text) {
   return /\b[a-z][a-z0-9+.-]*(?::|%3a)(?:\/|%2f){2}[^\s/?#<>]*(?:@|%40)/iu.test(text);
 }
-function hasAuthorizationCredentials(text) {
+function hasAuthorizationCredentials2(text) {
   for (const match of text.matchAll(
     /\b(Bearer|Basic)[ \t]+([A-Za-z0-9._~+/-]+={0,2})/giu
   )) {
@@ -6406,27 +6539,27 @@ function hasAuthorizationCredentials(text) {
   }
   return false;
 }
-function isAwsAccessKeyValue(value, atEnd) {
+function isAwsAccessKeyValue2(value, atEnd) {
   if (/^[A-Z0-9]{16}$/u.test(value)) return true;
   if (!atEnd) return false;
   return /^[A-Z0-9]{4,15}$/u.test(value);
 }
-function isRecognizedProviderToken(prefix, value, atEnd) {
+function isRecognizedProviderToken2(prefix, value, atEnd) {
   if (prefix === "AKIA" || prefix === "ASIA")
-    return isAwsAccessKeyValue(value, atEnd);
+    return isAwsAccessKeyValue2(value, atEnd);
   if (value.length >= 20) return true;
   const partialMinimum = prefix === "sk-" ? 8 : 1;
   return atEnd && value.length >= partialMinimum;
 }
-function hasProviderToken(text) {
+function hasProviderToken2(text) {
   const provider = /\b(sk-(?:proj-|svcacct-)?|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA)([A-Za-z0-9_-]+)/gu;
   for (const match of text.matchAll(provider)) {
     const atEnd = match.index + match[0].length === text.length;
-    if (isRecognizedProviderToken(match[1], match[2], atEnd)) return true;
+    if (isRecognizedProviderToken2(match[1], match[2], atEnd)) return true;
   }
   return false;
 }
-function compactJoseSegmentCount(header) {
+function compactJoseSegmentCount2(header) {
   try {
     const value = JSON.parse(
       Buffer.from(header, "base64url").toString("utf8")
@@ -6440,13 +6573,13 @@ function compactJoseSegmentCount(header) {
     return void 0;
   }
 }
-function hasCompactJoseToken(text) {
+function hasCompactJoseToken2(text) {
   const jose = /\b([A-Za-z0-9_-]+)(?:\.[A-Za-z0-9_-]*)+/gu;
   for (const match of text.matchAll(jose)) {
     const parts = match[0].split(".");
     const capturedAtEnd = match.index + match[0].length === text.length;
     for (let index = 0; index < parts.length - 1; index += 1) {
-      const expected = compactJoseSegmentCount(parts[index]);
+      const expected = compactJoseSegmentCount2(parts[index]);
       if (expected === void 0) continue;
       if (expected === 3 && parts[index + 1] === "") continue;
       if (parts.length - index >= expected) return true;
@@ -6455,17 +6588,17 @@ function hasCompactJoseToken(text) {
   }
   return false;
 }
-function hasSecretIndicator(text) {
-  if (credentialIndicator.test(text)) return true;
-  if (hasPrivateKeyIndicator(text)) return true;
-  if (hasUrlCredentials(text)) return true;
-  if (hasAuthorizationCredentials(text)) return true;
-  if (hasProviderToken(text)) return true;
-  return hasCompactJoseToken(text);
+function hasSecretIndicator2(text) {
+  if (credentialIndicator2.test(text)) return true;
+  if (hasPrivateKeyIndicator2(text)) return true;
+  if (hasUrlCredentials2(text)) return true;
+  if (hasAuthorizationCredentials2(text)) return true;
+  if (hasProviderToken2(text)) return true;
+  return hasCompactJoseToken2(text);
 }
-function redactSecretText(input) {
-  if (hasSecretIndicator(input)) return REDACTED;
-  if (hasSecretIndicator(detectionText(input))) return REDACTED;
+function redactSecretText2(input) {
+  if (hasSecretIndicator2(input)) return REDACTED2;
+  if (hasSecretIndicator2(detectionText2(input))) return REDACTED2;
   return input;
 }
 
@@ -6555,7 +6688,7 @@ function systemRouteMetadata(route) {
   return {
     displayTarget: route.target,
     transport: "host_companion",
-    computerName: redactSecretText(route.identity.name)
+    computerName: redactSecretText2(route.identity.name)
   };
 }
 function observeCapturedSystemTargets(snapshot, sandboxRequired = false) {
@@ -6696,8 +6829,7 @@ var ESSENTIAL_FIELDS = [
   "available",
   "imageAvailable",
   "evidenceScope",
-  "requestedEffectVerified",
-  "observationMeta"
+  "requestedEffectVerified"
 ];
 function serializeComputerObservation(description, data) {
   const observation = { ...description, ...data };
@@ -6793,7 +6925,7 @@ function fits(value) {
 // plugins/system/source/security/observed-error.ts
 function protectObservedError(error, fallback) {
   try {
-    return redactSecretText(error instanceof Error ? error.message : fallback);
+    return redactSecretText2(error instanceof Error ? error.message : fallback);
   } catch {
     return "Observed error details withheld because the protection check failed.";
   }
@@ -7072,7 +7204,7 @@ function projectDesktopFields(result, text) {
     } : {}
   };
 }
-function protectDesktopResult(result, scan = redactSecretText) {
+function protectDesktopResult(result, scan = redactSecretText2) {
   let suspected = false;
   try {
     const protectedResult = projectDesktopFields(result, (input) => {
@@ -7279,17 +7411,11 @@ async function projectComputerResult(entry, result, context) {
     desktop_ref: entry.ref,
     ...description.observation_ref ? { observation_ref: description.observation_ref } : {},
     ...result.dispatch ? { dispatch: result.dispatch } : {},
-    ...change ? { mutationEvidence: true } : {},
-    currentStateEvidence: Boolean(result.observation),
     ...operationError ? { error: operationError } : {},
     ...imageFailure ? { imageError: imageFailure } : {},
     imageAvailable: media.length > 0,
     evidenceScope: "observed_desktop_and_input_receipt",
-    requestedEffectVerified: false,
-    observationMeta: {
-      kind: "volatile_external",
-      carryPolicy: "never"
-    }
+    requestedEffectVerified: false
   };
   const receipt = {
     content: serializeComputerObservation(description, data),
@@ -7392,8 +7518,7 @@ function createComputerHandlers(computers) {
       return successResult({
         content: serializeComputerDesktops(desktops),
         data: {
-          desktopCount: desktops.length,
-          observationMeta: { kind: "volatile_external", carryPolicy: "never" }
+          desktopCount: desktops.length
         }
       });
     }),
@@ -7656,8 +7781,7 @@ function boundOperation(input, operation) {
       return successResult({
         content: JSON.stringify(observation),
         data: {
-          ...observation,
-          observationMeta: { kind: "volatile_external", carryPolicy: "never" }
+          ...observation
         }
       });
     }
@@ -7699,7 +7823,7 @@ function boundOperation(input, operation) {
       return operation === "system_applications" ? projectSystemApplicationResultForBudget(result, context?.resultBudget) : result;
     } catch (error) {
       if (error instanceof SystemOperationError)
-        return failureResult({ errorCode: error.code, message: redactSecretText(error.message) });
+        return failureResult({ errorCode: error.code, message: redactSecretText2(error.message) });
       return failureResult({
         errorCode: "system_execution_route_failed",
         message: "The bound execution route failed. No other destination was attempted; effects may be partial if dispatch began."
@@ -7952,7 +8076,7 @@ function createLocalSystemCommandOutput(plugin) {
     async function capture(run) {
       await initialization;
       await ensureWindowsOutputDirectory(root);
-      captured = await createSystemOutputCapture(root, retentionMs, redactSecretText);
+      captured = await createSystemOutputCapture(root, retentionMs, redactSecretText2);
       let result;
       try {
         result = await run(captured.capture);
@@ -8008,8 +8132,7 @@ function outputFailure(target, result, context, capture, captureFailure, failure
       ...captureFailure && failureKind !== "security" ? { storageFailure: captureFailure } : {},
       outputDelivery: "pending",
       evidenceScope: "command_process_completion",
-      independentOutcomeCheck: "not_performed",
-      observationMeta: { kind: "volatile_external", carryPolicy: "never" }
+      independentOutcomeCheck: "not_performed"
     }
   }, context?.resultBudget);
 }
@@ -8026,23 +8149,23 @@ function systemCommandOutputRetentionMs(plugin) {
 var INCOMPLETE_STREAM = "[UNAVAILABLE: incomplete output cannot be scanned for secrets]";
 var SENSITIVE_TARGET = "Target unavailable because its shell identity contains sensitive text.";
 function protectApplication(application) {
-  if (redactSecretText(application.id) !== application.id) return void 0;
+  if (redactSecretText2(application.id) !== application.id) return void 0;
   const resolution = application.executableResolution;
   if (isSensitiveResolvedExecutable(resolution))
     return {
       ...application,
-      name: redactSecretText(application.name),
+      name: redactSecretText2(application.name),
       executableResolution: {
         status: "unresolved",
         source: resolution.source,
         reason: "sensitive_executable_withheld"
       }
     };
-  return { ...application, name: redactSecretText(application.name) };
+  return { ...application, name: redactSecretText2(application.name) };
 }
 function isSensitiveResolvedExecutable(resolution) {
   if (resolution?.status !== "resolved") return false;
-  return redactSecretText(resolution.path) !== resolution.path;
+  return redactSecretText2(resolution.path) !== resolution.path;
 }
 function protectCatalog(catalog) {
   const applications = catalog.applications.flatMap((application) => {
@@ -8053,17 +8176,17 @@ function protectCatalog(catalog) {
     ...catalog,
     applications,
     complete: catalog.complete && applications.length === catalog.applications.length,
-    scope: { ...catalog.scope, roots: catalog.scope.roots.map(redactSecretText) }
+    scope: { ...catalog.scope, roots: catalog.scope.roots.map(redactSecretText2) }
   };
 }
 function protectTargets(observation) {
   return {
     ...observation,
-    host: { ...observation.host, kernelRelease: redactSecretText(observation.host.kernelRelease) },
+    host: { ...observation.host, kernelRelease: redactSecretText2(observation.host.kernelRelease) },
     targets: observation.targets.map((target) => {
       if (!target.available)
-        return { ...target, reason: redactSecretText(target.reason) };
-      if (redactSecretText(target.shell) !== target.shell)
+        return { ...target, reason: redactSecretText2(target.reason) };
+      if (redactSecretText2(target.shell) !== target.shell)
         return { id: target.id, available: false, reason: SENSITIVE_TARGET };
       return target;
     })
@@ -8072,12 +8195,12 @@ function protectTargets(observation) {
 function protectProcess(result) {
   return {
     ...result,
-    stdout: result.outputTruncated ? INCOMPLETE_STREAM : redactSecretText(result.stdout),
-    stderr: result.outputTruncated ? INCOMPLETE_STREAM : redactSecretText(result.stderr),
+    stdout: result.outputTruncated ? INCOMPLETE_STREAM : redactSecretText2(result.stdout),
+    stderr: result.outputTruncated ? INCOMPLETE_STREAM : redactSecretText2(result.stderr),
     ...result.spawnedProcess ? {
       spawnedProcess: {
         ...result.spawnedProcess,
-        executable: redactSecretText(result.spawnedProcess.executable)
+        executable: redactSecretText2(result.spawnedProcess.executable)
       }
     } : {}
   };
@@ -8087,7 +8210,7 @@ var systemResultProtection = Object.freeze({
   protectCatalog,
   protectProcess,
   protectApplication,
-  protectMessage: redactSecretText
+  protectMessage: redactSecretText2
 });
 
 // plugins/system/source/index.ts

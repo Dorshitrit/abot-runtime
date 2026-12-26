@@ -3,15 +3,46 @@ import { schedulingToolContract } from "../capabilities/scheduling/tool-contract
 import { relatedToolReads } from "../capabilities/tool-availability.js";
 import { TOOL_SEARCH_RESULT_LIMIT } from "../orchestration/capability-adapters/tool-search.js";
 import { projectDecisionToolOffer } from "../steps/execution-agent/decision-tool-offer.js";
-import { resolveToolSearch } from "../steps/execution-agent/tool-search.js";
+import { projectToolSearchResult, resolveToolSearch } from "../steps/execution-agent/tool-search.js";
 import { projectWorkerCapabilitySelectionCatalog } from "../steps/worker-decision/capability-catalog.js";
 import { createFullCatalogDecisionFixture, loadFullExecutionCatalog } from "./support/execution-full-catalog-fixture.js";
 import { stableReadCapability, stableWriteCapability } from "./support/stable-decision-fixture.js";
 
-const { descriptors, availableTools } = loadFullExecutionCatalog();
+const { descriptors, availableTools, searchTools } = loadFullExecutionCatalog();
 const metadata = availableTools.filter(entry => entry.toolName === "schedules");
 const ids = new Set(metadata.map(entry => entry.operationId));
 const schedules = descriptors.filter(tool => ids.has(tool.capabilityId));
+
+test("an operation keyword survives a broad search alongside its source and cadence", async () => {
+  const fixture = await createFullCatalogDecisionFixture(descriptors, undefined, availableTools, { searchTools });
+  await fixture.search("schedules delete daily reminder");
+  const offered = fixture.input().capabilities.map(tool => tool.capabilityId);
+  expect(offered).toHaveLength(TOOL_SEARCH_RESULT_LIMIT);
+  expect(offered).toEqual(expect.arrayContaining(["cancel", "list", "create_daily", "update_daily"]));
+  expect(offered.indexOf("cancel")).toBeLessThan(offered.indexOf("create_timer"));
+});
+
+test("a list lookup reveals the remaining schedule IDs without offering their controls", async () => {
+  const fixture = await createFullCatalogDecisionFixture(descriptors, undefined, availableTools, { searchTools });
+  const head = await fixture.search("list active reminders schedules");
+  const input = fixture.input();
+  const offered = input.capabilities.map(tool => tool.capabilityId);
+  expect(offered).toHaveLength(TOOL_SEARCH_RESULT_LIMIT);
+  expect(offered).toContain("list");
+  expect(offered).not.toContain("cancel");
+  expect(head.state.calls[0]!.capabilityDiscovery?.capabilityIds).toEqual(offered);
+  expect(JSON.stringify(input.format.schema)).not.toContain('"cancel"');
+  const message = input.messages.find(item => item.content.includes('"kind":"runtime_tool_search_results_v1"'));
+  const { matches, additionalMatches } = JSON.parse(message!.content);
+  expect(matches.map((item: { capabilityId: string }) => item.capabilityId)).toEqual(offered);
+  expect(additionalMatches.ids).toEqual(expect.arrayContaining([...ids].filter(id => !offered.includes(id))));
+  expect(additionalMatches.count).toBeGreaterThanOrEqual(ids.size - offered.length);
+  await fixture.search("cancel");
+  const next = fixture.input();
+  expect(next.capabilities.slice(0, 2).map(tool => tool.capabilityId)).toEqual(["cancel", "list"]);
+  expect(JSON.stringify(next.messages)).not.toContain("additionalMatches");
+  expect(fixture.request.workerCapabilities.provider.getAdapters).not.toHaveBeenCalled();
+});
 
 test("exact schedule searches offer lookup only for actions requiring a target", async () => {
   const { request } = await createFullCatalogDecisionFixture(descriptors, undefined, availableTools);
@@ -20,8 +51,8 @@ test("exact schedule searches offer lookup only for actions requiring a target",
     const expected = input.required.includes("jobId") ? [operationId, "list"] : [operationId];
     expect(result.discovery.capabilityIds, operationId).toEqual(expected);
   }
-  expect(resolveToolSearch(request, { action: "search_tools", query: "read_text" }).discovery.capabilityIds)
-    .toEqual(["read_text"]);
+  expect(resolveToolSearch(request, { action: "search_tools", query: "search_local_files" }).discovery.capabilityIds)
+    .toEqual(["search_local_files"]);
   const unrelated = resolveToolSearch(request, { action: "search_tools", query: "find table" });
   expect(unrelated.discovery.capabilityIds.filter(id => ids.has(id))).toEqual([]);
 });
@@ -80,7 +111,8 @@ test("a full mixed search preserves the first match and both native and request-
     schedules.find(tool => tool.capabilityId === "list")!,
     { ...stableReadCapability, capabilityId: search.relatedRead, summary: "Lookup." },
   ];
-  const { request } = await createFullCatalogDecisionFixture(catalog, undefined, metadata);
+  const fixture = await createFullCatalogDecisionFixture(catalog, undefined, metadata);
+  const { request } = fixture;
   const result = resolveToolSearch(request, { action: "search_tools", query: "sample", target: "items" },
     undefined, search);
   const found = result.discovery.capabilityIds;
@@ -89,14 +121,20 @@ test("a full mixed search preserves the first match and both native and request-
   expect(found[0]).toBe("sample_0");
   expect(found).toEqual(expect.arrayContaining(["pause", "list", search.operationId, search.relatedRead]));
   expect(search.selectTarget).toHaveBeenCalledExactlyOnceWith("items");
+  const head = await fixture.search("sample");
+  const call = { ...head.state.calls[0]!, capabilityDiscovery: result.discovery };
+  const message = projectToolSearchResult(request, call, {
+    searchCatalog: catalog, capabilities: catalog.filter(tool => found.includes(tool.capabilityId)),
+  });
+  expect(JSON.parse(message!.content).additionalMatches).toMatchObject({ count: 2, ids: ["sample_6", "sample_7"] });
+  expect(search.selectTarget).toHaveBeenCalledTimes(1);
 });
 
 test("under 32K pressure an active schedule change keeps lookup live without reopening idle reads", () => {
   const capabilities = schedules.filter(tool => ["pause", "list", "get"].includes(tool.capabilityId));
   const capabilityIds = capabilities.map(tool => tool.capabilityId);
   const scope = {
-    capabilities, authorizedCapabilities: capabilities, codeModeEntryOperationIds: [], codeModeOperationIds: [],
-    searchCatalog: { descriptors: schedules, codeModeEnabled: false },
+    capabilities, authorizedCapabilities: capabilities, searchCatalog: schedules,
     remainingExecutions: 10, allowToolSearch: true,
   };
   const offer = projectDecisionToolOffer(scope, {
@@ -105,7 +143,7 @@ test("under 32K pressure an active schedule change keeps lookup live without reo
     executions: [{ callId: "root", invocationAttempt: 2, capabilityId: "pause", status: "settled" }],
     guidance: [{ capabilityId: "get", guidance: "Idle guidance. ".repeat(1000) }],
   });
-  expect(offer.indexedReadIds).toEqual(["get"]);
+  expect(offer.indexedToolIds).toEqual(["get"]);
   expect(offer.capabilities.map(tool => tool.capabilityId).sort()).toEqual(["list", "pause"]);
   expect(offer.authorizedCapabilities).toBe(capabilities);
 });

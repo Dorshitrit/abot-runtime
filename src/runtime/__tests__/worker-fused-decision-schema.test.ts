@@ -5,6 +5,7 @@ import { validateJsonSchemaValue } from "../model/json-schema-value.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { createWorkerFusedDecisionFormat, parseWorkerFusedDecision } from "../steps/worker-decision/fused-decision-format.js";
 import { buildWorkerDecisionInput } from "../steps/worker-decision/input.js";
+import { parseWorkerDecisionOutput } from "../steps/worker-decision/parser.js";
 import { createSuperCompactionSourceFixture } from "./support/super-compaction-source.js";
 
 const refs = ["capability-execution-1"];
@@ -70,6 +71,68 @@ test("the Worker chooses progress while the runtime receives the original action
     .toEqual({ action: "invoke_capability", ...observations[0] });
   expect(expectAccepted(envelope("Read both.", { action: "continue", invocations: observations }), true))
     .toEqual({ action: "invoke_capabilities", invocations: observations });
+});
+
+test("a mixed batch needs no read-only capability and preserves each target and payload assignment", async () => {
+  const base = await createSuperCompactionSourceFixture("worker-fused-mixed-batch");
+  const text = { type: "string" as const, minLength: 1, maxLength: 64 };
+  const operations = Object.freeze([
+    Object.freeze({
+      capabilityId: "example.write", summary: "Write a target.", effect: "mutation" as const,
+      catalogGroups: ["documents"], requiresPayloadAuthoringObjective: true as const,
+      controls: {
+        type: "object" as const, additionalProperties: false as const,
+        properties: { target: text, mode: text }, required: ["target", "mode"],
+      },
+      selectionControlIds: ["target"],
+    }),
+    Object.freeze({
+      capabilityId: "example.sync", summary: "Synchronize an independent source.", effect: "mixed" as const,
+      catalogGroups: ["sources"], controls: capabilities[0]!.controls,
+    }),
+  ]);
+  const options = {
+    call: base.call, requestToolResults: base.view,
+    capabilitySource: {
+      ledger: base.ledger, head: base.head,
+      binding: Object.freeze({ requestId: base.request.requestId, ledger: base.ledger,
+        callId: base.call.callId, invocationAttempt: base.call.activationCount, capabilities: operations }),
+    },
+  };
+  const selection = buildWorkerDecisionInput(base.request, options);
+  const pending = [
+    { capabilityId: "example.write", intent: "Create A.", selectionControls: { target: "A" }, authoringObjective: "Draft A." },
+    { capabilityId: "example.sync", intent: "Sync B." },
+  ];
+  const choice = envelope("Create A and sync B.", { action: "continue", invocations: pending });
+  const format = createWorkerFusedDecisionFormat(selection.format, refs);
+  expect(validateJsonSchemaValue(format.schema, choice)).toBeUndefined();
+  expect(parseWorkerFusedDecision(JSON.stringify(choice), selection, refs)).toMatchObject({
+    ok: true, decision: { selection: { action: "invoke_capabilities", invocations: pending } },
+  });
+
+  const refinement = buildWorkerDecisionInput(base.request, {
+    ...options,
+    selectedCapabilityBatchExecution: { invocations: pending.map(item => ({ ...item, guidance: "" })) },
+  });
+  expect(refinement.pendingCapabilityBatchSelection).toEqual(pending);
+  expect(refinement.maxBatchCapabilityExecutions).toBe(2);
+  const controls = (first: Record<string, string>) => ({ decision: {
+    action: "invoke_capabilities", invocations: { invocation_1: { controls: first }, invocation_2: { controls: {} } },
+  } });
+  const parse = (value: unknown) => parseWorkerDecisionOutput(JSON.stringify(value), undefined, {
+    decisionPhase: "capability_execution", pendingCapabilityBatchSelection: refinement.pendingCapabilityBatchSelection,
+    availableCapabilities: refinement.availableCapabilities, maxBatchCapabilityExecutions: refinement.maxBatchCapabilityExecutions,
+    allowedActions: refinement.allowedActions,
+  });
+  expect(validateJsonSchemaValue(refinement.format.schema, controls({ mode: "create" }))).toBeUndefined();
+  expect(parse(controls({ mode: "create" }))).toEqual({ ok: true, decision: {
+    action: "invoke_capabilities", invocations: [
+      { capabilityId: "example.write", intent: "Create A.", authoringObjective: "Draft A.", controls: { target: "A", mode: "create" } },
+      { capabilityId: "example.sync", intent: "Sync B.", controls: {} },
+    ],
+  } });
+  expect(parse(controls({ target: "C", mode: "create" })).ok).toBe(false);
 });
 
 test("provider schema and parser reject mismatched progress and assessment", () => {

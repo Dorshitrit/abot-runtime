@@ -22,6 +22,8 @@ import { semanticContractFixture } from "./support/semantic-compaction-contract-
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
+const availableInput = 16_000 - 2_048 - 500;
+
 test("restored old digests are reduced when their checkpoint fits but the complete input does not shrink", async () => {
   const f = fixture();
   const admitted = await f.run();
@@ -32,8 +34,8 @@ test("restored old digests are reduced when their checkpoint fits but the comple
   expect(tokens(admitted.messages)).toBeLessThan(f.fullCounts[0]!);
   expect(admitted.assessment.fits).toBe(true);
   expect(f.checkpointCounts.length).toBeGreaterThan(1);
-  expect(f.checkpointCounts.every((count) => count < 4_800)).toBe(true);
-  expect(f.calls.filter(({ sourceRef }) => sourceRef === "old-source").map(({ step }) => step))
+  expect(f.checkpointCounts.every((count) => count < availableInput)).toBe(true);
+  expect(f.calls.filter(({ refs }) => refs.includes("old-source")).map(({ step }) => step))
     .toEqual(["super.compact.coverage", "super.compact.content"]);
   expectFreshSourcesProcessedOnce(f.calls);
   const committed = f.store.get(f.previous.scopeId)!;
@@ -48,8 +50,9 @@ test("restored old digests are reduced when their checkpoint fits but the comple
 test("an irreducible full-envelope floor preserves the saved checkpoint without authoring", async () => {
   const f = fixture({ prefixRepeats: 3_100 });
   await expect(f.run()).rejects.toThrow("context_compaction_envelope_exceeds_available_input");
-  expect(f.checkpointCounts.every((count) => count < 4_800)).toBe(true);
-  expect(f.fullCounts.at(-1)!).toBeGreaterThan(13_352);
+  expect(f.checkpointCounts.length).toBeGreaterThan(0);
+  expect(f.checkpointCounts.every((count) => count < availableInput)).toBe(true);
+  expect(f.fullCounts.at(-1)!).toBeGreaterThan(availableInput);
   expect(f.calls).toHaveLength(0);
   expect(f.store.get(f.previous.scopeId)).toBe(f.previous);
   expect(f.measuredCheckpoints.every((checkpoint) => checkpoint === f.previous)).toBe(true);
@@ -59,7 +62,7 @@ test("a full-input counter failure propagates before old-source reduction or che
   const countFailure = new Error("consumer_counter_unavailable");
   const f = fixture({ countFailure });
   await expect(f.run()).rejects.toBe(countFailure);
-  expect(f.calls.every(({ sourceRef }) => sourceRef !== "old-source")).toBe(true);
+  expect(f.calls.every(({ refs }) => !refs.includes("old-source"))).toBe(true);
   expect(f.calls).toHaveLength(0);
   expect(f.store.get(f.previous.scopeId)).toBe(f.previous);
 });
@@ -75,13 +78,14 @@ test("EA generation ignores the optional SUPER retention probe and keeps its mea
   expect(withProbe.captured).toEqual(ordinary.captured);
 });
 
-type StageCall = Readonly<{ step: string; sourceRef: string }>;
+type StageCall = Readonly<{ step: string; refs: string[] }>;
 
 function expectFreshSourcesProcessedOnce(calls: readonly StageCall[]): void {
-  const fresh = calls.filter(({ sourceRef }) => sourceRef !== "old-source");
-  expect(fresh).toHaveLength(2);
-  expect(new Set(fresh.map(({ sourceRef }) => sourceRef)).size).toBe(2);
-  expect(fresh.every(({ step }) => step === "super.compact.continuation")).toBe(true);
+  const fresh = calls.filter(({ refs }) => !refs.includes("old-source"));
+  expect(fresh).toHaveLength(1);
+  expect(fresh[0]!.step).toBe("super.compact.continuation");
+  expect(fresh[0]!.refs).toHaveLength(2);
+  expect(new Set(fresh[0]!.refs).size).toBe(2);
 }
 
 function tokens(messages: readonly ChatMessage[]): number {
@@ -110,10 +114,12 @@ function fixture(options: { prefixRepeats?: number; countFailure?: Error } = {})
   });
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     const envelope = JSON.parse((input.messages as readonly ChatMessage[]).find(({ role }) => role === "user")!.content);
-    const sourceRef = (envelope.baseCapsule.sourceSlice ?? envelope.baseCapsule.source).sourceRef as string;
-    calls.push({ step: input.modelStep!, sourceRef });
+    const capsule = envelope.baseCapsule;
+    const slices: {sourceRef: string}[] = capsule.sourceSlices ?? [capsule.sourceSlice ?? capsule.source];
+    const refs = slices.map(slice => slice.sourceRef);
+    calls.push({ step: input.modelStep!, refs });
     return { text: input.modelStep === "super.compact.continuation"
-      ? `Fresh handoff: ${sourceRef}` : "COMPACTED_OLD_FACT", meta: {} };
+      ? `Fresh handoff: ${refs.at(-1)}` : "COMPACTED_OLD_FACT", meta: {} };
   });
   const original = createCompactionRequest({ requestId: "super-retained-full-input", prompt: "Continue the requested work.", invoke });
   let request = deriveTestRequestExecutionScope(original, {

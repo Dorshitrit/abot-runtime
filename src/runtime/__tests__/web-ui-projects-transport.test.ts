@@ -34,6 +34,15 @@ describe("project client transport scope", () => {
     expect(url.searchParams.get("cursor")).toBe("next+/=token");
   });
 
+  test("project session creation sends the initial permission without a follow-up mutation", async () => {
+    const f = transport();
+    await f.client.createProjectSession("project-one", "dev", "full_access");
+    expect(f.requestApi).toHaveBeenCalledExactlyOnceWith(
+      "/projects/project-one/sessions?environment=dev",
+      { method: "POST", body: JSON.stringify({ toolPermissionMode: "full_access" }) },
+    );
+  });
+
   test("project creation sends only the selected name and folder", async () => {
     const f = transport();
     await f.client.createProject({ name: "Desktop work", directory: "/work/owner/Desktop" }, "prod");

@@ -277,7 +277,7 @@ it.each([true, false])("retrieves details on demand and drops automatic and retr
   }
 });
 
-it("rejects a mixed batch before dispatch and allows an edit after a separate page delivery", async () => {
+it("a sibling read cannot authorize an early edit until the page has reached the next decision", async () => {
   const { database, chat } = await fixture();
   await database.change({ kind: "notes", requestId: "seed", details: "Existing detail", expectedRevision: 0 });
   const write = (details: string) => ({
@@ -292,15 +292,17 @@ it("rejects a mixed batch before dispatch and allows an edit after a separate pa
         write("Too early"),
       ],
     }) },
-    { step: "execution.decision", output: more },
     { step: "execution.decision", output: decision({ action: "invoke_capability", ...write("After delivery") }) },
     { step: "execution.decision", output: respond },
     { step: "execution.response", output: "Finished." },
   ]);
-  const repair = JSON.stringify(calls[2]!.messages);
-  expect(repair).toContain("execution_agent_capability_batch_effect_invalid");
-  expect(repair).not.toContain("Existing detail");
-  expect(JSON.stringify(calls[3]!.messages)).toContain("Existing detail");
+  const results = capsules(calls[2]!, "runtime_execution_capability_result_v1").map(entry => entry.result);
+  expect(results).toMatchObject([
+    { capabilityId: "read_tables", outcome: "succeeded" },
+    { capabilityId: "manage_tables", outcome: "failed" },
+  ]);
+  expect(JSON.stringify(results[0])).toContain("Existing detail");
+  expect(JSON.stringify(results[1])).toContain("notes_details_incomplete");
   expect(await database.query({ kind: "notes" })).toMatchObject({ revision: 2, details: "After delivery" });
 });
 

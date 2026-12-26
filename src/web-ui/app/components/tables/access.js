@@ -1,10 +1,12 @@
 import { icon } from "./controls.js";
 
 export const tablesAccessScope = "Models with access can read, create, edit, delete and restore lists and tables without approval. Data may go to cloud models.";
+export const supervisorTablesAccessScope = "For its first decision, the Supervisor may see whether active tables exist and whether Agent Notes contain text. " +
+  "Neither the Supervisor nor its Workers can read or edit Agent Notes.";
 
 const accessHelp = "Off blocks access to Tables and Agent Notes for all models in this environment. " +
   tablesAccessScope + " When on, the Execution Agent receives the Agent Notes summary automatically when space allows and reads details on demand. " +
-  "Supervisor models also require Tables access in Models. They cannot access Agent Notes.";
+  "Supervisor models also require Tables access in Models. " + supervisorTablesAccessScope;
 
 export function createTablesAccessView({ root, home, onChange, onRetry, onOpen }) {
   root.innerHTML = `<div>

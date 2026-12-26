@@ -1,5 +1,7 @@
 import { isAssistantInitiativeMessage } from "../assistant-initiative-message.js";
+import { sessionToolPermissionMode } from "../tool-permission-mode.js";
 import { completionDisplayFields, outputStopReasonFields } from "../../shared/completion-disposition.js";
+import { sessionReferenceFields } from "../../shared/session-references.js";
 import { projectSessionRequestLifecycle } from "../request-lifecycle/projection.js";
 import { requestEventSnapshotKey } from "../../shared/request-event-snapshots.js";
 import type {
@@ -80,10 +82,12 @@ export function toEpochMs(timestamp: string): number {
 export function toClientReplayEvent(
   event: SessionRuntimeEvent,
 ): Record<string, unknown> {
-  const { outputStopReason, ...payload } = event.payload;
+  const { outputStopReason, sessionReferences, ...payload } = event.payload;
+  const hasAnswer = event.type === "completed" && payload.disposition !== "blocked";
   return {
     ...payload,
-    ...outputStopReasonFields(event.type === "completed" && payload.disposition !== "blocked" && outputStopReason),
+    ...outputStopReasonFields(hasAnswer && outputStopReason),
+    ...sessionReferenceFields(payload.output, hasAnswer && sessionReferences),
     type: event.type,
     requestId: event.requestId,
     seqNo: event.seqNo,
@@ -101,6 +105,7 @@ export function getRequestFinalState(
         status: "completed",
         output: event.payload.output,
         ...completionDisplayFields(event.payload.disposition, event.payload.outputStopReason),
+        ...sessionReferenceFields(event.payload.output, event.payload.disposition !== "blocked" && event.payload.sessionReferences),
         completedAt: toEpochMs(event.timestamp),
       };
     }
@@ -217,6 +222,7 @@ export function toSnapshotMessage(
     role: message.role,
     text: message.content,
     ...outputStopReasonFields(message.role === "assistant" && message.outputStopReason),
+    ...sessionReferenceFields(message.content, message.role === "assistant" && message.sessionReferences),
     source: messageSource(message),
     createdAt: toEpochMs(message.createdAt),
     requestId: resolveRequestId(message),
@@ -296,6 +302,7 @@ export function toSessionListItem(session: SessionRecord) {
     .find((message) => message.role === "assistant");
   return {
     id: session.id,
+    toolPermissionMode: sessionToolPermissionMode(session),
     ...(session.kind ? { kind: session.kind } : {}),
     ...(session.project ? { project: session.project } : {}),
     title: projectConversationTitle(session, visibleMessages),

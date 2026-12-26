@@ -39,20 +39,14 @@ export async function beginAndSettlePreparedSingle<TContext>(params: {
     callId: params.call.callId,
     invocationAttempt: params.call.activationCount,
     capabilityId: params.invocation.adapter.descriptor.capabilityId,
-    declaredEffect: params.invocation.adapter.descriptor.effect,
+    ...(params.invocation.adapter.descriptor.effect ? { declaredEffect: params.invocation.adapter.descriptor.effect } : {}),
     ...(params.invocation.intent !== undefined ? { intent: params.invocation.intent } : {}),
     controlsJson: JSON.stringify(params.invocation.prepared.acceptedControls),
     ...(actionFingerprint ? { actionFingerprint } : {}),
     ...(admission ? { admission } : {}),
   });
   if (!begunResult.ok) {
-    traceStateRejection(
-      params.diagnostic,
-      [params.invocation],
-      "begin",
-      begunResult.issueCode,
-    );
-    throw stateRejection("begin", begunResult.issueCode);
+    throw admissionRejection(params.diagnostic, [params.invocation], begunResult.issueCode);
   }
   const begun = begunResult.commit;
   if (begun.effect.type === "operation_supervision_intervened") {
@@ -104,7 +98,7 @@ export async function beginAndSettlePreparedBatch<TContext>(params: {
     invocationAttempt: params.call.activationCount,
     entries: params.invocations.map(({ adapter, intent, prepared }) => ({
       capabilityId: adapter.descriptor.capabilityId,
-      declaredEffect: "observation" as const,
+      ...(adapter.descriptor.effect ? { declaredEffect: adapter.descriptor.effect } : {}),
       intent,
       controlsJson: JSON.stringify(prepared.acceptedControls),
       ...(prepared.actionFingerprint
@@ -114,13 +108,7 @@ export async function beginAndSettlePreparedBatch<TContext>(params: {
     ...(admission ? { admission } : {}),
   });
   if (!begunResult.ok) {
-    traceStateRejection(
-      params.diagnostic,
-      params.invocations,
-      "begin",
-      begunResult.issueCode,
-    );
-    throw stateRejection("begin", begunResult.issueCode);
+    throw admissionRejection(params.diagnostic, params.invocations, begunResult.issueCode);
   }
   const begun = begunResult.commit;
   if (begun.effect.type === "operation_supervision_intervened") {
@@ -163,31 +151,18 @@ function createExecutionAdmission(
   });
 }
 
-function traceStateRejection<TContext>(
+function admissionRejection<TContext>(
   diagnostic: WorkerCapabilityDiagnosticContext,
   invocations: readonly Pick<PreparedBoundInvocation<TContext>, "adapter">[],
-  phase: "begin" | "settle",
   issueCode: string,
-  executionIds: readonly (string | undefined)[] = [],
-): void {
-  invocations.forEach((invocation, index) => {
-    traceWorkerCapabilityStateRejected(
-      diagnostic,
-      invocation.adapter.descriptor,
-      {
-        phase,
-        issueCode,
-        ...(executionIds[index] ? { executionId: executionIds[index] } : {}),
-      },
-    );
-  });
-}
-
-function stateRejection(phase: "begin" | "settle", code: string): Error {
-  if (phase === "begin" && code === "operation_supervision_limit_exceeded") {
+): Error {
+  for (const { adapter } of invocations) {
+    traceWorkerCapabilityStateRejected(diagnostic, adapter.descriptor, { phase: "begin", issueCode });
+  }
+  if (issueCode === "operation_supervision_limit_exceeded") {
     return new WorkerCapabilityOperationSupervisionLimitError();
   }
-  return new Error(`worker_capability_${phase}_rejected:${code}`);
+  return new Error(`worker_capability_begin_rejected:${issueCode}`);
 }
 
 function fenceAdmittedInvocations<TContext>(

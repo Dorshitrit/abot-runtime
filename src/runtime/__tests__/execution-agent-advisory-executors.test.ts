@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { buildExecutionDecisionStateMessage } from "../steps/execution-agent/state-context.js";
 
 import type { ModelGatewayClient } from "../ports.js";
 import type { RequestRunnerConfig } from "../config/runner/contracts.js";
@@ -194,7 +195,6 @@ async function settleRootCapability(
     callId: root.callId,
     executionId: begun.effect.executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "Observed the exact requested state.",
     content,
     references: [{ kind: "tool_target", target: "result.txt" }],
@@ -205,7 +205,6 @@ async function settleRootCapability(
       ok: true,
       payload: {
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: "Observed the exact requested state.",
         content: exactContent,
       },
@@ -320,7 +319,7 @@ describe("execution-agent advisory Planner", () => {
 
   test.each([
     ["invalid", "invalid_planner_graph", 3],
-    ["incomplete", "output_incomplete", 1],
+    ["incomplete", "output_incomplete", 2],
     ["timeout", "planner_graph_timeout", 1],
   ] as const)(
     "settles %s model output as a passive failed result",
@@ -364,6 +363,16 @@ describe("execution-agent advisory Planner", () => {
       expect(ledger.current().state.results).toMatchObject([
         { roleId: "planner", outcome: "failed" },
       ]);
+      const head = ledger.current();
+      const result = head.state.results[0]!;
+      for (const refs of [[], [result.resultRef]]) {
+        const message = buildExecutionDecisionStateMessage(head, requireActiveCall(head), undefined, undefined, refs);
+        const [view] = JSON.parse(message.content).completedSubordinateResults;
+        if (failure === "incomplete") expect(view.outputLimitExplanation).toMatch(/output tokens.*finish/i);
+        else expect(view).not.toHaveProperty("outputLimitExplanation");
+        if (refs.length) expect(view).not.toHaveProperty("summary");
+        else expect(view.summary).toBe(result.summary);
+      }
     },
   );
 });
@@ -371,7 +380,7 @@ describe("execution-agent advisory Planner", () => {
 describe("execution-agent advisory Auditor", () => {
   test.each([
     ["invalid", "invalid_auditor_decision", 3],
-    ["incomplete", "output_incomplete", 1],
+    ["incomplete", "output_incomplete", 2],
     ["timeout", "auditor_decision_timeout", 1],
   ] as const)(
     "settles %s model output without child or capability action",
@@ -408,6 +417,9 @@ describe("execution-agent advisory Auditor", () => {
         },
       });
       expect(invoke).toHaveBeenCalledTimes(attempts);
+      expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual(
+        Array(attempts).fill(AUDITOR_DECISION_MODEL_STEP),
+      );
       expect(ledger.current().state.activeCallId).toBe(callerCall.callId);
       expect(ledger.current().state.results).toMatchObject([
         { roleId: "reviewer", outcome: "failed" },

@@ -33,8 +33,8 @@ type RipgrepStreamParser<T> = Readonly<{
   finish(accept: (value: T) => boolean): void;
 }>;
 
-export function rgGlobArgs(): readonly string[] {
-  return Object.freeze(IGNORED_GLOBS.flatMap((glob) => ["--glob", glob]));
+export function rgGlobArgs(flag: "--glob" | "--iglob" = "--glob"): readonly string[] {
+  return Object.freeze(IGNORED_GLOBS.flatMap((glob) => [flag, glob]));
 }
 
 export function escapeRgGlobLiteral(value: string): string {

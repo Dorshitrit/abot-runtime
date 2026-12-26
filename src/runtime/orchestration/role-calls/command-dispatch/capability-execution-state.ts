@@ -24,7 +24,7 @@ export function createRunningCapabilityExecution(
     callId: input.callId,
     invocationAttempt: input.invocationAttempt,
     capabilityId: input.capabilityId,
-    declaredEffect: input.declaredEffect,
+    ...(input.declaredEffect ? { declaredEffect: input.declaredEffect } : {}),
     ...(input.intent !== undefined ? { intent: input.intent.trim() } : {}),
     controlsJson: input.controlsJson,
     ...(input.actionFingerprint
@@ -33,7 +33,6 @@ export function createRunningCapabilityExecution(
     status: "running",
     outcome: null,
     outcomeFingerprint: null,
-    observedEffect: null,
   };
 }
 
@@ -43,15 +42,6 @@ export function findCapabilityExecution(
 ): RoleCapabilityExecution | undefined {
   return state.capabilityExecutions.find(
     (execution) => execution.executionId === executionId,
-  );
-}
-
-export function replaceCapabilityExecution(
-  executions: readonly RoleCapabilityExecution[],
-  replacement: RoleCapabilityExecution,
-): RoleCapabilityExecution[] {
-  return executions.map((execution) =>
-    execution.executionId === replacement.executionId ? replacement : execution,
   );
 }
 

@@ -33,8 +33,6 @@ function fixture(options: Parameters<typeof createMemoryRecallHarness>[0]) {
 }
 
 function finishWorker(input: RecallModelInput) {
-  if (supervisorFormatName(input) === "supervisor_working_directory")
-    return JSON.stringify({ workingDirectory: "." });
   if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
   expect(input.modelStep).toBe("worker.result");
   return "The requested explanation is complete.";

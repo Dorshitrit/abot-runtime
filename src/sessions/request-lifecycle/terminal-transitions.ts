@@ -1,4 +1,5 @@
 import { completionDisplayFields, outputStopReasonFields } from "../../shared/completion-disposition.js";
+import { sessionReferenceFields } from "../../shared/session-references.js";
 import { isSourceIssueId } from "../../shared/source-issue.js";
 import type {
   SessionCancelWaitCommand,
@@ -28,10 +29,14 @@ function appendTerminalResponse(
   message: SessionTerminalMessage,
   disposition?: "blocked",
 ) {
-  const { lastAgentMode, outputStopReason, ...metadata } = message;
+  const { lastAgentMode, outputStopReason, sessionReferences, ...metadata } = message;
   const display = completionDisplayFields(disposition, request.status === "completed" ? outputStopReason : undefined);
+  const references = sessionReferenceFields(
+    message.content, request.status === "completed" && !disposition && sessionReferences,
+  );
   appendLifecycleMessage(context, {
     ...metadata,
+    ...references,
     ...outputStopReasonFields(display.outputStopReason),
     role: "assistant",
     kind: "terminal",
@@ -40,7 +45,7 @@ function appendTerminalResponse(
     grounding: message.grounding ?? "conversation",
   });
   if (lastAgentMode) context.session.lastAgentMode = lastAgentMode;
-  return display;
+  return { ...display, ...references };
 }
 
 function hasTerminalCommandReceipt(

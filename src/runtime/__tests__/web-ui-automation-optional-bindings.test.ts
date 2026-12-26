@@ -1,14 +1,10 @@
-import { readFileSync } from "node:fs";
+import { documentInput } from "./support/automation-document-input-fixture.js";
 import { describe, expect, test } from "vitest";
 import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { readBindingFields, renderBindingFields } from "../../web-ui/app/components/automations/binding-fields.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { changeAutomationBindingKind } from "../../web-ui/app/components/automations/binding-editor.js";
-
-const documentReader = JSON.parse(readFileSync(new URL(
-  "../../../plugins/document-reader/plugin.json", import.meta.url), "utf8"))
-  .extensions["ai.abot.runtime"].capabilities.document_reader.operations.read_document;
 
 function setSelectDefaults(root: FakeElement) {
   for (const select of root.querySelectorAll("select")) {
@@ -49,14 +45,14 @@ function fixture(bindings: object, schema: object | null) {
 describe("ABot Studio optional operation inputs", () => {
   test("saving a document reader source leaves unconfigured options absent", () => {
     const controls = { source: { kind: "literal", value: "guide.md" } };
-    const editor = fixture(controls, documentReader.input);
+    const editor = fixture(controls, documentInput);
     expect(editor.row("source").querySelector("[data-binding-kind]")?.value).toBe("literal");
     for (const name of ["source_mode", "path", "start_char", "max_chars"]) {
       expect(editor.row(name).querySelector("[data-binding-kind]")?.value).toBe("unset");
       expect(editor.row(name).querySelector("[data-binding-value]")).toBeNull();
     }
     expect(editor.read()).toEqual(controls);
-    expect(fixture(editor.read(), documentReader.input).read()).toEqual(controls);
+    expect(fixture(editor.read(), documentInput).read()).toEqual(controls);
   });
 
   test("untouched optional text, number, boolean and JSON fields are not serialized", () => {

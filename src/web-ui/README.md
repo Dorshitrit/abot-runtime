@@ -365,8 +365,8 @@ actionable approval cards remain separate from the transcript.
 
 ## Files in conversation activity
 
-With the local Runtime backend, successful filesystem writes and edits can make
-the filename inside the tool activity summary clickable. Clicking it opens the
+With the local Runtime backend, a file plugin can report a successful write
+or edit to make the filename in the tool activity clickable. Clicking it opens the
 current file in the conversation viewer; the activity's sent/received fields and
 edit excerpt remain the historical record. Opening or closing the viewer does not invoke a model or tool.
 

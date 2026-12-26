@@ -4,10 +4,7 @@ import type {
   ModelTokenEstimationConfig,
 } from "../../model-gateway/types.js";
 import type { ToolAvailabilityEntry } from "../../capabilities/tool-types.js";
-import {
-  buildToolAvailabilityOverview,
-  type ToolAvailabilityOverviewGroup,
-} from "../../plugin-sdk/tool-availability-overview.js";
+import type { ToolAvailabilityOverviewGroup } from "../../plugin-sdk/tool-availability-overview.js";
 import { resolveCapabilityBriefHeadroom } from "./capability-brief-budget.js";
 import { buildPluginDiscoveryCatalogText } from "./capability-descriptions.js";
 import type { projectRequestContext } from "./request-context.js";
@@ -73,11 +70,10 @@ export function projectCapabilityBriefAtHeadroom(
             params.groups.map(({ groupId }) => groupId),
             params.entries,
           )
-        : buildToolAvailabilityOverview(
-            params.entries ?? [],
-            params.groups,
-            level,
-          );
+        : params.groups
+            .map(({ groupId, memberCount }) => `- ${groupId} (memberCount=${memberCount})`)
+            .sort()
+            .join("\n");
     const message: ChatMessage = Object.freeze({
       role: "system",
       content: [

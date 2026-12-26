@@ -90,7 +90,7 @@ test("valid producer checkpoints replace selected raw observations in every cons
 });
 
 test("summary-only dependency consumers remain independent of observation enrichment", async () => {
-  const options = { first: { observedEffect: "none" as const }, nested: { observedEffect: "none" as const } };
+  const options = { summaryOnly: true };
   const bypass = vi.spyOn(observationProjection, "projectSuperDependencyObservations")
     .mockImplementation((_head, _call, dependencies) => dependencies);
   const baseline = await createDependencyObservationConsumer(root, await dependencyObservationFixture(options));

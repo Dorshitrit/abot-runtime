@@ -17,13 +17,12 @@ import {
   createRunningCapabilityExecution,
   findCapabilityExecution,
   nextCapabilityExecutionId,
-  replaceCapabilityExecution,
 } from "./capability-execution-state.js";
 import { hasValidCapabilityInvocation } from "./capability-invocation.js";
 import {
-  advanceOperationSupervisionForCapabilitySettlement,
+  applyCapabilitySettlement,
+  executionForSettlement,
   hasValidCapabilitySettlement,
-  settleCapabilityExecutionRecord,
 } from "./capability-settlement.js";
 import { commitOperationSupervisionIntervention } from "./operation-supervision-intervention.js";
 
@@ -122,29 +121,14 @@ export function settleCapabilityExecution(
   if (!matchedSettlement) {
     return reject(state, "capability_execution_mismatch");
   }
-  const { call, execution } = matchedSettlement;
-  if (!hasValidCapabilitySettlement(command, call, execution, policy)) {
+  const { call } = matchedSettlement;
+  const execution = executionForSettlement(matchedSettlement.execution);
+  if (!hasValidCapabilitySettlement(command, call, policy)) {
     return reject(state, "capability_execution_mismatch");
   }
 
   return commit(
-    {
-      ...state,
-      operationSupervision: advanceOperationSupervisionForCapabilitySettlement(
-        state.operationSupervision,
-        execution,
-        command,
-      ),
-      calls: replaceCall(state.calls, {
-        ...call,
-        status: "active",
-        activationCount: call.activationCount + 1,
-      }),
-      capabilityExecutions: replaceCapabilityExecution(
-        state.capabilityExecutions,
-        settleCapabilityExecutionRecord(execution, command),
-      ),
-    },
+    applyCapabilitySettlement(state, call, command, execution),
     {
       type: "capability_execution_settled",
       callId,
@@ -173,10 +157,5 @@ function findMatchingCapabilitySettlement(
   if (execution?.status !== "running") return undefined;
   if (execution.callId !== callId) return undefined;
   if (execution.invocationAttempt !== call.activationCount) return undefined;
-  const ownedRunningCount = state.capabilityExecutions.filter(
-    (candidate) =>
-      candidate.callId === callId && candidate.status === "running",
-  ).length;
-  if (ownedRunningCount !== 1) return undefined;
   return { call, execution };
 }

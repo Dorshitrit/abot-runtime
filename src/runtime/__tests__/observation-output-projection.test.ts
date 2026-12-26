@@ -26,6 +26,40 @@ function observation(output: string): ToolExecutionResult {
 }
 
 describe("observation output summary projection", () => {
+  test("a runtime assessment does not replace the original body, even on failure", () => {
+    const content = "Partial tool response";
+    const receipt = projectResultReceipt({
+      exactResult: { kind: "registered_tool_execution_result_v1", status: "executed", authority: "registered_plugin",
+        result: { ok: false, tool: "example", content, error: "Incomplete", summary: "Tool summary" } },
+      assessment: { content: "Independent assessment" },
+    });
+    expect(receipt.summary).toBe("Incomplete");
+    expect(JSON.parse(receipt.content)).toEqual({
+      content, summary: "Tool summary", assessment: "Independent assessment",
+    });
+  });
+
+  test.each([0, 1])("identical receipt texts need only one copy (extra characters: %i)", (extra) => {
+    const content = "a".repeat(ROLE_CAPABILITY_CONTENT_MAX_LENGTH + extra);
+    const receipt = projectResultReceipt({
+      exactResult: { kind: "registered_tool_execution_result_v1", status: "executed", authority: "registered_plugin",
+        result: { ok: true, tool: "example", summary: "Description", content, change: { content } } },
+      assessment: { content: "Description" },
+    });
+    expect(receipt).toEqual({ summary: "Description", content });
+  });
+
+  test("the reviewer budgets long producer text together with independent evidence", () => {
+    const content = "a".repeat(ROLE_CAPABILITY_CONTENT_MAX_LENGTH + 1);
+    const receipt = projectResultReceipt({
+      exactResult: { kind: "registered_tool_execution_result_v1", status: "executed", authority: "registered_plugin",
+        result: { ok: true, tool: "example", summary: "Description", content, change: { content: "Change" } } },
+      assessment: { content: "Independent assessment" },
+    });
+    expect(receipt.summary).toBe("Description");
+    expect(JSON.parse(receipt.content)).toEqual({ content, change: "Change", assessment: "Independent assessment" });
+  });
+
   test.each(["read_only", "mixed"] as const)(
     "keeps bounded coverage visible without changing %s evidence",
     (effect) => {
@@ -42,7 +76,6 @@ describe("observation output summary projection", () => {
       );
       expect(observed.result).toMatchObject({
         outcome: "succeeded",
-        observedEffect: "observation",
         exactResult: {
           kind: "registered_tool_execution_result_v1",
           result: { content: execution.content, data: execution.data },

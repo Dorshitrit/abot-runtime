@@ -67,7 +67,7 @@ export function assertHistoricalOperationSource(params: {
         !isHistoricalNoticeInvocationBound(notice, execution, call, invocation)
       )
         throw new Error("context_compaction_supervision_invocation_invalid");
-      return projectOperationSupervisionLinkedEvidence(head, call, notice);
+      return projectOperationSupervisionLinkedEvidence(head, call, notice, false, "storage");
     },
   );
   const expected = {

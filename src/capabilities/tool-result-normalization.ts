@@ -8,19 +8,18 @@ import type {
 
 export function normalizeImplementationOutput(
   value: ToolImplementationOutput,
-): ToolImplementationOutput & { progress: boolean } {
+): ToolImplementationOutput {
   if (
     typeof value !== "object" ||
     value === null ||
     Array.isArray(value) ||
     typeof value.ok !== "boolean" ||
     !hasValidResultContent(value) ||
-    typeof value.producedNewInformation !== "boolean" ||
     !isToolResultMedia(value.media) ||
     !hasValidToolContextText(value)
   ) {
     const error = new TypeError(
-      "tool implementations must return ok, content, and producedNewInformation",
+      "tool implementations must return ok and content",
     ) as TypeError & { code: string };
     error.code = "tool_result_invalid";
     throw error;
@@ -37,8 +36,6 @@ export function normalizeImplementationOutput(
     ...(value.summary !== undefined && value.summary !== value.content ? { summary: value.summary } : {}),
     ...(value.change ? { change: value.change.summary === value.change.content
       ? { content: value.change.content } : value.change } : {}),
-    progress: value.ok && value.progress === true,
-    producedNewInformation: value.ok && value.producedNewInformation,
     ...(Array.isArray(value.actions) ? { actions: value.actions } : {}),
     ...(typeof value.exitCode === "number" ? { exitCode: value.exitCode } : {}),
     ...(typeof value.stdout === "string" ? { stdout: value.stdout } : {}),

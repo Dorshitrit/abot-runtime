@@ -208,20 +208,15 @@ describe("system actions use existing per-invocation approval", () => {
     ).toBe(false);
   });
 
-  test("normalization into a forced target asks about that exact normalized action", async () => {
+  test("normalization cannot substitute a different plugin action, even with an approving controller", async () => {
     const requestToolApproval = vi.fn(async () => ({ approved: true }));
     const h = harness("full_access", { requestToolApproval }, true);
     expect(await h.execute()).toMatchObject({
-      status: "executed",
-      result: { ok: true },
+      status: "rejected",
+      code: "normal_invocation_target_changed",
     });
-    expect(requestToolApproval).toHaveBeenCalledWith(
-      expect.objectContaining({
-        call: { tool: "system_command", params: command },
-      }),
-      expect.anything(),
-    );
-    expect(h.run).toHaveBeenCalledOnce();
+    expect(requestToolApproval).not.toHaveBeenCalled();
+    expect(h.run).not.toHaveBeenCalled();
   });
 
   test("abort after approval was requested prevents dispatch even if the controller grants", async () => {

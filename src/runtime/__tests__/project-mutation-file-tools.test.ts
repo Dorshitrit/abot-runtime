@@ -5,7 +5,7 @@ import { expect, onTestFinished, test } from "vitest";
 import type { SessionRecord } from "../../sessions/types.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
-import { loadConfiguredRuntimePlugins, runtimePluginsToToolModules } from "../plugins/loader.js";
+import { fixtureFileWriter } from "./support/file-output-handler-fixture.js";
 import { bindProjectFileMutationBackup } from "../project-checkpoints/request-mutation-backup.js";
 import { listProjectCheckpoints, readProjectCheckpoint } from "../project-checkpoints/store.js";
 import { runtimeProjectRepository } from "../projects/repository.js";
@@ -14,7 +14,7 @@ import { loadPublicRuntimeConfig } from "./public-runtime-config-fixture.js";
 async function projectWrites(resuming: boolean) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "abot-project-writes-")));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
-  const base = loadPublicRuntimeConfig(["filesystem"]);
+  const base = loadPublicRuntimeConfig([]);
   const config = { ...base, paths: { ...base.paths, runtimeDir: join(root, "runtime"), workspaceDir: join(root, "workspace") } };
   const project = { id: "selected-project", name: "Selected project", directory: join(root, "project") };
   await mkdir(project.directory);
@@ -22,7 +22,7 @@ async function projectWrites(resuming: boolean) {
   await runtimeProjectRepository(config.paths.runtimeDir).create({ ...project, createdAt });
   const session: SessionRecord = { id: "chat", project, title: "", createdAt, updatedAt: createdAt,
     lastAgentMode: "reasoning", messageCount: 0, messages: [] };
-  const registry = createConfiguredToolRegistry(config, runtimePluginsToToolModules(loadConfiguredRuntimePlugins(config)));
+  const registry = createConfiguredToolRegistry(config, [fixtureFileWriter]);
   const backupBeforeFileMutation = bindProjectFileMutationBackup({
     project: resuming ? undefined : project, resuming, workingDirectory: project.directory, config,
     sessionId: session.id, requestId: "turn", store: { getSessionById: async () => session }, signal: new AbortController().signal,
@@ -31,22 +31,19 @@ async function projectWrites(resuming: boolean) {
   const filename = join(project.directory, "notes.txt");
   const write = (content: string) => prepared.execute({ tool: "write_file", params: { path: "notes.txt", content } },
     { requestWorkingDirectory: project.directory });
-  const edit = (content: string) => prepared.execute({ tool: "edit_file", params: { path: "notes.txt", content,
-    instruction: "Replace the first line.", selection: JSON.stringify({ placement: "replace", start_line: 1, end_line: 1 }) } },
-    { requestWorkingDirectory: project.directory });
   const points = () => listProjectCheckpoints(config.paths.runtimeDir, project, session.id);
   const read = (id: string) => readProjectCheckpoint(config.paths.runtimeDir, project, session.id, id);
-  return { filename, write, edit, points, read, config, backupBeforeFileMutation };
+  return { filename, write, points, read, config, backupBeforeFileMutation };
 }
 
-test.each([false, true])("direct edits preserve each exact before-image; resumed=%s", async resuming => {
+test.each([false, true])("request-bound writes preserve each exact before-image; resumed=%s", async resuming => {
   const f = await projectWrites(resuming);
   expect(await f.write("created")).toMatchObject({ ok: true });
   const externalBytes = Buffer.from("\uFEFFexternal edit\r\n");
   await writeFile(f.filename, externalBytes);
   expect(await f.write("version two")).toMatchObject({ ok: true });
-  expect(await f.edit("version three")).toMatchObject({ ok: true });
-  expect(await f.write("version three")).toMatchObject({ ok: true, data: { mutationEvidence: false } });
+  expect(await f.write("version three")).toMatchObject({ ok: true });
+  expect(await f.write("version three")).toMatchObject({ ok: true, data: { eventMeta: { state: "unchanged" } } });
   const points = await f.points();
   expect(points).toHaveLength(2);
   const saved = await Promise.all(points.map(point => f.read(point.id)));
@@ -57,14 +54,12 @@ test.each([false, true])("direct edits preserve each exact before-image; resumed
   expect(await readFile(f.filename, "utf8")).toBe("version three");
 });
 
-test("a real backup rejection leaves the original untouched for both direct operations", async () => {
+test("a real backup rejection leaves the original untouched", async () => {
   const f = await projectWrites(false);
   const original = "CLIENT_PASSWORD=synthetic-fixture-value";
   await writeFile(f.filename, original);
-  for (const mutate of [f.write, f.edit]) {
-    expect(await mutate("new")).toMatchObject({ ok: false, errorCode: "project_backup_failed" });
-    expect(await readFile(f.filename, "utf8")).toBe(original);
-  }
+  expect(await f.write("new")).toMatchObject({ ok: false, error: "project_checkpoint_file_unavailable" });
+  expect(await readFile(f.filename, "utf8")).toBe(original);
   expect(await f.points()).toEqual([]);
 });
 

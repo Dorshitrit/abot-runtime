@@ -9,6 +9,8 @@ export type SessionProject = Readonly<{
 }>;
 
 export type SessionCreationOptions = Readonly<{
+  /** Applied only on creation. Reopening a session cannot override its current mode. */
+  toolPermissionMode?: import("../capabilities/tool-permission-mode.js").ToolPermissionMode;
   project?: SessionProject;
   kind?: import("./spark-session.js").SessionKind;
 }>;

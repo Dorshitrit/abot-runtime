@@ -98,7 +98,7 @@ export async function createPayloadArtifactPolicyFixture(
   const selectedEvidence: WorkerSettledCapabilityResult = {
     executionId: "capability-execution-2", callId: ROOT_CALL.callId, invocationAttempt: 2,
     capabilityId: "observe_source", declaredEffect: "observation",
-    outcome: observed.outcome, observedEffect: observed.observedEffect,
+    outcome: observed.outcome,
     references: observed.references,
     adapterResult: observed.exactResult,
   };
@@ -127,7 +127,7 @@ function incidentalReceipt(): WorkerSettledCapabilityResult {
   return {
     executionId: "capability-execution-1", callId: ROOT_CALL.callId, invocationAttempt: 1,
     capabilityId: "earlier_action", declaredEffect: "mutation",
-    outcome: "succeeded", observedEffect: "mutation",
+    outcome: "succeeded",
     references: [{ kind: "tool_target", target: "incidental.txt" }],
     adapterResult: { kind: "generic_capability_result_v1", authority: "capability_adapter",
       status: "executed", ok: true, payload: { receipt: "Earlier artifact created." } },

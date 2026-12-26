@@ -4,6 +4,7 @@ import {
 } from "./semantic-compaction-replacement-fixture.js";
 import { vi } from "vitest";
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import type { SessionMemoryScope } from "../../../sessions/memory/contracts.js";
 import type { ModelGatewayClient } from "../../ports.js";
 import type { ModelStep } from "../../../shared/model-steps.js";
 import type { RequestContextCompactionStore } from "../../context/semantic-compaction/store.js";
@@ -60,6 +61,8 @@ export async function createRootCompactionFixture(
     contextWindowTokens?: number;
     baseInputTokens?: number;
     sessionStore?: ReturnType<typeof createInMemorySessionStore>;
+    sessionId?: string;
+    sessionMemoryScope?: SessionMemoryScope;
     contextCompactionStore?: RequestContextCompactionStore;
     prompt?: string;
     noActiveEvidence?: boolean;
@@ -74,7 +77,7 @@ export async function createRootCompactionFixture(
   const measuresFixedDecision = policy === "execution-agent-v1" && !options.response && !options.noActiveEvidence;
   const fixedDecisionInputTokens = 17_000;
   const prompt = options.prompt ?? ROOT_REQUEST;
-  const sessionId = `root-compaction-${policy}-session`;
+  const sessionId = options.sessionId ?? `root-compaction-${policy}-session`;
   const requestId = `root-compaction-${policy}-${++nextRequestSequence}`;
   const sessionStore = options.sessionStore ?? createInMemorySessionStore();
   for (let index = 0; !options.sessionStore && index < 12; index++) {
@@ -98,6 +101,7 @@ export async function createRootCompactionFixture(
   const sessionMemory = createRequestSessionMemory({
     sessionId,
     session,
+    scope: options.sessionMemoryScope,
     repository: sessionStore,
     compactor: policy === "supervisor-worker-v1"
       ? createSuperSessionMemoryCompactor()
@@ -369,11 +373,14 @@ export async function createRootCompactionFixture(
     rootInputs,
     modelInputs,
     counts,
-    pressureCounts: measuresFixedDecision
+    historyCheckpointTokens: pressureCounts[1],
+    // The simulated provider charges the same size with and without the
+    // recent suffix. Both floor checks must preserve it for active compaction.
+    pressureCounts: [pressureCounts[0], pressureCounts[0], ...(measuresFixedDecision
       ? [pressureCounts[0], pressureCounts[1], fixedDecisionInputTokens, pressureCounts[2], pressureCounts[2]]
       : policy === "supervisor-worker-v1"
         ? [...pressureCounts, pressureCounts[2], pressureCounts[2]]
-        : [...pressureCounts, pressureCounts[2]],
+        : [...pressureCounts, pressureCounts[2]])],
     events,
     invoke,
   };

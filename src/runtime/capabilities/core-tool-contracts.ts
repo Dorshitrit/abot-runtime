@@ -1,6 +1,6 @@
+import { sessionHistoryContract, sessionHistorySearch } from "./session-history/tool-contract.js";
 import { agentTablesContract, isRequestOnlyTableResult } from "./agent-tables/tool-contract.js";
 import { tableHistoryProjection } from "./agent-tables/history-projection.js";
-import { codeModeContract } from "./code-mode/tool-contract.js";
 import { informationBasketToolContract } from "./information-basket/tool-contract.js";
 import type { ToolNormalInvocationContract, ToolNormalInvocationOperation } from "../../capabilities/tool-types.js";
 import { scheduleTargetOperations, schedulingModelInput, schedulingToolContract } from "./scheduling/tool-contract.js";
@@ -14,6 +14,11 @@ type CoreToolContract = Readonly<{
   readApproval: "request_policy" | "automatic";
   delegationDescription?: string;
   operationSearchTerms?: ReadonlyMap<string, string>;
+  localTextSearch?: Readonly<{
+    operationId: string;
+    recallGuidance?: string;
+    matchGuidance?(matches: readonly unknown[]): string | undefined;
+  }>;
   relatedReads?: ReadonlyMap<string, string>;
   modelInput?(operation: ToolNormalInvocationOperation): ToolNormalInvocationOperation["input"];
   requestOnlyResult?(controls: Readonly<Record<string, unknown>>): boolean;
@@ -30,7 +35,6 @@ function coreToolContract(
 
 /** One source for native definitions and their reserved plugin identities. */
 export const CORE_TOOL_CONTRACTS = Object.freeze({
-  codeMode: coreToolContract("code_mode", codeModeContract),
   informationBasket: coreToolContract("information_basket", informationBasketToolContract, { readApproval: "automatic" }),
   skills: coreToolContract("abot_skills", knowledgeSkillsToolContract, {
     readApproval: "automatic",
@@ -38,6 +42,12 @@ export const CORE_TOOL_CONTRACTS = Object.freeze({
   }),
   agentTables: coreToolContract("agent_tables", agentTablesContract, {
     requestOnlyResult: isRequestOnlyTableResult, history: tableHistoryProjection,
+  }),
+  sessionHistory: coreToolContract("session_history", sessionHistoryContract, {
+    requestOnlyResult: () => true,
+    localTextSearch: sessionHistorySearch,
+    operationSearchTerms: new Map([["search_sessions", "previous chat history messages remember recall sessions"]]),
+    relatedReads: new Map([["search_sessions", "read_session"], ["read_session", "search_sessions"]]),
   }),
   scheduling: coreToolContract("schedules", schedulingToolContract, {
     modelInput: schedulingModelInput,
@@ -81,7 +91,8 @@ export const CORE_TOOL_CONTRACTS = Object.freeze({
 });
 
 const coreTools = Object.values(CORE_TOOL_CONTRACTS);
-const coreToolNames: ReadonlySet<string> = new Set(coreTools.map(({ name }) => name));
+// Retired identities can still occur in saved requests. Never rebind them to a plugin.
+const coreToolNames: ReadonlySet<string> = new Set(["code_mode", ...coreTools.map(({ name }) => name)]);
 const coreByOperation: ReadonlyMap<string, CoreToolContract> = new Map(coreTools.flatMap(
   core => core.normalInvocation.operations.map(({ operationId }) => [operationId, core] as const),
 ));
@@ -99,6 +110,11 @@ export function coreToolDelegationDescription(toolName: string, operationId: str
 
 export function coreToolSearchTerms(toolName: string, operationId: string): string | undefined {
   return coreOperationOwner(toolName, operationId)?.operationSearchTerms?.get(operationId);
+}
+
+export function coreLocalTextSearch(toolName: string, operationId: string) {
+  const search = coreOperationOwner(toolName, operationId)?.localTextSearch;
+  return search?.operationId === operationId ? search : undefined;
 }
 
 export function coreToolRelatedRead(toolName: string, operationId: string): string | undefined {
@@ -145,7 +161,7 @@ export function hasCoreToolContractCollision(
     const hasReservedToolName = coreToolNames.has(name);
     if (hasReservedToolName) return true;
     const hasReservedOperationId = Object.keys(capability.operations)
-      .some((operationId) => coreByOperation.has(operationId));
+      .some((operationId) => operationId === "run_code_mode" || coreByOperation.has(operationId));
     if (hasReservedOperationId) return true;
   }
   return false;

@@ -56,8 +56,15 @@ reset policy or silently discard an uncertain submission.
 
 The Web UI loads installation preferences directly at startup. Browser-only
 preferences and queued messages are not imported. Conversations, memories,
-configuration and read state remain in their existing stores. Ask is the initial
-permission mode; other modes require an explicit selection.
+configuration and read state remain in their existing stores.
+
+The Runtime session owns the conversation’s tool permission mode. Existing
+conversations with no saved mode open in Ask. The Web UI ignores legacy
+per-chat preferences. The most recent selection still initializes new drafts.
+A draft becomes a stored conversation on its first submission. A new project
+chat stores its initial mode when the project service creates the session.
+Changing the mode updates the conversation immediately and leaves active
+requests, queued sends and pending approvals with their captured modes.
 
 Memory review receipts keep one revision per memory and at most 200 records per
 environment. Confirmed memory deletion retires its receipt.

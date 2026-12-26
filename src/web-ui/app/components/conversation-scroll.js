@@ -130,6 +130,18 @@ export function createConversationScroll({ dom, viewport, scrollBehavior, getHis
     void pager.latest().then(toEnd).catch(() => notify("Could not load latest messages", "failed"));
   }
 
+  function focusMessage(id) {
+    const row = [...list.querySelectorAll(".message-row")].find(node => node.dataset.messageId === id);
+    if (!row) return notify("The referenced message is unavailable.", "failed");
+    // Cancel any pending bottom pin from the initial history render.
+    following = false;
+    settleVersion++;
+    row.tabIndex = -1;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "center", behavior: "instant" });
+    updateIndicators();
+  }
+
   function bind() {
     if (bound) return;
     bound = true;
@@ -152,5 +164,5 @@ export function createConversationScroll({ dom, viewport, scrollBehavior, getHis
     scrollBehavior?.afterRender();
   }
 
-  return { bind, capture, restore, onLayoutChange, preserveScroll, reset, empty };
+  return { bind, capture, restore, onLayoutChange, preserveScroll, reset, empty, focusMessage };
 }

@@ -122,7 +122,6 @@ function resultBoundsFailure(code, message) {
   return {
     ok: false,
     content: message,
-    producedNewInformation: false,
     error: message,
     errorCode: code
   };
@@ -181,8 +180,6 @@ function successResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content,
-      producedNewInformation: input.producedNewInformation ?? true,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -201,8 +198,6 @@ function failureResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content ?? input.message,
-      producedNewInformation: false,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -377,18 +372,13 @@ var index_default = defineRuntimePlugin((context) => ({
         ].join("\n");
         return successResult({
           content,
-          producedNewInformation: true,
           data: {
             hasData: true,
             itemCount: 1,
             diskPath: target.logicalPath,
             diskStatus,
             machine,
-            ...disk ? { disk } : {},
-            observationMeta: {
-              kind: "volatile_external",
-              carryPolicy: "never"
-            }
+            ...disk ? { disk } : {}
           }
         });
       } catch (error) {

@@ -90,7 +90,7 @@ test("ready evidence automatically produces a factual report after one Worker de
       established: "The catalog was read.", evidenceRefs: [f.result.executionId] },
   });
   expect(report.executionOutcomes).toEqual([expect.objectContaining({
-    executionId: f.result.executionId, outcome: f.result.outcome, observedEffect: f.result.observedEffect,
+    executionId: f.result.executionId, outcome: f.result.outcome
   })]);
   expect(report.evidence.requestToolResults.results).toEqual([expect.objectContaining({
     executionId: f.result.executionId, assessment: { content: "Catalog read" }, adapterResult: f.result.adapterResult,
@@ -141,6 +141,7 @@ test.each([false, true])("foreign execution affects report selection only when u
   }));
   f.invoke.mockImplementation(async (invocation) => {
     expect(invocation.modelStep).toBe(MODEL_STEPS.WORKER_RESULT);
+    expect(JSON.stringify(invocation.messages)).toContain(source.objective);
     return { text: "Original assigned content.", meta: {} };
   });
   const result = await runWorkerResultAuthor(f.request, { diagnostic: input.diagnostic, source, evidenceAssessment });

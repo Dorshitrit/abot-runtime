@@ -97,11 +97,20 @@ test("runtime reset retires confirmed targets while preserving failed and other-
   for (const target of [scope("dev", "deleted"), scope("dev", "cleared"), scope("dev", "failed"), scope("prod", "deleted")]) {
     f.drafts.open(target).text = "Unsent text"; f.choose(target, `${target.environmentId}-${target.sessionId}`);
   }
+  const sessionModes = {
+    [JSON.stringify(["dev", "deleted"])]: { toolPermissionMode: "full_plus" },
+    [JSON.stringify(["prod", "deleted"])]: { toolPermissionMode: "ask" },
+    [JSON.stringify(["dev", "cleared"])]: { toolPermissionMode: "full_access" },
+  };
   await reconcileRuntimeSessionReset({
     result: { deletedSessionIds: ["deleted"], clearedSessionIds: ["cleared"], failedSessionIds: ["failed"] },
-    environmentId: "dev", getEnvironmentId: () => "prod", state: { currentSessionId: "deleted" },
+    environmentId: "dev", getEnvironmentId: () => "prod", state: { currentSessionId: "deleted", sessionModes },
     preferences: { sessionIdForEnvironment: () => "", saveSessionIdForEnvironment: vi.fn() },
     clearSessionDraft: (target: ComposerScope) => { f.owner.retireSessionSelection(target); f.drafts.resetSessionData(target); },
+  });
+  expect(sessionModes).toEqual({
+    [JSON.stringify(["prod", "deleted"])]: { toolPermissionMode: "ask" },
+    [JSON.stringify(["dev", "cleared"])]: { toolPermissionMode: "full_access" },
   });
   for (const sessionId of ["deleted", "cleared"]) { f.show(scope("dev", sessionId)); expect(f.owner.override()).toBeNull(); }
   f.show(scope("dev", "failed")); expect(f.owner.selectedProfileId()).toBe("dev-failed");

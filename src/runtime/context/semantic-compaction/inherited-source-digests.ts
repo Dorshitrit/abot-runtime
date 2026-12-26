@@ -46,6 +46,13 @@ export function resolvePriorCompactionSourceDigests(
   return params.previous?.sourceDigests ?? params.inheritedSourceDigests ?? [];
 }
 
+/** Only EA keeps completed digests outside the model's next fold. */
+export function retainedCompactionDigests(params: SemanticCompactionGenerationParams) {
+  return hasExclusiveExecutionCompactionConsumers(params.binding.allowedConsumers)
+    ? resolvePriorCompactionSourceDigests(params)
+    : [];
+}
+
 /** After the first fold, only the real candidate bound to the new objective survives. */
 export function projectCompactionBatchParams(
   params: SemanticCompactionGenerationParams,

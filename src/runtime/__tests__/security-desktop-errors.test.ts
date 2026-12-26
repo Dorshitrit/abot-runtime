@@ -93,7 +93,12 @@ describe("desktop exception protection", () => {
       expect(response.errorCode).toBe("computer_image_unavailable");
       expect(response.data?.imageError).toBe("[REDACTED]");
       expect(response.data?.dispatch).toEqual(acceptedDispatch);
-      expect(response.data?.mutationEvidence).toBe(true);
+      expect(JSON.parse(response.change!.content)).toMatchObject({
+        kind: "computer_input_receipt_v1",
+        dispatch: acceptedDispatch,
+        requestedEffectVerified: false,
+      });
+      expect(response.data).not.toHaveProperty("mutationEvidence");
       expect(JSON.stringify(response)).not.toContain(secret);
       expect(JSON.stringify(response)).not.toContain("Diagnostic context");
       expect([...original.image!.bytes]).toEqual([0, 0, 0]);

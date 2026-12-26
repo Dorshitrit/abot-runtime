@@ -11,9 +11,9 @@ choice because it may persist personal information between conversations.
 
 ## How It Works
 
-The Supervisor path separates memory proposal from the user-facing response.
-When long-term memory is enabled, `supervisor.response` first performs one
-structured candidate-only call:
+The Supervisor can propose memories in its decision or defer authoring to
+a separate structured call before the user-facing response. For example,
+a lasting preference shared without a request to save it can produce
 
 ```json
 {
@@ -25,7 +25,8 @@ structured candidate-only call:
       "score": 95,
       "reason": "A lasting preference explicitly established in this request.",
       "reinforced": true,
-      "explicitRequestQuote": null
+      "explicitlyRequested": false,
+      "sourceRef": null
     }
   ]
 }
@@ -45,11 +46,14 @@ unchanged.
 Candidate data remains internal and is processed after the final assistant
 response is persisted. Persistence runs through a Runtime-owned background
 queue; response completion never waits for embedding or memory-store work.
-When the current user directly asks the assistant to remember a fact, the same
-authoring result can include an exact excerpt of that request. The Runtime
-binds the excerpt to the current user message and writes the fact through the
-existing protected memory management path, without candidate maturation or a
-second model call. A queued write is not confirmation of storage.
+When the current user directly asks the assistant to remember a fact, the
+model sets `explicitlyRequested` to `true` and selects the `sourceRef` offered
+for the message containing the request. The separate Supervisor writer can
+choose from the current references or `null`. The Runtime rejects an explicit
+save with a missing, unknown or stale reference. A valid proposal uses the
+protected memory management path without candidate maturation or an additional
+model call. Only the app confirms a successful write. Corrections and deletions
+use a separate `memoryChange` proposal with its own quote and target checks.
 
 Before the next terminal response is authored, the Runtime retrieves a small
 relevant set from the cross-session pool. Retrieval uses provider embeddings
@@ -292,11 +296,31 @@ With `emitClientEvents: true`, clients may receive bounded lifecycle events:
 - `memory.retrieval.started|completed|failed`
 - `memory.save.queued`
 
-The save event confirms only that background persistence was scheduled. Its
-completion or failure is diagnostic-only and cannot change the completed user
-response. Client events contain lifecycle status and counts only. They never
+The save event confirms only that background persistence was scheduled.
+Its outcome cannot change the completed response. Client events contain
+lifecycle status and counts only. They never
 include memory content, tags, vectors, credentials, or the model's internal
 candidates.
+
+### Session memories in the Web UI
+
+After an EA or SUPER reply, a small card shows the memories that the background
+write actually created or updated. Select **View memory** to open the current
+record in **Memory**. Open **Session memories** in a conversation's menu to see
+its saved records together. This works independently of `emitClientEvents`.
+
+The card and the session list show the current version of each record. A later
+rewrite moves it to the new reply. Manual edits and deletion remove the old
+link. Pending candidates, repeated facts and records without a verified
+conversation link do not appear. **Saved from chat** identifies a linked explicit
+save in the Memory list and search results.
+
+A warning can appear when a proposed explicit save cannot be verified against
+the user's message or an explicit update targets a protected or unknown entry.
+The rejected update leaves the original record intact. If other facts were saved,
+the card lists them alongside the warning. The warning contains no rejected text
+and expires on Runtime restart. If the model proposes nothing, there is no save
+attempt to report.
 
 The bundled `memory` plugin remains a separate, explicit user-invoked
 capability. Passive long-term memory does not depend on that plugin and remains

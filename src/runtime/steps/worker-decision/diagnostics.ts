@@ -205,13 +205,11 @@ export function traceWorkerCapabilityResultProjected(params: {
           capabilityId: results[0]!.capabilityId,
           declaredEffect: results[0]!.declaredEffect,
           outcome: results[0]!.outcome,
-          observedEffect: results[0]!.observedEffect,
           summaryLength: resultTextCounts(results[0]!).summaryChars,
         }
       : {}),
     capabilityInvocationAttempt: results[0]?.invocationAttempt,
     outcomes: results.map((result) => result.outcome),
-    observedEffects: results.map((result) => result.observedEffect),
     returnedSummaryLength: results.reduce(
       (total, result) => total + resultTextCounts(result).summaryChars,
       0,

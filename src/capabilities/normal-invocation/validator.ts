@@ -1,9 +1,9 @@
-import { boundedInteger, boundedText, fail, hasExactKeys, identifier, isPlainObject, parseDirectInvocationOnly, parseOperationPriority } from "./contract-fields.js";
+import { boundedInteger, boundedText, fail, hasExactKeys, identifier, isPlainObject, parseOperationPriority } from "./contract-fields.js";
 import { parseToolNormalInvocationInputSchema } from "./input-schema.js";
+import { parseOperationProtocol, validateLookupCount, validateOperationProtocolBindings } from "./operation-protocol.js";
 export { validateToolNormalInvocationInput } from "./input-value.js";
-import { parseOptionalToolResultReferences } from "./result-references.js";
+import { validateLegacyResultReferences } from "./result-references.js";
 import { parseOptionalToolOutputChannels } from "./output-channels.js";
-import { parseOptionalResultDataSchema } from "./result-data-schema.js";
 import {
   TOOL_NORMAL_INVOCATION_STRING_MAX_LENGTH as MAX_STRING_LENGTH_BOUND,
   TOOL_NORMAL_INVOCATION_PAYLOAD_MAX_BYTES,
@@ -175,17 +175,18 @@ function parseOperation(
     !isPlainObject(raw) ||
     !hasExactKeys(
       raw,
-      ["operationId", "summary", "input", "effect", "approval"],
-      ["priority", "selectionControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels", "resultDataSchema", "resultReferences", "directInvocationOnly"],
+      ["operationId", "summary", "input", "approval"],
+      ["protocol", "effect", "priority", "selectionControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels", "resultReferences"],
     )
   ) {
     fail(
       toolName,
       path,
-      "operation must contain operationId/summary/input/effect/approval and optional priority/selectionControlIds/fixedParams/payload/attachmentInput/outputChannels/resultDataSchema/resultReferences/directInvocationOnly",
+      "operation must contain operationId/summary/input/approval and optional protocol/effect/priority/selectionControlIds/fixedParams/payload/attachmentInput/outputChannels",
     );
   }
   if (
+    raw.effect !== undefined &&
     raw.effect !== "read_only" &&
     raw.effect !== "mutating" &&
     raw.effect !== "mixed"
@@ -195,6 +196,7 @@ function parseOperation(
   if (raw.approval !== "request_policy" && raw.approval !== "always") {
     fail(toolName, `${path}.approval`, "expected request_policy or always");
   }
+  validateLegacyResultReferences(raw.resultReferences, `${toolName}.${path}.resultReferences`);
   const input = parseToolNormalInvocationInputSchema(toolName, `${path}.input`, raw.input);
   const selectionControlIds = parseSelectionControlIds(
     toolName,
@@ -232,17 +234,15 @@ function parseOperation(
   return Object.freeze({
     operationId: identifier(toolName, `${path}.operationId`, raw.operationId),
     summary: boundedText(toolName, `${path}.summary`, raw.summary, MAX_SUMMARY_LENGTH),
-    ...parseDirectInvocationOnly(raw.directInvocationOnly, `${toolName}.${path}.directInvocationOnly`),
+    ...parseOperationProtocol(raw, `${toolName}.${path}`, input),
     ...parseOperationPriority(raw.priority, `${toolName}.${path}.priority`),
-    ...parseOptionalToolResultReferences(raw.resultReferences, `${toolName}.${path}.resultReferences`),
     ...parseOptionalToolOutputChannels(raw.outputChannels, `${toolName}.${path}.outputChannels`),
-    ...parseOptionalResultDataSchema(raw.resultDataSchema, `${toolName}.${path}.resultDataSchema`),
     input,
     ...(selectionControlIds ? { selectionControlIds } : {}),
     ...(fixedParams ? { fixedParams } : {}),
     ...(payload ? { payload } : {}),
     ...(attachmentInput ? { attachmentInput } : {}),
-    effect: raw.effect,
+    ...(raw.effect ? { effect: raw.effect } : {}),
     approval: raw.approval,
   });
 }
@@ -305,6 +305,7 @@ export function parseToolNormalInvocationContract(
     parseOperation(toolName, `normalInvocation.operations.${index}`, operation),
   );
   const seen = new Set<string>();
+  validateLookupCount(operations);
   for (const operation of operations) {
     if (seen.has(operation.operationId)) {
       fail(
@@ -443,6 +444,7 @@ export function parseToolNormalInvocationForDefinition(
   }
   for (const [operationIndex, operation] of contract.operations.entries()) {
     const operationPath = `normalInvocation.operations.${operationIndex}`;
+    validateOperationProtocolBindings(operation.operationId, operation, definition.runtimePathBindings);
     for (const selectionControlId of operation.selectionControlIds ?? []) {
       if (stagedOutputParams?.has(selectionControlId)) {
         fail(

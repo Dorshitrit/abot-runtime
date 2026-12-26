@@ -41,8 +41,7 @@ function manifest(sources: readonly ManifestRow[], total: number, compact = fals
 export function buildRetainedRangeManifest(
   sources: readonly RetainedResultRange[], availableInputTokens: number,
   tokenEstimation?: ModelTokenEstimationConfig, preferredRefs: readonly string[] = [],
-  { digestSources = sources, sourceIds }: {
-    digestSources?: readonly RetainedResultRange[];
+  { sourceIds }: {
     sourceIds?: ReadonlyMap<string, string>;
   } = {},
 ): Manifest | undefined {
@@ -72,7 +71,7 @@ export function buildRetainedRangeManifest(
   }
   if (accepted.hidesSources) {
     bindings.set(accepted.message, { sourcesByRef,
-      executionIds: new Set(digestSources.map(source => source.executionId)),
+      executionIds: new Set(sources.map(source => source.executionId)),
       visibleExecutionIds: rows.map(row => sourcesByRef.get(row.resultRef)!.executionId),
       visibleRefs: rows.map(row => row.resultRef), limit, tokenEstimation,
     });

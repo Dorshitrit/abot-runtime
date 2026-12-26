@@ -637,7 +637,6 @@ const SETTLED_CAPABILITY_RESULT_KEYS: ReadonlySet<string> = new Set([
   "capabilityId",
   "declaredEffect",
   "outcome",
-  "observedEffect",
   "assessment",
   "references",
   "adapterResult",
@@ -648,7 +647,7 @@ function validSettledCapabilityResultShape(
 ): boolean {
   const keys = Object.keys(result);
   return (
-    keys.length >= 8 &&
+    keys.length >= 6 &&
     keys.length <= SETTLED_CAPABILITY_RESULT_KEYS.size &&
     keys.every((key) => SETTLED_CAPABILITY_RESULT_KEYS.has(key))
   );
@@ -677,14 +676,10 @@ function validSettledCapabilityOutcome(
   result: Record<string, unknown>,
 ): boolean {
   return (
-    (result.declaredEffect === "observation" ||
+    (result.declaredEffect === undefined || result.declaredEffect === "observation" ||
       result.declaredEffect === "mutation" ||
       result.declaredEffect === "mixed") &&
-    (result.outcome === "succeeded" || result.outcome === "failed") &&
-    (result.observedEffect === "none" ||
-      result.observedEffect === "observation" ||
-      result.observedEffect === "mutation" ||
-      result.observedEffect === "indeterminate")
+    (result.outcome === "succeeded" || result.outcome === "failed")
   );
 }
 

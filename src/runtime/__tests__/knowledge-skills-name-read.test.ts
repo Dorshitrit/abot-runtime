@@ -67,7 +67,7 @@ test("mixed IDs and names deduplicate by canonical ID and preserve first-referen
 test.each(["Other", "other guidance", "סיכום יומי", "missing"])(
   "names are exact and case-sensitive, with no partial or fuzzy resolution: %s", async (name) => {
     const result = await fixture().read(name);
-    expect(result).toMatchObject({ ok: false, errorCode: "knowledge_skill_not_found", producedNewInformation: false });
+    expect(result).toMatchObject({ ok: false, errorCode: "knowledge_skill_not_found" });
     expect(result.content).not.toContain("BODY");
   },
 );

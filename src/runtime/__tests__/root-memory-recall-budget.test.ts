@@ -13,7 +13,6 @@ import {
 } from "../orchestration/role-calls/index.js";
 import { runRootExecutionKernel } from "../request/root-execution-kernel.js";
 import { resolveRoleActivationBudget } from "../orchestration/role-calls/activation-budget.js";
-import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 import {
   createMemoryRecallHarness,
   RECALL_QUERY,
@@ -33,7 +32,6 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
         classifyProcedure: () => ({ requiresProcedure: true }),
         delegate: () => ({ action: "invoke_role", roleId: "worker", objective: "Identify the saved preference needed by the answer." }),
         decide(input) {
-          if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
           if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
           if (input.modelStep === "worker.result") return "The root needs the stored formatting preference.";
           decisions += 1;

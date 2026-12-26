@@ -8,7 +8,6 @@ import { resolveModelContextBudget } from "../model/model-context-budget.js";
 import { buildExecutionCapabilityResultSource } from "../steps/execution-agent/capability-result-context.js";
 import { createExecutionAgentCompactionController } from "../steps/execution-agent/compaction.js";
 import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
-import { projectExecutionResultBudget } from "../steps/execution-agent/capability-result-budget.js";
 import { listRetainedResultRanges, type RetainedResultRange } from "../steps/execution-agent/result-range-source.js";
 import { projectRetainedResultOffer, projectLookupEvidence, selectRetainedResultView } from "../steps/execution-agent/result-range-context.js";
 import { runExecutionAgentResponse } from "../steps/execution-agent/response-run.js";
@@ -57,26 +56,32 @@ async function compactedReports(contextWindowTokens: number, task = nextStep, se
       intent: "Inspect the report.", controlsJson: JSON.stringify({ report: n }) });
     const executionId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
     await f.commit({ authority: "runtime", type: "settle_capability_execution", callId: call.callId, executionId,
-      outcome: result.outcome, observedEffect: result.observedEffect, summary: result.summary, exactResult: result.exactResult });
+      outcome: result.outcome, summary: result.summary, exactResult: result.exactResult });
   }
   if (structuredFirst) await f.addResult(label(0));
   for (let n = structuredFirst ? 1 : 0; n < count; n++) await addReport(n);
   const head = f.ledger.current();
   const call = activeEvidenceCall(head);
-  const sources = head.state.capabilityExecutions.map(execution => buildExecutionCapabilityResultSource(head, execution));
   const store = f.request.contextCompactionStore!;
-  store.registerSources(sources);
   const scopeId = `role:supervisor:${call.callId}:continuation`;
-  store.commit({ kind: checkpointKind, scopeId,
-    requestId: f.request.requestId, roleId: call.roleId, callId: call.callId, sourceRevision: head.revision,
-    currentRequestFingerprint: hash(f.request.prompt), objectiveFingerprint: hash(f.request.prompt),
-    contextLane: "role_continuation", allowedConsumers: ["execution.decision", "execution.response"],
-    sourceDigests: sources.map(({ sourceRef, sourceFingerprint }, n) => ({ sourceRef, sourceFingerprint, digest: digest(n) })),
-    continuation: compactContinuation({ currentState, nextStep: task, findings }),
-  });
+  function checkpointReports() {
+    const current = f.ledger.current();
+    const results = current.state.capabilityExecutions;
+    const sources = results.map(execution => buildExecutionCapabilityResultSource(current, execution));
+    store.registerSources(sources);
+    store.commit({ kind: checkpointKind, scopeId,
+      requestId: f.request.requestId, roleId: call.roleId, callId: call.callId, sourceRevision: current.revision,
+      currentRequestFingerprint: hash(f.request.prompt), objectiveFingerprint: hash(f.request.prompt),
+      contextLane: "role_continuation", allowedConsumers: ["execution.decision", "execution.response"],
+      sourceDigests: sources.map(({ sourceRef, sourceFingerprint }, n) => ({ sourceRef, sourceFingerprint, digest: digest(n) })),
+      continuation: compactContinuation({ currentState, nextStep: task, findings }),
+    });
+    return new Set(results.map(row => row.executionId));
+  }
+  const compactedIds = checkpointReports();
   const options = { head, call, steeringSnapshot: f.steering.snapshot(), includeAcknowledgement: false, includeTitle: false, allowAuditor: false, allowPlanner: false };
   const budget = resolveModelContextBudget({ ...f.request, modelStep: "execution.decision" });
-  return { ...f, ...options, options, budget, store, scopeId, snapshots, addReport };
+  return { ...f, ...options, options, budget, store, scopeId, snapshots, addReport, compactedIds, checkpointReports };
 }
 
 test("reading nine different notes is progress and a targeted search does not open the other reports", async () => {
@@ -172,7 +177,7 @@ test.each([false, true])("five excerpts survive a new observation until the next
   expect(projectLookupEvidence(f.request, next, nextCall, version, "decision").earlier).toEqual([]);
 });
 
-test("new receipts refresh repeated searches without carrying old misses or duplicating a hit", async () => {
+test("a new receipt joins repeated searches only after compaction, without stale misses or duplicate hits", async () => {
   const f = await compactedReports(32_000, nextStep, false, { count: 1, characters: 1_000 });
   const version = f.steeringSnapshot.version;
   const search = { action: "search_result_text" as const, query: "unexpected delimiter" };
@@ -183,6 +188,13 @@ test("new receipts refresh repeated searches without carrying old misses or dupl
   const call = activeEvidenceCall(head);
   const evidence = () => projectLookupEvidence(f.request, head, call, version, "decision");
   expect(evidence().earlier).toHaveLength(1);
+  selectRetainedResultView(f.request, call, version, search, head);
+  expect(evidence().earlier).toHaveLength(0);
+  expect(runtimeCapsule([evidence().latest!], lookupKind)?.matches).toEqual([
+    expect.objectContaining({ text: diagnostic(0) }),
+  ]);
+  f.checkpointReports();
+  expect(evidence().latest).toBeUndefined();
   selectRetainedResultView(f.request, call, version, search, head);
   expect(evidence().earlier).toHaveLength(0);
   expect(runtimeCapsule([evidence().latest!], lookupKind)?.matches).toEqual([0, 1].map(n =>
@@ -215,12 +227,19 @@ test("the same evidence window survives multiple steps until its sources change"
       { matches: [] }, { matches: [{ text: diagnostic(0) }] },
     ]);
   }
-  // Cross the 16K result budget so the new receipt is also in the retained catalog.
+  // Even a large new result stays outside the retained catalog until the next checkpoint.
   await f.addReport(1, 70_000);
   const changed = f.ledger.current();
-  expect(listRetainedResultRanges(changed, activeEvidenceCall(changed), projectExecutionResultBudget(f.budget)))
-    .toMatchObject([{ executionId: changed.state.capabilityExecutions[1]!.executionId }]);
+  expect(listRetainedResultRanges(changed, activeEvidenceCall(changed), f.compactedIds))
+    .toMatchObject([{ executionId: changed.state.capabilityExecutions[0]!.executionId }]);
   expect(lookups(view().earlier)).toMatchObject([{ matches: [{ text: diagnostic(0) }] }]);
+  select(miss);
+  expect(runtimeCapsule([view().latest!], lookupKind)).toMatchObject({ matches: [] });
+  const refreshed = f.checkpointReports();
+  expect(listRetainedResultRanges(changed, activeEvidenceCall(changed), refreshed).map(row => row.executionId))
+    .toEqual(changed.state.capabilityExecutions.map(row => row.executionId));
+  expect(view().earlier).toEqual([]);
+  select(hit);
   select(miss);
   expect(runtimeCapsule([view().latest!], lookupKind)).toMatchObject({ matches: [{ text: diagnostic(1) }] });
   // Replaying a stale head must not roll the live window back.
@@ -319,7 +338,7 @@ test("tool discovery carries grouped hits as optional evidence, including after 
   expect(lookups(afterFailure)).toMatchObject([{ selection: { query } }]);
 });
 
-test("the decision gets note IDs and the store keeps all digests even when the catalog overflows", async () => {
+test("the source index keeps all titles and every receipt searchable when the catalog overflows", async () => {
   const count = 20;
   const f = await compactedReports(32_000, nextStep, false, { count, characters: 2_600 });
   const digests = f.store.get(f.scopeId)!.sourceDigests.map(row => row.digest);
@@ -330,8 +349,10 @@ test("the decision gets note IDs and the store keeps all digests even when the c
     expect(sources[0]?.sourceId).toBe("#20");
     expect(sources.some(row => row.sourceId === "#1")).toBe(false);
     expect(sources.every(row => row.digest === undefined)).toBe(true);
-    const covered = runtimeCapsule(messages, checkpointKind)!.coveredSources as { digest: string }[];
-    expect(covered.map(row => row.digest)).toEqual(digests.map((_, index) => "#" + (index + 1)));
+    const index = runtimeCapsule(messages, "runtime_compacted_sources_v1")!;
+    expect(index.sources).toEqual(digests.map((_, n) => ({ id: "#" + (n + 1), title: "Compacted " + label(n) })));
+    expect(index.omittedOlderTitles).toBeUndefined();
+    expect(runtimeCapsule(messages, checkpointKind)!.coveredSources).toEqual([]);
     expect(JSON.stringify(messages)).not.toContain(digests[0]);
     return reply({ action: "search_result_text", query: diagnostic(0) });
   });
@@ -340,13 +361,24 @@ test("the decision gets note IDs and the store keeps all digests even when the c
     return reply({ action: "respond" });
   });
   expect((await runExecutionAgentDecision(f.request, f.options)).decision.action).toBe("respond");
+  const version = f.steeringSnapshot.version;
+  const latest = () => projectLookupEvidence(f.request, f.head, f.call, version, "decision").latest!;
+  const entries = listRetainedResultRanges(f.head, f.call, f.compactedIds);
+  expect(entries).toHaveLength(count);
+  for (const [n, entry] of entries.entries()) {
+    selectRetainedResultView(f.request, f.call, version, { action: "search_result_text", query: label(n) }, f.head);
+    const ref = findSearchRef(lookups([latest()]), label(n));
+    expect(ref).toBe(entry.resultRef);
+    selectRetainedResultView(f.request, f.call, version, readDiagnostic(ref!), f.head);
+    expect(runtimeCapsule([latest()], lookupKind)).toMatchObject({ status: "read", text: diagnostic(n) });
+  }
   expect(f.store.get(f.scopeId)!.sourceDigests.map(row => row.digest)).toEqual(digests);
   expect(f.ledger.current()).toBe(f.head);
 });
 
 test("the bounded 8K offer allows discovery of the oldest omitted receipt by its literal text", async () => {
   const f = await compactedReports(8192);
-  const entries = listRetainedResultRanges(f.head, f.call, projectExecutionResultBudget(f.budget));
+  const entries = listRetainedResultRanges(f.head, f.call, f.compactedIds);
   const lookup = () => projectLookupEvidence(f.request, f.head, f.call, f.steeringSnapshot.version, "decision");
   const offer = () => projectRetainedResultOffer(f.request, f.head, f.call, f.steeringSnapshot.version, f.budget)!;
   expect(entries).toHaveLength(receiptCount);
@@ -386,7 +418,7 @@ for (const { window, separateWriter, exact } of trials) {
     const requested = [receiptCount - 1, exact ? 0 : 77];
     const task = `Quote the ${mode} for ${requested.map(label).join(" and ")}.`;
     const f = await compactedReports(window, task, separateWriter);
-    const entries = listRetainedResultRanges(f.head, f.call, projectExecutionResultBudget(f.budget));
+    const entries = listRetainedResultRanges(f.head, f.call, f.compactedIds);
     const original = f.store.get(f.scopeId)!;
     expect(original.sourceDigests).toHaveLength(receiptCount);
     const input = buildExecutionAgentInput(f.request, f.options);

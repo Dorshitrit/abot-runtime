@@ -57,7 +57,7 @@ const call = {
 const toolResults = { sourceRevision: 1, results: [{
   executionId: "observation-1", callId: "call-1", invocationAttempt: 1,
   capabilityId: "observe_0", declaredEffect: "observation" as const,
-  outcome: "succeeded" as const, observedEffect: "none" as const,
+  outcome: "succeeded" as const,
   summary: "The first bounded observation settled.",
 }] };
 
@@ -74,9 +74,6 @@ function createHarness(hasCatalog = true, initialDelegation = false) {
     if (formatName(input) === "supervisor_fused_entry") {
       return { text: JSON.stringify({ decision: { requiresProcedure: true, ...defaultSupervisorPresentation(input) } }), meta: {} };
     }
-    if (formatName(input) === "supervisor_working_directory") {
-      return { text: JSON.stringify({ workingDirectory: "." }), meta: {} };
-    }
     const attempt = ++routingAttempts;
     if (attempt <= 2) return { text: "{", meta: {} };
     return {
@@ -85,7 +82,6 @@ function createHarness(hasCatalog = true, initialDelegation = false) {
           action: "invoke_role",
           roleId: "worker",
           objective: prompt,
-          ...(initialDelegation ? { workingDirectory: "." } : {}),
           ...(hasCatalog
             ? { workerCapabilityScope: { catalogGroupIds: ["read"] } }
             : {}),
@@ -231,7 +227,7 @@ describe.each([false, true])("Supervisor optional descriptions across structured
   test("retains the complete optional brief on both fitting repairs near the soft threshold", async () => {
     const harness = createHarness(true, initialDelegation);
     const initial = harness.projected(32000).context.budget;
-    // Measure the actual fused envelope, including its contract and directory scope.
+    // Measure the actual fused envelope, including its contract.
     // Repair hints cross the soft threshold while the full invocation still has hard-budget room.
     let initialInputTokens = initial.estimatedInputTokens + initial.formatReserveTokens;
     if (initialDelegation) {
@@ -255,12 +251,11 @@ describe.each([false, true])("Supervisor optional descriptions across structured
         action: "invoke_role",
         roleId: "worker",
         objective: prompt,
-        workingDirectory: ".",
         workerCapabilityScope: { catalogGroupIds: ["read"] },
       },
       steeringVersion: 0,
     });
-    expect(harness.invoke).toHaveBeenCalledTimes(4);
+    expect(harness.invoke).toHaveBeenCalledTimes(initialDelegation ? 4 : 3);
     const inputs = harness.invoke.mock.calls.map(([input]) => input)
       .filter(input => formatName(input) !== "supervisor_fused_entry");
     const routingFormat = initialDelegation ? "supervisor_fused_routing" : "supervisor_decision";
@@ -268,7 +263,6 @@ describe.each([false, true])("Supervisor optional descriptions across structured
       routingFormat,
       routingFormat,
       routingFormat,
-      ...(initialDelegation ? [] : ["supervisor_working_directory"]),
     ]);
     const firstBrief = messages(inputs[0]!).find(isCapabilityBriefMessage)!;
     expect(firstBrief.content.split("\n").at(-1)!.split(" | ")).toHaveLength(40);
@@ -276,7 +270,6 @@ describe.each([false, true])("Supervisor optional descriptions across structured
       const brief = messages(input).find(isCapabilityBriefMessage);
       expect(brief).toEqual(firstBrief);
     }
-    if (!initialDelegation) expect(messages(inputs[3]!).filter(isCapabilityBriefMessage)).toEqual([]);
     assertRepairIsolation(inputs);
     expect(
       harness.events.filter(({ name }) =>
@@ -286,7 +279,7 @@ describe.each([false, true])("Supervisor optional descriptions across structured
     const admitted = harness.events
       .filter(({ name }) => name === "context.window.snapshot")
       .map(({ extra }) => extra!);
-    expect(admitted).toHaveLength(4);
+    expect(admitted).toHaveLength(initialDelegation ? 4 : 3);
     for (const snapshot of admitted)
       expect(snapshot.estimatedInputTokens).toBeLessThanOrEqual(
         Number(snapshot.availableInputTokens),
@@ -298,7 +291,7 @@ describe.each([false, true])("Supervisor optional descriptions across structured
     await runSupervisorDecision(harness.request(32000), harness.options);
     const inputs = harness.invoke.mock.calls.map(([input]) => input)
       .filter(input => formatName(input) !== "supervisor_fused_entry");
-    expect(inputs).toHaveLength(initialDelegation ? 3 : 4);
+    expect(inputs).toHaveLength(3);
     const brief = messages(inputs[0]!).find(isCapabilityBriefMessage);
     expect(brief?.content).toContain("Detail: descriptions.");
     for (const input of inputs.slice(1, 3))
@@ -311,7 +304,7 @@ describe.each([false, true])("Supervisor optional descriptions across structured
     ).toEqual([]);
   });
 
-  test("preserves ordinary no-catalog repair and working-directory handoff", async () => {
+  test("preserves ordinary no-catalog repair without asking for a directory", async () => {
     const harness = createHarness(false, initialDelegation);
     await expect(
       runSupervisorDecision(harness.request(32000), harness.options),
@@ -320,13 +313,12 @@ describe.each([false, true])("Supervisor optional descriptions across structured
         action: "invoke_role",
         roleId: "worker",
         objective: prompt,
-        workingDirectory: ".",
       },
       steeringVersion: 0,
     });
     const inputs = harness.invoke.mock.calls.map(([input]) => input)
       .filter(input => formatName(input) !== "supervisor_fused_entry");
-    expect(inputs).toHaveLength(initialDelegation ? 3 : 4);
+    expect(inputs).toHaveLength(3);
     for (const input of inputs)
       expect(messages(input).filter(isCapabilityBriefMessage)).toEqual([]);
     assertRepairIsolation(inputs);

@@ -49,7 +49,7 @@ export async function workerReportCheckpointDigestFixture(replacementDigest?: st
       invocationAttempt: ledger.current().state.calls.at(-1)!.activationCount, capabilityId: "read_source", declaredEffect: "observation",
       intent: "Inspect the source.", controlsJson: JSON.stringify({ source: index }), actionFingerprint: hash(`read ${index}`) });
     await commit({ authority: "runtime", type: "settle_capability_execution", callId: first.callId,
-      executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId, outcome: "succeeded", observedEffect: "observation",
+      executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId, outcome: "succeeded",
       summary: `Inspected source ${index}.`, exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter",
         status: "executed", ok: true, payload: { content: `OMITTED_SOURCE_PAYLOAD_${index}` } } });
   }

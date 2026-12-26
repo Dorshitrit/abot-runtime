@@ -13,6 +13,8 @@ export type RequestToolResourcesSnapshot = Readonly<{
 /** Owns temporary tool resources and tracks effects beyond a tool's return. */
 export class RequestToolResources {
   readonly media = new RequestToolMediaStore();
+  /** Host receipt lookup bound to this request. Never exposed to tools or persisted as plugin state. */
+  readFileWrites?: (data: unknown) => Promise<Readonly<{ paths: readonly string[]; omitted: number }> | undefined>;
   private readonly stateOwner = new RequestToolState();
   readonly state = this.stateOwner.port;
   private readonly activeWork = new Set<Promise<void>>();

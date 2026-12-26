@@ -6,7 +6,11 @@ import {
 } from "../steps/execution-agent/prompt.js";
 import { buildExecutionInputInstructions } from "../steps/execution-agent/input-instructions.js";
 import { createExecutionInstructionPolicy } from "../steps/execution-agent/stable-prompt-policy.js";
+import { parseExecutionAgentDecisionOutput } from "../steps/execution-agent/decision-parsing.js";
+import { createStableExecutionAgentDecisionFormat } from "../steps/execution-agent/stable-decision-format.js";
+import { parseStableExecutionAgentDecisionOutput } from "../steps/execution-agent/stable-decision-wire.js";
 import { createControlsEvidenceFixture, evidenceDescriptor } from "./support/execution-controls-evidence-fixture.js";
+import { stableFormatOptions, stableReadCapability } from "./support/stable-decision-fixture.js";
 
 const unavailable: ExecutionAgentInstructionOptions = {
   hasCapabilities: false,
@@ -60,6 +64,39 @@ function withoutTransport(text: string): string[] {
 }
 
 describe("Execution Agent stable instruction policy", () => {
+  it.each([false, true])("leaves work grouping to the model within tool and output limits with stable transport=%s", (stableContract) => {
+    const options = { ...unavailable, hasCapabilities: true, allowToolSearch: true, stableContract };
+    const active = buildExecutionAgentInstructionParts(options);
+    const inactive = buildExecutionAgentInstructionParts({ ...options, hasCapabilities: false });
+    expect(active.prefix).toBe(inactive.prefix);
+    const capabilityRules = active.active.split("\n").filter(line => !inactive.active.includes(line));
+    expect(capabilityRules.length).toBeGreaterThan(0);
+    const instructions = buildExecutionAgentInstructions(options).split("\n");
+    for (const rule of capabilityRules) {
+      expect(instructions.filter(line => line === rule)).toHaveLength(1);
+    }
+
+    const invocations = ["first", "second"].map(path => ({
+      capabilityId: stableReadCapability.capabilityId,
+      selectionControls: { path: path.repeat(300) },
+    }));
+    const single = { action: "invoke_capability", ...invocations[0] };
+    const batch = { action: "invoke_capabilities", invocations };
+    const capabilities = [stableReadCapability];
+    const format = createStableExecutionAgentDecisionFormat({ ...stableFormatOptions, capabilities });
+    const parse = (decision: object, maxBatchCapabilityExecutions: number) => {
+      const text = JSON.stringify({ decision });
+      const contract = { capabilities, maxBatchCapabilityExecutions };
+      return stableContract
+        ? parseStableExecutionAgentDecisionOutput(text, contract, format)
+        : parseExecutionAgentDecisionOutput(text, contract);
+    };
+    expect(parse(single, 2)).toMatchObject({ ok: true, decision: single });
+    expect(parse(batch, 2)).toMatchObject({ ok: true, decision: batch });
+    expect(parse(batch, 1).ok).toBe(false);
+    expect(parse(single, 1)).toMatchObject({ ok: true, decision: single });
+  });
+
   it("keeps only unconditional policy in an identical prefix across live availability", () => {
     const baseline = buildExecutionAgentInstructionParts({ ...unavailable, stableContract: true });
     for (const options of variants) {
@@ -109,7 +146,7 @@ describe("Execution Agent stable instruction policy", () => {
     for (const options of variants) {
       const params = {
         request: fixture.request, options,
-        capabilities: options.hasCapabilities ? [evidenceDescriptor] : [], observationGuidance: [],
+        capabilities: options.hasCapabilities ? [evidenceDescriptor] : [], decisionGuidance: [],
         directResponseMaxLength: options.allowDirectResponse ? 128 : undefined,
         directMemoryAuthoring: false,
       };
@@ -127,16 +164,6 @@ describe("Execution Agent stable instruction policy", () => {
     }
     expect(fixture.invoke).not.toHaveBeenCalled();
     expect(fixture.countInputTokens).not.toHaveBeenCalled();
-  });
-
-  it("preserves the legacy input bytes when contextual guidance is empty", async () => {
-    const fixture = await createControlsEvidenceFixture();
-    const projected = buildExecutionInputInstructions({
-      request: fixture.request, options: unavailable, capabilities: [], observationGuidance: [],
-      directMemoryAuthoring: false, stablePrefix: false,
-    });
-    expect(projected.instructions).toBe(buildExecutionAgentInstructions(unavailable));
-    expect(projected.referenceMessages).toEqual([]);
   });
 
   it.each([unavailable, offered])("uses legacy instructions when stable transport is omitted or disabled", (options) => {

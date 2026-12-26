@@ -79,7 +79,6 @@ async function appendResult(
   await commit(ledger, {
     authority: "runtime", type: "settle_capability_execution", callId: call.callId,
     executionId: started.effect.executionId, outcome,
-    observedEffect: outcome === "succeeded" ? "observation" : "none",
     summary: "Captured the record.", exactResult,
   });
   return started.effect.executionId;
@@ -238,7 +237,7 @@ test("serialized EA compaction and ledger restore deliver only the bound Skill d
   const parked = restoredLedger.current().state.capabilityExecutions.find(({ status }) => status === "running")!;
   await commit(restoredLedger, {
     authority: "runtime", type: "settle_capability_execution", callId: parked.callId,
-    executionId: parked.executionId, outcome: "failed", observedEffect: "none", summary: "Fixture write declined.",
+    executionId: parked.executionId, outcome: "failed", summary: "Fixture write declined.",
     exactResult: {
       kind: "runtime_capability_rejection_v1", authority: "runtime", status: "rejected",
       stage: "before_external_execution", code: "fixture_declined", message: "Fixture write declined.",

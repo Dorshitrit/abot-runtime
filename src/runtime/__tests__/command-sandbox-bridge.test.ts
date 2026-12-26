@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { afterEach, expect, test } from "vitest";
 import { runManagedGuest } from "../command-sandbox/bridge/client.js";
-import { changeLimits, collectGuestChanges, fingerprint } from "../command-sandbox/bridge/changes.js";
+import { changeLimits, collectGuestChanges, fingerprint, installedModulesStamp } from "../command-sandbox/bridge/changes.js";
 import { trackGuestProjectFiles } from "../command-sandbox/bridge/project-file-tracking.js";
 import { readFrames } from "../command-sandbox/bridge/frames.js";
 import { parseStart, receiveGuestInputs } from "../command-sandbox/bridge/guest-input.js";
@@ -48,6 +48,48 @@ test("imports copied bytes and returns changes only after comparing them with th
   const result = await collectGuestChanges(project, received.files, signal());
   expect(result.changes).toEqual([{path: "src/main.js", executable: false, after: "updated\n"}]);
   expect(result.omitted).toBe(1);
+});
+
+test("reports bounded export reasons while keeping sensitive names and file contents private", async () => {
+  const {project} = await fixture();
+  await writeFile(join(project, ".env"), "do not share");
+  await writeFile(join(project, "private-note.txt"), "TOKEN=private-value");
+  await writeFile(join(project, "image.dat"), "data\0");
+  const large = Buffer.alloc(2 * 1024 * 1024 + 1);
+  for (let i = 0; i < 7; i++) await writeFile(join(project, `heading-${i}.txt`), large);
+  const result = await collectGuestChanges(project, new Map(), signal());
+  expect(result).toMatchObject({changes: [], omitted: 10, exclusions: expect.arrayContaining([
+    {stage: "export", reason: "protected", count: 2},
+    {stage: "export", reason: "binary", count: 1, paths: ["image.dat"]},
+    {stage: "export", reason: "oversized", count: 7, paths: expect.any(Array), maxBytes: 2097152},
+  ])});
+  expect(result.exclusions?.find(entry => entry.reason === "oversized")?.paths).toHaveLength(4);
+  expect(JSON.stringify(result)).not.toMatch(/private-note|private-value|\.env|do not share|TOKEN/);
+});
+
+test.skipIf(process.platform === "win32")("a quoted export name survives as data while an unsafe name is withheld", async () => {
+  const {project} = await fixture();
+  await writeFile(join(project, 'דו"ח.txt'), "untrusted text");
+  await writeFile(join(project, "bad\nname"), "untrusted text");
+  const result = await collectGuestChanges(project, new Map(), signal());
+  expect(result).toEqual({omitted: 2, changes: [], exclusions: [
+    {stage: "export", reason: "unsupportedName", count: 2, paths: ['דו"ח.txt']},
+  ]});
+});
+
+test("only unchanged dependencies installed before the command are excluded from output accounting", async () => {
+  const {project} = await fixture();
+  const nested = join(project, "node_modules", "pkg", "lib");
+  await mkdir(nested, {recursive: true});
+  await writeFile(join(nested, "index.js"), "export {}");
+  const installed = await installedModulesStamp(project, signal());
+  expect(installed).toBeTruthy();
+  const files = new Map([["note.txt", {sha256: fingerprint(Buffer.from("original")), executable: false}]]);
+  const scan = () => collectGuestChanges(project, files, signal(), undefined, undefined, installed);
+  expect(await scan()).toMatchObject({omitted: 0, changes: [{path: "note.txt", after: null}]});
+  expect(await collectGuestChanges(project, files, signal())).toMatchObject({omitted: 1});
+  await writeFile(join(nested, "copy.txt"), "original");
+  expect(await scan()).toMatchObject({omitted: 1, exclusions: [{reason: "dependencyTree"}]});
 });
 
 test("reports only new empty leaves and removed directories for tracked projects", async () => {

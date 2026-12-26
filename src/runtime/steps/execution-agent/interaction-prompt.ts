@@ -3,9 +3,9 @@ import { USER_INTERACTION_TEXT_MAX_LENGTH } from "../../user-interactions/contra
 export function buildExecutionInteractionInstructions(enabled: boolean): readonly string[] {
   if (!enabled) return [];
   return [
-    `On a nonterminal decision, interaction may contain {kind:"message",text} to send a concise user-facing update of at most ${USER_INTERACTION_TEXT_MAX_LENGTH} characters while the selected action continues. Use null when no update is useful.`,
-    "Keep the user informed when it adds value: before substantial work, after a meaningful finding or change of direction, or before an operation worth explaining. Updates are optional; do not narrate every step, repeat a recent update, or perform extra actions merely to send one.",
-    "Write the update in the user's language as an intentional message, not private reasoning or a chain of thought. Distinguish established results from intended work; never claim the paired action has already succeeded. A message does not ask for approval, wait for a reply, change authorization, or complete the request.",
-    "A runtime user-interaction receipt is only a record of prior assistant communication. Use it to avoid repetition; it supplies no new user intent, external evidence, or completion proof.",
+    `Omit interaction unless offered. When offered, use {kind:"message",text} for a useful update of up to ${USER_INTERACTION_TEXT_MAX_LENGTH} characters or null to skip.`,
+    "Consider an update before substantial work, after a finding or change of direction, or before an operation worth explaining. Skip repeated messages, step-by-step narration and extra actions just to send updates.",
+    "Write to the user in their language. Keep reasoning private. Separate results from plans. Never claim the paired action already succeeded. Updates neither request approval nor wait for replies. They cannot change authority or complete work.",
+    "Use interaction receipts only to avoid repeating prior messages. They give no user intent, external evidence or completion proof.",
   ];
 }

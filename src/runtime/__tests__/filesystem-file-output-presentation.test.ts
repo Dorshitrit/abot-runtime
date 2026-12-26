@@ -7,10 +7,7 @@ import { executeToolCall } from "../../capabilities/tool-executor.js";
 import type { RegisteredToolNormalInvocation } from "../../capabilities/tool-types.js";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
-import { createFilesystemPathService } from "../../../plugins/filesystem/source/path-service.js";
-import { getProcessFilesystemMutationCoordinator } from "../../../plugins/filesystem/source/mutation-coordinator.js";
-import { createWriteFileHandler } from "../../../plugins/filesystem/source/write-file.js";
-import { createEditFileHandler } from "../../../plugins/filesystem/source/edit-file.js";
+import { fileOutputHandler } from "./support/file-output-handler-fixture.js";
 import type { ToolFileOutputReport } from "../../capabilities/file-output-presentation.js";
 
 const rootIdentity = vi.hoisted(() => ({ available: true }));
@@ -84,10 +81,6 @@ describe("filesystem output presentation boundary", () => {
   function fixture() {
     const runtimePaths = { rootDir: root, agentWorkDir, workspaceDir };
     const resolver = createRuntimeToolPathResolver(runtimePaths);
-    const write = createWriteFileHandler(
-      createFilesystemPathService(resolver),
-      getProcessFilesystemMutationCoordinator(),
-    );
     const events: Record<string, unknown>[] = [];
     const executor = createRegisteredToolNormalInvocationExecutor({
       registrations: [registration],
@@ -102,14 +95,13 @@ describe("filesystem output presentation boundary", () => {
           executeToolCall(call, {
             ...options,
             runtimePathResolver: resolver,
-            implementations: { write_file: write },
+            implementations: { write_file: fileOutputHandler },
           }),
       },
     });
     return {
       events,
       resolver,
-      write,
       run: async (target: string, content: string) => {
         const prepared = await executor.prepare({
           handle: executor.operations[0]!.handle,
@@ -247,14 +239,14 @@ describe("filesystem output presentation boundary", () => {
   });
 
   test("does not change committed write outcomes when a presentation callback throws", async () => {
-    const { write, resolver } = fixture();
+    const { resolver } = fixture();
     const call = {
       tool: "write_file",
       params: { path: "notes.txt", content: "hello" },
     };
     const options = {
       runtimePathResolver: resolver,
-      implementations: { write_file: write },
+      implementations: { write_file: fileOutputHandler },
     };
     const baseline = await executeToolCall(call, options);
     await rm(path.join(agentWorkDir, "notes.txt"));
@@ -272,30 +264,17 @@ describe("filesystem output presentation boundary", () => {
     );
   });
 
-  test("reports successful edits with the exact resolved source and omits unchanged edits", async () => {
+  test("reports the exact resolved source for an update and omits unchanged content", async () => {
     const { run, resolver } = fixture();
     await run("notes.txt", "before");
-    const edit = createEditFileHandler(
-      createFilesystemPathService(resolver),
-      getProcessFilesystemMutationCoordinator(),
-    );
     const reports: ToolFileOutputReport[] = [];
     const call = {
-      tool: "edit_file",
-      params: {
-        path: "notes.txt",
-        instruction: "Replace the first line.",
-        selection: JSON.stringify({
-          placement: "replace",
-          start_line: 1,
-          end_line: 1,
-        }),
-        content: "after",
-      },
+      tool: "write_file",
+      params: { path: "notes.txt", content: "after" },
     };
     const options = {
       runtimePathResolver: resolver,
-      implementations: { edit_file: edit },
+      implementations: { write_file: fileOutputHandler },
       reportFileOutput: (report: ToolFileOutputReport) => reports.push(report),
     };
     const edited = await executeToolCall(call, options);
@@ -319,40 +298,5 @@ describe("filesystem output presentation boundary", () => {
     const unchanged = await executeToolCall(call, options);
     expect(unchanged.ok).toBe(true);
     expect(reports).toEqual([]);
-  });
-
-  test("an edit remains successful if its presentation reporter fails", async () => {
-    const { run, resolver } = fixture();
-    await run("notes.txt", "before");
-    const edit = createEditFileHandler(
-      createFilesystemPathService(resolver),
-      getProcessFilesystemMutationCoordinator(),
-    );
-    const result = await executeToolCall(
-      {
-        tool: "edit_file",
-        params: {
-          path: "notes.txt",
-          instruction: "Replace the first line.",
-          selection: JSON.stringify({
-            placement: "replace",
-            start_line: 1,
-            end_line: 1,
-          }),
-          content: "after",
-        },
-      },
-      {
-        runtimePathResolver: resolver,
-        implementations: { edit_file: edit },
-        reportFileOutput: () => {
-          throw new Error("presentation unavailable");
-        },
-      },
-    );
-    expect(result.ok).toBe(true);
-    expect(await readFile(path.join(agentWorkDir, "notes.txt"), "utf8")).toBe(
-      "after",
-    );
   });
 });

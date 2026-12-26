@@ -26,13 +26,13 @@ function persistenceFixture(): AutomationPersistence {
   };
 }
 
-function registration(toolName: string, operationId: string, effect = "read_only",
+function registration(toolName: string, operationId: string, effect: string | null = "read_only",
   properties: Record<string, unknown> = {}) {
   return {
     toolName,
     definition: { catalogGroups: ["read"], requiredPermissionMode: "full_access" },
     contract: { version: 7, operations: [{ operationId, summary: "Read bounded data",
-      effect, approval: "request_policy", input: { type: "object", additionalProperties: false,
+      ...(effect ? { effect } : {}), approval: "request_policy", input: { type: "object", additionalProperties: false,
         properties, required: [] } }] },
   };
 }
@@ -51,6 +51,22 @@ function serviceFixture() {
 }
 
 describe("ABot Studio starter templates", () => {
+  test("supports plugin starters without an effect and keeps permission gates intact", async () => {
+    const { service, persistence, setRegistrations } = serviceFixture();
+    const plugin = registration("system_probe", "inspect_system_state", null);
+    setRegistrations([plugin]);
+    const catalog = await service.catalog("");
+    expect(catalog.grantableOperations[0]).not.toHaveProperty("effect");
+    expect(catalog.templates?.map(({ id }) => id)).toContain("machine-health");
+    await service.create("Ignored", "machine-health");
+    expect((await persistence.read()).grants).toEqual([]);
+    plugin.definition.requiredPermissionMode = "full_plus";
+    expect((await service.catalog("")).templates).toEqual([]);
+    plugin.definition.requiredPermissionMode = "full_access";
+    plugin.contract.operations[0]!.approval = "always";
+    expect((await service.catalog("")).templates).toEqual([]);
+  });
+
   test("does not persist a draft if template materialization fails", async () => {
     const persistence = persistenceFixture();
     const manager = createAutomationDraftManager({ persistence });

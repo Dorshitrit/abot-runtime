@@ -49,8 +49,8 @@ export type ModelStepInvocationInput<T> = Readonly<{
   streamRepetition?: StreamRepetitionPolicy;
   /** Attempt-local format repair; never persisted or projected into messages. */
   structuredOutputRepair?: ModelStructuredOutputRepair;
-  /** One output-capacity recovery claim across every schema or steering attempt of this decision. */
-  takeOutputHeadroomRetry?(): boolean;
+  /** A replacement starts fresh. A visible plain answer may instead retain its prefix. */
+  takeOutputRetry?(text: string): boolean;
   /** Claims the single local deadline rescue shared by this controls preparation's schema attempts. */
   takeTimeoutRetry?(): boolean;
   /** Exact input bypasses compaction, but must fit the shared input budget. */

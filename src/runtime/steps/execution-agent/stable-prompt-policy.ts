@@ -26,8 +26,8 @@ export function createExecutionInstructionPolicy(options: ExecutionAgentInstruct
   ]);
   return {
     contractInstructions: stable ? [
-      "The wire schema defines syntax, not availability. Select only actions and capabilities offered by the current runtime contract; its limits are enforced before execution.",
-      "Offered fields retain their documented required, optional and null semantics; null cannot replace a required offered value. Existing null meanings for an agent-root workingDirectory, no interaction update and an intentionally omitted optional selectionControl remain unchanged.",
+      "The schema gives the syntax. Choose only actions and capabilities offered by the current runtime contract. Runtime checks its limits before execution.",
+      "Respect required and optional fields. Never replace a required value with null. Where allowed, null selects the agent root for workingDirectory, skips an interaction update or omits an optional selectionControl.",
     ] : [],
     boolean,
     audit: (offered: string, unavailable: string) => alternatives([

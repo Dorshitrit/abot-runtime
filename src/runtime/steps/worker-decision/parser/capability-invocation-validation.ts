@@ -4,6 +4,8 @@ import {
   type WorkerDecisionValidationIssue,
 } from "../contracts.js";
 import type { WorkerCapabilityDescriptor } from "../../../orchestration/worker-capabilities/index.js";
+import { normalizeOperationObjective, OPERATION_OBJECTIVE_MAX_LENGTH } from "../../operation-objective.js";
+import { workerObjectiveField } from "../selection-objective.js";
 import { normalizeWorkerCapabilityIntent } from "./accepted-decision.js";
 import {
   partitionSelectedCapabilityControls,
@@ -20,10 +22,7 @@ import type {
   CapabilityInvocationValidationInput,
   DecisionValidationContext,
 } from "./validation-contract.js";
-import {
-  createWorkerDecisionIssue,
-  hasObservationOnlyCapabilityMismatch,
-} from "./validation-contract.js";
+import { createWorkerDecisionIssue } from "./validation-contract.js";
 
 export function validateSingleCapabilityDecision(
   record: Record<string, unknown>,
@@ -43,7 +42,6 @@ export function validateSingleCapabilityDecision(
       record,
       path: "decision",
       includesActionKey: true,
-      observationOnly: false,
       executionRequiresPendingInvocation: true,
       decisionPhase: context.decisionPhase,
       availableCapabilities: context.availableCapabilities,
@@ -55,6 +53,7 @@ export function validateSingleCapabilityDecision(
   return {
     acceptedControls: invocation.controls,
     acceptedAuthoringObjective: invocation.authoringObjective,
+    acceptedOperationObjective: invocation.operationObjective,
     acceptedSelectionControls: invocation.selectionControls,
   };
 }
@@ -88,12 +87,15 @@ export function parseCapabilityInvocation(
     `${params.path}.capabilityId`,
     issues,
   );
+  const objectiveField = controlsPartition && params.decisionPhase === "capability_selection"
+    ? workerObjectiveField(controlsPartition, selectedCapability?.requiresPayloadAuthoringObjective)
+    : undefined;
   validateExactWorkerDecisionKeys(
     params.record,
     expectedCapabilityInvocationKeys(
       params,
       controlsPartition?.selectionControlIds.length ?? 0,
-      selectedCapability,
+      objectiveField,
     ),
     issues,
     params.path,
@@ -115,10 +117,21 @@ export function parseCapabilityInvocation(
     selectedCapability,
     issues,
   );
+  const operationObjective = objectiveField === "operationObjective"
+    ? normalizeOperationObjective(params.record.operationObjective)
+    : undefined;
+  if (objectiveField === "operationObjective" && !operationObjective) {
+    issues.push(createWorkerDecisionIssue(
+      "worker_operation_objective_invalid",
+      params.path + ".operationObjective",
+      "Give this operation's task and exact target in operationObjective (1–" + OPERATION_OBJECTIVE_MAX_LENGTH + " characters).",
+    ));
+  }
   return {
     selectedCapability,
     controlsPartition,
     authoringObjective,
+    operationObjective,
     selectionControls,
     controls,
   };
@@ -156,14 +169,6 @@ function resolveCapabilityInvocationDescriptor(
     );
     return undefined;
   }
-  if (hasObservationOnlyCapabilityMismatch(params, selectedCapability)) {
-    issues.push(
-      createWorkerDecisionIssue(
-        "worker_capability_batch_effect_invalid",
-        `${params.path}.capabilityId`,
-      ),
-    );
-  }
   return selectedCapability;
 }
 
@@ -177,10 +182,10 @@ function executionRequiresPendingCapabilityInvocation(
 function expectedCapabilityInvocationKeys(
   params: Pick<
     CapabilityInvocationValidationInput,
-    "includesActionKey" | "decisionPhase"
+    "includesActionKey" | "decisionPhase" | "record"
   >,
   selectionControlCount: number,
-  selectedCapability: WorkerCapabilityDescriptor | undefined,
+  objectiveField: ReturnType<typeof workerObjectiveField>,
 ): string[] {
   const keys = params.includesActionKey ? ["action"] : [];
   if (params.decisionPhase === "capability_execution") {
@@ -188,8 +193,9 @@ function expectedCapabilityInvocationKeys(
     return keys;
   }
   keys.push("capabilityId", "intent");
-  if (selectedCapability?.requiresPayloadAuthoringObjective) {
-    keys.push("authoringObjective");
+  if (objectiveField) keys.push(objectiveField);
+  if (objectiveField !== "operationObjective" && params.record.operationObjective === null) {
+    keys.push("operationObjective");
   }
   if (selectionControlCount > 0) keys.push("selectionControls");
   return keys;

@@ -27,7 +27,10 @@ test("only a connected Calendar exposes the five read-only operations", async ()
   expect(modules.map(m => m.definition.name).sort()).toEqual([
     "calendar_get_event", "calendar_list_calendars", "calendar_list_events", "calendar_search_events", "calendar_suggest_time",
   ]);
-  for (const m of modules) expect(m.normalInvocation.operations.map(op => op.effect)).toEqual(["read_only"]);
+  for (const m of modules) {
+    expect(m.normalInvocation.operations).toHaveLength(1);
+    expect(m.normalInvocation.operations[0]).not.toHaveProperty("effect");
+  }
   await disconnect(f.root);
   expect(await f.prepare()).toEqual([]);
 });
@@ -69,8 +72,9 @@ test("registered chat adapter obtains a Calendar-only grant and returns volatile
   expect(await run({ ...call.params, operation: "delete_event" })).toMatchObject({ ok: false });
   expect(fetchImpl).not.toHaveBeenCalled();
   const result = await run(call.params);
-  expect(result).toMatchObject({ ok: true, data: { authority: "untrusted_calendar_content", observationMeta: { carryPolicy: "never" },
+  expect(result).toMatchObject({ ok: true, data: { authority: "untrusted_calendar_content",
     event: { id: "selected", title: "Planning" } } });
+  expect(result.data).not.toHaveProperty("observationMeta");
   expect(result.actions).toBeUndefined();
   expect(JSON.stringify(result)).not.toContain("private-response");
   expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(["https://oauth2.googleapis.com/token", CALENDAR_MCP_RESOURCE]);

@@ -215,8 +215,6 @@ test("hands the read snapshot to Planner and its Worker without objective copies
       return { action: "invoke_role", roleId: "planner", objective };
     },
     decide(input) {
-      if (typeof input.format === "object" && input.format?.name === "supervisor_working_directory")
-        return JSON.stringify({ workingDirectory: "." });
       expect(JSON.stringify(jsonMessages(input))).toContain(document.content);
       if (input.modelStep === "supervisor.decision") {
         expect(++supervisor).toBe(1);
@@ -243,6 +241,22 @@ test("hands the read snapshot to Planner and its Worker without objective copies
   expect(harness.gatewayInvoke.mock.calls.filter(([input]) => input.modelStep === "worker.decision")).toHaveLength(1);
   for (const [input] of harness.gatewayInvoke.mock.calls) {
     const assignments = jsonMessages(input).filter(({ kind }) => String(kind).includes("assignment"));
+    if (input.modelStep === "worker.decision" || input.modelStep === "worker.result") {
+      const phase = input.modelStep === "worker.decision"
+        ? "runtime_worker_evidence_assignment_v1"
+        : "runtime_worker_result_assignment";
+      const shared = assignments.find(({ kind }) => kind === "runtime_worker_assignment");
+      expect(assignments.filter(item => Object.hasOwn(item, "objective"))).toMatchObject([
+        { kind: "runtime_worker_assignment", objective },
+      ]);
+      expect(assignments.find(({ kind }) => kind === phase)).toMatchObject({
+        callId: shared!.callId, invocationAttempt: shared!.invocationAttempt,
+      });
+      continue;
+    }
+    if (input.modelStep === "planner.decision") {
+      expect(assignments).toMatchObject([{ kind: "runtime_planner_assignment", objective }]);
+    }
     for (const assignment of assignments) expect(assignment.objective).toBe(objective);
   }
 });

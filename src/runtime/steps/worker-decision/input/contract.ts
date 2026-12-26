@@ -1,5 +1,5 @@
 import type { WorkerCapabilityDescriptor } from "../../../orchestration/worker-capabilities/index.js";
-import { projectWorkerCapabilityAffordances } from "../capability-affordances.js";
+import { projectCapabilityAffordances } from "../../capability-affordances.js";
 import { projectWorkerCapabilitySelectionCatalog } from "../capability-catalog.js";
 import { normalizeWorkerCapabilitySelectionRejection } from "../capability-selection-rejection.js";
 import { WORKER_DECISION_ACTIONS } from "../contracts.js";
@@ -25,7 +25,6 @@ export function prepareWorkerDecisionContract(
       | WorkerDecisionCapabilitySource
       | WorkerDecisionCapabilityResumeSource
       | undefined;
-    dependencyResultCount: number;
     capabilitySelection: PreparedWorkerCapabilitySelection;
   }>,
 ): PreparedWorkerDecisionContract {
@@ -41,7 +40,7 @@ export function prepareWorkerDecisionContract(
     capabilities.map((descriptor) => descriptor.capabilityId),
   );
   const availableCapabilityAffordances =
-    projectWorkerCapabilityAffordances(capabilities);
+    projectCapabilityAffordances(capabilities);
   const capabilitiesAvailable = capabilities.length > 0;
   const sessionArtifactPathSelectionDeferred =
     !capabilityExecutionPending &&
@@ -50,8 +49,6 @@ export function prepareWorkerDecisionContract(
       params.options.capabilitySource?.binding.capabilities,
       params.projectedCapabilities,
     );
-  const capabilitySelectionRejectionPresent =
-    params.options.capabilitySelectionRejection !== undefined;
   const capabilitySelectionRejection =
     !capabilityExecutionPending && params.options.capabilitySelectionRejection
       ? normalizeWorkerCapabilitySelectionRejection(
@@ -77,9 +74,7 @@ export function prepareWorkerDecisionContract(
   });
   const allowedActions = resolveWorkerDecisionAllowedActions({
     capabilityExecutionPending,
-    capabilitySelectionRejectionPresent,
-    dependencyResultCount: params.dependencyResultCount,
-    requestToolResultCount: params.options.requestToolResults.results.length,
+    capabilitySelectionRejectionPresent: capabilitySelectionRejection !== undefined,
     canInvokeSingleCapability,
     canInvokeCapabilityBatch,
     evidenceAssessmentRequiresExecution:
@@ -99,7 +94,6 @@ export function prepareWorkerDecisionContract(
     maxBatchCapabilityExecutions,
     allowSingleCapabilityInvocation: !selectedCapabilityBatchExecution,
     allowReturnResult: allowedActions.includes(WORKER_DECISION_ACTIONS[0]),
-    allowReturnFailure: allowedActions.includes(WORKER_DECISION_ACTIONS[1]),
     ...(pendingCapabilitySelection ? { pendingCapabilitySelection } : {}),
     ...(pendingCapabilityBatchSelection
       ? {

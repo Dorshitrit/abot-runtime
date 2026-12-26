@@ -132,7 +132,6 @@ function resultBoundsFailure(code, message) {
   return {
     ok: false,
     content: message,
-    producedNewInformation: false,
     error: message,
     errorCode: code
   };
@@ -191,8 +190,6 @@ function successResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content,
-      producedNewInformation: input.producedNewInformation ?? true,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -211,8 +208,6 @@ function failureResult(input, resultBudget) {
       ...input.change !== void 0 ? { change: input.change } : {},
       ...input.media !== void 0 ? { media: input.media } : {},
       content: input.content ?? input.message,
-      producedNewInformation: false,
-      ...input.progress !== void 0 ? { progress: input.progress } : {},
       ...input.actions !== void 0 ? { actions: input.actions } : {},
       ...input.exitCode !== void 0 ? { exitCode: input.exitCode } : {},
       ...input.stdout !== void 0 ? { stdout: input.stdout } : {},
@@ -1256,8 +1251,6 @@ var index_default = defineRuntimePlugin((context) => {
           const nextOffset = offset + rendered.returnedEntries < state.entries.length ? offset + rendered.returnedEntries : void 0;
           return successResult({
             content: rendered.content,
-            progress: rendered.returnedEntries > 0,
-            producedNewInformation: rendered.returnedEntries > 0,
             data: {
               hasData: rendered.returnedEntries > 0,
               itemCount: state.entries.length,
@@ -1266,13 +1259,7 @@ var index_default = defineRuntimePlugin((context) => {
               limit,
               ...nextOffset !== void 0 ? { nextOffset } : {},
               truncated: rendered.truncated,
-              outputMaxChars: rendered.outputMaxChars,
-              ...rendered.returnedEntries > 0 ? {
-                observationMeta: {
-                  kind: "stable_fact",
-                  carryPolicy: "always"
-                }
-              } : {}
+              outputMaxChars: rendered.outputMaxChars
             }
           });
         } catch (error) {
@@ -1298,8 +1285,6 @@ Memory matches: ${result.totalMatches}`,
           });
           return successResult({
             content: rendered.content,
-            progress: rendered.returnedEntries > 0,
-            producedNewInformation: rendered.returnedEntries > 0,
             data: {
               hasData: rendered.returnedEntries > 0,
               itemCount: result.totalMatches,
@@ -1307,13 +1292,7 @@ Memory matches: ${result.totalMatches}`,
               returnedItemCount: rendered.returnedEntries,
               satisfiedStoredStateLookup: result.totalMatches > 0,
               truncated: rendered.truncated,
-              outputMaxChars: rendered.outputMaxChars,
-              ...rendered.returnedEntries > 0 ? {
-                observationMeta: {
-                  kind: "stable_fact",
-                  carryPolicy: "always"
-                }
-              } : {}
+              outputMaxChars: rendered.outputMaxChars
             }
           });
         } catch (error) {
@@ -1333,10 +1312,8 @@ Memory matches: ${result.totalMatches}`,
               `id: ${entry.id}`,
               `content: ${entry.content}`
             ].join("\n"),
-            progress: true,
-            producedNewInformation: true,
             actions: [{ type: "memory_add", target: entry.id }],
-            data: { mutationEvidence: true, id: entry.id }
+            data: { id: entry.id }
           });
         } catch (error) {
           return memoryFailure(error, "memory_add");
@@ -1359,12 +1336,7 @@ Memory matches: ${result.totalMatches}`,
                 "No memory entry matched that ID. Retrieve memory before retrying."
               ]
             ].join("\n"),
-            progress: hasDeletedMemoryEntries,
-            producedNewInformation: hasDeletedMemoryEntries,
-            data: {
-              ...hasDeletedMemoryEntries ? { mutationEvidence: true } : {},
-              deletedCount
-            },
+            data: { deletedCount },
             ...hasDeletedMemoryEntries ? {
               actions: [{ type: "memory_delete", target: id }]
             } : {}

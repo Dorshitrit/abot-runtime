@@ -63,9 +63,16 @@ test.each(["ask", "full_access", "full_plus"] as const)("bundled EXEC saves to t
       toolApprovalController: {requestToolApproval},
     });
     const handle = executor.operations.find(item => item.operation.operationId === "execute_command")!.handle;
-    const action = await executor.prepare({handle, controls: {command: "printf saved > result.txt", cwd: "."}});
+    const command = "printf saved > result.txt";
+    const action = await executor.prepare({handle, controls: {command}});
     if (action.status !== "prepared") throw new Error(action.code);
+    const explicit = await executor.prepare({handle, controls: {command, cwd: "."}});
+    const nested = await executor.prepare({handle, controls: {command, cwd: "sub"}});
+    if (explicit.status !== "prepared" || nested.status !== "prepared") throw new Error("explicit cwd rejected");
+    expect(action.actionFingerprint).toBe(explicit.actionFingerprint);
+    expect(action.actionFingerprint).not.toBe(nested.actionFingerprint);
     expect(Boolean(action.approvalRequest)).toBe(mode !== "full_plus");
+    if (mode !== "full_plus") expect(action.approvalRequest?.call).toEqual({tool: "exec", params: {command, cwd: "."}});
     const result = await action.execute();
     expect(result).toMatchObject({status: "executed", result: {ok: true, data: {appliedFiles: 1}}});
     expect(requestToolApproval).toHaveBeenCalledTimes(mode === "full_plus" ? 0 : 1);

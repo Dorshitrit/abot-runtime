@@ -11,7 +11,8 @@ import type { ToolApprovalController } from "../../ports.js";
 const WAIT_PARKED = "approval_wait_parked";
 
 export function createRequestApprovalGate(params: {
-  resources: RequestToolResources;
+  /** Without durable resources the calling client answers every approval inline. */
+  resources?: RequestToolResources;
   controller?: ToolApprovalController;
   signal: AbortSignal;
   onEvent(name: string, payload: Record<string, unknown>): void;
@@ -20,14 +21,14 @@ export function createRequestApprovalGate(params: {
     async resolve(group, freshness) {
       params.signal.throwIfAborted();
       if (isApprovalSuperseded(freshness)) return { kind: "superseded" };
-      if (!params.resources.hasActiveWork())
+      if (params.resources && !params.resources.hasActiveWork())
         return { kind: "awaiting_approval" };
-      return resolveWhileWorkIsActive(group, params, freshness);
+      return resolveLiveApprovals(group, params, freshness);
     },
   };
 }
 
-async function resolveWhileWorkIsActive(
+async function resolveLiveApprovals(
   group: PreparedApprovalGroup,
   params: Parameters<typeof createRequestApprovalGate>[0],
   freshness?: WorkerCapabilityExecutionFreshness,
@@ -73,10 +74,10 @@ async function resolveWhileWorkIsActive(
   });
   const allDecided = Promise.all(tasks).then(() => "decided" as const);
   const quiescent = params.resources
-    .waitForQuiescence(waiting.signal)
-    .then(() => "quiescent" as const);
+    ? [params.resources.waitForQuiescence(waiting.signal).then(() => "quiescent" as const)]
+    : [];
   try {
-    const result = await Promise.race([allDecided, quiescent, superseded]);
+    const result = await Promise.race([allDecided, ...quiescent, superseded]);
     params.signal.throwIfAborted();
     if (result === "superseded" || isApprovalSuperseded(freshness)) {
       closeSupersededRootApprovals(freshness, entries, params.onEvent);
@@ -94,7 +95,7 @@ async function resolveWhileWorkIsActive(
     unsubscribe();
     waiting.abort(new Error(WAIT_PARKED));
     params.signal.removeEventListener("abort", abort);
-    await Promise.allSettled([...tasks, quiescent]);
+    await Promise.allSettled([...tasks, ...quiescent]);
   }
 }
 

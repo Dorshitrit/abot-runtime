@@ -140,7 +140,7 @@ describe.each<Principal>(["root", "worker"])("registered payload stage bridge fo
   it.each<PayloadRoute>(["single_spec", "single_stage"])("passes the exact declared schema through the adapter and real author (%s)", async (route) => {
     const { run, invoke, execute } = fixture(principal, route, [validBody]);
     const result = await run();
-    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded", observedEffect: "mutation" });
+    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded" });
     expect(invoke).toHaveBeenCalledOnce();
     const request = invoke.mock.calls[0]![0];
     expect(request.responseFormat).toEqual(structuredFormat);
@@ -161,7 +161,7 @@ describe.each<Principal>(["root", "worker"])("registered payload stage bridge fo
     { label: "duplicate-member JSON", body: '{"label":"discarded","label":"requested result","count":2}' },
   ])("rejects $label before executing the tool", async ({ body }) => {
     const { run, invoke, execute, onEvent } = fixture(principal, "single_stage", [body]);
-    await expect(run()).resolves.toMatchObject({ outcome: "failed", observedEffect: "none" });
+    await expect(run()).resolves.toMatchObject({ outcome: "failed" });
     expect(invoke).toHaveBeenCalledOnce();
     expect(invoke.mock.calls[0]![0].responseFormat).toEqual(structuredFormat);
     expect(execute).not.toHaveBeenCalled();
@@ -173,7 +173,7 @@ describe.each<Principal>(["root", "worker"])("registered payload stage bridge fo
   it.each<PayloadRoute>(["raw", "undeclared"])("keeps the route without declared stages literal (%s)", async (route) => {
     const { run, invoke, execute } = fixture(principal, route, [rawBody]);
     const result = await run();
-    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded", observedEffect: "mutation" });
+    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded" });
     expect(invoke).toHaveBeenCalledOnce();
     const request = invoke.mock.calls[0]![0];
     expect(request.responseFormat).toBeUndefined();
@@ -189,7 +189,7 @@ describe.each<Principal>(["root", "worker"])("registered payload stage bridge fo
     expect(descriptor.controls.required).toEqual(["instruction"]);
     expect(descriptor.controls.properties).not.toHaveProperty("selection");
     const result = await run();
-    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded", observedEffect: "mutation" });
+    expect(result, JSON.stringify(result)).toMatchObject({ outcome: "succeeded" });
     expect(invoke).toHaveBeenCalledTimes(2);
     const first = invoke.mock.calls[0]![0];
     const second = invoke.mock.calls[1]![0];
@@ -209,7 +209,7 @@ describe.each<Principal>(["root", "worker"])("registered payload stage bridge fo
 
 it("does not let a single declared stage grant payload authority to an unauthorized root", async () => {
   const { run, invoke, execute } = fixture("root", "single_stage", [validBody], false);
-  await expect(run()).resolves.toMatchObject({ outcome: "failed", observedEffect: "none" });
+  await expect(run()).resolves.toMatchObject({ outcome: "failed" });
   expect(invoke).not.toHaveBeenCalled();
   expect(execute).not.toHaveBeenCalled();
 });

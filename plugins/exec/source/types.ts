@@ -42,6 +42,8 @@ export type ExecProcessSnapshot = Readonly<{
   changeSetId?: string;
   appliedFiles?: number;
   workspace?: SandboxWorkspaceReceipt;
+  /** The host stopped an ambiguous removal before any automatic writeback. */
+  sandboxWritebackWithheld?: true;
   stdout: ExecStreamSnapshot;
   stderr: ExecStreamSnapshot;
   terminationReason?: ExecTerminationReason;

@@ -123,7 +123,7 @@ describe("companion evidence preserves proof without exposing connection identit
     });
     expect(attachHostEvidence(native, hostId, identity)).toMatchObject({
       ok: false,
-      producedNewInformation: false,
+      content: expect.stringContaining(native.content),
       errorCode: "system_authorization_required",
       error: "Native authorization is required.",
       data: { humanActionRequired: true, transport: "host_companion" },

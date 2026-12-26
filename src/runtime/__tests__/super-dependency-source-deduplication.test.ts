@@ -55,7 +55,7 @@ async function settleConsumerObservation(fixture: DependencyFixture) {
   await commitDependencyCommand(ledger, {
     authority: "runtime", type: "settle_capability_execution",
     callId: call.callId, executionId, outcome: "succeeded",
-    observedEffect: "observation", summary: "The remaining source was observed.",
+    summary: "The remaining source was observed.",
     exactResult: {
       kind: "registered_tool_execution_result_v1",
       authority: "registered_plugin", status: "executed",

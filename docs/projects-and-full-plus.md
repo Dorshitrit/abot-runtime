@@ -30,11 +30,9 @@ initial feature.
 
 ### Restoring a project file
 
-Before ABot's file tools overwrite an existing file in the selected project,
-the Runtime saves its current bytes in a private restore point. If the file
-cannot be backed up, the change to that file stays unapplied. Repeated edits
-save separate versions. Shell commands, including sandboxed commands, do
-not create these per-file restore points.
+Shell commands, including sandboxed commands, do not create per-file restore
+points. A compatible file plugin can request a private backup before it
+overwrites a project file. Each successful backup saves a separate version.
 
 Open **Restore points** in the project header in the local Web UI, choose a
 saved version and a file, preview the change, and confirm. The restore changes
@@ -87,8 +85,9 @@ it does not authorize later commands, polling or cancellation actions.
 
 With command isolation off, EXEC passes the approved command to the native shell. It
 does not scan its text for paths, shell grammar, program operands or sensitive
-effects, and it does not block command names. The explicit working directory
-must exist and be accessible to the OS user; relative and workspace aliases keep
+effects, and it does not block command names. Omitting `cwd` starts the command
+at the request's agent-work root (`.`). An explicit working directory must
+exist and be accessible to the OS user. Relative and workspace aliases keep
 their existing bases, and absolute host directories are accepted. Project and
 file-tool boundaries do not sandbox shell code. Existing file-tool path contracts
 remain unchanged. Execution retains non-interactive I/O, process ownership,
@@ -104,7 +103,23 @@ and empty directories back to that folder. The next command can start in
 a directory just created. A rename writes the destination before removing
 the source. A new destination may have different permissions and metadata.
 
-An edit can overwrite concurrent changes. There is no automatic merge,
+Sandbox commands using the same source folder wait for one another across
+sessions, including conversations using that folder as the default work
+directory. Each command takes its copy after the previous one finishes syncing.
+Different source folders can run concurrently within the host's capacity.
+Temporary workspaces queue separately per session. Waiting counts toward
+the command timeout, and a waiting command can be cancelled.
+
+If a command removes a file and the sandbox cannot export all its outputs,
+ABot withholds the entire automatic sync to protect the original. For example,
+compressing a file and deleting it in one command leaves the original intact
+when the archive cannot be exported. A verified rename with an exported
+destination can still sync. Excluded inputs alone do not block deletion.
+The sandbox compares metadata for dependencies installed by npm before and
+after the command. If it cannot confirm that the tree stayed unchanged
+within the workspace scan limits, it treats the tree as an excluded output.
+
+Edits made outside this queue can still be overwritten. There is no automatic merge,
 review queue or rollback. A nonzero exit can still leave changes. If a
 command times out or is cancelled before it returns its changes, there is
 nothing to sync. An error during sync may leave earlier changes in place.

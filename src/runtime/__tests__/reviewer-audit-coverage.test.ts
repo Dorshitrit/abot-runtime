@@ -37,7 +37,6 @@ const snapshot: ReviewerReviewSnapshot = {
     evidenceRef,
     kind: "capability_execution",
     outcome: "succeeded",
-    effect: "mutation",
     subjectRefs: ["call:call-planner"],
     summary: `Created ${target}.`,
     references: [{ kind: "tool_target", target }],
@@ -91,7 +90,7 @@ function encode(decision: Record<string, unknown>): string {
 }
 
 describe("Reviewer audit coverage", () => {
-  test("requires one assessment per supplied evidence item and synthesis across multiple items", () => {
+  test("keeps one assessment per evidence item and leaves citation count to the Reviewer", () => {
     const format = createReviewerDecisionFormat(verifiedSnapshot);
     const variants = (
       format.schema as {
@@ -120,18 +119,54 @@ describe("Reviewer audit coverage", () => {
     expect(
       variants[0]!.properties.audit.properties.completionAssessment.properties
         .evidenceRefs.minItems,
-    ).toBe(2);
+    ).toBe(0);
     expect(projectOllamaFormat(format).diagnostics.length).toBeGreaterThan(0);
   });
 
-  test("removes and defensively rejects pass for unverified multi-target mutations", () => {
+  test.each([
+    { refs: [] },
+    { refs: ["evidence-html"] },
+  ])("accepts the Reviewer's choice of completion citations $refs", ({ refs }) => {
+    const parsed = parseReviewerDecisionOutput(
+      encode({
+        action: "pass",
+        reviewScopeId: snapshot.reviewScopeId,
+        audit: audit({ completionEvidenceRefs: refs }),
+        summary: "The requested outcome is established.",
+        gaps: [],
+      }),
+      { snapshot: { ...snapshot, projectionComplete: false } },
+    );
+    expect(parsed).toMatchObject({ ok: true, decision: { action: "pass" } });
+  });
+
+  test.each([
+    { refs: ["unknown"], code: "reviewer_audit_evidence_ref_unknown" },
+    { refs: ["evidence-html", "evidence-html"], code: "reviewer_audit_evidence_ref_duplicate" },
+  ])("still rejects invalid completion citations with $code", ({ refs, code }) => {
+    const parsed = parseReviewerDecisionOutput(
+      encode({
+        action: "pass",
+        reviewScopeId: snapshot.reviewScopeId,
+        audit: audit({ completionEvidenceRefs: refs }),
+        summary: "The requested outcome is established.",
+        gaps: [],
+      }),
+      { snapshot: { ...snapshot, projectionComplete: false } },
+    );
+    expect(parsed).toMatchObject({
+      ok: false,
+      issues: expect.arrayContaining([expect.objectContaining({ code })]),
+    });
+  });
+
+  test("accepts either grounded verdict without separate verification of every changed target", () => {
     const format = createReviewerDecisionFormat(snapshot);
     const decisionSchema = (
       format.schema as {
         properties: {
           decision: {
-            anyOf?: unknown;
-            properties: { action: { enum: readonly string[] } };
+            anyOf: readonly { properties: { action: { enum: readonly string[] } } }[];
           };
         };
       }
@@ -147,16 +182,9 @@ describe("Reviewer audit coverage", () => {
       { snapshot },
     );
 
-    expect(decisionSchema.anyOf).toBeUndefined();
-    expect(decisionSchema.properties.action.enum).toEqual(["report_gaps"]);
-    expect(parsed).toMatchObject({
-      ok: false,
-      issues: [
-        expect.objectContaining({
-          code: "reviewer_pass_verification_incomplete",
-        }),
-      ],
-    });
+    expect(decisionSchema.anyOf.map(({ properties }) => properties.action.enum))
+      .toEqual([["pass"], ["report_gaps"]]);
+    expect(parsed).toMatchObject({ ok: true, decision: { action: "pass" } });
     expect(
       parseReviewerDecisionOutput(
         encode({

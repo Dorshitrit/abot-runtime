@@ -5,10 +5,20 @@ export function createComposerSubmissionNotice({ form, review, recover }) {
   root.setAttribute("role", "status");
   root.hidden = true;
   form.appendChild(root);
+  const approvalHint = form.ownerDocument.createElement("div");
+  approvalHint.textContent = "Your update was not applied. Approve runs the original action. To change it, choose Reject, then send your revised request when ABot finishes.";
   return {
+    // Refreshing the wait must leave manual review buttons and their focus intact.
+    showApprovalHint(show) {
+      if (show && !approvalHint.parentElement) root.appendChild(approvalHint);
+      if (!show) approvalHint.remove();
+      root.hidden = root.children.length === 0;
+    },
     render(attempts, recovery) {
-      root.replaceChildren();
-      root.hidden = attempts.length === 0 && !recovery;
+      for (const row of [...root.children]) {
+        if (row !== approvalHint) row.remove();
+      }
+      root.hidden = !approvalHint.parentElement && attempts.length === 0 && !recovery;
       for (const attempt of attempts) {
         const row = form.ownerDocument.createElement("div");
         const label = form.ownerDocument.createElement("span");

@@ -43,19 +43,24 @@ test.each([undefined, "invalid", null, [{ content: 42 }]])(
 test("retains exact server-owned target versions and drops protected, forged and ungrounded candidates", () => {
   const f = createSupervisorMemoryFusionFixture();
   const context = buildConversationMemoryAuthoringContext(f.request, f.requestSteering.snapshot(), MEMORY_KNOWLEDGE);
+  const prior = buildConversationMemoryAuthoringContext(
+    { ...f.request, requestId: "prior-request" }, f.requestSteering.snapshot(), MEMORY_KNOWLEDGE,
+  );
   const parsed = parseSupervisorMemoryRoutingOutput(envelope({ action: "respond", memoryCandidates: [
     { ...MEMORY_PROPOSAL, assessment: { evidence: { sourceRequestId: "forged" } } },
     { ...MEMORY_PROPOSAL, target: "k2" },
     { ...MEMORY_PROPOSAL, target: "unknown" },
-    { ...MEMORY_PROPOSAL, explicitRequestQuote: "Remember a preference from an old request." },
+    { ...MEMORY_PROPOSAL, explicitlyRequested: true, sourceRef: prior.sources[0]!.ref },
     { ...MEMORY_PROPOSAL, score: 101 },
   ] }), parseSupervisorDecisionOutput, context);
-  expect(parsed).toMatchObject({ ok: true, decision: { decision: { action: "respond" }, memoryCandidates: [{
+  expect(parsed).toMatchObject({ ok: true, decision: { decision: { action: "respond" } } });
+  if (!parsed.ok) throw new Error("Expected accepted routing");
+  expect(parsed.decision.memoryCandidates).toHaveProperty("rejectedExplicitSave", true);
+  expect(parsed.decision.memoryCandidates).toHaveLength(1);
+  expect(parsed.decision.memoryCandidates![0]).toMatchObject({
     content: MEMORY_PROPOSAL.content,
     assessment: { target: MEMORY_KNOWLEDGE.entries[0], evidence: context.evidence },
-  }] } });
-  if (!parsed.ok) throw new Error("Expected accepted routing");
-  expect(parsed.decision.memoryCandidates).toHaveLength(1);
+  });
   expect(parsed.decision.memoryCandidates![0]!.assessment).not.toHaveProperty("explicitlyRequested");
   expect(parsed.decision.memoryCandidates![0]!.assessment!.target).not.toBe(MEMORY_KNOWLEDGE.entries[0]);
 });

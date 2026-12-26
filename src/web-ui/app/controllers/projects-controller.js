@@ -6,6 +6,7 @@ function errorMessage(error) {
 export function createProjectsController({
   client,
   getEnvironmentId,
+  getInitialToolPermissionMode = () => "ask",
   isRuntimeReady = () => true,
   getConversationRevision,
   prepareConversation,
@@ -235,6 +236,7 @@ export function createProjectsController({
     if (!canUseProjects()) return;
     if (state.busyProjectId) return;
     const environmentId = getEnvironmentId();
+    const toolPermissionMode = getInitialToolPermissionMode();
     const token = revision;
     const conversationRevision = getConversationRevision();
     const activationToken = ++activationRevision;
@@ -250,6 +252,7 @@ export function createProjectsController({
       const result = await client.createProjectSession(
         projectId,
         environmentId,
+        toolPermissionMode,
       );
       onSessionCreated(result.sessionId);
       if (!isCurrentEnvironment(environmentId, token)) return;

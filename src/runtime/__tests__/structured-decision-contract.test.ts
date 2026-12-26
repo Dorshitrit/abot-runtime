@@ -5,12 +5,10 @@ import {
   projectOllamaFormat,
 } from "../../model-gateway/structured-output.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../model-gateway/types.js";
-import { ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH } from "../orchestration/role-calls/index.js";
 import { createPlannerDecisionFormat } from "../steps/planner-decision/format.js";
 import { createReviewerDecisionFormat } from "../steps/reviewer-decision/format.js";
 import type { ReviewerReviewSnapshot } from "../steps/reviewer-decision/contracts.js";
 import { createSupervisorDecisionFormat } from "../steps/supervisor-decision/format.js";
-import { createSupervisorWorkingDirectoryFormat } from "../steps/supervisor-decision/working-directory.js";
 import { createWorkerDecisionFormat } from "../steps/worker-decision/format.js";
 
 const reviewSnapshot = {
@@ -132,23 +130,26 @@ const lunaBatchFormat = createWorkerDecisionFormat({
   allowSingleCapabilityInvocation: false,
   allowReturnResult: false,
   pendingCapabilityBatchSelection: [
-    { capabilityId: "inspect_project", intent: lunaBatchIntents[0] },
+    { capabilityId: "inspect_project", intent: lunaBatchIntents[0], operationObjective: "List the project root." },
     {
       capabilityId: "inspect_target",
       intent: lunaBatchIntents[1],
+      operationObjective: "Check the HTML links.",
       selectionControls: { path: "index.html" },
     },
     {
       capabilityId: "inspect_target",
       intent: lunaBatchIntents[2],
+      operationObjective: "Check the styles for the main layout.",
       selectionControls: { path: "styles.css" },
     },
     {
       capabilityId: "inspect_target",
       intent: lunaBatchIntents[3],
+      operationObjective: "Locate the script's data loader.",
       selectionControls: { path: "script.js" },
     },
-    { capabilityId: "inspect_json", intent: lunaBatchIntents[4] },
+    { capabilityId: "inspect_json", intent: lunaBatchIntents[4], operationObjective: "Validate products.json." },
   ],
 });
 const plannerFormat = createPlannerDecisionFormat({
@@ -161,9 +162,6 @@ const plannerFormat = createPlannerDecisionFormat({
     },
   ],
 });
-const supervisorWorkingDirectoryFormat =
-  createSupervisorWorkingDirectoryFormat();
-
 const roleFormats = [
   ["supervisor", createSupervisorDecisionFormat()],
   ["planner", plannerFormat],
@@ -189,74 +187,17 @@ const roleFormats = [
 ])[];
 
 describe("canonical structured role-decision contract", () => {
-  test("preserves the strict Supervisor working-directory-only phase across providers", () => {
-    const openAI = projectOpenAIResponsesFormat(
-      supervisorWorkingDirectoryFormat,
-    );
-    const ollama = projectOllamaFormat(supervisorWorkingDirectoryFormat);
-    const expected = {
-      type: "object",
-      required: ["workingDirectory"],
-      additionalProperties: false,
-      properties: {
-        workingDirectory: { type: "string", minLength: 1 },
-      },
-    };
-
-    expect(supervisorWorkingDirectoryFormat.schema).toMatchObject(expected);
-    expect(openAI.format!.schema).toEqual(
-      supervisorWorkingDirectoryFormat.schema,
-    );
-    expect(openAI.diagnostics).toEqual([]);
-    expect(ollama.format).toMatchObject(expected);
-    expect(ollama.diagnostics).toEqual([
-      {
-        action: "removed",
-        keyword: "maxLength",
-        path: "/properties/workingDirectory/maxLength",
-        reason: "ollama_grammar_unsupported_post_validated_constraint",
-      },
-    ]);
-    for (const schema of [
-      supervisorWorkingDirectoryFormat.schema,
-      openAI.format!.schema,
-      ollama.format,
-    ]) {
-      const serialized = JSON.stringify(schema);
-      expect(serialized).not.toContain("roleId");
-      expect(serialized).not.toContain("objective");
-      expect(serialized).not.toContain("workerCapabilityScope");
-      expect(serialized).not.toContain("catalogGroupIds");
+  test("Supervisor and Planner delegate without a directory choice across provider projections", () => {
+    for (const format of [createSupervisorDecisionFormat(), plannerFormat]) {
+      const openAI = projectOpenAIResponsesFormat(format);
+      const ollama = projectOllamaFormat(format);
+      for (const schema of [format.schema, openAI.format!.schema, ollama.format]) {
+        expect(JSON.stringify(schema)).not.toContain("workingDirectory");
+        const worker = workerInvokeVariant(schema);
+        expect(worker.required).toContain("roleId");
+      }
+      expect(JSON.stringify(ollama.diagnostics)).not.toContain("workingDirectory");
     }
-  });
-
-  test("preserves required Planner Worker workingDirectory across provider projections", () => {
-    const openAI = projectOpenAIResponsesFormat(plannerFormat);
-    const ollama = projectOllamaFormat(plannerFormat);
-    const canonicalWorker = workerInvokeVariant(plannerFormat.schema);
-    const openAIWorker = workerInvokeVariant(openAI.format!.schema);
-    const ollamaWorker = workerInvokeVariant(ollama.format);
-
-    for (const variant of [canonicalWorker, openAIWorker, ollamaWorker]) {
-      expect(variant.required).toContain("workingDirectory");
-      expect(variant.properties).toHaveProperty("workingDirectory");
-    }
-    expect(canonicalWorker.properties.workingDirectory).toMatchObject({
-      type: "string",
-      maxLength: ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
-    });
-    expect(openAIWorker.properties.workingDirectory).toEqual(
-      canonicalWorker.properties.workingDirectory,
-    );
-    expect(ollama.diagnostics).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          path: expect.stringContaining(
-            "/properties/workingDirectory/maxLength",
-          ),
-        }),
-      ]),
-    );
   });
 
   test("keeps frozen Worker selections out of controls-only provider schemas", () => {
@@ -273,6 +214,7 @@ describe("canonical structured role-decision contract", () => {
       });
       expect(schema).not.toContain('"capabilityId"');
       expect(schema).not.toContain('"intent"');
+      expect(schema).not.toContain('"operationObjective"');
       expect(schema).not.toContain(operationTargetPath);
       expect(schema).not.toContain('"return_result"');
     });

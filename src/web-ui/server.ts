@@ -493,6 +493,7 @@ export function startWebUiServer(
     server.once("listening", scheduleSandboxAutoUpdate);
     listenAbort.signal.addEventListener("abort", cancelScheduledSandboxAutoUpdate, {once: true});
   }
+  let schedulerStartup: Promise<void> | undefined;
   server.listen(
     {
       port: options.port,
@@ -500,6 +501,11 @@ export function startWebUiServer(
       signal: listenAbort.signal,
     },
     () => {
+      if (listenAbort.signal.aborted) return;
+      // Only the process that owns the listener may start local background work.
+      schedulerStartup = localRuntimeBackend?.start(
+        options.environments.map(({ id }) => id),
+      );
       console.log(
         `abot web UI listening on http://${options.host}:${options.port}`,
       );
@@ -512,16 +518,12 @@ export function startWebUiServer(
     },
   );
 
-  const schedulerStartup = localRuntimeBackend?.start(
-    options.environments.map(({ id }) => id),
-  );
-
   return {
     ready: () => waitForWebUiListening(server, listenAbort.signal),
     close: createWebUiShutdown(
       server,
       wss,
-      schedulerStartup,
+      () => schedulerStartup,
       () =>
         closeRuntimeSetupServices(
           async () => { chatGptWeb?.close(); await localRuntimeBackend?.stop(); },

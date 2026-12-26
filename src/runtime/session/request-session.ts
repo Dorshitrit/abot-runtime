@@ -30,6 +30,7 @@ export async function openRequestSession(params: {
   sessionId: string;
   requestId: string;
   rawAttachments: unknown;
+  sessionCreation?: import("../../sessions/project-binding.js").SessionCreationOptions;
   sessionStore: RequestSessionStore;
   attachmentStore?: RuntimeAttachmentStore;
   activation?: SessionActivation;
@@ -39,7 +40,7 @@ export async function openRequestSession(params: {
   }
 
   const session = await params.sessionStore.getOrCreateSession(
-    params.sessionId,
+    params.sessionId, params.sessionCreation,
   );
   const attachments = await resolveRequestAttachments({
     rawAttachments: params.rawAttachments,

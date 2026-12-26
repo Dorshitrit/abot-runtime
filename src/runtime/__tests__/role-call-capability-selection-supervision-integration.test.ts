@@ -716,7 +716,6 @@ async function executeObservedRead(ledger: RoleCallLedger): Promise<void> {
     executionId: begun.effect.executionId,
     outcome: "succeeded",
     outcomeFingerprint: "succeeded",
-    observedEffect: "observation",
     summary: "Observed the bounded target.",
     exactResult: {
       kind: "generic_capability_result_v1",
@@ -725,7 +724,6 @@ async function executeObservedRead(ledger: RoleCallLedger): Promise<void> {
       ok: true,
       payload: {
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: "Observed the bounded target.",
       },
     },

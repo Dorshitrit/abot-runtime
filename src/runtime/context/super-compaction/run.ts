@@ -7,10 +7,10 @@ import {
 import type { SemanticCompactionGenerationParams } from "../semantic-compaction/generation-contracts.js";
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
-import { prepareSuperCheckpointBudget } from "./checkpoint-budget.js";
+import { prepareSuperCheckpointBudget, type SuperCompactionSourcePlan } from "./checkpoint-budget.js";
 import { fitSuperRetainedDigests } from "./retained-digests.js";
 import {
-  continueSuperRetainedSource,
+  continueSuperRetainedSources,
   createSuperContinuation,
   SUPER_CONTINUATION_MAX_CHARACTERS,
 } from "./continuation.js";
@@ -35,29 +35,37 @@ export async function generateSuperCompactionCandidate(
     ? projectSuperContinuation(params.previous.continuation).text
     : undefined;
   let lastHandoffInput: string | undefined;
-  for (const [index, plan] of sourcePlans.entries()) {
+  const report = (completedUnits: number) =>
+    params.onProgress?.({ step: "processing", unit: "sources", completedUnits, totalUnits: sources.length });
+  while (sourceDigests.length < sourcePlans.length) {
+    const index = sourceDigests.length;
     params.request.abortSignal.throwIfAborted();
-    params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index, totalUnits: sources.length });
-    const { source, modelInput, maxCharacters } = plan;
+    report(index);
     const existing = params.previous?.sourceDigests[index];
     if (existing) {
       sourceDigests.push(existing);
-      params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index + 1, totalUnits: sources.length });
+      report(index + 1);
       continue;
     }
-    lastHandoffInput = handoff;
-    if (plan.writingCharacters + RETAINED_PREFIX.length + RETAINED_SUFFIX.length <= maxCharacters) {
-      sourceDigests.push(
-        Object.freeze({
+    const plan = sourcePlans[index]!;
+    if (canRetain(plan)) {
+      let end = index + 1;
+      while (end < sourcePlans.length && canRetain(sourcePlans[end]!)) end++;
+      const retained = sourcePlans.slice(index, end);
+      ({ handoff, lastHandoffInput } = await continueSuperRetainedSources(
+        params, retained.map(row => row.modelInput), handoff, completed => report(index + completed),
+      ));
+      for (const { source, modelInput } of retained) {
+        sourceDigests.push(Object.freeze({
           sourceRef: source.sourceRef,
           sourceFingerprint: source.sourceFingerprint,
           digest: RETAINED_PREFIX + modelInput.content + RETAINED_SUFFIX,
-        }),
-      );
-      handoff = await continueSuperRetainedSource(params, modelInput, handoff);
-      params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index + 1, totalUnits: sources.length });
+        }));
+      }
       continue;
     }
+    const { source, modelInput, maxCharacters } = plan;
+    lastHandoffInput = handoff;
     const folded = await foldSuperCompactionSource({
       request: params.request,
       onProgress: (progress) => params.onProgress?.({
@@ -75,7 +83,7 @@ export async function generateSuperCompactionCandidate(
       previousContinuation: handoff,
       continuationMaxCharacters: SUPER_CONTINUATION_MAX_CHARACTERS,
     });
-    params.onProgress?.({ step: "processing", unit: "sources", completedUnits: index + 1, totalUnits: sources.length });
+    report(index + 1);
     handoff = folded.continuation;
     const digest = folded.digest;
     sourceDigests.push(
@@ -103,4 +111,8 @@ export async function generateSuperCompactionCandidate(
   const fitted = repaired ?? await fitSuperRetainedDigests(params, candidate, sourcePlans, budget);
   assertBoundModelStepSteeringCurrent(steering, params.boundSteeringVersion);
   return fitted;
+}
+
+function canRetain(plan: SuperCompactionSourcePlan): boolean {
+  return plan.writingCharacters + RETAINED_PREFIX.length + RETAINED_SUFFIX.length <= plan.maxCharacters;
 }

@@ -18,7 +18,6 @@ import {
   type RecallPolicy,
 } from "./support/memory-recall-runner.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
-import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => {
@@ -77,7 +76,6 @@ function availabilityHarness(options: {
       };
     },
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "The answer needs the stored preference available to the root.";
       decisions.push(input);

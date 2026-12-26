@@ -5,7 +5,6 @@ const storageKeys = {
   environmentId: "abot-web.environmentId",
   pinnedSessions: "abot-web.pinnedSessions",
   currentSessionByEnvironment: "abot-web.currentSessionByEnvironment",
-  sessionModes: "abot-web.sessionModes",
   lastToolPermissionMode: "abot-web.lastToolPermissionMode",
   sessionModels: "abot-web.sessionModels",
   lastModelByEnvironment: "abot-web.lastModelByEnvironment",
@@ -21,18 +20,6 @@ function parseObject(storage, key) {
   } catch {
     return Object.create(null);
   }
-}
-
-function restoreSessionMode(value, normalizeToolPermissionMode) {
-  if (!value || typeof value !== "object") return null;
-  if (Array.isArray(value)) return null;
-  const mode = normalizeToolPermissionMode(value.toolPermissionMode);
-  if (mode === "ask") {
-    return { toolPermissionMode: mode, savedAt: value.savedAt || Date.now() };
-  }
-  const hasExplicitFullMode = ["full_access", "full_plus"].includes(value.toolPermissionMode);
-  if (!hasExplicitFullMode) return null;
-  return { toolPermissionMode: mode, savedAt: value.savedAt || Date.now() };
 }
 
 export function createClientPreferences(storage) {
@@ -58,21 +45,6 @@ export function createClientPreferences(storage) {
 
     savePinnedSessions(sessionIds) {
       return storage.setItem(storageKeys.pinnedSessions, JSON.stringify(sessionIds));
-    },
-
-    loadSessionModes(normalizeToolPermissionMode) {
-      const stored = parseObject(storage, storageKeys.sessionModes);
-      const modes = Object.fromEntries(Object.entries(stored).flatMap(
-        ([sessionId, value]) => {
-          const restored = restoreSessionMode(value, normalizeToolPermissionMode);
-          return restored ? [[sessionId, restored]] : [];
-        },
-      ));
-      return Object.assign(Object.create(null), modes);
-    },
-
-    saveSessionModes(modes) {
-      return storage.setItem(storageKeys.sessionModes, JSON.stringify(modes));
     },
 
     loadLastToolPermissionMode(normalizeToolPermissionMode) {

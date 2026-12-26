@@ -113,7 +113,7 @@ test("request projection adds only applicable guidance without probing or changi
       expect(other).toEqual(beforeOther);
       expect(operation.input.required).toEqual(before.input.required);
       expect(operation.fixedParams).toEqual(before.fixedParams);
-      expect(operation.effect).toBe(before.effect);
+      expect(operation).not.toHaveProperty("effect");
       expect(operation.approval).toBe(before.approval);
     }
   }

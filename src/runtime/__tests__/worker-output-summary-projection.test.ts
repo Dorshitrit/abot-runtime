@@ -359,7 +359,7 @@ async function fixture(options: {
     await commit(ledger, {
       authority: "runtime", type: "settle_capability_execution", callId: call.callId,
       executionId: ledger.current().state.capabilityExecutions.at(-1)!.executionId,
-      outcome: "succeeded", observedEffect: "observation", outcomeFingerprint: "succeeded",
+      outcome: "succeeded", outcomeFingerprint: "succeeded",
       summary: options.summary ?? OUTPUT, content: REFERENCE, exactResult,
     });
     if (index === 0) firstRevision = ledger.current().revision;

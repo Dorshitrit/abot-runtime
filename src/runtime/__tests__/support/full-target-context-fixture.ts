@@ -53,7 +53,7 @@ export async function fullTargetContextFixture(
       effect: "mutation", controls: EMPTY_WORKER_CAPABILITY_CONTROLS_SCHEMA },
       execute: async () => {
         await writeFile(join(root, "incidental.txt"), INCIDENTAL_SOURCE);
-        return { outcome: "succeeded", observedEffect: "mutation", summary: "An earlier artifact exists.",
+        return { outcome: "succeeded", summary: "An earlier artifact exists.",
           references: [{ kind: "tool_target", target: "incidental.txt" }] };
       } }],
   });

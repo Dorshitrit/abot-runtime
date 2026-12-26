@@ -30,7 +30,7 @@ afterEach(async () => {
 async function writeProject(directory: string, marker: string): Promise<void> {
   await mkdir(join(directory, "src"), { recursive: true });
   await Promise.all([
-    writeFile(join(directory, "needle.txt"), `needle ${marker}\n`),
+    writeFile(join(directory, "needle.json"), JSON.stringify({ [`needle ${marker}`]: true })),
     writeFile(
       join(directory, "marker.json"),
       JSON.stringify({ [marker]: true }),
@@ -70,14 +70,7 @@ async function createFixture() {
     modelGatewayUrl: "http://127.0.0.1:1",
     requestRunner: { configPath: join(root, "request-runner.json") },
     plugins: {
-      allow: [
-        "local_search",
-        "inspect_project",
-        "inspect_json",
-        "inspect_code_outline",
-        "system_probe",
-        "dev_view",
-      ],
+      allow: ["local_search", "system_probe"],
     },
     paths: {
       rootDir: root,
@@ -111,6 +104,10 @@ async function createFixture() {
   };
 }
 
+function searchProjectMarker(path: string): ToolCall {
+  return { tool: "local_search", params: { path, query: "Only", mode: "content" } };
+}
+
 describe("bundled plugins with request-scoped working directories", () => {
   test.each(["names", "content"] as const)(
     "%s search stays inside the nested request project and returns reusable paths",
@@ -128,12 +125,12 @@ describe("bundled plugins with request-scoped working directories", () => {
       expect(search.content).not.toContain("project-a/");
       expect(search.content).not.toContain("project-b");
       const returnedPath = search.content.match(
-        /^- (needle\.txt)(?::1:.*)?$/m,
+        /^- (needle\.json)(?::1:.*)?$/m,
       )?.[1];
-      expect(returnedPath).toBe("needle.txt");
+      expect(returnedPath).toBe("needle.json");
       const read = await a.execute({
-        tool: "dev_view",
-        params: { path: returnedPath },
+        tool: "local_search",
+        params: { path: returnedPath, query: "needle", mode: "content" },
       });
       expect(read.ok).toBe(true);
       expect(read.content).toContain("needle projectAOnly");
@@ -141,46 +138,29 @@ describe("bundled plugins with request-scoped working directories", () => {
     },
   );
 
-  test("project inspection keeps its tree and manifests inside the request root", async () => {
+  test("project search keeps nested files and manifests inside the request root", async () => {
     const { a } = await createFixture();
     const result = await a.execute({
-      tool: "inspect_project",
-      params: { path: ".", depth: 2 },
+      tool: "local_search",
+      params: { path: ".", query: "Only", mode: "content" },
     });
     expect(result).toMatchObject({
       ok: true,
-      data: {
-        location: "agent_work",
-        target: ".",
-        tree: {
-          directories: ["src"],
-          files: ["marker.json", "needle.txt", "package.json", "src/app.ts"],
-        },
-        manifests: [
-          {
-            file: "package.json",
-            name: "projectAOnly",
-            scripts: ["projectAOnly"],
-          },
-        ],
-      },
+      data: { logicalRoot: ".", itemCount: 4 },
     });
+    for (const file of ["marker.json", "needle.json", "package.json", "src/app.ts"]) {
+      expect(result.content).toContain(`- ${file}:1:`);
+    }
+    expect(result.content).toContain("projectAOnly");
+    expect(result.content).not.toContain("projectBOnly");
     expect(result.content).not.toContain("sibling-trap");
     expect(result.content).not.toContain("configuredOnly");
-    const read = await a.execute({
-      tool: "dev_view",
-      params: { path: "src/app.ts" },
-    });
-    expect(read.ok).toBe(true);
-    expect(read.content).toContain("projectAOnly");
   });
 
-  test.each([
-    { tool: "inspect_json", params: { path: "marker.json" } },
-    { tool: "inspect_code_outline", params: { path: "src/app.ts" } },
-  ])(
-    "$tool isolates concurrent requests sharing one loaded registry",
-    async (call) => {
+  test.each(["marker.json", "src/app.ts"])(
+    "%s isolates concurrent requests sharing one loaded registry",
+    async (path) => {
+      const call = searchProjectMarker(path);
       const { config, a, b, ordinary } = await createFixture();
       const beforeConfig = JSON.stringify(config);
       const beforeCwd = process.cwd();
@@ -196,7 +176,7 @@ describe("bundled plugins with request-scoped working directories", () => {
       ].entries()) {
         expect(results[index]).toMatchObject({
           ok: true,
-          data: { location: "agent_work", path: call.params.path },
+          data: { logicalRoot: path, itemCount: 1 },
         });
         expect(results[index]!.content).toContain(marker);
         for (const other of [
@@ -216,50 +196,26 @@ describe("bundled plugins with request-scoped working directories", () => {
 
   test("explicit workspace paths retain their configured namespace during a project request", async () => {
     const { a } = await createFixture();
-    const calls: ToolCall[] = [
-      {
-        tool: "local_search",
-        params: { path: "workspace", query: "needle", mode: "names" },
-      },
-      { tool: "inspect_project", params: { path: "workspace" } },
-      { tool: "inspect_json", params: { path: "workspace/marker.json" } },
-      {
-        tool: "inspect_code_outline",
-        params: { path: "workspace/src/app.ts" },
-      },
-    ];
-    const [search, project, json, outline] = await Promise.all(
-      calls.map((call) => a.execute(call)),
-    );
+    const search = await a.execute({
+      tool: "local_search",
+      params: { path: "workspace", query: "needle", mode: "names" },
+    });
     expect(search).toMatchObject({
       ok: true,
       data: { logicalRoot: "workspace", itemCount: 1 },
     });
-    expect(search!.content).toContain("- workspace/needle.txt");
-    expect(project).toMatchObject({
-      ok: true,
-      data: {
-        location: "workspace",
-        target: "workspace",
-        manifests: [{ name: "workspaceOnly" }],
-      },
-    });
-    expect(json).toMatchObject({
-      ok: true,
-      data: { location: "workspace", path: "workspace/marker.json" },
-    });
-    expect(json!.content).toContain("workspaceOnly");
-    expect(outline).toMatchObject({
-      ok: true,
-      data: { location: "workspace", path: "workspace/src/app.ts" },
-    });
-    expect(outline!.content).toContain("workspaceOnly");
-    const read = await a.execute({
-      tool: "dev_view",
-      params: { path: "workspace/needle.txt" },
-    });
-    expect(read.ok).toBe(true);
-    expect(read.content).toContain("needle workspaceOnly");
+    const needle = search.content.match(/^- (workspace\/needle\.json)$/m)?.[1];
+    expect(needle).toBe("workspace/needle.json");
+    const paths = [needle!, "workspace/marker.json", "workspace/src/app.ts", "workspace/package.json"];
+    await Promise.all(paths.map(async (path) => {
+      const result = await a.execute(searchProjectMarker(path));
+      expect(result).toMatchObject({
+        ok: true,
+        data: { logicalRoot: path, itemCount: 1 },
+      });
+      expect(result.content).toContain("workspaceOnly");
+      expect(result.content).not.toContain("projectAOnly");
+    }));
   });
 
   test("disk probes use request-relative paths and preserve the default host root", async () => {
@@ -298,24 +254,16 @@ describe("bundled plugins with request-scoped working directories", () => {
 
   test("direct plugin calls without execution context keep the configured fallback", async () => {
     const { registry } = await createFixture();
-    const calls: ToolCall[] = [
-      {
-        tool: "local_search",
-        params: { path: "needle.txt", query: "needle", mode: "content" },
-      },
-      { tool: "inspect_json", params: { path: "marker.json" } },
-      { tool: "inspect_code_outline", params: { path: "src/app.ts" } },
-    ];
-    const implementations = registry.getImplementations();
-    for (const call of calls) {
-      const result = await implementations[call.tool]!(call.params);
-      expect(result.ok).toBe(true);
+    const search = registry.getImplementations().local_search!;
+    for (const path of ["needle.json", "marker.json", "src/app.ts", "package.json"]) {
+      const result = await search(searchProjectMarker(path).params);
+      expect(result).toMatchObject({
+        ok: true,
+        data: { logicalRoot: path, itemCount: 1 },
+      });
       expect(result.content).toContain("configuredOnly");
+      expect(result.content).not.toContain("projectAOnly");
+      expect(result.content).not.toContain("projectBOnly");
     }
-    const orientation = await implementations.inspect_project!({ path: ".", depth: 0 });
-    expect(orientation).toMatchObject({
-      ok: true,
-      data: { manifests: [{ file: "package.json", name: "configuredOnly", scripts: ["configuredOnly"] }] },
-    });
   });
 });

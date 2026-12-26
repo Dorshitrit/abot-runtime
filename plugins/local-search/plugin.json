@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "local-search",
   "version": "0.1.0",
-  "description": "Search filenames and file contents within configured agent-work and workspace roots.",
+  "description": "Find files by file name, folder name or content within configured agent-work and workspace roots.",
   "extensions": {
     "ai.abot.compatibility": { "version": 1, "runtimePlatforms": ["linux", "darwin", "win32"] },
     "ai.abot.runtime": {
@@ -12,9 +12,7 @@
       "capabilities": {
         "local_search": {
           "searchKeywords": ["documents", "locate", "grep"],
-          "description": "Search filenames and/or textual file contents beneath the configured agent work directory or explicit workspace sources. The result is bounded and read-only; it never searches outside configured agent data roots.",
-          "routingCapability": "filesystem_inspection",
-          "developmentRoles": ["inspect"],
+          "description": "Find files by file name, folder name or text in the agent work directory or configured workspace sources. Search is bounded and read-only.",
           "eventPresentation": {
             "metadata": {
               "query": { "param": "query", "kind": "string" },
@@ -33,12 +31,18 @@
               "param": "path",
               "base": "worker_working_directory",
               "default": "."
+            },
+            {
+              "operationId": "search_file_names",
+              "param": "path",
+              "base": "worker_working_directory",
+              "default": "."
             }
           ],
           "skills": ["local_search_skill"],
           "operations": {
             "search_local_files": {
-              "summary": "Find bounded filename or exact-content matches beneath the current Worker root. Omit path or use '.' for that root; use only relative subpaths (or workspace/... when configured).",
+              "summary": "Find files by file name, folder name or exact text. Omit path or use '.' for the current Worker root. Use only relative subpaths or workspace/... when configured.",
               "outputChannels": {"text": "content", "data": "metadata"},
               "input": {
                 "type": "object",
@@ -69,7 +73,21 @@
                 },
                 "required": ["query"]
               },
-              "effect": "read_only",
+              "approval": "request_policy"
+            },
+            "search_file_names": {
+              "protocol": "local_name_search_v1",
+              "summary": "Find matching visible filenames beneath the authorized working directory without reading file contents.",
+              "fixedParams": { "name_lookup": true },
+              "input": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "query": { "type": "string", "minLength": 1, "maxLength": 120 },
+                  "path": { "type": "string", "minLength": 1, "maxLength": 4096 }
+                },
+                "required": ["query"]
+              },
               "approval": "request_policy"
             }
           }

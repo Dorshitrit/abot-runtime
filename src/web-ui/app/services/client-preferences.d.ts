@@ -2,7 +2,6 @@ import type { ConversationReasoningPreferences } from "./conversation-reasoning-
 import type { ToolPermissionMode } from "../lib/tool-permission-mode.js";
 
 type PreferenceMap = Record<string, unknown>;
-type SessionModeMap = Record<string, Record<string, unknown>>;
 type SessionSidebarPreferences = {
   archivedSessionIds: string[];
   orderedSessionIds: string[];
@@ -25,8 +24,6 @@ export declare function createClientPreferences(storage: PreferenceStorage): Con
   saveCollapsedProjectIds(environmentId: string, ids: readonly string[]): void | Promise<unknown>;
   loadPinnedSessions(): string[];
   savePinnedSessions(sessionIds: readonly string[]): void | Promise<unknown>;
-  loadSessionModes(normalize: (value: unknown) => ToolPermissionMode): SessionModeMap;
-  saveSessionModes(modes: SessionModeMap): void | Promise<unknown>;
   loadLastToolPermissionMode(normalize: (value: unknown) => ToolPermissionMode): ToolPermissionMode;
   saveLastToolPermissionMode(mode: ToolPermissionMode): void | Promise<unknown>;
   loadModelPreferences(): {

@@ -1,13 +1,11 @@
 import { expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
-import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/contracts.js";
 import { compactContinuation, readCompactionEnvelope } from "./support/semantic-compaction-contract-fixture.js";
 import { semanticCompactionReplacementSlots } from "./support/semantic-compaction-replacement-fixture.js";
-import { createRetainedResultFixture } from "./support/retained-result-fixture.js";
+import { createRetainedResultFixture, saveDigest } from "./support/retained-result-fixture.js";
 import { runExecutionAgentResponse } from "../steps/execution-agent/response-run.js";
 import { buildExecutionAgentResponseInput } from "../steps/execution-agent/response-input.js";
 import { buildExecutionCapabilityResultSource, createExecutionResultSourceInputProjection } from "../steps/execution-agent/capability-result-context.js";
-import { resolveExecutionResultBudget } from "../steps/execution-agent/capability-result-budget.js";
 import { runExecutionAgentDecision } from "../steps/execution-agent/run.js";
 import { parseExecutionAgentDecisionOutput } from "../steps/execution-agent/decision-parsing.js";
 import { applyRunNote, projectRunNotes } from "../steps/execution-agent/run-notes.js";
@@ -17,12 +15,14 @@ import { resultRefFor } from "../steps/execution-agent/result-range-source.js";
 import { runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
 
 const diagnostic = "diagnosis at the end of the retained stream";
+const savedOutput = "row of saved text\n".repeat(2_500);
 const manifestKind = "runtime_retained_result_ranges_v1";
 const lookupKind = "runtime_retained_result_lookup_v1";
 
-async function settledFixture(clipped: boolean) {
+async function settledFixture(compacted: boolean, stdout = compacted ? savedOutput : "x") {
   const f = await createRetainedResultFixture({ ok: false, error: "failed", content: "Receipt.",
-    stdout: clipped ? "row of saved text\n".repeat(2_500) : "x", stderr: diagnostic });
+    stdout, stderr: diagnostic });
+  if (compacted) saveDigest(f);
   const options = { head: f.head, call: f.call, steeringSnapshot: f.steering.snapshot(),
     allowPlanner: false, allowAuditor: false, includeTitle: false, includeAcknowledgement: false };
   return { f, options };
@@ -32,11 +32,14 @@ test("a direct line selection reaches the next decision and the response without
   const { f, options } = await settledFixture(true);
   const before = buildExecutionAgentInput(f.request, options);
   const manifest = runtimeCapsule(before.messages, manifestKind);
-  const [source] = manifest?.sources as { resultRef: string }[];
+  const [source] = manifest?.sources as { resultRef: string; channels: { shown: number }[] }[];
   expect(before.contract.allowResultRange).toBe(true);
-  expect(JSON.stringify(before.messages)).not.toContain(diagnostic);
+  expect(source!.channels.map(row => row.shown)).toEqual([0, 0, 0]);
   const select = { action: "read_result_lines", resultRef: source!.resultRef, field: "stderr", startLine: 0, endLine: 0 };
-  f.invoke.mockImplementationOnce(async () => ({ text: JSON.stringify({ decision: select }), meta: {} }));
+  f.invoke.mockImplementationOnce(async ({ messages }) => {
+    expect(JSON.stringify(messages)).not.toContain(diagnostic);
+    return { text: JSON.stringify({ decision: select }), meta: {} };
+  });
   f.invoke.mockImplementationOnce(async ({ messages }) => {
     expect(runtimeCapsule(messages, lookupKind)).toMatchObject({ status: "read", text: diagnostic, startLine: 0, endLine: 0 });
     return { text: JSON.stringify({ decision: { action: "respond" } }), meta: {} };
@@ -55,14 +58,19 @@ test("a direct line selection reaches the next decision and the response without
   expect(runtimeCapsule(buildExecutionAgentResponseInput(f.request, newSteering).messages, lookupKind)).toBeUndefined();
 });
 
-test("a field omitted in full remains distinguishable from an empty stream in the compactor input", async () => {
-  const { f, options } = await settledFixture(true);
+test("a long result reaches both the decision and the compactor with its last stream intact", async () => {
+  const { f, options } = await settledFixture(false, savedOutput);
+  const input = buildExecutionAgentInput(f.request, options);
+  expect(input.contract.allowResultRange).toBeUndefined();
+  expect(runtimeCapsule(input.messages, manifestKind)).toBeUndefined();
+  const raw = input.messages.find(message => message.role === "tool" && message.toolCallId === f.executionId)!;
   const source = buildExecutionCapabilityResultSource(f.head, f.head.state.capabilityExecutions[0]!);
-  const project = createExecutionResultSourceInputProjection(f.head, options.call.callId, resolveExecutionResultBudget(f.request));
-  const view = JSON.parse(JSON.parse(project(source).content).content).result;
-  expect(view.adapterResult.result.stderr).toBe("");
-  expect(view.presentation.clippedFields).toContainEqual({ field: "stderr", shown: 0, total: diagnostic.length });
-  expect(JSON.parse(JSON.parse(source.content).content).result.adapterResult.result.stderr).toBe(diagnostic);
+  const project = createExecutionResultSourceInputProjection(f.head, options.call.callId);
+  for (const message of [raw, JSON.parse(project(source).content), JSON.parse(source.content)]) {
+    const view = JSON.parse(message.content).result;
+    expect(view.adapterResult.result).toMatchObject({ stdout: savedOutput, stderr: diagnostic });
+    expect(view.presentation).toBeUndefined();
+  }
 });
 
 test("ordinary tool evidence carries neither a saved range offer nor selected findings", async () => {
@@ -145,20 +153,6 @@ test.each(["search_result_text", "read_result_lines", "grouped search"])("the fi
   }
   expect(f.ledger.current()).toBe(f.head);
 });
-
-function saveDigest(f: Awaited<ReturnType<typeof createRetainedResultFixture>>, requestId = f.request.requestId, digest = "Report inspected.") {
-  const store = f.request.contextCompactionStore!;
-  const source = buildExecutionCapabilityResultSource(f.head, f.head.state.capabilityExecutions[0]!);
-  const scopeId = `role:supervisor:${f.call.callId}:continuation`;
-  store.registerSources([source]);
-  store.commit({ kind: "runtime_semantic_compaction_checkpoint_v2", scopeId, requestId,
-    roleId: f.call.roleId, callId: f.call.callId, sourceRevision: f.head.revision,
-    currentRequestFingerprint: hash(f.request.prompt), objectiveFingerprint: hash(f.request.prompt),
-    contextLane: "role_continuation", allowedConsumers: ["execution.decision", "execution.response"],
-    sourceDigests: [{ sourceRef: source.sourceRef, sourceFingerprint: source.sourceFingerprint, digest }],
-    continuation: compactContinuation({ currentState: "Report inspected.", nextStep: "Verify the diagnostic." }) });
-  return store.get(scopeId);
-}
 
 test("the EA receives only the compacted source index, with note actions absent and canonical lookup intact", async () => {
   const { f, options } = await settledFixture(false);
@@ -332,6 +326,7 @@ test("different requests returning the same saved lines show only the latest rep
 test("overlapping reads preserve both uncovered ends, line endings and independent fields", async () => {
   const lines = ["same\r\n", "same\r\n", "\r\n", "🙂\n", "tail\n"];
   const f = await createRetainedResultFixture({ stdout: lines.join("") + "padding\n".repeat(8000), stderr: lines.join("") });
+  saveDigest(f);
   const options = { head: f.head, call: f.call, steeringSnapshot: f.steering.snapshot(),
     allowPlanner: false, allowAuditor: false, includeTitle: false, includeAcknowledgement: false };
   const catalog = runtimeCapsule(buildExecutionAgentInput(f.request, options).messages, manifestKind)!;
@@ -456,6 +451,7 @@ test("only a consecutive replay is guarded, and it never becomes writer feedback
 
 test("a partial line never suggests skipping its missing tail", async () => {
   const f = await createRetainedResultFixture({ stdout: "🙂".repeat(30_000) + "\r\nsecond\n" });
+  saveDigest(f);
   const resultRef = resultRefFor(f.request.requestId, f.head.state.capabilityExecutions[0]!);
   const version = f.steering.snapshot().version;
   selectRetainedResultView(f.request, f.call, version, {

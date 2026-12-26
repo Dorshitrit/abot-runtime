@@ -20,12 +20,9 @@ const fixtures: Fixture[] = [];
 const sourceFact = "The selected source confirms observation 42.";
 const sourceDetail = "Uncompacted source detail. ".repeat(4_700);
 const sourceEnd = "END_OF_OVERSIZED_SOURCE";
-/**
- * SUPER's compactor reads the oversized source through its final slice, so its fact closes the source. The Execution
- * Agent is shown only the budgeted start of an oversized result, so its fact opens the source.
- */
+// The fact is available only after the compactor reaches the end of the result.
 const sourceBodies = {
-  "execution-agent-v1": `${sourceFact}\n${sourceDetail}\n${sourceEnd}`,
+  "execution-agent-v1": `${sourceDetail}\n${sourceEnd}\n${sourceFact}`,
   "supervisor-worker-v1": `${sourceDetail}\n${sourceFact}`,
 } as const;
 const boundInputs = {
@@ -41,11 +38,12 @@ function compactedOutput(input: CompactionInput) {
     input.newSources?.map((source) => source.sourceRef) ??
     (input.sourceSlice ? [input.sourceSlice.sourceRef] : []);
   expect(sourceRefs.length).toBeGreaterThan(0);
+  const finding = JSON.stringify(input).includes(sourceFact) ? sourceFact : "Only repeated source detail.";
   return JSON.stringify({
     continuation: {
       completed: ["Observed the selected source."],
       currentState: "The source is available.",
-      findings: [sourceFact],
+      findings: [finding],
       evidenceRefs: sourceRefs,
       artifacts: [],
       decisions: [],
@@ -54,7 +52,7 @@ function compactedOutput(input: CompactionInput) {
       blockers: [],
       nextStep: "Return the grounded result under the original assignment.",
     },
-    sourceDigests: semanticCompactionReplacementSlots(input, () => sourceFact),
+    sourceDigests: semanticCompactionReplacementSlots(input, () => finding),
   });
 }
 
@@ -166,9 +164,17 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     expect(tools.execute).toHaveBeenCalledOnce();
     expect(fixture.invokeRaw).not.toHaveBeenCalled();
 
-    // The Execution Agent's result budget shows only the start of the source, so nothing is compacted.
-    expect(compactInputs).toHaveLength(0);
-    if (policy === "supervisor-worker-v1") {
+    if (policy === "execution-agent-v1") {
+      expect(phases.indexOf("context.compact")).toBeGreaterThan(phases.indexOf("tool.settled"));
+      for (const input of compactInputs) expect(input.currentRequest).toBe(expectedAssignment);
+      const slices = compactInputs.flatMap(({ sourceSlice }) =>
+        sourceSlice?.sourceRef.startsWith("tool-result:") ? [sourceSlice] : []);
+      expect(slices.length).toBeGreaterThan(1);
+      expect(slices.at(-1)!.content).toContain(sourceFact);
+      const supplied = JSON.parse(slices.map(slice => slice.content).join(""));
+      expect(JSON.parse(supplied.content).result.adapterResult.result.content).toBe(sourceBody);
+    } else {
+      expect(compactInputs).toHaveLength(0);
       expect(superCompactInputs.length).toBeGreaterThan(0);
       expect(phases.findIndex(step => step.startsWith("super.compact."))).toBeGreaterThan(
         phases.indexOf("tool.settled"),
@@ -202,16 +208,10 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       .filter((call) => call.modelStep === resumedStep)
       .at(-1)!;
     const resumedContext = JSON.stringify(resumed.messages);
-    expect(resumedContext).toContain(
-      policy === "execution-agent-v1"
-        ? "runtime_result_window_v1"
-        : "runtime_semantic_compaction_checkpoint_v2",
-    );
+    expect(resumedContext).toContain("runtime_semantic_compaction_checkpoint_v2");
     expect(resumedContext).toContain(sourceFact);
     expect(resumedContext).not.toContain(sourceEnd);
-    expect(resumedContext.length).toBeLessThan(
-      policy === "execution-agent-v1" ? sourceBody.length : sourceBody.length / 2,
-    );
+    expect(resumedContext.length).toBeLessThan(sourceBody.length / 2);
     expect(rootCalls.at(-1)!.modelStep).toBe(`${prefix}.response`);
   },
   20_000,

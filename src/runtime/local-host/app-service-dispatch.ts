@@ -18,6 +18,7 @@ export const LOCAL_SESSION_METHODS = [
   "getSessionSnapshot",
   "getRequestReplayById",
   "updateSessionTitle",
+  "setSessionToolPermissionMode",
   "updateSessionRuntimeMode",
   "appendMessage",
   "appendContextEntry",

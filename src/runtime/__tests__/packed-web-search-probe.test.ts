@@ -46,7 +46,7 @@ describe("packed Web search transport fixture", () => {
       const assert = require("node:assert/strict");
       const fs = require("node:fs");
       const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
-      assert.equal(manifest.dependencies.htmlparser2, "10.0.0");
+      assert.equal(manifest.dependencies.htmlparser2, "11.0.0");
       const parser = require("htmlparser2");
       const document = parser.parseDocument(
         "<rss><channel><title>Fixture</title></channel></rss>", { xmlMode: true },

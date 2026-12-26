@@ -84,7 +84,7 @@ test("plain refs retain exact target binding and cannot authorize protected or u
   const context = contextFrom();
   const shown = readEntryData(buildConversationMemoryAuthoringPlainTextMessage(context).content);
   const proposal = { content: "An independently supported update.", tags: [], score: 91,
-    reason: "Fresh user evidence.", reinforced: true, explicitRequestQuote: null };
+    reason: "Fresh user evidence.", reinforced: true, explicitlyRequested: false, sourceRef: null };
   const parsed = parseConversationMemoryCandidates([
     { ...proposal, target: shown[0]!.ref },
     { ...proposal, target: shown[1]!.ref },
@@ -135,6 +135,10 @@ test("restored canonical knowledge rebuilds the plain view without lookup or reb
   expect(readEntryData(buildConversationMemoryAuthoringPlainTextMessage(context).content))
     .toEqual(readEntryData(buildConversationMemoryAuthoringPlainTextMessage(contextFrom()).content));
   expect(context.targets.get("k1")).toEqual(KNOWLEDGE.entries[0]);
+  const plain = buildConversationMemoryAuthoringPlainTextMessage(context);
+  expect(context.sources).toHaveLength(2);
+  expect(plain.content).toContain(JSON.stringify(context.sources));
+  expect(JSON.parse(context.message.content).currentUserSources).toEqual(context.sources);
   expect(context.userMessages.at(-1)).toBe("Remember that I now prefer shorter answers.");
   expect(JSON.stringify(saved)).toBe(savedBytes);
   expect(f.memory.retrieve).toHaveBeenCalledOnce();
@@ -154,7 +158,7 @@ test("EA direct answer receives one plain reference before the single active use
     expect(referenceIndex).toBeLessThan(messages.findIndex(({ role, content }) => role === "user" && content === f.request.prompt));
     return { text: JSON.stringify({ decision: { action: "respond", response: "Complete answer.",
       memoryCandidates: [{ content: "Updated fact.", tags: [], target: "k1",
-        score: 91, reason: "Fresh support.", reinforced: true, explicitRequestQuote: null }] } }), meta: {} };
+        score: 91, reason: "Fresh support.", reinforced: true, explicitlyRequested: false, sourceRef: null }] } }), meta: {} };
   });
   const result = await runRequestRunner(f.request);
   expect(result.output).toBe("Complete answer.");

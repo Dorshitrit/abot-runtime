@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { parseRequestRunnerConfig } from "../src/runtime/config/runner/versioned-config.js";
+import { MODEL_STEPS } from "../src/shared/model-steps.js";
 
 import {
   buildModelConfig,
@@ -150,7 +151,7 @@ function printHelp(commandMode: RuntimeSetupCommandMode): void {
       getAddModelUsage(commandMode),
       "",
       "Adds one model profile without replacing existing providers or profiles.",
-      "--default selects the new profile as the request-runner default; it does not remove existing configuration.",
+      "--default also switches response steps that use the previous default. Other step mappings stay unchanged.",
     ].join("\n"),
   );
 }
@@ -187,10 +188,23 @@ function readConfigMap(parent: JsonObject, key: string): JsonObject {
 
 function selectDefaultProfile(
   runnerConfig: JsonObject,
+  runnerConfigPath: string,
   profile: string,
 ): JsonObject {
+  const previous = parseRequestRunnerConfig(runnerConfig, runnerConfigPath).models.defaults;
   const models = readConfigMap(runnerConfig, "models");
   const defaults = readConfigMap(models, "defaults");
+  // Compare normalized IDs but keep sparse and legacy files in their original shape.
+  const steps = { ...readConfigMap(defaults, "steps") };
+  for (const step of [
+    MODEL_STEPS.SUPERVISOR_RESPONSE,
+    MODEL_STEPS.WORKER_RESULT,
+    MODEL_STEPS.EXECUTION_RESPONSE,
+  ]) {
+    if (Object.hasOwn(steps, step) && previous.steps[step] === previous.profileId) {
+      steps[step] = profile;
+    }
+  }
   return {
     ...runnerConfig,
     models: {
@@ -198,6 +212,7 @@ function selectDefaultProfile(
       defaults: {
         ...defaults,
         profileId: profile,
+        steps,
       },
     },
   };
@@ -236,9 +251,9 @@ export async function runAddRuntimeModel(
       join(resolveRuntimePackageRoot(import.meta.dirname), MODEL_TEMPLATE_FILE),
     ),
   ]);
-  if (options.setDefault) {
-    parseRequestRunnerConfig(runnerConfig, runnerConfigPath);
-  }
+  const nextRunnerConfig = options.setDefault
+    ? selectDefaultProfile(runnerConfig, runnerConfigPath, options.profile)
+    : runnerConfig;
   const merged = mergeRuntimeModelAddition(runtimeConfig, {
     profileId: options.profile,
     providerId: options.provider,
@@ -246,9 +261,6 @@ export async function runAddRuntimeModel(
     profile: { configRef: `./models/${options.profile}.config.json` },
     baseUrl: options.baseUrl,
   });
-  const nextRunnerConfig = options.setDefault
-    ? selectDefaultProfile(runnerConfig, options.profile)
-    : runnerConfig;
   const modelConfig = buildModelConfig(
     modelTemplate,
     options.provider,

@@ -252,7 +252,6 @@ describe("Execution Agent request runner", () => {
       });
       return {
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Observed exact.txt.",
         content: "exact-file-content",
         references: Object.freeze([
@@ -331,7 +330,7 @@ describe("Execution Agent request runner", () => {
             result: {
               executionId: "capability-execution-1",
               capabilityId: observeDescriptor.capabilityId,
-              outcome: "succeeded", observedEffect: "observation",
+              outcome: "succeeded",
               adapterResult: {
                 kind: "generic_capability_result_v1",
                 authority: "capability_adapter",
@@ -339,7 +338,6 @@ describe("Execution Agent request runner", () => {
                 ok: true,
                 payload: {
                   outcome: "succeeded",
-                  observedEffect: "observation",
                   summary: "Observed exact.txt.",
                   content: "exact-file-content",
                 },
@@ -512,7 +510,6 @@ describe("Execution Agent request runner", () => {
       });
       return {
         outcome: "succeeded" as const,
-        observedEffect: "mutation" as const,
         summary: "Edited exact.txt.",
         content: "exact-refinement-evidence",
       };

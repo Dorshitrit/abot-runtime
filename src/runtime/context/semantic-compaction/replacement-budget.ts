@@ -1,14 +1,14 @@
 import type { ModelStep } from "../../../shared/model-steps.js";
 import { resolveModelContextAdmission } from "../../model/model-context-budget.js";
+import { resolveAvailableInputTokens } from "../request-context-budget.js";
 import type { SemanticCompactionSourceIdentity } from "./contracts.js";
 import type { SemanticCompactionGenerationParams } from "./generation-contracts.js";
 
 import {
   assertInheritedCompactionSourceDigests,
   resolvePriorCompactionSourceDigests,
+  retainedCompactionDigests,
 } from "./inherited-source-digests.js";
-
-const CHECKPOINT_CONTEXT_WINDOW_SHARE = 0.3;
 
 /** A shared checkpoint must fit every declared consumer, starting with its caller. */
 export function prepareReplacementCompactionBudget(
@@ -17,8 +17,14 @@ export function prepareReplacementCompactionBudget(
   completeSource = true,
 ) {
   assertInheritedCompactionSourceDigests(params);
-  const expectedSources = Object.freeze(
-    [...resolvePriorCompactionSourceDigests(params), ...sources].map(
+  const prior = resolvePriorCompactionSourceDigests(params);
+  const retained = retainedCompactionDigests(params);
+  if (params.previous && retained.some(({ sourceRef, sourceFingerprint }) =>
+    !params.request.contextCompactionStore?.materializeSource(sourceRef, sourceFingerprint))) {
+    throw new Error("context_compaction_source_binding_required");
+  }
+  const outputSources = Object.freeze(
+    (retained.length ? sources : [...prior, ...sources]).map(
       ({ sourceRef, sourceFingerprint }) =>
         Object.freeze({ sourceRef, sourceFingerprint }),
     ),
@@ -56,11 +62,13 @@ export function prepareReplacementCompactionBudget(
       distinctAdmissions.set(measurementIdentity, entry);
   }
   const consumers = Object.freeze([...distinctAdmissions.values()]);
-  const generationTarget = params.checkpointTarget?.sourceCount === expectedSources.length
+  const generationTarget = params.checkpointTarget?.sourceCount === prior.length + sources.length
     ? params.checkpointTarget.tokens
     : Infinity;
   return Object.freeze({
-    expectedSources,
+    // EA writes only new keys. Admission still measures the assembled checkpoint.
+    retained,
+    outputSources,
     checkConsumerCapacity: completeSource ? params.checkCheckpointCapacity : undefined,
     checkpointTokenAllowance: Math.min(
       generationTarget,
@@ -89,9 +97,8 @@ function resolveConsumerBudget(
       ? { modelPolicy: params.request.modelPolicy }
       : {}),
   });
-  const checkpointTokenAllowance = Math.floor(
-    admission.budget.contextWindowTokens * CHECKPOINT_CONTEXT_WINDOW_SHARE,
-  );
+  // A future consumer's full input is only known when it is assembled.
+  const checkpointTokenAllowance = resolveAvailableInputTokens(admission.budget);
   if (checkpointTokenAllowance < 1)
     throw new Error("context_compaction_token_allowance_invalid");
   return Object.freeze({ consumer, admission, checkpointTokenAllowance });

@@ -52,6 +52,25 @@ describe("explicit memory candidate supersession", () => {
     expect(snapshot.records).toHaveLength(1);
   });
 
+  it("consuming a candidate cannot transfer ownership of a hand-edited record to chat", async () => {
+    const f = await fixture();
+    const { record } = await f.memory.create({
+      content: "Original wording.", tags: [], source: "management_api", context: f.context,
+    });
+    await f.memory.update({
+      id: record.id, expectedUpdatedAt: record.updatedAt, context: f.context,
+      content: f.proposal.content.toUpperCase(), tags: ["manual"],
+    });
+    const before = await f.repository.read();
+    const result = await f.memory.processCandidates({ candidates: [f.proposal], context: f.context });
+    expect(result).toMatchObject({ available: true, acceptedCount: 1 });
+    const after = await f.repository.read();
+    expect(after.learningCandidates).toEqual([]);
+    expect(after.records).toEqual(before.records);
+    expect(after.vectors).toEqual(before.vectors);
+    expect(await f.memory.listSessionMemories!(f.context.sessionId)).toEqual([]);
+  });
+
   it.each(["revised", "removed"])("rejects a candidate %s during embedding without committing the new memory", async (change) => {
     const f = await fixture();
     const embed = f.embed.getMockImplementation()!;

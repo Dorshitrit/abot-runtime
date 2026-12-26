@@ -24,12 +24,10 @@ type CompletionAssessmentStatus =
 
 export type ReviewerAuditCoverage = Readonly<{
   requiresGapVerdict: boolean;
-  completionEvidenceRefCount: number;
 }>;
 
 export function createReviewerAuditCoverageSchema(
   snapshot: ReviewerReviewSnapshot,
-  options: Readonly<{ minimumCompletionEvidenceRefs: number }>,
 ): Record<string, unknown> {
   const evidenceRefs = snapshot.evidence.map(({ evidenceRef }) => evidenceRef);
   return exactObject({
@@ -47,7 +45,7 @@ export function createReviewerAuditCoverageSchema(
       status: enumString(COMPLETION_ASSESSMENT_STATUSES),
       evidenceRefs: {
         type: "array",
-        minItems: options.minimumCompletionEvidenceRefs,
+        minItems: 0,
         maxItems: evidenceRefs.length,
         items: enumString(evidenceRefs),
       },
@@ -78,18 +76,16 @@ export function parseReviewerAuditCoverage(
     snapshot,
     issues,
   );
-  const completionAssessment = parseCompletionAssessment(
+  const completionStatus = parseCompletionAssessment(
     record.completionAssessment,
     snapshot,
     issues,
   );
-  if (!evidenceAssessment || !completionAssessment) return undefined;
+  if (!evidenceAssessment || !completionStatus) return undefined;
 
   return Object.freeze({
     requiresGapVerdict:
-      evidenceAssessment.hasContradiction ||
-      completionAssessment.status !== "satisfied",
-    completionEvidenceRefCount: completionAssessment.evidenceRefCount,
+      evidenceAssessment.hasContradiction || completionStatus !== "satisfied",
   });
 }
 
@@ -173,10 +169,7 @@ function parseCompletionAssessment(
   value: unknown,
   snapshot: ReviewerReviewSnapshot,
   issues: ReviewerDecisionValidationIssue[],
-): Readonly<{
-  status: CompletionAssessmentStatus;
-  evidenceRefCount: number;
-}> | undefined {
+): CompletionAssessmentStatus | undefined {
   const record = asRecord(value);
   if (!record) {
     issues.push(
@@ -202,7 +195,7 @@ function parseCompletionAssessment(
       ),
     );
   }
-  const evidenceRefCount = parseEvidenceRefs(
+  parseEvidenceRefs(
     record.evidenceRefs,
     snapshot,
     "decision.audit.completionAssessment.evidenceRefs",
@@ -213,9 +206,7 @@ function parseCompletionAssessment(
     "decision.audit.completionAssessment.finding",
     issues,
   );
-  return isCompletionAssessmentStatus(status)
-    ? Object.freeze({ status, evidenceRefCount })
-    : undefined;
+  return isCompletionAssessmentStatus(status) ? status : undefined;
 }
 
 function parseEvidenceRefs(
@@ -223,10 +214,10 @@ function parseEvidenceRefs(
   snapshot: ReviewerReviewSnapshot,
   path: string,
   issues: ReviewerDecisionValidationIssue[],
-): number {
+): void {
   if (!Array.isArray(value) || value.length > snapshot.evidence.length) {
     issues.push(issue("reviewer_audit_evidence_refs_invalid", path));
-    return 0;
+    return;
   }
   const allowed = new Set(
     snapshot.evidence.map(({ evidenceRef }) => evidenceRef),
@@ -243,7 +234,6 @@ function parseEvidenceRefs(
       seen.add(entry);
     }
   });
-  return seen.size;
 }
 
 function parseFinding(

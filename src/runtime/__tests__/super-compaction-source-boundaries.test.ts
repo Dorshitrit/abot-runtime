@@ -122,7 +122,8 @@ test("repeated measured-window tool cycles skip only intermediate merge calls an
       expect(digest.digest.length).toBeLessThan(400);
       expect(digest.digest).not.toContain("RAW_");
     }
-    expect(checkpointTokens(candidate)).toBeLessThanOrEqual(4_800);
+    const { outputReserveTokens, safetyReserveTokens } = f.request.runnerConfig.context;
+    expect(checkpointTokens(candidate)).toBeLessThanOrEqual(16_000 - outputReserveTokens - safetyReserveTokens);
     expect(f.checkpointMeasurements.at(-1)).toBe(checkpointTokens(candidate));
     expect(f.request.contextCompactionStore!.get(f.params.scopeId)).toEqual(previous);
     f.request.contextCompactionStore!.commit(candidate);

@@ -17,10 +17,16 @@ export type ContextCompactionIdentity = Readonly<{
   modelInvocationScope?: string;
 }>;
 
-/** One external lifecycle; stage and persistence detail stays in bounded debug data. */
+type CommittedStage = Pick<
+  ModelStepContextCompactionPreparation,
+  "scopeId" | "sourceRevision" | "coveredSourceCount"
+> & Readonly<{ compactionScope: ModelStepCompactionScope }>;
+
+/** One external lifecycle with one receipt per confirmed checkpoint. */
 export class ContextCompactionDiagnostics {
   private observationVersion = 0;
   private state: "pending" | "open" | "closed" = "pending";
+  private readonly committedStages: CommittedStage[] = [];
 
   constructor(
     private readonly identity: ContextCompactionIdentity,
@@ -77,23 +83,27 @@ export class ContextCompactionDiagnostics {
     });
   }
 
-  complete(
-    assessment: RequestMessagesBudgetAssessment,
-    firstCommitted: Readonly<{
-      compactionScope: ModelStepCompactionScope;
-      preparation: ModelStepContextCompactionPreparation;
-    }>,
+  recordCommit(
+    compactionScope: ModelStepCompactionScope,
+    { scopeId, sourceRevision, coveredSourceCount }: ModelStepContextCompactionPreparation,
   ): void {
+    this.committedStages.push({ compactionScope, scopeId, sourceRevision, coveredSourceCount });
+  }
+
+  get committedScopes(): ModelStepCompactionScope[] {
+    return this.committedStages.map((stage) => stage.compactionScope);
+  }
+
+  complete(assessment: RequestMessagesBudgetAssessment): void {
     this.state = "closed";
     this.onEvent?.("context.compaction.completed", {
       ...this.base(),
       stage: "context_compaction",
       phase: "completed",
       reason: this.reason,
-      compactionScope: firstCommitted.compactionScope,
-      scopeId: firstCommitted.preparation.scopeId,
-      sourceRevision: firstCommitted.preparation.sourceRevision,
-      coveredSourceCount: firstCommitted.preparation.coveredSourceCount,
+      // Existing consumers read the first checkpoint at the top level.
+      ...this.committedStages[0],
+      committedStages: this.committedStages,
       afterInputTokens: resolveRequestBudgetInputTokens(assessment.budget),
       afterUsedContextPercent: assessment.budget.usedContextPercent,
     });
@@ -102,15 +112,17 @@ export class ContextCompactionDiagnostics {
   fail(error: unknown, reason: string, extra: Record<string, unknown>): void {
     const issueCode = compactionIssueCode(error);
     this.trace("failed", { reason, issueCode, ...extra });
-    this.closeWithoutCheckpoint("failed", { reason, compactionScope: this.firstScope, issueCode });
-  }
-
-  private closeWithoutCheckpoint(phase: "failed" | "completed", details: Record<string, unknown>): void {
     if (this.state !== "open") return;
     this.state = "closed";
     try {
-      this.onEvent?.(`context.compaction.${phase}`, {
-        ...this.base(), stage: "context_compaction", phase, ...details,
+      this.onEvent?.("context.compaction.failed", {
+        ...this.base(),
+        stage: "context_compaction",
+        phase: "failed",
+        reason,
+        compactionScope: this.firstScope,
+        issueCode,
+        committedStages: this.committedStages,
       });
     } catch (deliveryError: unknown) {
       // Diagnostic delivery must not interrupt admission or replace its original failure.

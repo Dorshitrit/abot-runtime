@@ -134,12 +134,11 @@ describe("public plugin SDK", () => {
         fallbackMessage: "Inspection failed",
         operation: "Inspection",
       }),
-    ).toMatchObject({
+    ).toEqual({
       ok: false,
       errorCode: "runtime_tool_path_symlink_escape",
       error: "runtime_tool_path_symlink_escape",
       content: "Inspection failed: runtime_tool_path_symlink_escape",
-      producedNewInformation: false,
     });
     const unknown = failureFromError(new Error("secret physical detail"), {
       fallbackCode: "inspect_failed",
@@ -154,12 +153,15 @@ describe("public plugin SDK", () => {
   });
 
   it("creates complete success results without inventing progress", () => {
+    expect(successResult({ content: "done" })).toEqual({ ok: true, content: "done" });
     expect(
-      successResult({ content: "done", data: { hasData: true, itemCount: 1 } }),
+      successResult({
+        content: "done", data: { hasData: true, itemCount: 1 },
+        progress: true, producedNewInformation: false,
+      }),
     ).toEqual({
       ok: true,
       content: "done",
-      producedNewInformation: true,
       data: { hasData: true, itemCount: 1 },
     });
   });
@@ -173,7 +175,6 @@ describe("public plugin SDK", () => {
     ).toMatchObject({
       ok: false,
       errorCode: "plugin_result_too_large",
-      producedNewInformation: false,
     });
 
     const cyclic: Record<string, unknown> = {};
@@ -181,7 +182,6 @@ describe("public plugin SDK", () => {
     expect(successResult({ content: "done", data: cyclic })).toMatchObject({
       ok: false,
       errorCode: "plugin_result_not_json_safe",
-      producedNewInformation: false,
     });
   });
 

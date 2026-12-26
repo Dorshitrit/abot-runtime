@@ -22,7 +22,7 @@ function readSelection(narrow: boolean) {
     selectionControls: { path: filename, ...(narrow ? { start_line: 2, end_line: 2 } : {}) } };
 }
 
-type Receipt = Pick<RequestToolResult, "capabilityId" | "outcome" | "observedEffect" | "adapterResult">;
+type Receipt = Pick<RequestToolResult, "capabilityId" | "outcome" | "adapterResult">;
 
 function editSelection(result: Receipt) {
   const read = result.adapterResult;
@@ -115,7 +115,7 @@ test.each([
 
   await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: "Finished." });
   expect(bytesAfterFailure).toEqual(originalBytes);
-  expect(failedEdit).toMatchObject({ capabilityId: "edit_text", outcome: "failed", observedEffect: "none",
+  expect(failedEdit).toMatchObject({ capabilityId: "edit_text", outcome: "failed",
     adapterResult: { kind: "runtime_capability_rejection_v1", stage: "before_external_execution", code,
       message: expect.stringContaining(cause) } });
   expect(failedEdit?.adapterResult).toMatchObject({ message: expect.stringContaining("No file was written.") });
@@ -125,7 +125,8 @@ test.each([
     expect(failedEdit?.adapterResult).toMatchObject({ message: "The file author input exceeded its input budget. No file was written." });
   }
   expect(authoredSources).toEqual(failure === "input" || failure === "compaction input"
-    ? ["Change this.\r\n"] : [contents, "Change this.\r\n"]);
-  expect(recoveredEdit).toMatchObject({ capabilityId: "edit_text", outcome: "succeeded", observedEffect: "mutation" });
+    ? ["Change this.\r\n"] : failure === "output"
+      ? [contents, contents, "Change this.\r\n"] : [contents, "Change this.\r\n"]);
+  expect(recoveredEdit).toMatchObject({ capabilityId: "edit_text", outcome: "succeeded" });
   expect(await readFile(target)).toEqual(Buffer.from(contents.replace("Change this.\r\n", replacement)));
 });

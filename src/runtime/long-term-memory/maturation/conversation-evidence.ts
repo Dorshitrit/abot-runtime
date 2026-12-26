@@ -4,7 +4,7 @@ import type { LearningReviewCause } from "./contracts.js";
 export function assertConversationReviewCause(cause: LearningReviewCause | undefined, now: number): void {
   if (cause?.kind !== "conversation_memory_review") return;
   const evidence = cause.evidence;
-  if (!evidence || !isIdentifier(evidence.sourceSessionId) || !isIdentifier(evidence.sourceRequestId))
+  if (!evidence || !isConversationIdentifier(evidence.sourceSessionId) || !isConversationIdentifier(evidence.sourceRequestId))
     throw new Error("learning_conversation_evidence_invalid");
   if (!/^[a-f0-9]{64}$/u.test(evidence.evidenceDigest)) throw new Error("learning_conversation_evidence_invalid");
   const timestamp = Date.parse(evidence.observedAt);
@@ -12,6 +12,6 @@ export function assertConversationReviewCause(cause: LearningReviewCause | undef
     throw new Error("learning_conversation_evidence_expired");
 }
 
-function isIdentifier(value: unknown): value is string {
+export function isConversationIdentifier(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= 256;
 }

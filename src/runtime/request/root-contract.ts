@@ -58,7 +58,6 @@ type RootContractAction =
       objective: string;
       acknowledgement?: string;
       title?: string;
-      workingDirectory?: string;
       workerCapabilityScope?: RoleCallWorkerCapabilityScope;
     }>
   | Readonly<{
@@ -110,17 +109,10 @@ export type RootContractDecision = RootContractAction &
 
 export type RootContractDecisionOutcome = Readonly<{
   interaction?: UserInteractionProposal;
-  /** Bound by the contract to the current accepted invocation, never restored from history. */
-  nestedOperationAdmission?: RootNestedOperationAdmission;
   decision: RootContractDecision;
   steeringVersion: number;
   /** Ephemeral authoring bound to this accepted decision and steering version. */
   memoryCandidates?: readonly MemoryCandidate[];
-}>;
-
-export type RootNestedOperationAdmission = Readonly<{
-  capabilityId: string;
-  admittedOperationIds: readonly string[];
 }>;
 
 export type RootContractAdapter<TRequest> = Readonly<{

@@ -18,6 +18,26 @@ const scope = { environmentId: "prod", sessionId: "conversation" };
 const item = { waitForRequestId: "first", text: "Next instruction", attachments: [], agentMode: "reasoning", toolPermissionMode: "ask", modelPreference: null };
 
 describe("installation-owned Web UI state", () => {
+  test("discards old per-chat grants without importing them or resetting other workspace state", async () => {
+    const { root, store } = await fixture();
+    const { state } = await store.transaction((draft) => {
+      draft.preferences["abot-web.lastToolPermissionMode"] = "full_access";
+      draft.preferences["abot-web.sessionModels"] = JSON.stringify({ conversation: "chosen" });
+      changeClientQueue(draft, { action: "enqueue", scope, item });
+    });
+    const key = "abot-web.sessionModes";
+    const value = JSON.stringify({ conversation: { toolPermissionMode: "full_plus", savedAt: 1 } });
+    await writeFile(store.path, JSON.stringify({ ...state, preferences: { ...state.preferences, [key]: value } }));
+
+    const restarted = new WebClientStateStore(root);
+    expect((await restarted.transaction(() => null)).state).toEqual(state);
+    await expect(restarted.transaction((draft) => updatePreference(draft.preferences, {
+      key, before: null, value,
+    }))).rejects.toMatchObject({ code: "invalid_preferences" });
+    await restarted.transaction((draft) => { draft.introductionSeen = true; });
+    expect(JSON.parse(await readFile(store.path, "utf8")).preferences).toEqual(state.preferences);
+  });
+
   testPersistence("merges independent conversation changes from two writers and rejects conflicting changes", async () => {
     const { root, store } = await fixture();
     const other = new WebClientStateStore(root);

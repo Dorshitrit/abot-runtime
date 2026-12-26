@@ -77,8 +77,7 @@ function fixture(listModels: (environment: string) => Promise<Record<string, unk
       agentModeButton: element(), agentModeMenu: element(),
     },
     preferences: {
-      loadPinnedSessions: () => [], loadSessionModes: () => ({}),
-      saveSessionModes: vi.fn(), loadLastToolPermissionMode: () => "ask",
+      loadPinnedSessions: () => [], loadLastToolPermissionMode: () => "ask",
       saveLastToolPermissionMode: vi.fn(),
       loadModelPreferences: () => ({ sessionModels: {}, lastModelByEnvironment: {} }),
       saveModelPreferences: vi.fn(),

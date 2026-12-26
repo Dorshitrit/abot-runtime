@@ -39,13 +39,14 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
       const before = fixture.counts[0]!.messages.filter(
         ({ content }) => content === capsule.content,
       );
-      // The existing presentation phase does not receive the decision's clock capsule.
-      expect(before).toEqual(response ? [] : [capsule]);
-      expect(
-        fixture.rootInputs[0]!.filter(
-          ({ content }) => content === capsule.content,
-        ),
-      ).toEqual(before);
+      // The decision phase and the answer phase each receive the request's clock capsule once.
+      expect(before).toEqual([capsule]);
+      expect(fixture.rootInputs.length).toBeGreaterThan(0);
+      for (const rootInput of fixture.rootInputs) {
+        expect(
+          rootInput.filter(({ content }) => content === capsule.content),
+        ).toEqual(before);
+      }
       const activeCompactors = fixture.modelInputs.filter(({ step, messages }) => {
         if (policy === "execution-agent-v1")
           return step === "context.compact" && messages.some(({ content }) =>
@@ -58,7 +59,12 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
           baseCapsule.sourceAuthority === "settled_evidence";
       });
       expect(activeCompactors.length).toBeGreaterThan(0);
-      expect(JSON.stringify(activeCompactors)).not.toContain(
+      // No compaction input holds the capsule, whether it compacts active evidence or history.
+      const compactors = fixture.modelInputs.filter(
+        ({ step }) => step === "context.compact" || step.startsWith("super.compact."),
+      );
+      expect(compactors.length).toBeGreaterThanOrEqual(activeCompactors.length);
+      expect(JSON.stringify(compactors)).not.toContain(
         temporalContext.currentDateTime,
       );
       expect(fixture.request.temporalContext).toEqual(temporalContext);

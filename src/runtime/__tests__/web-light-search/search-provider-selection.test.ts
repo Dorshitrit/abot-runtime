@@ -56,7 +56,7 @@ describe("Web search provider selection and compatibility", () => {
       expect(result).toMatchObject({
         ok: false,
         errorCode,
-        producedNewInformation: false,
+        content: expect.stringMatching(/\S/),
       });
       expect(get).toHaveBeenCalledTimes(attempts);
       for (const [request] of get.mock.calls) {
@@ -88,8 +88,7 @@ describe("Web search provider selection and compatibility", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      producedNewInformation: false,
-      data: { hasData: false },
+      data: { hasData: false, itemCount: 0 },
     });
     expect(get).toHaveBeenCalledOnce();
     expect(new URL(get.mock.calls[0]![0].url).hostname).toBe(
@@ -127,8 +126,9 @@ describe("Web search provider selection and compatibility", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      producedNewInformation: true,
       data: {
+        hasData: true,
+        itemCount: 1,
         eventMeta: {
           urls: [discoveredUrl],
           lightSearch: { provider: "light" },
@@ -176,7 +176,7 @@ describe("Web search provider selection and compatibility", () => {
     expect(searched).toMatchObject({
       ok: false,
       errorCode: "web_search_configuration_invalid",
-      producedNewInformation: false,
+      content: expect.stringMatching(/\S/),
     });
     expect(get).toHaveBeenCalledOnce();
   });
@@ -207,7 +207,7 @@ describe.each(["", "configured-brave-key"])(
       const result = await plugin.handlers.web_search!(params);
       expect(result).toMatchObject({
         ok: false,
-        producedNewInformation: false,
+        content: expect.stringMatching(/\S/),
       });
       expect(result.errorCode).not.toBe("web_search_configuration_invalid");
       expect(get).not.toHaveBeenCalled();

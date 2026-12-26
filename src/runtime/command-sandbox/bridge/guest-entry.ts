@@ -47,7 +47,7 @@ async function serveGuest(): Promise<void> {
         data: change.after === null ? null : Buffer.from(change.after).toString("base64")});
     }
     await writeFrame(process.stdout, {type: "done", exitCode: result.exitCode, timedOut: Boolean(result.timedOut),
-      omitted: result.omitted, directories: result.directories});
+      omitted: result.omitted, exclusions: result.exclusions, directories: result.directories});
   } finally {
     clearTimeout(timeout);
     process.removeListener("SIGTERM", disconnect);

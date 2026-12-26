@@ -72,7 +72,7 @@ test.each(providers)("%s keeps the initial decision strict before and after the 
 });
 
 test.each(providers)("%s sends the shared schema after a single-tool and a multi-tool search", async (provider) => {
-  for (const query of ["list_skills", "edit text"]) {
+  for (const query of ["list_skills", "create reminder"]) {
     const { fixture, decisionTool } = await createWireFixture(provider);
     await fixture.establishWorkingDirectory(".");
     const head = await fixture.search(query);

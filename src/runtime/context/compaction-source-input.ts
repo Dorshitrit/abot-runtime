@@ -1,3 +1,5 @@
+import { visibleStoredReceipt } from "../orchestration/role-calls/legacy-result-receipt.js";
+import { visibleChildResultMessage } from "./child-own-execution-closing.js";
 import { normalizeCapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
 import { createCapabilityResultCompactionSource } from "./capability-result-compaction-source.js";
 import { projectVisibleExecutionEvidence } from "./execution-result-window.js";
@@ -26,7 +28,9 @@ export function projectCompactionSourceInput(
   )
     throw new Error("context_compaction_source_content_mismatch");
   const content =
-    projectRegisteredReceiptInput(source) ??
+    projectStoredChildInput(source) ??
+    projectStoredSupervisorReceiptInput(source) ??
+    projectReceiptInput(source) ??
     projectSupervisionSourceInput(source);
   if (content === undefined) return source;
   return Object.freeze({
@@ -36,17 +40,34 @@ export function projectCompactionSourceInput(
   });
 }
 
-function projectRegisteredReceiptInput(
+function projectStoredChildInput(source: SemanticCompactionSource): string | undefined {
+  if (!source.sourceRef.startsWith("child-result:") || !source.content.includes("succeededMutationCount")) return;
+  const message = readStoredSourceMessage(source);
+  const visible = visibleChildResultMessage(message);
+  return visible === message ? undefined : JSON.stringify(visible);
+}
+
+function projectStoredSupervisorReceiptInput(source: SemanticCompactionSource): string | undefined {
+  if (!source.sourceRef.startsWith("supervisor-receipt:")) return undefined;
+  let record: Record<string, unknown> | undefined;
+  try { record = readRecord(JSON.parse(source.content)); } catch { return undefined; }
+  if (record?.kind !== "runtime_supervisor_tool_receipt_source_v1") return undefined;
+  const receipt = readRecord(record.receipt);
+  if (!receipt || !Object.hasOwn(receipt, "observedEffect")) return undefined;
+  return JSON.stringify({ ...record, receipt: visibleStoredReceipt(receipt) });
+}
+
+function projectReceiptInput(
   source: SemanticCompactionSource,
 ): string | undefined {
-  const receipt = readCanonicalRegisteredReceipt(source);
+  const receipt = readCanonicalReceipt(source);
   if (!receipt) return undefined;
-  const singleCopy = projectVisibleExecutionEvidence(receipt);
+  const singleCopy = projectVisibleExecutionEvidence(visibleStoredReceipt(receipt));
   if (singleCopy === receipt) return undefined;
   return JSON.stringify(singleCopy);
 }
 
-function readCanonicalRegisteredReceipt(
+function readCanonicalReceipt(
   source: SemanticCompactionSource,
 ): RequestToolResult | undefined {
   let value: unknown;
@@ -62,8 +83,6 @@ function readCanonicalRegisteredReceipt(
     return undefined;
   const adapter = normalizeCapabilityAdapterResult(record.adapterResult);
   if (!adapter.ok) return undefined;
-  if (adapter.value.kind !== "registered_tool_execution_result_v1")
-    return undefined;
   const receipt = value as RequestToolResult;
   if (createCapabilityResultCompactionSource(receipt).content !== source.content)
     return undefined;
@@ -123,14 +142,14 @@ function projectSupervisionEntryInput(value: unknown): unknown {
     ...receipt,
     adapterResult: evidence.adapterResult,
   });
-  const candidate = readCanonicalRegisteredReceipt({
+  const candidate = readCanonicalReceipt({
     sourceRef:
       typeof receipt.executionId === "string" ? receipt.executionId : "",
     sourceFingerprint: createSemanticCompactionSha256Fingerprint(content),
     content,
   });
   if (!candidate) return value;
-  const projected = projectVisibleExecutionEvidence(candidate);
+  const projected = projectVisibleExecutionEvidence(visibleStoredReceipt(candidate));
   if (projected === candidate) return value;
   const { adapterResult, ...singleCopy } = projected;
   return { ...entry, evidence: { ...evidence, adapterResult, receipt: singleCopy } };

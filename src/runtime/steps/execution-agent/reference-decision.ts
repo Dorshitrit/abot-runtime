@@ -14,7 +14,7 @@ export function referenceDecision(
   request: RequestExecutionScope, input: ExecutionAgentInput, scope: ExecutionCapabilityScope,
   action: ReferenceTextAction | undefined, hasBoundScope: boolean,
 ) {
-  if (!action || scope.remainingExecutions <= 0 || scope.codeModeOperationIds.length) return;
+  if (!action || scope.remainingExecutions <= 0) return;
   const provider = resolveRequestWorkerCapabilities(request).provider;
   const authorized = hasBoundScope ? scope.authorizedCapabilities : provider.getDescriptors();
   const operation = resolveReferenceOperation(action, authorized, provider.getAvailableTools?.());
@@ -40,8 +40,8 @@ export function referenceDecision(
 export function refinementCapabilities(
   input: ExecutionAgentInput, operation: CapabilityDescriptor | undefined,
 ) {
-  const additions = [input.contract.skillRead?.reader, operation].filter(
-    (item): item is CapabilityDescriptor => item !== undefined && !input.capabilities.includes(item),
+  const additions = [input.contract.skillRead?.reader, operation, ...(input.contract.localSearch ?? [])].filter(
+    (item): item is CapabilityDescriptor => item !== undefined && !input.capabilities.some(tool => tool.capabilityId === item.capabilityId),
   );
   return additions.length ? [...input.capabilities, ...additions] : input.capabilities;
 }

@@ -20,15 +20,15 @@ import {
 import {
   type WorkerCapabilityBinding,
   type WorkerCapabilityAssignmentProvenance,
-  type WorkerCapabilityControls,
   type WorkerCapabilityDescriptor,
 } from "../../../orchestration/worker-capabilities/index.js";
-import type { WorkerCapabilityAffordance } from "../capability-affordances.js";
+import type { CapabilityAffordance } from "../../capability-affordances.js";
 import type { WorkerCapabilityCatalogProjection } from "../capability-catalog.js";
 import type { WorkerCapabilitySelectionRejection } from "../capability-selection-rejection.js";
 import {
   projectWorkerDecisionCallIdentity,
   type WorkerDecision,
+  type WorkerOperationSelection,
   type WorkerDecisionDiagnosticContext,
   type WorkerResultAuthorSource,
 } from "../contracts.js";
@@ -80,30 +80,14 @@ export type WorkerDecisionCapabilityResumeSource =
       | Readonly<{ executionIds: readonly string[] }>
     );
 
-export type WorkerSelectedCapabilityExecution = Readonly<{
-  capabilityId: string;
-  intent: string;
-  authoringObjective?: string;
-  selectionControls?: WorkerCapabilityControls;
-  guidance: string;
-}>;
+export type WorkerSelectedCapabilityExecution = WorkerOperationSelection &
+  Readonly<{ guidance: string }>;
 
 export type WorkerSelectedCapabilityBatchExecution = Readonly<{
-  invocations: readonly Readonly<{
-    capabilityId: string;
-    intent: string;
-    authoringObjective?: string;
-    selectionControls?: WorkerCapabilityControls;
-    guidance: string;
-  }>[];
+  invocations: readonly WorkerSelectedCapabilityExecution[];
 }>;
 
-export type WorkerPendingCapabilitySelection = Readonly<{
-  capabilityId: string;
-  intent: string;
-  authoringObjective?: string;
-  selectionControls?: WorkerCapabilityControls;
-}>;
+export type WorkerPendingCapabilitySelection = WorkerOperationSelection;
 
 export type WorkerPendingCapabilityBatchSelection =
   readonly WorkerPendingCapabilitySelection[];
@@ -146,7 +130,7 @@ export type PreparedWorkerCanonicalState = Readonly<{
 
 export type PreparedWorkerDecisionContract = Readonly<{
   availableCapabilityIds: readonly string[];
-  availableCapabilityAffordances: readonly WorkerCapabilityAffordance[];
+  availableCapabilityAffordances: readonly CapabilityAffordance[];
   capabilitiesAvailable: boolean;
   sessionArtifactPathSelectionDeferred: boolean;
   capabilitySelectionRejection: WorkerCapabilitySelectionRejection | undefined;

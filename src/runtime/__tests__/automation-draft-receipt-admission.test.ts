@@ -58,7 +58,7 @@ const metadataPlan = { version: 1, commands: [{ mutation: {
 
 function envelope(content: string, references: readonly { kind: "tool_target"; target: string }[] = []) {
   return { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { ok: true, content, producedNewInformation: true, tool: "automation_builder", progress: false,
+    result: { ok: true, content, tool: "automation_builder",
       data: { mutationEvidence: true, currentStateEvidence: true } },
     ...(references.length ? { references } : {}),
   };
@@ -75,7 +75,7 @@ describe("automation draft receipt admission", () => {
     const before = await f.drafts.get(saved.automationId);
     const rejected = await f.write(2, saved);
     expect(rejected).toMatchObject({ ok: false, error: "automation_authoring_receipt_too_large",
-      producedNewInformation: false, data: { mutationEvidence: false } });
+      data: { mutationEvidence: false } });
     expect(JSON.parse(rejected.content)).toMatchObject({ code: "automation_authoring_receipt_too_large",
       maxResultBytes: CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES });
     expect(await f.drafts.get(saved.automationId)).toEqual(before);
@@ -100,7 +100,7 @@ describe("automation draft receipt admission", () => {
     expect(JSON.parse(result.content)).toMatchObject({ code: "automation_authoring_receipt_too_large",
       maxResultBytes: CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES, message: expect.any(String) });
     expect(normalizeCapabilityAdapterResult({ kind: "registered_tool_execution_result_v1",
-      authority: "registered_plugin", status: "executed", result: { ...result, tool: "automations", progress: false } }).ok).toBe(true);
+      authority: "registered_plugin", status: "executed", result: { ...result, tool: "automations" } }).ok).toBe(true);
     expect(await f.drafts.get(id)).toEqual(third.draft);
     expect(f.commits()).toBe(3);
   });
@@ -160,7 +160,7 @@ describe("automation draft receipt admission", () => {
       implementations: { automation_builder: async () => prepared },
     });
     const exactResult = captureRegisteredToolResult({ status: "executed", effect: "mutating", result: executed, completionActions: [] });
-    const final = attachTargetReferences({ outcome: "succeeded", observedEffect: "mutation", summary: "Saved", exactResult }, references);
+    const final = attachTargetReferences({ outcome: "succeeded", summary: "Saved", exactResult }, references);
     expect(Buffer.byteLength(JSON.stringify(final.exactResult))).toBe(CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES);
     expect(executed.content).toBe(prepared.content);
     expect(normalizeCapabilityAdapterResult(final.exactResult).ok).toBe(true);

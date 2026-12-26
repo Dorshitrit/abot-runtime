@@ -375,8 +375,6 @@ describe("web ui runtime onboarding", () => {
       },
       preferences: {
         loadPinnedSessions: vi.fn(() => []),
-        loadSessionModes: vi.fn(() => ({})),
-        saveSessionModes: vi.fn(),
         loadLastToolPermissionMode: () => "full_access",
         saveLastToolPermissionMode: vi.fn(),
         loadModelPreferences: vi.fn(() => ({

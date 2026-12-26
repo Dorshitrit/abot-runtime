@@ -54,7 +54,6 @@ export function validateCapabilityBatchDecision(
         record: invocationRecord,
         path,
         includesActionKey: false,
-        observationOnly: true,
         executionRequiresPendingInvocation: false,
         decisionPhase: context.decisionPhase,
         availableCapabilities: context.availableCapabilities,
@@ -64,7 +63,7 @@ export function validateCapabilityBatchDecision(
       issues,
     );
     if (
-      !canAcceptObservationBatchInvocation(
+      !canAcceptBatchInvocation(
         context,
         invocationRecord,
         invocation,
@@ -131,13 +130,13 @@ function hasAllowedCapabilityBatchSize(
   return invocations.length <= context.maxBatchCapabilityExecutions;
 }
 
-function canAcceptObservationBatchInvocation(
+function canAcceptBatchInvocation(
   context: DecisionValidationContext,
   invocationRecord: Record<string, unknown>,
   invocation: CapabilityInvocationValidation,
   pendingInvocation: PendingCapabilityInvocation | undefined,
 ): boolean {
-  if (invocation.selectedCapability?.effect !== "observation") return false;
+  if (!invocation.selectedCapability) return false;
   if (
     !pendingInvocation &&
     !hasValidGeneratedCapabilityIdentity(invocationRecord)
@@ -186,6 +185,7 @@ function projectAcceptedCapabilityInvocation(
     capabilityId,
     intent,
     ...(authoringObjective ? { authoringObjective } : {}),
+    ...(invocation.operationObjective ? { operationObjective: invocation.operationObjective } : {}),
     ...(invocation.selectionControls
       ? { selectionControls: invocation.selectionControls }
       : {}),

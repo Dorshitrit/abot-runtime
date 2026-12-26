@@ -23,21 +23,28 @@
   display: none;
 }
 
-.conversation-reasoning:not([open]) .thinking-body {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  max-height: 3.3em;
-  overflow: hidden;
-  mask-image: linear-gradient(to bottom, #000 40%, #0008 75%, transparent);
+/* Keep the last two lines in view even on first paint, resize and re-collapse. */
+.conversation-reasoning:not([open]) > summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  box-sizing: content-box;
+  max-height: 2lh;
+  overflow: clip;
 }
 
-.conversation-reasoning:not([open]) > summary::after {
-  content: "";
-  position: absolute;
-  inset: 1.65em 0 0;
-  pointer-events: none;
-  backdrop-filter: blur(0.6px);
+.conversation-reasoning:not([open]) > summary:not(:focus-visible) {
+  mask-image: linear-gradient(to top, #000 1.2lh, #0005 2.1lh);
+}
+
+.conversation-reasoning:not([open]) .thinking-body {
+  flex: none;
+}
+
+.conversation-reasoning:not([open]) .thinking-body pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-block: 0;
 }
 
 :is(.markdown-body, .thinking-body) {
@@ -172,7 +179,13 @@
   white-space: inherit;
 }
 
-:is(.markdown-body, .thinking-body) a {
+.markdown-body .session-reference {
+  all: unset;
+  cursor: pointer;
+  white-space: normal;
+}
+
+:is(.markdown-body, .thinking-body) :is(a, .session-reference) {
   color: var(--accent-strong);
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -186,13 +199,13 @@
     text-decoration-color 120ms ease;
 }
 
-:is(.markdown-body, .thinking-body) a:hover {
+:is(.markdown-body, .thinking-body) :is(a, .session-reference):hover {
   color: var(--text-strong);
   background: var(--accent-soft);
   text-decoration-color: currentColor;
 }
 
-:is(.markdown-body, .thinking-body) a:focus-visible,
+:is(.markdown-body, .thinking-body) :is(a, .session-reference):focus-visible,
 .markdown-table-scroll:focus-visible,
 .message-link-preview:focus-visible {
   outline: 2px solid var(--accent-strong);

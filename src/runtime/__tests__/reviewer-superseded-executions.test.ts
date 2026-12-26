@@ -7,8 +7,9 @@ import { issueWorkerReportBinding } from "../orchestration/role-calls/worker-rep
 import { createRequestRoleCallPolicy } from "../request/role-call-policy.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { REVIEWER_MAX_EVIDENCE } from "../steps/reviewer-decision/contracts.js";
-import { projectReviewerFinalEvidence, type ReviewerEvidenceCandidate } from "../steps/reviewer-decision/final-evidence.js";
+import { estimateContentTokens, projectReviewerFinalEvidence, type ReviewerEvidenceCandidate } from "../steps/reviewer-decision/final-evidence.js";
 import { createReviewerDecisionFormat } from "../steps/reviewer-decision/format.js";
+import { projectReviewerModelContext } from "../steps/reviewer-decision/model-context.js";
 import { projectReviewerReviewSnapshot } from "../steps/reviewer-decision/projection.js";
 import { buildWorkerExecutionReport } from "../steps/worker-decision/execution-report.js";
 import { commitDependencyCommand } from "./support/super-dependency-observation-fixture.js";
@@ -16,8 +17,10 @@ import { commitDependencyCommand } from "./support/super-dependency-observation-
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
-async function reviewSupersededWrites() {
-  const requestId = "reviewer-superseded-writes";
+async function reviewSequentialWrites(details?: {
+  summary: string; changeSummary?: string; assessment?: { content: string; summary?: string };
+}) {
+  const requestId = "reviewer-sequential-writes";
   const objective = "Update and verify the assigned target.";
   const policy = createRequestRoleCallPolicy(resolveRequestExecutionPolicy("supervisor-worker-v1"));
   const ledger = createRoleCallLedger({ requestId, policy });
@@ -34,10 +37,14 @@ async function reviewSupersededWrites() {
       intent: objective, controlsJson: "{}" });
     const executionId = head.state.capabilityExecutions.at(-1)!.executionId;
     await commitDependencyCommand(ledger, { authority: "runtime", type: "settle_capability_execution",
-      callId: worker.callId, executionId, outcome: "succeeded", observedEffect: effect,
+      callId: worker.callId, executionId, outcome: "succeeded",
+      ...(change && details?.assessment),
       references: [{ kind: "tool_target", target: "shared-target" }],
       exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-        result: { ok: true, tool: capabilityId, content, ...(change ? { change: { content: change } } : {}),
+        result: { ok: true, tool: capabilityId, content, ...(change ? {
+          ...(details && { summary: details.summary }),
+          change: { content: change, ...(details?.changeSummary && { summary: details.changeSummary }) },
+        } : {}),
           progress: true, producedNewInformation: true } } });
     return executionId;
   }
@@ -65,27 +72,30 @@ async function reviewSupersededWrites() {
     summary, workerReportBinding })).state.results.at(-1)!;
   const call = (await commitDependencyCommand(ledger, { authority: "active_role", type: "open_child",
     callerCallId: "call-1", roleId: "reviewer", objective, dependencyResultRefs: [result.resultRef] })).state.calls.at(-1)!;
-  return { initial, previous, current, verification, project: (maxTokens: number) => projectReviewerReviewSnapshot({
+  return { initial, previous, current, verification, call, project: (maxTokens: number) => projectReviewerReviewSnapshot({
     requestId, requestObjective: objective, ledger, call, contentBudget: { maxTokens },
     contextCompactionStore: createRequestContextCompactionStore(), trace: false,
   }) };
 }
 
-test("a bound report can pass after a write supersedes both an observation and an older write", async () => {
-  const f = await reviewSupersededWrites();
+test("a bound report can pass with all original observations and writes", async () => {
+  const f = await reviewSequentialWrites();
   const snapshot = f.project(50_000);
-  expect(snapshot.evidence.map(row => row.evidenceRef)).toEqual([f.current, f.verification]);
-  expect(snapshot.evidence[0]).toMatchObject({
+  const allRefs = [f.initial, f.previous, f.current, f.verification];
+  expect(snapshot.evidence.map(row => row.evidenceRef)).toEqual(allRefs);
+  expect(snapshot.evidence[0]).toMatchObject({ summary: "Original contents" });
+  expect(snapshot.evidence[1]).toMatchObject({ summary: "Obsolete intermediate write" });
+  expect(snapshot.evidence[2]).toMatchObject({
     summary: "Updated contents",
     content: "Retained details of the effective write",
   });
-  expect(snapshot.evidence[1]).toMatchObject({ summary: "Verified final contents" });
-  expect(snapshot.evidence[1]).not.toHaveProperty("content");
+  expect(snapshot.evidence[3]).toMatchObject({ summary: "Verified final contents" });
+  expect(snapshot.evidence[3]).not.toHaveProperty("content");
   const fact = snapshot.facts[0]!;
   const report = JSON.parse(fact.summary + (fact.summaryContinuation ?? ""));
   expect(report.kind).toBe("reviewer_worker_report");
-  expect(report.supersededExecutions).toEqual({ [f.initial]: [f.current], [f.previous]: [f.current] });
-  expect(new Set(report.executionRefs)).toEqual(new Set([f.current, f.verification]));
+  expect(report).not.toHaveProperty("supersededExecutions");
+  expect(report.executionRefs).toEqual(allRefs);
   expect(report.assessment.evidenceRefs).toEqual([f.previous, f.verification]);
   expect(report).not.toHaveProperty("unavailableRefs");
   expect(JSON.stringify(report)).not.toContain("Obsolete intermediate write");
@@ -93,30 +103,93 @@ test("a bound report can pass after a write supersedes both an observation and a
   expect(JSON.stringify(createReviewerDecisionFormat(snapshot).schema)).toContain('"pass"');
 });
 
-test("when the replacement's content exceeds the budget, a superseded report cannot grant pass", async () => {
-  const f = await reviewSupersededWrites();
+test("a receipt over budget marks omissions and leaves the verdict to the Reviewer", async () => {
+  const f = await reviewSequentialWrites();
   const snapshot = f.project(0);
   expect(snapshot.evidence.find(row => row.evidenceRef === f.current)?.content).toBeUndefined();
   expect(snapshot.projectionComplete).toBe(false);
-  expect(JSON.stringify(createReviewerDecisionFormat(snapshot).schema)).not.toContain('"pass"');
+  expect(JSON.stringify(createReviewerDecisionFormat(snapshot).schema)).toContain('"pass"');
 });
 
-test("a multi-target write is superseded by both current writes even if one falls outside the evidence limit", () => {
+test("the reviewer sees distinct producer and change texts even with a separate assessment", async () => {
+  const f = await reviewSequentialWrites({
+    summary: "Producer summary", changeSummary: "Change overview",
+    assessment: { content: "Separate observation", summary: "Runtime summary" },
+  });
+  const snapshot = f.project(50_000);
+  const item = snapshot.evidence.find(row => row.evidenceRef === f.current)!;
+  expect(item.summary).toBe("Runtime summary");
+  expect(JSON.parse(item.content!)).toEqual({
+    content: "Updated contents", summary: "Producer summary",
+    change: "Retained details of the effective write", changeSummary: "Change overview",
+    assessment: "Separate observation",
+  });
+  const context = projectReviewerModelContext(snapshot, f.call);
+  const wire = [...context.referenceMessages.map(message => message.content), context.prompt].join("\n");
+  for (const text of [item.summary, ...Object.values<string>(JSON.parse(item.content!))]) {
+    expect(wire.split(text)).toHaveLength(2);
+  }
+  expect(snapshot.projectionComplete).toBe(true);
+  expect(JSON.stringify(createReviewerDecisionFormat(snapshot).schema)).toContain('"pass"');
+  const limited = f.project(0);
+  const fact = limited.facts[0]!;
+  expect(JSON.parse(fact.summary + (fact.summaryContinuation ?? "")).unavailableContentRefs).toContain(f.current);
+  expect(limited.projectionComplete).toBe(false);
+  expect(JSON.stringify(createReviewerDecisionFormat(limited).schema)).toContain('"pass"');
+});
+
+test("a continued summary retains both the tool result and the change exactly once", async () => {
+  const summary = "A".repeat(2_500);
+  const f = await reviewSequentialWrites({ summary, changeSummary: summary });
+  const snapshot = f.project(50_000);
+  const item = snapshot.evidence.find(row => row.evidenceRef === f.current)!;
+  const continued = JSON.parse(item.content!);
+  expect(item.summary + continued.summary.continuation).toBe(summary);
+  expect(JSON.parse(continued.originalContent)).toEqual({
+    content: "Updated contents", change: "Retained details of the effective write",
+  });
+  expect(snapshot.projectionComplete).toBe(true);
+});
+
+test.each([false, true])("receipt completeness follows available tokens (verified digest: %s)", (verified) => {
+  const content = "x".repeat(32_769);
+  const candidates: ReviewerEvidenceCandidate[] = [{
+    executionId: "oversize", outcome: "succeeded", summary: "Result", subjectRef: "call:worker", content,
+    ...(verified ? { verifiedCompactedSource: true } : {}),
+  }];
+  const cost = estimateContentTokens(content);
+  for (const maxTokens of [100_000, cost]) {
+    const full = projectReviewerFinalEvidence(candidates, { maxTokens });
+    expect(full.evidence[0]!.content).toBe(content);
+    expect(full.omittedContentChars).toBe(0);
+    expect(full.projectionComplete).toBe(true);
+  }
+  const result = projectReviewerFinalEvidence(candidates, { maxTokens: cost - 1 });
+  if (verified) {
+    expect(result.evidence[0]!.content).toBeUndefined();
+  } else {
+    expect(result.evidence[0]!.content).toContain("runtime projection omitted");
+    expect(estimateContentTokens(result.evidence[0]!.content!)).toBeLessThan(cost);
+  }
+  expect(result.omittedContentChars).toBeGreaterThan(0);
+  expect(result.projectionComplete).toBe(false);
+});
+
+test("a multi-target write stays distinct and the evidence limit marks omissions", () => {
   const write = (id: string, ...targets: string[]): ReviewerEvidenceCandidate => ({
-    executionId: id, outcome: "succeeded", observedEffect: "mutation", summary: id, subjectRef: "call:worker",
+    executionId: id, outcome: "succeeded", summary: id, subjectRef: "call:worker",
     references: targets.map(target => ({ kind: "tool_target", target })),
   });
   const writes = [write("old", "a", "b"), write("update-a", "a"), write("update-b", "b")];
   const budget = { maxTokens: 100_000 };
   const full = projectReviewerFinalEvidence(writes, budget);
   expect(full.projectionComplete).toBe(true);
-  expect(full.supersededExecutionRefs.get("old")).toEqual(["update-a", "update-b"]);
-  expect(full.evidence.map(row => row.evidenceRef)).toEqual(["update-a", "update-b"]);
+  expect(full.evidence.map(row => row.evidenceRef)).toEqual(["old", "update-a", "update-b"]);
 
   const extra = Array.from({ length: REVIEWER_MAX_EVIDENCE - 1 }, (_, i) => write("untargeted-" + i));
   const limited = projectReviewerFinalEvidence([...writes, ...extra], budget);
   expect(limited.projectionComplete).toBe(false);
-  expect(limited.supersededExecutionRefs).toEqual(full.supersededExecutionRefs);
+  expect(limited.evidence.some(row => row.evidenceRef === "old")).toBe(false);
   expect(limited.evidence.some(row => row.evidenceRef === "update-a")).toBe(false);
   expect(limited.evidence.some(row => row.evidenceRef === "update-b")).toBe(true);
 });

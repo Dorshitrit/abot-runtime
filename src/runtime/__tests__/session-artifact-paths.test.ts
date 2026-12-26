@@ -77,11 +77,11 @@ describe("session artifact path context", () => {
     const baseline = buildSessionArtifactPathsMessage(params)!;
     const supervisor = buildSessionArtifactPathsMessage({
       ...params,
-      applicability: "supervisor_objective_and_working_directory_reference_only",
+      applicability: "supervisor_objective_reference_only",
     })!;
     expect(JSON.parse(supervisor.message.content)).toEqual({
       ...JSON.parse(baseline.message.content),
-      applicability: "supervisor_objective_and_working_directory_reference_only",
+      applicability: "supervisor_objective_reference_only",
     });
   });
 

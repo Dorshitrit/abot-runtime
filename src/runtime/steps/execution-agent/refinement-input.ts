@@ -29,9 +29,11 @@ import {
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import { appendRequestSteeringContext } from "../../request/request-steering-context.js";
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
+import { projectCapabilityAffordances } from "../capability-affordances.js";
 import type { ExecutionAgentCapabilityInvocation } from "./contracts.js";
 import { projectSelectedControlsEvidence } from "./controls-evidence.js";
 import { withWriterLookups } from "./writer-lookup-evidence.js";
+import { createControlsLookup } from "./controls-lookup.js";
 import { buildExecutionRefinementStateMessage } from "./state-context.js";
 
 export type PendingExecutionRefinement = Readonly<{
@@ -121,6 +123,9 @@ export function buildExecutionControlsRefinementInput(
   if (previous && previous.sourceRevision > options.head.revision) {
     throw new Error("context_compaction_checkpoint_revision_invalid");
   }
+  const selectedCapabilities = Array.from(new Map(
+    options.pending.map(({ descriptor }) => [descriptor.capabilityId, descriptor]),
+  ).values());
   const assignment = JSON.stringify({
     kind: "runtime_execution_capability_refinement_v1",
     authority: "runtime_state",
@@ -128,13 +133,14 @@ export function buildExecutionControlsRefinementInput(
     requestSourceRef: requestSource.sourceRef,
     workingDirectory:
       options.workingDirectory ?? options.call.workingDirectory ?? null,
+    selectedCapabilityAffordances: projectCapabilityAffordances(selectedCapabilities),
     invocations: evidence.slots.map(({ guidance: _guidance, ...slot }) => slot),
   });
   const continuationMessages = evidence.messages;
   const filesystemMessage = buildRuntimeFilesystemScopeMessage({
     scope: request.workerCapabilities.filesystemScope,
     workingDirectory: options.workingDirectory ?? options.call.workingDirectory,
-    capabilities: options.pending.map(({ descriptor }) => descriptor),
+    capabilities: selectedCapabilities,
   });
   const baseReferenceMessages = Object.freeze([
     ...(filesystemMessage ? [filesystemMessage] : []),
@@ -194,6 +200,7 @@ export function buildExecutionControlsRefinementInput(
     onEvent: request.onEvent,
     deferCompactionFailure: true,
   });
+  const lookup = createControlsLookup(request, evidence, budget);
   const controller = createExecutionHistoryReferenceCompactionController(
     request, historyMemory,
     createModelStepCompactionController(request, {
@@ -204,6 +211,7 @@ export function buildExecutionControlsRefinementInput(
       },
       sourceRevision: options.head.revision,
       scopeId: evidence.scopeId,
+      projectCheckpointMessages: lookup.projectCheckpoint,
       consumer: CAPABILITY_CONTROLS_MODEL_STEP,
       hasVerifiedCompactedEvidence: evidence.hasVerifiedCompactedEvidence,
       allowedConsumers: Object.freeze([CAPABILITY_CONTROLS_MODEL_STEP]),
@@ -211,6 +219,7 @@ export function buildExecutionControlsRefinementInput(
   );
   return Object.freeze({
     messages: context.messages,
+    lookup,
     contextCompaction: withWriterLookups(request, options.call, options.steeringSnapshot.version, evidence, controller),
   });
 }

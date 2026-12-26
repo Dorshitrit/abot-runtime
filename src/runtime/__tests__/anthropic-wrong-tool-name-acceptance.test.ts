@@ -18,7 +18,7 @@ const policy = {
   defaults: { profileId: "test" },
 } as const;
 const validDecision = { decision: { action: "respond" } };
-const commandArgumentsOnly = { command: "cat evidence/source-01.md" };
+const commandArgumentsOnly = { command: "cat notes/overview.md" };
 
 beforeEach(() => {
   vi.stubEnv("ANTHROPIC_ACCEPTANCE_KEY", "fixture-only");

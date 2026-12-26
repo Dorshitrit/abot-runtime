@@ -4,7 +4,7 @@ import type {
   WorkerCapabilityAdapterResult,
   WorkerCapabilityPreparedExecution,
 } from "../../orchestration/worker-capabilities/index.js";
-import { normalizeCompletedAdapterExecution } from "../../orchestration/worker-capabilities/execution/adapter-result-normalization.js";
+import { restorePreparedRejectionResult } from "../../orchestration/worker-capabilities/execution/adapter-result-normalization.js";
 import { createPreparedWorkerInvocation } from "./prepared-execution.js";
 
 type Params = Parameters<typeof createPreparedWorkerInvocation>[0] & {
@@ -46,14 +46,8 @@ export async function restorePreparedWorkerInvocation<TContext>(
       !isRecord(snapshot.result)
     )
       throw invalid();
-    const raw = snapshot.result as WorkerCapabilityAdapterResult;
-    const normalized = normalizeCompletedAdapterExecution(
-      raw,
-      params.descriptor.effect,
-    );
-    if (!normalized.ok || normalized.execution.result.outcome !== "failed")
-      throw invalid();
-    const result = structuredClone(raw);
+    const result = restorePreparedRejectionResult(snapshot.result);
+    if (!result) throw invalid();
     return Object.freeze({
       actionFingerprint: snapshot.actionFingerprint,
       acceptedControls: snapshot.acceptedControls,
@@ -63,6 +57,7 @@ export async function restorePreparedWorkerInvocation<TContext>(
   }
   if (
     snapshot.kind !== "registered_worker_invocation_v1" ||
+    snapshot.normal?.source?.operationId !== params.projection.operation.operationId ||
     !Array.isArray(snapshot.selectedTargetReferences) ||
     !snapshot.selectedTargetReferences.every(
       (ref) =>

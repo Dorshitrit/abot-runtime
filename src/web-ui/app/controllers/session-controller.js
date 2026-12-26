@@ -18,6 +18,7 @@ export function createSessionController({
   state,
   dom,
   sessionActionsMenu,
+  sessionMemories,
   renderGroups = () => false,
   getDeletedProjectIds = () => [],
   shell,
@@ -114,6 +115,7 @@ export function createSessionController({
           <button class="session-action move-down-action" type="button" role="menuitem" tabindex="-1">Move down</button>
           <button class="session-action archive-action" type="button" role="menuitem" tabindex="-1" title="Hide or restore this conversation in this ABot installation and environment">${sidebar.isArchiveView() ? "Restore" : "Archive"}</button>
           <button class="session-action copy-filename-action" type="button" role="menuitem" tabindex="-1" title="Copy session filename">Copy filename</button>
+          ${sessionMemories?.supported() ? '<button class="session-action memories-action" type="button" role="menuitem" tabindex="-1" aria-haspopup="dialog">Session memories</button>' : ""}
           <button class="session-action clear-action" type="button" role="menuitem" tabindex="-1" title="Reset messages">Reset</button>
           <button class="session-action delete-action" type="button" role="menuitem" tabindex="-1" title="Delete session">Delete</button>
         </div>
@@ -131,6 +133,12 @@ export function createSessionController({
     item
       .querySelector(".copy-filename-action")
       ?.addEventListener("click", () => void copyFilename(sessionId));
+    item
+      .querySelector(".memories-action")
+      ?.addEventListener("click", () => {
+        sessionActionsMenu.close({ restoreFocus: true });
+        sessionMemories.show(sessionId);
+      });
     item
       .querySelector(".clear-action")
       ?.addEventListener("click", () => void clearMessages(sessionId));

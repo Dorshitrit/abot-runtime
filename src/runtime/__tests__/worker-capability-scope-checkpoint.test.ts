@@ -50,7 +50,7 @@ test.each(["planner", "supervisor"] as const)(
     const parsed = role === "planner"
       ? parsePlannerDecisionOutput(JSON.stringify({
           decision: {
-            action: decision.action, roleId: decision.roleId, workingDirectory: ".",
+            action: decision.action, roleId: decision.roleId,
             workerCapabilityScope: decision.workerCapabilityScope,
             plan: { summary: decision.objective, items: [
               { title: "Create artifact", objective: decision.objective },

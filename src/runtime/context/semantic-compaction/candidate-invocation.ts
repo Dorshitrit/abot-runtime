@@ -6,7 +6,6 @@ import { assertCheckpointRepairCurrent, repairMeasuredCheckpointCapacity, type C
 import type { SemanticCompactionSourceSlice } from "./chunking.js";
 import type { SemanticCompactionGenerationParams } from "./generation-contracts.js";
 import { measureSemanticCheckpoint, validateSemanticCompactionOutput, type MeasuredCheckpointRejection } from "./output-validation.js";
-import type { parseSemanticCompactionOutput } from "./parser.js";
 import type { SemanticCompactionRepairValidation } from "./repair-headroom.js";
 import type { prepareReplacementCompactionBudget } from "./replacement-budget.js";
 
@@ -18,7 +17,6 @@ export async function invokeSemanticCompactionFold(
   params: SemanticCompactionGenerationParams,
   prepared: Readonly<{ messages: ChatMessage[]; format: ModelGatewayJsonSchemaFormat; checkpointBudget: CheckpointBudget }>,
   validation: SemanticCompactionRepairValidation,
-  parseOutput?: typeof parseSemanticCompactionOutput,
   coveredSlice?: SemanticCompactionSourceSlice,
 ): Promise<CheckpointContent> {
   const budget = prepared.checkpointBudget;
@@ -35,7 +33,7 @@ export async function invokeSemanticCompactionFold(
       invalidOutputReason: "invalid_context_compaction_output",
       parse: (text, signal) => {
         lastRejection = undefined;
-        return validateSemanticCompactionOutput(text, params, budget, validation, signal, parseOutput,
+        return validateSemanticCompactionOutput(text, params, budget, validation, signal,
           rejection => { lastRejection = rejection; });
       },
     });
@@ -75,6 +73,6 @@ export async function invokeSemanticCompactionFold(
       return { sizes, failure: () => failure(assessment) };
     };
     const initial = await measure(rejected.candidate, params.request.abortSignal);
-    return repairMeasuredCheckpointCapacity(params, rejected.candidate, initial, measure, coveredSlice);
+    return repairMeasuredCheckpointCapacity(params, rejected.candidate, initial, measure, budget.retained.length, coveredSlice);
   }
 }

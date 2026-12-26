@@ -33,7 +33,7 @@ describe("Brave search source timeout isolation", () => {
       return fixtureResponse(request.url, article("Page title", `Readable evidence from ${new URL(request.url).hostname}`));
     });
     const result = await fixture.plugin.handlers.web_search!({ query: "requested evidence" });
-    expect(result).toMatchObject({ ok: true, producedNewInformation: true, data: {
+    expect(result).toMatchObject({ ok: true, data: {
       itemCount: 4, eventMeta: {
         queries: ["requested evidence"], urls,
         fetchedUrls: urls.slice(1),
@@ -56,7 +56,7 @@ describe("Brave search source timeout isolation", () => {
   it("reports weak coverage and failed-source receipts when every optional page times out", async () => {
     const fixture = searchFixture(urls.slice(0, 2), () => { throw timeout(); });
     const result = await fixture.plugin.handlers.web_search!({ query: "requested evidence" });
-    expect(result).toMatchObject({ ok: true, producedNewInformation: true, data: { itemCount: 2,
+    expect(result).toMatchObject({ ok: true, data: { itemCount: 2,
       eventMeta: { fetchedUrls: [], sourceFetchErrors: urls.slice(0, 2).map((url) => ({
         url, errorCode: "web_request_timed_out",
       })), coverage: { coverageStatus: "weak", resultsFound: 2, readableSources: 0, failedSourceFetches: 2 },

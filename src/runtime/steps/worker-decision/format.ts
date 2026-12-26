@@ -1,3 +1,5 @@
+import { executionOperationObjectiveSchema } from "../operation-objective.js";
+import { hasValidWorkerObjective, workerObjectiveField } from "./selection-objective.js";
 import { collectDecisionMaxLengthConstraints, projectStrictControlsSchema } from "../../model/decision-schema.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { createStructuredDecisionEnvelopeSchema } from "../../model/structured-decision-envelope.js";
@@ -9,7 +11,6 @@ import {
   normalizeWorkerCapabilityControlsSchema,
   partitionWorkerCapabilityControlsSchema,
   validateWorkerCapabilitySelectionControls,
-  type WorkerCapabilityControls,
   type WorkerCapabilityControlsPartition,
   type WorkerCapabilityControlsSchema,
   type WorkerCapabilityDescriptor,
@@ -17,24 +18,24 @@ import {
 import {
   WORKER_CAPABILITY_INTENT_MAX_LENGTH,
   type WorkerDecisionPhase,
+  type WorkerOperationSelection,
 } from "./contracts.js";
 
 type WorkerDecisionFormatCapability = Readonly<{
   capabilityId: string;
-  effect: WorkerCapabilityDescriptor["effect"];
   controls: WorkerCapabilityControlsSchema;
   controlsPartition: WorkerCapabilityControlsPartition;
-  requiresPayloadAuthoringObjective: boolean;
+  objectiveField: ReturnType<typeof workerObjectiveField>;
 }>;
 
 type WorkerCapabilitySelectionSchemaGroup = Readonly<{
   capabilities: readonly WorkerDecisionFormatCapability[];
   partition: WorkerCapabilityControlsPartition;
-  requiresPayloadAuthoringObjective: boolean;
+  objectiveField: ReturnType<typeof workerObjectiveField>;
 }>;
 
 const WORKER_CAPABILITY_CLIENT_INTENT_DESCRIPTION =
-  "Short client-facing statement of what will happen next. Presentation only; exclude sources, dependencies, controls, payload details, and execution instructions.";
+  "User-facing progress only. Omit execution details.";
 const WORKER_CAPABILITY_AUTHORING_OBJECTIVE_DESCRIPTION =
   "Complete bounded content-authoring assignment for this payload. It cannot change the selected capability, controls, target, or authority.";
 
@@ -44,19 +45,8 @@ export function createWorkerDecisionFormat(
     maxBatchCapabilityExecutions?: number;
     allowSingleCapabilityInvocation?: boolean;
     allowReturnResult?: boolean;
-    allowReturnFailure?: boolean;
-    pendingCapabilitySelection?: Readonly<{
-      capabilityId: string;
-      intent: string;
-      authoringObjective?: string;
-      selectionControls?: WorkerCapabilityControls;
-    }>;
-    pendingCapabilityBatchSelection?: readonly Readonly<{
-      capabilityId: string;
-      intent: string;
-      authoringObjective?: string;
-      selectionControls?: WorkerCapabilityControls;
-    }>[];
+    pendingCapabilitySelection?: WorkerOperationSelection;
+    pendingCapabilityBatchSelection?: readonly WorkerOperationSelection[];
   }> = {},
 ): ModelGatewayJsonSchemaFormat {
   if (
@@ -71,7 +61,6 @@ export function createWorkerDecisionFormat(
   const allowSingleCapabilityInvocation =
     options.allowSingleCapabilityInvocation !== false;
   const allowReturnResult = options.allowReturnResult !== false;
-  const allowReturnFailure = options.allowReturnFailure !== false;
   const uniqueCapabilityIds = new Set(
     suppliedCapabilities.map((capability) => capability?.capabilityId),
   );
@@ -89,7 +78,7 @@ export function createWorkerDecisionFormat(
         typeof capability !== "object" ||
         capability === null ||
         !isRoleCapabilityId(capability.capabilityId) ||
-        (capability.effect !== "observation" &&
+        (capability.effect !== undefined && capability.effect !== "observation" &&
           capability.effect !== "mutation" &&
           capability.effect !== "mixed") ||
         (capability.requiresPayloadAuthoringObjective !== undefined &&
@@ -112,16 +101,11 @@ export function createWorkerDecisionFormat(
       }
       return Object.freeze({
         capabilityId: capability.capabilityId,
-        effect: capability.effect,
         controls: controls.value,
         controlsPartition: controlsPartition.value,
-        requiresPayloadAuthoringObjective:
-          capability.requiresPayloadAuthoringObjective === true,
+        objectiveField: workerObjectiveField(controlsPartition.value, capability.requiresPayloadAuthoringObjective),
       });
     }),
-  );
-  const batchCapabilities = capabilities.filter(
-    (capability) => capability.effect === "observation",
   );
   const pendingCapabilitySelection = options.pendingCapabilitySelection;
   const pendingCapabilityBatchSelection =
@@ -145,10 +129,7 @@ export function createWorkerDecisionFormat(
       pendingCapabilityBatchSelection.length > maxBatchCapabilityExecutions ||
       pendingCapabilityBatchSelection.some(
         (pending) =>
-          !validPendingSelection(pending, batchCapabilities) ||
-          !batchCapabilities.some(
-            (capability) => capability.capabilityId === pending.capabilityId,
-          ) ||
+          !validPendingSelection(pending, capabilities) ||
           pending.intent.trim().length === 0 ||
           pending.intent.length > WORKER_CAPABILITY_INTENT_MAX_LENGTH,
       ))
@@ -169,39 +150,15 @@ export function createWorkerDecisionFormat(
     pendingCapabilityBatchSelection !== undefined ||
     (decisionPhase === "capability_selection" &&
       maxBatchCapabilityExecutions >= 2 &&
-      canOfferWorkerCapabilityBatchSelection(
-        batchCapabilities.map((capability) => ({
-          capabilityId: capability.capabilityId,
-          selectionSchema: capability.controlsPartition.selectionSchema,
-        })),
-      ));
-  const singleSelectionGroups =
-    groupCapabilitiesBySelectionSchema(capabilities);
-  const batchSelectionGroups =
-    groupCapabilitiesBySelectionSchema(batchCapabilities);
+      canOfferWorkerCapabilityBatchSelection(capabilities));
+  const selectionGroups = groupCapabilitiesBySelectionSchema(capabilities);
   const singleCapabilityVariants = !allowSingleCapabilityInvocation
     ? []
     : decisionPhase === "capability_selection"
-      ? singleSelectionGroups.map((group) =>
+      ? selectionGroups.map((group) =>
           exactObject({
             action: literal("invoke_capability"),
-            capabilityId: enumeration(
-              group.capabilities.map(({ capabilityId }) => capabilityId),
-            ),
-            intent: capabilityIntentSelectionSchema(),
-            ...(group.requiresPayloadAuthoringObjective
-              ? {
-                  authoringObjective:
-                    capabilityAuthoringObjectiveSelectionSchema(),
-                }
-              : {}),
-            ...(group.partition.selectionControlIds.length > 0
-              ? {
-                  selectionControls: projectStrictControlsSchema(
-                    group.partition.selectionSchema,
-                  ),
-                }
-              : {}),
+            ...selectionProperties(group),
           }),
         )
       : pendingSingleCapability
@@ -216,7 +173,7 @@ export function createWorkerDecisionFormat(
         : [];
   const pendingBatchCapabilities = pendingCapabilityBatchSelection?.map(
     ({ capabilityId }) =>
-      batchCapabilities.find(
+      capabilities.find(
         (capability) => capability.capabilityId === capabilityId,
       )!,
   );
@@ -240,7 +197,7 @@ export function createWorkerDecisionFormat(
         type: "array",
         minItems: 2,
         maxItems: maxBatchCapabilityExecutions,
-        items: projectCapabilitySelectionItemSchema(batchSelectionGroups),
+        items: projectCapabilitySelectionItemSchema(selectionGroups),
       };
   const returnResultVariants = allowReturnResult
     ? [
@@ -249,17 +206,12 @@ export function createWorkerDecisionFormat(
         }),
       ]
     : [];
-  const returnFailureVariants = allowReturnFailure
-    ? [
-        exactObject({
-          action: literal("return_failure"),
-          reason: { type: "string", minLength: 1 },
-        }),
-      ]
-    : [];
   const variants = [
     ...returnResultVariants,
-    ...returnFailureVariants,
+    exactObject({
+      action: literal("return_failure"),
+      reason: { type: "string", minLength: 1 },
+    }),
     ...singleCapabilityVariants,
     ...(batchEnabled
       ? [
@@ -288,12 +240,7 @@ export function workerCapabilityBatchExecutionSlotId(index: number): string {
 }
 
 function validPendingSelection(
-  pending: Readonly<{
-    capabilityId: string;
-    intent: string;
-    authoringObjective?: string;
-    selectionControls?: WorkerCapabilityControls;
-  }>,
+  pending: WorkerOperationSelection,
   capabilities: readonly WorkerDecisionFormatCapability[],
 ): boolean {
   const capability = capabilities.find(
@@ -304,10 +251,7 @@ function validPendingSelection(
     capability.controlsPartition.selectionControlIds.length > 0;
   if (
     Object.hasOwn(pending, "selectionControls") !== expectsSelectionControls ||
-    Object.hasOwn(pending, "authoringObjective") !==
-      capability.requiresPayloadAuthoringObjective ||
-    (capability.requiresPayloadAuthoringObjective &&
-      !validAuthoringObjective(pending.authoringObjective))
+    !hasValidWorkerObjective(pending, capability.objectiveField)
   ) {
     return false;
   }
@@ -325,20 +269,18 @@ function groupCapabilitiesBySelectionSchema(
     {
       capabilities: WorkerDecisionFormatCapability[];
       partition: WorkerCapabilityControlsPartition;
-      requiresPayloadAuthoringObjective: boolean;
+      objectiveField: ReturnType<typeof workerObjectiveField>;
     }
   >();
   for (const capability of capabilities) {
     const signature = JSON.stringify({
       selectionSchema: capability.controlsPartition.selectionSchema,
-      requiresPayloadAuthoringObjective:
-        capability.requiresPayloadAuthoringObjective,
+      objectiveField: capability.objectiveField,
     });
     const group = groups.get(signature) ?? {
       capabilities: [],
       partition: capability.controlsPartition,
-      requiresPayloadAuthoringObjective:
-        capability.requiresPayloadAuthoringObjective,
+      objectiveField: capability.objectiveField,
     };
     group.capabilities.push(capability);
     groups.set(signature, group);
@@ -348,8 +290,7 @@ function groupCapabilitiesBySelectionSchema(
       Object.freeze({
         capabilities: Object.freeze([...group.capabilities]),
         partition: group.partition,
-        requiresPayloadAuthoringObjective:
-          group.requiresPayloadAuthoringObjective,
+        objectiveField: group.objectiveField,
       }),
     ),
   );
@@ -358,27 +299,23 @@ function groupCapabilitiesBySelectionSchema(
 function projectCapabilitySelectionItemSchema(
   groups: readonly WorkerCapabilitySelectionSchemaGroup[],
 ): Record<string, unknown> {
-  const variants = groups.map((group) =>
-    exactObject({
-      capabilityId: enumeration(
-        group.capabilities.map(({ capabilityId }) => capabilityId),
-      ),
-      intent: capabilityIntentSelectionSchema(),
-      ...(group.requiresPayloadAuthoringObjective
-        ? {
-            authoringObjective: capabilityAuthoringObjectiveSelectionSchema(),
-          }
-        : {}),
-      ...(group.partition.selectionControlIds.length > 0
-        ? {
-            selectionControls: projectStrictControlsSchema(
-              group.partition.selectionSchema,
-            ),
-          }
-        : {}),
-    }),
-  );
+  const variants = groups.map(group => exactObject(selectionProperties(group)));
   return variants.length === 1 ? variants[0]! : { anyOf: variants };
+}
+
+function selectionProperties(group: WorkerCapabilitySelectionSchemaGroup) {
+  return {
+    capabilityId: enumeration(group.capabilities.map(({ capabilityId }) => capabilityId)),
+    intent: capabilityIntentSelectionSchema(),
+    ...(group.objectiveField === "authoringObjective"
+      ? { authoringObjective: capabilityAuthoringObjectiveSelectionSchema() }
+      : group.objectiveField === "operationObjective"
+        ? { operationObjective: executionOperationObjectiveSchema() }
+        : {}),
+    ...(group.partition.selectionControlIds.length > 0
+      ? { selectionControls: projectStrictControlsSchema(group.partition.selectionSchema) }
+      : {}),
+  };
 }
 
 function capabilityIntentSelectionSchema(): Record<string, unknown> {
@@ -396,15 +333,6 @@ function capabilityAuthoringObjectiveSelectionSchema(): Record<
     ...boundedText(WORKER_CAPABILITY_AUTHORING_OBJECTIVE_MAX_LENGTH),
     description: WORKER_CAPABILITY_AUTHORING_OBJECTIVE_DESCRIPTION,
   };
-}
-
-function validAuthoringObjective(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.trim() === value &&
-    value.length > 0 &&
-    value.length <= WORKER_CAPABILITY_AUTHORING_OBJECTIVE_MAX_LENGTH
-  );
 }
 
 function exactObject(

@@ -1,3 +1,4 @@
+import { selectToolOperations } from "../capabilities/tool-operation-discovery.js";
 import { randomUUID } from "node:crypto";
 import type { RegisteredToolNormalInvocation, ToolRequestAttachment, ToolUnderlyingSettlement } from "../../capabilities/tool-types.js";
 import type { ToolRegistry } from "../ports.js";
@@ -19,11 +20,9 @@ function selectedRegistration(
 ): RegisteredToolNormalInvocation | null {
   const owner = registrations.find((registration) =>
     registration.toolName === selected.toolName &&
-    registration.contract.version === selected.contractVersion &&
-    registration.contract.operations.some((operation) => operation.operationId === selected.operationId));
+    registration.contract.version === selected.contractVersion);
   if (!owner) return null;
-  const operation = owner.contract.operations.find((item) => item.operationId === selected.operationId)!;
-  return { ...owner, contract: { ...owner.contract, operations: [operation] } };
+  return selectToolOperations(owner, op => !op.protocol && op.operationId === selected.operationId)[0] ?? null;
 }
 
 function rejectsModelContext() {
@@ -173,7 +172,7 @@ export async function executeAutomationToolStep(input: {
     try {
       activeInvocationId = attempt.invocationId;
       const settled = await prepared.execute(attempt.invocationId);
-      outcome = projectAutomationToolStepOutcome(settled, selected.operation.effect, noModel.wasRequested());
+      outcome = projectAutomationToolStepOutcome(settled, selected.operation.effect, dispatched, noModel.wasRequested());
     } catch (error) {
       outcome = classifyAutomationToolDispatchFailure(
         error, input.abortSignal, selected.operation.effect, dispatched,

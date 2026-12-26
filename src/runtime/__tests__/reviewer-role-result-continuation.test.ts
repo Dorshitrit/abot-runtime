@@ -58,17 +58,17 @@ test("short role results keep their original topology", async () => {
   expect(projectReviewerModelContext(f.snapshot, f.call).referenceMessages).toEqual([]);
 });
 
-test.each(["budget", "characters"] as const)("an omitted role-report continuation remains ineligible for pass (%s)", async (limit) => {
+test.each(["budget", "characters"] as const)("an omitted role-report continuation leaves the verdict to the Reviewer (%s)", async (limit) => {
   const summary = limit === "characters"
     ? "x".repeat(REVIEWER_ITEM_SUMMARY_MAX_LENGTH + REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH + 1) : LONG_REPORT;
   const f = await fixture(summary, limit === "budget" ? 1 : 100_000);
   expect(f.snapshot.projectionComplete).toBe(false);
   expect(f.snapshot.facts[0]).not.toHaveProperty("summaryContinuation");
   expect(projectReviewerModelContext(f.snapshot, f.call).referenceMessages).toEqual([]);
-  expect(JSON.stringify(createReviewerDecisionFormat(f.snapshot).schema)).not.toContain('"const":"pass"');
+  expect(JSON.stringify(createReviewerDecisionFormat(f.snapshot).schema)).toContain('"pass"');
   const parsed = parseReviewerDecisionOutput(JSON.stringify({ decision: { action: "pass", reviewScopeId: f.snapshot.reviewScopeId,
     summary: "Complete", gaps: [], audit: { evidenceAssessments: [], completionAssessment: { status: "satisfied", evidenceRefs: [], finding: "Complete" } } } }), { snapshot: f.snapshot });
-  expect(parsed).toMatchObject({ ok: false, issues: expect.arrayContaining([expect.objectContaining({ code: "reviewer_pass_evidence_incomplete" })]) });
+  expect(parsed).toMatchObject({ ok: true, decision: { action: "pass" } });
   expect(f.ledger.current().state.results[0]!.summary).toBe(summary);
 });
 

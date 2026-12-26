@@ -13,7 +13,8 @@ import { AutomationDraftReceiptCapacityError, prepareAutomationDraftReceipt } fr
 import type { AutomationRevision, WorkflowNode } from "../../automations/definition-contracts.js";
 import { readAutomationDraftIndex } from "./draft-index.js";
 import { readAutomationAuthoringPreparation } from "./authoring-preparation.js";
-import { automationAuthoringCatalogScope, readAutomationAuthoringCatalog, readAutomationAuthoringCatalogIndex } from "./authoring-catalog.js";
+import { automationAuthoringCatalogScope, projectAutomationAuthoringOperation,
+  readAutomationAuthoringCatalog, readAutomationAuthoringCatalogIndex } from "./authoring-catalog.js";
 import { AUTOMATION_AUTHORING_REFERENCE } from "../automation-builder/authoring-reference.js";
 import {
   executeAutomationAuthoringInput,
@@ -127,7 +128,7 @@ async function execute(
     return { kind: "automation_authoring_catalog_v1", grantsPermissions: false,
       catalogScope: automationAuthoringCatalogScope(automationId),
       permissions: AUTOMATION_AUTHORING_REFERENCE.permissions,
-      operations: catalog.grantableOperations.map(({ fixedParams: _fixedParams, outputChannels: _outputChannels, ...operation }) => operation),
+      operations: catalog.grantableOperations.map(projectAutomationAuthoringOperation),
       grantedOperations: catalog.operations.map(({ toolName, operationId, contractVersion }) =>
         ({ toolName, operationId, contractVersion })),
       models: catalog.models,
@@ -275,9 +276,7 @@ export function createAutomationDraftToolModule(
       name: CORE_TOOL_CONTRACTS.automations.name,
       eventPresentation: AUTOMATION_TOOL_EVENT_PRESENTATION,
       description: "Inspect and make targeted edits to ABot Studio drafts. For a complete connected workflow or several related edits, prefer automation_builder create_automation_draft or apply_automation_draft_changes. Catalog discovery lists tools for the FUTURE workflow, not Studio editing commands; fetch operation detail only when needed. Successful edits return exact revision and newNodeIds for reuse; read_draft when state is unknown or after a revision conflict. Draft authoring only: the user grants permissions, publishes and runs automations.",
-      routingCapability: "semantic_mutation",
       catalogGroups: ["automations"],
-      developmentRoles: ["auxiliary"],
       controlsRefinement: "mechanical_when_complete",
     },
     normalInvocation: CORE_TOOL_CONTRACTS.automations.normalInvocation,
@@ -291,12 +290,12 @@ export function createAutomationDraftToolModule(
           return prepareAutomationDraftReceipt(result, { tool: "automations", operation, params, mutationEvidence: false });
         }
         const isDraftMutation = !["list_drafts", "read_draft", "catalog", "browse_catalog", "prepare_draft", "validate_draft"].includes(String(params.action));
-        return { ok: true, content: JSON.stringify(result), producedNewInformation: true,
+        return { ok: true, content: JSON.stringify(result),
           data: { mutationEvidence: isDraftMutation, currentStateEvidence: true } };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const output = error instanceof AutomationDraftReceiptCapacityError ? JSON.stringify(error.details) : message;
-        return { ok: false, content: output, error: message, producedNewInformation: false };
+        return { ok: false, content: output, error: message };
       }
     },
   };

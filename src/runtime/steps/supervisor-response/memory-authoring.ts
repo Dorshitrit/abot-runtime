@@ -7,17 +7,31 @@ import {
   invokeStructuredModelStep,
   type StructuredModelParseResult,
 } from "../../model/invoke-structured-step.js";
-import type { ModelStepContextCompactionController } from "../../model/model-step-port.js";
+import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "../../model/model-step-port.js";
 import { isModelStepSteeringSuperseded } from "../../model/model-step-steering.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import type { BoundRequestModelInvocationContext } from "../../request/contracts.js";
 import { conversationMemoryCandidatesSchema, conversationMemoryPostValidatedSchemaConstraints, parseConversationMemoryCandidates } from "../../long-term-memory/conversation-authoring/contract.js";
+import { chatChangeFields } from "../../long-term-memory/conversation-authoring/chat-change.js";
 import type { ConversationMemoryAuthoringContext } from "../../long-term-memory/conversation-authoring/context.js";
 import { SUPERVISOR_RESPONSE_MODEL_STEP } from "./contracts.js";
 
 const EMPTY_MEMORY_CANDIDATES: readonly MemoryCandidate[] = Object.freeze([]);
 
-export function createSupervisorMemoryCandidatesFormat(): ModelGatewayJsonSchemaFormat {
+export function createSupervisorMemoryCandidatesFormat(context?: ConversationMemoryAuthoringContext): ModelGatewayJsonSchemaFormat {
+  const fields = chatChangeFields(context);
+  // Constrain only the separate writer. Chat changes retain their own target and quote.
+  const { items } = conversationMemoryCandidatesSchema;
+  const memoryCandidates = context ? {
+    ...conversationMemoryCandidatesSchema,
+    items: {
+      ...items,
+      properties: {
+        ...items.properties,
+        sourceRef: { ...items.properties.sourceRef, enum: [...context.sources.map(source => source.ref), null] },
+      },
+    },
+  } : conversationMemoryCandidatesSchema;
   return Object.freeze({
     type: "json_schema" as const,
     name: "supervisor_memory_candidates",
@@ -25,10 +39,8 @@ export function createSupervisorMemoryCandidatesFormat(): ModelGatewayJsonSchema
     postValidatedSchemaConstraints: conversationMemoryPostValidatedSchemaConstraints,
     schema: Object.freeze({
       type: "object",
-      properties: Object.freeze({
-        memoryCandidates: conversationMemoryCandidatesSchema,
-      }),
-      required: Object.freeze(["memoryCandidates"]),
+      properties: Object.freeze({ memoryCandidates, ...fields }),
+      required: Object.freeze(["memoryCandidates", ...Object.keys(fields)]),
       additionalProperties: false,
     }),
   });
@@ -39,14 +51,16 @@ export async function authorSupervisorMemoryCandidates(params: {
   messages: ChatMessage[];
   boundSteeringVersion?: number;
   contextCompaction?: ModelStepContextCompactionController;
+  optionalContextProjection?: ModelStepOptionalContextProjection;
   memoryAuthoringContext?: ConversationMemoryAuthoringContext;
 }): Promise<readonly MemoryCandidate[]> {
   try {
     return await invokeStructuredModelStep({
       request: params.request,
       modelStep: SUPERVISOR_RESPONSE_MODEL_STEP,
-      format: createSupervisorMemoryCandidatesFormat(),
+      format: createSupervisorMemoryCandidatesFormat(params.memoryAuthoringContext),
       messages: params.messages,
+      optionalContextProjection: params.optionalContextProjection,
       timeoutReason: "supervisor_memory_authoring_timeout",
       boundSteeringVersion: params.boundSteeringVersion,
       invalidOutputReason: "invalid_supervisor_memory_candidates",
@@ -83,7 +97,7 @@ function parseSupervisorMemoryCandidates(
   }
   return Object.freeze({
     ok: true as const,
-    decision: parseConversationMemoryCandidates(envelope.memoryCandidates, context),
+    decision: parseConversationMemoryCandidates(envelope.memoryCandidates, context, envelope.memoryChange),
   });
 }
 

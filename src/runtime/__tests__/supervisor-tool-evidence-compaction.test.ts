@@ -147,7 +147,7 @@ async function fixture(throughPlanner: boolean) {
   });
   const executionId = base.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
   await commit(base.ledger, { authority: "runtime", type: "settle_capability_execution",
-    callId: base.call.callId, executionId, outcome: "succeeded", observedEffect: "observation",
+    callId: base.call.callId, executionId, outcome: "succeeded",
     summary: freshSummary, outcomeFingerprint: "succeeded", content: "HIDDEN_CONTENT",
     exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed",
       ok: true, payload: { content: "HIDDEN_ADAPTER_BODY" } },
@@ -189,6 +189,15 @@ async function fixture(throughPlanner: boolean) {
     }
     const message = (input.messages as readonly ChatMessage[]).find(({ role }) => role === "user")!;
     const envelope = JSON.parse(message.content);
+    if (input.modelStep === "super.compact.continuation") {
+      // The earlier, smaller receipts now fit verbatim. The fresh receipt still requires a digest.
+      const slices = envelope.baseCapsule.sourceSlices ?? [envelope.baseCapsule.sourceSlice];
+      for (const { sourceRef } of slices) {
+        expect(sourceRef).not.toBe(supervisorReceiptSourceRef(root.callId, executionId));
+        sentSourceRefs.push(sourceRef);
+      }
+      return { text: "Earlier observation recorded.", meta: {} };
+    }
     expect(input.modelStep).toBe("super.compact.whole_source");
     sentSourceRefs.push(envelope.sourceSlice.sourceRef);
     return { text: JSON.stringify({ digest: compactSummary, continuation: compactSummary }), meta: {} };

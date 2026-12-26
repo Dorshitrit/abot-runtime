@@ -164,7 +164,6 @@ export function recordEvidenceSelection(
     ?? { key, receiptCount, steeringVersion: version, ...resolve(covered?.ids) };
   const findings = finding.completed ? [finding, ...prior.filter(row => row.key !== key)].slice(0, MAX_FINDINGS) : prior;
   const scopeId = current?.scopeId ?? lookupScope(request, call.callId, steering.updates);
-  // A clipped result can be selected even if the checkpoint covers no tool results.
   const checkpoint = covered?.checkpoint ?? current?.checkpoint ?? request.contextCompactionStore?.get(scopeId)
     ?? (version ? lookupCheckpoint(request, head, call, steering) : undefined);
   windows.set(owner, {
@@ -185,7 +184,7 @@ export function evidenceInventory(
   const steering = resolveRequestSteeringInbox(request.requestSteering).snapshot();
   if (steering.version !== version) return;
   const current = executionEvidenceWindow(request, head, call, version);
-  const compacted = consumer === "decision" ? candidate ?? compactedResults(request, head, call, steering) : undefined;
+  const compacted = candidate ?? compactedResults(request, head, call, steering);
   return {
     compacted,
     mayRead: (current?.step.count ?? 0) < head.policy.limits.maxCapabilityExecutions,

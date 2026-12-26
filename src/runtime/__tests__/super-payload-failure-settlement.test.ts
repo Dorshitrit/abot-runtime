@@ -105,7 +105,6 @@ async function payloadSettlement(fault: Fault) {
       expect(result.status).toBe("failed");
       return {
         outcome: "failed",
-        observedEffect: "none",
         summary: "Payload authoring did not complete.",
         failureOutcomeFingerprint: null,
       };

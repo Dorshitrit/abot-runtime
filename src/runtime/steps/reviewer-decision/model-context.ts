@@ -1,16 +1,17 @@
 import { buildReviewerRoleResultContinuationMessages } from "./role-result-continuation.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import { roleOutputLimitExplanation } from "../../context/output-limit-explanation.js";
 import { resolveConfiguredStepInstructionMetadata } from "../../config/runner/step-instructions.js";
 import type { RoleCallFrame } from "../../orchestration/role-calls/index.js";
 import {
   REVIEWER_DECISION_MODEL_STEP,
   projectReviewerDecisionCallIdentity,
+  type ReviewerFileWrites,
   type ReviewerReviewSnapshot,
 } from "./contracts.js";
 import { createReviewerDecisionFormat } from "./format.js";
 import type { ReviewerDecisionInputRequest } from "./input.js";
 import { buildReviewerDecisionInstructions } from "./prompt.js";
-import { projectReviewerVerificationCoverage } from "./verification-coverage.js";
 
 export const REVIEWER_AUDIT_CONTEXT_KIND = "runtime_reviewer_audit_v4" as const;
 export const REVIEWER_EVIDENCE_APPENDIX_KIND =
@@ -35,11 +36,12 @@ export function createReviewerDecisionInputParts(
   options: Readonly<{
     call: RoleCallFrame;
     snapshot: ReviewerReviewSnapshot;
+    fileWrites?: ReviewerFileWrites;
     skillGuidanceMessages?: readonly ChatMessage[];
   }>,
 ) {
   const format = createReviewerDecisionFormat(options.snapshot);
-  const modelContext = projectReviewerModelContext(options.snapshot, options.call);
+  const modelContext = projectReviewerModelContext(options.snapshot, options.call, options.fileWrites);
   const configuredInstructionMetadata =
     resolveConfiguredStepInstructionMetadata({
       runnerConfig: request.runnerConfig,
@@ -69,6 +71,7 @@ export function createReviewerDecisionInputParts(
 export function projectReviewerModelContext(
   snapshot: ReviewerReviewSnapshot,
   reviewerCall: RoleCallFrame,
+  fileWrites?: ReviewerFileWrites,
 ): ReviewerModelContextProjection {
   const reviewerIdentity = projectReviewerDecisionCallIdentity(reviewerCall);
   if (
@@ -84,7 +87,6 @@ export function projectReviewerModelContext(
     throw new Error("reviewer_completion_target_invalid");
   }
   const completionTarget = completionTargets[0]!;
-  const verificationCoverage = projectReviewerVerificationCoverage(snapshot);
   const dependencyFactsBySubjectRef = projectDependencyFactsBySubjectRef(
     snapshot,
   );
@@ -100,6 +102,7 @@ export function projectReviewerModelContext(
     if (!producerCallId || !roleId) {
       throw new Error("reviewer_dependency_subject_invalid");
     }
+    const outcome = dependencyFact.status === "informational" ? "completed" : "failed";
     return [
       {
         authority: "canonical_role_call_dependency_result",
@@ -111,8 +114,10 @@ export function projectReviewerModelContext(
         roleId,
         objective: subject.summary,
         summary: dependencyFact.summary,
-        outcome:
-          dependencyFact.status === "informational" ? "completed" : "failed",
+        outcome,
+        outputLimitExplanation: roleOutputLimitExplanation(
+          { producerCallId, roleId, outcome, summary: dependencyFact.summary }, snapshot.callerCallId,
+        ),
       },
     ];
   });
@@ -165,7 +170,6 @@ export function projectReviewerModelContext(
                 authority: "reference_data",
                 evidenceRef: item.evidenceRef,
                 outcome: item.outcome,
-                effect: item.effect,
                 ...(item.references ? { references: item.references } : {}),
               }),
               "BEGIN BOUNDED EVIDENCE CONTENT",
@@ -192,7 +196,8 @@ export function projectReviewerModelContext(
   const effects = snapshot.evidence.map((item) => ({
     evidenceRef: item.evidenceRef,
     outcome: item.outcome,
-    effect: item.effect,
+    confirmedFileWrites: fileWrites?.get(item.evidenceRef),
+    ...(item.attempt ? { attempt: item.attempt } : {}),
     summary: item.summary,
     subjectRefs: item.subjectRefs,
     ...(item.kind === "skill_guidance" ? REVIEWER_SKILL_GUIDANCE_MARKER : {}),
@@ -209,12 +214,6 @@ export function projectReviewerModelContext(
         snapshot.freshness === "current"
           ? "current_revision"
           : snapshot.freshness,
-    },
-    verificationCoverage: {
-      authority: "runtime_projection",
-      presenceEffect:
-        "pass_eligibility_only_not_semantic_completion_proof_or_user_intent",
-      ...verificationCoverage,
     },
     assignment: {
       authority: "canonical_reviewer_call",

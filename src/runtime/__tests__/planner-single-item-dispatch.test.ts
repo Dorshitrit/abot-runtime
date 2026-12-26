@@ -46,7 +46,6 @@ describe("Planner single-item dispatch", () => {
           decision: {
             action: "invoke_role",
             roleId: "worker",
-            workingDirectory: ".",
             ...planFields,
             selectedItemIndexes: [0, 1],
           },

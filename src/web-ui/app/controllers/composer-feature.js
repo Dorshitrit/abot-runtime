@@ -19,6 +19,8 @@ export function createComposerFeature({
   confirmReview = confirmDialog,
 }) {
   const surfaces = [];
+  // A refusal can precede the saved wait. Keep its request bound to the restored draft.
+  const refusedSteers = new WeakMap();
   let queue;
   const isCurrentScope = (scope) => getEnvironmentId() === scope.environmentId && state.currentSessionId === scope.sessionId;
   function reportStatus(scope, message, tone) {
@@ -77,13 +79,27 @@ export function createComposerFeature({
     } });
     function render() {
       void commandMenu.render();
-      if (!visible()) { notice.render([]); return; }
+      if (!visible()) { notice.showApprovalHint(false); notice.render([]); return; }
       attachments.render();
       submit.updateSendState();
       const draft = currentDraft();
       const recovery = queue.hasManualRecovery(draft.scope)
         ? { scope: draft.scope, draftEmpty: draft.isEmpty() } : null;
       notice.render(lifecycle.paused(draft.scope), recovery);
+    }
+    function shouldExplainSavedApproval(draft, waiting) {
+      if (!waiting?.requestId || !waiting.wait?.waitId) return false;
+      if (!isCurrentScope(draft.scope) || waiting.sessionId !== draft.scope.sessionId) return false;
+      if (state.activeRequestId && state.activeRequestId !== waiting.requestId) return false;
+      if (!draft.text.trim() || lifecycle.hasPendingScope(draft.scope)) return false;
+      if (lifecycle.paused(draft.scope).length) return false;
+      const target = refusedSteers.get(draft);
+      if (target && target !== waiting.requestId) return false;
+      return waiting.wait.approvals?.some((approval) => isPendingApproval(waiting, approval?.approvalId));
+    }
+    function isPendingApproval(waiting, approvalId) {
+      if (!approvalId || state.submittedToolApprovalIds?.has(approvalId)) return false;
+      return !waiting.decisionReceipts?.some((receipt) => receipt.approvalId === approvalId);
     }
     function ensureBoundSession() {
       const draft = currentDraft();
@@ -118,18 +134,22 @@ export function createComposerFeature({
           if (action === "steer") return steer(attempt.payload.text, { scope: { ...attempt.payload.scope, requestId: activeRequestId }, pendingAttachmentCount: attempt.payload.attachments.length });
           return queue.send(attempt);
         },
-        prepareRestore: queue.prepareRestore,
+        prepareRestore(attempt) {
+          if (action === "steer") refusedSteers.set(draft, activeRequestId);
+          return queue.prepareRestore(attempt);
+        },
         accepted: async (attempt, result) => {
           if (action === "send") await queue.bindAccepted(attempt, result);
         },
       }).then((result) => {
-        if (result.status === "refused") reportFailure(result.attempt.payload.scope, result.error.message);
+        if (result.status === "refused") reportFailure(result.attempt.payload.scope, refusalMessage(action, result.error));
         if (result.status === "uncertain") reportFailure(result.attempt.payload.scope, "The message could not be confirmed. It is paused for manual review.");
         return result;
       });
     }
     const submit = createComposerSubmitController({ state, dom: surfaceDom, composerActions,
       getDraft: currentDraft, attachments, queue, lifecycle, submit: send,
+      updateApprovalHint: (waiting) => notice.showApprovalHint(shouldExplainSavedApproval(currentDraft(), waiting)),
       stopRequest: requests.stopRequest, selectedEnvironmentId: getEnvironmentId, setMessageStatus,
       getSubmissionBlock, onSubmissionBlocked, isComposerVisible: visible, allowsActiveRequest });
     const surface = { attachments, submit, render, displays: (scope) => {
@@ -142,6 +162,14 @@ export function createComposerFeature({
   }
   const chat = createSurface({ surfaceDom: dom, currentDraft: getDraft, ensureDraftSession: ensureSession,
     visible: isVisible, supportsImages: selectedModelSupportsImageInput });
-  drafts.subscribe(changed);
+  drafts.subscribe((draft) => {
+    if (!draft.text.trim()) refusedSteers.delete(draft);
+    changed();
+  });
   return { ...chat, queue, requests, drafts, lifecycle, createSurface, changed };
+}
+
+function refusalMessage(action, error) {
+  if (action !== "steer" || error.message !== "request_not_active") return error.message;
+  return "Your update was not applied. Your draft was kept.";
 }

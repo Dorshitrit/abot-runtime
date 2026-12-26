@@ -99,8 +99,6 @@ describe.each([
     expect(action).toMatchObject({ status: "empty", statusLabel: "No matching record" });
     expect(result).toMatchObject({
       ok: true,
-      progress: false,
-      producedNewInformation: false,
       data: { deletedCount: 0 },
     });
     expect(result.actions).toBeUndefined();
@@ -115,10 +113,8 @@ describe.each([
 
     expect(deleted).toMatchObject({
       ok: true,
-      progress: true,
-      producedNewInformation: true,
       actions: [{ type: "memory_delete", target: id }],
-      data: { deletedCount: 1, mutationEvidence: true },
+      data: { deletedCount: 1 },
     });
     expect(displayedDeletion(id, deleted).action).toMatchObject({
       status: "completed",
@@ -129,7 +125,7 @@ describe.each([
       status: "empty",
       statusLabel: "No matching record",
     });
-    expect(repeated.progress).toBe(false);
+    expect(repeated).not.toHaveProperty("progress");
     expect(repeated.actions).toBeUndefined();
     expect(repeated.data).not.toHaveProperty("mutationEvidence");
   });

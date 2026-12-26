@@ -125,13 +125,13 @@ describe.each(policies)("%s partial history commit continuity", (policy) => {
       const originalCount = count.getMockImplementation()!;
       count.mockImplementation(async (input) => {
         const measurement = await originalCount(input);
-        if (measurement?.inputTokens !== pressured.pressureCounts[1]) return measurement;
+        if (measurement?.inputTokens !== pressured.historyCheckpointTokens) return measurement;
         const extendedHistory = historyCheckpoints(input.messages as readonly ChatMessage[])
           .some(({ checkpointRevision }) => checkpointRevision === saved.revision + 1);
         if (!extendedHistory) return measurement;
         // The common fixture treats every history revision equally. This new
         // prefix reduces input but still requires active-evidence compaction.
-        return { ...measurement, inputTokens: pressured.pressureCounts[1] - 173 };
+        return { ...measurement, inputTokens: pressured.historyCheckpointTokens - 173 };
       });
       expect(pressured.sessionMemory.project().compactableTurnCount).toBe(1);
       await expect(pressured.run()).resolves.toBeDefined();

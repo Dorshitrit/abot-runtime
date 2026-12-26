@@ -41,7 +41,7 @@ describe.each(ROOT_OUTPUT_POLICIES)(
         const steps = [
           policy.decisionStep,
           policy.decisionStep,
-          ...(phase === "response" ? [policy.responseStep] : []),
+          ...(phase === "response" ? [policy.responseStep, policy.responseStep] : [policy.decisionStep]),
         ];
         let next = 0;
         const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
@@ -92,6 +92,35 @@ describe.each(ROOT_OUTPUT_POLICIES)(
         expect(steering.snapshot().version).toBe(1);
       },
     );
+
+    test("steering during continuation discards both fragments and binds a fresh decision", async () => {
+      const steering = createRequestSteeringInbox({ requestId: "root-invalid-request" });
+      const steps = [
+        policy.decisionStep, policy.responseStep, policy.responseStep, policy.decisionStep, policy.responseStep,
+      ];
+      let next = 0;
+      const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async input => {
+        expect(input.modelStep).toBe(steps[next++]);
+        const wire = JSON.stringify(input.messages);
+        if (next === 2) return { text: "A superseded answer", meta: { providerCompletionReason: "length" } };
+        if (next === 3) {
+          expect(wire).toContain("runtime_answer_tail_v1");
+          expect(steering.append({ steerId: "new", text: FIRST_UPDATE }).ok).toBe(true);
+          return { text: "ed answer.", meta: {} };
+        }
+        if (next > 3) {
+          expect(wire).toContain(FIRST_UPDATE);
+          expect(wire).not.toContain("runtime_answer_tail_v1");
+        }
+        return { text: input.modelStep === policy.decisionStep ? rootRespondOutput(policy.policyId) : FRESH_OUTPUT, meta: {} };
+      }));
+      const request = createRootInvalidOutputRequest(invoke, policy.policyId, { requestSteering: steering });
+      const result = await runRequestRunner(request);
+      expect(result.output).toBe(FRESH_OUTPUT);
+      expect(result.outputStopReason).toBeUndefined();
+      expect(next).toBe(steps.length);
+      expect(request.onAnswerToken).toHaveBeenCalledExactlyOnceWith(FRESH_OUTPUT);
+    });
 
     test("discards unknown-completion framing when a later update arrives during its generation", async () => {
       const steering = createRequestSteeringInbox({

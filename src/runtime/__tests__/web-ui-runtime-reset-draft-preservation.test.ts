@@ -24,7 +24,7 @@ function fixture(occupied: boolean) {
     sessionIdForEnvironment: (scope: string) => selected.get(scope) ?? "",
     saveSessionIdForEnvironment: vi.fn((scope: string, id: string) => { selected.set(scope, id); }),
     loadSessionSidebar: () => ({ archivedSessionIds: [], orderedSessionIds: [] }),
-    saveSessionSidebar: vi.fn(), saveSessionModes: vi.fn(), saveModelPreferences: vi.fn(),
+    saveSessionSidebar: vi.fn(), saveModelPreferences: vi.fn(),
   };
   const client = { ...h.client, supportsRuntimeMaintenance: () => true,
     resetRuntimeSessions: vi.fn(async () => ({ ok: true, result })),

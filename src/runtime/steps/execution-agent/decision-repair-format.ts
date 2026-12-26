@@ -2,6 +2,7 @@ import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.
 import type { StructuredModelRepairFormat } from "../../model/invoke-structured-step.js";
 import { STRUCTURED_DECISION_ENVELOPE_KEY } from "../../model/structured-decision-envelope.js";
 import type { ExecutionAgentDecisionAction } from "./contracts.js";
+import { readRepairBatch, repairBatchSchema } from "./decision-repair-batch.js";
 import { stableDecisionObject } from "./stable-decision-schema.js";
 
 type Schema = Record<string, unknown>;
@@ -19,12 +20,9 @@ const LOCAL_DEFINITION_PREFIX = "#/$defs/";
  * variant. A batch keeps the capabilities it names and nothing else, as a
  * batch and as single invocations, so a batch of one can become one
  * invocation. Smaller offers follow it (the batch alone, then its first
- * capability) for a provider whose limits the whole offer exceeds. When no
- * choice can be read, capability variants shrink to their selection and every
- * other action stays whole, so the model can still answer, and a capability it
- * picks is narrowed by the next repair. The full decision schema is too large
- * for a provider to enforce as a response; these are not. The parser still
- * validates the full contract.
+ * capability) for a provider whose limits the whole offer exceeds. Without a
+ * readable choice, prefer a complete decision. Only when that does not fit
+ * do capability variants shrink to their selections for the next repair.
  */
 export function resolveExecutionDecisionRepairFormat(
   rejectedOutput: string,
@@ -34,8 +32,8 @@ export function resolveExecutionDecisionRepairFormat(
   if (!variants) return undefined;
   const choice = readDecisionChoice(rejectedOutput);
   const chosen = choice ? offersForChoice(variants, choice) : [];
-  const kind = chosen.length > 0 ? "narrowed" : "collapsed";
-  const offers = kind === "narrowed" ? chosen : [collapseCapabilityVariants(variants)];
+  const kind = chosen.length > 0 ? "narrowed" : "full";
+  const offers = kind === "narrowed" ? chosen : distinctOffers([variants, collapseCapabilityVariants(variants)]);
   return Object.freeze({ kind, subsets: Object.freeze(offers.map((offer) => withDecisionVariants(format.schema, offer))) });
 }
 
@@ -57,7 +55,7 @@ function readDecisionChoice(text: string): DecisionChoice | undefined {
   if (!root) return undefined;
   const enveloped = readRecord(root[STRUCTURED_DECISION_ENVELOPE_KEY]);
   for (const candidate of [enveloped, readRecord(enveloped?.[STRUCTURED_DECISION_ENVELOPE_KEY]), root]) {
-    const choice = choiceOf(candidate);
+    const choice = choiceOf(candidate && readRepairBatch(candidate));
     if (choice) return choice;
   }
   return undefined;
@@ -154,21 +152,22 @@ function collapseSelection(variant: Schema): Schema | undefined {
   const capabilityIds = [...new Set(batchCapabilityIds(variant))];
   if (capabilityIds.length === 0) return stableDecisionObject({ action });
   const selection = stableDecisionObject({ capabilityId: { type: "string", enum: capabilityIds } });
-  return stableDecisionObject({ action, invocations: { type: "array", minItems: 1, items: selection } });
+  return stableDecisionObject({ action, invocations: { ...asRecord(propertiesOf(variant).invocations), items: selection } });
 }
 
 /** Keeps the envelope and only the definitions the offered variants still reference. */
 function withDecisionVariants(schema: Schema, variants: Offer): Schema {
   const { $defs: definitions, ...envelope } = schema;
+  const available = { ...asRecord(definitions) };
+  const offered = variants.map((variant, index) => offersAction(variant, BATCH_INVOCATION)
+    ? repairBatchSchema(variant, available, index) : variant);
   const next: Schema = {
     ...envelope,
     properties: {
       ...asRecord(schema.properties),
-      [STRUCTURED_DECISION_ENVELOPE_KEY]: variants.length === 1 ? variants[0] : { anyOf: [...variants] },
+      [STRUCTURED_DECISION_ENVELOPE_KEY]: offered.length === 1 ? offered[0] : { anyOf: offered },
     },
   };
-  const available = asRecord(definitions);
-  if (!available) return next;
   const kept = new Set<string>();
   const visit = (node: unknown): void => {
     if (Array.isArray(node)) { node.forEach(visit); return; }

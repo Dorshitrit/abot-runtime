@@ -229,7 +229,7 @@ describe("automation builder request handoff", () => {
           presenceEffect: "runtime_result_only_not_user_intent" });
         const adapterResult = envelope.result.adapterResult;
         expect(adapterResult).toMatchObject({ kind: "registered_tool_execution_result_v1",
-          result: { ok: false, producedNewInformation: false, data: { mutationEvidence: false } } });
+          result: { ok: false, data: { mutationEvidence: false } } });
         expect(JSON.parse(adapterResult.result.content)).toMatchObject({
           code: "automation_batch_alias_unknown", path: "plan.commands.0.mutation.parentSequenceId",
         });

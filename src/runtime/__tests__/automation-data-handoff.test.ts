@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { projectToolExecutionResult } from "../../capabilities/tool-result-normalization.js";
 import type {
   RegisteredToolNormalInvocation,
   ToolCall,
@@ -35,12 +36,12 @@ function toolFixture(sourceSucceeds: boolean) {
   const source: RegisteredToolNormalInvocation = {
     toolName: sourceOperation.toolName,
     definition: {
-      name: sourceOperation.toolName, routingCapability: "semantic_lookup",
-      executionEffect: "read_only", params: { key: "string" },
+      name: sourceOperation.toolName, pluginName: "record-source",
+      params: { key: "string" },
     },
     contract: { version: 1, operations: [{
       operationId: sourceOperation.operationId, summary: "Read a record",
-      effect: "read_only", approval: "request_policy",
+      approval: "request_policy",
       input: { type: "object", additionalProperties: false,
         properties: { key: { type: "string", minLength: 1, maxLength: 40 } },
         required: ["key"] },
@@ -49,7 +50,7 @@ function toolFixture(sourceSucceeds: boolean) {
   const sink: RegisteredToolNormalInvocation = {
     toolName: sinkOperation.toolName,
     definition: {
-      name: sinkOperation.toolName, routingCapability: "semantic_mutation",
+      name: sinkOperation.toolName,
       executionEffect: "mutating", params: { label: "string", body: "string" },
     },
     contract: { version: 1, operations: [{
@@ -66,11 +67,11 @@ function toolFixture(sourceSucceeds: boolean) {
   const execute = vi.fn(async (call: ToolCall): Promise<ToolExecutionResult> => {
     if (call.tool === sourceOperation.toolName) return sourceSucceeds
       ? { ok: true, tool: call.tool, content: `Observed ${invoiceId}`,
-          producedNewInformation: true, data: { invoiceId } }
+          data: { invoiceId } }
       : { ok: false, tool: call.tool, content: "Source unavailable",
-          producedNewInformation: false, errorCode: "source_unavailable" };
+          errorCode: "source_unavailable" };
     if (call.tool === sinkOperation.toolName) return {
-      ok: true, tool: call.tool, content: "Recorded", producedNewInformation: true,
+      ok: true, tool: call.tool, content: "Recorded",
     };
     throw new Error(`unexpected_tool:${call.tool}`);
   });
@@ -226,10 +227,43 @@ test("sends a different run-owned file path to a direct tool on each run", async
   expect(fixture.invoke).not.toHaveBeenCalled();
 });
 
+test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
+  "%s sends minimal plugin text to the next step without inventing a structured output",
+  async (policy: Policy) => {
+    const tools = toolFixture(true);
+    const content = '  {"invoiceId":"from text"}\n';
+    tools.execute.mockImplementation(async call => projectToolExecutionResult(call.tool, { ok: true, content }));
+    const fixture = await createSchedulerRuntimeFixture(policy, undefined, tools.registry);
+    fixtures.push(fixture);
+    const observed = scriptModel(fixture);
+    const studio = fixture.application.services.automations!;
+    let draft = await studio.create("Text only");
+    draft = await addNode(studio, draft, {
+      kind: "tool", title: "Read", onFailure: "stop", operation: sourceOperation,
+      controls: { key: { kind: "literal", value: "invoice" } },
+    });
+    const nodeId = draft.definition.body.children[0]!.id;
+    draft = await addNode(studio, draft, {
+      kind: "agent", title: "Use text", onFailure: "stop",
+      modelProfileId: "scheduled-model", agentMode: "reasoning",
+      roleInstructions: "Use the bound value.", prompt: "Process this input.",
+      inputs: { source: { kind: "node_result", nodeId, select: "text" } },
+      tools: [], result: { kind: "text" },
+    });
+    await grantAndPublish(studio, draft);
+    const run = await runToStatus(fixture, draft.automationId, "succeeded");
+    const { output } = await studio.getStepEvidence(run.id, nodeId, true);
+    expect(output?.text?.value).toBe(content);
+    expect(output).not.toHaveProperty("data");
+    expect(observed.map(call => call.inputs.source)).toEqual([content, content]);
+    expect(tools.execute).toHaveBeenCalledOnce();
+  },
+);
+
 test.each([false, 0, null])("retains a tool's present %j structured output through the model handoff", async (data) => {
   const tools = toolFixture(true);
   tools.execute.mockImplementation(async (call) => ({ ok: true, tool: call.tool,
-    content: "Observed", producedNewInformation: true, data: { value: data } }));
+    content: "Observed", data: { value: data } }));
   const fixture = await createSchedulerRuntimeFixture("execution-agent-v1", undefined, tools.registry);
   fixtures.push(fixture);
   const observed = scriptModel(fixture);

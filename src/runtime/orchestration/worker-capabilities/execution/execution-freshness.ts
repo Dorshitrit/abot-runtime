@@ -26,7 +26,6 @@ export function fencePreparedExecution(
         );
       return Object.freeze({
         outcome: "failed" as const,
-        observedEffect: "none" as const,
         // This is request control, not evidence of a repeatable tool failure.
         failureOutcomeFingerprint: null,
         exactResult: Object.freeze({

@@ -37,7 +37,7 @@ function createDelegatedApprovalFixture(options: { settledArtifact?: boolean } =
     actionFingerprint: `sha256:${"c".repeat(64)}`,
     acceptedControls: {}, snapshot: { observed: true },
     execute: async () => ({
-      outcome: "succeeded", observedEffect: "observation", summary: "Existing artifact observed.",
+      outcome: "succeeded", summary: "Existing artifact observed.",
       references: [{ kind: "tool_target", target: "existing-artifact.txt" }],
       exactResult: {
         kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true,
@@ -59,8 +59,6 @@ function createDelegatedApprovalFixture(options: { settledArtifact?: boolean } =
   let workerCount = 0;
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(
     withSupervisorPreparation(async (input) => {
-      if (supervisorFormatName(input) === "supervisor_working_directory")
-        return { text: JSON.stringify({ workingDirectory: "." }), meta: {} };
       if (input.modelStep === "supervisor.decision") {
         routeCount += 1;
         return {
@@ -214,7 +212,10 @@ describe("SUPER delegation events across saved approval continuation", () => {
       });
       expect(resumed).toEqual({
         kind: "completed",
-        result: { output: "The delegated action settled.", executionReceipt: expect.any(Object) },
+        result: {
+          output: "The delegated action settled.", executionReceipt: expect.any(Object),
+          finalObservation: { observationContent: expect.any(String) },
+        },
       });
       expect(fixture.delegations()).toEqual(admittedDelegations);
       expect(fixture.selectSkills).toHaveBeenCalledTimes(2);
@@ -258,7 +259,10 @@ test("steering during approval artifact persistence resumes the caller without a
     }
   });
   const outcome = await runRequestRunner(fixture.makeRequest(), { durableApproval: true, persistArtifactPaths });
-  expect(outcome).toEqual({ kind: "completed", result: { output: "The delegated action settled.", executionReceipt: expect.any(Object) } });
+  expect(outcome).toEqual({ kind: "completed", result: {
+    output: "The delegated action settled.", executionReceipt: expect.any(Object),
+    finalObservation: { observationContent: expect.any(String) },
+  } });
   expect(fixture.performed).not.toHaveBeenCalled();
   expect(fixture.executed).not.toHaveBeenCalled();
   expect(fixture.appliedDecisions).not.toHaveBeenCalled();

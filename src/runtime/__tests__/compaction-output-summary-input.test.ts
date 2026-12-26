@@ -156,7 +156,7 @@ function receipt(
   summary?: string, assessment?: string, content = output, outputPreview?: string,
 ): Extract<RequestToolResult, { adapterResult: unknown }> {
   return { executionId: "execution-1", callId: "worker-1", invocationAttempt: 1,
-    capabilityId: "read", declaredEffect: "observation", outcome: "succeeded", observedEffect: "observation",
+    capabilityId: "read", declaredEffect: "observation", outcome: "succeeded",
     ...(assessment ? { assessment: { content: assessment } } : {}),
     references: [{ kind: "tool_target", target: "input.txt" }],
     adapterResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",

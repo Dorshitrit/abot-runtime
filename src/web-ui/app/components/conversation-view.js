@@ -3,6 +3,7 @@ import { createConversationInteraction, projectConversationInteractionEntries } 
 import { isUserInteractionMessage } from "../lib/user-interaction-event.js";
 import { createConversationSchedule } from "./conversation-schedule.js";
 import { appendScheduleCards } from "./schedules/creation-card.js";
+import { appendMemoryReceipt } from "./session-memories.js";
 import { createConversationStatus } from "./conversation-status.js";
 import { createConversationCommandStatus } from "./conversation-command-status.js";
 import { createConversationReasoning } from "./conversation-reasoning.js";
@@ -35,12 +36,14 @@ export function createConversationView({
   createApprovalCard,
   copyText,
   notify,
+  openSession,
+  getEnvironmentId = () => undefined,
   resolveAttachmentUrl = () => "",
   onOpenSchedule = () => {},
   onEditScheduleAccess = onOpenSchedule,
   canOpenSchedule = () => true,
   filePreview = { reset() {}, syncScope() {}, setWorkspace() {} },
-  projectChanges, files,
+  projectChanges, files, sessionMemories,
   loadCommandResults,
   sparkActions = { createNode: () => null },
   scrollBehavior = null,
@@ -177,7 +180,31 @@ export function createConversationView({
     const body = documentRoot.createElement("div");
     body.className = "markdown-body";
     applyTextDirection(body, message.text);
-    body.innerHTML = message.text ? renderMarkdown(message.text) : "";
+    const references = openSession && message.role === "assistant" && !message.streaming && !message.failedResponse
+      ? message.sessionReferences : undefined;
+    body.innerHTML = message.text ? renderMarkdown(message.text, references) : "";
+    if (references?.length) {
+      const environment = getEnvironmentId();
+      body.addEventListener("click", async (event) => {
+        const button = event.target.closest(".session-reference");
+        if (!button || !body.isConnected || environment !== getEnvironmentId()) return;
+        const reference = references[button.dataset.sessionReference];
+        if (!reference) return;
+        try {
+          const opened = await openSession(reference.sessionId, {
+            requireMessage: true,
+            page: {
+              targetMessageId: reference.messageId,
+              targetCreatedAt: reference.createdAt,
+              targetRequestId: reference.requestId,
+            },
+          });
+          if (opened && environment === getEnvironmentId()) scroll.focusMessage(reference.messageId);
+        } catch {
+          if (environment === getEnvironmentId()) notify("Could not open the referenced message.", "failed");
+        }
+      });
+    }
 
     bubble.appendChild(meta);
     const attachments = messageAttachments.createNode(message.attachments);
@@ -199,6 +226,11 @@ export function createConversationView({
     if (evidence?.events) appendScheduleCards({
       container: bubble, message, events: evidence.events, documentRoot,
       canOpen: canOpenSchedule, onOpen: onOpenSchedule, onEdit: onEditScheduleAccess,
+    });
+    if (sessionMemories && message.role === "assistant") appendMemoryReceipt({
+      container: bubble, documentRoot, message, events: evidence?.events,
+      receipt: sessionMemories.receipt(message.requestId),
+      onOpen: id => sessionMemories.open(message.requestId, id),
     });
     if (message.role === "assistant" && !message.streaming && message.outputStopReason === "max_output_tokens") {
       const note = documentRoot.createElement("p");
@@ -263,6 +295,7 @@ export function createConversationView({
     const plan = buildComposerPlanModel({ messages: history, activeRequestId, getActivityForMessage });
     const messages = preserveMessageHistory ? history : projectApprovalContinuations(history);
     renderedMessageLayout = messageLayoutKey(messages);
+    sessionMemories?.sync(messages);
     files?.sync(messages, getActivityForMessage);
     outsideReasoningBubbles.clear();
     projectChanges?.sync({ messages, getActivityForMessage, isLatestWindow: !historyPager?.hasNewer() });
@@ -365,6 +398,7 @@ export function createConversationView({
     outsideReasoningBubbles.clear();
     filePreview.reset();
     files?.reset();
+    sessionMemories?.reset();
     if (!preserveProjectChanges) projectChanges?.reset();
     cancelScheduledMessageRender();
     cancelScheduledThinkingRender();
@@ -385,6 +419,7 @@ export function createConversationView({
       filePreview.setWorkspace(workspace);
       projectChanges?.setWorkspace(workspace);
       files?.setWorkspace(workspace);
+      sessionMemories?.setWorkspace(workspace, getMessages());
     },
     closeFilePreview: () => { filePreview.reset(); projectChanges?.reset(); },
     bind: scroll.bind,

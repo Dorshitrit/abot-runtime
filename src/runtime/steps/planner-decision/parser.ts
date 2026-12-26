@@ -1,6 +1,5 @@
 import {
   isRoleCallResultText,
-  normalizeRoleCallWorkingDirectory,
   type RoleCallWorkerCapabilityScope,
 } from "../../orchestration/role-calls/index.js";
 import type { RuntimeDelegateRoleId } from "../../orchestration/roles.js";
@@ -44,7 +43,6 @@ export function parsePlannerDecisionOutput(
   options: Readonly<{
     availableChildRoleIds?: readonly RuntimeDelegateRoleId[];
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
-    inheritedWorkingDirectory?: string;
     planContext?: PlannerDecisionPlanContext;
     diagnostic?: PlannerDecisionDiagnosticContext;
   }> = {},
@@ -54,14 +52,6 @@ export function parsePlannerDecisionOutput(
   );
   const availableWorkerCapabilityCatalog =
     options.availableWorkerCapabilityCatalog ?? [];
-  const inheritedWorkingDirectory = options.inheritedWorkingDirectory;
-  if (
-    inheritedWorkingDirectory !== undefined &&
-    normalizeRoleCallWorkingDirectory(inheritedWorkingDirectory) !==
-      inheritedWorkingDirectory
-  ) {
-    throw new Error("planner_inherited_working_directory_invalid");
-  }
   const workerCapabilityScopeContract =
     createWorkerCapabilityScopeDecisionContract(
       availableWorkerCapabilityCatalog,
@@ -108,7 +98,6 @@ export function parsePlannerDecisionOutput(
   const issues: PlannerDecisionValidationIssue[] = [];
   let invocation: PlannerInvocation | undefined;
   let workerCapabilityScope: RoleCallWorkerCapabilityScope | undefined;
-  let workingDirectory = inheritedWorkingDirectory;
   const selectedAction =
     record.action === "return_result" ||
     record.action === "return_failure" ||
@@ -138,10 +127,6 @@ export function parsePlannerDecisionOutput(
         ...(record.roleId === "worker" && workerCapabilityScopeContract.required && !itemScopes
           ? ["workerCapabilityScope"]
           : []),
-        ...(record.roleId === "worker" &&
-        inheritedWorkingDirectory === undefined
-          ? ["workingDirectory"]
-          : []),
       ],
       issues,
     );
@@ -157,23 +142,6 @@ export function parsePlannerDecisionOutput(
       );
     }
     invocation = parsePlannerInvocation(record, planContext, issues, itemScopes);
-    if (
-      record.roleId === "worker" &&
-      inheritedWorkingDirectory === undefined &&
-      record.workingDirectory !== undefined
-    ) {
-      workingDirectory = normalizeRoleCallWorkingDirectory(
-        record.workingDirectory,
-      );
-      if (!workingDirectory) {
-        issues.push(
-          issue(
-            "planner_working_directory_invalid",
-            "decision.workingDirectory",
-          ),
-        );
-      }
-    }
     workerCapabilityScope = invocation?.workerCapabilityScope;
     if (record.roleId === "worker" && workerCapabilityScopeContract.required && !itemScopes) {
       workerCapabilityScope = parsePlannerWorkerCapabilityScope(
@@ -188,7 +156,6 @@ export function parsePlannerDecisionOutput(
     !selectedKind ||
     (selectedAction === "invoke_role" &&
       (!invocation ||
-        (record.roleId === "worker" && !workingDirectory) ||
         (record.roleId === "worker" &&
           workerCapabilityScopeContract.required &&
           !workerCapabilityScope)))
@@ -222,7 +189,6 @@ export function parsePlannerDecisionOutput(
             action: "invoke_role",
             roleId: "worker",
             objective: invocation!.objective,
-            workingDirectory: workingDirectory!,
             ...(workerCapabilityScope ? { workerCapabilityScope } : {}),
             ...(invocation!.plannerPlan
               ? { plannerPlan: invocation!.plannerPlan }
@@ -230,18 +196,7 @@ export function parsePlannerDecisionOutput(
           };
   const accepted = deepFreeze(structuredClone(decision));
   if (diagnostic) {
-    tracePlannerDecisionAccepted({
-      diagnostic,
-      decision: accepted,
-      ...(accepted.action === "invoke_role" && accepted.roleId === "worker"
-        ? {
-            workingDirectorySource:
-              inheritedWorkingDirectory === undefined
-                ? ("model" as const)
-                : ("inherited" as const),
-          }
-        : {}),
-    });
+    tracePlannerDecisionAccepted({ diagnostic, decision: accepted });
   }
   return { ok: true, decision: accepted };
 }

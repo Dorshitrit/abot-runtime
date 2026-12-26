@@ -1,10 +1,13 @@
+import type { ConversationMemoryAuthoringContext } from "../../long-term-memory/conversation-authoring/context.js";
 import { projectExecutionChildContinuations } from "./child-continuation.js";
 import { buildSparkConversationInstructions } from "../../context/spark-conversation-policy.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { RequestContextProjection } from "../../context/request-context-contracts.js";
 import { projectRequestContext } from "../../context/request-context.js";
+import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
 import { projectRootSessionMemory } from "../../context/session-memory/root-projection.js";
+import { CONVERSATION_MEMORY_RESPONSE_GUIDANCE } from "../../long-term-memory/conversation-authoring/prompt.js";
 import { buildImmediateOperationSupervisionEvidenceMessage } from "../../context/operation-supervision-evidence.js";
 import { resolveModelContextBudget } from "../../model/model-context-budget.js";
 import type {
@@ -15,7 +18,6 @@ import { createRootAuthoredResponseFormat } from "../../orchestration/final-resp
 import type { RequestExecutionSeed } from "../../request/contracts.js";
 import { appendRequestSteeringContext } from "../../request/request-steering-context.js";
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
-import { resolveExecutionResultBudget } from "./capability-result-budget.js";
 import { EXECUTION_AGENT_RESPONSE_MODEL_STEP } from "./contracts.js";
 import { buildExecutionAgentResponseInstructions, EXECUTION_CLARIFICATION_GUIDANCE } from "./response-prompt.js";
 import { automationResponseFormat } from "../../request/automation-output-contract.js";
@@ -35,7 +37,8 @@ export function buildExecutionAgentResponseInput(
     steeringSnapshot: RequestSteeringSnapshot;
     memoryAuthoringMaxResponseChars?: number;
     longTermMemoryMessage?: ChatMessage;
-    memoryAuthoringMessage?: ChatMessage;
+    memoryAuthoringContext?: ConversationMemoryAuthoringContext;
+    responseGuidance?: string;
   }>,
 ): Readonly<{
   context: RequestContextProjection;
@@ -67,7 +70,6 @@ export function buildExecutionAgentResponseInput(
     options.call,
     [],
     childContinuations,
-    resolveExecutionResultBudget(request),
   );
   const operationSupervisionEvidenceMessage =
     buildImmediateOperationSupervisionEvidenceMessage(
@@ -80,8 +82,12 @@ export function buildExecutionAgentResponseInput(
   const scheduledExecution = projectScheduledExecutionContext(
     request,
     [buildExecutionAgentResponseInstructions(
-      options.memoryAuthoringMaxResponseChars !== undefined,
+      options.memoryAuthoringMaxResponseChars !== undefined, options.memoryAuthoringContext,
     ),
+    request.longTermMemory?.enabled
+      ? CONVERSATION_MEMORY_RESPONSE_GUIDANCE
+      : "For a simple save request, give a one-line status in the user’s language. Use “Saved — <fact>” only for a matching successful write. Describe a failed or uncertain attempt as such. No commitments about future recall.",
+    ...(options.responseGuidance ? [options.responseGuidance] : []),
     ...(!request.scheduledExecution && !automationFormat && request.sessionKind !== "spark"
       ? [EXECUTION_CLARIFICATION_GUIDANCE] : []),
     ...buildSparkConversationInstructions(request.sessionKind), ...(automationFormat
@@ -100,7 +106,7 @@ export function buildExecutionAgentResponseInput(
       : options.memoryAuthoringMaxResponseChars !== undefined
       ? {
           format: createRootAuthoredResponseFormat(
-            options.memoryAuthoringMaxResponseChars,
+            options.memoryAuthoringMaxResponseChars, options.memoryAuthoringContext,
           ),
         }
       : {}),
@@ -109,6 +115,7 @@ export function buildExecutionAgentResponseInput(
     referenceMessages: [
       ...(interactionContext ? [interactionContext] : []),
       ...scheduledExecution.referenceMessages,
+      ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
       assignment,
       buildExecutionResponseStateMessage(
         options.head, options.call, childContinuations.map(({ resultRef }) => resultRef),
@@ -117,7 +124,7 @@ export function buildExecutionAgentResponseInput(
         ? [operationSupervisionEvidenceMessage]
         : []),
       ...(options.longTermMemoryMessage ? [options.longTermMemoryMessage] : []),
-      ...(options.memoryAuthoringMessage ? [options.memoryAuthoringMessage] : []),
+      ...(options.memoryAuthoringContext ? [options.memoryAuthoringContext.message] : []),
     ],
     continuationMessages,
     deferCompactionFailure: true,

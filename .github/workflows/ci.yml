@@ -34,7 +34,7 @@ concurrency:
 
 # Keep every job on the same exact Node release for comparable shard evidence.
 env:
-  CI_NODE_VERSION: '24.22.0'
+  CI_NODE_VERSION: '26.15.1'
 
 jobs:
   checks:
@@ -273,7 +273,7 @@ jobs:
             assert.equal(metadata.sha, process.env.GITHUB_SHA, 'Stale test evidence');
             assert.equal(metadata.shard, index + 1);
             assert.equal(metadata.shards, count);
-            assert.match(metadata.node, /^v24\./);
+            assert.equal(metadata.node, 'v' + process.env.CI_NODE_VERSION);
             assert.equal(metadata.platform, 'linux');
             const environment = [metadata.node, metadata.vitest, metadata.platform, metadata.arch];
             expectedEnvironment ??= environment;
@@ -404,28 +404,8 @@ jobs:
           src/runtime/__tests__/local-search-platform.test.ts
           src/runtime/__tests__/windows-local-search-authority.test.ts
           src/runtime/__tests__/windows-local-search-transport.test.ts
-          src/runtime/__tests__/code-outline-platform.test.ts
-          src/runtime/__tests__/code-outline-read-failures.test.ts
-          src/runtime/__tests__/document-reader-platform.test.ts
-          src/runtime/__tests__/document-reader-read-failures.test.ts
-          src/runtime/__tests__/document-reader-pdf-process.test.ts
-          src/runtime/__tests__/json-inspector-platform.test.ts
-          src/runtime/__tests__/json-inspector-read-failures.test.ts
-          src/runtime/__tests__/json-inspector-plugin.test.ts
-          src/runtime/__tests__/project-orientation-platform.test.ts
-          src/runtime/__tests__/project-orientation-read-failures.test.ts
           src/runtime/__tests__/windows-sdk-file-reading.test.ts
           src/runtime/__tests__/windows-sdk-file-transport.test.ts
-          src/runtime/__tests__/windows-filesystem-availability.test.ts
-          src/runtime/__tests__/windows-filesystem-creation-permissions.test.ts
-          src/runtime/__tests__/windows-filesystem-mutation-coordinator.test.ts
-          src/runtime/__tests__/windows-filesystem-named-streams.test.ts
-          src/runtime/__tests__/windows-filesystem-native.test.ts
-          src/runtime/__tests__/windows-filesystem-permissions.test.ts
-          src/runtime/__tests__/windows-filesystem-precommit-access.test.ts
-          src/runtime/__tests__/windows-filesystem-process.test.ts
-          src/runtime/__tests__/windows-filesystem-publication.test.ts
-          src/runtime/__tests__/windows-filesystem-storage-attributes.test.ts
           src/runtime/__tests__/windows-portable-plugins-catalog.test.ts
           src/runtime/__tests__/windows-portable-plugins-memory.test.ts
           src/runtime/__tests__/memory-prepared-replacement.test.ts

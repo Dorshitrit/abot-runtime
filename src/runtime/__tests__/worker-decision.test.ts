@@ -116,7 +116,6 @@ function requestToolResults(summary: string): RequestToolResultsView {
         capabilityId: "example.observe",
         declaredEffect: "observation",
         outcome: "succeeded",
-        observedEffect: "observation",
         summary,
       }),
     ]),
@@ -1010,7 +1009,7 @@ describe("generic Worker no-tool decision contract", () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
-  test("surfaces an explicitly truncated raw result without role completion", async () => {
+  test("surfaces a repeated raw result cutoff without role completion", async () => {
     const invoke = createWorkerEvidenceModel(async (input) => {
       if (input.modelStep !== WORKER_RESULT_MODEL_STEP) {
         return {
@@ -1034,7 +1033,7 @@ describe("generic Worker no-tool decision contract", () => {
       code: "output_incomplete",
       providerCompletionReason: "length",
     });
-    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenCalledTimes(3);
   });
 
   test("maps Worker result and failure decisions to mechanical role outcomes", async () => {
@@ -1093,6 +1092,7 @@ describe("generic Worker no-tool decision contract", () => {
     const skillSecret =
       "SELECTED_SKILL_CONTEXT_MUST_EXIST_ONLY_BEFORE_EXECUTION";
     const canonicalIntent = 'Observe the exact "current" value.';
+    const operationObjective = "Look up the refined cobalt value.";
     const timeline: string[] = [];
     const ledger = await createWorkerLedger();
     const firstCall = ledger
@@ -1111,11 +1111,7 @@ describe("generic Worker no-tool decision contract", () => {
           type: "object",
           additionalProperties: false,
           properties: {
-            query: {
-              type: "string",
-              minLength: 1,
-              maxLength: 4_096,
-            },
+            query: { type: "string", minLength: 1, maxLength: 4_096 },
           },
           required: ["query"],
         },
@@ -1126,7 +1122,6 @@ describe("generic Worker no-tool decision contract", () => {
         expect(controls).toEqual({ query: "refined cobalt value" });
         return {
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           summary: "Observed value: cobalt.",
         };
       }),
@@ -1148,6 +1143,7 @@ describe("generic Worker no-tool decision contract", () => {
             action: "invoke_capability",
             capabilityId: "example.observe",
             intent: canonicalIntent,
+            operationObjective,
           }),
           meta: {},
         };
@@ -1170,13 +1166,11 @@ describe("generic Worker no-tool decision contract", () => {
             {
               capabilityId: "example.observe",
               summary: "Observe one exact current value.",
-              effect: "observation",
             },
           ],
-          pendingCapabilitySelection: {
-            capabilityId: "example.observe",
-          },
+          pendingCapabilitySelection: { capabilityId: "example.observe", operationObjective },
         });
+        expect(JSON.stringify(capsule)).not.toContain('"effect"');
         expect(JSON.stringify(capsule)).not.toContain(canonicalIntent);
         expect(capsule).not.toHaveProperty("capabilitiesAvailable");
         expect(capsule).not.toHaveProperty("availableChildRoleIds");
@@ -1307,7 +1301,6 @@ describe("generic Worker no-tool decision contract", () => {
       expect(controls).toEqual({ path: "products.json" });
       return {
         outcome: "succeeded" as const,
-        observedEffect: "mutation" as const,
         summary: "Created the selected product data file.",
       };
     });
@@ -1435,7 +1428,6 @@ describe("generic Worker no-tool decision contract", () => {
       WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]
     >(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       summary: "Wrote the selected file.",
     }));
     const queryExecute = vi.fn<
@@ -1446,7 +1438,6 @@ describe("generic Worker no-tool decision contract", () => {
       expect(controls).toEqual(queryControls);
       return {
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Found the requested release summary.",
       };
     });
@@ -1564,7 +1555,6 @@ describe("generic Worker no-tool decision contract", () => {
       expect(controls).toEqual({ path: "artifact-0.txt" });
       return {
         outcome: "succeeded" as const,
-        observedEffect: "mutation" as const,
         summary: "Updated the selected artifact.",
       };
     });
@@ -1604,6 +1594,7 @@ describe("generic Worker no-tool decision contract", () => {
             action: "invoke_capability",
             capabilityId: "write_complete_file",
             intent: canonicalIntent,
+            operationObjective: "Update the most recent saved artifact.",
           }),
           meta: {},
         };
@@ -1825,6 +1816,8 @@ describe("generic Worker no-tool decision contract", () => {
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const intentA = 'Inspect project "A".';
     const intentB = 'Inspect JSON "B".';
+    const treeObjective = "List the project containing the saved product file, two levels deep.";
+    const jsonObjective = "Summarize the saved product file to depth two.";
     const ledger = await createWorkerLedger();
     const firstCall = ledger
       .current()
@@ -1857,7 +1850,6 @@ describe("generic Worker no-tool decision contract", () => {
         },
         execute: vi.fn(async ({ controls, settledCapabilityResults }) => ({
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           summary: `Inspected project ${String(controls.path)} with ${settledCapabilityResults.length} prior results.`,
         })),
       };
@@ -1885,7 +1877,6 @@ describe("generic Worker no-tool decision contract", () => {
         },
         execute: vi.fn(async ({ controls, settledCapabilityResults }) => ({
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           summary: `Inspected JSON ${String(controls.path)} with ${settledCapabilityResults.length} prior results.`,
         })),
       };
@@ -1907,14 +1898,8 @@ describe("generic Worker no-tool decision contract", () => {
           text: workerDecisionText({
             action: "invoke_capabilities",
             invocations: [
-              {
-                capabilityId: "inspect_project",
-                intent: intentA,
-              },
-              {
-                capabilityId: "inspect_json",
-                intent: intentB,
-              },
+              { capabilityId: "inspect_project", intent: intentA, operationObjective: treeObjective },
+              { capabilityId: "inspect_json", intent: intentB, operationObjective: jsonObjective },
             ],
           }),
           meta: {},
@@ -1977,23 +1962,18 @@ describe("generic Worker no-tool decision contract", () => {
             {
               capabilityId: "inspect_json",
               summary: "Inspect one bounded JSON file.",
-              effect: "observation",
             },
             {
               capabilityId: "inspect_project",
               summary: "Inspect one bounded project tree.",
-              effect: "observation",
             },
           ],
           pendingCapabilityBatchSelection: [
-            {
-              capabilityId: "inspect_project",
-            },
-            {
-              capabilityId: "inspect_json",
-            },
+            { capabilityId: "inspect_project", operationObjective: treeObjective },
+            { capabilityId: "inspect_json", operationObjective: jsonObjective },
           ],
         });
+        expect(JSON.stringify(capsule)).not.toContain('"effect"');
         expect(JSON.stringify(capsule)).not.toContain(intentA);
         expect(JSON.stringify(capsule)).not.toContain(intentB);
         expect(capsule).not.toHaveProperty("capabilitiesAvailable");
@@ -2151,12 +2131,10 @@ describe("generic Worker no-tool decision contract", () => {
     if (!call) throw new Error("canonical Worker call missing");
     const preparedExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Observed one exact materialized operation.",
     }));
     const directExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Legacy execution must not run.",
     }));
     const prepare = vi.fn<
@@ -2200,11 +2178,13 @@ describe("generic Worker no-tool decision contract", () => {
                 {
                   capabilityId: "example.observe",
                   intent: "Observe the bounded source.",
+                  operationObjective: "Look up the same query in source A.",
                   selectionControls: { source: "A" },
                 },
                 {
                   capabilityId: "example.observe",
                   intent: "Observe the same bounded source again.",
+                  operationObjective: "Repeat the same query in source A.",
                   selectionControls: { source: "A" },
                 },
               ],
@@ -2324,7 +2304,6 @@ describe("generic Worker no-tool decision contract", () => {
     const ledger = await createWorkerLedger();
     const preparedExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Observed the exact same value.",
     }));
     const prepare = vi.fn<

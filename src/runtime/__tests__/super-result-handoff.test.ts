@@ -121,7 +121,7 @@ test("after approval restore, Worker RAW result and payload authors receive comp
         settledCapabilityResults: action.settledCapabilityResults,
         contract: { instructions: "Return the verified finding.", minBytes: 1, maxBytes: 512 },
       })).toEqual({ status: "authored", body: "Verified the replacement." });
-      return { outcome: "succeeded", observedEffect: "observation", summary: "The finding was recorded.", failureOutcomeFingerprint: null };
+      return { outcome: "succeeded", summary: "The finding was recorded.", failureOutcomeFingerprint: null };
     } }],
   });
   await binding.execute({ capabilityId: descriptor.capabilityId, intent: objective, authoringObjective: objective, controls: {} });

@@ -51,7 +51,7 @@ function buildSupervisorArtifactReference(
   const projection = buildSessionArtifactPathsMessage({
     targets,
     applicable: true,
-    applicability: "supervisor_objective_and_working_directory_reference_only",
+    applicability: "supervisor_objective_reference_only",
     maxTargets: 8,
     fits,
   });
@@ -62,7 +62,6 @@ function buildSupervisorArtifactReference(
 /** Exact phases may omit this bound optional reference without invoking compaction. */
 export function createSupervisorArtifactPathsOptionalProjection(options: Readonly<{
   projection?: SupervisorArtifactPathsProjection;
-  includeInstructions: boolean;
 }>): ModelStepOptionalContextProjection | undefined {
   const { projection } = options;
   if (!projection) return undefined;
@@ -70,9 +69,7 @@ export function createSupervisorArtifactPathsOptionalProjection(options: Readonl
     const index = messages.findIndex((message) => matchesBoundArtifactMessage(message, projection.message));
     if (index < 0) return messages;
     const withoutArtifact = messages.filter((_, candidate) => candidate !== index);
-    return options.includeInstructions
-      ? replaceBoundInstructionPrefix(withoutArtifact, projection.instructions, projection.baseInstructions)
-      : withoutArtifact;
+    return replaceBoundInstructionPrefix(withoutArtifact, projection.instructions, projection.baseInstructions);
   };
 }
 
@@ -83,7 +80,6 @@ export function createSupervisorArtifactPathsReadmissionController(
     controller: ModelStepContextCompactionController;
     projection?: SupervisorArtifactPathsProjection;
     format: ModelGatewayJsonSchemaFormat;
-    includeInstructions: boolean;
   }>,
 ): ModelStepContextCompactionController {
   const { controller, projection } = options;
@@ -101,21 +97,17 @@ export function createSupervisorArtifactPathsReadmissionController(
       const withoutArtifact = messages.filter(
         (_, index) => index !== artifactIndex,
       );
-      const withoutAdditions = options.includeInstructions
-        ? replaceBoundInstructionPrefix(
-            withoutArtifact,
-            projection.instructions,
-            projection.baseInstructions,
-          )
-        : withoutArtifact;
+      const withoutAdditions = replaceBoundInstructionPrefix(
+        withoutArtifact,
+        projection.instructions,
+        projection.baseInstructions,
+      );
       const projected = controller.project(withoutAdditions);
-      const withInstructions = options.includeInstructions
-        ? replaceBoundInstructionPrefix(
-            projected,
-            projection.baseInstructions,
-            projection.instructions,
-          )
-        : projected;
+      const withInstructions = replaceBoundInstructionPrefix(
+        projected,
+        projection.baseInstructions,
+        projection.instructions,
+      );
       // Retain the optional reference selected by its owner until the complete envelope is measured.
       const message = projection.message;
       // The current prompt follows the reference and survives compaction verbatim.
@@ -140,13 +132,11 @@ export function createSupervisorArtifactPathsReadmissionController(
       const withoutArtifact = messages.filter(
         (_, index) => index !== artifactIndex,
       );
-      const withoutAdditions = options.includeInstructions
-        ? replaceBoundInstructionPrefix(
-            withoutArtifact,
-            projection.instructions,
-            projection.baseInstructions,
-          )
-        : withoutArtifact;
+      const withoutAdditions = replaceBoundInstructionPrefix(
+        withoutArtifact,
+        projection.instructions,
+        projection.baseInstructions,
+      );
       return (
         controller.projectForCompaction?.(withoutAdditions) ?? withoutAdditions
       );

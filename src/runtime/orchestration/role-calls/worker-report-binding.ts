@@ -26,7 +26,8 @@ type ReportDependency = Readonly<{
   inherited: readonly WorkerReportDependencyReference[];
 }>;
 type OwnObservationView = Readonly<{
-  executionId: string; invocationAttempt: number; capabilityId: string; declaredEffect: string; fingerprint: string;
+  executionId: string; invocationAttempt: number; capabilityId: string; declaredEffect?: string; fingerprint: string;
+  outcome: "succeeded" | "failed";
 }>;
 type OwnCheckpointView = Readonly<{
   scopeId: string;
@@ -113,7 +114,7 @@ export function isWorkerReportBindingValid(
       const execution = state.capabilityExecutions.find(candidate => candidate.executionId === view.executionId);
       if (execution?.callId !== producer.callId || execution.invocationAttempt !== view.invocationAttempt ||
           execution.capabilityId !== view.capabilityId || execution.declaredEffect !== view.declaredEffect ||
-          execution.status !== "settled" || execution.outcome !== "succeeded" || execution.observedEffect !== "observation")
+          execution.status !== "settled" || execution.outcome !== view.outcome)
         return false;
     }
     const hasOwnCheckpoint = report.ownCheckpoint && bindOwnCheckpoint(state, result, report.ownCheckpoint);
@@ -175,8 +176,7 @@ function bindOwnCheckpoint(state: RoleCallState, result: RoleCallResult, checkpo
 }
 
 function observationViewFingerprint(row: Record<string, unknown>): string | undefined {
-  if (row.observedEffect !== "observation" || row.outcome !== "succeeded" ||
-      row.summaryProjection !== undefined || row.supersededByExecutionIds !== undefined ||
+  if (row.summaryProjection !== undefined || row.supersededByExecutionIds !== undefined ||
       !isRecord(row.adapterResult)) return undefined;
   if (row.adapterResult.kind === "registered_tool_execution_result_v1" &&
       (!isRecord(row.adapterResult.result) || typeof row.adapterResult.result.content !== "string")) return undefined;
@@ -188,10 +188,11 @@ function readOwnObservations(report: Record<string, unknown>, results: readonly 
   for (const row of results) {
     if (!isRecord(row) || row.callId !== report.callId || typeof row.executionId !== "string" ||
         typeof row.invocationAttempt !== "number" || typeof row.capabilityId !== "string" ||
-        typeof row.declaredEffect !== "string") continue;
+        (row.outcome !== "succeeded" && row.outcome !== "failed") ||
+        (row.declaredEffect !== undefined && typeof row.declaredEffect !== "string")) continue;
     const fingerprint = observationViewFingerprint(row);
     if (fingerprint) views.push({ executionId: row.executionId, invocationAttempt: row.invocationAttempt,
-      capabilityId: row.capabilityId, declaredEffect: row.declaredEffect, fingerprint });
+      capabilityId: row.capabilityId, declaredEffect: row.declaredEffect, outcome: row.outcome, fingerprint });
   }
   return views;
 }

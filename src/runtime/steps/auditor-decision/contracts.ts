@@ -27,9 +27,8 @@ export type AuditorCapabilityEvidence = Readonly<{
   kind: "capability_result";
   executionId: string;
   capabilityId: string;
-  declaredEffect: "observation" | "mutation" | "mixed";
+  declaredEffect?: "observation" | "mutation" | "mixed";
   outcome: "succeeded" | "failed";
-  observedEffect: "none" | "observation" | "mutation" | "indeterminate";
   assessment?: Readonly<ResultContent>;
   references?: readonly Readonly<{ kind: "tool_target"; target: string }>[];
   adapterResult: CapabilityAdapterResult;
@@ -48,9 +47,8 @@ export type AuditorEvidenceInventoryEntry = Readonly<{
   callId: string;
   invocationAttempt: number;
   capabilityId: string;
-  declaredEffect: AuditorCapabilityEvidence["declaredEffect"];
+  declaredEffect?: AuditorCapabilityEvidence["declaredEffect"];
   outcome: AuditorCapabilityEvidence["outcome"];
-  observedEffect: AuditorCapabilityEvidence["observedEffect"];
   summaryPreview: AuditorEvidencePreview;
   targetPreviews: readonly AuditorEvidencePreview[];
   referenceCount: number;

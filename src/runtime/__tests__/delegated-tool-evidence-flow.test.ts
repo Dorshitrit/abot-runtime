@@ -302,7 +302,6 @@ describe("delegated registered-tool evidence flow", () => {
     expect(execution).toMatchObject({
       status: "settled",
       outcome: "failed",
-      observedEffect: "indeterminate",
       exactResult: {
         kind: "generic_capability_result_v1",
         authority: "capability_adapter",
@@ -310,7 +309,6 @@ describe("delegated registered-tool evidence flow", () => {
         ok: false,
         payload: {
           outcome: "failed",
-          observedEffect: "indeterminate",
           content:
             "The capability result exceeded the Runtime evidence size limit.",
         },

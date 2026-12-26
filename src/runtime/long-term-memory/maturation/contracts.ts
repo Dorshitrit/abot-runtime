@@ -34,6 +34,8 @@ export type LearningKnowledgeEntry = Pick<MemoryCandidate, "content" | "tags"> &
   reason: string | null;
   certainty: "observed" | "inferred" | "unspecified";
   mutable: boolean;
+  /** A protected chat save. Never authorizes automatic management. */
+  chatChangeEligible?: true;
   lastReinforcedAt: string | null;
   reconsiderAt: string | null;
 }>;
@@ -115,7 +117,7 @@ export type LearningMemoryService = Readonly<{
   nextExpiryAt(policy: MaturationPolicy): Promise<string | null>;
   overview(): Promise<LearningKnowledgeContext>;
   sourceVersions(): Promise<readonly Pick<LearningKnowledgeEntry, "kind" | "id" | "version">[]>;
-  prepare(input: Readonly<{ query: string; abortSignal: AbortSignal; debugRequestId?: string; beforeEmbedding?: LearningEmbeddingReservation }>): Promise<LearningKnowledgeContext>;
+  prepare(input: Readonly<{ query: string; abortSignal: AbortSignal; debugRequestId?: string; includeChatChangeTargets?: boolean; beforeEmbedding?: LearningEmbeddingReservation }>): Promise<LearningKnowledgeContext>;
   apply(input: ApplyLearningDecisionsInput): Promise<LearningMemoryReceipt>;
   list(): Promise<readonly LearningCandidateRecord[]>;
   receipt(batchId: string): Promise<LearningMemoryReceipt | undefined>;

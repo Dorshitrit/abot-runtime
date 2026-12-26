@@ -5,6 +5,7 @@ import { configureModelIoTrace, resetModelIoTraceConfig } from "../../model-gate
 import { renderLlamaCppTemplate, type TemplateMode } from "../../model-gateway/providers/llamacpp/__tests__/render-template-fixture.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { createInMemoryLongTermMemoryRepository } from "../adapters/long-term-memory/in-memory-repository.js";
+import { tableProcedureGateText } from "../capabilities/agent-tables/documentation.js";
 import { CONVERSATION_MEMORY_PLAIN_TEXT_HEADER } from "../long-term-memory/conversation-authoring/plain-text-context.js";
 import { projectMemoryRecallContinuations } from "../long-term-memory/recall-continuation.js";
 import { createLongTermMemoryService } from "../long-term-memory/service.js";
@@ -15,6 +16,7 @@ import { EXECUTION_LOOKUP_GUIDANCE } from "../steps/execution-agent/evidence-reu
 import { createSupervisorArtifactPathsReadmissionController } from "../steps/supervisor-decision/artifact-paths.js";
 import { buildSupervisorResponseInput } from "../steps/supervisor-response/input.js";
 import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
+import { prepareSupervisorProcedureGateInput } from "../steps/supervisor-decision/procedure-gate.js";
 import { createRequestUserInteractions } from "../user-interactions/request-service.js";
 import { evidenceDescriptor } from "./support/execution-controls-evidence-fixture.js";
 import { MEMORY_RECORD } from "./support/memory-recall-runner.js";
@@ -115,8 +117,8 @@ test.each(["first-system-only", "all-roles"] as const)(
     const adapter = { descriptor, async execute({ controls }: { controls: Record<string, unknown> }) {
       const target = String(controls.target);
       executed.push(target);
-      if (target === "rejected") return { outcome: "failed", observedEffect: "none", summary: "Rejected.", failureOutcomeFingerprint: null } as const;
-      return { outcome: "succeeded", observedEffect: "mutation", summary: "Saved.", references: [{ kind: "tool_target", target }] } as const;
+      if (target === "rejected") return { outcome: "failed", summary: "Rejected.", failureOutcomeFingerprint: null } as const;
+      return { outcome: "succeeded", summary: "Saved.", references: [{ kind: "tool_target", target }] } as const;
     } };
     const memory = createLongTermMemoryService({ enabled: true, emitClientEvents: false, repository: createInMemoryLongTermMemoryRepository(),
       embeddings: { embed: async ({ texts }) => ({ modelFingerprint: "fixture", dimensions: 2, vectors: texts.map(() => [1, 0]) }) },
@@ -132,21 +134,22 @@ test.each(["first-system-only", "all-roles"] as const)(
     const [count, chat] = gateway.exchanges.filter(e => e.request.modelStep === "execution.response");
     expect([count?.path, chat?.path]).toEqual(["/input-tokens", "/chat"]);
     const source = chat!.request.messages;
-    const header = source.slice(0, 6);
-    expect(header.map(m => m.role)).toEqual(["system", "user", "user", "user", "system", "user"]);
-    expect(JSON.parse(header[4]!.content)).toMatchObject({ kind: "conversation_memory_authoring_reference_v1", entries: [], omitted: 0 });
-    expect(header[5]!.content).toBe(request.prompt);
-    expect(source).toHaveLength(16);
-    expect(chat!.request.invocationContextMessageIndices).toEqual([4]);
+    const header = source.slice(0, 7);
+    expect(header.map(m => m.role)).toEqual(["system", "user", "system", "user", "user", "system", "user"]);
+    expect(JSON.parse(header[2]!.content)).toMatchObject({ kind: "runtime_request_time_v1", ...time });
+    expect(JSON.parse(header[5]!.content)).toMatchObject({ kind: "conversation_memory_authoring_reference_v1", entries: [], omitted: 0 });
+    expect(header[6]!.content).toBe(request.prompt);
+    expect(source).toHaveLength(17);
+    expect(chat!.request.invocationContextMessageIndices).toEqual([2, 5]);
     expect(count!.request.messages).toEqual(source);
-    expect(count!.request.invocationContextMessageIndices).toEqual([4]);
+    expect(count!.request.invocationContextMessageIndices).toEqual([2, 5]);
 
     const expectedHeader = template === "all-roles" ? header : [
-      { role: "system", content: [header[0]!.content, header[4]!.content].join("\n\n") },
+      { role: "system", content: [header[0]!.content, header[2]!.content, header[5]!.content].join("\n\n") },
       ...header.filter(m => m.role === "user"),
     ];
     const expectedPairs = targets.flatMap((target, i) => {
-      const action = source[6 + 2 * i], receipt = source[7 + 2 * i];
+      const action = source[7 + 2 * i], receipt = source[8 + 2 * i];
       if (!action?.toolCalls || receipt?.role !== "tool") throw new Error("Missing canonical action or receipt.");
       expect(action.toolCalls).toHaveLength(1);
       const call = action.toolCalls[0]!;
@@ -186,6 +189,42 @@ test.each(["first-system-only", "all-roles"] as const)("SUPER keeps its complete
   await gateway.client.countInputTokens({ ...params, provider: "llamacpp" });
   await gateway.client.invoke(params);
   expectPackedMessages(gateway.exchanges, gateway.exchanges.at(-1)!, [3], template);
+});
+
+test.each(["first-system-only", "all-roles"] as const)("SUPER packs gate presence separately from prior conversation on %s", async template => {
+  const gateway = createGateway(template, ["ok"]);
+  const { request: base } = createProcedureOrchestrationFixture(() => ({ action: "respond" }));
+  const procedureGateText = tableProcedureGateText({ hasActiveTables: true, hasAgentNotes: true });
+  const request = createRequestExecutionScope({
+    seed: { ...base, modelPolicy }, executionPolicy: base.executionPolicy,
+    createWorkerCapabilities: () => ({ ...base.capabilities.provider, getDecisionReference: async () => ({ procedureGateText }) }),
+  });
+  const { context, format, modelStep } = await prepareSupervisorProcedureGateInput(request, {
+    diagnostic: { requestId: request.requestId, modelStep: "supervisor.decision" },
+  });
+  expect(context.messages.map(m => m.role)).toEqual(["system", "user", "assistant", "system", "user"]);
+  expect(context.messages[3]).toEqual({ role: "system", content: procedureGateText });
+  const params = { modelPolicy, modelStep, format, messages: context.messages, agentMode: request.agentMode, abortSignal: request.abortSignal };
+  await gateway.client.countInputTokens({ ...params, provider: "llamacpp" });
+  await gateway.client.invoke(params);
+  expectPackedMessages(gateway.exchanges, gateway.exchanges.at(-1)!, [3], template);
+});
+
+test.each(["first-system-only", "all-roles"] as const)("SUPER writes a direct reply with the time reference on %s", async template => {
+  const gateway = createGateway(template, ["ok"]);
+  const { request } = createProcedureOrchestrationFixture(() => ({ action: "respond" }));
+  const timed = { ...request, modelPolicy, prompt: "Summarize the status.", historyMessages: request.historyMessages.slice(-2), temporalContext: time };
+  const { context, modelStep } = buildSupervisorResponseInput(timed, {
+    call: { callId: "root", rootCallId: "root", parentCallId: null, depth: 0, invocationAttempt: 1 },
+    toolResults: { results: [], sourceRevision: 0 }, responseRecommendation: "State the current status.",
+  });
+  expect(context.messages.map(m => m.role)).toEqual(["system", "user", "assistant", "system", "system", "user"]);
+  expect(JSON.parse(context.messages[3]!.content)).toMatchObject({ kind: "runtime_request_time_v1", ...time });
+  expect(JSON.parse(context.messages[4]!.content)).toMatchObject({ kind: "runtime_supervisor_response_recommendation_v1" });
+  const params = { modelPolicy, modelStep, messages: context.messages, agentMode: timed.agentMode, abortSignal: timed.abortSignal };
+  await gateway.client.countInputTokens({ ...params, provider: "llamacpp" });
+  await gateway.client.invoke(params);
+  expectPackedMessages(gateway.exchanges, gateway.exchanges.at(-1)!, [3, 4], template);
 });
 
 test("keeps a settled memory recall and user copy in order and rejects a later unmarked correction", async () => {
@@ -238,7 +277,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     const gateway = createGateway(template, [
       decision({ action: "read_skills", skillIds: [PROCEDURE_SKILL.skillId], acknowledgement: "I will check the project requirements.", title: "Product explorer" }),
       decision({ action: "recall_memory", query }),
-      decision({ action: "invoke_role", roleId: "worker", objective: "Create the four project files.", workingDirectory: ".", workerCapabilityScope: { catalogGroupIds: ["write"] } }),
+      decision({ action: "invoke_role", roleId: "worker", objective: "Create the four project files.", workerCapabilityScope: { catalogGroupIds: ["write"] } }),
     ]);
     const memory = createLongTermMemoryService({ enabled: true, emitClientEvents: false,
       repository: createInMemoryLongTermMemoryRepository(),
@@ -335,7 +374,7 @@ test.each(["first-system-only", "all-roles"] as const)(
     const input = buildSupervisorDelegationInput(scoped, options);
     const baseline = buildSupervisorDelegationInput({ ...scoped, sessionArtifactPaths: [] }, options);
     const readmission = createSupervisorArtifactPathsReadmissionController(scoped, {
-      projection: input.artifactPathsProjection, format: input.format, includeInstructions: true,
+      projection: input.artifactPathsProjection, format: input.format,
       controller: { project: messages => [...messages], getStages: () => [] },
     });
     for (const messages of [input.context.messages, readmission.project(input.context.messages)]) {

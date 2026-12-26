@@ -52,8 +52,8 @@ Runtime does not replace the installed Windows Store package.
 
 ## Command working directory
 
-On native Windows, `system_command.cwd` accepts the same logical paths as
-`filesystem`: `.` and ordinary relative paths use the request's agent-work root;
+On native Windows, `system_command.cwd` accepts logical paths.
+`.` and ordinary relative paths use the request's agent-work root.
 `workspace/...` uses the configured workspace. The request-bound resolver checks
 these roots and resolves the full directory before exact-action approval. Approval,
 activity and execution use that same captured absolute path. Absolute paths retain

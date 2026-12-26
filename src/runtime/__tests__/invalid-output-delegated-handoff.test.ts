@@ -1,8 +1,9 @@
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import { rootWorkCalls } from "./support/root-invalid-output-fixture.js";
-import { withSupervisorPreparation } from "./support/supervisor-model-phases.js";
+import { supervisorFormatName, withSupervisorPreparation } from "./support/supervisor-model-phases.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ModelGatewayInvocationError } from "../../model-gateway/client/invocation-error.js";
+import type { ChatMessage } from "../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../ports.js";
 import {
   configureDebugLogger,
@@ -49,7 +50,8 @@ function invalidAttempts(
     return [{ step, output: REJECTED_OUTPUT, providerFailure }];
   if (timeout) return [{ step, output: REJECTED_OUTPUT, timeout }];
   if (providerCompletionReason) {
-    return [{ step, output: REJECTED_OUTPUT, providerCompletionReason }];
+    const cutoff = { step, output: REJECTED_OUTPUT, providerCompletionReason };
+    return [cutoff, cutoff];
   }
   return Array.from({ length: step === "worker.result" ? 2 : 3 }, () => ({
     step,
@@ -195,7 +197,8 @@ function createScript(
           outcome: workerFailed ? "failed" : "completed",
           workReceipt: { kind: "work_result_v1", callerCallId: "call-2" },
         });
-        if (providerCompletionReason) {
+        if (providerCompletionReason && workerFailed) {
+          expect(returned.outputLimitExplanation).toMatch(/output tokens.*finish/i);
           expect(JSON.parse(returned.summary)).toMatchObject({
             reason: "output_incomplete",
             modelStep: failureStep,
@@ -203,7 +206,7 @@ function createScript(
             callId: "call-3",
             parentCallId: "call-2",
           });
-        }
+        } else expect(returned).not.toHaveProperty("outputLimitExplanation");
         if (timeout && workerFailed) {
           expect(JSON.parse(returned.summary)).toMatchObject({
             reason: failureStep.replace(".", "_") + "_timeout",
@@ -250,6 +253,9 @@ function createScript(
           },
         },
       });
+      if (providerCompletionReason && failureStep === "planner.decision") {
+        expect(readReturnedChild(input).outputLimitExplanation).toMatch(/output tokens.*finish/i);
+      } else expect(readReturnedChild(input)).not.toHaveProperty("outputLimitExplanation");
       if (timeout && failureStep === "planner.decision") {
         expect(JSON.parse(readReturnedChild(input).summary)).toMatchObject({
           reason: "planner_decision_timeout",
@@ -292,6 +298,9 @@ function createScript(
             outcome: plannerFailed ? "failed" : "completed",
           }),
         ]);
+        if (providerCompletionReason && failureStep === "planner.decision") {
+          expect(audit.dependencySubjects[0].outputLimitExplanation).toMatch(/output tokens.*finish/i);
+        } else expect(audit.dependencySubjects[0]).not.toHaveProperty("outputLimitExplanation");
         return typeof entry.output === "string"
           ? entry.output
           : entry.output(input);
@@ -316,6 +325,8 @@ function createScript(
           return decision({ action: "respond" });
         }
         expect(returned).not.toHaveProperty("reviewerVerdict");
+        if (providerCompletionReason) expect(returned.outputLimitExplanation).toMatch(/output tokens.*finish/i);
+        else expect(returned).not.toHaveProperty("outputLimitExplanation");
         if (timeout) {
           expect(JSON.parse(returned.summary)).toMatchObject({
             reason: "reviewer_decision_timeout",
@@ -352,6 +363,8 @@ describe("invalid output across the complete delegated request", () => {
     { failureStep: "none" },
     { failureStep: "worker.decision", providerCompletionReason: "length" },
     { failureStep: "worker.result", providerCompletionReason: "length" },
+    { failureStep: "planner.decision", providerCompletionReason: "length" },
+    { failureStep: "reviewer.decision", providerCompletionReason: "length" },
     { failureStep: "worker.decision", timeout: true },
     { failureStep: "worker.result", timeout: true },
     { failureStep: "planner.decision", timeout: true },
@@ -431,12 +444,33 @@ describe("invalid output across the complete delegated request", () => {
       expect(rootWorkCalls(invoke).map(([input]) => input.modelStep)).not.toContain(
         "degraded.finalization",
       );
+      if (failureStep === "none") {
+        const inputs = invoke.mock.calls.map(([input]) => input);
+        const routing = inputs.find(input => supervisorFormatName(input) === "supervisor_fused_routing");
+        const planning = inputs.find(input => input.modelStep === "planner.decision");
+        for (const input of [routing, planning]) {
+          expect(input?.messages).toContainEqual({
+            role: "system", content: expect.stringMatching(/MUST split complex work.*Never assign .* to one Worker/),
+          });
+          expect(JSON.stringify(input?.messages)).not.toContain("outputLimitExplanation");
+        }
+      }
       if (providerCompletionReason) {
-        expect(
-          invoke.mock.calls.filter(
-            ([input]) => input.modelStep === failureStep,
-          ),
-        ).toHaveLength(1);
+        const attempts = invoke.mock.calls
+          .map(([input]) => input)
+          .filter((input) => input.modelStep === failureStep);
+        // Planner first declares a valid plan. Only its later decision is cut off.
+        expect(attempts).toHaveLength(failureStep === "planner.decision" ? 3 : 2);
+        const [first, retry] = attempts.slice(-2);
+        const notice = /cut off.*output token limit.*shorter.*complete/i;
+        const messages = retry!.messages as readonly ChatMessage[];
+        expect(retry!.format).toEqual(first!.format);
+        expect(retry!.structuredOutputRepair).toBeUndefined();
+        expect(JSON.stringify(retry!.messages)).not.toContain(REJECTED_OUTPUT);
+        expect(messages.filter(({ content }) => notice.test(content))).toEqual([
+          { role: "system", content: expect.stringMatching(notice) },
+        ]);
+        expect(messages.filter(({ content }) => !notice.test(content))).toEqual(first!.messages);
       }
       expect(script.filter((entry) => entry.timeout)).toHaveLength(
         timeout ? 1 : 0,

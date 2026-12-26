@@ -1,12 +1,5 @@
-import type {
-  RoleCallFrame,
-  RoleCallLedgerHead,
-  RoleCapabilityExecution,
-} from "./contracts.js";
-import {
-  isSameRoleOperationIdentity,
-  type RoleOperationSupervisionEntry,
-} from "./operation-supervision.js";
+import type { RoleCallFrame, RoleCallLedgerHead } from "./contracts.js";
+import type { RoleOperationSupervisionEntry } from "./operation-supervision.js";
 import type { ROLE_OPERATION_INTERVENTION_LIMIT } from "./supervision-thresholds.js";
 
 export const ROLE_OPERATION_SUPERVISION_NOTICE_KIND =
@@ -31,42 +24,41 @@ export function projectImmediateRoleOperationSupervisionNotices(
   call: RoleCallFrame,
 ): readonly RoleOperationSupervisionNotice[] {
   if (!isCurrentActiveCall(head, call)) return Object.freeze([]);
-  const interventions = head.state.operationSupervision.entries.filter(
-    (entry) =>
-      entry.stage === "intervened" &&
-      entry.interventionCallId === call.callId &&
-      entry.interventionInvocationAttempt + 1 === call.activationCount,
-  );
-  if (interventions.length > 0) {
-    return Object.freeze(
-      interventions
-        .map((entry) =>
-          entry.stage === "intervened" ? createNotice(entry) : undefined,
-        )
-        .filter(
-          (notice): notice is RoleOperationSupervisionNotice =>
-            notice !== undefined,
-        ),
-    );
+  const { entries } = head.state.operationSupervision;
+  const intervention = entries.find((entry) => entry.stage === "intervened");
+  if (intervention) {
+    const immediate =
+      intervention.interventionCallId === call.callId &&
+      intervention.interventionInvocationAttempt + 1 === call.activationCount;
+    return Object.freeze(immediate ? [createNotice(intervention)] : []);
   }
 
-  const notices = findImmediateSettledExecutions(head, call).flatMap(
-    (execution) => {
-      const actionFingerprint = execution.actionFingerprint;
-      if (!actionFingerprint) return [];
-      const warning = head.state.operationSupervision.entries.find(
-        (entry) =>
-          entry.stage === "warning" &&
-          isSameRoleOperationIdentity(entry, {
-            capabilityId: execution.capabilityId,
-            actionFingerprint,
-          }) &&
-          entry.originExecutionId === execution.executionId,
-      );
-      return warning?.stage === "warning" ? [createNotice(warning)] : [];
-    },
+  // The final decision in a cycle triggers the warning. The next repeated
+  // decision may refer to a different, earlier receipt.
+  const latest = head.state.capabilityExecutions.at(-1);
+  if (
+    latest?.status !== "settled" ||
+    latest.callId !== call.callId ||
+    latest.invocationAttempt + 1 !== call.activationCount
+  )
+    return Object.freeze([]);
+  // A warning must not introduce another worker's evidence. Only an actual
+  // repeat can trigger the existing cross-call intervention handoff.
+  const anchor = entries[0];
+  if (
+    anchor?.stage !== "warning" ||
+    !head.state.capabilityExecutions.some(
+      (row) =>
+        row.executionId === anchor.originExecutionId &&
+        row.callId === call.callId,
+    )
+  )
+    return Object.freeze([]);
+  return Object.freeze(
+    entries.flatMap((entry) =>
+      entry.stage === "warning" ? [createNotice(entry)] : [],
+    ),
   );
-  return Object.freeze(notices);
 }
 
 function createNotice(
@@ -88,18 +80,6 @@ function createNotice(
     interventionCount:
       entry.stage === "intervened" ? entry.interventionCount : 0,
   });
-}
-
-function findImmediateSettledExecutions(
-  head: RoleCallLedgerHead,
-  call: RoleCallFrame,
-): readonly RoleCapabilityExecution[] {
-  return head.state.capabilityExecutions.filter(
-    (execution) =>
-      execution.status === "settled" &&
-      execution.callId === call.callId &&
-      execution.invocationAttempt + 1 === call.activationCount,
-  );
 }
 
 function isCurrentActiveCall(

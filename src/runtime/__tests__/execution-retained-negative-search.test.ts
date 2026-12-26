@@ -3,7 +3,7 @@ import type { ChatMessage } from "../../model-gateway/types.js";
 import { projectLookupEvidence, selectRetainedResultView } from "../steps/execution-agent/result-range-context.js";
 import { runExecutionAgentResponse } from "../steps/execution-agent/response-run.js";
 import { runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
-import { createRetainedResultFixture } from "./support/retained-result-fixture.js";
+import { createRetainedResultFixture, saveDigest } from "./support/retained-result-fixture.js";
 
 const lookupKind = "runtime_retained_result_lookup_v1";
 
@@ -17,6 +17,7 @@ test.each([
     content: "Observation.", stdout: "row of saved output\n".repeat(2500),
     stderr: diagnostic + "\n" + "\u0000".repeat(256),
   });
+  saveDigest(f);
   const version = f.steering.snapshot().version;
   const select = (query: string) =>
     selectRetainedResultView(f.request, f.call, version, { action: "search_result_text", query }, f.head);
@@ -48,6 +49,7 @@ test.each([
 
 test("an invalid search is feedback to the decision only", async () => {
   const f = await createRetainedResultFixture({ stdout: "raw output\n".repeat(5000) });
+  saveDigest(f);
   const version = f.steering.snapshot().version;
   selectRetainedResultView(f.request, f.call, version, { action: "search_result_text", query: "" }, f.head);
   const decision = projectLookupEvidence(f.request, f.head, f.call, version, "decision");

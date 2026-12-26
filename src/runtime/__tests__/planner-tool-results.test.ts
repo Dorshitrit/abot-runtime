@@ -1,10 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import type {
-  RequestToolResult,
-  RequestToolResultsView,
-} from "../context/request-tool-results.js";
-import { projectPlannerToolResults } from "../steps/planner-decision/tool-results.js";
+import { REQUEST_TOOL_RESULTS_MESSAGE_KIND, type RequestToolResult } from "../context/request-tool-results.js";
+import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
+import { buildPlannerDecisionInput } from "../steps/planner-decision/input.js";
+import { createPlannerBriefFixture } from "./support/planner-capability-brief-fixture.js";
+
+beforeEach(() => configureDebugLogger({ enabled: false }));
+afterEach(resetDebugLoggerConfig);
 
 function result(
   executionId: string,
@@ -18,7 +20,6 @@ function result(
     capabilityId: "test.capability",
     declaredEffect: "mutation",
     outcome,
-    observedEffect: outcome === "succeeded" ? "mutation" : "none",
     summary: `${executionId}:${outcome}`,
     ...(targets.length > 0
       ? {
@@ -32,84 +33,45 @@ function result(
   });
 }
 
-function view(...results: RequestToolResult[]): RequestToolResultsView {
-  return Object.freeze({
-    sourceRevision: 12,
-    results: Object.freeze(results),
+function plannerResults(results: readonly RequestToolResult[]) {
+  const { request, inputOptions } = createPlannerBriefFixture();
+  const input = buildPlannerDecisionInput(request, {
+    ...inputOptions, toolResults: { sourceRevision: 12, results },
   });
+  const message = input.context.messages.find(row =>
+    row.role === "user" && row.content.includes(REQUEST_TOOL_RESULTS_MESSAGE_KIND),
+  );
+  expect(message).toBeDefined();
+  return JSON.parse(message!.content).results;
 }
 
 describe("Planner tool-result projection", () => {
-  test("retains only the successful retry for the same target", () => {
-    const projection = projectPlannerToolResults(
-      view(
-        result("failed-first", "failed", "project/events.json"),
-        result("successful-retry", "succeeded", "project/events.json"),
-      ),
-    );
-
-    expect(
-      projection.view.results.map(({ executionId }) => executionId),
-    ).toEqual(["successful-retry"]);
-    expect(projection).toMatchObject({
-      sourceResultCount: 2,
-      supersededResultCount: 1,
-      retainedFailedResultCount: 0,
-      retainedUntargetedResultCount: 0,
-    });
+  test.each([true, false])("preserves parallel peers and later attempts, read first=%s", readFirst => {
+    const write = result("write", "succeeded", "document");
+    const read = {
+      ...result("read", "succeeded", "document"), callId: write.callId,
+      declaredEffect: "observation",
+    } as const;
+    const rows = readFirst ? [read, write] : [write, read];
+    const later = { ...write, executionId: "later", invocationAttempt: 2 };
+    expect(plannerResults(rows)).toEqual(rows);
+    expect(plannerResults([...rows, later])).toEqual([...rows, later]);
   });
 
-  test("retains a later failure as the current target state", () => {
-    const projection = projectPlannerToolResults(
-      view(
-        result("successful-first", "succeeded", "project/events.json"),
-        result("failed-last", "failed", "project/events.json"),
-      ),
-    );
-
-    expect(projection.view.results).toEqual([
-      expect.objectContaining({
-        executionId: "failed-last",
-        outcome: "failed",
-      }),
-    ]);
-    expect(projection.retainedFailedResultCount).toBe(1);
+  test.each([true, false])("retains distinct outcomes on one target, failure first=%s", failedFirst => {
+    const failed = result("failed", "failed", "project/events.json");
+    const successful = result("succeeded", "succeeded", "project/events.json");
+    const rows = failedFirst ? [failed, successful] : [successful, failed];
+    expect(plannerResults(rows)).toEqual(rows);
   });
 
-  test("keeps different targets and untargeted results in canonical order", () => {
-    const projection = projectPlannerToolResults(
-      view(
-        result("failed-css", "failed", "project/style.css"),
-        result("untargeted-observation", "succeeded"),
-        result("successful-html", "succeeded", "project/index.html"),
-      ),
-    );
-
-    expect(
-      projection.view.results.map(({ executionId }) => executionId),
-    ).toEqual(["failed-css", "untargeted-observation", "successful-html"]);
-    expect(projection).toMatchObject({
-      supersededResultCount: 0,
-      retainedFailedResultCount: 1,
-      retainedUntargetedResultCount: 1,
-    });
-  });
-
-  test("retains a multi-target result while it is current for any target", () => {
-    const projection = projectPlannerToolResults(
-      view(
-        result(
-          "multi-target",
-          "succeeded",
-          "project/index.html",
-          "project/style.css",
-        ),
-        result("newer-css", "succeeded", "project/style.css"),
-      ),
-    );
-
-    expect(
-      projection.view.results.map(({ executionId }) => executionId),
-    ).toEqual(["multi-target", "newer-css"]);
+  test("preserves multi-target and untargeted results when all targets recur", () => {
+    const rows = [
+      result("multi-target", "succeeded", "project/index.html", "project/style.css"),
+      result("newer-css", "failed", "project/style.css"),
+      result("untargeted-observation", "succeeded"),
+      result("successful-html", "succeeded", "project/index.html"),
+    ];
+    expect(plannerResults(rows)).toEqual(rows);
   });
 });

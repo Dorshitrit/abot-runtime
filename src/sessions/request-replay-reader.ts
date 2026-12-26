@@ -31,12 +31,13 @@ export class SessionRequestReplayReader {
     requestId: string,
     afterSeq = 0,
     sessionIdHint?: string,
+    scope?: "session",
   ): Promise<SessionRequestReplay | null> {
     assertValidRequestId(requestId);
     const cursor = normalizeAfterSeq(afterSeq);
     const hint = normalizedSessionHint(sessionIdHint);
     const hintedReplay = await this.readHintedSessionReplay(hint, requestId, cursor);
-    if (hintedReplay) return hintedReplay;
+    if (hintedReplay || scope === "session") return hintedReplay;
     await ensureSessionsDir(this.sessionsDir);
     const names = await readdir(this.sessionsDir);
     for (const name of names) {

@@ -38,17 +38,18 @@ function outputValidationFixture() {
 }
 
 test.each([
-  ["execution-agent-v1", 32_000, 9_600],
-  ["execution-agent-v1", 120_000, 36_000],
-  ["supervisor-worker-v1", 32_000, 9_600],
-  ["supervisor-worker-v1", 120_001, 36_000],
+  ["execution-agent-v1", 32_000],
+  ["execution-agent-v1", 120_000],
+  ["supervisor-worker-v1", 32_000],
+  ["supervisor-worker-v1", 120_001],
 ] as const)(
-  "%s gives a %i-token consumer one %i-token checkpoint allowance",
-  (policy, contextWindowTokens, expected) => {
+  "%s allows a standalone checkpoint to use the available input of a %i-token consumer",
+  (policy, contextWindowTokens) => {
     const { params } = semanticContractFixture({ policy, contextWindowTokens });
+    const { outputReserveTokens, safetyReserveTokens } = params.request.runnerConfig.context;
     expect(
       prepareReplacementCompactionBudget(params).checkpointTokenAllowance,
-    ).toBe(expected);
+    ).toBe(contextWindowTokens - outputReserveTokens - safetyReserveTokens);
   },
 );
 
@@ -90,7 +91,7 @@ test("uses the explicitly selected consumer profile rather than the compactor pr
   const budget = prepareReplacementCompactionBudget(selected);
   expect(budget.consumer).toBe("worker.result");
   expect(budget.admission.invocation.profile.id).toBe("consumer");
-  expect(budget.checkpointTokenAllowance).toBe(9_600);
+  expect(budget.checkpointTokenAllowance).toBe(32_000 - 2_048 - 500);
   expect(() =>
     prepareReplacementCompactionBudget({
       ...selected,
@@ -99,11 +100,13 @@ test("uses the explicitly selected consumer profile rather than the compactor pr
   ).toThrow("context_compaction_budget_consumer_invalid");
 });
 
+const availableInput = 16_000 - 2_048 - 500;
 test.each([
-  [4_800, true],
-  [4_801, false],
+  [4_801, true],
+  [availableInput, true],
+  [availableInput + 1, false],
 ] as const)(
-  "measured checkpoint size %i respects the inclusive allowance boundary",
+  "measured checkpoint size %i respects the consumer's available input",
   async (inputTokens, accepted) => {
     const fixture = outputValidationFixture();
     fixture.countInputTokens.mockResolvedValue(

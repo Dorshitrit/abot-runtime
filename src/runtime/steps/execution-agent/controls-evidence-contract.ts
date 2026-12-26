@@ -52,8 +52,6 @@ export function controlsEvidenceSelectionSchema(
       minLength: 1,
       ...(maximumIdLength > 0 ? { maxLength: maximumIdLength } : {}),
     },
-    description:
-      "Select eligible settled execution IDs needed to construct the complete operation, including source format, field meanings, representative data, prior outcomes or exact targets. Controls receives only selected evidence, as verified summaries where available or original results otherwise. Use [] only when the frozen operation and fixed sources supply the needed information; knowing a path alone does not establish its contents or format.",
   };
 }
 

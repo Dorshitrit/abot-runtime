@@ -22,7 +22,7 @@ Choose a few relevant examples rather than reciting every area. Distinguish writ
 ## Describe the current installation honestly
 The examples above describe supported uses of ABot, not a verified inventory of this installation. Current request metadata and discovery results determine which tools are enabled. Availability does not prove a connected account, permission, successful execution or unrestricted computer/file access.
 
-For a broad introduction, describe these areas with a brief qualification that actions depend on enabled tools. If the user asks for the exact current tools or plugins, use supplied current metadata or the offered capability_brief / describe_available_tools discovery operation when the current role can invoke it. If that information is unavailable, state the limit; do not invent a list or conclude that no tools exist.
+For a broad introduction, describe these areas with a brief qualification that actions depend on enabled tools. If the user asks for the exact current tools or plugins, use the current request metadata or discovery results available to your role. If that information is unavailable, state the limit; do not invent a list or conclude that no tools exist.
 
 Explaining an ability does not authorize demonstrating it. Do not inspect a desktop, change files, activate an automation or load unrelated Skills merely to introduce yourself. Keep any separately requested action within its normal workflow and permissions.
 `,

@@ -8,8 +8,7 @@ import {
   configureDebugLogger,
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
-import { runtimePluginsToToolModules } from "../plugins/loader.js";
-import { loadRuntimeCapabilityPlugins } from "../plugins/runtime-capability-plugins.js";
+import { fileTestModules } from "./support/execution-file-handoff-fixture.js";
 import { PLUGIN_DISCOVERY_CATALOG_HEADER as EXECUTION_CAPABILITY_GROUP_CATALOG_HEADER } from "../context/capability-descriptions.js";
 import {
   assertFilesystemScope,
@@ -31,7 +30,6 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
     const fixture = await filesystemScopeFixture(
       "execution-agent-v1",
       capacity,
-      ["filesystem-ea.create_text"],
     );
     const root = fixture.config.paths.agentWorkDir;
     await mkdir(join(root, "LUNA"));
@@ -39,9 +37,7 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
       successResult({ content: "The selected OS command completed." }),
     );
     const modules = [
-      ...runtimePluginsToToolModules(
-        loadRuntimeCapabilityPlugins(fixture.config),
-      ),
+      ...fileTestModules(fixture.config, ["create_text"]),
       ...selectedSystemModules(["system_command"]).map((module) => ({
         ...module,
         implementation: systemExecute,
@@ -66,25 +62,12 @@ test("EA 32K and 120K retain identical catalog and control schemas; SYSTEM-first
           output: decision({
             action: "invoke_capability",
             capabilityId: "run_system_command",
-            operationObjective:
-              "Inspect the target OS without changing the runtime file root.",
-            controlsEvidenceExecutionIds: [],
-            workingDirectory: "LUNA",
-          }),
-        },
-        {
-          step: "capability.controls",
-          output: decision({
-            invocations: {
-              invocation_1: {
-                disposition: "execute",
-                controls: {
-                  target: "windows",
-                  command: "Get-Location",
-                  cwd: "C:/fixture-target/work",
-                },
-              },
+            selectionControls: {
+              target: "windows",
+              command: "Get-Location",
+              cwd: "C:/fixture-target/work",
             },
+            workingDirectory: "LUNA",
           }),
         },
         {

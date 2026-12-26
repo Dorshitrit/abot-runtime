@@ -1,3 +1,4 @@
+import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import {
   REQUEST_INVOKED_STEP_IDS,
   type RequestContextConfig,
@@ -26,6 +27,7 @@ type MaterializeStepParams = Readonly<{
 }>;
 
 const registeredStepIds = new Set<string>(REQUEST_INVOKED_STEP_IDS);
+const DEFAULT_CAPABILITY_CONTROLS_TIMEOUT_MS = 180_000;
 // Older runner files may contain these overrides. Never resolve their instruction refs.
 const retiredStepIds = new Set([
   "spark_home.calibration",
@@ -170,8 +172,11 @@ function materializeRequestStep(
   params: MaterializeStepParams,
 ): RequestStepConfig {
   const rawStep = params.rawSteps[stepId];
+  const defaultTimeoutMs = stepId === MODEL_STEPS.CAPABILITY_CONTROLS
+    ? Math.max(params.defaultTimeoutMs, DEFAULT_CAPABILITY_CONTROLS_TIMEOUT_MS)
+    : params.defaultTimeoutMs;
   if (rawStep === undefined) {
-    return { timeoutMs: params.defaultTimeoutMs };
+    return { timeoutMs: defaultTimeoutMs };
   }
   const field = "steps." + stepId;
   const step = requireConfigRecord(rawStep, params.configPath, field);
@@ -197,7 +202,7 @@ function materializeRequestStep(
           params.configPath,
           field + ".timeoutMs",
         )
-      : params.defaultTimeoutMs,
+      : defaultTimeoutMs,
     ...(hasInstructionRefs
       ? {
           instructionBlocks: loadRequestStepInstructionBlocks({

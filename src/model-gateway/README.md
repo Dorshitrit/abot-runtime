@@ -534,11 +534,13 @@ requested/effective thinking and the override reason without copying model outpu
 After a schema violation the owning step may also offer that one repair attempt
 subsets of its schema, most complete first (`enforceableSubsets`). The format's
 own schema is not replaced, so a provider that already enforces it sends the
-same request as for any other repair. The Execution Agent decision does this:
-its repair offers only what the rejected output chose (or, when no choice can
-be read, its capability selections without controls). A rejected batch offers
-the capabilities it names as a batch and as single calls, then the batch alone,
-then its first capability.
+same request as for any other repair. The Execution Agent narrows its repair
+to the rejected choice. When no choice can be read, it offers a complete
+decision first and keeps selections without controls as the smaller option.
+A rejected batch offers its named capabilities as a batch and as single calls,
+then the batch alone, then its first capability. Enforced repair schemas
+represent a batch as a required first entry and a nonempty remainder.
+The parser restores the original order before validating the whole batch.
 
 An Anthropic adapter sends the first subset that fits the documented
 structured-output limits as the enforced response format

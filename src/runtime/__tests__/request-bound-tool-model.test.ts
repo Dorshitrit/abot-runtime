@@ -40,8 +40,8 @@ describe("request-bound tool model", () => {
     );
   });
 
-  test("surfaces an output-limited tool model response without repair", async () => {
-    const invoke = vi.fn().mockResolvedValueOnce({
+  test("surfaces an output-limited tool model response after one complete replacement", async () => {
+    const invoke = vi.fn().mockResolvedValue({
       text: '{"start_line":',
       meta: { providerCompletionReason: "max_output_tokens" },
     });
@@ -68,7 +68,21 @@ describe("request-bound tool model", () => {
       providerCompletionReason: "max_output_tokens",
     });
 
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1]![0].format).toEqual(format);
+    expect(JSON.stringify(invoke.mock.calls[1]![0].messages)).not.toMatch(/runtime_answer_tail_v1|start_line/);
+  });
+
+  test("unformatted tool payloads replace the whole draft instead of splicing partial text", async () => {
+    const invoke = vi.fn().mockResolvedValueOnce({
+      text: "discarded draft", meta: { providerCompletionReason: "length" },
+    }).mockResolvedValueOnce({ text: "complete replacement", meta: {} });
+    const request = createToolModelRequest("request-truncated-raw-tool", invoke);
+    await expect(createRequestToolModelInvoker(request).invokeText({
+      modelStep: "tool_payload.raw", instructions: "Write data.", prompt: "Sample", timeoutReason: "tool_timeout",
+    })).resolves.toBe("complete replacement");
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(invoke.mock.calls[1]![0].messages)).not.toMatch(/runtime_answer_tail_v1|discarded draft/);
   });
 
   test("injects the opaque model port into every registry execution", async () => {

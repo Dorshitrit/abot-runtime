@@ -76,7 +76,6 @@ function exactCapabilityResult(summary: string) {
     ok: true,
     payload: Object.freeze({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary,
     }),
   });
@@ -111,7 +110,6 @@ async function settleObservation(
     callId,
     executionId: begun.effect.executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary,
     exactResult: exactCapabilityResult(summary),
   });

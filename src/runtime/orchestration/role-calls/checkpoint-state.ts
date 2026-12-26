@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { RoleCallLedgerCheckpoint } from "./checkpoint-contract.js";
+import { restoreCheckpointReceipts } from "./checkpoint-fingerprints.js";
+import { restoreLegacyOperationSupervision } from "./legacy-operation-supervision.js";
 import type { RoleCallPolicy, RoleCallState } from "./contracts.js";
 import { seal } from "./reducer-primitives.js";
 import { validateRoleCallCandidate } from "./reducer.js";
@@ -29,7 +31,10 @@ export function restoreCheckpointState(
   });
   if (!isParkedCapabilityState(saved))
     throw new Error("role_call_checkpoint_not_parked");
-  const state = seal(restoreOperationWarnings(saved));
+  const { state: restored, previousResets } = restoreCheckpointReceipts(restoreOperationWarnings(saved));
+  const state = seal(previousResets
+    ? restoreLegacyOperationSupervision(restored, policy, previousResets)
+    : restored);
   if (!issueInitialRoleCapabilitySelectionSupervisionState(state))
     throw new Error("role_call_checkpoint_selection_issuance_invalid");
   restoreRoleOperationSupervisionIssuance(state);

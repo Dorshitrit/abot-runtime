@@ -44,6 +44,7 @@ export function createLocalMemoryClient(
     enabled,
     status: () => invoke("status"),
     list: (input: unknown) => invoke("list", input),
+    getSessionMemoryReport: (sessionId: string) => invoke("getSessionMemoryReport", sessionId),
     search: (input: unknown) => invoke("search", input),
     create: (input: unknown) => invoke("create", input),
     update: (input: unknown) => invoke("update", input),

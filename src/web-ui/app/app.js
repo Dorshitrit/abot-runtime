@@ -31,6 +31,7 @@ import { createSessionActionsMenu } from "./components/session-actions-menu.js";
 import { createToolApprovalCard } from "./components/tool-approval-card.js";
 import { textOf } from "./lib/text-format.js";
 import { createConversationViewFeature as createConversationView } from "./controllers/conversation-view-feature.js";
+import { createSessionMemoriesFeature } from "./controllers/session-memories.js";
 import { initializeWorkspaceState, workspaceQueue, observeWorkspaceStateChange } from "./services/workspace-state.js";
 import { createRuntimeWebClient } from "./services/runtime-web-client.js";
 import { createHomeGuidancePreferences } from "./services/home-guidance-preferences.js";
@@ -105,6 +106,8 @@ const realtimeTransport = createAppRealtimeTransport({
     void dashboardFeature?.refresh();
     schedulesFeature?.reconnect();
     passiveLearning?.reconnect();
+    sessionMemories.refresh();
+    void runtimeSelection?.refreshSessionPermission();
     notifications?.reconnect();
     if (state.currentSessionId) subscribeSession(state.currentSessionId);
   },
@@ -264,12 +267,24 @@ const sessionComposerQueue = workspaceQueue();
 const sessionActionsMenu = createSessionActionsMenu({
   container: dom.sessionsList,
 });
+const sessionMemories = createSessionMemoriesFeature({
+  client: runtimeClient, getEnvironmentId: selectedEnvironmentId, getSessionId: () => state.currentSessionId,
+  renderMessages,
+  async openRecord(record) {
+    const environmentId = selectedEnvironmentId();
+    if (!await shell.activateWorkspace("memory", { focus: false }) || environmentId !== selectedEnvironmentId()) return;
+    const found = await configWorkspace.showSessionMemory(record);
+    if (!found && shell.activeWorkspace() === "memory" && environmentId === selectedEnvironmentId())
+      shell.showToast("Could not open this memory. Refresh the list and try again.", "failed");
+  },
+});
 const sessionController = createSessionController({
   state,
   dom,
   realtime: realtimeTransport,
   onSidebarChange: renderSessions,
   sessionActionsMenu,
+  sessionMemories,
   renderGroups: (input) => projectsFeature?.renderSessionGroups(input) ?? false,
   getDeletedProjectIds: () => projectsFeature?.getDeletedProjectIds() ?? [],
   shell,
@@ -300,6 +315,7 @@ const toolApprovalController = createToolApprovalController({
 });
 conversationView = createConversationView({
   dom,
+  sessionMemories,
   filePreviewClient: runtimeClient,
   getFileEnvironmentId: selectedEnvironmentId,
   getFileSessionId: () => state.currentSessionId,
@@ -320,6 +336,7 @@ conversationView = createConversationView({
   copyText: (text) => navigator.clipboard.writeText(text),
   notify: (message, tone) => shell.showToast(message, tone),
   resolveAttachmentUrl: attachmentPreviewUrl,
+  openSession: (sessionId, options) => conversationSession.openSession(sessionId, options),
   onOpenSchedule: (jobId) => schedulesFeature.openJob(jobId),
   onEditScheduleAccess: (jobId) => schedulesFeature.openJob(jobId, { editPermissions: true }),
   canOpenSchedule: runtimeClient.supportsSchedules,
@@ -343,6 +360,7 @@ conversationSession = createConversationSessionController({
   onSessionListState: dashboardFeature.sessionsChanged,
   applyConversationChrome: applyConversationModeChrome,
   applyModelSelection: applyModelSelectionForCurrentSession,
+  capturePermissionRead: (sessionId, environmentId) => runtimeSelection.capturePermissionRead(sessionId, environmentId),
   onSessionSnapshot: (payload, scope) => runtimeSelection.applySessionSnapshot(payload, scope),
   onResetRunSelection: () => runtimeSelection?.clearRunSelection(),
   renderSessions,
@@ -367,12 +385,15 @@ composerFeature = createComposerFeature({
   state, dom: composerWorkspace.chatDom, shell, client: runtimeClient,
   sessionQueue: sessionComposerQueue, conversationSession, conversationView,
   drafts: composerWorkspace.drafts, getDraft: composerWorkspace.chatView.current,
-  onSubmissionAccepted: (attempt) => runtimeSelection.pruneEmptyDraftSelections(attempt.payload.scope),
+  onSubmissionAccepted: (attempt) => {
+    runtimeSelection.submittedSessionPermission(attempt);
+    runtimeSelection.pruneEmptyDraftSelections(attempt.payload.scope);
+  },
   getEnvironmentId: selectedEnvironmentId,
   ensureSession: () => conversationSession.ensureSession(),
   getSettings: () => {
     rememberCurrentModelSelection();
-    return { agentMode: runtimeSelection.selectedAgentMode(), toolPermissionMode: currentToolPermissionMode(), modelPreference: selectedModelPreference(), reasoningPreference: runtimeSelection.selectedReasoningPreference() };
+    return { agentMode: runtimeSelection.selectedAgentMode(), ...runtimeSelection.permissionSettings(), modelPreference: selectedModelPreference(), reasoningPreference: runtimeSelection.selectedReasoningPreference() };
   },
   steer: steerController.steer, composerActions,
   selectedModelSupportsImageInput: () => runtimeSelection.selectedModelSupportsImageInput(
@@ -580,10 +601,6 @@ function rememberCurrentModelSelection(options) {
   runtimeSelection.rememberModelSelection(options);
 }
 
-function currentToolPermissionMode() {
-  return runtimeSelection.currentToolPermissionMode();
-}
-
 function clearSessionMode(sessionId) {
   runtimeSelection.clearSessionMode(sessionId);
 }
@@ -671,10 +688,12 @@ function rejectPendingSteers(reason) {
 
 function handleRealtimeMessage(message) {
   observeWorkspaceStateChange(message);
+  if (message.type === "workspace_changed") void runtimeSelection?.refreshSessionPermission(message);
   operationsController.observeRealtimeMessage(message);
   dashboardFeature?.handleRealtime(message);
   schedulesFeature?.handleRealtime(message);
   passiveLearning?.handleRealtime(message);
+  sessionMemories.handleRealtime(message);
   notifications?.handleRealtime(message);
   if (!isWorkspaceChange(message)) realtimeEvents.handle(message);
   void stepTimeouts?.handleEvent(message);

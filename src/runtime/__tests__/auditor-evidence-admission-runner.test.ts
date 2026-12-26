@@ -77,7 +77,6 @@ function createCase(mode: "all" | "expand" | "limited") {
     const record = records.find(({ path }) => path === controls.path)!;
     return {
       outcome: "succeeded",
-      observedEffect: "mutation",
       references: record.exactResult.references,
       exactResult: record.exactResult,
     };

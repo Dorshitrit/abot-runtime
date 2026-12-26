@@ -77,7 +77,7 @@ describe("stable EA provider schema", () => {
     const capabilities: CapabilityDescriptor[] = Array.from({ length: 130 }, (_, index) => ({
       ...stableReadCapability, capabilityId: `read_${index.toString().padStart(3, "0")}`,
       controls: { type: "object", additionalProperties: false,
-        properties: { [`field_${index}`]: { type: "string", minLength: 1 } }, required: [`field_${index}`] },
+        properties: { [`field_${index}`]: { type: "string", minLength: 1, maxLength: 4_096 } }, required: [`field_${index}`] },
     }));
     const schema = createStableExecutionAgentDecisionFormat({ ...stableFormatOptions, capabilities }).schema;
     const nodes = collectNodes(schema);

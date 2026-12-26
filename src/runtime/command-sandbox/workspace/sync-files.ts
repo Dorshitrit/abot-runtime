@@ -136,7 +136,8 @@ export async function syncWorkspace(root: string, baseline: WorkspaceBaseline, f
       const parent = dirname(path);
       if (parent !== "." && !baseline.directories.has(parent)) parents.add(parent);
     }
-    if (parents.size) await syncDirectories(root, baseline, {created: [...parents], removed: []}, allowed, signal, created);
+    const addedDirectories = parents.size > 0 &&
+      await syncDirectories(root, baseline, {created: [...parents], removed: []}, allowed, signal, created);
     for (const file of [...files].sort((a, b) => Number(a.after === null) - Number(b.after === null))) {
       signal.throwIfAborted();
       // A native rename already consumed the source. Unlinking its old spelling can delete the destination.
@@ -146,8 +147,8 @@ export async function syncWorkspace(root: string, baseline: WorkspaceBaseline, f
       }
       applied.add(file.path);
     }
-    if (directories?.removed.length)
+    const removedDirectories = !!directories?.removed.length &&
       await syncDirectories(root, baseline, {created: [], removed: directories.removed}, allowed, signal, created);
-    return applied;
+    return {appliedPaths: applied, directoriesChanged: addedDirectories || removedDirectories};
   }, signal);
 }

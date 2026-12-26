@@ -1,3 +1,4 @@
+import { storedExactResult } from "../../orchestration/role-calls/checkpoint-fingerprints.js";
 import { restoreRequestContextCompaction } from "../../context/semantic-compaction/snapshot.js";
 import type { RequestContextCompactionSnapshot } from "../../context/semantic-compaction/snapshot.js";
 import type { SemanticCompactionSource } from "../../context/semantic-compaction/contracts.js";
@@ -153,7 +154,7 @@ function serializeLegacyExecutionResult(
       result: {
         executionId: execution.executionId,
         capabilityId: execution.capabilityId,
-        adapterResult: execution.exactResult,
+        adapterResult: storedExactResult(execution),
       },
     }),
     toolCallId: execution.executionId,

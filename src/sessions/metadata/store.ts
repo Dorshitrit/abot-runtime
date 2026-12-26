@@ -1,6 +1,7 @@
 import { mkdir, open, readdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { SessionRecord } from "../types.js";
+import { sessionToolPermissionMode } from "../tool-permission-mode.js";
 import {
   compareSessionMetadata, isCurrentSessionMetadata, projectSessionMetadata,
   type SessionMetadata,
@@ -84,7 +85,10 @@ async function loadMetadata(sessionsDir: string, sessionId: string): Promise<Ses
   const source = await currentSourceStamp(path);
   if (source === null) return null;
   const current = await readCurrentMetadata(metadataPath(sessionsDir, sessionId), sessionId, source);
-  if (current) return current;
+  if (current) {
+    current.summary.toolPermissionMode = sessionToolPermissionMode(current.summary);
+    return current;
+  }
   const rebuilt = await readSourceMetadata(path);
   if (!rebuilt) return null;
   await writeMetadata(sessionsDir, rebuilt);

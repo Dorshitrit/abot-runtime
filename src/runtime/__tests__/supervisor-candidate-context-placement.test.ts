@@ -53,13 +53,13 @@ test("only the bound SUPER candidate snapshot may precede settled history on the
   f.invoke.mockImplementation(async (input) => ({
     text: input.format ? JSON.stringify({ memoryCandidates: [{
       content: "Prefers brief answers.", tags: [], target: null, score: 80, reason: "Current steering.",
-      reinforced: false, explicitRequestQuote: null,
+      reinforced: false, explicitlyRequested: false, sourceRef: null,
     }] }) : "Final answer.", meta: {},
   }));
   const options = {
     call: { rootCallId: "root", callId: "root", parentCallId: null, depth: 0, invocationAttempt: 1 },
     toolResults: { sourceRevision: 3, results: [{ executionId: "settled", callId: "root", invocationAttempt: 1,
-      capabilityId: "fixture.observe", outcome: "succeeded", declaredEffect: "observation", observedEffect: "observation",
+      capabilityId: "fixture.observe", outcome: "succeeded", declaredEffect: "observation",
       summary: "A settled observation." }] },
     steeringSnapshot: f.requestSteering.snapshot(),
   } as const;

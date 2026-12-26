@@ -48,6 +48,7 @@ function createQueuedModeSelector() {
     recordControlEvent: vi.fn(),
     getComposerSessionId: () => "session-queued",
   });
+  controller.initializeSessionMode("session-queued");
   return { controller, storage, config };
 }
 

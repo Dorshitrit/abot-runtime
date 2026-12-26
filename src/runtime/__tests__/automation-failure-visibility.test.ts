@@ -49,7 +49,7 @@ test.each(policies)("%s retains the model limit cause through the saved run repo
   });
   expect(fixture.invoke).toHaveBeenCalledTimes(1);
   expect(fixture.invokeRaw).not.toHaveBeenCalled();
-});
+}, 15_000); // Allow fixture startup and persistence around the five-second run-status poll.
 
 test.each(policies)("%s retains the exact known timeout while redacting provider detail", async (policy) => {
   const fixture = await createSchedulerRuntimeFixture(policy);

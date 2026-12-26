@@ -21,9 +21,17 @@ test.each(["supervisor-worker-v1", "execution-agent-v1"] as const)(
       entered.open();
       await execution.waiting;
     });
+    const createEvents = vi.spyOn(f.application.services.events, "create");
     const first = f.runOrdinaryRequest("First request", "first");
     try {
       await entered.waiting;
+      // Entering the model pauses execution while earlier events may still be saving.
+      const persistent = createEvents.mock.calls.findIndex(
+        ([{ requestId, persist }]) => requestId === "first" && persist !== undefined,
+      );
+      const sink = createEvents.mock.results[persistent];
+      if (sink?.type !== "return") throw new Error("Missing persistent event sink for first request");
+      await sink.value.drain();
       const before = await f.application.services.sessions.getSessionById("session");
       const modelCalls = f.invoke.mock.calls.length;
       await expect(f.runOrdinaryRequest("Duplicate follow-up", "second"))

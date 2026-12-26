@@ -17,6 +17,8 @@ export type SessionMemoryRequestProjection = Readonly<{
   priorConversationMessages: readonly ChatMessage[];
   historyMessages: readonly RequestHistoryMessage[];
   compactableTurnCount: number;
+  /** Settled turns kept raw by explicit compaction, also available on automatic overflow. */
+  recent?: Readonly<{ turns: number; messages: number }>;
   checkpointRevision: number;
   sourceRevision: string;
 }>;
@@ -34,6 +36,7 @@ export type RequestSessionMemory = Readonly<{
   prepare(
     request: BoundRequestModelInvocationContext,
     onProgress?: CompactionProgressObserver,
+    includeRecent?: boolean,
   ): Promise<PreparedSessionMemoryCheckpoint>;
 }>;
 

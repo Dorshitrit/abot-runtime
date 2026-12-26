@@ -46,7 +46,7 @@ export function buildToolAvailabilityBrief(
 function formatAvailableTool(tool: ToolAvailabilityEntry): string {
   return [
     `- ${tool.operationId}`,
-    `(tool=${tool.toolName}; effect=${tool.effect}; groups=${tool.catalogGroups.join(",")})`,
+    `(tool=${tool.toolName}; groups=${tool.catalogGroups.join(",")})`,
     tool.summary,
   ].join(" ");
 }

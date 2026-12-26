@@ -12,7 +12,6 @@ import { createTestRequestExecutionScopeWithCapabilities } from "./support/reque
 const stoppedCode = "steering_superseded_before_external_execution";
 const stale = {
   status: "settled",
-  observedEffect: "none",
   outcome: "failed",
   outcomeFingerprint: null,
   exactResult: { code: stoppedCode },

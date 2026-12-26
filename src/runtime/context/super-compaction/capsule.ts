@@ -15,9 +15,11 @@ export function createSuperCompactionCapsule(params: {
   currentRequest: string;
   authority?: "prior_conversation" | "settled_evidence";
   assignment: Readonly<Record<string, unknown>>;
-  sourceSlice: SemanticCompactionSourceSlice;
   previousContinuation?: string;
-}): readonly ChatMessage[] {
+} & (
+  | { sourceSlice: SemanticCompactionSourceSlice }
+  | { sourceSlices: readonly SemanticCompactionSourceSlice[] }
+)): readonly ChatMessage[] {
   return Object.freeze([
     Object.freeze({
       role: "user" as const,
@@ -25,12 +27,16 @@ export function createSuperCompactionCapsule(params: {
         kind: "runtime_super_compaction_capsule_v1",
         authority: params.authority ?? "settled_evidence",
         purpose: "compress_the_bound_evidence_for_its_existing_consumer",
-        applicability: "the_bound_source_and_supplied_range_only",
+        applicability: "sourceSlices" in params
+          ? "the_bound_sources_and_supplied_ranges_only"
+          : "the_bound_source_and_supplied_range_only",
         presenceEffect: "no_new_user_intent_actions_routing_or_completion",
         omissionMeaning: "not_visible_does_not_mean_absent",
         currentRequest: params.currentRequest,
         assignment: params.assignment,
-        sourceSlice: params.sourceSlice,
+        ...("sourceSlices" in params
+          ? { sourceSlices: params.sourceSlices }
+          : { sourceSlice: params.sourceSlice }),
         ...(params.previousContinuation === undefined
           ? {}
           : {

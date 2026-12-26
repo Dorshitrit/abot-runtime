@@ -120,7 +120,6 @@ async function advanceWorkerActivation(
       },
       execute: async () => ({
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: "Test Worker activation advanced.",
       }),
     };

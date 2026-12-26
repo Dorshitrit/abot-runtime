@@ -11,8 +11,10 @@ async function catalogSearch() {
 
 test("every eligible operation remains the first result for its exact ID", async () => {
   const search = await catalogSearch();
-  for (const { capabilityId } of descriptors) {
-    expect(search(capabilityId)[0], capabilityId).toBe(capabilityId);
+  for (const { capabilityId, localSearchSource } of descriptors) {
+    const results = search(capabilityId);
+    if (localSearchSource?.kind === "names") expect(results, capabilityId).not.toContain(capabilityId);
+    else expect(results[0], capabilityId).toBe(capabilityId);
   }
 });
 
@@ -20,7 +22,7 @@ test("natural lookups find the intended action among competing sources", async (
   const search = await catalogSearch();
   for (const [query, operation] of [
     ["search documents", "search_local_files"],
-    ["find functions and classes", "inspect_code_outline"],
+    ["recall preference", "search_memory"],
     ["open email conversation", "read_thread"],
     ["read webpage", "fetch_one"],
     ["remember preference", "add_memory"],
@@ -44,7 +46,10 @@ test("paraphrases survive the result limit and preserve related reads", async ()
     ["find procedures", "list_skills"],
     ["open playbook", "read_skill"],
     ["wait for more command output", "wait_for_process"],
-    ["change lines in file", "edit_text"],
+    ["run shell command", "execute_command"],
+    ["write file", "execute_command"],
+    ["edit files", "execute_command"],
+    ["run tests", "execute_command"],
     ["calendar free slots", "suggest_time"],
     ["build new workflow", "create_automation_draft"],
     ["edit workflow", "apply_automation_draft_changes"],
@@ -54,10 +59,7 @@ test("paraphrases survive the result limit and preserve related reads", async ()
   expect(search("reschedule one-time reminder")).toEqual(expect.arrayContaining(["update_once", "list"]));
 });
 
-test.runIf(descriptors.some(({ capabilityId }) => capabilityId === "create_correction"))(
-  "the optional publishing plugin exposes its correction vocabulary",
-  async () => {
-    const search = await catalogSearch();
-    expect(search("add erratum")).toContain("create_correction");
-  },
-);
+test("the shell plugin exposes process cancellation through its terminal vocabulary", async () => {
+  const search = await catalogSearch();
+  expect(search("terminate terminal command")).toContain("cancel_process");
+});

@@ -76,13 +76,11 @@ function buildAcceptedSingleCapabilityDecision(
       controls: validation.acceptedControls!,
     };
   }
-  if (validation.acceptedSelectionControls) {
-    return {
-      ...acceptedInvocation,
-      selectionControls: validation.acceptedSelectionControls,
-    };
-  }
-  return acceptedInvocation;
+  return {
+    ...acceptedInvocation,
+    ...(validation.acceptedOperationObjective ? { operationObjective: validation.acceptedOperationObjective } : {}),
+    ...(validation.acceptedSelectionControls ? { selectionControls: validation.acceptedSelectionControls } : {}),
+  };
 }
 
 function buildAcceptedCapabilityBatchDecision(
@@ -119,11 +117,9 @@ function projectAcceptedCapabilityInvocation(
       controls: invocation.controls!,
     });
   }
-  if (invocation.selectionControls) {
-    return Object.freeze({
-      ...acceptedInvocation,
-      selectionControls: invocation.selectionControls,
-    });
-  }
-  return Object.freeze(acceptedInvocation);
+  return Object.freeze({
+    ...acceptedInvocation,
+    ...(invocation.operationObjective ? { operationObjective: invocation.operationObjective } : {}),
+    ...(invocation.selectionControls ? { selectionControls: invocation.selectionControls } : {}),
+  });
 }

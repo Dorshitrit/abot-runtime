@@ -1,10 +1,13 @@
+import { bindLocalSearch } from "./local-search.js";
 import {
   parseDirectResponse,
   parseDirectResponseMemoryCandidates,
 } from "./direct-response-contract.js";
+import { hasDuplicateJsonObjectMembers } from "../../model/json-object-members.js";
 import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
 import { parseDecisionWithInteraction } from "./interaction-decision.js";
 import { parseDecisionWithWorkPlan } from "./work-plan-decision-parsing.js";
+import { readRepairBatch } from "./decision-repair-batch.js";
 import {
   isMemoryRecallDecisionRecord,
   parseMemoryRecallDecision,
@@ -20,7 +23,7 @@ import {
   type ExecutionAgentDecisionParseResult,
   type ExecutionAgentDecisionValidationIssue,
 } from "./contracts.js";
-import { offeredCodeModeEntryIds, prepareExecutionAgentDecisionContract } from "./format.js";
+import { prepareExecutionAgentDecisionContract } from "./format.js";
 import { TOOL_QUERY_MAX_LENGTH } from "../../orchestration/capability-adapters/tool-search.js";
 import { bindSkillRead } from "./skill-reading.js";
 import { runNoteProperties } from "./run-notes.js";
@@ -52,21 +55,8 @@ import {
 export function parseExecutionAgentDecisionOutput(
   text: string,
   options: ExecutionAgentDecisionContractOptions = {},
+  schemaRepair = false,
 ): ExecutionAgentDecisionParseResult {
-  return parseDecisionWithWorkPlan(
-    text,
-    options,
-    (actionText, contract) => parseDecisionWithInteraction(
-      actionText, contract, parseExecutionAgentActionOutput,
-    ),
-  );
-}
-
-function parseExecutionAgentActionOutput(
-  text: string,
-  options: ExecutionAgentDecisionContractOptions,
-): ExecutionAgentDecisionParseResult {
-  const contract = prepareExecutionAgentDecisionContract(options);
   let decoded: unknown;
   try {
     decoded = JSON.parse(text.trim()) as unknown;
@@ -99,6 +89,28 @@ function parseExecutionAgentActionOutput(
     ]);
   }
 
+  // A duplicate ending in null must not erase a constraint.
+  const selectsCapability = record.action === "invoke_capability" || record.action === "invoke_capabilities";
+  if (selectsCapability && hasDuplicateJsonObjectMembers(text)) {
+    return rejectEnvelope([issue("execution_agent_wire_json_invalid", "decision", "Each field must occur only once.")]);
+  }
+  return parseExecutionAgentDecisionRecord(schemaRepair ? readRepairBatch(record) : record, options);
+}
+
+// Carry original values through the wrappers. Re-encoding would turn overflowing numbers into null.
+export function parseExecutionAgentDecisionRecord(
+  record: Record<string, unknown>,
+  options: ExecutionAgentDecisionContractOptions,
+): ExecutionAgentDecisionParseResult {
+  return parseDecisionWithWorkPlan(record, options, (action, contract) =>
+    parseDecisionWithInteraction(action, contract, parseExecutionAgentActionOutput));
+}
+
+function parseExecutionAgentActionOutput(
+  record: Record<string, unknown>,
+  options: ExecutionAgentDecisionContractOptions,
+): ExecutionAgentDecisionParseResult {
+  const contract = prepareExecutionAgentDecisionContract(options);
   if (isMemoryRecallDecisionRecord(record)) {
     return parseMemoryRecallDecision(record, {
       allowMemoryRecall: contract.allowMemoryRecall,
@@ -110,9 +122,7 @@ function parseExecutionAgentActionOutput(
   }
 
   const issues: ExecutionAgentDecisionValidationIssue[] = [];
-  const entryIds = offeredCodeModeEntryIds(options);
-  const action = readAction(record.action);
-  const selectedAction = action === "enter_code_mode" && !entryIds.length ? undefined : action;
+  const selectedAction = readAction(record.action);
   const direct = options.referenceAction;
   const selectsReference = direct !== undefined && record.action === direct.name;
   if (!selectedAction && !selectsReference) {
@@ -130,6 +140,14 @@ function parseExecutionAgentActionOutput(
   if (selectsReference) {
     const bound = bindReferenceAction(direct, record, presentationKeys(contract), issues);
     if (bound) decision = { action: "invoke_capability", ...bound, ...presentation };
+  } else if (selectedAction === "search_local_data") {
+    exactKeys(record, ["action", "query", ...(contract.includeWorkingDirectory ? ["workingDirectory"] : []),
+      ...presentationKeys(contract)], issues, "decision");
+    const invocations = bindLocalSearch(options.localSearch, record.query, contract.maxBatchCapabilityExecutions, issues);
+    const workingDirectory = parseWorkingDirectory(record, contract, issues);
+    if (invocations) decision = {
+      action: "invoke_capabilities", invocations, ...(workingDirectory ? { workingDirectory } : {}), ...presentation,
+    };
   } else if (selectedAction === "read_skills") {
     exactKeys(record, ["action", "names", ...presentationKeys(contract)], issues, "decision");
     const read = bindSkillRead(options.skillRead, record.names);
@@ -151,15 +169,6 @@ function parseExecutionAgentActionOutput(
       code: "execution_agent_tool_query_invalid", path: "decision.target", issues,
     }) : undefined;
     if (query) decision = { action: "search_tools", query, ...(target ? { target } : {}), ...presentation };
-  } else if (selectedAction === "enter_code_mode") {
-    exactKeys(record, ["action", "operationIds", ...presentationKeys(contract)], issues, "decision");
-    const ids: unknown = record.operationIds;
-    if (isOfferedCodeModeSelection(ids, new Set(entryIds))) {
-      decision = { action: "enter_code_mode", operationIds: ids, ...presentation };
-    } else {
-      issues.push(issue("execution_agent_code_mode_selection_invalid", "decision.operationIds",
-        "Select one or more distinct operation IDs from the current Code Mode offer."));
-    }
   } else if (selectedAction === "respond") {
     const response = parseDirectResponse(record, options.directResponseMaxLength, issues);
     const memoryCandidates = response !== undefined
@@ -171,6 +180,7 @@ function parseExecutionAgentActionOutput(
         "action",
         ...(response !== undefined ? ["response"] : []),
         ...(memoryCandidates !== undefined ? ["memoryCandidates"] : []),
+        ...(memoryCandidates && options.directResponseMemoryAuthoring?.context?.chatChangeRefs?.length ? ["memoryChange"] : []),
         ...presentationKeys(contract),
       ],
       issues,
@@ -220,7 +230,6 @@ function parseExecutionAgentActionOutput(
       capabilities: contract.capabilities,
       eligibleControlsEvidenceExecutionIds:
         contract.eligibleControlsEvidenceExecutionIds,
-      observationOnly: false,
       includesAction: true,
       issues,
     });
@@ -253,7 +262,7 @@ function parseExecutionAgentActionOutput(
         ...presentationKeys(contract),
       ],
       issues,
-      "decision", contract.observationCapabilities, contract.maxBatchCapabilityExecutions,
+      "decision", contract.capabilities, contract.maxBatchCapabilityExecutions,
     );
     const invocations = parseCapabilityBatch(
       record.invocations,
@@ -369,10 +378,4 @@ function parseExecutionAgentActionOutput(
     ok: true,
     decision: deepFreeze(structuredClone(decision)),
   };
-}
-
-function isOfferedCodeModeSelection(value: unknown, offered: ReadonlySet<string>): value is readonly string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > offered.size) return false;
-  if (new Set(value).size !== value.length) return false;
-  return value.every(id => offered.has(id));
 }

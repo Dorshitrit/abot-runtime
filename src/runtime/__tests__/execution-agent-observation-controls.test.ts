@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import type { CapabilityDescriptor } from "../orchestration/capability-adapters/index.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { createExecutionAgentDecisionFormat, parseExecutionAgentDecisionOutput } from "../steps/execution-agent/index.js";
+import { ownsExecutionDecisionControls } from "../steps/execution-agent/capability-controls-partition.js";
+import { EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH } from "../steps/execution-agent/capability-invocation-contract.js";
 import { refineExecutionCapabilityInvocations } from "../steps/execution-agent/refinement.js";
 import { createWorkerDecisionFormat } from "../steps/worker-decision/format.js";
 import { parseWorkerDecisionOutput } from "../steps/worker-decision/parser.js";
@@ -46,6 +48,7 @@ test("EA exposes complete observation controls while the same frozen SUPER descr
     expect(Object.keys(schema.properties as object)).toEqual(["path"]);
   }
   const pending = { capabilityId: observationDescriptor.capabilityId, intent: "Inspect the next window.",
+    operationObjective: "Read lines 241 through 480 from the selected stylesheet.",
     selectionControls: { path: "project/styles.css" } };
   const refined = createWorkerDecisionFormat({ ...options, pendingCapabilitySelection: pending });
   expect(propertySchemas(refined.schema, "controls")).toEqual([expect.objectContaining({
@@ -94,7 +97,7 @@ test("only unused null observations and inactive null objectives are equivalent 
   expect(parse({ ...base, operationObjective: "Read only the range requested." }).ok).toBe(false);
   expect(parse(observationDecision({ ...base.selectionControls, extra: null }))).toEqual(parse(base));
   expect(parse(observationDecision({ extra: null })).ok).toBe(false);
-  const mutator = { ...observationDescriptor, effect: "mutation" as const };
+  const mutator = { ...observationDescriptor, effect: "mutation" as const, requiresPayloadAuthoringObjective: true as const };
   const change = { ...observationDecision({ path: "project/styles.css" }),
     operationObjective: "Apply the change.", controlsEvidenceExecutionIds: [] };
   expect(parse(change, mutator).ok).toBe(true);
@@ -155,10 +158,10 @@ test("a batch-level selector can belong only to an entry that offers it", () => 
 });
 
 test.each([
-  { effect: "mutation" as const },
-  { effect: "mixed" as const },
+  { effect: "mutation" as const, requiresPayloadAuthoringObjective: true as const },
+  { effect: "mixed" as const, requiresPayloadAuthoringObjective: true as const },
   { effect: "observation" as const, requiresPayloadAuthoringObjective: true as const },
-])("nonordinary observation contracts retain their controls/evidence stage: %j", (override) => {
+])("payload contracts retain their controls/evidence stage: %j", (override) => {
   const descriptor: CapabilityDescriptor = { ...observationDescriptor, ...override };
   const format = createExecutionAgentDecisionFormat({ capabilities: [descriptor] });
   expect(propertySchemas(format.schema, "selectionControls")).toEqual([expect.objectContaining({
@@ -170,18 +173,6 @@ test.each([
     operationObjective: "Complete the selected operation.", controlsEvidenceExecutionIds: [] };
   expect(parse(decision, descriptor)).toMatchObject({ ok: true });
   expect(parse({ ...decision, selectionControls: observedRange(241, 480) }, descriptor)).toMatchObject({ ok: false });
-});
-
-test.each(["mutation", "mixed"] as const)("an observation batch still rejects effect=%s", (effect) => {
-  const nonObservation: CapabilityDescriptor = { ...observationDescriptor, capabilityId: "source.change", effect };
-  const result = parseExecutionAgentDecisionOutput(JSON.stringify({ decision: {
-    action: "invoke_capabilities", invocations: [
-      { capabilityId: observationDescriptor.capabilityId, selectionControls: observedRange(241, 480) },
-      { capabilityId: nonObservation.capabilityId, selectionControls: { path: "project/styles.css" },
-        operationObjective: "Change the selected source.", controlsEvidenceExecutionIds: [] },
-    ],
-  } }), { capabilities: [observationDescriptor, nonObservation], maxBatchCapabilityExecutions: 4 });
-  expect(result).toMatchObject({ ok: false });
 });
 
 test.each([{ start_line: 1 }, { path: "other.css" }, { locator: "reset" }])(
@@ -200,8 +191,97 @@ test.each([{ start_line: 1 }, { path: "other.css" }, { locator: "reset" }])(
   },
 );
 
-test("an ordinary observation and payload observation keep independent control ownership in one batch", async () => {
-  const payloadDescriptor: CapabilityDescriptor = { ...observationDescriptor, capabilityId: "source.extract_payload",
+test("only unselected free text beyond the operation objective belongs in refinement", () => {
+  const text = { type: "string", minLength: 1 } as const;
+  const bounded = { ...text, maxLength: EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH };
+  const descriptor: CapabilityDescriptor = {
+    capabilityId: "example.lookup", summary: "Look up a value.", catalogGroups: ["example"],
+    controls: { type: "object", additionalProperties: false, properties: { key: text }, required: ["key"] },
+  };
+  const owns = (key: CapabilityDescriptor["controls"]["properties"][string]) =>
+    ownsExecutionDecisionControls({ ...descriptor, controls: { ...descriptor.controls, properties: { key } } });
+  expect(owns(bounded)).toBe(true);
+  expect(owns({ ...bounded, maxLength: bounded.maxLength + 1 })).toBe(false);
+  expect(owns(text)).toBe(false);
+  expect(owns({ type: "string", enum: ["first", "next"] })).toBe(true);
+  expect(owns({ type: "array", items: text, minItems: 1, maxItems: 2 })).toBe(false);
+  expect(ownsExecutionDecisionControls({ ...descriptor, selectionControlIds: ["key"] })).toBe(true);
+  expect(ownsExecutionDecisionControls({ ...descriptor, preparedPayloadSource: true })).toBe(true);
+});
+
+test("EA refines just the large input in a mixed batch and preserves the selected window", async () => {
+  const large: CapabilityDescriptor = {
+    capabilityId: "example.submit", summary: "Submit a document.", catalogGroups: ["example"],
+    controls: { type: "object", additionalProperties: false,
+      properties: { document: { type: "string", minLength: 1, maxLength: 16_384 } }, required: ["document"] },
+  };
+  const capabilities = [observationDescriptor, large];
+  const document = "a".repeat(12_000);
+  const guidance = "LONG_INPUT_GUIDANCE";
+  const fixture = createObservationControlsFixture({ additionalDescriptors: [large],
+    guidanceByCapability: { [large.capabilityId]: guidance }, refinementControls: { document } });
+  const parsed = parseExecutionAgentDecisionOutput(JSON.stringify({ decision: {
+    action: "invoke_capabilities", invocations: [
+      { capabilityId: observationDescriptor.capabilityId, selectionControls: observedRange(241, 480) },
+      { capabilityId: large.capabilityId, operationObjective: "Submit the document.", controlsEvidenceExecutionIds: [] },
+    ],
+  } }), { capabilities, maxBatchCapabilityExecutions: 4 });
+  if (!parsed.ok || parsed.decision.action !== "invoke_capabilities") throw new Error("expected_capability_batch");
+  const result = await refineExecutionCapabilityInvocations(fixture.request, {
+    ...await observationRefinementCall(), capabilities, eligibleSessionArtifactPaths: [],
+    steeringSnapshot: fixture.steering.snapshot(), invocations: parsed.decision.invocations,
+  });
+  expect(result.invocations).toMatchObject([
+    { controls: { path: "project/styles.css", start_line: 241, end_line: 480 } },
+    { capabilityId: large.capabilityId, controls: { document } },
+  ]);
+  expect(fixture.calls.map(call => call.step)).toEqual(["capability.controls"]);
+  const messages = fixture.calls[0]!.messages;
+  expect(JSON.stringify(messages)).toContain(guidance);
+  const assignment = observationCapsule(messages, "runtime_execution_capability_refinement_v1");
+  expect(assignment?.selectedCapabilityAffordances).toEqual([
+    { capabilityId: large.capabilityId, summary: large.summary },
+  ]);
+  expect(assignment?.invocations)
+    .toEqual([expect.objectContaining({ slot: "invocation_2", capabilityId: large.capabilityId })]);
+});
+
+test("EA passes each pending operation description once without merging calls or exposing other tools", async () => {
+  const draft: CapabilityDescriptor = {
+    capabilityId: "example.draft", summary: "Draft a document using the current template.", catalogGroups: ["example"],
+    controls: { type: "object", additionalProperties: false,
+      properties: { document: { type: "string", minLength: 1 } }, required: ["document"] },
+  };
+  const review = { ...draft, capabilityId: "example.review", summary: "Review a document in the selected workspace." };
+  const unused = { ...draft, capabilityId: "example.publish", summary: "Publish the final draft." };
+  const capabilities = [unused, review, draft];
+  const fixture = createObservationControlsFixture({
+    additionalDescriptors: capabilities, refinementControls: { document: "text" },
+  });
+  const invocations = [draft, review, draft].map(({ capabilityId }, index) => ({
+    capabilityId, operationObjective: `Process document ${index + 1}.`, controlsEvidenceExecutionIds: [],
+  }));
+  const result = await refineExecutionCapabilityInvocations(fixture.request, {
+    ...await observationRefinementCall(), capabilities, eligibleSessionArtifactPaths: [],
+    steeringSnapshot: fixture.steering.snapshot(), invocations,
+  });
+  expect(fixture.calls.map(call => call.step)).toEqual(["capability.controls"]);
+  const messages = fixture.calls[0]!.messages;
+  const assignment = observationCapsule(messages, "runtime_execution_capability_refinement_v1");
+  expect(assignment?.selectedCapabilityAffordances).toEqual([
+    { capabilityId: draft.capabilityId, summary: draft.summary },
+    { capabilityId: review.capabilityId, summary: review.summary },
+  ]);
+  expect(assignment?.invocations).toMatchObject(invocations);
+  expect(result.invocations.map(call => call.capabilityId)).toEqual(invocations.map(call => call.capabilityId));
+  const input = JSON.stringify(messages);
+  expect(input.split(draft.summary)).toHaveLength(2);
+  expect(input).not.toContain(unused.summary);
+  expect(input).not.toContain(unused.capabilityId);
+});
+
+test.each(["observation", "mutation", "mixed"] as const)("a read and independent %s keep separate control and payload ownership", async effect => {
+  const payloadDescriptor: CapabilityDescriptor = { ...observationDescriptor, capabilityId: "source.extract_payload", effect,
     requiresPayloadAuthoringObjective: true };
   const fixture = createObservationControlsFixture({ additionalDescriptors: [payloadDescriptor],
     guidance: "Ordinary observations choose their own complete window.",
@@ -213,10 +293,10 @@ test("an ordinary observation and payload observation keep independent control o
         selectionControls: observedRange(241, 480) },
       { capabilityId: payloadDescriptor.capabilityId,
         operationObjective: "Extract the following source window into the requested payload.",
-        controlsEvidenceExecutionIds: [], selectionControls: { path: "project/styles.css" } },
+        controlsEvidenceExecutionIds: [], selectionControls: { path: "project/other.css" } },
     ],
   } }), { capabilities: [observationDescriptor, payloadDescriptor], maxBatchCapabilityExecutions: 4 });
-  if (!parsed.ok || parsed.decision.action !== "invoke_capabilities") throw new Error("expected_observation_batch");
+  if (!parsed.ok || parsed.decision.action !== "invoke_capabilities") throw new Error("expected_capability_batch");
   const result = await refineExecutionCapabilityInvocations(fixture.request, {
     ...await observationRefinementCall(), capabilities: [observationDescriptor, payloadDescriptor],
     eligibleSessionArtifactPaths: [], steeringSnapshot: fixture.steering.snapshot(), invocations: parsed.decision.invocations,
@@ -225,7 +305,7 @@ test("an ordinary observation and payload observation keep independent control o
     { capabilityId: observationDescriptor.capabilityId,
       controls: { path: "project/styles.css", start_line: 241, end_line: 480 } },
     { capabilityId: payloadDescriptor.capabilityId,
-      controls: { path: "project/styles.css", start_line: 481, end_line: 720 },
+      controls: { path: "project/other.css", start_line: 481, end_line: 720 },
       authoringObjective: "Extract the following source window into the requested payload." },
   ]);
   expect(fixture.calls).toHaveLength(1);
@@ -234,4 +314,5 @@ test("an ordinary observation and payload observation keep independent control o
   expect(assignment?.invocations).toEqual([expect.objectContaining({
     slot: "invocation_2", capabilityId: payloadDescriptor.capabilityId,
   })]);
+  expect(fixture.execute).not.toHaveBeenCalled();
 });

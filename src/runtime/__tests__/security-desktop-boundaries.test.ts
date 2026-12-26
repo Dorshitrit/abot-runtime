@@ -79,7 +79,12 @@ describe("desktop content protection at retention boundaries", () => {
       );
       expect(response.errorCode).toBe("computer_image_secret_blocked");
       expect(response.data?.dispatch).toEqual(acceptedDispatch);
-      expect(response.data?.mutationEvidence).toBe(true);
+      expect(JSON.parse(response.change!.content)).toMatchObject({
+        kind: "computer_input_receipt_v1",
+        dispatch: acceptedDispatch,
+        requestedEffectVerified: false,
+      });
+      expect(response.data).not.toHaveProperty("mutationEvidence");
       expect(writer).not.toHaveBeenCalled();
       expect(JSON.stringify(response)).not.toContain(secret);
       expect(JSON.stringify(computers.snapshot())).not.toContain(secret);

@@ -4,15 +4,19 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/contracts.js";
+import { projectCanonicalRequestToolResult } from "../context/canonical-capability-result.js";
+import { resolveExecutionCompactedSources } from "../context/execution-compacted-evidence.js";
 import { restoreApprovalCompaction } from "../request/approval-wait/super-compaction-restore.js";
 import { createRoleCallLedger } from "../orchestration/role-calls/index.js";
 import { captureRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { createRequestRoleCallPolicy } from "../request/role-call-policy.js";
+import { buildExecutionCapabilityResultMessage } from "../steps/execution-agent/capability-result-context.js";
 import { EXECUTION_AGENT_V1_EXECUTION_POLICY } from "../request/role-executor-composition.js";
 import { readCompactionEnvelope } from "./support/semantic-compaction-contract-fixture.js";
 import {
   APPROVAL_SOURCE_MARKER,
   createExecutionApprovalCompactionFixture,
+  nativeCompactionSource,
 } from "./support/execution-approval-compaction-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -56,7 +60,6 @@ test("restores a legacy parked EA request, compacts current evidence, and perfor
   });
   expect(JSON.parse(message.content).result).toMatchObject({
     outcome: "succeeded",
-    observedEffect: "observation",
     adapterResult: { result: { content: APPROVAL_SOURCE_MARKER } },
   });
   expect(
@@ -72,6 +75,43 @@ test("current snapshots preserve every source and checkpoint unchanged", async (
   const snapshot = f.snapshot(false);
   expect(f.restore(snapshot).snapshot!()).toEqual(snapshot);
   expect(f.performed).not.toHaveBeenCalled();
+});
+
+test("a parked request keeps its original receipt fingerprint without reissuing legacy inputs", async () => {
+  const f = await createExecutionApprovalCompactionFixture();
+  const ledger = f.continuation.ledger;
+  const prior = ledger.state.capabilityExecutions.find(row => row.status === "settled")!;
+  const legacy = { operationInputReferences: [
+    { kind: "operation_input", consumerOperationId: "change", inputParam: "ticket", value: "old-binding" },
+  ] };
+  Object.assign(prior.exactResult!, legacy);
+  if (f.currentMessage.role !== "tool") throw new Error("test_native_result_required");
+  const message = JSON.parse(f.currentMessage.content);
+  Object.assign(message.result.adapterResult, legacy);
+  const source = nativeCompactionSource({ ...f.currentMessage, content: JSON.stringify(message) });
+  const snapshot = { ...f.snapshot(false), sources: [source], checkpoints: [f.checkpoint([source])] };
+  const store = f.restore(snapshot);
+  expect(store.snapshot!()).toEqual(snapshot);
+  const head = createRoleCallLedger({
+    requestId: f.request.requestId, policy: createRequestRoleCallPolicy(f.request.executionPolicy), checkpoint: ledger,
+  }).current();
+  const row = head.state.capabilityExecutions.find(entry => entry.executionId === prior.executionId)!;
+  const result = projectCanonicalRequestToolResult(head, row);
+  expect(result.adapterResult).not.toHaveProperty("operationInputReferences");
+  const compacted = resolveExecutionCompactedSources({
+    store, requestId: f.request.requestId, prompt: f.request.prompt, objective: f.request.prompt,
+    callId: row.callId, results: [result],
+  });
+  expect(compacted?.sources).toEqual([{ ...snapshot.checkpoints[0]!.sourceDigests[0], executionId: row.executionId }]);
+  expect(store.materializeSource(source.sourceRef, source.sourceFingerprint)).toEqual(source);
+  for (const projection of ["model", "compactor"] as const) {
+    const shown = buildExecutionCapabilityResultMessage(head, row, projection).content;
+    expect(shown).toContain(APPROVAL_SOURCE_MARKER);
+    expect(shown).not.toContain("old-binding");
+  }
+  expect((await f.resume(snapshot)).resumed.kind).toBe("completed");
+  expect(f.observed).toHaveBeenCalledOnce();
+  expect(f.performed).toHaveBeenCalledOnce();
 });
 
 test("invalidates only dependent checkpoints and retains unrelated exact source bodies", async () => {
@@ -232,7 +272,6 @@ test("preserves a non-root execution source from an unrelated context lane", asy
     callId: "call-2",
     executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "Separate observed source.",
     exactResult: {
       kind: "generic_capability_result_v1",

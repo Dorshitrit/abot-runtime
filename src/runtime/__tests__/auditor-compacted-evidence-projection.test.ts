@@ -58,7 +58,6 @@ function auditorFixture(covered = settledSource("covered")) {
       capabilityId: entry.capabilityId,
       declaredEffect: entry.declaredEffect,
       outcome: entry.outcome,
-      observedEffect: entry.observedEffect,
       summaryPreview: inventoryPreview(entry),
       targetPreviews: [],
       referenceCount: 0,

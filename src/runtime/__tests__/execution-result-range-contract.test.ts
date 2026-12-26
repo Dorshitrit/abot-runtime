@@ -35,6 +35,8 @@ describe.each(["standard", "stable"] as const)("saved-result selection on the %s
     search,
     { ...search, query: "🙂".repeat(256) },
     { ...search, query: [" name ", "name", "🙂".repeat(256), "[.*]"] },
+    { ...search, query: ["a", "b", "c", "d", "e"] },
+    { ...search, query: Array.from({ length: 10 }, (_, i) => `term-${i}`) },
   ])("returns the literal query or inclusive line selection verbatim %#", (decision) => {
     expect(validate(decision)).toEqual({ schemaAccepts: true, parsed: { ok: true, decision } });
   });
@@ -49,13 +51,12 @@ describe.each(["standard", "stable"] as const)("saved-result selection on the %s
     { ...read, endLine: Number.MAX_SAFE_INTEGER + 1 },
     { ...read, endLine: undefined },
     { ...read, offset: 0 },
-    { ...read, interaction: null },
+    { ...read, interaction: null, startLine: -1 },
     { ...search, query: "" },
     { ...search, query: "x".repeat(257) },
     { ...search, field: "stderr" },
     { ...search, query: 123 },
     { ...search, query: [] },
-    { ...search, query: ["a", "b", "c", "d", "e"] },
     { ...search, query: ["ok", ""] },
     { ...search, query: ["ok", 1] },
     { ...search, query: ["ok", "x".repeat(257)] },
@@ -65,6 +66,21 @@ describe.each(["standard", "stable"] as const)("saved-result selection on the %s
     { action: "list_result_ranges", cursor: "older-page" },
   ])("rejects obsolete actions, malformed requests and unrelated action fields %#", (decision) => {
     expect(validate(decision)).toMatchObject({ schemaAccepts: false, parsed: { ok: false } });
+  });
+
+  test("rejects an oversized search at runtime without suggesting a target count", () => {
+    const result = validate({ ...search, query: Array.from({ length: 11 }, (_, i) => `term-${i}`) });
+    expect(result).toMatchObject({ schemaAccepts: true, parsed: { ok: false,
+      issues: [{ code: "execution_result_query_invalid", path: "decision.query" }] } });
+    expect(JSON.stringify(result.parsed)).not.toMatch(/\b(?:4|four|10|ten)\b/i);
+  });
+
+  test.each([read, search])("keeps $action unchanged without publishing an unsolicited progress update", decision => {
+    for (const interaction of [null, "", {}, [], { kind: "message", text: "Reading the source." }]) {
+      const input = { ...decision, interaction };
+      expect(validate(input)).toEqual({ schemaAccepts: false, parsed: { ok: true, decision } });
+      expect(validate(input, false).parsed.ok).toBe(false);
+    }
   });
 
   test.each([

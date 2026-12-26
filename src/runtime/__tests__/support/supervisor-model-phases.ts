@@ -31,7 +31,6 @@ export function withSupervisorPreparation(
     selectSkills?: SupervisorPhaseDecision;
     classifyProcedure?: SupervisorPhaseDecision;
     delegate?: SupervisorPhaseDecision;
-    workingDirectories?: Readonly<{ planner: string; worker: string }>;
   }> = {},
 ): ModelGatewayClient["invoke"] {
   // Translate legacy semantic proposals while exposing the actual fused input.
@@ -78,11 +77,7 @@ export function withSupervisorPreparation(
         ...(presentation.acknowledgement && acknowledgement ? { acknowledgement } : {}),
         ...(presentation.title && title ? { title } : {}),
       };
-      if (assignment.action !== "invoke_role" || (assignment.roleId !== "worker" && assignment.roleId !== "planner"))
-        return phaseResponse(assignment, response);
-      return phaseResponse({ ...assignment,
-        workingDirectory: assignment.workingDirectory ?? options.workingDirectories?.[assignment.roleId] ?? ".",
-      }, response);
+      return phaseResponse(assignment, response);
     }
     if (phase === "supervisor_presentation") {
       const decision = await (options.present ?? defaultSupervisorPresentation)(input);

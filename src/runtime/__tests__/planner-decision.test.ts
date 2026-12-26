@@ -13,7 +13,6 @@ import {
   ROLE_CALL_OBJECTIVE_MAX_LENGTH,
   ROLE_CALL_RESPONSE_MAX_LENGTH,
   ROLE_CALL_RESULT_MAX_LENGTH,
-  ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
   type RoleCallChildReturnCommit,
   type RoleCallFrame,
   type RoleCallLedger,
@@ -97,7 +96,6 @@ const REQUEST_SOURCE_PROMPT =
 function testExactCapabilityResult(
   input: Readonly<{
     outcome: "succeeded" | "failed";
-    observedEffect: "none" | "observation" | "mutation" | "indeterminate";
     summary: string;
   }>,
 ) {
@@ -161,7 +159,6 @@ function createRequest(
       roleId: "worker",
       objective:
         "Produce the bounded artifact and report observable completion evidence.",
-      workingDirectory: WORKING_DIRECTORY,
       workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
     }),
     meta: {},
@@ -329,11 +326,9 @@ async function createReturnedPlannerChild(
       callId: "call-3",
       executionId: begun.effect.executionId,
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: REQUEST_TOOL_RESULT_SUMMARY,
       exactResult: testExactCapabilityResult({
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: REQUEST_TOOL_RESULT_SUMMARY,
       }),
     });
@@ -422,9 +417,14 @@ afterEach(() => {
 });
 
 describe("generic Planner decision contract", () => {
-  test("keeps Planner input at baseline when stored artifact paths exist", () => {
+  test("keeps Planner input at baseline with stored artifact paths and a request filesystem root", () => {
+    const request = createRequest();
     const requestWithPaths = Object.freeze({
-      ...createRequest(),
+      ...request,
+      workerCapabilities: {
+        ...request.workerCapabilities,
+        filesystemScope: { agentWorkRoot: "/request-only", hostPathSyntax: "posix" as const },
+      },
       sessionArtifactPaths: Object.freeze(["news/news.txt"]),
     });
     const unscoped = buildPlannerDecisionInput(requestWithPaths, {
@@ -432,7 +432,7 @@ describe("generic Planner decision contract", () => {
       availableChildRoleIds: ["worker"],
       toolResults: EMPTY_REQUEST_TOOL_RESULTS,
     });
-    const unscopedBaseline = buildPlannerDecisionInput(createRequest(), {
+    const unscopedBaseline = buildPlannerDecisionInput(request, {
       call: plannerCall,
       availableChildRoleIds: ["worker"],
       toolResults: EMPTY_REQUEST_TOOL_RESULTS,
@@ -447,7 +447,7 @@ describe("generic Planner decision contract", () => {
       availableChildRoleIds: ["worker"],
       toolResults: EMPTY_REQUEST_TOOL_RESULTS,
     });
-    const scopedBaseline = buildPlannerDecisionInput(createRequest(), {
+    const scopedBaseline = buildPlannerDecisionInput(request, {
       call: scopedPlannerCall,
       availableChildRoleIds: ["worker"],
       toolResults: EMPTY_REQUEST_TOOL_RESULTS,
@@ -495,9 +495,7 @@ describe("generic Planner decision contract", () => {
                 properties: {
                   action: { enum: ["invoke_role"] },
                   roleId: { enum: ["worker"] },
-                  workingDirectory: {
-                    maxLength: ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
-                  },
+
                   objective: { maxLength: PLANNER_OBJECTIVE_MAX_LENGTH },
                   workerCapabilityScope: {
                     properties: {
@@ -516,7 +514,6 @@ describe("generic Planner decision contract", () => {
                 required: [
                   "action",
                   "roleId",
-                  "workingDirectory",
                   "workerCapabilityScope",
                   "objective",
                 ],
@@ -565,57 +562,19 @@ describe("generic Planner decision contract", () => {
     );
   });
 
-  test("post-validates the Worker working-directory bound only on its invoke variant", () => {
+  test("keeps only the objective bound when invoking a Worker without a plan", () => {
     const format = createPlannerDecisionFormat({
       availableChildRoleIds: ["worker"],
       availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
     });
 
-    expect(
-      format.postValidatedSchemaConstraints?.filter(({ path }) =>
-        path.includes("workingDirectory"),
-      ),
-    ).toEqual([
+    expect(format.postValidatedSchemaConstraints).toEqual([
       {
         keyword: "maxLength",
-        path: "/properties/decision/anyOf/2/properties/workingDirectory/maxLength",
+        path: "/properties/decision/anyOf/2/properties/objective/maxLength",
       },
     ]);
-  });
-
-  test("omits one inherited runtime-owned working directory from the Worker model schema", () => {
-    const format = createPlannerDecisionFormat({
-      availableChildRoleIds: ["worker", "researcher"],
-      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      inheritedWorkingDirectory: WORKING_DIRECTORY,
-    });
-    const workerVariant = decisionVariants(
-      format.schema as Record<string, unknown>,
-    ).find(
-      (variant) =>
-        (
-          variant as {
-            properties?: { roleId?: { enum?: string[] } };
-          }
-        ).properties?.roleId?.enum?.includes("worker") === true,
-    ) as {
-      properties: Record<string, unknown>;
-      required: string[];
-    };
-
-    expect(workerVariant.properties).not.toHaveProperty("workingDirectory");
-    expect(workerVariant.required).not.toContain("workingDirectory");
-    expect(
-      format.postValidatedSchemaConstraints?.some(({ path }) =>
-        path.includes("workingDirectory"),
-      ),
-    ).toBe(false);
-    expect(() =>
-      createPlannerDecisionFormat({
-        availableChildRoleIds: ["worker"],
-        inheritedWorkingDirectory: " ./project\\site ",
-      }),
-    ).toThrow("planner_inherited_working_directory_invalid");
+    expect(JSON.stringify(format.schema)).not.toContain("workingDirectory");
   });
 
   test("parses and freezes exact Planner decisions", () => {
@@ -623,7 +582,6 @@ describe("generic Planner decision contract", () => {
       decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: "  projects\\demo//./src  ",
         objective: "  Produce the requested bounded artifact.  ",
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       }),
@@ -644,7 +602,6 @@ describe("generic Planner decision contract", () => {
       decision: {
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: "projects/demo/src",
         objective: "Produce the requested bounded artifact.",
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       },
@@ -660,70 +617,27 @@ describe("generic Planner decision contract", () => {
     if (result.ok) expect(Object.isFrozen(result.decision)).toBe(true);
   });
 
-  test("mechanically merges inherited workingDirectory and rejects model echo or rewrite", () => {
-    const parseOptions = {
-      availableChildRoleIds: ["worker"] as const,
-      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      inheritedWorkingDirectory: WORKING_DIRECTORY,
-    };
-    const inherited = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Produce the requested bounded artifact.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      }),
-      parseOptions,
-    );
-    const echoed = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Produce the requested bounded artifact.",
-        workingDirectory: WORKING_DIRECTORY,
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      }),
-      parseOptions,
-    );
-    const rewritten = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Produce the requested bounded artifact.",
-        workingDirectory: "another/project",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      }),
-      parseOptions,
-    );
-
-    expect(inherited).toEqual({
-      ok: true,
-      decision: {
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Produce the requested bounded artifact.",
-        workingDirectory: WORKING_DIRECTORY,
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      },
-    });
-    for (const rejected of [echoed, rewritten]) {
-      expect(rejected).toMatchObject({
+  test("rejects a model-supplied directory even when it names the root or an existing scope", () => {
+    for (const workingDirectory of [".", WORKING_DIRECTORY, "another/project", "../outside"]) {
+      const parsed = parsePlannerDecisionOutput(
+        decisionText({
+          action: "invoke_role",
+          roleId: "worker",
+          objective: "Produce the requested bounded artifact.",
+          workingDirectory,
+          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
+        }),
+        {
+          availableChildRoleIds: ["worker"],
+          availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
+        },
+      );
+      expect(parsed).toMatchObject({
         ok: false,
         stage: "domain_parser",
-        issues: [
-          expect.objectContaining({
-            code: "planner_decision_shape_invalid",
-            path: "decision",
-          }),
-        ],
+        issues: [{ code: "planner_decision_shape_invalid", path: "decision" }],
       });
     }
-    expect(() =>
-      parsePlannerDecisionOutput(
-        decisionText({ action: "return_failure", reason: "Not available." }),
-        { inheritedWorkingDirectory: " ./project\\site " },
-      ),
-    ).toThrow("planner_inherited_working_directory_invalid");
   });
 
   test("requires one valid non-empty scope only for Worker invocations", () => {
@@ -731,7 +645,6 @@ describe("generic Planner decision contract", () => {
       decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Produce the bounded artifact.",
       }),
       {
@@ -743,7 +656,6 @@ describe("generic Planner decision contract", () => {
       decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Produce the bounded artifact.",
         workerCapabilityScope: { catalogGroupIds: ["unknown"] },
       }),
@@ -765,7 +677,6 @@ describe("generic Planner decision contract", () => {
       decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Return the bounded knowledge result.",
       }),
       { availableChildRoleIds: ["worker"] },
@@ -774,7 +685,6 @@ describe("generic Planner decision contract", () => {
       decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Return the bounded knowledge result.",
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       }),
@@ -819,7 +729,6 @@ describe("generic Planner decision contract", () => {
       decision: {
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Return the bounded knowledge result.",
       },
     });
@@ -831,116 +740,6 @@ describe("generic Planner decision contract", () => {
           path: "decision",
         }),
       ],
-    });
-  });
-
-  test("requires and canonically normalizes Worker workingDirectory only", () => {
-    const missing = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Produce the bounded artifact.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      }),
-      {
-        availableChildRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      },
-    );
-    const invalid = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        workingDirectory: "../outside",
-        objective: "Produce the bounded artifact.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      }),
-      {
-        availableChildRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      },
-    );
-    const tooLong = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        workingDirectory: "x".repeat(
-          ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH + 1,
-        ),
-        objective: "Produce the bounded artifact.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      }),
-      {
-        availableChildRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      },
-    );
-    const root = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        workingDirectory: ".",
-        objective: "Produce the bounded artifact.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-      }),
-      {
-        availableChildRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      },
-    );
-    const nonWorker = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "researcher",
-        workingDirectory: WORKING_DIRECTORY,
-        objective: "Analyze the bounded source data.",
-      }),
-      { availableChildRoleIds: ["researcher"] },
-    );
-
-    expect(missing).toMatchObject({
-      ok: false,
-      issues: [
-        expect.objectContaining({
-          code: "planner_decision_shape_invalid",
-          path: "decision",
-        }),
-      ],
-    });
-    expect(invalid).toMatchObject({
-      ok: false,
-      issues: [
-        expect.objectContaining({
-          code: "planner_working_directory_invalid",
-          path: "decision.workingDirectory",
-        }),
-      ],
-    });
-    expect(root).toMatchObject({
-      ok: true,
-      decision: { workingDirectory: "." },
-    });
-    expect(tooLong).toMatchObject({
-      ok: false,
-      issues: [
-        expect.objectContaining({
-          code: "planner_working_directory_invalid",
-          path: "decision.workingDirectory",
-        }),
-      ],
-    });
-    expect(nonWorker).toMatchObject({
-      ok: false,
-      issues: expect.arrayContaining([
-        expect.objectContaining({
-          code: "planner_decision_shape_invalid",
-          path: "decision",
-        }),
-        expect.objectContaining({
-          code: "planner_child_role_unavailable",
-          path: "decision.roleId",
-        }),
-      ]),
     });
   });
 
@@ -958,7 +757,6 @@ describe("generic Planner decision contract", () => {
     expect(invokeVariant.required).toEqual([
       "action",
       "roleId",
-      "workingDirectory",
       "workerCapabilityScope",
       "objective",
     ]);
@@ -969,7 +767,6 @@ describe("generic Planner decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           objective: "Perform only the remaining external mutation.",
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         }),
@@ -983,7 +780,6 @@ describe("generic Planner decision contract", () => {
       decision: {
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: "Perform only the remaining external mutation.",
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       },
@@ -993,7 +789,6 @@ describe("generic Planner decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           objective: "Perform only the remaining external mutation.",
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           dependencyResultRefs: ["result-1"],
@@ -1059,7 +854,6 @@ describe("generic Planner decision contract", () => {
         decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           objective: "x".repeat(PLANNER_OBJECTIVE_MAX_LENGTH + 1),
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
         }),
@@ -1144,7 +938,6 @@ describe("generic Planner decision contract", () => {
       required: string[];
     };
 
-    expect(input.inheritedWorkingDirectory).toBe(WORKING_DIRECTORY);
     expect(assignment).toMatchObject({
       kind: "runtime_planner_assignment",
       workingDirectory: WORKING_DIRECTORY,
@@ -1184,6 +977,7 @@ describe("generic Planner decision contract", () => {
       availableChildRoleIds: ["worker"],
     });
     expect(assignment).not.toHaveProperty("availableWorkerCapabilityCatalog");
+    expect(JSON.stringify(input.context.messages)).not.toContain("workingDirectory");
     const workerVariant = decisionVariants(
       input.format.schema as Record<string, unknown>,
     )[2] as {
@@ -1192,9 +986,7 @@ describe("generic Planner decision contract", () => {
     };
     expect(workerVariant.properties).toMatchObject({
       roleId: { enum: ["worker"] },
-      workingDirectory: {
-        maxLength: ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
-      },
+
     });
     expect(workerVariant.properties).not.toHaveProperty(
       "workerCapabilityScope",
@@ -1202,12 +994,11 @@ describe("generic Planner decision contract", () => {
     expect(workerVariant.required).toEqual([
       "action",
       "roleId",
-      "workingDirectory",
       "objective",
     ]);
   });
 
-  test("projects current target state instead of superseded tool attempts", () => {
+  test("projects the failed attempt and the successful retry in ledger order", () => {
     configureDebugLogger({ enabled: true });
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const input = buildPlannerDecisionInput(createRequest(), {
@@ -1223,7 +1014,6 @@ describe("generic Planner decision contract", () => {
             capabilityId: "write_file",
             declaredEffect: "mutation",
             outcome: "failed",
-            observedEffect: "none",
             summary: "The first write attempt failed.",
             references: Object.freeze([
               Object.freeze({
@@ -1239,7 +1029,6 @@ describe("generic Planner decision contract", () => {
             capabilityId: "write_file",
             declaredEffect: "mutation",
             outcome: "succeeded",
-            observedEffect: "mutation",
             summary: "The retry created project/events.json.",
             references: Object.freeze([
               Object.freeze({
@@ -1267,22 +1056,21 @@ describe("generic Planner decision contract", () => {
     expect(toolResults).toMatchObject({
       sourceRevision: 12,
       results: [
+        expect.objectContaining({ executionId: "failed-first", outcome: "failed" }),
         expect.objectContaining({
           executionId: "successful-retry",
           outcome: "succeeded",
         }),
       ],
     });
-    expect(JSON.stringify(toolResults)).not.toContain("failed-first");
     expect(logs).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           scope: "runtime.planner",
           event: "context.projected",
           sourceToolResultCount: 2,
-          projectedToolResultCount: 1,
-          supersededToolResultCount: 1,
-          retainedFailedToolResultCount: 0,
+          projectedToolResultCount: 2,
+          retainedFailedToolResultCount: 1,
           retainedUntargetedToolResultCount: 0,
         }),
       ]),
@@ -1533,7 +1321,6 @@ describe("generic Planner decision contract", () => {
       text: decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         objective: delegatedObjective,
         workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       }),
@@ -1551,7 +1338,6 @@ describe("generic Planner decision contract", () => {
     ).resolves.toEqual({
       action: "invoke_role",
       roleId: "worker",
-      workingDirectory: WORKING_DIRECTORY,
       objective: delegatedObjective,
       workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
     });
@@ -1590,8 +1376,6 @@ describe("generic Planner decision contract", () => {
           selectedAction: "invoke_role",
           childRoleId: "worker",
           childObjectiveLength: delegatedObjective.length,
-          workingDirectoryIncluded: true,
-          workingDirectoryLength: WORKING_DIRECTORY.length,
           workerCapabilityScopeGroupCount: 1,
           workerCapabilityScopeGroupIds: ["documents"],
         }),
@@ -1604,6 +1388,7 @@ describe("generic Planner decision contract", () => {
     );
     expect(JSON.stringify(logs)).not.toContain(delegatedObjective);
     expect(JSON.stringify(logs)).not.toContain(WORKING_DIRECTORY);
+    expect(JSON.stringify(logs)).not.toContain("workingDirectorySource");
   });
 
   test("inherits Planner workingDirectory into one Worker handoff without model ownership", async () => {
@@ -1706,16 +1491,17 @@ describe("generic Planner decision contract", () => {
         expect.objectContaining({
           scope: "runtime.planner",
           event: "decision.accepted",
-          workingDirectorySource: "inherited",
+          selectedAction: "invoke_role",
         }),
         expect.objectContaining({
           scope: "runtime.planner",
           event: "model.completed",
-          workingDirectorySource: "inherited",
+          selectedAction: "invoke_role",
         }),
       ]),
     );
     expect(JSON.stringify(logs)).not.toContain(WORKING_DIRECTORY);
+    expect(JSON.stringify(logs)).not.toContain("workingDirectorySource");
   });
 
   test("maps one initial Planner activation to a child-role request", async () => {
@@ -1725,7 +1511,6 @@ describe("generic Planner decision contract", () => {
       text: decisionText({
         action: "invoke_role",
         roleId: "worker",
-        workingDirectory: WORKING_DIRECTORY,
         plan: {
           summary: "Create and verify the requested bounded artifact.",
           items: [
@@ -1753,7 +1538,6 @@ describe("generic Planner decision contract", () => {
     ).resolves.toEqual({
       kind: "invoke_role",
       roleId: "worker", workerSteeringVersion: 0,
-      workingDirectory: WORKING_DIRECTORY,
       objective: delegatedObjective,
       workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       plannerPlan: {
@@ -1877,7 +1661,6 @@ describe("generic Planner decision contract", () => {
         text: decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
           planItemIds: ["plan-call-2-item-2"],
         }),
@@ -1899,7 +1682,6 @@ describe("generic Planner decision contract", () => {
     ).resolves.toEqual({
       kind: "invoke_role",
       roleId: "worker", workerSteeringVersion: 0,
-      workingDirectory: WORKING_DIRECTORY,
       objective: "Perform only the remaining external mutation.",
       workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       plannerPlan: {
@@ -1987,7 +1769,6 @@ describe("generic Planner decision contract", () => {
         text: decisionText({
           action: "invoke_role",
           roleId: "worker",
-          workingDirectory: WORKING_DIRECTORY,
           extension: {
             items: [
               {
@@ -2016,7 +1797,6 @@ describe("generic Planner decision contract", () => {
     ).resolves.toEqual({
       kind: "invoke_role",
       roleId: "worker", workerSteeringVersion: 0,
-      workingDirectory: WORKING_DIRECTORY,
       objective: extensionObjective,
       workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
       plannerPlan: {
@@ -2069,7 +1849,6 @@ describe("generic Planner decision contract", () => {
               capabilityId: "test.observe",
               declaredEffect: "observation",
               outcome: "succeeded",
-              observedEffect: "observation",
               summary: REQUEST_TOOL_RESULT_SUMMARY,
             },
           ],

@@ -233,10 +233,6 @@ export type RoleCallPlanState = Readonly<{
 
 export type RoleCapabilityEffect = "observation" | "mutation";
 export type RoleCapabilityDeclaredEffect = RoleCapabilityEffect | "mixed";
-export type RoleCapabilityObservedEffect =
-  | "none"
-  | RoleCapabilityEffect
-  | "indeterminate";
 export type RoleCapabilityExecutionOutcome = "succeeded" | "failed";
 export type RoleCapabilityExecutionStatus = "running" | "settled";
 
@@ -250,14 +246,13 @@ export type RoleCapabilityExecution = Readonly<{
   callId: string;
   invocationAttempt: number;
   capabilityId: string;
-  declaredEffect: RoleCapabilityDeclaredEffect;
+  declaredEffect?: RoleCapabilityDeclaredEffect;
   intent?: string;
   controlsJson: string;
   actionFingerprint?: RoleOperationFingerprint;
   status: RoleCapabilityExecutionStatus;
   outcome: RoleCapabilityExecutionOutcome | null;
   outcomeFingerprint: RoleOperationOutcomeFingerprint | null;
-  observedEffect: RoleCapabilityObservedEffect | null;
   /** Independent runtime evidence only. Producer text stays on exactResult. */
   assessment?: Readonly<ResultContent>;
   /** Only an explicit runtime summary may stand in for the producer in a restricted view. */
@@ -340,48 +335,37 @@ export type BeginRoleCapabilityExecutionCommand = Readonly<{
   callId: string;
   invocationAttempt: number;
   capabilityId: string;
-  declaredEffect: RoleCapabilityDeclaredEffect;
+  declaredEffect?: RoleCapabilityDeclaredEffect;
   intent?: string;
   controlsJson: string;
   actionFingerprint?: RoleOperationFingerprint;
 }>;
 
-export type SettleRoleCapabilityExecutionCommand = RoleCapabilityBatchSettlement & Readonly<{
+export type SettleRoleCapabilityExecutionCommand = RoleCapabilitySettlement & Readonly<{
   authority: "runtime";
   type: "settle_capability_execution";
   callId: string;
 }>;
 
-export type RoleCapabilityObservationBatchEntry = Readonly<{
-  capabilityId: string;
-  declaredEffect: "observation";
-  intent?: string;
-  controlsJson: string;
-  actionFingerprint?: RoleOperationFingerprint;
-}>;
+export type RoleCapabilityBatchEntry = Omit<
+  BeginRoleCapabilityExecutionCommand,
+  "authority" | "type" | "callId" | "invocationAttempt"
+>;
 
 export type BeginRoleCapabilityBatchCommand = Readonly<{
   authority: "active_role";
   type: "begin_capability_batch";
   callId: string;
   invocationAttempt: number;
-  entries: readonly RoleCapabilityObservationBatchEntry[];
+  entries: readonly RoleCapabilityBatchEntry[];
 }>;
 
-export type RoleCapabilityBatchSettlement = Readonly<Partial<ResultContent> & {
+export type RoleCapabilitySettlement = Readonly<Partial<ResultContent> & {
   executionId: string;
   outcome: RoleCapabilityExecutionOutcome;
   outcomeFingerprint?: RoleOperationOutcomeFingerprint;
-  observedEffect: RoleCapabilityObservedEffect;
   references?: readonly RoleCapabilityResultReference[];
   exactResult: CapabilityAdapterResult;
-}>;
-
-export type SettleRoleCapabilityBatchCommand = Readonly<{
-  authority: "runtime";
-  type: "settle_capability_batch";
-  callId: string;
-  settlements: readonly RoleCapabilityBatchSettlement[];
 }>;
 
 export type UpdateRoleCapabilityScopeCommand = Readonly<{
@@ -423,7 +407,6 @@ export type RoleCallLedgerCommand =
   | BeginRoleCapabilityExecutionCommand
   | SettleRoleCapabilityExecutionCommand
   | BeginRoleCapabilityBatchCommand
-  | SettleRoleCapabilityBatchCommand
   | UpdateRoleCapabilityScopeCommand
   | EstablishRoleCallWorkingDirectoryCommand
   | ReconsiderRoleCapabilitySelectionCommand;
@@ -474,11 +457,6 @@ export type RoleCallCommitEffect =
     }>
   | Readonly<{
       type: "capability_batch_begun";
-      callId: string;
-      executionIds: readonly string[];
-    }>
-  | Readonly<{
-      type: "capability_batch_settled";
       callId: string;
       executionIds: readonly string[];
     }>
@@ -698,14 +676,6 @@ export type RoleCallTransactions = RoleMemoryRecallTransactions & ModelWorkPlanT
   ): Promise<
     RoleCallTransactionResult<
       "capability_batch_begun" | "operation_supervision_intervened",
-      "commit_effect_invalid"
-    >
-  >;
-  settleCapabilityBatch(
-    input: RoleCallTransactionInput<SettleRoleCapabilityBatchCommand>,
-  ): Promise<
-    RoleCallTransactionResult<
-      "capability_batch_settled",
       "commit_effect_invalid"
     >
   >;

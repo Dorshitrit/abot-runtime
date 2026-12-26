@@ -105,9 +105,17 @@ describe("EA optional user interaction decision", () => {
       .toEqual({ ok: true, decision: { ...action, interaction: message } });
   });
 
-  test.each([undefined, null])("allows no update (%s)", (interaction) => {
-    expect(parseExecutionAgentDecisionOutput(envelope({ ...planner, interaction }), options))
-      .toEqual({ ok: true, decision: planner });
+  test.each([undefined, null, "", "  ", {}, [], { kind: "message" }, { kind: "message", text: "" },
+    { kind: "message", text: "  \n " }, { kind: "message", text: null }])("allows no update (%#)", interaction => {
+    for (const decision of [planner, { action: "respond" }, { action: "blocked", response: "Need a target." }]) {
+      const text = envelope({ ...decision, interaction });
+      for (const allowUserInteraction of [true, false]) {
+        const contract = { ...options, allowUserInteraction };
+        const stable = projectStableExecutionDecisionFormat(contract, []);
+        expect(parseExecutionAgentDecisionOutput(text, contract)).toEqual({ ok: true, decision });
+        expect(parseStableExecutionAgentDecisionOutput(text, contract, stable)).toEqual({ ok: true, decision });
+      }
+    }
   });
 
   test("keeps requests without the service on the original contract", () => {
@@ -118,15 +126,26 @@ describe("EA optional user interaction decision", () => {
     })).toMatchObject({ ok: false, issues: [{ code: "execution_agent_interaction_invalid" }] });
   });
 
+  test("an internal note cannot deliver an update or bypass its own validation", () => {
+    const decision = { action: "run_notes", mode: "save", text: "A retained observation." };
+    const contract = { ...options, allowRunNotes: true };
+    const text = envelope({ ...decision, interaction: message });
+    const stable = projectStableExecutionDecisionFormat(contract, []);
+    expect(parseStableExecutionAgentDecisionOutput(text, contract, stable)).toEqual({ ok: true, decision });
+    expect(parseExecutionAgentDecisionOutput(text, contract)).toEqual({ ok: true, decision });
+    expect(parseExecutionAgentDecisionOutput(text, options).ok).toBe(false);
+    expect(parseExecutionAgentDecisionOutput(envelope({ ...decision, text: "", interaction: message }), contract).ok)
+      .toBe(false);
+  });
+
   test.each([
     { kind: "question", text: "Choose a path." },
-    { kind: "message", text: "" },
-    { kind: "message", text: "  \n " },
+    { kind: "question", text: "" },
+    { kind: "message", text: 42 },
     { kind: "message", text: "x".repeat(USER_INTERACTION_TEXT_MAX_LENGTH + 1) },
     { kind: "message", text: "Progress.", requestId: "model-invented" },
-    { kind: "message" },
     "Progress.",
-    [],
+    ["Progress."],
   ])("rejects malformed or unsupported interaction %#", (interaction) => {
     expect(parseExecutionAgentDecisionOutput(envelope({ ...planner, interaction }), options))
       .toMatchObject({ ok: false, issues: [{ code: "execution_agent_interaction_invalid" }] });
@@ -137,9 +156,8 @@ describe("EA optional user interaction decision", () => {
     { action: "blocked", response: "Need a target." },
     { action: "reconsider_capability_selection" },
   ])("does not let $action carry an update", (action) => {
-    for (const interaction of [message, null])
-      expect(parseExecutionAgentDecisionOutput(envelope({ ...action, interaction }), options))
-        .toMatchObject({ ok: false, issues: [{ code: "execution_agent_interaction_invalid" }] });
+    expect(parseExecutionAgentDecisionOutput(envelope({ ...action, interaction: message }), options))
+      .toMatchObject({ ok: false, issues: [{ code: "execution_agent_interaction_invalid" }] });
   });
 
   test("composes one interaction with the existing work plan report", () => {

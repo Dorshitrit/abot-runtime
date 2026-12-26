@@ -94,7 +94,6 @@ describe("Capability adapter result normalization", () => {
     expect(
       captureGenericCapabilityAdapterResult({
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: "captured custom result",
         content: "x".repeat(
           CAPABILITY_ADAPTER_RESULT_SERIALIZED_MAX_BYTES,

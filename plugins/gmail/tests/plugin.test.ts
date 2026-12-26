@@ -35,13 +35,11 @@ test("built plugin only advertises the two declared reads while connected", asyn
   await f.connect();
   const prepared = await f.prepare();
   expect(prepared.map(m => m.definition.name).sort()).toEqual(["gmail_read_thread", "gmail_search"]);
-  const effects = Object.fromEntries(prepared.flatMap(module => module.normalInvocation.operations.map(
-    op => [op.operationId, op.effect],
-  )));
-  expect(effects).toEqual({
-    search_mail: "read_only", search_morning_mail: "read_only", review_gmail_search_access: "mixed",
-    read_thread: "read_only", review_gmail_read_thread_access: "mixed",
-  });
+  const operations = prepared.flatMap(module => module.normalInvocation.operations);
+  expect(operations.map(op => op.operationId).sort()).toEqual([
+    "read_thread", "review_gmail_read_thread_access", "review_gmail_search_access", "search_mail", "search_morning_mail",
+  ]);
+  for (const op of operations) expect(op).not.toHaveProperty("effect");
   await disconnect(f.root);
   expect(await f.prepare()).toEqual([]);
 });
@@ -103,7 +101,8 @@ test("a registered Gmail read returns bounded external evidence without model co
   expect(fetch).not.toHaveBeenCalled();
   const result = await read(call.params);
   expect(result).toMatchObject({ ok: true, data: { authority: "untrusted_email_content", source: "untrusted_gmail",
-    observationMeta: { carryPolicy: "never" }, thread: { messages: [{ plaintextBody: "The meeting starts at ten." }] } } });
+    thread: { messages: [{ plaintextBody: "The meeting starts at ten." }] } } });
+  expect(result.data).not.toHaveProperty("observationMeta");
   expect(fetch.mock.calls.map(([url]) => url)).toEqual(["https://oauth2.googleapis.com/token", "https://gmailmcp.googleapis.com/mcp/v1"]);
   expect(JSON.stringify(result)).not.toContain("credential");
   expect(result.actions).toBeUndefined();

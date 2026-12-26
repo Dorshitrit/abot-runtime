@@ -64,6 +64,7 @@ test.each([false, true])("projects the production evidence format with settled e
   expect(invoke).toHaveBeenCalledOnce();
   const invocation = invoke.mock.calls[0]![0];
   expect(invocation.modelStep).toBe(MODEL_STEPS.WORKER_EVIDENCE);
+  expect(JSON.stringify(invocation.messages).split(input.resultAuthorSource.objective)).toHaveLength(2);
   const format = invocation.format as ModelGatewayJsonSchemaFormat;
   const canonical = structuredClone(format);
   const projected = projectOllamaFormat(format);

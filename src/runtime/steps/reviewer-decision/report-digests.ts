@@ -1,11 +1,14 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { createReviewerCheckpointSourceLookup } from "./checkpoint-source-coverage.js";
+import { projectWorkerOwnExecution } from "../../context/child-own-execution-closing.js";
 import { dependencyResultSourceRef } from "../../context/semantic-compaction/super-dependency-result-source.js";
 import { assertSuperCompactionCheckpointIntegrity } from "../../context/semantic-compaction/super-source-integrity.js";
 import type { RequestContextCompactionStore } from "../../context/semantic-compaction/store.js";
 import { RETAINED_PREFIX, RETAINED_SUFFIX } from "../../context/super-compaction/checkpoint-excerpts.js";
 import { hasSuperContextContract } from "../../context/super-context-policy.js";
-import type { RoleCallFrame, RoleCallLedgerHead, RoleCallResult } from "../../orchestration/role-calls/index.js";
+import type { RoleCallFrame, RoleCallLedgerHead, RoleCallResult, RoleCapabilityExecution } from "../../orchestration/role-calls/index.js";
+import { projectResultReceipt, resultReceiptTexts } from "../../orchestration/capability-adapters/result-content.js";
+import { reviewerRetainedReceipt } from "./final-evidence.js";
 import { isWorkerReportBindingValid } from "../../orchestration/role-calls/worker-report-binding.js";
 import { projectInheritedWorkerReportEvidence } from "../../orchestration/role-calls/worker-report-evidence.js";
 import { isRecord } from "../../validation/strict-record.js";
@@ -15,7 +18,6 @@ type Inputs = Readonly<{
   head: RoleCallLedgerHead; reviewer: RoleCallFrame; requestObjective: string; store?: RequestContextCompactionStore;
   facts: readonly ReviewerFact[]; evidence: readonly ReviewerEvidence[]; evidenceComplete: boolean;
   compactedExecutions: ReadonlyMap<string, string>;
-  supersededExecutionRefs: ReadonlyMap<string, readonly string[]>;
   skillGuidanceMessages?: readonly ChatMessage[];
 }>;
 
@@ -31,6 +33,7 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
   for (const ref of represented) for (const row of inherited.get(ref) ?? []) admitted.add(row.resultRef);
   const reports = selectedReportDigests(params, store, selected, admitted);
   const evidence = new Map(params.evidence.map(item => [item.evidenceRef, item]));
+  const executions = new Map(head.state.capabilityExecutions.map(execution => [execution.executionId, execution]));
   const lookupCheckpointSource = createReviewerCheckpointSourceLookup({
     skillGuidanceMessages: params.skillGuidanceMessages ?? [],
     admittedResults: [...admitted].map(ref => byRef.get(ref)!),
@@ -51,20 +54,10 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
     const executionRefs = new Set<string>();
     const dependencyRefs = new Set<string>();
     const guidanceRefs = new Set<string>();
-    const superseded = new Map<string, readonly string[]>();
     const unavailable = new Set<string>();
     const collectExecution = (ref: string) => {
-      if (evidence.has(ref)) {
-        executionRefs.add(ref);
-        return;
-      }
-      const replacements = params.supersededExecutionRefs.get(ref);
-      if (replacements?.length && replacements.every(id => evidence.has(id))) {
-        superseded.set(ref, replacements);
-        for (const id of replacements) executionRefs.add(id);
-      } else {
-        unavailable.add(ref);
-      }
+      if (evidence.has(ref)) executionRefs.add(ref);
+      else unavailable.add(ref);
     };
     const collectDependency = (ref: string) => {
       if (admitted.has(ref)) dependencyRefs.add(ref);
@@ -76,7 +69,7 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
     }
     for (const row of report.evidence.dependencyResults) collectDependency(row.resultRef);
     for (const ref of report.assessment.evidenceRefs) {
-      if (evidence.has(ref) || params.supersededExecutionRefs.has(ref)) collectExecution(ref);
+      if (evidence.has(ref)) collectExecution(ref);
       else if (admitted.has(ref)) dependencyRefs.add(ref);
       else unavailable.add(ref);
     }
@@ -87,10 +80,10 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
       for (const row of rows) {
         const ref = row.sourceRef;
         const covered = params.compactedExecutions.get(ref);
-        if (covered || evidence.has(ref) || params.supersededExecutionRefs.has(ref)) {
+        if (covered || evidence.has(ref)) {
           collectExecution(ref);
           const fingerprintMatches = covered && JSON.parse(covered).source.sourceFingerprint === row.sourceFingerprint;
-          if (!fingerprintMatches || (!superseded.has(ref) && covered !== evidence.get(ref)?.content))
+          if (!fingerprintMatches || covered !== evidence.get(ref)?.content)
             missingContent.add(ref);
           continue;
         }
@@ -106,7 +99,8 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
       collectExecution(ref);
       const item = evidence.get(ref);
       if (!item || (item.content && params.compactedExecutions.get(ref) === item.content)) return;
-      if (!hasReviewerExecutionContent(row, item)) missingContent.add(ref);
+      const execution = executions.get(ref);
+      if (!execution || !hasReviewerExecutionContent(row, item, execution)) missingContent.add(ref);
     }
     for (const row of tool?.results ?? []) {
       if (typeof row.executionId !== "string") return result.summary;
@@ -129,8 +123,8 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
     if (report.evidence.checkpoints?.length) missingSections.add("historicalCheckpoints");
     if (report.evidence.operationSupervision) missingSections.add("operationSupervision");
     const projection = { kind: "reviewer_worker_report", assessment: report.assessment,
-      ownExecution: report.ownExecution, executionRefs: [...executionRefs], dependencyRefs: [...dependencyRefs],
-      ...(superseded.size ? { supersededExecutions: Object.fromEntries(superseded) } : {}),
+      ownExecution: projectWorkerOwnExecution(report.ownExecution),
+      executionRefs: [...executionRefs], dependencyRefs: [...dependencyRefs],
       ...(guidanceRefs.size ? { guidanceRefs: [...guidanceRefs] } : {}),
       ...(unavailable.size ? { unavailableRefs: [...unavailable] } : {}),
       ...(missingContent.size ? { unavailableContentRefs: [...missingContent] } : {}),
@@ -156,19 +150,13 @@ export function projectReviewerReportFacts(params: Inputs): Readonly<{ facts: re
   return { facts: projected, projectionComplete };
 }
 
-/** A fresh execution may carry a body the Reviewer did not receive with the effect. */
-function hasReviewerExecutionContent(row: Record<string, unknown>, item: ReviewerEvidence): boolean {
-  const visible = new Set([item.summary, item.content]);
-  if (item.content?.startsWith("{")) {
-    try {
-      const value = JSON.parse(item.content);
-      if (value.kind === "runtime_reviewer_evidence_summary_continuation_v1" &&
-          value.evidenceRef === item.evidenceRef && typeof value.summary?.continuation === "string") {
-        visible.add(item.summary + value.summary.continuation);
-        if (typeof value.originalContent === "string") visible.add(value.originalContent);
-      }
-    } catch { /* A budgeted excerpt of evidence is not a complete body. */ }
-  }
+/** A fresh execution may carry a body omitted from the review context. */
+function hasReviewerExecutionContent(
+  row: Record<string, unknown>, item: ReviewerEvidence, execution: RoleCapabilityExecution,
+): boolean {
+  const receipt = projectResultReceipt(execution);
+  if (!reviewerRetainedReceipt(item, receipt)) return false;
+  const visible = new Set(Object.values(resultReceiptTexts(execution)).filter(text => text?.trim()));
   const included = (value: unknown) => typeof value === "string" && visible.has(value);
   const complete = (text: Record<string, unknown>) => included(text.content) &&
     (text.summary === undefined || included(text.summary));

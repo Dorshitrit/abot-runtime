@@ -23,10 +23,10 @@ export function createSupervisorPresentationFormat(options: SupervisorPresentati
 
 export function buildSupervisorPresentationInstructions(options: SupervisorPresentationOptions): string {
   return [
-    "Write only the requested opening acknowledgement and conversation title, in the user's language. Return exactly the supplied JSON shape.",
-    "Do not plan, choose actions, answer the request, or claim completed work.",
-    ...(options.includeAcknowledgement ? [`acknowledgement: at most ${SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH} characters; one short sentence acknowledging the requested outcome. No implementation details or promises about a particular method.`] : []),
-    ...(options.includeTitle ? [`title: at most ${SUPERVISOR_TITLE_MAX_LENGTH} characters; a short description of the user's request.`] : []),
+    "Write only the requested acknowledgement and title in the user's language. Follow the JSON schema.",
+    "Skip plans, action choices, answers and completion claims.",
+    ...(options.includeAcknowledgement ? [`Write acknowledgement in one short sentence, up to ${SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH} characters. State the goal without implementation details or promises about methods.`] : []),
+    ...(options.includeTitle ? [`Describe the request in title, up to ${SUPERVISOR_TITLE_MAX_LENGTH} characters.`] : []),
   ].join("\n");
 }
 

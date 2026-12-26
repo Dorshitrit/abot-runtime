@@ -7,14 +7,18 @@ type SelectionDependencies = RuntimeSelectionControllerDependencies;
 
 export declare function createToolPermissionModeController(options: {
   state: Pick<SelectionDependencies["state"],
-    "config" | "sessionModes" | "permissionModeMenuOpen">;
+    "config" | "sessionModes" | "permissionModeMenuOpen"> & Partial<Pick<SelectionDependencies["state"], "currentSessionId" | "sessionViewVersion">>;
   dom: Pick<SelectionDependencies["dom"],
     "permissionModeButton" | "permissionModeMenu">;
   preferences: Pick<SelectionDependencies["preferences"],
-    "saveSessionModes" | "loadLastToolPermissionMode" | "saveLastToolPermissionMode">;
+    "loadLastToolPermissionMode" | "saveLastToolPermissionMode">;
   recordControlEvent: SelectionDependencies["recordControlEvent"];
+  client?: Pick<SelectionDependencies["client"], "getSessionPermission" | "setSessionPermission">;
+  selectedEnvironmentId?: () => string;
   getComposerSessionId: () => string;
 }): Pick<ReturnType<typeof createRuntimeSelectionController>,
-  "clearSessionMode" | "currentToolPermissionMode" | "initializeSessionMode" |
-  "renderPermissionMode" | "setToolPermissionMode"
->;
+  "capturePermissionRead" | "clearSessionMode" | "currentToolPermissionMode" | "initializeSessionMode" |
+  "renderPermissionMode" | "setToolPermissionMode" | "permissionSettings" | "refreshSessionPermission" | "submittedSessionPermission"
+> & {
+  applySessionPermission(payload: Record<string, unknown>, scope: { environmentId: string; sessionId: string; viewVersion?: number; stalePermission?: boolean }): void;
+};

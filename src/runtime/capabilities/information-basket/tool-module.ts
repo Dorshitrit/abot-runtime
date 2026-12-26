@@ -7,10 +7,10 @@ import {
 } from "../../information-basket/contracts.js";
 
 function failure(code: string): ToolImplementationOutput {
-  return { ok: false, content: code, errorCode: code, producedNewInformation: false, data: { mutationEvidence: false } };
+  return { ok: false, content: code, errorCode: code, data: { mutationEvidence: false } };
 }
 function result(value: unknown, count: number): ToolImplementationOutput {
-  return { ok: true, content: JSON.stringify(value), producedNewInformation: true,
+  return { ok: true, content: JSON.stringify(value),
     data: { mutationEvidence: false, itemCount: count } };
 }
 function optionalNumber(value: unknown): number | undefined {
@@ -48,7 +48,7 @@ export function createInformationBasketToolModule(service: InformationBasketServ
     definition: {
       name: CORE_TOOL_CONTRACTS.informationBasket.name,
       description: "List, search and read only sources registered in Resources (Information Basket), not general filesystem files. Consult the Information Basket Skill when these sources are needed.",
-      routingCapability: "semantic_lookup", catalogGroups: ["knowledge"], developmentRoles: ["inspect"],
+      catalogGroups: ["knowledge"],
       controlsRefinement: "mechanical_when_complete",
       eventPresentation: INFORMATION_BASKET_EVENT_PRESENTATION,
     },

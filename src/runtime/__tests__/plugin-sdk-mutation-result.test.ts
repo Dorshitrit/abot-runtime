@@ -9,9 +9,9 @@ import {
 import { projectToolExecutionResult } from "../../capabilities/tool-result-normalization.js";
 import { observeExternalResult } from "../adapters/registered-tool-worker-capabilities/result-observer.js";
 
-function observePluginResult(
+function observeResult(
   result: ToolImplementationOutput,
-  effect: "mutating" | "mixed" | "read_only",
+  effect?: "mutating" | "mixed" | "read_only",
 ) {
   return observeExternalResult(
     {
@@ -24,55 +24,67 @@ function observePluginResult(
   ).result;
 }
 
-describe("SDK mutation success results", () => {
-  test.each(["mutating", "mixed"] as const)(
-    "a confirmed receipt reaches canonical %s success with its data intact",
-    (effect) => {
-      const data = Object.freeze({
+describe("plugin result settlement", () => {
+  test("the deprecated helper keeps the same receipt as successResult", () => {
+    const input = Object.freeze({
+      content: "The article was published.",
+      data: Object.freeze({
         entry: Object.freeze({ id: "entry-123", version: 2 }),
         receipt: Object.freeze({ requestId: "api-request", persisted: true }),
-      });
-      const input = Object.freeze({
-        content: "The article was published.",
-        data,
-        actions: [{ type: "publish", target: "entry-123" }],
-      });
-      const result = mutationSuccessResult(input);
-      expect(result).toMatchObject({
-        ok: true,
-        content: input.content,
-        producedNewInformation: true,
-        actions: input.actions,
-        data: { ...data, mutationEvidence: true },
-      });
-      expect(result.data).toEqual({ ...data, mutationEvidence: true });
-      expect(data).not.toHaveProperty("mutationEvidence");
-      expect(result).not.toHaveProperty("progress");
-      expect(observePluginResult(result, effect)).toMatchObject({
-        outcome: "succeeded",
-        observedEffect: "mutation",
-        exactResult: { result: { ok: true, data: result.data } },
-      });
-    },
-  );
+      }),
+      actions: [{ type: "publish", target: "entry-123" }],
+    });
+    const result = mutationSuccessResult(input);
+    expect(result).toEqual({ ok: true, ...input });
+    expect(result).toEqual(successResult(input));
+    expect(observeResult(result)).toMatchObject({
+      outcome: "succeeded",
+      exactResult: { result: { ...result, tool: "example_publish" } },
+    });
+  });
 
-  test("ordinary success remains an observation without inventing mutation evidence", () => {
+  test.each([true, false])("only ok=%s decides a plugin outcome, including legacy receipts", (ok) => {
+    const minimal = { ok, content: "Receipt" };
+    const data = {
+      mutationEvidence: true, currentStateEvidence: true, stateAlreadySatisfied: true,
+      observationMeta: { kind: "volatile_external", carryPolicy: "never" },
+      receipt: { id: 123 },
+    } as const;
+    const legacy = { ...minimal, data, progress: true, producedNewInformation: true };
+    for (const receipt of [minimal, legacy]) {
+      const observed = observeResult(receipt);
+      expect(observed.outcome).toBe(ok ? "succeeded" : "failed");
+      expect(observed).not.toHaveProperty("observedEffect");
+      expect(observed.exactResult).toEqual({
+        kind: "registered_tool_execution_result_v1",
+        status: "executed",
+        authority: "registered_plugin",
+        result: { tool: "example_publish", ...minimal, ...(receipt === legacy ? { data } : {}) },
+      });
+    }
+  });
+
+  test("native declarations still require a matching internal receipt", () => {
     const result = successResult({
       content: "Current article.",
       data: { id: "entry-123" },
     });
     expect(result.data).toEqual({ id: "entry-123" });
-    expect(observePluginResult(result, "read_only")).toMatchObject({
+    expect(observeResult(result, "read_only")).toMatchObject({
       outcome: "succeeded",
-      observedEffect: "observation",
     });
-    expect(observePluginResult(result, "mutating")).toMatchObject({
+    expect(observeResult(result, "mutating")).toMatchObject({
       outcome: "failed",
-      observedEffect: "none",
     });
+    const confirmed = { ...result, data: { mutationEvidence: true } };
+    for (const effect of ["mixed", "mutating"] as const) {
+      expect(observeResult(confirmed, effect)).toMatchObject({
+        outcome: "succeeded"
+      });
+    }
   });
 
-  test("the host budget sees the added evidence before accepting the result", () => {
+  test("the host budget sees the exact receipt before accepting the result", () => {
     let assessed: ToolImplementationOutput | undefined;
     const budget: ToolResultBudget = {
       assess(result) {
@@ -90,15 +102,14 @@ describe("SDK mutation success results", () => {
       { content: "Published.", data: { id: "entry-123" } },
       budget,
     );
-    expect(assessed?.data).toEqual({ id: "entry-123", mutationEvidence: true });
+    expect(assessed).toEqual({ ok: true, content: "Published.", data: { id: "entry-123" } });
     expect(result).toMatchObject({
       ok: false,
       errorCode: "plugin_result_too_large",
     });
     expect(result.data?.mutationEvidence).not.toBe(true);
-    expect(observePluginResult(result, "mutating")).toMatchObject({
+    expect(observeResult(result)).toMatchObject({
       outcome: "failed",
-      observedEffect: "none",
     });
   });
 

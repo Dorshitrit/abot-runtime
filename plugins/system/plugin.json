@@ -24,15 +24,7 @@
         "system_targets": {
           "searchKeywords": ["machines"],
           "description": "Observe the OS targets available for this request. An execution route does not prove GUI availability.",
-          "routingCapability": "filesystem_inspection",
           "catalogGroups": ["system"],
-          "developmentRoles": [
-            "inspect",
-            "establish",
-            "mutate",
-            "verify",
-            "auxiliary"
-          ],
           "skills": [
             "system_actions"
           ],
@@ -45,7 +37,6 @@
                 "properties": {},
                 "required": []
               },
-              "effect": "read_only",
               "approval": "always"
             }
           },
@@ -69,16 +60,8 @@
         },
         "system_command": {
           "description": "Run a non-interactive shell command on the selected OS target. With the tool sandbox enabled, use Bash in the available offline workspace. With the sandbox disabled, the target shell can inspect or manage files, applications, processes and services outside the project directory.",
-          "routingCapability": "filesystem_inspection",
           "catalogGroups": [
             "system"
-          ],
-          "developmentRoles": [
-            "inspect",
-            "establish",
-            "mutate",
-            "verify",
-            "auxiliary"
           ],
           "skills": [
             "system_actions",
@@ -124,7 +107,6 @@
                   "cwd"
                 ]
               },
-              "effect": "mixed",
               "approval": "always"
             }
           },
@@ -186,15 +168,7 @@
         "system_applications": {
           "searchKeywords": ["installed", "apps"],
           "description": "Discover application identities and any resolved executable path from declared OS registration sources on the selected target.",
-          "routingCapability": "filesystem_inspection",
           "catalogGroups": ["system"],
-          "developmentRoles": [
-            "inspect",
-            "establish",
-            "mutate",
-            "verify",
-            "auxiliary"
-          ],
           "skills": [
             "system_actions",
             "system_applications"
@@ -229,7 +203,6 @@
                   "target"
                 ]
               },
-              "effect": "read_only",
               "approval": "always"
             }
           },
@@ -280,15 +253,7 @@
         "system_launch": {
           "searchKeywords": ["apps"],
           "description": "Launch an observed catalog app. On macOS a single HTTP or HTTPS URL argument opens in that app. Other arguments are startup arguments. Use system_command for Linux/Windows arguments. Dispatch does not prove GUI visibility.",
-          "routingCapability": "filesystem_inspection",
           "catalogGroups": ["system"],
-          "developmentRoles": [
-            "inspect",
-            "establish",
-            "mutate",
-            "verify",
-            "auxiliary"
-          ],
           "skills": [
             "system_actions",
             "system_applications"
@@ -329,7 +294,6 @@
                   "application_id"
                 ]
               },
-              "effect": "mixed",
               "approval": "always"
             }
           },
@@ -380,16 +344,8 @@
         },
         "computer_desktops": {
           "description": "Inspect interactive desktops and their capture, accessibility, input and window capabilities; execution routes are not proof of GUI readiness.",
-          "routingCapability": "filesystem_inspection",
           "catalogGroups": [
             "desktop"
-          ],
-          "developmentRoles": [
-            "inspect",
-            "establish",
-            "mutate",
-            "verify",
-            "auxiliary"
           ],
           "skills": [
             "system_actions",
@@ -404,7 +360,6 @@
                 "properties": {},
                 "required": []
               },
-              "effect": "read_only",
               "approval": "always"
             }
           },
@@ -426,22 +381,13 @@
         "computer_observe": {
           "searchKeywords": ["screenshot", "screen", "zoom"],
           "description": "Observe a bound user desktop with a temporary screenshot, bounded accessibility content and fresh observation/window references.",
-          "routingCapability": "filesystem_inspection",
           "catalogGroups": ["desktop"],
-          "developmentRoles": [
-            "inspect",
-            "establish",
-            "mutate",
-            "verify",
-            "auxiliary"
-          ],
           "skills": [
             "system_actions",
             "computer_desktop"
           ],
           "operations": {
             "observe_computer_desktop": {
-              "directInvocationOnly": true,
               "summary": "Capture the desktop and accessibility content. Returns a new observation, replacing previous references. Coordinates start at (0,0) in this image; the plugin maps them to the OS.",
               "input": {
                 "type": "object",
@@ -455,11 +401,9 @@
                 },
                 "required": ["desktop_ref"]
               },
-              "effect": "read_only",
               "approval": "always"
             },
             "observe_computer_region": {
-              "directInvocationOnly": true,
               "summary": "Observe a smaller region inside the current image at greater detail. Returns a new image and references replacing the old ones; subsequent coordinates use the new image.",
               "input": {
                 "type": "object",
@@ -505,7 +449,6 @@
                   "height"
                 ]
               },
-              "effect": "read_only",
               "approval": "always"
             }
           },
@@ -526,16 +469,8 @@
         },
         "computer_act": {
           "description": "Perform one native input or focus action from a fresh observation. The tool attempts to return the next image and observation itself; use them for the next action when available.",
-          "routingCapability": "filesystem_inspection",
           "catalogGroups": [
             "desktop"
-          ],
-          "developmentRoles": [
-            "inspect",
-            "establish",
-            "mutate",
-            "verify",
-            "auxiliary"
           ],
           "skills": [
             "system_actions",
@@ -591,7 +526,6 @@
                   "count"
                 ]
               },
-              "effect": "mutating",
               "approval": "always",
               "fixedParams": {
                 "action_kind": "click"
@@ -631,7 +565,6 @@
                   "y"
                 ]
               },
-              "effect": "mutating",
               "approval": "always",
               "fixedParams": {
                 "action_kind": "move"
@@ -698,7 +631,6 @@
                   "duration_ms"
                 ]
               },
-              "effect": "mutating",
               "approval": "always",
               "fixedParams": {
                 "action_kind": "drag"
@@ -738,7 +670,6 @@
                   "delta_y"
                 ]
               },
-              "effect": "mutating",
               "approval": "always",
               "fixedParams": {
                 "action_kind": "scroll"
@@ -772,7 +703,6 @@
                   "text"
                 ]
               },
-              "effect": "mutating",
               "approval": "always",
               "fixedParams": {
                 "action_kind": "type_text"
@@ -811,7 +741,6 @@
                   "keys"
                 ]
               },
-              "effect": "mutating",
               "approval": "always",
               "fixedParams": {
                 "action_kind": "press_keys"
@@ -845,7 +774,6 @@
                   "window_ref"
                 ]
               },
-              "effect": "mutating",
               "approval": "always",
               "fixedParams": {
                 "action_kind": "focus_window"

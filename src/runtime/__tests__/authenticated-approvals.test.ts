@@ -26,6 +26,17 @@ test("legacy decision cannot bypass durable approval identity and whole bridge s
   await expect(approvals.controller().requestToolApproval(request)).resolves.toMatchObject({ approved: false });
 });
 
+test("a response without a boolean answer gets its own reason, and a plain decline stays without one", async () => {
+  const approvals = createAuthenticatedApprovals();
+  const malformed = approvals.controller().requestToolApproval(request);
+  approvals.decide({ approvalId: request.approvalId, approved: "false" });
+  await expect(malformed).resolves.toEqual({ approved: false, reason: expect.stringMatching(/\S/u) });
+  const declined = approvals.controller().requestToolApproval(request);
+  approvals.decide({ approvalId: request.approvalId, approved: false });
+  await expect(declined).resolves.toEqual({ approved: false, reason: undefined });
+  approvals.stop();
+});
+
 test("aborting an old callback cannot remove its replacement approval callback", async () => {
   const approvals = createAuthenticatedApprovals();
   const abort = new AbortController();

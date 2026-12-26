@@ -97,7 +97,11 @@ test.each([true, false])("ordinary initiative history preserves the complete EA 
       expect(JSON.stringify(messages)).not.toContain(session.messages[0]!.initiative!.handoffBrief);
     }
     expect(rootSteps).toEqual(["execution.decision", "execution.decision", "execution.decision", "execution.decision", "execution.response"]);
-    expect(childSteps).toEqual(["capability.controls"]);
+    expect(childSteps).toEqual([]);
+    for (const [, operation] of fixture.executeHostOperation.mock.calls) {
+      expect(JSON.stringify(operation.params)).not.toContain(session.messages[0]!.content);
+      expect(JSON.stringify(operation.params)).not.toContain(session.messages[0]!.initiative!.handoffBrief);
+    }
     expect(fixture.executeHostOperation).toHaveBeenCalledTimes(2);
     expect(seed.toolApprovalController!.requestToolApproval).toHaveBeenCalledTimes(2);
     expect(seed.onAnswerToken).toHaveBeenCalledExactlyOnceWith(finalDispatchReport);

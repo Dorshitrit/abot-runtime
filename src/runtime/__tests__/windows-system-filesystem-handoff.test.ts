@@ -2,7 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import createFilesystemPlugin from "../../../plugins/filesystem/source/index.js";
+import createExecPlugin from "../../../plugins/exec/source/index.js";
 import createSystemPlugin from "../../../plugins/system/source/index.js";
 import type { RuntimePluginEntrypointFactory } from "../../plugin-contract/entrypoint.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
@@ -18,12 +18,12 @@ const require = createRequire(import.meta.url);
 afterEach(removePortablePluginFixtures);
 
 describe.skipIf(process.platform !== "win32")(
-  "native filesystem to SYSTEM script handoff",
+  "native EXEC to SYSTEM script handoff",
   () => {
     test.each([false, true])(
       "runs the written script in the request root (bundle=%s)",
       async (bundled) => {
-        const context = await createPortablePluginFixture("filesystem");
+        const context = await createPortablePluginFixture("exec");
         const requestRoot = join(context.rootDir, "request root שלום");
         await mkdir(requestRoot, { recursive: true });
         await mkdir(context.runtimePaths.agentWorkDir, { recursive: true });
@@ -31,20 +31,23 @@ describe.skipIf(process.platform !== "win32")(
           ...context.runtimePaths,
           agentWorkDir: requestRoot,
         });
-        const createFilesystem = bundled
-          ? (require(join(process.cwd(), "plugins/filesystem/src/index.cjs"))
+        const createExec = bundled
+          ? (require(join(process.cwd(), "plugins/exec/src/index.cjs"))
               .default as RuntimePluginEntrypointFactory)
-          : createFilesystemPlugin;
-        const filesystem = createFilesystem(context);
+          : createExecPlugin;
+        const exec = createExec({
+          ...context,
+          config: { timeoutMs: 30_000, idleTimeoutMs: 20_000, yieldAfterMs: 20_000 },
+        });
         expect(
-          await filesystem.handlers.write_file!(
+          await exec.handlers.exec!(
             {
-              path: "generator.cmd",
-              content: '@echo off\r\n>>"%~dp0result.txt" echo 1\r\n',
+              cwd: ".",
+              command: `Set-Content -LiteralPath .\\generator.cmd -Encoding Ascii -Value '@echo off', '>>"%~dp0result.txt" echo 1'`,
             },
             { runtimePathResolver },
           ),
-        ).toMatchObject({ ok: true });
+        ).toMatchObject({ ok: true, exitCode: 0 });
         const createSystem = bundled
           ? (require(join(process.cwd(), "plugins/system/src/index.cjs"))
               .default as RuntimePluginEntrypointFactory)

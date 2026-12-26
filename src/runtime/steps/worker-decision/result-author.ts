@@ -1,6 +1,7 @@
 import { resultTextCounts } from "../../orchestration/capability-adapters/result-content.js";
 import { issueWorkerReportBinding, type WorkerReportBinding } from "../../orchestration/role-calls/worker-report-binding.js";
 import { readSuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
+import { projectUnsharedWorkerObjective } from "../../context/super-dependency-observations.js";
 import { projectRequestContext } from "../../context/request-context.js";
 import { createPolicyModelStepCompactionController } from "../../context/super-compaction/routing.js";
 import { isRequestToolResultsMessageBoundToView } from "../../context/request-tool-results-message-binding.js";
@@ -94,7 +95,9 @@ export async function runWorkerResultAuthor(
       parentCallId: options.source.parentCallId,
       depth: options.source.depth,
       invocationAttempt: options.source.invocationAttempt,
-      objective: options.source.objective,
+      objective: projectUnsharedWorkerObjective(
+        options.source.objective, options.source, options.evidenceAssessment?.contextMessages,
+      ),
       ...(!options.evidenceAssessment && options.source.dependencyResults.length > 0
         ? { dependencyResults: options.source.dependencyResults }
         : {}),

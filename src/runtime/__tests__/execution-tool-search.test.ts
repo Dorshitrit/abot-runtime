@@ -9,10 +9,64 @@ import { stableReadCapability } from "./support/stable-decision-fixture.js";
 import { createFullCatalogDecisionFixture, loadFullExecutionCatalog } from "./support/execution-full-catalog-fixture.js";
 import { decodeCapabilityScopeCommand } from "../orchestration/role-calls/capability-scope-command.js";
 import { parseCapabilityDiscovery } from "../orchestration/role-calls/capability-discovery.js";
+import { projectToolSearchResult } from "../steps/execution-agent/tool-search.js";
 
 const catalog = Array.from({ length: 12 }, (_, i) => ({
   ...stableReadCapability, capabilityId: `fixture_read_${i}`, summary: `Inspect item ${i}`,
 }));
+
+test("an operation alias cannot narrow a search to one source", () => {
+  const history = { ...stableReadCapability, capabilityId: "search_sessions", summary: "Search chats." };
+  const mail = { ...stableReadCapability, capabilityId: "search_mail", summary: "Search email." };
+  const entry = { operationId: history.capabilityId, toolName: "history", operationSearchTerms: "previous",
+    summary: history.summary, catalogGroups: ["read"], effect: "read_only" as const };
+  expect(findToolMatches([history, mail], "search previous email", [entry]))
+    .toEqual(expect.arrayContaining([history, mail]));
+});
+
+test("the preview excludes unavailable operations and separates compacted controls", async () => {
+  const fixture = await createFullCatalogDecisionFixture(catalog);
+  const head = await fixture.search("inspect");
+  const message = projectToolSearchResult(fixture.request, head.state.calls[0]!, {
+    searchCatalog: catalog, capabilities: catalog.slice(0, 9), indexedToolIds: ["fixture_read_9"],
+  }, ["fixture_read_10"]);
+  const result = JSON.parse(message!.content);
+  expect(result.indexedTools.ids).toEqual(["fixture_read_9"]);
+  expect(result.additionalMatches).toMatchObject({ count: 1, ids: ["fixture_read_11"] });
+  expect(message!.content).not.toContain("fixture_read_10");
+});
+
+test("extra matches exclude earlier offers, stale entries and a subsequent miss", async () => {
+  const tools = [...catalog];
+  const fixture = await createFullCatalogDecisionFixture(tools);
+  const result = () => JSON.parse(fixture.input().messages.find(message =>
+    message.content.includes('"kind":"runtime_tool_search_results_v1"'))!.content);
+  await fixture.search("fixture_read_11");
+  await fixture.search("inspect");
+  expect(result().additionalMatches).toMatchObject({ count: 1, ids: ["fixture_read_10"] });
+  tools.splice(10, 1);
+  expect(result()).not.toHaveProperty("additionalMatches");
+  tools.push(catalog[10]!);
+  await fixture.search("not_in_catalog");
+  expect(result().latestSearch.outcome).toBe("no_matches");
+  expect(result()).not.toHaveProperty("additionalMatches");
+});
+
+test("an oversized result keeps an accurate count and bounds the ID preview", async () => {
+  const tools = Array.from({ length: 130 }, (_, i) => ({
+    ...stableReadCapability, capabilityId: `inspect_${"a".repeat(115)}_${i}`, summary: "Inspect sample",
+  }));
+  const fixture = await createFullCatalogDecisionFixture(tools);
+  await fixture.search("sample");
+  const input = fixture.input();
+  const result = input.messages.find(message => message.content.includes('"kind":"runtime_tool_search_results_v1"'));
+  const { additionalMatches } = JSON.parse(result!.content);
+  expect(additionalMatches.count).toBe(130 - TOOL_SEARCH_RESULT_LIMIT);
+  expect(additionalMatches.ids[0]).toBe(tools[TOOL_SEARCH_RESULT_LIMIT]!.capabilityId);
+  expect(JSON.stringify(additionalMatches.ids).length).toBeLessThanOrEqual(1024);
+  expect(additionalMatches.truncated).toBe(true);
+  expect(input.capabilities).toHaveLength(TOOL_SEARCH_RESULT_LIMIT);
+});
 
 test("a miss reports only the eligible catalog and three lookups do not block an independent fourth search", async () => {
   const fixture = await createFullCatalogDecisionFixture(catalog);
@@ -31,7 +85,7 @@ test("EA searches owner keywords without exposing them in offers or introducing 
   const { descriptors, availableTools, searchTools } = loadFullExecutionCatalog();
   for (const [query, id] of [
     ["reminders", "list"], ["show alarms", "list"], ["suspend recurring", "pause"],
-    ["directory listing", "inspect_project"], ["folder contents filenames", "inspect_project"],
+    ["grep", "search_local_files"], ["locate documents", "search_local_files"],
   ]) {
     const fixture = await createFullCatalogDecisionFixture(descriptors, undefined, availableTools, { searchTools });
     await fixture.search(query);
@@ -134,7 +188,11 @@ test("a repeated hit moves to the front once and a miss preserves the combined o
   expect(JSON.stringify(fixture.input().messages)).toContain("another_miss");
   await fixture.search("fixture_read_7");
   expect(fixture.input().capabilities).toEqual(combined);
-  expect(JSON.stringify(fixture.input().messages)).not.toContain("another_miss");
+  const message = fixture.input().messages.find(item => item.content.includes('"kind":"runtime_tool_search_results_v1"'));
+  const result = JSON.parse(message!.content);
+  expect(result).not.toHaveProperty("latestSearch");
+  expect(result.searchHistory.recent).toContainEqual({ query: "another_miss", returned: 0, attempts: 1 });
+  expect(result.query).toBe("fixture_read_7");
 });
 
 test("each search offers up to ten current hits before at most ten other tools across groups", async () => {
@@ -220,68 +278,29 @@ test.each(["invoke_capability", "invoke_capabilities"])("%s accepts earlier hits
   expect(fixture.request.workerCapabilities.provider.getAdapters).not.toHaveBeenCalled();
 });
 
-test("Code Mode entry selects a nonempty exact subset on both model wires", () => {
-  const offered = ["library.search", "museum.fetch"];
-  const contract = { codeModeEntryOperationIds: offered, allowUserInteraction: true,
-    workPlan: { sources: [{ sourceResultRef: "plan", itemIds: ["item_1"] }] } };
-  const stable = projectStableExecutionDecisionFormat(contract, []);
+test("retired script actions never return through either decision wire", () => {
+  const capabilities = [stableReadCapability];
+  const contract = { capabilities, allowToolSearch: true };
+  const stable = projectStableExecutionDecisionFormat(contract, capabilities);
   const formats = [createExecutionAgentDecisionFormat(contract), stable];
-  const entry = { action: "enter_code_mode", operationIds: [offered[0]] };
-  for (const { decision, valid } of [
-    { decision: entry, valid: true },
-    { decision: { ...entry, operationIds: [...offered].reverse() }, valid: true },
-    ...[[], ["not_offered"], [null], [" library.search"], [...offered, offered[0]]].map(operationIds => ({
-      decision: { ...entry, operationIds }, valid: false,
-    })),
-    { decision: { ...entry, interaction: null }, valid: false },
-    { decision: { ...entry, workPlan: { mode: "adopt", sourceResultRef: "plan" } }, valid: false },
-    { decision: { ...entry, script: "unexpected" }, valid: false },
-  ]) {
-    const text = JSON.stringify({ decision });
-    expect(parseExecutionAgentDecisionOutput(text, contract).ok).toBe(valid);
-    expect(parseStableExecutionAgentDecisionOutput(text, contract, stable).ok).toBe(valid);
-    for (const format of formats) expect(validateJsonSchemaValue(format.schema, { decision }) === undefined).toBe(valid);
-  }
-  // Provider grammars differ on uniqueness; both live parsers enforce it.
-  const repeated = JSON.stringify({ decision: { ...entry, operationIds: [offered[0], offered[0]] } });
-  expect(parseExecutionAgentDecisionOutput(repeated, contract).ok).toBe(false);
-  expect(parseStableExecutionAgentDecisionOutput(repeated, contract, stable).ok).toBe(false);
-});
-
-test("entry is absent before discovery and while the selected script is being authored", () => {
-  const entry = { action: "enter_code_mode", operationIds: ["library.search"] };
-  for (const contract of [{}, { codeModeEntryOperationIds: [] }, {
-    codeModeOperationIds: ["library.search"], codeModeEntryOperationIds: ["library.search"],
-  }]) {
-    const stable = projectStableExecutionDecisionFormat(contract, []);
-    for (const format of [createExecutionAgentDecisionFormat(contract), stable])
-      expect(JSON.stringify(format.schema)).not.toContain("enter_code_mode");
-    for (const decision of [entry, { action: "invalid_action" }]) {
-      const text = JSON.stringify({ decision });
-      for (const parsed of [parseExecutionAgentDecisionOutput(text, contract),
-        parseStableExecutionAgentDecisionOutput(text, contract, stable)]) {
-        expect(parsed).toMatchObject({ ok: false, issues: [{ code: "execution_agent_action_invalid" }] });
-        expect(JSON.stringify(parsed)).not.toMatch(/code[ _]mode/iu);
-      }
-    }
-  }
-});
-
-test("script authoring offers only the wrapper and cannot change discovery on either wire", () => {
-  const wrapper = { ...stableReadCapability, capabilityId: "run_code_mode" };
-  const contract = { capabilities: [wrapper], codeModeOperationIds: ["selected_read"] };
-  const stable = projectStableExecutionDecisionFormat(contract, [wrapper]);
-  const formats = [createExecutionAgentDecisionFormat(contract), stable];
-  const invocation = { action: "invoke_capability", capabilityId: wrapper.capabilityId,
-    selectionControls: { path: "note.txt" } };
+  for (const format of formats) expect(JSON.stringify(format.schema)).not.toContain("code_mode");
   for (const decision of [
-    invocation, { ...invocation, capabilityId: "selected_read" },
-    { ...invocation, capabilityId: "unselected_read" }, { ...invocation, keepToolIds: ["selected_read"] },
+    { action: "enter_code_mode", operationIds: ["read_file"] },
+    { action: "invoke_capability", capabilityId: "run_code_mode", selectionControls: { script: "return 1" } },
   ]) {
     const text = JSON.stringify({ decision });
-    const valid = decision === invocation;
-    expect(parseExecutionAgentDecisionOutput(text, contract).ok).toBe(valid);
-    expect(parseStableExecutionAgentDecisionOutput(text, contract, stable).ok).toBe(valid);
-    for (const format of formats) expect(validateJsonSchemaValue(format.schema, { decision }) === undefined).toBe(valid);
+    expect(parseExecutionAgentDecisionOutput(text, contract).ok).toBe(false);
+    expect(parseStableExecutionAgentDecisionOutput(text, contract, stable).ok).toBe(false);
+    for (const format of formats) expect(validateJsonSchemaValue(format.schema, { decision })).toBeDefined();
   }
+});
+
+test("a saved search cannot restore an operation that is no longer in the catalog", async () => {
+  const tools = [stableReadCapability, { ...stableReadCapability, capabilityId: "run_code_mode" }];
+  const fixture = await createFullCatalogDecisionFixture(tools);
+  await fixture.search("run_code_mode");
+  await fixture.search("read_file");
+  expect(fixture.input().capabilities.map(tool => tool.capabilityId)).toContain("run_code_mode");
+  tools.pop();
+  expect(fixture.input().capabilities).toEqual([stableReadCapability]);
 });

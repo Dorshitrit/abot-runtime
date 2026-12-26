@@ -1,5 +1,7 @@
 import type { SessionProject } from "./project-binding.js";
+import type { ToolPermissionMode } from "../capabilities/tool-permission-mode.js";
 import type { OutputStopReason } from "../shared/completion-disposition.js";
+import type { SessionReference } from "../shared/session-references.js";
 import type { AgentMode } from "../shared/types.js";
 
 import type { RuntimeAttachmentReference } from "../shared/attachments.js";
@@ -103,6 +105,7 @@ export type SessionRequestFinalState =
       status: "completed";
       output: unknown;
       outputStopReason?: OutputStopReason;
+      sessionReferences?: readonly SessionReference[];
       disposition?: "blocked";
       completedAt: number;
     }
@@ -123,6 +126,7 @@ export type SessionRequestReplay = {
 };
 
 export type SessionListItem = {
+  toolPermissionMode?: ToolPermissionMode;
   kind?: import("./spark-session.js").SessionKind;
   project?: SessionProject;
   id: string;
@@ -142,6 +146,7 @@ export type SessionListResult = {
 
 export type SessionSnapshotMessage = {
   outputStopReason?: OutputStopReason;
+  sessionReferences?: readonly SessionReference[];
   kind?: "tool_approval_request" | "terminal";
   approvalRequest?: SessionApprovalPresentation;
   initiative?: import("./assistant-initiative.js").AssistantInitiative;
@@ -172,6 +177,7 @@ export type SessionSnapshotRequest = {
 };
 
 export type SessionSnapshot = {
+  toolPermissionMode?: ToolPermissionMode;
   modelSelection?: import("./model-selection.js").SessionModelSelection;
   kind?: import("./spark-session.js").SessionKind;
   project?: SessionProject;
@@ -210,6 +216,7 @@ export type SessionMessageDeleteResult = {
 
 export type SessionMessage = {
   outputStopReason?: OutputStopReason;
+  sessionReferences?: readonly SessionReference[];
   kind?: "tool_approval_request" | "terminal";
   approvalRequest?: SessionApprovalPresentation;
   initiative?: import("./assistant-initiative.js").AssistantInitiative;
@@ -233,6 +240,8 @@ export type SessionMessage = {
 };
 
 export type SessionRecord = {
+  /** Selection for future interactive turns. Absent on older sessions, which start in Ask. */
+  toolPermissionMode?: ToolPermissionMode;
   kind?: import("./spark-session.js").SessionKind;
   assistantInitiativeReceipts?: readonly string[];
   project?: SessionProject;

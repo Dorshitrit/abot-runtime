@@ -1,3 +1,6 @@
+import { selectToolOperations } from "./tool-operation-discovery.js";
+import { CoreCatalogGroup } from "../../capabilities/tool-catalog-groups.js";
+import { LOCAL_NAME_SEARCH_PROTOCOL } from "../../capabilities/normal-invocation/contracts.js";
 import {
   permitsRequiredToolMode,
   type ToolPermissionMode,
@@ -20,8 +23,11 @@ export function captureRequestPermissionCatalog(
   mode: ToolPermissionMode,
   modelPlugins?: RuntimeModelPluginConfig,
   executionPolicy?: string,
+  globalDenied: readonly string[] = [],
 ) {
   const modelDeniedSelectors = captureModelPluginConfig(modelPlugins)?.deny ?? [];
+  const allowNameSearch = executionPolicy === "execution-agent-v1" && ![...globalDenied, ...modelDeniedSelectors]
+    .some(selector => matchesToolSelectionId("", CoreCatalogGroup.SEARCH_LOCAL_DATA, selector));
   const definitions = Object.freeze([...registry.listDefinitions()]);
   const definitionByName = new Map(
     definitions.map((definition) => [definition.name, definition]),
@@ -54,6 +60,11 @@ export function captureRequestPermissionCatalog(
     if (definition && !permitsDefinition(definition)) return false;
     return permitsDefinition(registration.definition);
   };
+  function projectRegistration(registration: RegisteredToolNormalInvocation): RegisteredToolNormalInvocation[] {
+    if (!permitsRegistration(registration)) return [];
+    if (allowNameSearch) return [registration];
+    return selectToolOperations(registration, op => op.protocol !== LOCAL_NAME_SEARCH_PROTOCOL);
+  }
   function resolveRegistrations():
     | readonly RegisteredToolNormalInvocation[]
     | undefined {
@@ -73,7 +84,7 @@ export function captureRequestPermissionCatalog(
         : registeredDeniedNames;
       names.add(registration.toolName);
     }
-    registrations = Object.freeze(source.filter(permitsRegistration));
+    registrations = Object.freeze(source.flatMap(projectRegistration));
     resolvedRegistrations = true;
     return registrations;
   }
@@ -97,6 +108,7 @@ export function captureRequestPermissionCatalog(
     return definition !== undefined && isDefinitionBlockedForRoute(definition);
   }
   return Object.freeze({
+    projectRegistration,
     isRequestToolBlockedForRoute,
     isRequestToolBlockedForModel,
     listDefinitions: () =>

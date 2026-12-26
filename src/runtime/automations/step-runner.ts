@@ -327,7 +327,7 @@ function toolResultValue(result: AutomationToolStepOutcome): unknown {
     ...(result.result.data !== undefined ? { data: result.result.data } : {}),
     receipt: {
       ok: result.ok,
-      effect: result.effect,
+      ...(result.effect ? { effect: result.effect } : {}),
       ...(result.result.interruption ? { interruption: result.result.interruption } : {}),
       completionActions: result.completionActions,
       ...((result.errorCode ?? result.result.errorCode)

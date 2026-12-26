@@ -1,9 +1,5 @@
 import type { ExecutionChildContinuation } from "./child-continuation.js";
-import {
-  allocateExecutionResultWindow,
-  groupExecutionsByDecision,
-  type ExecutionResultBudget,
-} from "./capability-result-budget.js";
+import { groupExecutionsByDecision } from "./capability-result-budget.js";
 import {
   buildExecutionCapabilityResultMessage,
   EXECUTION_CAPABILITY_TOOL_NAME,
@@ -13,6 +9,7 @@ export {
   EXECUTION_CAPABILITY_TOOL_NAME,
 } from "./capability-result-context.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import { roleOutputLimitExplanation } from "../../context/output-limit-explanation.js";
 import type { MemoryRecallContinuation } from "../../long-term-memory/recall-continuation.js";
 import type {
   RoleCallFrame,
@@ -148,11 +145,13 @@ function buildExecutionStateMessageForConsumer(
           );
           return producer?.parentCallId === call.callId;
         })
-        .map(({ resultRef, roleId, outcome, summary }) => {
+        .map((result) => {
+          const { resultRef, roleId, outcome, summary } = result;
+          const outputLimitExplanation = roleOutputLimitExplanation(result, call.callId);
           if (hasNativeChildResultProjection(resultRef, nativeChildResultRefs)) {
-            return { resultRef, roleId, outcome, evidenceLane: "chronological_native_role_result" };
+            return { resultRef, roleId, outcome, evidenceLane: "chronological_native_role_result", outputLimitExplanation };
           }
-          return { resultRef, roleId, outcome, summary };
+          return { resultRef, roleId, outcome, summary, outputLimitExplanation };
         }),
       ...(immediateReconsideration
         ? {
@@ -177,7 +176,7 @@ function buildExecutionStateMessageForConsumer(
         ...(projection.includeCapabilitySelectionReconsideration
           ? {
               capabilitySelectionReconsideration:
-                "When present, it records only that controls refinement for the exact prior selection exhausted structured-output validation before execution. Its optional supervision field is passive mechanical repetition metadata, not a semantic judgment or requirement to execute; the receipt selects no replacement and establishes no result.",
+                "When present, it records why the prior selection returned before execution. Optional supervision reports mechanical repetition. The receipt selects no replacement and establishes no result.",
             }
           : {}),
         ...(projection.includeOperationSupervision
@@ -209,9 +208,8 @@ export function buildExecutionContinuationMessages(
   call: RoleCallFrame = requireActiveRootCall(head),
   memoryRecalls: readonly MemoryRecallContinuation[] = [],
   childContinuations: readonly ExecutionChildContinuation[] = [],
-  resultBudget?: ExecutionResultBudget,
 ): readonly ChatMessage[] {
-  return buildExecutionContinuation(head, call, memoryRecalls, childContinuations, resultBudget).messages;
+  return buildExecutionContinuation(head, call, memoryRecalls, childContinuations).messages;
 }
 
 /** Keep the final ledger group intact for consumers that place current evidence at the tail. */
@@ -220,7 +218,6 @@ export function buildExecutionContinuation(
   call: RoleCallFrame,
   memoryRecalls: readonly MemoryRecallContinuation[],
   childContinuations: readonly ExecutionChildContinuation[],
-  resultBudget?: ExecutionResultBudget,
 ): Readonly<{ messages: readonly ChatMessage[]; latestGroup: readonly ChatMessage[] }> {
   assertExecutionRoot(head, call);
   const executions = head.state.capabilityExecutions.filter(
@@ -234,7 +231,7 @@ export function buildExecutionContinuation(
       invocationAttempt: group[0]!.invocationAttempt,
       messages: [
         buildAcceptedActionMessage(group),
-        ...buildBatchResultMessages(head, group, resultBudget),
+        ...group.map(execution => buildExecutionCapabilityResultMessage(head, execution, "model")),
       ],
     })),
     ...memoryRecalls,
@@ -247,18 +244,6 @@ export function buildExecutionContinuation(
     messages: Object.freeze(continuations.flatMap(({ messages }) => messages)),
     latestGroup: continuations.at(-1)?.messages ?? [],
   };
-}
-
-/** Without a budget every result is shown whole, as before the result budget existed. */
-function buildBatchResultMessages(
-  head: RoleCallLedgerHead,
-  batch: readonly RoleCapabilityExecution[],
-  resultBudget: ExecutionResultBudget | undefined,
-): readonly ChatMessage[] {
-  return batch.map((execution) => buildExecutionCapabilityResultMessage(
-    head, execution, "model",
-    resultBudget ? allocateExecutionResultWindow(execution, resultBudget) : undefined,
-  ));
 }
 
 export function buildAcceptedActionMessage(
@@ -286,7 +271,7 @@ export function buildAcceptedActionMessage(
               executionId: execution.executionId,
               capabilityId: execution.capabilityId,
               controls: readAcceptedControls(execution),
-              declaredEffect: execution.declaredEffect,
+              ...(execution.declaredEffect ? { declaredEffect: execution.declaredEffect } : {}),
             },
           }),
         }),

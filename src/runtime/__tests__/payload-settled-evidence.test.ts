@@ -16,7 +16,6 @@ function result(
     capabilityId: "example.observe",
     declaredEffect: "observation" as const,
     outcome: "succeeded" as const,
-    observedEffect: "observation" as const,
     ...(content === undefined ? {} : { assessment: { content } }),
     adapterResult: Object.freeze({
       kind: "generic_capability_result_v1" as const,

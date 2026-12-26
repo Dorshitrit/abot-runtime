@@ -1,9 +1,11 @@
 import { isActiveExecutionAgent } from "./evidence-lifecycle.js";
+import type { SavedControlText } from "./compacted-control-text.js";
 import { createHash } from "node:crypto";
-import { describeClippedExecutionFields, readExecutionResultTextFields, type ExecutionResultTextField } from "../../context/execution-result-window.js";
+import { readExecutionResultTextFields, type ExecutionResultTextField } from "../../context/execution-result-window.js";
 import { estimateTextTokens } from "../../context/token-estimator.js";
 import type { RoleCallFrame, RoleCallLedgerHead, RoleCapabilityExecution } from "../../orchestration/role-calls/index.js";
-import { allocateExecutionResultWindow, type ExecutionResultBudget } from "./capability-result-budget.js";
+import type { RequestToolResult } from "../../context/request-tool-results.js";
+import type { ExecutionResultBudget } from "./capability-result-budget.js";
 import { isRetainedTextSearchQuery, type ExecutionResultLineSelection, type ExecutionResultSearchSelection } from "./result-range-contract.js";
 import { countResultLines, findResultLines, neighboringLine, readResultLines, type LocatedLineMatch, type ResultLineMatch } from "./retained-result-lines.js";
 
@@ -29,7 +31,14 @@ export type RetainedLookupResult =
   | Readonly<{ status: "searched"; matches: readonly (SearchMatch | MatchGroup)[]; sources: readonly SourceMatch[]; truncated: boolean;
       outputCoverage?: readonly Coverage[] }>;
 
-export function resultSourceTarget(row: RoleCapabilityExecution) {
+type ResultSource = Pick<RoleCapabilityExecution, "exactResult" | "capabilityId" | "references">;
+type Receipt = { source: RetainedResultRange; execution: ResultSource; control?: SavedControlText };
+
+function receiptFields(receipt: Receipt) {
+  return receipt.control ? [receipt.control] : readExecutionResultTextFields(receipt.execution.exactResult);
+}
+
+export function resultSourceTarget(row: ResultSource) {
   const result = row.exactResult;
   const action = result?.kind === "registered_tool_execution_result_v1"
     ? result.result.actions?.find(action => action.target) : undefined;
@@ -46,56 +55,72 @@ export function resultSourceLabels(targets: readonly string[]) {
   };
 }
 
-// The ledger owns immutable receipts. Repeated decisions reuse measured prefixes without retaining old requests.
-const measured = new WeakMap<RoleCapabilityExecution, {
-  tokens: number; asciiRatio?: number; nonAsciiRatio?: number; channels: readonly RetainedChannel[];
-}>();
-
-function clippedChannels(execution: RoleCapabilityExecution, budget: ExecutionResultBudget): readonly RetainedChannel[] {
-  const cached = measured.get(execution);
-  const asciiRatio = budget.tokenEstimation?.asciiCharactersPerToken;
-  const nonAsciiRatio = budget.tokenEstimation?.nonAsciiBytesPerToken;
-  if (cached && cached.tokens === budget.tokens && cached.asciiRatio === asciiRatio && cached.nonAsciiRatio === nonAsciiRatio) {
-    return cached.channels;
-  }
-  const window = allocateExecutionResultWindow(execution, budget);
-  const exactFields = readExecutionResultTextFields(execution.exactResult);
-  const channels = window ? describeClippedExecutionFields(window, execution.exactResult).map(channel => ({
-    ...channel, lineCount: countResultLines(exactFields.find(row => row.field === channel.field)!.text),
-  })) : [];
-  measured.set(execution, { tokens: budget.tokens, asciiRatio, nonAsciiRatio, channels: Object.freeze(channels) });
-  return channels;
-}
-
 export function resultRefFor(requestId: string, execution: Pick<RoleCapabilityExecution, "callId" | "executionId">): string {
   const binding = JSON.stringify([requestId, execution.callId, execution.executionId]);
   return "result-" + createHash("sha256").update(binding).digest("base64url").slice(0, 16);
 }
 
-function* retainedExecutions(
-  head: RoleCallLedgerHead, call: RoleCallFrame, budget: ExecutionResultBudget, compacted?: ReadonlySet<string>,
+function compactedChannels(exact: RoleCapabilityExecution["exactResult"]): readonly RetainedChannel[] {
+  return readExecutionResultTextFields(exact)
+    .filter(({ text }) => text.length > 0)
+    .map(({ field, text }) => ({ field, shown: 0, total: text.length, lineCount: countResultLines(text) }));
+}
+
+function retainedRange(
+  requestId: string, execution: Pick<RoleCapabilityExecution, "callId" | "executionId" | "capabilityId">,
+  channels: readonly RetainedChannel[],
+): RetainedResultRange {
+  return { resultRef: resultRefFor(requestId, execution), executionId: execution.executionId,
+    capabilityId: execution.capabilityId, channels };
+}
+
+type SelectedResult = Pick<RequestToolResult, "callId" | "executionId" | "capabilityId" | "adapterResult" | "references">;
+
+/** Callers bind the selected executions. Only the original records supply searchable text. */
+export function createSelectedResultLookup(
+  requestId: string, verified: readonly SelectedResult[], budget: ExecutionResultBudget,
+  controls?: ReadonlyMap<string, readonly SavedControlText[]>,
 ) {
-  if (!isActiveExecutionAgent(head, call)) return;
-  for (const execution of head.state.capabilityExecutions) {
-    if (execution.callId !== call.callId || execution.status !== "settled") continue;
-    let channels = clippedChannels(execution, budget);
-    if (!channels.length && compacted?.has(execution.executionId)) {
-      // A digest shows no verbatim prefix. Keep this view out of the per-result window cache.
-      channels = readExecutionResultTextFields(execution.exactResult)
-        .filter(({ text }) => text.length > 0)
-        .map(({ field, text }) => ({ field, shown: 0, total: text.length, lineCount: countResultLines(text) }));
+  const receipts: Receipt[] = [];
+  for (const row of verified) {
+    if (!row.adapterResult) continue;
+    const channels = compactedChannels(row.adapterResult);
+    const execution = { exactResult: row.adapterResult, capabilityId: row.capabilityId, references: row.references };
+    if (channels.length) receipts.push({ source: retainedRange(requestId, row, channels), execution });
+    for (const control of controls?.get(row.executionId) ?? []) {
+      const channel = { field: control.field, shown: 0, total: control.text.length, lineCount: control.lineCount };
+      receipts.push({ execution, control, source: {
+        resultRef: control.resultRef, executionId: row.executionId, capabilityId: row.capabilityId, channels: [channel],
+      } });
     }
-    if (!channels.length) continue;
-    const source = { resultRef: resultRefFor(head.state.requestId, execution), executionId: execution.executionId,
-      capabilityId: execution.capabilityId, channels };
-    yield { execution, source };
+  }
+  if (!receipts.length) return;
+  return {
+    sources: () => receipts.map(({ source, control }) => ({
+      executionId: source.executionId, resultRef: source.resultRef,
+      ...(control ? { input: control.name } : {}),
+      fields: source.channels.map(({ field, lineCount }) => ({ field, lineCount })),
+    })),
+    search: (selection: ExecutionResultSearchSelection) => searchReceipts(receipts, budget, selection),
+    read: (selection: ExecutionResultLineSelection) => readReceiptLines(receipts, budget, selection),
+  };
+}
+
+function* retainedExecutions(
+  head: RoleCallLedgerHead, call: RoleCallFrame, compacted?: ReadonlySet<string>,
+) {
+  if (!compacted?.size || !isActiveExecutionAgent(head, call)) return;
+  for (const execution of head.state.capabilityExecutions) {
+    if (execution.callId !== call.callId || execution.status !== "settled" || !compacted.has(execution.executionId)) continue;
+    const channels = compactedChannels(execution.exactResult);
+    if (channels.length) yield { execution, source: retainedRange(head.state.requestId, execution, channels) };
   }
 }
 
 export function listRetainedResultRanges(
-  head: RoleCallLedgerHead, call: RoleCallFrame, budget: ExecutionResultBudget, compacted?: ReadonlySet<string>,
+  head: RoleCallLedgerHead, call: RoleCallFrame, compacted: ReadonlySet<string>,
 ): readonly RetainedResultRange[] {
-  return Array.from(retainedExecutions(head, call, budget, compacted), row => row.source);
+  return Array.from(retainedExecutions(head, call, compacted), row => row.source);
 }
 
 function displayIdentity(source: RetainedResultRange): ResultIdentity {
@@ -107,11 +132,18 @@ function displayIdentity(source: RetainedResultRange): ResultIdentity {
 
 export function readRetainedResultLines(
   head: RoleCallLedgerHead, call: RoleCallFrame, budget: ExecutionResultBudget, selection: ExecutionResultLineSelection,
-  compacted?: ReadonlySet<string>,
+  compacted?: ReadonlySet<string>, sharedChannels = 1,
 ): RetainedLookupResult {
-  for (const { execution, source } of retainedExecutions(head, call, budget, compacted)) {
+  return readReceiptLines(retainedExecutions(head, call, compacted), budget, selection, sharedChannels);
+}
+
+function readReceiptLines(
+  receipts: Iterable<Receipt>, budget: ExecutionResultBudget, selection: ExecutionResultLineSelection, sharedChannels = 1,
+): RetainedLookupResult {
+  for (const receipt of receipts) {
+    const { source } = receipt;
     if (source.resultRef !== selection.resultRef) continue;
-    const field = readExecutionResultTextFields(execution.exactResult).find(row => row.field === selection.field);
+    const field = receiptFields(receipt).find(row => row.field === selection.field);
     if (!field) break;
     // Budget the whole read, including its identity and the decision message that carries the selection.
     // A line range can use up to one eighth of the model window; no fixed character or line count is imposed.
@@ -119,7 +151,7 @@ export function readRetainedResultLines(
     const metadata = { ...identity, field: field.field, status: "read", startLine: selection.startLine,
       endLine: selection.endLine, totalLines: field.text.length, truncated: false, text: "" };
     const headerTokens = estimateTextTokens(JSON.stringify(metadata), budget.tokenEstimation);
-    const lookupAllowance = Math.min(4_096, Math.floor(budget.tokens / 4));
+    const lookupAllowance = Math.floor(Math.min(4_096, budget.tokens / 4) / sharedChannels);
     const contentTokens = lookupAllowance - headerTokens - LOOKUP_ENVELOPE_RESERVE;
     const lines = readResultLines(field.text, selection.startLine, selection.endLine, { ...budget, tokens: contentTokens });
     if (lines.status !== "read") return lines;
@@ -132,30 +164,33 @@ export function readRetainedResultLines(
 const LOOKUP_ENVELOPE_RESERVE = 128;
 const MAX_SEARCH_ROWS = 8;
 
-type Receipt = { source: RetainedResultRange; execution: RoleCapabilityExecution };
 type Hit = {
   receipt: Receipt; field: ExecutionResultTextField; body: string; match: LocatedLineMatch; queryIndexes: number[];
 };
 
 /** Keep distinct receipts ahead of repeated lines, with a bounded queue per literal. */
 function collectHits(receipts: Receipt[], term: string, indexes: number[], budget: ExecutionResultBudget) {
-  const first: Hit[] = [], rest: Hit[] = [];
+  const first: Hit[] = [], rest: Hit[] = [], repeated: Hit[] = [];
   let omitted = false;
   for (const receipt of receipts) {
     let seen = false;
-    fields: for (const { field, text } of readExecutionResultTextFields(receipt.execution.exactResult)) {
-      for (const match of findResultLines(text, term, budget)) {
-        const queue = seen ? rest : first;
-        if (queue.length >= MAX_SEARCH_ROWS || !match.text.includes(term)) {
-          omitted = true;
-          break fields;
+    fields: for (const { field, text } of receiptFields(receipt)) {
+      for (const fragments of findResultLines(text, term, budget)) {
+        let queue = seen ? rest : first;
+        for (const match of fragments) {
+          if (queue.length >= MAX_SEARCH_ROWS || !match.text.includes(term)) {
+            omitted = true;
+            if (queue === repeated) break;
+            break fields;
+          }
+          queue.push({ receipt, field, body: text, match, queryIndexes: [...indexes] });
+          seen = true;
+          queue = repeated;
         }
-        queue.push({ receipt, field, body: text, match, queryIndexes: [...indexes] });
-        seen = true;
       }
     }
   }
-  return { hits: [...first, ...rest], omitted };
+  return { hits: [...first, ...rest, ...repeated], omitted };
 }
 
 /** Coalesce by position, never by text across different sources. Distant hits on a long line stay distinct. */
@@ -172,8 +207,13 @@ function combineHits(queues: Hit[][]) {
         const prior = hits[i]!;
         if (prior.receipt !== hit.receipt || prior.field !== hit.field || prior.match.line !== hit.match.line ||
             prior.match.start > end || prior.match.start + prior.match.text.length < start) continue;
-        start = Math.min(start, prior.match.start);
-        end = Math.max(end, prior.match.start + prior.match.text.length);
+        const left = Math.min(start, prior.match.start);
+        const right = Math.max(end, prior.match.start + prior.match.text.length);
+        // Avoid an unbounded chain of repeated hits. A complete line can be shown once.
+        if ((left > hit.match.lineStart || right < hit.match.contentEnd) &&
+            hit.queryIndexes.some(index => prior.queryIndexes.includes(index))) continue;
+        start = left;
+        end = right;
         hit.queryIndexes.push(...prior.queryIndexes);
         hits.splice(i, 1);
         position = i;
@@ -182,7 +222,7 @@ function combineHits(queues: Hit[][]) {
         hit.match = { ...hit.match, start, text: hit.body.slice(start, end),
           truncated: start > hit.match.lineStart || end < hit.match.contentEnd };
       }
-      hit.queryIndexes.sort((a, b) => a - b);
+      hit.queryIndexes = [...new Set(hit.queryIndexes)].sort((a, b) => a - b);
       hits.splice(position, 0, hit);
     }
   }
@@ -220,13 +260,20 @@ export function searchRetainedResultText(
   head: RoleCallLedgerHead, call: RoleCallFrame, budget: ExecutionResultBudget, selection: ExecutionResultSearchSelection,
   compacted?: ReadonlySet<string>,
 ): RetainedLookupResult {
-  if (!isActiveExecutionAgent(head, call) || !isRetainedTextSearchQuery(selection.query)) return { status: "unavailable" };
-  const receipts = [...retainedExecutions(head, call, budget, compacted)];
+  if (!isActiveExecutionAgent(head, call)) return { status: "unavailable" };
+  return searchReceipts(retainedExecutions(head, call, compacted), budget, selection);
+}
+
+function searchReceipts(
+  rows: Iterable<Receipt>, budget: ExecutionResultBudget, selection: ExecutionResultSearchSelection,
+): RetainedLookupResult {
+  if (!isRetainedTextSearchQuery(selection.query)) return { status: "unavailable" };
+  const receipts = [...rows];
   const grouped = typeof selection.query !== "string";
   const terms = typeof selection.query === "string" ? [selection.query] : selection.query;
   const label = resultSourceLabels(receipts.map(row => resultSourceTarget(row.execution)));
   const origin = (receipt: Receipt, queryIndexes: number[]) => grouped
-    ? { resultRef: receipt.source.resultRef, source: label(resultSourceTarget(receipt.execution)), queryIndexes }
+    ? { resultRef: receipt.source.resultRef, source: receipt.control?.name ?? label(resultSourceTarget(receipt.execution)), queryIndexes }
     : displayIdentity(receipt.source);
   const coverage: Coverage[] = terms.map(() => "none");
   const queues = [...new Set(terms)].map(term => {
@@ -257,8 +304,18 @@ export function searchRetainedResultText(
   for (const hit of combineHits(queues)) {
     const { line, text, truncated } = hit.match;
     const row = { ...origin(hit.receipt, hit.queryIndexes), field: hit.field, line, text, truncated };
-    if (admit(result.matches, row)) selected.set(row, hit);
-    else for (const i of hit.queryIndexes) coverage[i] = "partial";
+    if (!admit(result.matches, row)) {
+      for (const i of hit.queryIndexes) coverage[i] = "partial";
+      continue;
+    }
+    // Admission favors the tail. Present fragments of the same line in source order.
+    const later = result.matches.findIndex(other => other !== row && other.resultRef === row.resultRef &&
+      other.field === row.field && other.line === line && selected.get(other)!.match.start > hit.match.start);
+    if (later >= 0) {
+      result.matches.pop();
+      result.matches.splice(later, 0, row);
+    }
+    selected.set(row, hit);
   }
   // Spend only leftover space on context. A neighboring line must never displace an exact match.
   if (grouped) addNeighbors(selected, terms, fits);

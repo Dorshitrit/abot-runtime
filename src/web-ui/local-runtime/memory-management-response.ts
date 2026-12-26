@@ -1,9 +1,7 @@
 import type { ServerResponse } from "node:http";
 
-import type {
-  LongTermMemoryRecord,
-  LongTermMemoryStatus,
-} from "../../runtime/long-term-memory/contracts.js";
+import type { LongTermMemoryStatus } from "../../runtime/long-term-memory/contracts.js";
+import type { MemoryListItem } from "../../runtime/long-term-memory/management/contracts.js";
 import { isLongTermMemoryManagementError } from "../../runtime/long-term-memory/index.js";
 import { sendJson } from "./http.js";
 import type { ObservationMemorySource } from "../../runtime/long-term-memory/observation-contracts.js";
@@ -12,6 +10,7 @@ export type WebMemoryRecord = Readonly<{
   id: string;
   content: string;
   tags: readonly string[];
+  savedFromChat?: true;
   origin:
     | "passive_response"
     | "passive_observation"
@@ -40,7 +39,7 @@ export function projectWebMemoryStatus(
 }
 
 export function projectWebMemoryRecord(
-  record: LongTermMemoryRecord,
+  record: MemoryListItem,
 ): WebMemoryRecord {
   const sources =
     record.provenance.kind === "passive_observation"
@@ -50,6 +49,7 @@ export function projectWebMemoryRecord(
     id: record.id,
     content: record.content,
     tags: Object.freeze([...record.tags]),
+    ...(record.savedFromChat ? { savedFromChat: true as const } : {}),
     origin:
       record.provenance.kind === "manual"
         ? record.provenance.source

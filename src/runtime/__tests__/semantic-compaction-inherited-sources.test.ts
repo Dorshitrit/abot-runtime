@@ -23,15 +23,16 @@ test.each([false, true])(
       JSON.parse(messages.at(-1)!.content),
     );
     const first = envelopes[0];
-    const expected = [{ ...f.digest, sourceKey: "source_0" }];
+    expect(first).not.toHaveProperty("previousCheckpoint");
+    expect(first).not.toHaveProperty("previousSourceDigests");
+    expect(JSON.stringify(f.captured)).not.toContain(f.digest.digest);
+    expect(candidate.sourceDigests[0]).toEqual(f.digest);
     if (sliced) {
-      expect(first.previousCheckpoint).toEqual({ sourceDigests: expected });
       expect(first.sourceSlice.sourceKey).toBe("source_1");
       expect(envelopes.length).toBeGreaterThan(1);
       expect(envelopes[1]).not.toHaveProperty("previousCheckpoint");
-      expect(envelopes[1].partialSourceFold.sourceDigests).toHaveLength(2);
+      expect(envelopes[1].partialSourceFold.sourceDigests).toMatchObject([{ sourceKey: "source_1" }]);
     } else {
-      expect(first.previousSourceDigests).toEqual(expected);
       expect(first.newSources[0].sourceKey).toBe("source_1");
     }
     expect(first).not.toHaveProperty("previousContinuation");
@@ -53,23 +54,25 @@ test.each([false, true])(
   },
 );
 
-test("inherited identities share the unchanged replacement token budget and exact output coverage", () => {
+test("inherited identities count toward the full budget but only new keys can be written", () => {
   const f = inheritedCompactionFixture();
   const inheritedBudget = prepareReplacementCompactionBudget(f.params);
   const ordinaryBudget = prepareReplacementCompactionBudget({
     ...f.params, inheritedSourceDigests: undefined,
   });
   expect(inheritedBudget.checkpointTokenAllowance).toBe(ordinaryBudget.checkpointTokenAllowance);
-  expect(inheritedBudget.expectedSources).toEqual(
-    [f.original, f.source].map(({ sourceRef, sourceFingerprint }) => ({
-      sourceRef, sourceFingerprint,
-    })),
-  );
-  const missingInherited = parseSemanticCompactionOutput(JSON.stringify({
+  expect(inheritedBudget.retained).toEqual([f.digest]);
+  expect(inheritedBudget.outputSources).toEqual([{
+    sourceRef: f.source.sourceRef, sourceFingerprint: f.source.sourceFingerprint,
+  }]);
+  expect(prepareReplacementCompactionBudget({
+    ...f.params, checkpointTarget: { sourceCount: 2, tokens: 900 },
+  }).checkpointTokenAllowance).toBe(900);
+  const update = parseSemanticCompactionOutput(JSON.stringify({
     continuation: compactContinuation(),
     sourceDigests: { source_1: "Only the new source." },
-  }), inheritedBudget.expectedSources);
-  expect(missingInherited.ok).toBe(false);
+  }), inheritedBudget.outputSources, inheritedBudget.retained.length);
+  expect(update.ok).toBe(true);
 });
 
 test("later batches replace inheritance with the real new-objective candidate", async () => {
@@ -77,11 +80,7 @@ test("later batches replace inheritance with the real new-objective candidate", 
     maxSourcesPerBatch: 1,
     output: (attempt) => JSON.stringify({
       continuation: compactContinuation({ currentState: "new-state-" + attempt }),
-      sourceDigests: Object.fromEntries(
-        Array.from({ length: attempt + 1 }, (_, index) => [
-          "source_" + index, "replacement-" + attempt + "-" + index,
-        ]),
-      ),
+      sourceDigests: { ["source_" + attempt]: "new-digest-" + attempt },
     }),
   });
   const sources = ["new-one", "new-two"].map((sourceRef) => ({
@@ -94,13 +93,13 @@ test("later batches replace inheritance with the real new-objective candidate", 
   expect(envelopes).toHaveLength(2);
   expect(envelopes[0]?.previousContinuation).toBeUndefined();
   expect(envelopes[1]?.previousContinuation?.currentState).toBe("new-state-1");
-  expect(envelopes[1]?.previousSourceDigests?.map(({ digest }) => digest)).toEqual([
-    "replacement-1-0", "replacement-1-1",
-  ]);
+  expect(envelopes[1]).not.toHaveProperty("previousSourceDigests");
   expect(envelopes.map(({ newSources }) => newSources?.[0]?.sourceKey)).toEqual([
     "source_1", "source_2",
   ]);
-  expect(candidate.sourceDigests).toHaveLength(3);
+  expect(candidate.sourceDigests.map(({ digest }) => digest)).toEqual([
+    f.digest.digest, "new-digest-1", "new-digest-2",
+  ]);
   expect(f.store.get(f.previous.scopeId)).toEqual(f.previous);
 });
 

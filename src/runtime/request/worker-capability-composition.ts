@@ -27,7 +27,6 @@ import type { WorkerCapabilityAdapterProvider, WorkerCapabilityPayloadAuthor } f
 import { extendRequestRegistry, type RequestToolExtension } from "../capabilities/request-extension.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createRequestRuntimeToolRegistry } from "../capabilities/request-runtime-tool-registry.js";
-import { getCodeModeOperationIds, getCodeModeOperationSpecs } from "../capabilities/code-mode/request-registry.js";
 import { routeFilePayloadAuthor } from "./execution-file-payload/author.js";
 import {
   projectAvailableTools,
@@ -42,7 +41,6 @@ import type {
 
 type RequestWorkerCapabilityProviderParams<TRequest> = Readonly<{
   request: TRequest;
-  scheduled?: boolean;
   requestWorkingDirectory?: string;
   filesystemScope?: RuntimeFilesystemScope;
   executionPolicyAuthority?: ExecutionPolicyAuthoritySnapshot;
@@ -50,7 +48,7 @@ type RequestWorkerCapabilityProviderParams<TRequest> = Readonly<{
   requestAttachments?: readonly ToolRequestAttachment[];
   runtimeConfig?: RuntimeConfig;
   toolRegistryOverride?: ToolRegistry;
-  extension?: RequestToolExtension;
+  extensions?: readonly RequestToolExtension[];
   knowledgeSkillStore?: KnowledgeSkillStore;
   informationBasket?: InformationBasketService;
 }>;
@@ -68,13 +66,15 @@ export function createRequestWorkerCapabilityProvider(
 
   function getRequestToolRegistry(): ToolRegistry {
     if (requestToolRegistry) return requestToolRegistry;
-    const toolRegistryOverride = params.extension
-      ? extendRequestRegistry(params.toolRegistryOverride ?? createConfiguredToolRegistry(params.runtimeConfig, []),
-        params.extension.module, params.extension.automatic)
-      : params.toolRegistryOverride;
+    let toolRegistryOverride = params.toolRegistryOverride;
+    for (const extension of params.extensions ?? []) {
+      toolRegistryOverride = extendRequestRegistry(
+        toolRegistryOverride ?? createConfiguredToolRegistry(params.runtimeConfig, []),
+        extension.module, extension.automatic,
+      );
+    }
     const registryInput = {
       request: params.request,
-      scheduled: params.scheduled,
       requestWorkingDirectory: params.requestWorkingDirectory,
       toolPermissionMode: params.request.toolPermissionMode,
       executionPolicy: params.executionPolicyAuthority?.id,
@@ -151,14 +151,14 @@ export function createRequestWorkerCapabilityProvider(
       params.executionPolicyAuthority,
     );
     if (params.executionPolicyAuthority?.rootContractId !== "execution_agent") return legacy;
-    return routeFilePayloadAuthor(params.request, legacy, params.executionPolicyAuthority, () => provider);
+    return routeFilePayloadAuthor(params.request, legacy, params.executionPolicyAuthority);
   }
   const getAvailableTools: ToolAvailabilitySource["getAvailableTools"] = purpose =>
     projectAvailableTools(getRequestToolRegistry().listNormalInvocations?.(), purpose);
   const candidates = createInformationBasketCandidateSource({
     request: params.request, service: params.informationBasket, getAvailableTools: () => getAvailableTools() ?? [],
   });
-  const extension = params.extension;
+  const extension = params.extensions?.find(item => item.reference);
   const referenceFor = extension?.reference;
   const extensionIds = extension?.module.normalInvocation.operations.map(item => item.operationId) ?? [];
   return Object.freeze({
@@ -173,9 +173,6 @@ export function createRequestWorkerCapabilityProvider(
         return reference ?? (selected ? { unavailableOperationIds: extensionIds } : undefined);
       },
     } : {}),
-    getCodeModeOperationIds: () => getCodeModeOperationIds(getRequestToolRegistry(), params.request.toolPermissionMode),
-    getCodeModeOperationSpecs: (ids: readonly string[]) =>
-      getCodeModeOperationSpecs(getRequestToolRegistry(), params.request.toolPermissionMode, ids),
     getAvailableSkills: () => projectAvailableSkills(
       params.knowledgeSkillStore
         ? bindKnowledgeSkillsToRequest(params.knowledgeSkillStore, params.executionPolicyAuthority?.rootContractId)

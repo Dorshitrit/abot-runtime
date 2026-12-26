@@ -1,7 +1,10 @@
 import type {
+  ConversationMemoryWrite,
   LongTermMemoryRecord,
   LongTermMemoryStatus,
+  MemoryRecordWithConversationWrite,
 } from "../contracts.js";
+import type { CONVERSATION_WRITE_OWNER } from "../conversation-write.js";
 import type { LearningCandidateRecord } from "../maturation/contracts.js";
 
 const memoryManagementErrorCodes = [
@@ -28,6 +31,7 @@ export type MemoryManagementSource = "web_ui" | "management_api";
 export type LongTermMemoryManagementContext = Readonly<{
   abortSignal: AbortSignal;
   debugRequestId?: string;
+  [CONVERSATION_WRITE_OWNER]?: Pick<ConversationMemoryWrite, "sessionId" | "requestId">;
 }>;
 
 export type MemoryListInput = Readonly<{
@@ -36,8 +40,10 @@ export type MemoryListInput = Readonly<{
   origin?: "passive_observation";
 }>;
 
+export type MemoryListItem = LongTermMemoryRecord & Readonly<{ savedFromChat?: true }>;
+
 export type MemoryListResult = Readonly<{
-  items: readonly LongTermMemoryRecord[];
+  items: readonly MemoryListItem[];
   total: number;
 }>;
 
@@ -93,6 +99,7 @@ export type MemoryCandidatePromoteInput = MemoryCandidateActionInput & Readonly<
 export type LongTermMemoryManagementService = Readonly<{
   status(): Promise<LongTermMemoryStatus>;
   list(input?: MemoryListInput): Promise<MemoryListResult>;
+  listSessionMemories?(sessionId: string): Promise<readonly MemoryRecordWithConversationWrite[]>;
   search(input: MemorySearchInput): Promise<MemorySearchResult>;
   create(input: MemoryCreateInput): Promise<MemoryCreateResult>;
   update(input: MemoryUpdateInput): Promise<MemoryUpdateResult>;

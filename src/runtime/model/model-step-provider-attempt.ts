@@ -10,7 +10,7 @@ import type { ModelStepTimeoutIdentity } from "./model-step-timeout-event.js";
 import { invokeModelProvider } from "./provider-failure.js";
 import { projectPromptCacheBoundary } from "./prompt-cache-boundary.js";
 import { projectProviderFormat } from "./model-context-assessment.js";
-import { projectOutputDiagnostics, resolveOutputIncompleteError, type ModelOutputIncompleteError } from "./provider-completion.js";
+import { isCompactionStep, isExplicitOutputLimit, projectOutputDiagnostics, ModelOutputIncompleteError } from "./provider-completion.js";
 import { ProviderContextRecovery } from "./provider-context-recovery.js";
 import { ProviderStreamRecovery } from "./provider-stream-recovery.js";
 
@@ -27,6 +27,7 @@ type ModelStepAttemptConstructor<T> = Readonly<{
   assertCurrent(): void;
   onProviderRetry(): void;
   recoverContext?: (signal: AbortSignal, cutoff?: ModelOutputIncompleteError) => Promise<ChatMessage[]>;
+  reconsider(signal: AbortSignal): Promise<ChatMessage[] | undefined>;
   onContextEvent?: (name: string, extra?: Record<string, unknown>) => void;
 }>;
 
@@ -48,18 +49,21 @@ export class ModelStepAttempt {
     const { request, params } = this.input;
     return this.input.contextRecovery.invoke<ModelGatewayInvokeResult>({
       messages: this.input.messages, signal: this.signal, recover: this.input.recoverContext,
+      reconsider: this.input.reconsider,
       identity: { requestId: request.requestId, modelStep: params.modelStep, invocationId: this.identity.invocationId },
       onOutputRetry: (response) => {
         this.recordOutputReceived(projectOutputDiagnostics(response.text, response.meta, this.steeringSnapshot.version));
         this.input.onProviderRetry();
       },
       inspectCutoff: (response) => {
-        if (!params.takeOutputHeadroomRetry) return undefined;
-        const diagnostics = projectOutputDiagnostics(response.text, response.meta, this.steeringSnapshot.version);
-        const cutoff = resolveOutputIncompleteError(diagnostics, params.modelStep);
-        if (!cutoff || !params.takeOutputHeadroomRetry()) return undefined;
+        // Failure notices already have a deterministic fallback.
+        if (isCompactionStep(params.modelStep) || params.modelStep === "degraded.finalization") return undefined;
+        if (!isExplicitOutputLimit(response.meta)) return undefined;
         this.input.assertCurrent();
-        return cutoff;
+        if (params.takeOutputRetry && !params.takeOutputRetry(response.text)) return undefined;
+        return new ModelOutputIncompleteError(
+          projectOutputDiagnostics(response.text, response.meta, this.steeringSnapshot.version), params.modelStep,
+        );
       },
       invoke: (messages) => invokeModelProvider(params.modelStep, () =>
         this.input.streamRecovery.invoke({

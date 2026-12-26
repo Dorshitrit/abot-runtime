@@ -21,7 +21,6 @@ import {
 } from "./diagnostics.js";
 import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
 import { parseReviewerAuditCoverage } from "./audit-coverage.js";
-import { projectReviewerVerificationCoverage } from "./verification-coverage.js";
 
 export function parseReviewerDecisionOutput(
   text: string,
@@ -94,9 +93,6 @@ export function parseReviewerDecisionOutput(
     options.snapshot,
     issues,
   );
-  const verificationCoverage = projectReviewerVerificationCoverage(
-    options.snapshot,
-  );
   const parsedGaps = parseGaps(
     record.gaps,
     options.snapshot,
@@ -110,32 +106,8 @@ export function parseReviewerDecisionOutput(
   ) {
     issues.push(issue("reviewer_pass_gaps_invalid", "decision.gaps"));
   }
-  if (
-    action === "pass" &&
-    (!options.snapshot.projectionComplete ||
-      options.snapshot.freshness === "unavailable")
-  ) {
-    issues.push(issue("reviewer_pass_evidence_incomplete", "decision.action"));
-  }
-  if (action === "pass" && !verificationCoverage.complete) {
-    issues.push(
-      issue("reviewer_pass_verification_incomplete", "decision.action"),
-    );
-  }
   if (action === "pass" && audit?.requiresGapVerdict) {
     issues.push(issue("reviewer_pass_audit_gap", "decision.audit"));
-  }
-  if (
-    action === "pass" &&
-    audit &&
-    audit.completionEvidenceRefCount < Math.min(2, options.snapshot.evidence.length)
-  ) {
-    issues.push(
-      issue(
-        "reviewer_pass_completion_evidence_insufficient",
-        "decision.audit.completionAssessment.evidenceRefs",
-      ),
-    );
   }
   if (
     action === "report_gaps" &&

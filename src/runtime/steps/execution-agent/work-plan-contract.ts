@@ -5,7 +5,7 @@ import { SEARCH_RESULT_TEXT_ACTION, READ_RESULT_LINES_ACTION } from "./result-ra
 
 /** Only decisions that reach the kernel can update its committed work plan. */
 export function canCarryWorkPlanReport(action: unknown): boolean {
-  return action !== READ_RESULT_LINES_ACTION && action !== SEARCH_RESULT_TEXT_ACTION && action !== "enter_code_mode";
+  return action !== READ_RESULT_LINES_ACTION && action !== SEARCH_RESULT_TEXT_ACTION;
 }
 
 export type ExecutionWorkPlanReport = Readonly<{

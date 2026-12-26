@@ -1,4 +1,5 @@
 import { parseCapabilityDiscovery } from "./capability-discovery.js";
+import { hasDuplicateOperationIdentities } from "./command-dispatch/capability-invocation.js";
 import { isWorkerReportBindingValid } from "./worker-report-binding.js";
 import { isOptionalRoleCapabilityIntent } from "./capability-intent.js";
 import { isValidRoleResultSteeringVersion, isValidWorkerSteeringBinding } from "./worker-steering.js";
@@ -20,17 +21,17 @@ import { isValidAdoptedModelWorkPlan } from "./work-plan-validation.js";
 import { validateRoleBasketReferences } from "./basket-reference.js";
 import { validateRoleSkillReads } from "./skill-read.js";
 import {
+  matchesPendingOperationRepetition,
   isRoleOperationFingerprint,
   isRoleOperationOutcomeFingerprintForOutcome,
   isSameRoleOperationIdentity,
+  projectOperationSupervisionSettlements,
   replayRoleOperationSupervisionEvidence,
   type RoleOperationSupervisionEntry,
   type RoleOperationSupervisionInterventionRecord,
-  type RoleOperationSupervisionSettlement,
 } from "./operation-supervision.js";
 import { isIssuedRoleOperationSupervisionInterventionForRequest } from "./operation-supervision-issuance.js";
 import {
-  isRoleOperationSupervisionSettlementHistoryValid,
   isRoleOperationSupervisionState,
 } from "./operation-supervision-state-validation.js";
 import { isReconsiderationCauseBoundToInvocationCount } from "./reconsideration-cause.js";
@@ -66,7 +67,6 @@ import {
   isValidSettledCapabilityText,
   isRecord,
   isRoleCapabilityDeclaredEffect,
-  isSettledObservedEffectCompatible,
   isUniqueStringArray,
   isValidCapabilityResultReferences,
   issue,
@@ -397,9 +397,7 @@ function validateCapabilityExecutions(
   if (
     running.length > 1 &&
     (new Set(running.map((execution) => execution.callId)).size !== 1 ||
-      new Set(running.map((execution) => execution.invocationAttempt)).size !==
-        1 ||
-      running.some((execution) => execution.declaredEffect !== "observation"))
+      new Set(running.map((execution) => execution.invocationAttempt)).size !== 1)
   ) {
     issues.push(
       issue(
@@ -418,7 +416,7 @@ function validateCapabilityExecutions(
       !Number.isInteger(execution.invocationAttempt) ||
       execution.invocationAttempt < 1 ||
       !isRoleCapabilityId(execution.capabilityId) ||
-      !isRoleCapabilityDeclaredEffect(execution.declaredEffect) ||
+      (execution.declaredEffect !== undefined && !isRoleCapabilityDeclaredEffect(execution.declaredEffect)) ||
       !isOptionalRoleCapabilityIntent(execution.intent) ||
       !isExactJsonObjectString(execution.controlsJson) ||
       !isValidExecutionActionFingerprint(execution) ||
@@ -440,7 +438,6 @@ function validateCapabilityExecutions(
         call.activationCount !== execution.invocationAttempt ||
         execution.outcome !== null ||
         execution.outcomeFingerprint !== null ||
-        execution.observedEffect !== null ||
         execution.assessment !== undefined || execution.receiptSource !== undefined ||
         execution.references !== undefined ||
         execution.exactResult !== undefined)
@@ -454,7 +451,8 @@ function validateCapabilityExecutions(
     }
     if (
       execution.status === "settled" &&
-      (call.activationCount <= execution.invocationAttempt ||
+      (execution.invocationAttempt > call.activationCount ||
+        (execution.invocationAttempt === call.activationCount && call.status !== "waiting_for_capability") ||
         !isValidSettledCapabilityText(execution, policy.limits.maxResultChars) ||
         !isValidCapabilityResultReferences(execution.references) ||
         !isExactResultValidForCall(call, execution.exactResult) ||
@@ -463,12 +461,7 @@ function validateCapabilityExecutions(
           !isRoleOperationOutcomeFingerprintForOutcome(
             execution.outcomeFingerprint,
             execution.outcome,
-          )) ||
-        !isSettledObservedEffectCompatible({
-          declaredEffect: execution.declaredEffect,
-          outcome: execution.outcome,
-          observedEffect: execution.observedEffect,
-        }))
+          )))
     ) {
       issues.push(
         issue(
@@ -504,11 +497,7 @@ function validateCapabilityExecutions(
     invocationGroups.set(key, group);
   }
   for (const group of invocationGroups.values()) {
-    if (
-      group.length > 1 &&
-      (group.some((execution) => execution.declaredEffect !== "observation") ||
-        new Set(group.map((execution) => execution.status)).size !== 1)
-    ) {
+    if (group.length > 1 && hasDuplicateOperationIdentities(group)) {
       issues.push(
         issue(
           "invalid_role_capability_batch_group",
@@ -544,15 +533,13 @@ function isValidRoleOperationSupervision(
   const settlements = projectOperationSupervisionSettlements(
     state.capabilityExecutions,
   );
-  if (!isRoleOperationSupervisionSettlementHistoryValid(settlements)) {
-    return false;
-  }
   const replayed = replayRoleOperationSupervisionEvidence({
     settlements,
     interventions,
   });
   if (
     !replayed ||
+    matchesPendingOperationRepetition(replayed, state.capabilityExecutions) ||
     state.operationSupervision.entries.length !== replayed.entries.length
   ) {
     return false;
@@ -569,34 +556,6 @@ function isValidRoleOperationSupervision(
       isValidOperationSupervisionIntervention(state, policy, intervention),
     )
   );
-}
-
-function projectOperationSupervisionSettlements(
-  executions: readonly RoleCapabilityExecution[],
-): readonly RoleOperationSupervisionSettlement[] {
-  const settlements: RoleOperationSupervisionSettlement[] = [];
-  for (const execution of executions) {
-    if (
-      execution.status !== "settled" ||
-      execution.outcome === null ||
-      execution.observedEffect === null
-    ) {
-      continue;
-    }
-    settlements.push({
-      capabilityId: execution.capabilityId,
-      ...(execution.actionFingerprint
-        ? { actionFingerprint: execution.actionFingerprint }
-        : {}),
-      outcome: execution.outcome,
-      ...(execution.outcomeFingerprint
-        ? { outcomeFingerprint: execution.outcomeFingerprint }
-        : {}),
-      observedEffect: execution.observedEffect,
-      originExecutionId: execution.executionId,
-    });
-  }
-  return settlements;
 }
 
 function isSameRoleOperationSupervisionEntry(
@@ -623,7 +582,7 @@ function isSameRoleOperationSupervisionEntry(
   );
 }
 
-function isValidOperationSupervisionIntervention(
+export function isValidOperationSupervisionIntervention(
   state: RoleCallState,
   policy: RoleCallPolicy,
   intervention: RoleOperationSupervisionInterventionRecord,

@@ -231,7 +231,6 @@ describe("committed top-level Planner return events", () => {
         callId: "call-3",
         executionId: "capability-execution-1",
         outcome: "succeeded",
-        observedEffect: "observation",
         summary: "Observed the next source.",
         exactResult: {
           kind: "generic_capability_result_v1",

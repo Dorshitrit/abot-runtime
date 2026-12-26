@@ -61,7 +61,7 @@ test("snapshot and approval restore retain both execution digests and the unchan
     policy: createRequestRoleCallPolicy(f.request.executionPolicy), checkpoint: ledgerCheckpoint });
   const pending = ledger.current().state.capabilityExecutions.at(-1)!;
   await commitSkillFixture(ledger, { authority: "runtime", type: "settle_capability_execution",
-    callId: pending.callId, executionId: pending.executionId, outcome: "succeeded", observedEffect: "mutation",
+    callId: pending.callId, executionId: pending.executionId, outcome: "succeeded",
     summary: "Approved save completed.", exactResult: { kind: "generic_capability_result_v1",
       authority: "capability_adapter", status: "executed", ok: true, payload: { saved: true } },
   });
@@ -227,7 +227,7 @@ async function fixture(workerCount = 2) {
     });
     const executionId = f.ledger.current().state.capabilityExecutions.at(-1)!.executionId;
     await commitSkillFixture(f.ledger, { authority: "runtime", type: "settle_capability_execution",
-      callId: worker.callId, executionId, outcome: "succeeded", observedEffect: "observation",
+      callId: worker.callId, executionId, outcome: "succeeded",
       summary: `Worker ${index + 1} observed the target.`, content: `RAW_WORKER_${index + 1}_EVIDENCE`,
       exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter",
         status: "executed", ok: true, payload: { observed: `target-${index + 1}` } },

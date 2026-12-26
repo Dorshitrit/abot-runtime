@@ -31,7 +31,6 @@ export function tracePlannerContextProjected(params: {
   dependencyResultSummaryLength: number;
   sourceToolResultCount: number;
   projectedToolResultCount: number;
-  supersededToolResultCount: number;
   retainedFailedToolResultCount: number;
   retainedUntargetedToolResultCount: number;
   allowedActions: readonly PlannerDecisionSelectionKind[];
@@ -75,7 +74,6 @@ export function tracePlannerContextProjected(params: {
     dependencyResultSummaryLength: params.dependencyResultSummaryLength,
     sourceToolResultCount: params.sourceToolResultCount,
     projectedToolResultCount: params.projectedToolResultCount,
-    supersededToolResultCount: params.supersededToolResultCount,
     retainedFailedToolResultCount: params.retainedFailedToolResultCount,
     retainedUntargetedToolResultCount: params.retainedUntargetedToolResultCount,
     ...planContextFields(params.planContext),
@@ -151,16 +149,12 @@ export function tracePlannerEnvelopeRejected(params: {
 export function tracePlannerDecisionAccepted(params: {
   diagnostic: PlannerDecisionDiagnosticContext;
   decision: PlannerDecision;
-  workingDirectorySource?: "model" | "inherited";
 }): void {
   traceDebug(PLANNER_LOG_SCOPE, "decision.accepted", {
     ...baseFields(params.diagnostic),
     validationStage: "domain_parser",
     selectedAction: decisionSelectionKind(params.decision),
     ...decisionFields(params.decision),
-    ...(params.workingDirectorySource
-      ? { workingDirectorySource: params.workingDirectorySource }
-      : {}),
   });
 }
 
@@ -196,16 +190,12 @@ export function tracePlannerModelCompleted(params: {
   diagnostic: PlannerDecisionDiagnosticContext;
   decision: PlannerDecision;
   durationMs: number;
-  workingDirectorySource?: "model" | "inherited";
 }): void {
   traceDebug(PLANNER_LOG_SCOPE, "model.completed", {
     ...baseFields(params.diagnostic),
     durationMs: params.durationMs,
     selectedAction: decisionSelectionKind(params.decision),
     ...decisionFields(params.decision),
-    ...(params.workingDirectorySource
-      ? { workingDirectorySource: params.workingDirectorySource }
-      : {}),
   });
 }
 
@@ -239,10 +229,6 @@ function decisionFields(decision: PlannerDecision): Record<string, unknown> {
   return {
     childRoleId: decision.roleId,
     childObjectiveLength: decision.objective.length,
-    workingDirectoryIncluded: decision.roleId === "worker",
-    ...(decision.roleId === "worker"
-      ? { workingDirectoryLength: decision.workingDirectory.length }
-      : {}),
     ...(decision.roleId === "worker" && decision.workerCapabilityScope
       ? {
           workerCapabilityScopeGroupCount:

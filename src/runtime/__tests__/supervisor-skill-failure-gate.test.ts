@@ -7,7 +7,6 @@ import { runRequestRunner } from "../request/runner.js";
 import { prepareSupervisorDecision } from "../steps/supervisor-decision/preparation.js";
 import { activeCoreSkillCall, commitSkillFixture, createCoreSkillContextFixture } from "./support/core-skill-read-context-fixture.js";
 import { createMemoryRecallHarness, FINAL_RESPONSE, jsonMessages } from "./support/memory-recall-runner.js";
-import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 
 const guide: KnowledgeSkillDocument = {
   skillId: "first-guide", name: "First guide", description: "Task conventions.",
@@ -74,8 +73,6 @@ test("a failed read after child return suppresses later selection while retainin
       return { action: "invoke_role", roleId: "worker", objective: "Explain the owning layer." };
     },
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory")
-        return JSON.stringify({ workingDirectory: "." });
       expect(JSON.stringify(input.messages)).toContain(guide.content);
       if (input.modelStep === "worker.result") return "The runtime owns canonical state.";
       if (input.modelStep === "worker.decision") {
@@ -170,8 +167,6 @@ test("a child return permits one additional Skill batch in the same request", as
       return { action: "invoke_role", roleId: "worker", objective: "Apply the first guide." };
     },
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory")
-        return JSON.stringify({ workingDirectory: "." });
       expect(JSON.stringify(input.messages)).toContain(guide.content);
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "The first guide was applied.";

@@ -112,6 +112,30 @@ describe("owner-held pending tool approvals", () => {
     controls.finish("request");
   });
 
+  it.each([
+    ["no answer", {}],
+    ["a non-boolean answer", { approved: "false" }],
+    ["a list", [{ approved: false }]],
+  ])(
+    "gives a callback response with %s its own reason instead of a plain decline",
+    async (_name, response) => {
+      const f = pendingRequest();
+      f.callback(response as unknown as ToolApprovalDecision);
+      await expect(f.pending).resolves.toEqual({
+        approved: false,
+        reason: expect.stringMatching(/\S/u),
+      });
+      f.controls.finish("request");
+    },
+  );
+
+  it("passes a well-formed callback decline on without adding a reason", async () => {
+    const f = pendingRequest();
+    f.callback({ approved: false });
+    await expect(f.pending).resolves.toEqual({ approved: false });
+    f.controls.finish("request");
+  });
+
   it("binds decisions to the exact owner identity and keeps snapshots isolated", async () => {
     const f = pendingRequest();
     const snapshot = f.controls.listApprovals()[0]!;

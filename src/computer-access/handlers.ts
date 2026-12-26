@@ -119,10 +119,7 @@ export function createSystemHandlers(
     const observation = protection ? protectSystemResult(() => protection.protectTargets(observed)) : observed;
     return successResult({
       content: JSON.stringify(observation),
-      data: {
-        ...observation,
-        observationMeta: { kind: "volatile_external", carryPolicy: "never" },
-      },
+      data: { ...observation },
     });
   };
   const command: ToolImplementation = async (params, context) => {

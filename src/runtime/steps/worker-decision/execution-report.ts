@@ -22,7 +22,7 @@ const DEPENDENCY_FIELDS = [
 ] as const;
 const OUTCOME_FIELDS = [
   "executionId", "callId", "invocationAttempt", "capabilityId", "declaredEffect",
-  "outcome", "observedEffect", "summaryProjection", "supersededByExecutionIds",
+  "outcome", "summaryProjection", "supersededByExecutionIds",
 ] as const;
 
 /** Transfers the admitted evidence bytes; the accepted assessment remains model judgment. */
@@ -110,7 +110,6 @@ function summarizeOwnExecution(outcomes: readonly RecordValue[]): RecordValue {
     authority: "runtime_observed",
     settledExecutionCount: outcomes.length,
     succeededExecutionCount: succeeded.length,
-    succeededMutationCount: succeeded.filter(({ observedEffect }) => observedEffect === "mutation").length,
     presenceEffect: "Counts only capability executions this call itself ran. settledExecutionCount 0 means this call ran no capability and changed no file, system or external state itself; dependency results are the work of other calls. A returned or completed call with settledExecutionCount 0 performed no action, whatever its assessment says.",
   };
 }

@@ -22,22 +22,22 @@ export function buildStructuredModelRepairHint(
       `${index + 1}. ${issue.path}: ${issue.message} (${issue.code})`,
   );
   return [
-    "Your previous output was rejected before it caused any role, capability, tool, or ledger action.",
-    "Correct the same decision for the same assignment now.",
+    "Your last output was rejected. No role, capability, tool or ledger action ran.",
+    "Fix that decision for the same assignment.",
     `Repair attempt: ${params.repairAttempt}.`,
     `Validation stage: ${params.stage}.`,
     ...(params.repeatedInvalidOutput
       ? [
-          "Your last correction repeated the same invalid output. Change the listed fields before returning.",
+          "Your last correction repeated the error. Change the listed fields.",
         ]
       : []),
-    "Return exactly one complete corrected JSON object matching the supplied schema and nothing else.",
-    "Do not repeat the rejected output unchanged. Do not explain, apologize, invoke anything, or describe the correction.",
+    "Return only one complete corrected JSON object matching the schema.",
+    "Skip explanations and apologies. Never invoke anything.",
     "Correct every listed issue:",
     ...(issueLines.length > 0
       ? issueLines
       : ["1. Rebuild the complete decision from the supplied schema."]),
-    "Follow the supplied schema for absent values: use null when the schema requires the property, and omit it only when omission is allowed.",
+    "For absent values, use null for required properties and omit a field only where the schema allows.",
   ].join("\n");
 }
 

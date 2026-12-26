@@ -4,12 +4,6 @@ import type { DegradedFinalizationInput, DegradedFinalizationPhrasing } from "./
 import { renderDegradedFinalization } from "./render.js";
 import { readModelGatewayUserMessage } from "../../../model-gateway/client.js";
 
-const WORKING_DIRECTORY_ISSUES = new Set([
-  "supervisor_working_directory_invalid",
-  "execution_agent_working_directory_invalid",
-  "planner_working_directory_invalid",
-]);
-
 /** Only typed, validated failures establish a cause; arbitrary error text cannot. */
 export function resolveKnownFailurePhrasing(error: unknown): DegradedFinalizationPhrasing | undefined {
   const providerMessage = readModelGatewayUserMessage(error);
@@ -22,7 +16,7 @@ export function resolveKnownFailurePhrasing(error: unknown): DegradedFinalizatio
   }
   const failure = resolveModelOutputFailure(error);
   if (!failure) return undefined;
-  const hasWorkingDirectoryFailure = failure.issues.some(({ code }) => WORKING_DIRECTORY_ISSUES.has(code));
+  const hasWorkingDirectoryFailure = failure.issues.some(({ code }) => code === "execution_agent_working_directory_invalid");
   if (hasWorkingDirectoryFailure) {
     return {
       failureNotice: "ABot could not use the working directory selected by the model.",

@@ -90,7 +90,6 @@ test("keeps exact text in canonical evidence and presents it to the existing 32K
     capabilityId: "exec.execute_command",
     declaredEffect: "mixed",
     outcome: observed.result.outcome,
-    observedEffect: observed.result.observedEffect,
     adapterResult: exact!,
   });
   expect(

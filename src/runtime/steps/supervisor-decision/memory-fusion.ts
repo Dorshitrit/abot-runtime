@@ -1,6 +1,7 @@
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import type { MemoryCandidate } from "../../long-term-memory/contracts.js";
 import type { ConversationMemoryAuthoringContext } from "../../long-term-memory/conversation-authoring/context.js";
+import { chatChangeFields, chatChangeInstructions } from "../../long-term-memory/conversation-authoring/chat-change.js";
 import { conversationMemoryCandidatesSchema, parseConversationMemoryCandidates } from "../../long-term-memory/conversation-authoring/contract.js";
 import { CONVERSATION_MEMORY_AUTHORING_INSTRUCTIONS } from "../../long-term-memory/conversation-authoring/prompt.js";
 import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema.js";
@@ -14,25 +15,31 @@ export type SupervisorMemoryRoutingOutput = Readonly<{
   memoryCandidates?: readonly MemoryCandidate[];
 }>;
 
-export function buildSupervisorMemoryRoutingInstructions(): string {
+export function buildSupervisorMemoryRoutingInstructions(context?: ConversationMemoryAuthoringContext): string {
+  const changes = chatChangeInstructions(context);
   return [
-    "Only action=respond includes memoryCandidates. Use an empty array when nothing durable is supported; all other actions omit the field.",
-    "This memory-only assessment grants no routing, execution, completion or storage authority. A later presentation-only step writes the user response; do not write that response here.",
-    "Memory proposals are not proof of permanent storage or future recall. Preserve the existing requirements for responding or continuing required work.",
+    "For action=respond, include memoryCandidates. Use [] if no durable facts qualify. Omit memoryCandidates for every other action.",
+    ...(changes.length ? ["Include memoryChange only for action=respond."] : []),
+    "Memory assessment grants no routing, execution, completion or storage authority. Leave the user reply to the later presentation step.",
+    "Proposals cannot confirm storage or future recall. Keep the same rules for responding and continuing work.",
     ...CONVERSATION_MEMORY_AUTHORING_INSTRUCTIONS,
+    ...changes,
   ].join("\n");
 }
 
 /** Extend only terminal respond; routing variants and the canonical envelope remain intact. */
-export function createSupervisorMemoryRoutingFormat(baseFormat: ModelGatewayJsonSchemaFormat): ModelGatewayJsonSchemaFormat {
+export function createSupervisorMemoryRoutingFormat(
+  baseFormat: ModelGatewayJsonSchemaFormat, context?: ConversationMemoryAuthoringContext,
+): ModelGatewayJsonSchemaFormat {
+  const fields = chatChangeFields(context);
   const variants = readDecisionVariants(baseFormat).map((variant) => {
     const properties = asRecord(variant.properties);
     const action = asRecord(properties?.action);
     if (!Array.isArray(action?.enum) || !action.enum.includes("respond")) return variant;
     return {
       ...variant,
-      properties: { ...properties, memoryCandidates: conversationMemoryCandidatesSchema },
-      required: [...new Set([...(variant.required as readonly string[]), "memoryCandidates"])],
+      properties: { ...properties, memoryCandidates: conversationMemoryCandidatesSchema, ...fields },
+      required: [...new Set([...(variant.required as readonly string[]), "memoryCandidates", ...Object.keys(fields)])],
     };
   });
   const schema = createStructuredDecisionEnvelopeSchema(variants);
@@ -49,25 +56,25 @@ export function parseSupervisorMemoryRoutingOutput(
   context?: ConversationMemoryAuthoringContext,
 ): StructuredModelParseResult<SupervisorMemoryRoutingOutput> {
   const record = decodeDecision(text);
-  const routingText = removeRespondMemoryCandidates(text, record);
+  const routingText = removeRespondMemoryFields(text, record);
   const parsed = parseRouting(routingText);
   if (!parsed.ok) return parsed;
   if (parsed.decision.action !== "respond")
     return { ok: true, decision: Object.freeze({ decision: parsed.decision }) };
   return { ok: true, decision: Object.freeze({
     decision: parsed.decision,
-    memoryCandidates: parseIsolatedMemoryCandidates(record?.memoryCandidates, context),
+    memoryCandidates: parseIsolatedMemoryCandidates(record, context),
   }) };
 }
 
-function removeRespondMemoryCandidates(text: string, record: Record<string, unknown> | undefined): string {
-  if (record?.action !== "respond" || !Object.hasOwn(record, "memoryCandidates")) return text;
-  const { memoryCandidates: _memoryCandidates, ...routing } = record;
+function removeRespondMemoryFields(text: string, record: Record<string, unknown> | undefined): string {
+  if (record?.action !== "respond") return text;
+  const { memoryCandidates: _memoryCandidates, memoryChange: _memoryChange, ...routing } = record;
   return JSON.stringify({ decision: routing });
 }
 
-function parseIsolatedMemoryCandidates(value: unknown, context: ConversationMemoryAuthoringContext | undefined): readonly MemoryCandidate[] {
-  try { return parseConversationMemoryCandidates(value, context); }
+function parseIsolatedMemoryCandidates(record: Record<string, unknown> | undefined, context: ConversationMemoryAuthoringContext | undefined): readonly MemoryCandidate[] {
+  try { return parseConversationMemoryCandidates(record?.memoryCandidates, context, record?.memoryChange); }
   catch { return Object.freeze([]); }
 }
 

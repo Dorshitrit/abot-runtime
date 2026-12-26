@@ -11,15 +11,15 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 function invalidDirectory() {
-  return new StructuredModelInvalidOutputError("invalid_supervisor_decision", "supervisor.decision", {
+  return new StructuredModelInvalidOutputError("invalid_execution_agent_decision", "execution.decision", {
     validationStage: "domain_parser",
     repairAttempts: 2,
     repeatedInvalidOutput: true,
-    issues: [{ code: "supervisor_working_directory_invalid", path: "workingDirectory", message: "PRIVATE_PATH" }],
+    issues: [{ code: "execution_agent_working_directory_invalid", path: "workingDirectory", message: "PRIVATE_PATH" }],
   });
 }
 
-const input = { problem: { stage: "domain_parser", code: "invalid_supervisor_decision" }, progress: null };
+const input = { problem: { stage: "domain_parser", code: "invalid_execution_agent_decision" }, progress: null };
 
 test("a verified directory rejection explains the project boundary without inferring an external cause", () => {
   const phrasing = resolveKnownFailurePhrasing(invalidDirectory());
@@ -30,8 +30,8 @@ test("a verified directory rejection explains the project boundary without infer
 });
 
 test("error text alone cannot select a specific cause", () => {
-  expect(resolveKnownFailurePhrasing(new Error("supervisor_working_directory_invalid"))).toBeUndefined();
-  expect(resolveKnownFailurePhrasing(new Error("invalid_supervisor_decision"))).toBeUndefined();
+  expect(resolveKnownFailurePhrasing(new Error("execution_agent_working_directory_invalid"))).toBeUndefined();
+  expect(resolveKnownFailurePhrasing(new Error("invalid_execution_agent_decision"))).toBeUndefined();
 });
 
 test("both root policies return known failures without invoking the presentation model", async () => {

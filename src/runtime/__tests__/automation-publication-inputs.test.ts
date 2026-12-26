@@ -39,17 +39,34 @@ function definition(controls: Record<string, { kind: "literal"; value: string }>
   };
 }
 
-function validate(revision: AutomationRevision) {
+function validate(revision: AutomationRevision, selected = operation) {
   return validateAutomationPublication({
     definition: revision,
     config: {} as RuntimeConfig,
-    operations: [operation],
+    operations: [selected],
     grantMode: "full_access",
     now: Date.parse("2026-09-30T08:00:00Z"), timeZone: "UTC",
   });
 }
 
 describe("automation publication tool inputs", () => {
+  it("keeps approval and folder feedback safeguards for a plugin with no declared effect", () => {
+    const { effect: _effect, ...plugin } = operation;
+    const draft = definition({ query: { kind: "literal", value: "invoice" } },
+      { kind: "literal", value: "Checked" });
+    expect(validate(draft, plugin)).toEqual([]);
+    expect(validate(draft, { ...plugin, approval: "always" })).toMatchObject([
+      { code: "automation_approval_required" },
+    ]);
+    const folder: AutomationRevision = { ...draft,
+      trigger: { kind: "folder", checkEveryMs: 1_000, minimumEligibleFiles: 1 },
+      source: { sourceId: "inbox", location: { kind: "runtime_path", path: "/workspace/inbox" }, mode: "per_file",
+        maxBatchFiles: 1, includePatterns: [], excludePatterns: [], recursive: false, includeExisting: false },
+    };
+    expect(validate(folder, plugin)).toMatchObject([{ code: "automation_source_exclusions_required" }]);
+    expect(validate({ ...folder, source: { ...folder.source!, excludePatterns: ["out/**"] } }, plugin)).toEqual([]);
+  });
+
   it("rejects an operation selected without its required inputs", () => {
     expect(validate(definition({}))).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: "automation_tool_input_missing", path: "nodes.record.controls.query" }),

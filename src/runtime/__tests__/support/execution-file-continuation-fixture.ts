@@ -16,7 +16,7 @@ export async function fileContinuationFixture(auxiliaryEffect: RoleCapabilityDec
     descriptor("document.write", "mutation", true), descriptor("dependency.operation", auxiliaryEffect),
     descriptor("dependency.second", "observation"),
   ];
-  const execute = vi.fn(async () => ({ outcome: "succeeded" as const, observedEffect: "mutation" as const,
+  const execute = vi.fn(async () => ({ outcome: "succeeded" as const,
     summary: "Original write completed.", exactResult: exactSuccess() }));
   const restore = vi.fn(async (input: { controls: Record<string, unknown> }, snapshot: unknown) => ({
     acceptedControls: input.controls, actionFingerprint: (snapshot as { fingerprint: string }).fingerprint,
@@ -50,27 +50,26 @@ export async function fileContinuationFixture(auxiliaryEffect: RoleCapabilityDec
   }
 
   async function settle(executionId: string, exactResult: CapabilityAdapterResult = exactSuccess(), failed = false) {
-    const execution = ledger.current().state.capabilityExecutions.find((entry) => entry.executionId === executionId)!;
     const result = await transactions.settleCapabilityExecution({ expectedHead: ledger.current(), callId: call().callId,
-      executionId, outcome: failed ? "failed" : "succeeded", observedEffect: failed ? "none" :
-        execution.declaredEffect === "observation" ? "observation" : "mutation",
+      executionId, outcome: failed ? "failed" : "succeeded",
       summary: failed ? "File author requested an auxiliary tool." : "Auxiliary operation settled.", exactResult });
     if (!result.ok) throw new Error(`fixture_settle_failed:${result.issueCode}`);
   }
 
-  async function handoff(ids = ["dependency.operation"], path = "report.txt", steeringVersion = 0) {
+  async function handoff(ids = ["dependency.operation"], path = "report.txt", steeringVersion = 0,
+    writer = "document.write", declaredEffect?: RoleCapabilityDeclaredEffect) {
     const attempt = call().activationCount;
     const selection = (capabilityId: string) => ({ capabilityId, selectionControls: { path: "dependency.txt" } });
     const decision = ids.length === 1 ? { action: "invoke_capability", ...selection(ids[0]!) }
       : { action: "invoke_capabilities", invocations: ids.map(selection) };
-    const executionId = await begin("document.write", path);
+    const executionId = await begin(writer, path, declaredEffect);
     await settle(executionId, {
       kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: false,
       payload: { kind: "runtime_capability_rejection_v1", authority: "runtime", status: "rejected",
         stage: "before_external_execution", code: FILE_PAYLOAD_TOOL_REQUESTED,
         message: "File author requested an auxiliary capability.", fileAuthoringContinuation: {
           kind: FILE_PAYLOAD_TOOL_HANDOFF, invocationAttempt: attempt, steeringVersion,
-          pending: { capabilityId: "document.write", controls: { path }, authoringObjective: "Write the accepted report." },
+          pending: { capabilityId: writer, controls: { path }, authoringObjective: "Write the accepted report." },
           toolDecision: JSON.stringify({ decision }),
         } },
     }, true);

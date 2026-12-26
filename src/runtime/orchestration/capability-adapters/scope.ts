@@ -48,7 +48,7 @@ export function projectCapabilityCatalogGroups(
         capabilityId: descriptor.capabilityId,
         summary: descriptor.summary,
       });
-      group.effects.add(descriptor.effect);
+      if (descriptor.effect) group.effects.add(descriptor.effect);
       groups.set(groupId, group);
     }
   }

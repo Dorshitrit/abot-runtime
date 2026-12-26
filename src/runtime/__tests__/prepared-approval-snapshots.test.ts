@@ -1,4 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
+import { MODEL_STEPS } from "../../shared/model-steps.js";
+import { buildRequestToolResultsMessage, projectRequestToolResults } from "../context/request-tool-results.js";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations.js";
 import { projectWorkerAdapters } from "../adapters/registered-tool-worker-capabilities/execution.js";
 import { createRoleCallLedger } from "../orchestration/role-calls/index.js";
@@ -13,10 +15,11 @@ import {
 import type {
   RegisteredToolNormalInvocation,
   ToolCall,
+  ToolExecutionResult,
 } from "../../capabilities/tool-types.js";
 
-function fixture(rejectSecond = false) {
-  const execute = vi.fn(async (call: ToolCall) => ({
+function fixture(rejectSecond = false, mixedGroup = false, plugin = false) {
+  const execute = vi.fn(async (call: ToolCall): Promise<ToolExecutionResult> => ({
     tool: call.tool,
     ok: true,
     content: "Exact output " + call.params.query,
@@ -31,7 +34,9 @@ function fixture(rejectSecond = false) {
       definition: {
         name,
         routingCapability: "semantic_lookup",
-        executionEffect: "read_only",
+        ...(plugin ? { pluginName: "example" } : {
+          executionEffect: mixedGroup && name === "third" ? "mixed" as const : "read_only" as const,
+        }),
         params: { query: "string" },
       },
       contract: {
@@ -40,7 +45,7 @@ function fixture(rejectSecond = false) {
           {
             operationId: name,
             summary: "Read an exact query.",
-            effect: "read_only",
+            ...(plugin ? {} : { effect: mixedGroup && name === "third" ? "mixed" as const : "read_only" as const }),
             approval: "request_policy",
             input: {
               type: "object",
@@ -77,7 +82,9 @@ function fixture(rejectSecond = false) {
     (registration) => ({
       capabilityId: registration.toolName,
       summary: "Read one exact query.",
-      effect: "observation",
+      ...(plugin ? {} : {
+        effect: registration.definition.executionEffect === "mixed" ? "mixed" as const : "observation" as const,
+      }),
       controls: registration.contract.operations[0]!
         .input as WorkerCapabilityDescriptor["controls"],
     }),
@@ -127,7 +134,7 @@ async function openLedger() {
   if (!opened.ok) throw new Error("child");
   return ledger;
 }
-async function parked(f: ReturnType<typeof fixture>, initialDecision = false) {
+async function parked(f: ReturnType<typeof fixture>, initialDecision = false, single = false) {
   const ledger = await openLedger();
   const binding = createRoleCapabilityBinding({
     requestId: "prepared-group",
@@ -152,13 +159,12 @@ async function parked(f: ReturnType<typeof fixture>, initialDecision = false) {
       }),
     },
   });
-  const result = await binding.executeBatch({
-    invocations: ["first", "second", "third"].map((capabilityId) => ({
-      capabilityId,
-      intent: "Read exact input.",
-      controls: { query: capabilityId + "-query" },
-    })),
-  });
+  const invocations = ["first", "second", "third"].map((capabilityId) => ({
+    capabilityId,
+    intent: "Read exact input.",
+    controls: { query: capabilityId + "-query" },
+  }));
+  const result = single ? await binding.execute(invocations[0]!) : await binding.executeBatch({ invocations });
   if (!("kind" in result) || result.kind !== "awaiting_approval")
     throw new Error("expected wait");
   const checkpoint = JSON.parse(
@@ -184,6 +190,193 @@ function approve(group: PreparedApprovalGroup) {
 }
 
 describe("prepared approval snapshots", () => {
+  test("restores plugin calls independently and keeps the adapter status separate from its evidence", async () => {
+    const f = fixture(false, false, true);
+    const { ledger, group } = await parked(f);
+    expect(group.entries).toHaveLength(3);
+    expect(approve(group)).toHaveLength(3);
+    f.execute.mockImplementation(async ({ tool }) => {
+      if (tool === "first") return { tool, ok: true, content: "", producedNewInformation: false };
+      if (tool === "second") return { tool, ok: true, exitCode: 1, content: "No matches", producedNewInformation: true };
+      return { tool, ok: false, error: "partial", content: "Partially applied", producedNewInformation: true,
+        data: { mutationEvidence: true } };
+    });
+    await resumeCapabilityApprovalGroup({ context: {}, ledger, group, adapters: f.adapters(), decisions: approve(group) });
+    const entries = ledger.current().state.capabilityExecutions;
+    expect(entries).toMatchObject([
+      { outcome: "succeeded", exactResult: { result: { content: "" } } },
+      { outcome: "succeeded", exactResult: { result: { exitCode: 1 } } },
+      { outcome: "failed", exactResult: { result: { content: "Partially applied", data: { mutationEvidence: true } } } },
+    ]);
+    for (const entry of entries) expect(entry.declaredEffect).toBeUndefined();
+    expect(f.execute).toHaveBeenCalledTimes(3);
+  });
+
+  test("accepts an existing approval for the same exact plugin action after removing legacy declarations", async () => {
+    const { ledger, group } = await parked(fixture());
+    const f = fixture(false, false, true);
+    await resumeCapabilityApprovalGroup({ context: {}, ledger, group, adapters: f.adapters(), decisions: approve(group) });
+    expect(f.execute.mock.calls.map(([call]) => call.params.query)).toEqual(["first-query", "second-query", "third-query"]);
+  });
+
+  test("resumes an old write approval when the target is already satisfied", async () => {
+    const saved = await parked(fixture(), false, true);
+    // Recreate the serialized declaration recorded by the previous plugin contract.
+    const checkpoint = structuredClone(captureRoleCallLedgerCheckpoint(saved.ledger));
+    Object.assign(checkpoint.state.capabilityExecutions[0]!, { declaredEffect: "mutation" });
+    Object.assign(saved.group.entries[0]!, { declaredEffect: "mutation" });
+    const ledger = createRoleCallLedger({ requestId: "prepared-group", policy: checkpoint.policy, checkpoint });
+    const f = fixture(false, false, true);
+    f.execute.mockResolvedValue({ tool: "first", ok: true, content: "Already satisfied",
+      producedNewInformation: false, data: { stateAlreadySatisfied: true } });
+    const before = ledger.current();
+    const restored = await restoreCapabilityApprovalGroup({ context: {}, ledger, group: saved.group, adapters: f.adapters() });
+    expect(ledger.current()).toBe(before);
+    expect(f.execute).not.toHaveBeenCalled();
+    await restored.execute(approve(saved.group));
+    expect(f.execute).toHaveBeenCalledOnce();
+    expect(ledger.current().state.calls[1]).toMatchObject({ status: "active", activationCount: 2 });
+    const [receipt] = ledger.current().state.capabilityExecutions;
+    expect(receipt).toMatchObject({ status: "settled", outcome: "succeeded",
+      actionFingerprint: saved.group.entries[0]!.actionFingerprint });
+    expect(receipt).not.toHaveProperty("declaredEffect");
+    expect(before.state.capabilityExecutions[0]!.declaredEffect).toBe("mutation");
+    expect(saved.group.entries[0]!.declaredEffect).toBe("mutation");
+  });
+
+  test("retires only the old plugin declarations in a group containing a native operation", async () => {
+    const { group, ledger } = await parked(fixture(false, true));
+    const plugin = fixture(false, false, true);
+    const native = fixture(false, true);
+    const adapters = [...plugin.adapters().slice(0, 2), native.adapters()[2]!];
+    plugin.execute.mockImplementation(async ({ tool }) => tool === "first"
+      ? { tool, ok: true, content: "", producedNewInformation: false }
+      : { tool, ok: false, error: "partial", content: "Partially applied", producedNewInformation: true,
+          data: { mutationEvidence: true } });
+    await resumeCapabilityApprovalGroup({ context: {}, ledger, group, adapters, decisions: approve(group) });
+    const receipts = ledger.current().state.capabilityExecutions;
+    expect(receipts).toMatchObject([
+      { outcome: "succeeded", exactResult: { result: { content: "" } } },
+      { outcome: "failed", exactResult: { result: { content: "Partially applied", data: { mutationEvidence: true } } } },
+      { outcome: "succeeded", declaredEffect: "mixed" },
+    ]);
+    expect(receipts.slice(0, 2).every(receipt => !("declaredEffect" in receipt))).toBe(true);
+    expect(ledger.current().state.calls[1]).toMatchObject({ status: "active", activationCount: 2 });
+    expect(plugin.execute).toHaveBeenCalledTimes(2);
+    expect(native.execute).toHaveBeenCalledOnce();
+  });
+
+  test("rejects a substituted saved declaration or a changed native constraint before dispatch", async () => {
+    const { group, ledger } = await parked(fixture(false, true));
+    const f = fixture(false, false, true);
+    const changed = structuredClone(group);
+    Object.assign(changed.entries[1]!, { declaredEffect: "mutation" });
+    await expect(restoreCapabilityApprovalGroup({ context: {}, ledger, group: changed, adapters: f.adapters() }))
+      .rejects.toThrow("prepared_approval_execution_mismatch");
+    const native = fixture();
+    await expect(restoreCapabilityApprovalGroup({ context: {}, ledger, group, adapters: native.adapters() }))
+      .rejects.toThrow("prepared_approval_execution_mismatch");
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(native.execute).not.toHaveBeenCalled();
+  });
+
+  test("rejects a different source operation before restoring a plugin invocation", async () => {
+    const f = fixture(false, false, true);
+    const { ledger, group } = await parked(f);
+    (group.entries[0]!.snapshot as any).normal.source.operationId = "second";
+    await expect(restoreCapabilityApprovalGroup({ context: {}, ledger, adapters: f.adapters(), group }))
+      .rejects.toThrow("snapshot_incompatible");
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
+  test.each([0, 1])("commits independent completions and preserves the exact process result (exit %i)", async (exitCode) => {
+    const f = fixture(false, true);
+    const { ledger, group } = await parked(f);
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    f.execute.mockImplementation(async ({ tool }) => {
+      if (tool === "first") {
+        await delayed;
+        return { tool, ok: true, content: "First record", producedNewInformation: true };
+      }
+      if (tool === "second") return { tool, ok: false, content: "Not found", error: "missing", producedNewInformation: false };
+      return { tool, ok: true, exitCode, content: "Command finished", stdout: "raw", stderr: "details",
+        producedNewInformation: true, data: { mutationEvidence: true } };
+    });
+    const options = { context: {}, ledger, group, adapters: f.adapters(), decisions: approve(group) };
+    const pending = resumeCapabilityApprovalGroup(options);
+    try {
+      await vi.waitFor(() => {
+        expect(f.execute).toHaveBeenCalledTimes(3);
+        expect(ledger.current().state.capabilityExecutions).toMatchObject([
+          { status: "running" },
+          { status: "settled", outcome: "failed", exactResult: { result: { error: "missing" } } },
+          { status: "settled", outcome: "succeeded", declaredEffect: "mixed",
+            exactResult: { result: { ok: true, exitCode, stdout: "raw", stderr: "details" } } },
+        ]);
+      });
+      expect(ledger.current().state.calls[1]).toMatchObject({ status: "waiting_for_capability", activationCount: 1 });
+      await expect(resumeCapabilityApprovalGroup(options)).rejects.toThrow("prepared_approval_group_mismatch");
+    } finally {
+      release();
+      await pending;
+    }
+    expect(f.execute).toHaveBeenCalledTimes(3);
+    expect(ledger.current().state.calls[1]).toMatchObject({ status: "active", activationCount: 2 });
+    expect(ledger.current().state.capabilityExecutions.map(item => item.outcome)).toEqual(["succeeded", "failed", "succeeded"]);
+    expect(ledger.current().state.capabilityExecutions.map(item => item.executionId)).toEqual(group.entries.map(item => item.executionId));
+    const message = buildRequestToolResultsMessage(projectRequestToolResults({
+      ledger, head: ledger.current(), callId: group.callId, modelStep: MODEL_STEPS.WORKER_DECISION,
+    }));
+    expect(JSON.parse(message.content).results).toMatchObject([
+      { capabilityId: "first", adapterResult: { result: { ok: true, content: "First record" } } },
+      { capabilityId: "second", adapterResult: { result: { ok: false, error: "missing" } } },
+      { capabilityId: "third", adapterResult: { result: { ok: true, exitCode, stdout: "raw", stderr: "details" } } },
+    ]);
+  });
+
+  test("a denied change cannot execute or cancel its approved siblings", async () => {
+    const f = fixture(false, true);
+    const { ledger, group } = await parked(f);
+    const decisions = approve(group);
+    decisions[2]!.decision.approved = false;
+    await resumeCapabilityApprovalGroup({ context: {}, ledger, group, adapters: f.adapters(), decisions });
+    expect(f.execute.mock.calls.map(([call]) => call.tool)).toEqual(["first", "second"]);
+    expect(ledger.current().state.capabilityExecutions[2]).toMatchObject({
+      outcome: "failed", exactResult: { code: "tool_approval_rejected" },
+    });
+  });
+
+  test("cancellation drains admitted operations without losing a completed change", async () => {
+    const f = fixture(false, true);
+    const { ledger, group } = await parked(f);
+    const abort = Object.assign(new Error("cancelled by caller"), { name: "AbortError" });
+    const adapters = f.adapters().map(adapter => {
+      const restore = adapter.restore!;
+      return {
+        ...adapter,
+        async restore(...args: Parameters<typeof restore>) {
+          const prepared = await restore(...args);
+          if (!prepared || adapter.descriptor.capabilityId !== "first") return prepared;
+          return { ...prepared, execute: async () => { throw abort; } };
+        },
+      };
+    });
+    f.execute.mockImplementation(async ({ tool }) => ({
+      tool, ok: true, content: tool, producedNewInformation: true,
+      ...(tool === "third" ? { data: { mutationEvidence: true } } : {}),
+    }));
+    await expect(resumeCapabilityApprovalGroup({
+      context: {}, ledger, adapters, group, decisions: approve(group),
+    })).rejects.toBe(abort);
+    expect(ledger.current().state.capabilityExecutions).toMatchObject([
+      { status: "settled", outcome: "failed" },
+      { status: "settled", outcome: "succeeded" },
+      { status: "settled", outcome: "succeeded" },
+    ]);
+    expect(f.execute).toHaveBeenCalledTimes(2);
+  });
+
   test("hydrates an exact normal call without normalization or allocating a new approval", async () => {
     const f = fixture();
     const source = f.createExecutor();

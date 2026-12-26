@@ -1,11 +1,15 @@
-import { describe, expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import postcss from "postcss";
+import { describe, expect, test, vi } from "vitest";
 import { createConversationReasoning } from "../../web-ui/app/components/conversation-reasoning.js";
 import { ContextElement } from "./support/composer-context-window-dom.js";
 
 type Disclosure = ContextElement & { open: boolean; inert: boolean };
 
 function setup() {
+  const reducedMotion = { matches: false };
   const documentRoot = {
+    defaultView: { matchMedia: () => reducedMotion },
     createElement: (tag: string) => Object.assign(new ContextElement(tag), {
       open: false,
       inert: false,
@@ -17,10 +21,66 @@ function setup() {
     view.beginRender([message]);
     return view.createNode(message) as unknown as Disclosure;
   };
-  return { view, message, render };
+  return { view, message, render, reducedMotion };
 }
 
 describe("conversation reasoning disclosure", () => {
+  test("clips the top of a full-height body in the collapsed two-line window", () => {
+    const url = new URL("../../web-ui/app/styles/26-message-content.css", import.meta.url);
+    const css = postcss.parse(readFileSync(url, "utf8"));
+    const styles: Record<string, Record<string, string>> = {};
+    css.walkRules((rule) => {
+      const props = styles[rule.selector] ??= {};
+      rule.walkDecls(({ prop, value }) => { props[prop] = value; });
+    });
+    const closed = ".conversation-reasoning:not([open])";
+    expect(styles[`${closed} > summary`]).toMatchObject({
+      display: "flex", "flex-direction": "column", "justify-content": "flex-end",
+      "max-height": "2lh", overflow: "clip",
+    });
+    expect(styles[`${closed} .thinking-body`]).toMatchObject({ flex: "none" });
+    expect(styles[`${closed} .thinking-body`]).not.toHaveProperty("-webkit-line-clamp");
+  });
+
+  test("animates only upward overflow, caps bursts and stops on expansion", () => {
+    const { view, message, render, reducedMotion } = setup();
+    const node = render();
+    const summary = Object.assign(node.children[0], { clientHeight: 44 });
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }));
+    const content = Object.assign(summary.children[0], { animate });
+    // Simulate layout before and after each Markdown replacement.
+    const top = vi.fn(() => 0);
+    Object.defineProperty(content, "offsetTop", { get: top });
+    function append(before: number, after: number) {
+      top.mockReset().mockReturnValueOnce(before).mockReturnValueOnce(after);
+      message.thinkingText += " More detail";
+      view.update([message]);
+    }
+    append(2, 2);
+    append(-18, 2);
+    expect(animate).not.toHaveBeenCalled();
+    append(2, -18);
+    expect(animate).toHaveBeenCalledWith([
+      { transform: "translateY(20px)" }, { transform: "translateY(0)" },
+    ], expect.any(Object));
+    append(-18, -100);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(animate).toHaveBeenLastCalledWith([
+      { transform: "translateY(22px)" }, { transform: "translateY(0)" },
+    ], expect.any(Object));
+    node.open = true;
+    node.dispatch("toggle");
+    expect(cancel).toHaveBeenCalledTimes(2);
+    append(-100, -120);
+    node.open = false;
+    node.dispatch("toggle");
+    reducedMotion.matches = true;
+    append(-120, -140);
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(summary.getAttribute("aria-label")).toBe(message.thinkingText);
+  });
+
   test("the text is the native disclosure, with no separate control or title", () => {
     const { render, message } = setup();
     const node = render();

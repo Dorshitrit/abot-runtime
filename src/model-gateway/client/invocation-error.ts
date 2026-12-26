@@ -22,7 +22,7 @@ export class ModelGatewayInvocationError extends Error {
 
 /** A provider-reported cutoff on a stream that requires a completed response. */
 export class ModelGatewayOutputLimitError extends ModelGatewayInvocationError {
-  constructor(message: string) {
+  constructor(message: string, readonly providerCompletionReason: "max_output_tokens" | "model_context_window_exceeded" = "max_output_tokens") {
     super("stream", message);
     this.name = "ModelGatewayOutputLimitError";
   }

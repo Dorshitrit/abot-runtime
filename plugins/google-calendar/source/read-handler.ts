@@ -23,8 +23,7 @@ export function createCalendarHandler(root: string, identity: string, tool: stri
       const content = evidence.operation === "suggest_time" && !evidence.availabilityCheckedForAll
         ? "Google could not check every requested attendee. Suggestions cover only the checked calendars."
         : "Google Calendar returned the available data for this read.";
-      return successResult({ content, data: { ...evidence, authority: "untrusted_calendar_content",
-        observationMeta: { kind: "volatile_external", carryPolicy: "never" } } }, context.resultBudget);
+      return successResult({ content, data: { ...evidence, authority: "untrusted_calendar_content" } }, context.resultBudget);
     } catch (error) {
       if (context.abortSignal?.aborted) return failureResult({ errorCode: "calendar_cancelled", message: "Calendar read cancelled.", interruption: "aborted" });
       if (timeout.aborted) return failureResult({ errorCode: "calendar_timeout", message: "The Calendar read timed out." });

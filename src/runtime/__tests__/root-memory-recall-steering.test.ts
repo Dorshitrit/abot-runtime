@@ -123,7 +123,6 @@ function createRecallAfterChildHarness(options: Parameters<typeof createMemoryRe
     classifyProcedure: () => ({ requiresProcedure: true }),
     delegate: () => ({ action: "invoke_role", roleId: "worker", objective: "Check whether the saved preference is needed." }),
     decide(input) {
-      if (supervisorFormatName(input) === "supervisor_working_directory") return JSON.stringify({ workingDirectory: "." });
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "The current request requires the saved preference.";
       expect(supervisorFormatName(input)).toBe("supervisor_decision_with_memory_candidates");

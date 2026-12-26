@@ -1,4 +1,5 @@
 import { projectCheckpointContinuation } from "./semantic-compaction/continuation-projection.js";
+import { childResultSourceMessage } from "./child-own-execution-closing.js";
 import { buildCheckpointMessage, type CheckpointProjectionOptions } from "./semantic-compaction/checkpoint-message.js";
 import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./semantic-compaction/evidence-scope.js";
 import { readOperationSupervisionEvidenceBinding } from "./operation-supervision-evidence-binding.js";
@@ -211,7 +212,7 @@ function resolveMessageSources(
     const resultRef = readNonEmptyString(record.resultRef);
     return resultRef
       ? Object.freeze([
-          createMessageSource(`child-result:${resultRef}`, message),
+          createMessageSource(`child-result:${resultRef}`, childResultSourceMessage(message)),
         ])
       : Object.freeze([]);
   }

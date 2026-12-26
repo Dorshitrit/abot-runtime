@@ -1,10 +1,14 @@
 # EXEC
 
+Only `command` is required to start a process. Omitting `cwd` is equivalent to `cwd: "."` for approval and execution. Older plugin versions require the explicit `"."`. Each command starts fresh. To create a directory, start in its existing parent. An unavailable explicit directory prevents the command from starting.
+
+Each plugin instance admits up to four active commands per session, including commands still starting. Further starts wait in arrival order for a free slot. The wait counts against the configured yield interval and hard timeout. If the wait expires, `exec_process_limit_reached` means the command never started. A running command keeps its slot until it settles. Waiting and cancelling an existing process use no additional slot.
+
 With command isolation off, EXEC runs trusted, non-interactive commands on the Runtime host. Linux/macOS and WSL use `/bin/bash -lc`; native Windows uses the system Windows PowerShell with no profile or visible console window. Companion routing belongs to SYSTEM.
 
-The existing `exec`, `exec_wait`, and `exec_cancel` operations retain their exact-action approvals, request/session ownership, output cursors, retained output and time limits. Relative directories use the same agent-work root as filesystem; `workspace/...` uses the workspace, and absolute directories keep their explicit meaning. Commands run with the Runtime user's permissions; the directory is not a sandbox.
+The existing `exec`, `exec_wait`, and `exec_cancel` operations retain their exact-action approvals, request/session ownership, output cursors, retained output and time limits. Relative directories use the request's agent-work root; `workspace/...` uses the workspace, and absolute directories keep their explicit meaning. Commands run with the Runtime user's permissions; the directory is not a sandbox.
 
-With command isolation enabled, EXEC runs Linux Bash on a filtered copy of the selected project or the configured `agentWorkDir`. The caller can choose a directory within that workspace. A missing or unverified sandbox blocks execution. `appliedFiles` counts file operations synced to the source folder. Empty directories sync too. Changes can overwrite concurrent edits and persist after a nonzero exit. If a general conversation needs a temporary workspace, `workspace.temporary` is true and `changeSetId` identifies a downloadable snapshot.
+With command isolation enabled, EXEC runs Linux Bash on a filtered copy of the selected project or the configured `agentWorkDir`. The caller can choose a directory within that workspace. A missing or unverified sandbox blocks execution. `appliedFiles` counts file operations synced to the source folder. When the host confirms directory creation or removal, `workspace.directoriesChanged` is true. This lets a silent command report a change even for an empty directory. Older hosts omit the field. Changes can overwrite concurrent edits and persist after a nonzero exit. If a general conversation needs a temporary workspace, `workspace.temporary` is true and `changeSetId` identifies a downloadable snapshot.
 
 ## Windows process lifetime with isolation off
 

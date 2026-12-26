@@ -11,7 +11,7 @@ import { buildSupervisorMemoryConfiguredGuidance } from "../steps/supervisor-dec
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 import {
   CHILD_FACT, createSupervisorMemoryFusionFixture, isAfterChildRouting, MEMORY_KNOWLEDGE,
-  MEMORY_PROPOSAL, memoryFusionCapsules, memoryFusionFormat, RAW_ANSWER,
+  MEMORY_PROPOSAL, memoryFusionCapsules, memoryFusionFormat, memoryFusionSourceRef, RAW_ANSWER,
 } from "./support/supervisor-memory-fusion-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -103,7 +103,7 @@ test("steering discards the stale fused candidate and rebinds the accepted candi
     return { text: JSON.stringify({ decision: { action: "respond", memoryCandidates: [{
       ...MEMORY_PROPOSAL,
       content: routingCalls === 1 ? "STALE_CANDIDATE" : "The user now prefers detailed answers.",
-      explicitRequestQuote: routingCalls === 1 ? null : steering,
+      explicitlyRequested: routingCalls > 1, sourceRef: routingCalls === 1 ? null : memoryFusionSourceRef(input, 1),
     }] } }), meta: {} };
   });
   const result = await runRequestRunner(f.request);

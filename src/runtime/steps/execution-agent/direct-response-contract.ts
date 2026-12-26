@@ -1,3 +1,5 @@
+import type { ConversationMemoryAuthoringContext } from "../../long-term-memory/conversation-authoring/context.js";
+import { chatChangeFields } from "../../long-term-memory/conversation-authoring/chat-change.js";
 import type {
   ExecutionAgentDecisionContractOptions,
   ExecutionAgentDecisionValidationIssue,
@@ -16,8 +18,10 @@ export function directResponseVariants(
   maxLength: number | undefined,
   presentation: Record<string, unknown>,
   memoryAuthoring = false,
+  context?: ConversationMemoryAuthoringContext,
 ): Record<string, unknown>[] {
   if (!isDirectResponseLimit(maxLength)) return [];
+  const fields = memoryAuthoring ? chatChangeFields(context) : {};
   return [
     {
       type: "object",
@@ -26,13 +30,13 @@ export function directResponseVariants(
         action: { type: "string", enum: ["respond"] },
         response: { type: "string", minLength: 1, maxLength },
         ...(memoryAuthoring
-          ? { memoryCandidates: conversationMemoryCandidatesSchema }
+          ? { memoryCandidates: conversationMemoryCandidatesSchema, ...fields }
           : {}),
         ...presentation,
       },
       required: [
         "action", "response",
-        ...(memoryAuthoring ? ["memoryCandidates"] : []),
+        ...(memoryAuthoring ? ["memoryCandidates", ...Object.keys(fields)] : []),
         ...Object.keys(presentation),
       ],
     },
@@ -85,7 +89,7 @@ export function parseDirectResponseMemoryCandidates(
 ): readonly MemoryCandidate[] | undefined {
   if (!authoring) return undefined;
   return parseConversationMemoryCandidates(
-    record.memoryCandidates, authoring.context,
+    record.memoryCandidates, authoring.context, record.memoryChange,
   );
 }
 

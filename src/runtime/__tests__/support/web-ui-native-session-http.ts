@@ -108,6 +108,7 @@ export async function createNativeSessionHttpFixture() {
   });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
+    origin,
     connectRealtime(client: WebSocket): void {
       backend.handleRealtimeConnection(client);
     },

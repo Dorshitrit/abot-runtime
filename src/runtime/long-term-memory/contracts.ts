@@ -1,3 +1,4 @@
+import type { ChatMemoryChange } from "./chat-change.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { OutputStopReason } from "../../shared/completion-disposition.js";
 import type { LongTermMemoryManagementService } from "./management/contracts.js";
@@ -35,10 +36,16 @@ export type MemoryCandidate = Readonly<{
   assessment?: ConversationMemoryAssessment;
 }>;
 
+/** Local to the accepted authoring attempt. Only accepted facts are iterable. */
+export type AuthoredMemoryCandidates = readonly MemoryCandidate[] & Readonly<{
+  rejectedExplicitSave?: true;
+  memoryChange?: ChatMemoryChange;
+}>;
+
 export type RootAuthoredResponse = Readonly<{
   finalResponse: string;
   outputStopReason?: OutputStopReason;
-  memoryCandidates: readonly MemoryCandidate[];
+  memoryCandidates: AuthoredMemoryCandidates;
 }>;
 
 export type LongTermMemoryProvenance =
@@ -53,6 +60,12 @@ export type LongTermMemoryProvenance =
       source: "web_ui" | "management_api";
     }>;
 
+export type ConversationMemoryWrite = Readonly<{
+  sessionId: string;
+  requestId: string;
+  action: "created" | "updated";
+}>;
+
 export type LongTermMemoryRecord = Readonly<{
   id: string;
   content: string;
@@ -64,7 +77,12 @@ export type LongTermMemoryRecord = Readonly<{
   automaticManagement?: "allowed" | "protected";
   reconsiderAt?: string | null;
   observationSources?: readonly ObservationMemorySource[];
+  /** Private attribution of the current content, independent of its original provenance. */
+  conversationWrite?: ConversationMemoryWrite;
 }>;
+
+export type MemoryRecordWithConversationWrite = LongTermMemoryRecord &
+  Readonly<{ conversationWrite: ConversationMemoryWrite; position: number }>;
 
 export type MemoryVectorIndexEntry = Readonly<{
   memoryId: string;
@@ -152,8 +170,22 @@ export type LongTermMemoryRequestContext = Readonly<{
   onEvent?: (name: string, extra?: Record<string, unknown>) => void;
 }>;
 
+export type SessionMemoryReport = Readonly<{
+  items: readonly Readonly<{
+    id: string;
+    text: string;
+    position: number;
+    requestId: string;
+    action: ConversationMemoryWrite["action"];
+  }>[];
+  pendingRequestIds: readonly string[];
+  failedRequestIds: readonly string[];
+  deletedRequestIds?: readonly string[];
+}>;
+
 export type LongTermMemoryService = Readonly<{
   enabled: boolean;
+  getSessionMemoryReport?(sessionId: string): Promise<SessionMemoryReport>;
   retention?: MemoryRetentionLifecycle;
   subscribeChanges?(listener: () => void): () => void;
   learning?: LearningMemoryService;
@@ -178,6 +210,8 @@ export type LongTermMemoryService = Readonly<{
   scheduleCandidates(
     input: Readonly<{
       candidates: readonly MemoryCandidate[];
+      rejectedExplicitSave?: true;
+      memoryChange?: ChatMemoryChange;
       context: Readonly<{
         requestId: string;
         sessionId: string;

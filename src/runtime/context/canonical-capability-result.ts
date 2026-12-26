@@ -1,3 +1,4 @@
+import { legacyExecutionFingerprintFields, storedExactResult } from "../orchestration/role-calls/checkpoint-fingerprints.js";
 import { isValidSettledCapabilityText } from "../orchestration/role-calls/reducer-primitives.js";
 import {
   isRoleCapabilityId,
@@ -8,8 +9,8 @@ import {
   type RoleCapabilityExecution,
   type RoleCapabilityDeclaredEffect,
   type RoleCapabilityExecutionOutcome,
-  type RoleCapabilityObservedEffect,
 } from "../orchestration/role-calls/index.js";
+import { projectResultSummary } from "../orchestration/capability-adapters/result-content.js";
 import { normalizeCapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
 import { projectAcceptedCapabilityAction } from "./accepted-capability-action.js";
 import type { RequestToolResult } from "./request-tool-results.js";
@@ -18,8 +19,11 @@ import type { RequestToolResult } from "./request-tool-results.js";
 export function projectCanonicalRequestToolResult(
   head: RoleCallLedgerHead,
   execution: RoleCapabilityExecution,
+  projection: "visible" | "storage" = "visible",
 ): Extract<RequestToolResult, { adapterResult: unknown }> {
-  const exactResult = normalizeCapabilityAdapterResult(execution.exactResult);
+  const exactResult = normalizeCapabilityAdapterResult(
+    projection === "storage" ? storedExactResult(execution) : execution.exactResult,
+  );
   if (
     execution.status !== "settled" ||
     typeof execution.executionId !== "string" ||
@@ -29,9 +33,8 @@ export function projectCanonicalRequestToolResult(
     !Number.isSafeInteger(execution.invocationAttempt) ||
     execution.invocationAttempt < 1 ||
     !isRoleCapabilityId(execution.capabilityId) ||
-    !isDeclaredEffect(execution.declaredEffect) ||
+    (execution.declaredEffect !== undefined && !isDeclaredEffect(execution.declaredEffect)) ||
     !isOutcome(execution.outcome) ||
-    !isObservedEffect(execution.observedEffect) ||
     !isValidSettledCapabilityText(execution, ROLE_CALL_RESULT_MAX_LENGTH) ||
     !isValidReferences(execution.references) ||
     !exactResult.ok
@@ -43,9 +46,9 @@ export function projectCanonicalRequestToolResult(
     callId: execution.callId,
     invocationAttempt: execution.invocationAttempt,
     capabilityId: execution.capabilityId,
-    declaredEffect: execution.declaredEffect,
+    ...(execution.declaredEffect ? { declaredEffect: execution.declaredEffect } : {}),
     outcome: execution.outcome,
-    observedEffect: execution.observedEffect,
+    ...(projection === "storage" ? legacyExecutionFingerprintFields(execution) : {}),
     ...(execution.assessment ? { assessment: execution.assessment } : {}),
     ...(execution.references
       ? { references: Object.freeze([...execution.references]) }
@@ -59,6 +62,15 @@ export function projectCanonicalRequestToolResult(
   });
 }
 
+/** The cross-role view shared by live context, compaction and conversation history. */
+export function projectToolResultReceipt(
+  canonical: ReturnType<typeof projectCanonicalRequestToolResult>,
+  execution: RoleCapabilityExecution,
+): RequestToolResult {
+  const { adapterResult: _adapter, assessment: _assessment, acceptedAction: _action, ...receipt } = canonical;
+  return Object.freeze({ ...receipt, summary: projectResultSummary(execution) });
+}
+
 function isDeclaredEffect(
   value: unknown,
 ): value is RoleCapabilityDeclaredEffect {
@@ -67,17 +79,6 @@ function isDeclaredEffect(
 
 function isOutcome(value: unknown): value is RoleCapabilityExecutionOutcome {
   return value === "succeeded" || value === "failed";
-}
-
-function isObservedEffect(
-  value: unknown,
-): value is RoleCapabilityObservedEffect {
-  return (
-    value === "none" ||
-    value === "observation" ||
-    value === "mutation" ||
-    value === "indeterminate"
-  );
 }
 
 function isValidReferences(

@@ -16,7 +16,6 @@ import {
   REQUEST_PROMPT,
   recallCapsules,
   RECALL_QUERY,
-  type RecallModelInput,
 } from "./support/memory-recall-runner.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 
@@ -27,11 +26,6 @@ const WORKER_RESULT =
   "The owner controls canonical state; the adapter executes effects.";
 const PLANNER_RESULT = "The Worker explained the requested distinction.";
 const REVIEWER_SUMMARY = "The bounded explanation is complete.";
-
-function isWorkingDirectoryCall(input: RecallModelInput): boolean {
-  if (typeof input.format !== "object") return false;
-  return input.format?.name === "supervisor_working_directory";
-}
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => {
@@ -58,9 +52,7 @@ test.each([false, true])(
       retrieve: async () => ({ available: true, records: [MEMORY_RECORD],
         message: projectLongTermMemoryMessage([MEMORY_RECORD])! }),
       onInput(input) {
-        const isRootDecision =
-          input.modelStep === "supervisor.decision" &&
-          !isWorkingDirectoryCall(input);
+        const isRootDecision = input.modelStep === "supervisor.decision";
         const isRootResponse =
           input.modelStep === "supervisor.response" && !input.format;
         if (isRootDecision && recallCapsules(input).length > 0) {
@@ -141,9 +133,6 @@ test.each([false, true])(
         );
       },
       decide(input) {
-        if (isWorkingDirectoryCall(input)) {
-          return JSON.stringify({ workingDirectory: "." });
-        }
         if (input.modelStep === "supervisor.decision") {
           supervisorCount += 1;
           if (supervisorCount === 1) {
@@ -206,8 +195,8 @@ test.each([false, true])(
             );
             expect(assignment).toMatchObject({
               objective: PLANNER_OBJECTIVE,
-              workingDirectory: ".",
             });
+            expect(assignment).not.toHaveProperty("workingDirectory");
             return {
               action: "invoke_role",
               roleId: "worker",
@@ -285,7 +274,6 @@ test.each([false, true])(
       output: FINAL_RESPONSE,
     });
     const modelSteps = harness.invoke.mock.calls
-      .filter(([input]) => !isWorkingDirectoryCall(input))
       .map(([input]) => input.modelStep);
     expect(modelSteps).toEqual([
       "planner.decision",

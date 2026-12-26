@@ -1,6 +1,6 @@
 import { ROLE_CALL_RESULT_MAX_LENGTH } from "../role-calls/contracts.js";
 
-const OBSERVATION_OUTPUT_PREVIEW_MAX_LENGTH = 512;
+export const OBSERVATION_OUTPUT_PREVIEW_MAX_LENGTH = 512;
 
 export function summarizeObservation(input: string): string {
   const normalized = input.trim();

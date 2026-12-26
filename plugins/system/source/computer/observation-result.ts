@@ -72,17 +72,11 @@ export async function projectComputerResult(
       ? { observation_ref: description.observation_ref }
       : {}),
     ...(result.dispatch ? { dispatch: result.dispatch } : {}),
-    ...(change ? { mutationEvidence: true } : {}),
-    currentStateEvidence: Boolean(result.observation),
     ...(operationError ? { error: operationError } : {}),
     ...(imageFailure ? { imageError: imageFailure } : {}),
     imageAvailable: media.length > 0,
     evidenceScope: "observed_desktop_and_input_receipt",
     requestedEffectVerified: false,
-    observationMeta: {
-      kind: "volatile_external",
-      carryPolicy: "never",
-    } as const,
   };
   const receipt = {
     content: serializeComputerObservation(description, data),

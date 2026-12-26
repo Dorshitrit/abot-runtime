@@ -58,7 +58,7 @@ function diagnostics(report, run) {
 
 function isConfirmedFileWrite(action, outcome, effect) {
   return outcome === "succeeded" && action.type === "write_file" &&
-    (effect === "mutating" || effect === "mixed");
+    (effect === undefined || effect === "mutating" || effect === "mixed");
 }
 
 function targetLabel(action, outcome, effect) {
@@ -193,7 +193,7 @@ function renderEffects(effects) {
         <dt>Tool</dt><dd>${escapeHtml(item.operation?.toolName || "Unavailable")}</dd>
         <dt>Operation</dt><dd>${escapeHtml(item.operation?.operationId || "Unavailable")}</dd>
         <dt>Attempt</dt><dd><code>${escapeHtml(item.attemptId || "Unavailable")}</code></dd>
-        <dt>Effect</dt><dd>${escapeHtml(item.effect || "Unavailable")}</dd></dl>
+        ${item.effect ? `<dt>Effect</dt><dd>${escapeHtml(item.effect)}</dd>` : ""}</dl>
         ${actions.length ? `<ul>${actions.map(rawAction).join("")}</ul>` : ""}</details></li>`;
   }).join("")}</ul>`;
 }

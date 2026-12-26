@@ -21,7 +21,7 @@ function operation(index: number): AutomationCatalogOperation {
     toolName: id("reader", index), operationId: "read", contractVersion: 2,
     label: `Read source ${index}`, pluginName: "configured-reader", catalogGroups: ["files"],
     toolDescription: "Complete tool description is only needed for detailed configuration.",
-    permissionMode: "full_plus", effect: "mutating", approval: "request_policy",
+    permissionMode: "full_plus", approval: "request_policy",
     input: { type: "object", additionalProperties: false,
       properties: { path: { type: "string", minLength: 1, maxLength: 1_024 } }, required: ["path"] },
     fixedParams: { action: "private_action" }, selectionControlIds: ["path"],
@@ -162,6 +162,8 @@ describe("automation authoring catalog discovery", () => {
       grantsPermissions: false, granted: false, operation: { toolName: "reader_001",
         operationId: "read", contractVersion: 2, input: f.source.grantableOperations[1]!.input,
         payload: f.source.grantableOperations[1]!.payload } });
+    expect(result.operation).toMatchObject({ permissionMode: "full_plus", approval: "request_policy" });
+    expect(result.operation).not.toHaveProperty("effect");
     expect(result.operation).not.toHaveProperty("fixedParams");
     expect(result.permissions).toBe(AUTOMATION_AUTHORING_REFERENCE.permissions);
     expect(f.source).toEqual(before);

@@ -21,6 +21,12 @@ function offered(request: RequestExecutionScope) {
 
 const policies = ["execution-agent-v1", "supervisor-worker-v1"] as const;
 
+function expectedTools(policy: (typeof policies)[number], ...plugins: string[]) {
+  return policy === "execution-agent-v1"
+    ? [...plugins, "search_sessions", "read_session"]
+    : plugins;
+}
+
 test.each(policies)(
   "%s filters the real request provider without leaking between concurrent profiles",
   async (policy) => {
@@ -49,13 +55,15 @@ test.each(policies)(
       plugins: { deny: ["blocked-plugin"] },
     });
     expect(unrestricted.executionPolicySelection).not.toHaveProperty("plugins");
-    expect(offered(restricted)).toEqual(["allowed_effect"]);
-    expect(offered(unrestricted)).toEqual(["allowed_effect", "blocked_effect"]);
+    expect(offered(restricted)).toEqual(expectedTools(policy, "allowed_effect"));
+    expect(offered(unrestricted)).toEqual(
+      expectedTools(policy, "allowed_effect", "blocked_effect"),
+    );
     expect(
       restricted.workerCapabilities.provider
         .getAdapters()
         .map((adapter) => adapter.descriptor.capabilityId),
-    ).toEqual(["allowed_effect"]);
+    ).toEqual(expectedTools(policy, "allowed_effect"));
     expect(fixture.effects.allowed).toHaveBeenCalledOnce();
     expect(fixture.effects.blocked).toHaveBeenCalledOnce();
     for (const requestId of ["restricted-request", "unrestricted-request"]) {
@@ -85,7 +93,7 @@ test.each(policies)(
     expect(request.executionPolicySelection?.primaryProfileId).toBe(
       "restricted",
     );
-    expect(offered(request)).toEqual(["allowed_effect"]);
+    expect(offered(request)).toEqual(expectedTools(policy, "allowed_effect"));
     expect(fixture.effects.allowed).toHaveBeenCalledOnce();
     expect(fixture.effects.blocked).not.toHaveBeenCalled();
   },
@@ -101,7 +109,7 @@ test.each(policies)(
     const request = fixture.scopes.find(
       (scope) => scope.requestId === "denied-request",
     )!;
-    expect(offered(request)).toEqual(["allowed_effect"]);
+    expect(offered(request)).toEqual(expectedTools(policy, "allowed_effect"));
     const script = fixture.scripts.get("denied-request")!;
     const outputs = await Promise.all(
       script.invoke.mock.results
@@ -143,7 +151,7 @@ test.each(policies)(
     const initial = fixture.scopes.find(
       (request) => request.requestId === "saved-request",
     )!;
-    expect(offered(initial)).toEqual(["allowed_effect"]);
+    expect(offered(initial)).toEqual(expectedTools(policy, "allowed_effect"));
     await owner.stop();
     await owner.whenIdle?.();
 
@@ -182,7 +190,7 @@ test.each(policies)(
       expect(request.executionPolicySelection?.plugins).toEqual({
         deny: ["blocked-plugin"],
       });
-      expect(offered(request)).toEqual(["allowed_effect"]);
+      expect(offered(request)).toEqual(expectedTools(policy, "allowed_effect"));
     }
     const savedSession = (await resumedOwner.call(
       "sessions.getSessionById",
@@ -204,7 +212,7 @@ test.each(policies)(
     const fresh = fixture.scopes.find(
       (request) => request.requestId === "fresh-request",
     )!;
-    expect(offered(fresh)).toEqual(["blocked_effect"]);
+    expect(offered(fresh)).toEqual(expectedTools(policy, "blocked_effect"));
     expect(fixture.effects.blocked).toHaveBeenCalledOnce();
   },
 );

@@ -114,17 +114,15 @@ async function runDelegation(
     sessionArtifactPaths?: readonly string[];
     prompt?: string;
     objective?: string;
-    workingDirectory?: string;
   } = {},
 ) {
   const objective = options.objective ?? "Update the existing news summary.";
-  const workingDirectory = options.workingDirectory ?? ".event_artifacts";
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     const phase = typeof input.format === "object" && input.format?.name;
     if (phase === "supervisor_fused_entry")
       return { text: JSON.stringify({ decision: { requiresProcedure: true } }), meta: {} };
     if (phase === "supervisor_fused_routing")
-      return { text: JSON.stringify({ decision: { action: "invoke_role", roleId: "planner", objective, workingDirectory } }), meta: {} };
+      return { text: JSON.stringify({ decision: { action: "invoke_role", roleId: "planner", objective } }), meta: {} };
     throw new Error("unexpected_artifact_test_phase");
   });
   const request = createRequest({
@@ -189,7 +187,7 @@ describe("Supervisor session artifact path reference", () => {
     expect(capsules[0]).toMatchObject({
       authority: "canonical_runtime_state",
       applicability:
-        "supervisor_objective_and_working_directory_reference_only",
+        "supervisor_objective_reference_only",
       targets: targets.slice(0, 8),
       nonAuthority: {
         addsUserIntent: false,
@@ -225,7 +223,7 @@ describe("Supervisor session artifact path reference", () => {
     );
   });
 
-  test("passes the exact dotted target once to fused routing and directory selection with no extra invocation", async () => {
+  test("passes the exact dotted target once to fused routing with no extra invocation", async () => {
     const result = await runDelegation({ sessionArtifactPaths: [TARGET] });
     expect(
       result.inputs.map(
@@ -244,25 +242,23 @@ describe("Supervisor session artifact path reference", () => {
       ).toHaveLength(1);
     }
     expect(result.outcome).toMatchObject({
-      decision: { roleId: "planner", workingDirectory: ".event_artifacts" },
+      decision: { action: "invoke_role", roleId: "planner", objective: "Update the existing news summary." },
       steeringVersion: 0,
     });
   });
 
-  test("preserves an explicit new objective and selected directory alongside the old reference", async () => {
+  test("preserves an explicit new target in the objective alongside the old reference", async () => {
     const objective = "Write a new summary in new-project/news.txt.";
     const result = await runDelegation({
       sessionArtifactPaths: [TARGET],
       prompt: objective,
       objective,
-      workingDirectory: "new-project",
     });
     expect(result.outcome).toEqual({
       decision: {
         action: "invoke_role",
         roleId: "planner",
         objective,
-        workingDirectory: "new-project",
       },
       steeringVersion: 0,
     });

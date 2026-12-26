@@ -5,7 +5,7 @@ export type RuntimeSessionResetNotice = RuntimeSessionsResetResult & Readonly<{ 
 
 export type WorkspaceChangeNotifier = (
   environmentId: string,
-  resources: readonly ("sessions" | "approvals" | "information-basket" | "client-state")[],
+  resources: readonly ("sessions" | "session-permissions" | "approvals" | "information-basket" | "client-state")[],
   sessionReset?: RuntimeSessionResetNotice,
 ) => void;
 

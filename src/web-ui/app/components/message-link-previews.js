@@ -149,7 +149,7 @@ export function createMessageLinkPreviews({
 
   function createNode(message) {
     if (message?.streaming || message?.failedResponse) return null;
-    const links = extractMessageLinks(message?.text);
+    const links = extractMessageLinks(message?.text, message?.role === "assistant" ? message.sessionReferences : undefined);
     if (links.length === 0) return null;
     const container = previewElement(
       documentRoot,

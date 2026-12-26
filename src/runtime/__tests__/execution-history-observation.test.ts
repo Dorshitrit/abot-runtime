@@ -1,7 +1,10 @@
+import { localNameSearchResult } from "../../capabilities/local-name-search.js";
+import { projectLocalNameResult } from "../adapters/registered-tool-normal-invocations/execution/local-name-result.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { createInMemorySessionStore } from "../adapters/in-memory-session-store.js";
 import { finalizeResponse } from "../orchestration/final-response/finalization.js";
+import { normalizeCapabilityAdapterResult } from "../orchestration/capability-adapters/result.js";
 import { runRootExecutionKernel } from "../request/root-execution-kernel.js";
 import { SUPERVISOR_WORKER_V1_EXECUTION_POLICY } from "../request/role-executor-composition.js";
 import { projectExecutionHistoryObservation } from "../steps/execution-agent/history-observation.js";
@@ -15,6 +18,44 @@ beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
 const toolOnlyFact = "A source-only fact: the archive marker is AMBER-731.";
+
+const legacyInput = { kind: "operation_input", consumerOperationId: "consumer", inputParam: "ticket", value: "  token-0  " };
+
+test.each([false, true])("history keeps ordinary plugin data without legacy inputs or request media (media=%s)", async media => {
+  const f = await createControlsEvidenceFixture();
+  await f.addResult(toolOnlyFact);
+  const base = f.ledger.current();
+  const exactResult = {
+    kind: "registered_tool_execution_result_v1" as const, authority: "registered_plugin" as const,
+    status: "executed" as const, operationInputReferences: [legacyInput],
+    result: { tool: "reader", ok: true, content: toolOnlyFact, producedNewInformation: true, data: { ticket: legacyInput.value },
+      ...(media ? { media: [{ kind: "tool_image_v1" as const, mimeType: "image/png" as const,
+        id: "image-11111111-1111-1111-1111-111111111111", size: 64, width: 1, height: 1, sha256: "1".repeat(64) }] } : {}) },
+  };
+  const head = { ...base, state: { ...base.state, capabilityExecutions: [
+    { ...base.state.capabilityExecutions[0]!, exactResult },
+  ] } };
+  const content = projectExecutionHistoryObservation(f.request, head, activeEvidenceCall(head))!.observationContent;
+  const saved = JSON.parse(content).results[0].adapterResult;
+  expect(saved).not.toHaveProperty("operationInputReferences");
+  expect(saved.result).not.toHaveProperty("media");
+  expect(saved.result.data.ticket).toBe(legacyInput.value);
+  expect(exactResult.operationInputReferences).toEqual([legacyInput]);
+});
+
+test("discarding legacy receipt metadata cannot make malformed or failed bindings valid", () => {
+  const receipt = { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
+    result: { tool: "reader", ok: true, content: toolOnlyFact, producedNewInformation: true } };
+  const prior = { ...receipt, operationInputReferences: [legacyInput] };
+  expect(normalizeCapabilityAdapterResult(prior)).toEqual({ ok: true, value: receipt });
+  for (const changes of [
+    { operationInputReferences: [] }, { operationInputReferences: [legacyInput, legacyInput] },
+    { operationInputReferences: [{ ...legacyInput, extra: "field" }] },
+    { operationInputReferences: [{ ...legacyInput, value: "x".repeat(257) }] },
+    { operationInputReferences: [{ ...legacyInput, consumerOperationId: "Invalid" }] },
+    { result: { ...receipt.result, ok: false } },
+  ]) expect(normalizeCapabilityAdapterResult({ ...prior, ...changes }).ok).toBe(false);
+});
 
 test("captures settled EA results at the real root completion and saves them with the answer", async () => {
   const f = await createControlsEvidenceFixture();
@@ -53,6 +94,22 @@ test("captures settled EA results at the real root completion and saves them wit
     compactor: { compact: vi.fn(async () => "unused") },
   });
   expect(JSON.stringify(memory.project())).toContain(toolOnlyFact);
+});
+
+test("excludes lookup names after a grant disappears without consulting the current catalog", async () => {
+  const f = await createControlsEvidenceFixture();
+  await f.addResult("Private name");
+  const base = f.ledger.current();
+  const head = { ...base, state: { ...base.state, capabilityExecutions: base.state.capabilityExecutions.map(execution => ({
+    ...execution,
+    exactResult: {
+      kind: "registered_tool_execution_result_v1" as const, authority: "registered_plugin" as const,
+      status: "executed" as const, result: JSON.parse(JSON.stringify(projectLocalNameResult({
+        tool: "formerly_available", ...localNameSearchResult(["Private name"], false),
+      }))),
+    },
+  })) } };
+  expect(projectExecutionHistoryObservation(f.request, head, activeEvidenceCall(head))).toBeUndefined();
 });
 
 test("keeps existing compacted evidence as its single historical representation", async () => {

@@ -1,4 +1,4 @@
-import { platformDocument } from "./document-reader-platform-fixtures.js";
+import { informationBasketDocument } from "./support/information-basket-document-fixture.js";
 import { readFile, rm } from "node:fs/promises";
 import { afterEach, expect, test, vi } from "vitest";
 import { createInformationBasketService } from "../information-basket/service.js";
@@ -170,7 +170,7 @@ test("foreign browser origins cannot add uploaded files to the personal source r
 
 test("new DOCX uploads use the same independent indexing and read path", async () => {
   const f = await fixture(); await f.setUploads(true, "fixture");
-  const { bytes, expected } = await platformDocument("docx");
+  const { bytes, expected } = await informationBasketDocument("docx");
   const result = await f.upload("notes.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     {}, Uint8Array.from(bytes as Uint8Array).buffer);
   expect(result.status).toBe(200);

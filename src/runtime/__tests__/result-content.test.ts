@@ -15,9 +15,28 @@ import { ROLE_CALL_RESULT_MAX_LENGTH as limit } from "../orchestration/role-call
 function registered(content: string) {
   return {
     kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { ok: true, tool: "test", content, producedNewInformation: true },
+    result: { ok: true, tool: "test", content },
   } as const;
 }
+
+test("stored receipts retain legacy flags and reject malformed historical values", () => {
+  const current = registered("Exact text\r\n");
+  const legacy = {
+    ...current,
+    result: {
+      ...current.result, progress: false, producedNewInformation: true,
+      data: { mutationEvidence: true, entryId: 42 },
+    },
+  };
+  for (const envelope of [current, legacy]) {
+    const restored = normalizeCapabilityAdapterResult(envelope);
+    expect(restored).toStrictEqual({ ok: true, value: envelope });
+  }
+  for (const key of ["progress", "producedNewInformation"]) {
+    const malformed = { ...legacy, result: { ...legacy.result, [key]: "true" } };
+    expect(normalizeCapabilityAdapterResult(malformed).ok).toBe(false);
+  }
+});
 
 test.each(["", "\n", "a", "a\r\n"])("keeps a single primary body across the summary boundary with suffix %j", suffix => {
   const marker = "UNIQUE_OBSERVATION_START";
@@ -25,7 +44,7 @@ test.each(["", "\n", "a", "a\r\n"])("keeps a single primary body across the summ
   const exactResult = registered(text);
   const row = {
     executionId: "capability-execution-1", callId: "call-1", capabilityId: "test", invocationAttempt: 1,
-    declaredEffect: "observation", observedEffect: "observation", outcome: "succeeded",
+    declaredEffect: "observation", outcome: "succeeded",
     adapterResult: exactResult,
   } as const;
   const controls = buildRequestToolResultsMessage({ sourceRevision: 1, results: [row] });
@@ -47,7 +66,7 @@ test("the SDK declaration, independent change and exact text cross the same byte
   });
   const result = projectToolExecutionResult("test", { ...source, contextTextFields: ["content"] });
   expect(result).toEqual({
-    ok: true, tool: "test", content: "first\r\n", summary: "Read.", progress: false, producedNewInformation: true,
+    ok: true, tool: "test", content: "first\r\n", summary: "Read.",
     data: { mutationEvidence: true }, change: { content: "  second  ", summary: "Saved." }, contextTextFields: ["content"],
   });
   const envelope = { ...registered(""), result };
@@ -69,7 +88,7 @@ test("a failed command keeps a separate change without claiming overall progress
   });
   const result = projectToolExecutionResult("test", source);
   expect(result).toEqual({
-    ok: false, progress: false, producedNewInformation: false, tool: "test",
+    ok: false, tool: "test",
     content: "failed 3", change: { content: "Saved file" }, error: "Tests failed",
     errorCode: "check_failed", exitCode: 1, data: { mutationEvidence: true },
   });
@@ -83,7 +102,7 @@ test("missing content or an invalid change is rejected at the tool boundary", ()
     { change: { summary: "Missing body" } }, { change: { content: "Text", extra: true } },
   ]) {
     expect(() => projectToolExecutionResult("test", { ...source, ...invalid } as typeof source))
-      .toThrow("tool implementations must return ok, content, and producedNewInformation");
+      .toThrow("tool implementations must return ok and content");
   }
 });
 
@@ -93,7 +112,7 @@ test("an identical bounded receipt cannot supersede distinct large observations"
     const adapterResult = registered(text);
     return {
       executionId: String(index), callId: "call-1", invocationAttempt: index + 1, capabilityId: "example",
-      declaredEffect: "observation", observedEffect: "observation", outcome: "succeeded",
+      declaredEffect: "observation", outcome: "succeeded",
       references: [{ kind: "tool_target", target: "document" }],
       adapterResult,
     } as const;
@@ -114,9 +133,9 @@ test.each([undefined, "Hello Kody", "File updated successfully"])(
     const execution = settleCapabilityExecutionRecord({
       executionId: "execution-1", callId: "call-1", capabilityId: "test", invocationAttempt: 1,
       declaredEffect: "mixed", status: "running", controlsJson: "{}",
-      outcome: null, observedEffect: null, outcomeFingerprint: null,
+      outcome: null, outcomeFingerprint: null,
     }, {
-      observedEffect: "mutation", outcome: "succeeded",
+      outcome: "succeeded",
       exactResult: normalized.value,
     });
     const row = projectCanonicalRequestToolResult({ state: {} } as RoleCallLedgerHead, execution);

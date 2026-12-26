@@ -21,6 +21,4 @@ export type ToolExecutionAuthority = Readonly<{
   /** Host-assigned execution within this request, stable across approval continuations. */
   executionId?: string;
   executionIdentity?: string;
-  /** Exact operations admitted by the active host decision for a nested invocation. */
-  admittedOperationIds?: readonly string[];
 }>;

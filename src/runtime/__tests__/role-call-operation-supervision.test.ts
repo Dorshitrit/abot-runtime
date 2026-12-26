@@ -6,23 +6,15 @@ import {
 } from "../observability/debug-logger.js";
 import {
   assessRoleOperationSupervisionAttempt,
-  createRoleCallLedger,
   requireRoleCallOperationSupervisionInterventionCommit,
-  ROLE_CALL_OBJECTIVE_MAX_LENGTH,
-  ROLE_CALL_RESPONSE_MAX_LENGTH,
-  ROLE_CALL_RESULT_MAX_LENGTH,
-  SUPERVISOR_WORKER_V1_AUTHORITY_SNAPSHOT,
   validateRoleCallCandidate,
-  type RoleCallLedger,
-  type RoleCallLedgerCommit,
-  type RoleCallLedgerHead,
-  type RoleCallPolicy,
 } from "../orchestration/role-calls/index.js";
-
-const FINGERPRINT_A = `sha256:${"a".repeat(64)}`;
-const FINGERPRINT_B = `sha256:${"b".repeat(64)}`;
-const FAILURE_FINGERPRINT_A = `sha256:${"d".repeat(64)}`;
-const FAILURE_FINGERPRINT_B = `sha256:${"e".repeat(64)}`;
+import {
+  activeCall, applyCommitted, createDelegatedCapabilityLedger, createRootCapabilityLedger,
+  executeBatch, executeSingle, mixedAttempt, mutationAttempt, observationAttempt,
+  observationBatchEntries, openWorker, returnActiveWorker,
+  FAILURE_FINGERPRINT_A, FAILURE_FINGERPRINT_B, FINGERPRINT_A, FINGERPRINT_B,
+} from "./support/role-operation-ledger-fixture.js";
 
 beforeEach(() => {
   configureDebugLogger({ enabled: false });
@@ -141,13 +133,12 @@ describe("canonical operation supervision", () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
 
-    await executeSingle(ledger, mutationAttempt(FINGERPRINT_A), "failed", "none");
-    await executeSingle(ledger, mutationAttempt(FINGERPRINT_A), "failed", "none");
+    await executeSingle(ledger, mutationAttempt(FINGERPRINT_A), "failed");
+    await executeSingle(ledger, mutationAttempt(FINGERPRINT_A), "failed");
     const thirdExecutionId = await executeSingle(
       ledger,
       mutationAttempt(FINGERPRINT_A),
       "failed",
-      "none",
     );
 
     const before = ledger.current();
@@ -170,12 +161,10 @@ describe("canonical operation supervision", () => {
     expect(activeCall(result.commit.head).status).toBe("active");
   });
 
-  test("opens a new supervision epoch after a successful observed mutation", async () => {
+  test("a different decision retires the intervention and stale intervention evidence is rejected", async () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
+    for (let i = 0; i < 3; i++) await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
 
     const warned = ledger.current();
     const call = activeCall(warned);
@@ -187,181 +176,84 @@ describe("canonical operation supervision", () => {
     });
     expect(intervention.ok).toBe(true);
     if (!intervention.ok) throw new Error(intervention.issueCode);
-    expect(intervention.commit.effect.type).toBe(
-      "operation_supervision_intervened",
-    );
-    const staleSupervision =
-      intervention.commit.head.state.operationSupervision;
-
+    expect(intervention.commit.effect.type).toBe("operation_supervision_intervened");
+    const previous = intervention.commit.head.state.operationSupervision;
     await executeSingle(ledger, mutationAttempt(FINGERPRINT_B));
-    const resetHead = ledger.current();
-    expect(resetHead.state.operationSupervision).toEqual({
-      entries: [],
-      interventions: [],
-    });
-    expect(
-      validateRoleCallCandidate({
-        state: resetHead.state,
-        policy: resetHead.policy,
-      }),
-    ).toEqual([]);
-    expect(
-      validateRoleCallCandidate({
-        state: {
-          ...resetHead.state,
-          operationSupervision: staleSupervision,
-        },
-        policy: resetHead.policy,
-      }),
-    ).toContainEqual({
+    const current = ledger.current();
+    expect(current.state.operationSupervision.entries).toMatchObject([
+      { stage: "tracking", actionFingerprint: FINGERPRINT_B, matchingOutcomeCount: 1 },
+    ]);
+    expect(current.state.operationSupervision.interventions).toEqual([]);
+    expect(validateRoleCallCandidate(current)).toEqual([]);
+    expect(validateRoleCallCandidate({
+      state: { ...current.state, operationSupervision: previous },
+      policy: current.policy,
+    })).toContainEqual({
       code: "invalid_role_operation_supervision",
       path: "state.operationSupervision",
     });
 
     await executeSingle(ledger, mutationAttempt(FINGERPRINT_B));
-    expect(ledger.current().state.operationSupervision).toEqual({
-      entries: [],
-      interventions: [],
-    });
-
-    const nextObservationId = await executeSingle(
-      ledger,
-      observationAttempt(FINGERPRINT_A),
-    );
-    expect(ledger.current().state.operationSupervision.entries).toEqual([
-      {
-        stage: "tracking",
-        capabilityId: "files.read",
-        actionFingerprint: FINGERPRINT_A,
-        priorOutcome: "succeeded",
-        outcomeFingerprint: "succeeded",
-        originExecutionId: nextObservationId,
-        matchingOutcomeCount: 1,
-      },
-    ]);
-  });
-
-  test("does not reset supervision after a failed observed mutation", async () => {
-    const ledger = createRootCapabilityLedger();
-    await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-
-    await executeSingle(
-      ledger,
-      mutationAttempt(FINGERPRINT_B),
-      "failed",
-      "mutation",
-      FAILURE_FINGERPRINT_A,
-    );
-
     expect(ledger.current().state.operationSupervision.entries).toMatchObject([
-      {
-        stage: "warning",
-        capabilityId: "files.read",
-        actionFingerprint: FINGERPRINT_A,
-        matchingOutcomeCount: 3,
-      },
-      {
-        stage: "tracking",
-        capabilityId: "files.write",
-        actionFingerprint: FINGERPRINT_B,
-        priorOutcome: "failed",
-        matchingOutcomeCount: 1,
-      },
+      { stage: "tracking", actionFingerprint: FINGERPRINT_B, matchingOutcomeCount: 2 },
     ]);
-  });
-
-  test("uses the observed mutation from a mixed capability as the epoch boundary", async () => {
-    const ledger = createRootCapabilityLedger();
-    await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-
-    await executeSingle(ledger, mixedAttempt(), "succeeded", "mutation");
-
-    expect(ledger.current().state.operationSupervision).toEqual({
-      entries: [],
-      interventions: [],
-    });
-  });
-
-  test("keeps independent fingerprints so A-A-A-B-A cannot bypass supervision", async () => {
-    const ledger = createRootCapabilityLedger();
-    await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
-
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_B));
-
     expect(ledger.current().state.operationSupervision.entries).toMatchObject([
-      {
-        stage: "warning",
-        actionFingerprint: FINGERPRINT_A,
-        matchingOutcomeCount: 3,
-      },
-      {
-        stage: "tracking",
-        actionFingerprint: FINGERPRINT_B,
-        matchingOutcomeCount: 1,
-      },
+      { stage: "tracking", actionFingerprint: FINGERPRINT_A, matchingOutcomeCount: 1 },
     ]);
-
-    const before = ledger.current();
-    const call = activeCall(before);
-    const result = await ledger.transactions!.beginCapabilityExecution({
-      expectedHead: before,
-      callId: call.callId,
-      invocationAttempt: call.activationCount,
-      ...observationAttempt(FINGERPRINT_A),
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error(result.issueCode);
-    expect(result.commit.effect.type).toBe("operation_supervision_intervened");
-    expect(
-      result.commit.head.state.operationSupervision.entries[1],
-    ).toMatchObject({
-      stage: "tracking",
-      actionFingerprint: FINGERPRINT_B,
-    });
   });
 
-  test("tracks outcomes independently and leaves state unchanged for untracked actions", async () => {
+  test.each(["succeeded", "failed"] as const)("an unrelated %s decision breaks the previous warning", async outcome => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
+    for (let i = 0; i < 3; i++) await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
 
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A), "failed", "none");
+    await executeSingle(ledger, mutationAttempt(FINGERPRINT_B), outcome);
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "tracking", capabilityId: "files.write", actionFingerprint: FINGERPRINT_B,
+        priorOutcome: outcome, matchingOutcomeCount: 1 },
+    ]);
     await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    expect(
-      ledger.current().state.operationSupervision.entries[0],
-    ).toMatchObject({
-      stage: "tracking",
-      priorOutcome: "succeeded",
-      matchingOutcomeCount: 1,
-    });
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "tracking", actionFingerprint: FINGERPRINT_A, matchingOutcomeCount: 1 },
+    ]);
+  });
 
+  test("an untracked mixed operation breaks the sequence without acquiring its own identity", async () => {
+    const ledger = createRootCapabilityLedger();
+    await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
+    await executeSingle(ledger, mixedAttempt());
+    expect(ledger.current().state.operationSupervision.entries).toEqual([]);
+    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "tracking", matchingOutcomeCount: 1 },
+    ]);
+  });
+
+  test("a changed outcome or missing fingerprint breaks an otherwise identical sequence", async () => {
+    const ledger = createRootCapabilityLedger();
+    await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
+    const attempt = observationAttempt(FINGERPRINT_A);
+    await executeSingle(ledger, attempt, "failed");
+    await executeSingle(ledger, attempt);
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "tracking", priorOutcome: "succeeded", matchingOutcomeCount: 1 },
+    ]);
     await executeSingle(ledger, observationAttempt());
-    expect(ledger.current().state.operationSupervision.entries).toHaveLength(1);
-
-    await executeSingle(
-      ledger,
-      observationAttempt(FINGERPRINT_B),
-      "succeeded",
-      "observation",
-      null,
-    );
-    expect(ledger.current().state.operationSupervision.entries).toHaveLength(1);
-
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    await executeSingle(ledger, observationAttempt(FINGERPRINT_A));
-    expect(
-      ledger.current().state.operationSupervision.entries[0],
-    ).toMatchObject({
-      stage: "warning",
-      priorOutcome: "succeeded",
-      matchingOutcomeCount: 3,
-    });
+    expect(ledger.current().state.operationSupervision.entries).toEqual([]);
+    await executeSingle(ledger, attempt);
+    await executeSingle(ledger, attempt, "succeeded", null);
+    expect(ledger.current().state.operationSupervision.entries).toEqual([]);
+    await executeSingle(ledger, attempt);
+    await executeSingle(ledger, attempt);
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "tracking", priorOutcome: "succeeded", matchingOutcomeCount: 2 },
+    ]);
+    await executeSingle(ledger, attempt);
+    expect(ledger.current().state.operationSupervision.entries).toMatchObject([
+      { stage: "warning", priorOutcome: "succeeded", matchingOutcomeCount: 3 },
+    ]);
   });
 
   test("does not treat distinct failure fingerprints as the same failure", async () => {
@@ -372,14 +264,12 @@ describe("canonical operation supervision", () => {
       ledger,
       observationAttempt(FINGERPRINT_A),
       "failed",
-      "none",
       FAILURE_FINGERPRINT_A,
     );
     await executeSingle(
       ledger,
       observationAttempt(FINGERPRINT_A),
       "failed",
-      "none",
       FAILURE_FINGERPRINT_B,
     );
 
@@ -398,9 +288,9 @@ describe("canonical operation supervision", () => {
     const ledger = createRootCapabilityLedger();
     await applyCommitted(ledger, { authority: "runtime", type: "create_root" });
 
-    await executeObservationBatch(ledger);
-    await executeObservationBatch(ledger);
-    await executeObservationBatch(ledger);
+    await executeBatch(ledger);
+    await executeBatch(ledger);
+    await executeBatch(ledger);
     expect(ledger.current().state.operationSupervision.entries).toMatchObject([
       {
         stage: "warning",
@@ -612,228 +502,3 @@ describe("canonical operation supervision", () => {
     }
   });
 });
-
-function createRootCapabilityLedger(): RoleCallLedger {
-  return createRoleCallLedger({
-    requestId: "root-operation-supervision-request",
-    policy: {
-      authority: {
-        id: "execution-agent-v1",
-        version: 1,
-        definitionHash: `sha256:${"c".repeat(64)}`,
-        rootContractId: "execution_agent",
-        availableSubordinateContractIds: ["worker"],
-        capabilityAuthorities: ["root", "worker"],
-      },
-      limits: policyLimits(),
-    },
-  });
-}
-
-function createDelegatedCapabilityLedger(): RoleCallLedger {
-  return createRoleCallLedger({
-    requestId: "delegated-operation-supervision-request",
-    policy: {
-      authority: SUPERVISOR_WORKER_V1_AUTHORITY_SNAPSHOT,
-      limits: policyLimits(),
-    },
-  });
-}
-
-function policyLimits(): RoleCallPolicy["limits"] {
-  return {
-    maxDepth: 4,
-    maxCalls: 8,
-    maxCapabilityExecutions: 16,
-    maxObjectiveChars: ROLE_CALL_OBJECTIVE_MAX_LENGTH,
-    maxResultChars: ROLE_CALL_RESULT_MAX_LENGTH,
-    maxResponseChars: ROLE_CALL_RESPONSE_MAX_LENGTH,
-  };
-}
-
-function observationAttempt(actionFingerprint?: string) {
-  return {
-    capabilityId: "files.read",
-    declaredEffect: "observation" as const,
-    intent: "Read the bounded target.",
-    controlsJson: '{"path":"news.txt","startLine":1,"endLine":20}',
-    ...(actionFingerprint ? { actionFingerprint } : {}),
-  };
-}
-
-function mutationAttempt(actionFingerprint?: string) {
-  return {
-    capabilityId: "files.write",
-    declaredEffect: "mutation" as const,
-    intent: "Write the bounded target.",
-    controlsJson: '{"path":"news.txt","content":"bounded"}',
-    ...(actionFingerprint ? { actionFingerprint } : {}),
-  };
-}
-
-function mixedAttempt(actionFingerprint?: string) {
-  return {
-    capabilityId: "files.transform",
-    declaredEffect: "mixed" as const,
-    intent: "Transform the bounded target.",
-    controlsJson: '{"path":"news.txt","content":"bounded"}',
-    ...(actionFingerprint ? { actionFingerprint } : {}),
-  };
-}
-
-function observationBatchEntries() {
-  return [
-    {
-      ...observationAttempt(FINGERPRINT_A),
-      controlsJson: '{"path":"news.txt","startLine":1,"endLine":20}',
-    },
-    {
-      ...observationAttempt(FINGERPRINT_B),
-      controlsJson: '{"path":"news.txt","startLine":21,"endLine":40}',
-    },
-  ] as const;
-}
-
-async function executeObservationBatch(ledger: RoleCallLedger): Promise<void> {
-  const before = ledger.current();
-  const call = activeCall(before);
-  const begun = await applyCommitted(ledger, {
-    authority: "active_role",
-    type: "begin_capability_batch",
-    callId: call.callId,
-    invocationAttempt: call.activationCount,
-    entries: observationBatchEntries(),
-  });
-  if (begun.effect.type !== "capability_batch_begun") {
-    throw new Error("expected capability batch");
-  }
-  await applyCommitted(ledger, {
-    authority: "runtime",
-    type: "settle_capability_batch",
-    callId: call.callId,
-    settlements: [
-      {
-        executionId: begun.effect.executionIds[0],
-        outcome: "succeeded",
-        outcomeFingerprint: "succeeded",
-        observedEffect: "observation",
-        summary: "Observed the first bounded range.",
-        exactResult: capabilityResult("succeeded", "observation"),
-      },
-      {
-        executionId: begun.effect.executionIds[1],
-        outcome: "failed",
-        outcomeFingerprint: FAILURE_FINGERPRINT_A,
-        observedEffect: "none",
-        summary: "The second bounded range failed.",
-        exactResult: capabilityResult("failed", "none"),
-      },
-    ],
-  });
-}
-
-async function executeSingle(
-  ledger: RoleCallLedger,
-  attempt:
-    | ReturnType<typeof mutationAttempt>
-    | ReturnType<typeof observationAttempt>
-    | ReturnType<typeof mixedAttempt>,
-  outcome: "succeeded" | "failed" = "succeeded",
-  observedEffect:
-    | "none"
-    | "observation"
-    | "mutation" = attempt.declaredEffect === "mixed"
-    ? "observation"
-    : attempt.declaredEffect,
-  outcomeFingerprint: string | null = outcome === "succeeded"
-    ? "succeeded"
-    : FAILURE_FINGERPRINT_A,
-): Promise<string> {
-  const before = ledger.current();
-  const call = activeCall(before);
-  const begun = await applyCommitted(ledger, {
-    authority: "active_role",
-    type: "begin_capability_execution",
-    callId: call.callId,
-    invocationAttempt: call.activationCount,
-    ...attempt,
-  });
-  expect(begun.effect.type).toBe("capability_execution_begun");
-  if (begun.effect.type !== "capability_execution_begun") {
-    throw new Error("expected capability execution");
-  }
-  await applyCommitted(ledger, {
-    authority: "runtime",
-    type: "settle_capability_execution",
-    callId: call.callId,
-    executionId: begun.effect.executionId,
-    outcome,
-    ...(outcomeFingerprint ? { outcomeFingerprint } : {}),
-    observedEffect,
-    summary: "Settled the bounded operation.",
-    exactResult: capabilityResult(outcome, observedEffect),
-  });
-  return begun.effect.executionId;
-}
-
-async function openWorker(ledger: RoleCallLedger, objective: string) {
-  const root = activeCall(ledger.current());
-  await applyCommitted(ledger, {
-    authority: "active_role",
-    type: "open_child",
-    callerCallId: root.callId,
-    roleId: "worker",
-    objective,
-    workerCapabilityScope: { catalogGroupIds: ["filesystem"] },
-  });
-}
-
-async function returnActiveWorker(ledger: RoleCallLedger) {
-  const worker = activeCall(ledger.current());
-  await applyCommitted(ledger, {
-    authority: "runtime",
-    type: "return_child",
-    callerCallId: worker.parentCallId,
-    childCallId: worker.callId,
-    outcome: "completed",
-    summary: "Completed the bounded operation attempt.",
-  });
-}
-
-function activeCall(head: RoleCallLedgerHead) {
-  const call = head.state.calls.find(
-    (candidate) => candidate.callId === head.state.activeCallId,
-  );
-  if (!call) throw new Error("active call missing");
-  return call;
-}
-
-async function applyCommitted(
-  ledger: RoleCallLedger,
-  command: unknown,
-): Promise<RoleCallLedgerCommit> {
-  const result = await ledger.apply({
-    expectedHead: ledger.current(),
-    command,
-  });
-  if (!result.ok) throw new Error(JSON.stringify(result));
-  expect(result).toMatchObject({ ok: true, status: "committed" });
-  return result;
-}
-
-function capabilityResult(
-  outcome: "succeeded" | "failed",
-  observedEffect: "none" | "observation" | "mutation",
-) {
-  return {
-    kind: "generic_capability_result_v1" as const,
-    authority: "capability_adapter" as const,
-    status: "executed" as const,
-    ok: outcome === "succeeded",
-    payload: {
-      outcome,
-      observedEffect,
-      summary: "Settled the bounded operation.",
-    },
-  };
-}

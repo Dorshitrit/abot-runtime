@@ -15,7 +15,7 @@ const decision = {
 };
 const decisionArguments = ` {\n  "decision": ${JSON.stringify(decision)}\n} `;
 const historyArguments = '{"capabilityId":"read_skill","controls":{"skillId":"technical-work"}}';
-const historyResult = '{"outcome":"succeeded","observedEffect":"observation"}';
+const historyResult = '{"outcome":"succeeded","content":"Tool output"}';
 const requestBody: ModelGatewayRequest = {
   ...nativeRequest,
   agentMode: "fast",
@@ -113,11 +113,29 @@ describe.each(["chat", "raw"] as const)("OpenAI Execution Agent native decision:
     });
   });
 
+  test("a cutoff never exposes provisional decisions and only chat reports the measured limit", async () => {
+    const { outcome } = invokeDecision(endpoint, [...provisionalEvents, {
+      type: "response.incomplete", response: {
+        status: "incomplete", output: [functionCall], incomplete_details: { reason: "max_output_tokens" },
+        usage: { input_tokens: 40, output_tokens: 16, total_tokens: 56 },
+      },
+    }]);
+    if (endpoint === "raw") {
+      await expect(outcome).rejects.toThrow("openai response incomplete: max_output_tokens");
+      return;
+    }
+    const result = await outcome;
+    if (result.kind !== "chat") throw new Error("Expected chat stream");
+    const events: ModelGatewayEvent[] = [];
+    await result.stream({ emit: (event) => events.push(event) });
+    expect(events).toEqual([{
+      type: "done", done: true, doneReason: "max_output_tokens",
+      usage: { inputTokens: 40, outputTokens: 16, totalTokens: 56 },
+    }]);
+  });
+
   test.each([
     ["partial call without terminal response", undefined, "not completed"],
-    ["output limit", { type: "response.incomplete", response: {
-      status: "incomplete", output: [functionCall], incomplete_details: { reason: "max_output_tokens" },
-    } }, "openai response incomplete: max_output_tokens"],
     ["commentary without a function", completedResponse([commentary]), "exactly one call"],
     ["multiple calls", completedResponse([functionCall, { ...functionCall, call_id: "decision-2" }]), "exactly one call"],
     ["wrong function name", completedResponse([{ ...functionCall, name: "runtime_capability" }]), "name mismatch"],

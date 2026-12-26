@@ -27,14 +27,16 @@ afterEach(() => resetDebugLoggerConfig());
 const isCompactionStep = (step: string) => step === "context.compact" || step.startsWith("super.compact.");
 const marker = "[abot-studio]: Full content already in context.";
 
-test("EA omits the marker when a read was successful but the model only sees a prefix", async () => {
+test("EA marks the full Skill as present when the measured decision fits despite its large estimate", async () => {
   const fixture = await createKnowledgeSkillsCompactionFixture("execution-agent-v1", 5_000);
   await fixture.readSkill();
   await fixture.runDecision();
-  const input = JSON.stringify(fixture.modelInputs.at(-1)!.messages);
-  expect(input).toContain("runtime_result_window_v1");
-  expect(input).toContain("[abot-studio]: A procedural reference.");
-  expect(input).not.toContain(marker);
+  const { messages, step } = fixture.modelInputs.at(-1)!;
+  expect(step).toBe("execution.decision");
+  const receipt = messages.find(message => message.role === "tool")!;
+  const skill = JSON.parse(receipt.content).result.adapterResult.result.content;
+  expect(JSON.parse(skill).content).toBe(SKILL_COMPACTION_CONTENT);
+  expect(JSON.stringify(messages)).toContain(marker);
 });
 
 test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
@@ -48,7 +50,7 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     if (policy === "execution-agent-v1") {
       const execution = fixture.ledger.current().state.capabilityExecutions[0]!;
       expect(execution).toMatchObject({
-        capabilityId: "read_skill", status: "settled", outcome: "succeeded", observedEffect: "observation",
+        capabilityId: "read_skill", status: "settled", outcome: "succeeded",
         exactResult: {
           kind: "registered_tool_execution_result_v1", authority: "registered_plugin",
           result: { tool: "abot_skills", ok: true, content: JSON.stringify({

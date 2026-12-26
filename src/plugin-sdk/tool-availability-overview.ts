@@ -64,7 +64,8 @@ function describeGroupTools(
 }
 
 function describeGroupMetadata(group: ToolAvailabilityOverviewGroup): string {
-  return `- ${group.groupId} (memberCount=${group.memberCount}; effects=${sortedValues(group.effects)})`;
+  const effects = group.effects.length ? `; effects=${sortedValues(group.effects)}` : "";
+  return `- ${group.groupId} (memberCount=${group.memberCount}${effects})`;
 }
 
 function sortedValues(values: Iterable<string>): string {

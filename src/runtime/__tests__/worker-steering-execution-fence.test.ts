@@ -232,7 +232,6 @@ function expectNoExternalEffect(f: Awaited<ReturnType<typeof fixture>>) {
   expect(f.ledger.current().state.capabilityExecutions[0]).toMatchObject({
     status: "settled",
     outcome: "failed",
-    observedEffect: "none",
     outcomeFingerprint: null,
     exactResult: { code: stoppedCode },
   });
@@ -405,7 +404,6 @@ describe("Worker steering execution fence", () => {
         restoredLedger.current().state.capabilityExecutions[0],
       ).toMatchObject({
         status: "settled",
-        observedEffect: "none",
         exactResult: { code: stoppedCode },
       });
     },

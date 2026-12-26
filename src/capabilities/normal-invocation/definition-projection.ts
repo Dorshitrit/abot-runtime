@@ -7,7 +7,7 @@ import type {
 
 export type ToolDefinitionProjection = Readonly<{
   params: Readonly<Record<string, string>>;
-  executionEffect: ToolExecutionEffect;
+  executionEffect?: ToolExecutionEffect;
 }>;
 
 /** Derive the model-facing flat parameter summary from the canonical operations. */
@@ -51,10 +51,9 @@ export function projectNormalInvocationDefinition(params: {
   );
   return Object.freeze({
     params: Object.freeze({ ...projectedParams }),
-    executionEffect:
-      effects.size === 1
-        ? params.contract.operations[0]!.effect
-        : ("mixed" as const),
+    ...(!effects.has(undefined) && effects.size
+      ? { executionEffect: effects.size === 1 ? params.contract.operations[0]!.effect : ("mixed" as const) }
+      : {}),
   });
 }
 

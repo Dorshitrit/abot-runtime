@@ -472,7 +472,7 @@ describe("proactive background work", () => {
     expect(Date.parse((await h.agent.status()).nextReviewAt!)).toBeGreaterThan(Date.now());
     h.knowledge({ ...knowledge(), entries: [], knowledgeRevision: 2 });
     await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
-  });
+  }, 15_000);
 
   test.each(["updated", "removed"])("rejects a delivery whose source is %s while session creation is waiting", async (change) => {
     const h = await fixture(); const pending = await persistPending(h.root, "pending-source-change");

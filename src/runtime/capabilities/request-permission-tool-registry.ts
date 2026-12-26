@@ -14,14 +14,15 @@ export function restrictToolRegistryToRequestMode(
   mode: ToolPermissionMode,
   modelPlugins?: RuntimeModelPluginConfig,
   executionPolicy?: string,
+  globalDenied?: readonly string[],
 ): ToolRegistry {
-  const catalog = captureRequestPermissionCatalog(registry, mode, modelPlugins, executionPolicy);
+  const catalog = captureRequestPermissionCatalog(registry, mode, modelPlugins, executionPolicy, globalDenied);
   const isRequestToolAvailable = catalog.isRequestToolAvailable;
   const rejectUnavailableTool = (tool: string) => {
     if (catalog.isRequestToolBlockedForRoute(tool)) {
       const message = "This tool does not support the selected request execution route.";
       return {
-        ok: false, tool, content: message, producedNewInformation: false,
+        ok: false, tool, content: message,
         error: message, errorCode: "tool_execution_policy_denied",
       };
     }
@@ -33,7 +34,6 @@ export function restrictToolRegistryToRequestMode(
       ok: false,
       tool,
       content: message,
-      producedNewInformation: false,
       error: message,
       errorCode: blockedForModel
         ? "tool_model_policy_denied"
@@ -63,7 +63,7 @@ export function restrictToolRegistryToRequestMode(
   }
   return Object.freeze({
     discoverOperations: async () => (await discoverToolOperations(registry))
-      .filter((entry) => isRequestToolAvailable(entry.toolName)),
+      .filter((entry) => isRequestToolAvailable(entry.toolName)).flatMap(catalog.projectRegistration),
     listDefinitions: catalog.listDefinitions,
     ...(registry.listNormalInvocations
       ? {

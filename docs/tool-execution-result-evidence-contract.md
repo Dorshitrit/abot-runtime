@@ -48,16 +48,20 @@ ToolExecutionResult
   content: string
   summary?: string
   change?: ResultContent
-  producedNewInformation: boolean
-  progress?: boolean
   actions?: ToolActionSummary[]
   exitCode?: finite number
   stdout?: string
   stderr?: string
+  media?: readonly ToolImageEvidence[]
+  contextTextFields?: readonly ToolContextTextField[]
   data?: JSON-safe object
   error?: string
   errorCode?: string
 ```
+
+The plugin only needs to return `ok` and `content`. Old receipts retain their
+original optional flags for exact resumption. For migration guidance see
+[Reporting results and upgrading plugins](plugins.md#reporting-results-and-upgrading-plugins).
 
 ## Shared content contract
 
@@ -209,6 +213,14 @@ Projection is deliberately exact-consumer scoped:
 - Other calls receive the existing bounded receipt (`outcome`, effect,
   `summary`, references, and permitted `content`) and the normal child
   handoff. They do not receive a second copy of the exact body.
+
+When steering interrupts a SUPER Worker before it can report, its direct
+caller can still use settled output. The provider view adds bounded standard
+streams to visible receipts only when the original yielded handoff and its
+execution lineage match. A later Worker report carrying the same observation
+already supplies that output. Compacted, superseded and assessment-owned
+receipts stay restricted. This projection leaves stored evidence unchanged
+and the interrupted decision remains superseded.
 
 This preserves least authority and prevents context presence from being
 mistaken for user intent. A Worker may use exact facts to fulfill its immutable

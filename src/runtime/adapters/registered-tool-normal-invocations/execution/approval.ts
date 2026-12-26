@@ -114,6 +114,14 @@ export async function requestNormalInvocationApproval(params: {
   return applyDecision(params, approvalId, decision);
 }
 
+/**
+ * A decision without a reason is the approver's plain decline. Cancelled prompts,
+ * malformed client responses and unattended callers supply their own reason, so
+ * this text never describes them.
+ */
+export const USER_DECLINED_APPROVAL_MESSAGE =
+  "The user was asked to approve this action and declined. It did not run.";
+
 function applyDecision(
   params: Parameters<typeof requestNormalInvocationApproval>[0],
   approvalId: string,
@@ -129,7 +137,7 @@ function applyDecision(
       });
     return Object.freeze({ ok: true as const });
   }
-  const message = decision.reason?.trim() || "Tool execution was rejected.";
+  const message = decision.reason?.trim() || USER_DECLINED_APPROVAL_MESSAGE;
   if (!params.decisionRecorded)
     params.onEvent?.("tool.approval.rejected", {
       ...buildToolExecutorEventMetadata(params.executorIdentity),

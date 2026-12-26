@@ -30,6 +30,11 @@ function operationKey(operation: AutomationCatalogOperation): string {
   return JSON.stringify([operation.toolName, operation.operationId, operation.contractVersion]);
 }
 
+export function projectAutomationAuthoringOperation(selected: AutomationCatalogOperation) {
+  const { fixedParams: _fixedParams, outputChannels: _outputChannels, effect: _effect, ...operation } = selected;
+  return operation;
+}
+
 /** Opaque identity copied from discovery; consumers never synthesize or parse it. */
 export function automationCatalogOperationRef(
   operation: Pick<AutomationCatalogOperation, "toolName" | "operationId" | "contractVersion">,
@@ -130,7 +135,7 @@ export function projectAutomationAuthoringCatalogIndex(
       ...(operation.pluginName ? { pluginName: operation.pluginName } : {}),
       ...(operation.requiresRequestBinding ? { requiresRequestBinding: true as const } : {}),
       catalogGroups: operation.catalogGroups, permissionMode: operation.permissionMode,
-      effect: operation.effect, granted: granted.has(operationKey(operation)),
+      granted: granted.has(operationKey(operation)),
     })), offset);
   const models = catalogPage([...catalog.models]
     .sort((left, right) => left.id.localeCompare(right.id))
@@ -174,12 +179,11 @@ export async function readAutomationAuthoringCatalogOperation(
     operation.contractVersion === contractVersion;
   const selected = catalog.grantableOperations.find(matchesReference);
   if (!selected) throw new Error("automation_catalog_operation_not_found");
-  const { fixedParams: _fixedParams, outputChannels: _outputChannels, ...operation } = selected;
   return {
     kind: "automation_authoring_catalog_operation_v1" as const,
     catalogScope: automationAuthoringCatalogScope(automationId),
     permissions: AUTOMATION_AUTHORING_REFERENCE.permissions,
-    grantsPermissions: false as const, operation,
+    grantsPermissions: false as const, operation: projectAutomationAuthoringOperation(selected),
     granted: catalog.operations.some(matchesReference),
   };
 }

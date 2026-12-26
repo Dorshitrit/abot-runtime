@@ -1,4 +1,5 @@
 import type { ProjectRequests } from "../services/runtime-web-client/projects.js";
+import type { ToolPermissionMode } from "../lib/tool-permission-mode.js";
 import type { ProjectFolderPage, RuntimeProject } from "../../../runtime/projects/contracts.js";
 
 export type ProjectCreationDraft = {
@@ -23,6 +24,7 @@ export type ProjectsControllerState = {
 export declare function createProjectsController(options: {
   client: ProjectRequests;
   getEnvironmentId: () => string;
+  getInitialToolPermissionMode?: () => ToolPermissionMode;
   isRuntimeReady?: () => boolean;
   getConversationRevision: () => string | number;
   prepareConversation: () => boolean | Promise<boolean>;

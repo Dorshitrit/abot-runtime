@@ -214,7 +214,6 @@ function projectReviewerReviewSnapshotUnchecked(
     if (
       execution.status !== "settled" ||
       !execution.outcome ||
-      !execution.observedEffect ||
       !execution.exactResult
     ) {
       projectionComplete = false;
@@ -228,12 +227,15 @@ function projectReviewerReviewSnapshotUnchecked(
     const compactedContent = compactedContentByExecutionId.get(
       execution.executionId,
     );
-    const receipt = projectResultReceipt(execution);
+    const receipt = compactedContent && superContract
+      ? { content: `Compacted result of ${execution.capabilityId}.` }
+      : projectResultReceipt(execution);
     const summary = receipt.summary ?? receipt.content;
     const content = receipt.summary ? receipt.content : undefined;
     evidenceCandidates.push(
       Object.freeze({
         executionId: execution.executionId,
+        attempt: Object.freeze({ callId: execution.callId, invocationAttempt: execution.invocationAttempt }),
         ...(isSuccessfulCoreSkillRead(
           execution.capabilityId,
           execution.outcome,
@@ -242,11 +244,8 @@ function projectReviewerReviewSnapshotUnchecked(
           ? { skillGuidance: true }
           : {}),
         outcome: execution.outcome,
-        observedEffect: execution.observedEffect,
         ...(compactedContent && superContract ? { verifiedCompactedSource: true } : {}),
-        summary: compactedContent && superContract
-          ? `Compacted result of ${execution.capabilityId}.`
-          : summary,
+        summary,
         content: compactedContent ?? content,
         ...(execution.references
           ? { references: Object.freeze([...execution.references]) }
@@ -265,7 +264,6 @@ function projectReviewerReviewSnapshotUnchecked(
   const reports = projectReviewerReportFacts({
     head, reviewer, requestObjective: params.requestObjective, store: params.contextCompactionStore,
     facts, evidence, compactedExecutions: compactedContentByExecutionId,
-    supersededExecutionRefs: finalEvidence.supersededExecutionRefs,
     skillGuidanceMessages: params.skillGuidanceMessages,
     evidenceComplete: finalEvidence.projectionComplete,
   });

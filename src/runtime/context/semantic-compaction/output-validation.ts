@@ -59,19 +59,23 @@ export async function validateSemanticCompactionOutput(
   budget: CheckpointBudget,
   validation: SemanticCompactionRepairValidation,
   abortSignal: AbortSignal = params.request.abortSignal,
-  parseOutput: typeof parseSemanticCompactionOutput = parseSemanticCompactionOutput,
   recordRejection?: (rejection: MeasuredCheckpointRejection) => void,
 ): Promise<StructuredModelParseResult<CheckpointContent>> {
   abortSignal.throwIfAborted();
-  const parsed = parseOutput(text, budget.expectedSources, 0, params.binding.allowedConsumers);
+  const parsed = parseSemanticCompactionOutput(
+    text, budget.outputSources, budget.retained.length, params.binding.allowedConsumers,
+  );
   if (!parsed.ok)
     return reject(parsed.issueCode, validation.message, params, validation);
+  const sourceDigests = budget.retained.length
+    ? Object.freeze([...budget.retained, ...parsed.sourceDigests])
+    : parsed.sourceDigests;
   const candidate: SemanticCompactionCandidate = Object.freeze({
     kind: "runtime_semantic_compaction_checkpoint_v2",
     scopeId: params.scopeId,
     ...params.binding,
     sourceRevision: params.sourceRevision,
-    sourceDigests: parsed.sourceDigests,
+    sourceDigests,
     continuation: parsed.continuation,
   });
   const observed: CheckpointMeasurement[] | undefined = recordRejection ? [] : undefined;
@@ -117,7 +121,7 @@ export async function validateSemanticCompactionOutput(
     ok: true as const,
     decision: Object.freeze({
       continuation: parsed.continuation,
-      sourceDigests: parsed.sourceDigests,
+      sourceDigests,
     }),
   });
 }

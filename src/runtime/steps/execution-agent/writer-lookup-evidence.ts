@@ -1,11 +1,37 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { ExecutionCompactedSources } from "../../context/execution-compacted-evidence.js";
-import type { ModelStepContextCompactionController } from "../../model/context-compaction-contracts.js";
+import type { ModelStepContextCompactionController, OptionalProviderContextProjection } from "../../model/context-compaction-contracts.js";
 import type { RequestExecutionSeed } from "../../request/contracts.js";
 import { writerLookupSelection } from "./evidence-lifecycle.js";
 import { resultRefFor, type RetainedLookupResult } from "./result-range-source.js";
 
 type Selection = NonNullable<ReturnType<typeof writerLookupSelection>>;
+
+/** Measure optional writer choices with their schema. Never force compaction to advertise a lookup. */
+export function optionalWriterLookup(
+  messages: readonly ChatMessage[],
+  existing: OptionalProviderContextProjection | undefined,
+  offer: ((view: readonly ChatMessage[]) => readonly ChatMessage[]) | undefined,
+  replies: readonly ChatMessage[] = [],
+): OptionalProviderContextProjection {
+  const prior = existing?.rowCount ?? 0;
+  const rowCount = prior + replies.length + (offer ? 1 : 0);
+  return {
+    ...existing,
+    rowCount,
+    offerOnSubset: replies.length ? offer : undefined,
+    render(count) {
+      const base = existing?.render(Math.min(count, prior)) ?? messages;
+      const retained = Math.min(replies.length, Math.max(0, count - prior));
+      // Keep the newest whole excerpt first. Never present an omitted result as a negative match.
+      const view = retained ? [...base, ...replies.slice(-retained)] : replies.length ? [...base, {
+        role: "user" as const,
+        content: JSON.stringify({ kind: "runtime_writer_lookup_v1", result: { status: "excerpt_exceeds_budget" } }),
+      }] : base;
+      return count === rowCount && offer ? offer(view) : view;
+    },
+  };
+}
 
 type WriterEvidence = {
   compacted?: Pick<ExecutionCompactedSources, "scopeId" | "sources">;

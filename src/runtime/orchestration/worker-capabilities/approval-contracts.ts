@@ -9,7 +9,7 @@ import type {
 export type PreparedApprovalGroupEntry = Readonly<{
   executionId: string;
   capabilityId: string;
-  declaredEffect: RoleCapabilityDeclaredEffect;
+  declaredEffect?: RoleCapabilityDeclaredEffect;
   intent?: string;
   authoringObjective?: string;
   controls: WorkerCapabilityControls;

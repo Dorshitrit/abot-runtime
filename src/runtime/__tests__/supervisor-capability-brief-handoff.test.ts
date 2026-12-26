@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { isCapabilityBriefMessage } from "../context/capability-brief.js";
 import { SUPERVISOR_RESPONSE_RECOMMENDATION_KIND } from "../steps/supervisor-response/response-recommendation.js";
-import { createDefaultToolRegistry } from "../default-environment-adapters.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { createKnowledgeSkillsToolModule } from "../capabilities/knowledge-skills/tool-module.js";
+import { fixtureFileWriter } from "./support/file-output-handler-fixture.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -72,11 +74,10 @@ function reviewerOutput(input: ModelInput): string {
   const effects = capsule.effects as readonly {
     evidenceRef: string;
     outcome: string;
-    effect: string;
   }[];
   expect(effects).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ outcome: "succeeded", effect: "mutation" }),
+      expect.objectContaining({ outcome: "succeeded", evidenceRef: "capability-execution-1" }),
     ]),
   );
   const auditScope = capsule.auditScope as { reviewScopeId: string };
@@ -88,7 +89,7 @@ function reviewerOutput(input: ModelInput): string {
       evidenceAssessments: effects.map(({ evidenceRef }) => ({
         evidenceRef,
         status: "supports",
-        finding: "This effect establishes that the write succeeded.",
+        finding: "The receipt establishes that the write succeeded.",
       })),
       completionAssessment: {
         status: "gap",
@@ -143,6 +144,7 @@ function createScript(
         selectionControls: { path: artifactPath },
       }).text,
     },
+    { step: "capability.controls", output: encodeDecision({ action: "invoke_capability", controls: {} }) },
     { step: "tool_payload.raw", output: artifactBody },
     {
       step: "worker.decision",
@@ -161,7 +163,7 @@ function createScript(
         const report = JSON.parse(readCapsule(input, "runtime_child_result").summary as string);
         expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
           assessment: { established: workerResult },
-          executionOutcomes: [{ outcome: "succeeded", observedEffect: "mutation" }],
+          executionOutcomes: [{ outcome: "succeeded" }],
         });
         return encodeDecision({
           action: "return_result",
@@ -221,7 +223,6 @@ function createRuntimeConfig(hostRoot: string): RuntimeConfig {
       compiledDir: join(runtimeDir, "compiled"),
       traceFile: join(runtimeDir, "trace.jsonl"),
     },
-    plugins: { enabled: true, allow: ["filesystem.write_file"] },
     requestRunner: { configPath: join(hostRoot, "request-runner.config.json") },
   };
 }
@@ -284,7 +285,10 @@ describe("Supervisor and Planner capability brief handoff", () => {
       );
       const config = createRuntimeConfig(hostRoot);
       await mkdir(config.paths.agentWorkDir);
-      const registry = createDefaultToolRegistry(config);
+      const registry = createConfiguredToolRegistry(config, [
+        createKnowledgeSkillsToolModule(),
+        fixtureFileWriter,
+      ]);
       const writeSummary = registry.listNormalInvocations!()
         .flatMap(({ contract }) => contract.operations)
         .find(
@@ -318,13 +322,13 @@ describe("Supervisor and Planner capability brief handoff", () => {
               ?.slice("Tool groups: ".length).split(" | "),
           ).toEqual([
             "knowledge: abot_skills",
-            "write: filesystem [write_file]",
+            "write: fixture-files [write_file]",
           ]);
           expect(briefMessages[0]!.content).toContain(
-            "\nPlugin descriptions: filesystem:",
+            "\nPlugin descriptions: fixture-files:",
           );
           expect(briefMessages[0]!.content).toContain(
-            "Inspect, read, write, and edit files within configured agent-work and workspace roots.",
+            "Write local files for the test workspace.",
           );
           expect(briefMessages[0]!.content).not.toContain("write_complete_file");
           expect(briefMessages[0]!.content).not.toContain(writeSummary);
@@ -360,6 +364,7 @@ describe("Supervisor and Planner capability brief handoff", () => {
       try {
         await expect(runRequestRunner(request)).resolves.toEqual({
           output: finalResponse, executionReceipt: expect.any(Object),
+          finalObservation: { observationContent: expect.any(String) },
         });
         expect(nextCall).toBe(script.length);
         for (const [input] of invoke.mock.calls.slice(1)) {
@@ -378,13 +383,12 @@ describe("Supervisor and Planner capability brief handoff", () => {
         const workerInput = invoke.mock.calls.find(
           ([input]) => input.modelStep === "worker.decision",
         )![0];
-        expect(
-          readCapsule(workerInput, "runtime_worker_assignment"),
-        ).toMatchObject({
+        const assignment = readCapsule(workerInput, "runtime_worker_assignment");
+        expect(assignment).not.toHaveProperty("workingDirectory");
+        expect(assignment).toMatchObject({
           callId: "call-3",
           parentCallId: "call-2",
           objective: workerObjective,
-          workingDirectory: ".",
           availableCapabilities: [{ capabilityId: "write_complete_file", summary: writeSummary }],
         });
         expect(request.onAnswerToken).toHaveBeenCalledExactlyOnceWith(

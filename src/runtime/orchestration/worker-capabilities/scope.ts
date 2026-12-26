@@ -151,7 +151,7 @@ function normalizeScopeDescriptors(
         descriptor === null ||
         Array.isArray(descriptor) ||
         !isRoleCapabilityId(descriptor.capabilityId) ||
-        !isWorkerCapabilityEffect(descriptor.effect)
+        (descriptor.effect !== undefined && !isWorkerCapabilityEffect(descriptor.effect))
       ) {
         throw new WorkerCapabilityScopeError("descriptor_invalid");
       }
@@ -192,7 +192,7 @@ function projectCatalogGroups(
         effects: new Set<WorkerCapabilityEffect>(),
       };
       group.memberCount += 1;
-      group.effects.add(descriptor.effect);
+      if (descriptor.effect) group.effects.add(descriptor.effect);
       groups.set(groupId, group);
     }
   }

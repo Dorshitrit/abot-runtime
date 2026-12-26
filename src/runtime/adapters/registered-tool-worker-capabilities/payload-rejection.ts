@@ -61,7 +61,6 @@ export function payloadRejection(
     status: "rejected" as const,
     result: Object.freeze({
       outcome: "failed" as const,
-      observedEffect: "none" as const,
       failureOutcomeFingerprint:
         sourceIssueCode === STEERING_SUPERSEDED_BEFORE_EXTERNAL_EXECUTION
           ? null

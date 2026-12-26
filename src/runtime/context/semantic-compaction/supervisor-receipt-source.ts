@@ -1,4 +1,3 @@
-import { projectResultSummary } from "../../orchestration/capability-adapters/result-content.js";
 import type {
   RoleCallFrame,
   RoleCallLedgerHead,
@@ -8,7 +7,7 @@ import {
   projectStoredCompletedRoleChild,
   type CompletedRoleChildResult,
 } from "../../orchestration/role-calls/child-return.js";
-import { projectCanonicalRequestToolResult } from "../canonical-capability-result.js";
+import { projectCanonicalRequestToolResult, projectToolResultReceipt } from "../canonical-capability-result.js";
 import { CompactionSourceInvariantError } from "../compaction-source-invariant.js";
 import type { RequestToolResult } from "../request-tool-results.js";
 import { hasSuperContextContract } from "../super-context-policy.js";
@@ -72,7 +71,7 @@ export function createSupervisorReceiptCompactionSource(
     completedChildResultRef: child.resultRef,
     producerObjectiveFingerprint: hash(producer.objective!),
     lineageFingerprint: child.workLineage!.lineageFingerprint,
-    receipt: projectReceipt(input.head, execution),
+    receipt: projectReceipt(input.head, execution, "storage"),
   });
   return Object.freeze({
     sourceRef: supervisorReceiptSourceRef(input.consumerCallId, input.executionId),
@@ -160,14 +159,8 @@ function isCompletedWorkChild(
   return child.roleId === "worker" || child.roleId === "planner";
 }
 
-function projectReceipt(head: RoleCallLedgerHead, execution: RoleCapabilityExecution): RequestToolResult {
-  const {
-    adapterResult: _adapterResult,
-    assessment: _assessment,
-    acceptedAction: _acceptedAction,
-    ...receipt
-  } = projectCanonicalRequestToolResult(head, execution);
-  return Object.freeze({ ...receipt, summary: projectResultSummary(execution) });
+function projectReceipt(head: RoleCallLedgerHead, execution: RoleCapabilityExecution, projection: "visible" | "storage" = "visible"): RequestToolResult {
+  return projectToolResultReceipt(projectCanonicalRequestToolResult(head, execution, projection), execution);
 }
 
 function readReceiptSourceBinding(source: SemanticCompactionSource): Readonly<{

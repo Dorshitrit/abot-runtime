@@ -382,7 +382,6 @@ async function settleArtifactCapability(
     callId,
     executionId: execution.executionId,
     outcome: "succeeded",
-    observedEffect: "mutation",
     summary,
     references: [{ kind: "tool_target", target }],
     exactResult: {

@@ -7,7 +7,7 @@ import { buildAvailableSkillsText } from "../knowledge-skills/available-skills-p
 import { builtinKnowledgeSkillStore } from "../knowledge-skills/catalog.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import type { ToolRegistry } from "../ports.js";
-import { buildExecutionObservationGuidanceInstructions } from "../steps/execution-agent/observation-guidance.js";
+import { buildExecutionDecisionGuidanceInstructions } from "../steps/execution-agent/decision-guidance.js";
 import { buildExecutionControlsRefinementInstructions } from "../steps/execution-agent/refinement-prompt.js";
 import { projectWorkerCapabilityExecutionGuidance } from "../steps/worker-decision/input/execution-guidance.js";
 
@@ -30,14 +30,14 @@ afterEach(() => resetDebugLoggerConfig());
 function registration(
   toolName: string,
   operationIds: readonly string[],
-  effect: "read_only" | "mutating" = "read_only",
+  group = "read",
 ): RegisteredToolNormalInvocation {
   return {
     toolName,
     definition: {
       name: toolName,
-      routingCapability: "filesystem_inspection",
-      executionEffect: effect,
+      pluginName: "guidance-fixture",
+      catalogGroups: [group],
       params: {},
     },
     contract: {
@@ -45,7 +45,6 @@ function registration(
       operations: operationIds.map((operationId) => ({
         operationId,
         summary: `Perform ${operationId}.`,
-        effect,
         approval: "request_policy",
         input: { type: "object", properties: {}, required: [], additionalProperties: false },
       })),
@@ -68,7 +67,7 @@ function fixture() {
   });
   const registrations = [
     registration("fixture_lookup", ["inspect_one", "inspect_many"]),
-    registration("fixture_mutation", ["apply_change"], "mutating"),
+    registration("fixture_mutation", ["apply_change"], "write"),
     registration("fixture_unrelated", ["unrelated_operation"]),
   ];
   const definitions = registrations.map(({ definition }) => definition);
@@ -144,7 +143,7 @@ test("Worker batch keeps shared instructions bound to both selected operation ID
   expect(invocations).toEqual(before);
 });
 
-test("EA observation projection keeps only guidance for its offered observation capabilities", async () => {
+test("EA decision guidance covers directly controlled operations in every offered group", async () => {
   const { provider, guidance } = fixture();
   const offered = provider.getDescriptors().filter(({ capabilityId }) =>
     capabilityId === "inspect_one" || capabilityId === "apply_change");
@@ -153,16 +152,34 @@ test("EA observation projection keeps only guidance for its offered observation 
     capabilityId,
     guidance: await guidance(capabilityId),
   })));
-  const text = buildExecutionObservationGuidanceInstructions(offered, entries).join("\n");
+  const text = buildExecutionDecisionGuidanceInstructions(offered, entries).join("\n");
 
   expect(text).toContain("inspect_one");
   expect(text).toContain(lookupBody);
-  expect(text).not.toContain("apply_change");
-  expect(text).not.toContain(mutationBody);
+  expect(text).toContain("apply_change");
+  expect(text).toContain(mutationBody);
   expect(text).not.toContain("unrelated_operation");
   expect(text).not.toContain(unrelatedBody);
   expectPrivateIdsAbsent(text);
   expect(offered).toEqual(before);
+});
+
+test("EA decision guidance defers instructions for payloads and incomplete controls", async () => {
+  const { provider, guidance } = fixture();
+  const change = provider.getDescriptors().find(item => item.capabilityId === "apply_change")!;
+  const entry = { capabilityId: change.capabilityId, guidance: await guidance(change.capabilityId) };
+  const partial = {
+    ...change, selectionControlIds: ["id"],
+    controls: {
+      ...change.controls,
+      properties: { id: { type: "string" as const, minLength: 1 }, value: { type: "string" as const, minLength: 1 } },
+      required: ["id", "value"],
+    },
+  };
+  expect(buildExecutionDecisionGuidanceInstructions([partial], [entry])).toEqual([]);
+  expect(buildExecutionDecisionGuidanceInstructions([{ ...change, requiresPayloadAuthoringObjective: true }], [entry])).toEqual([]);
+  expect(buildExecutionDecisionGuidanceInstructions([{ ...partial, selectionControlIds: ["id", "value"] }], [entry]).join("\n"))
+    .toContain(mutationBody);
 });
 
 test("EA refinement preserves complete instructions and the frozen invocation identity", async () => {

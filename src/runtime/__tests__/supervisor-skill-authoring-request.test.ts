@@ -31,6 +31,7 @@ async function runAuthoring(f: Fixture, options: {
   discoveryIds?: readonly string[];
   expectedDiscoveryCalls?: number;
   body?: string;
+  followUp?: string;
   beforeAuthoring?: (input: KnowledgeModelInput) => void | Promise<void>;
   inspectRouting?: (input: KnowledgeModelInput) => void;
   inspectRaw?: (input: KnowledgeModelInput) => void;
@@ -49,12 +50,14 @@ async function runAuthoring(f: Fixture, options: {
       }
       if (input.modelStep === "supervisor.response") {
         phases.push("response");
+        if (options.body) expect(capsules(input, "runtime_child_result")).toHaveLength(options.followUp ? 2 : 1);
         options.inspectResponse?.(input);
         return { text: "The requested Skill operation is complete.", meta: {} };
       }
       if (input.modelStep === "worker.decision") {
         phases.push("worker.decision");
-        return workerFusedReply(input, { action: "return_result" });
+        return workerFusedReply(input, { action: "return_result" },
+          phases.includes("raw") ? "Use a checklist for future reviews." : "");
       }
       if (input.modelStep === "worker.result") {
         phases.push("worker.result");
@@ -64,9 +67,20 @@ async function runAuthoring(f: Fixture, options: {
       const phase = supervisorFormatName(input);
       if (!phase) throw new Error("Missing supervisor format");
       phases.push(phase);
+      if (phases.includes("raw")) {
+        expect(JSON.stringify(input.format)).not.toContain('"author_skill"');
+        expect(exactSkillOutput(input, options.selection.action)).toMatchObject({ skillId: expect.any(String) });
+        const first = !phases.slice(phases.indexOf("raw")).includes("worker.decision");
+        expect(capsules(input, "runtime_child_result")).toHaveLength(first ? 1 : 2);
+        if (first && options.followUp) return { text: decision({
+          action: "invoke_role", roleId: "worker", objective: options.followUp,
+          workerCapabilityScope: { catalogGroupIds: ["knowledge"] },
+        }), meta: {} };
+        return { text: decision({ action: "respond" }), meta: {} };
+      }
       if (phase === "supervisor_fused_routing") {
         expect(JSON.stringify(input.format)).not.toContain('"author_skill"');
-        return { text: decision({ action: "invoke_role", roleId: "worker", objective: "Prepare the requested personal Skill change.", workingDirectory: ".", workerCapabilityScope: { catalogGroupIds: ["knowledge"] } }), meta: {} };
+        return { text: decision({ action: "invoke_role", roleId: "worker", objective: "Prepare the requested personal Skill change.", workerCapabilityScope: { catalogGroupIds: ["knowledge"] } }), meta: {} };
       }
       if (phase === "supervisor_fused_entry" || phase === "supervisor_skill_selection") {
         expect(phases).not.toContain("supervisor_skill_authoring");
@@ -92,17 +106,21 @@ async function runAuthoring(f: Fixture, options: {
   const events: Record<string, unknown>[] = [];
   await f.application.requests.handle({ send(text: string) { events.push(JSON.parse(text)); } } as unknown as WebSocket, {
     type: "run_request", requestId: options.requestId, sessionId: "session",
-    text: "Save the requested personal review guidance; preserve existing instructions when editing.",
+    text: ["Save the requested personal review guidance; preserve existing instructions when editing.", options.followUp].filter(Boolean).join(" "),
     agentMode: "reasoning", modelPreference: { profileId: "scheduled-model", scope: "all" }, toolPermissionMode: "full_access",
   });
   if (assertion) throw assertion;
   expect(events.filter(({ type }) => type === "failed")).toEqual([]);
   expect(events).toContainEqual(expect.objectContaining({ type: "completed" }));
   expect(discoveryCalls).toBe(options.expectedDiscoveryCalls ?? 2);
-  expect(phases.filter((phase) => ["supervisor_fused_routing", "worker.decision", "worker.result", "supervisor_decision", "supervisor_resume_skill_routing"].includes(phase)))
+  const authoring = phases.indexOf("supervisor_skill_authoring");
+  expect(phases.slice(0, authoring).filter((phase) => ["supervisor_fused_routing", "worker.decision", "worker.result", "supervisor_decision", "supervisor_resume_skill_routing"].includes(phase)))
     .toEqual(["supervisor_fused_routing", "worker.decision", "worker.result", ...(options.expectedDiscoveryCalls === 1 ? ["supervisor_decision"] : ["supervisor_resume_skill_routing"]) ]);
-  expect(phases.slice(phases.indexOf("supervisor_skill_authoring") + 1))
-    .toEqual(options.body ? ["raw", "response"] : ["response"]);
+  expect(phases.slice(authoring + 1)).toEqual([
+    ...(options.body ? ["raw", "supervisor_decision"] : []),
+    ...(options.followUp ? ["worker.decision", "supervisor_resume_skill_routing"] : []),
+    "response",
+  ]);
   return { phases, events };
 }
 
@@ -113,7 +131,7 @@ function canonicalPayload(input: KnowledgeModelInput) {
   return JSON.parse(message!.content.slice(prefix.length));
 }
 
-test("SUPER creates once, reuses the routing descriptor snapshot and answers directly", async () => {
+test("SUPER creates once, reuses the routing descriptor snapshot and decides from the receipt", async () => {
   const f = await createSchedulerRuntimeFixture("supervisor-worker-v1"); fixtures.push(f);
   const reads = vi.fn();
   const compose = capabilityComposition.createRequestWorkerCapabilityProvider;
@@ -141,6 +159,22 @@ test("SUPER creates once, reuses the routing descriptor snapshot and answers dir
   });
   expect(createRuntimeKnowledgeSkillStore(f.config.paths.runtimeDir).read(savedId))
     .toMatchObject({ ...metadata, content: body, revision: 1 });
+});
+
+test("SUPER can delegate remaining work after saving without offering another save", async () => {
+  const f = await createSchedulerRuntimeFixture("supervisor-worker-v1"); fixtures.push(f);
+  await runAuthoring(f, {
+    requestId: "save-and-continue", selection: { action: "create_skill", ...metadata }, body,
+    followUp: "Then recommend a way to apply the conventions.",
+    inspectResponse(input) {
+      expect(capsules(input, "runtime_child_result")).toContainEqual(
+        expect.objectContaining({ summary: expect.stringContaining("Use a checklist for future reviews.") }),
+      );
+      expect(exactSkillOutput(input, "create_skill")).toMatchObject({ revision: 1 });
+    },
+  });
+  expect(createRuntimeKnowledgeSkillStore(f.config.paths.runtimeDir).list().filter(({ name }) => name === metadata.name))
+    .toHaveLength(1);
 });
 
 test("SUPER saves a Skill after compacting session history with a retained execution receipt", async () => {

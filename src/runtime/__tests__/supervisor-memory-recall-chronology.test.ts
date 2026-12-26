@@ -129,7 +129,10 @@ test("both terminal authors receive rich linked recall results at the compact ch
       memoryRecallMessage: { role: "system", content: JSON.stringify(source) },
     }).context;
     expect(resultOrder(messages)).toEqual(["recall-1", "call-2", "recall-2", "call-3", "recall-3"]);
-    expect(messages.at(-1)).toMatchObject({ role: "user", content: request.prompt });
+    const promptIndex = messages.findIndex(m => m.role === "user" && m.content === request.prompt);
+    const firstRecall = messages.findIndex(m => m.role === "assistant");
+    expect(promptIndex).toBeGreaterThan(0);
+    expect(promptIndex).toBe(build === buildSupervisorResponseInput ? firstRecall - 1 : messages.length - 1);
     expect(messages.filter(({ role }) => role === "assistant")).toHaveLength(3);
     expect(messages.map(({ content }) => content).join("")).not.toContain("INITIAL_ONLY");
     for (const recall of source.recalls) {

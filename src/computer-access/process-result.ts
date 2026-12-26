@@ -8,6 +8,7 @@ import type {
   SystemProcessResult,
   SystemTarget,
 } from "./contracts.js";
+import { failedSandboxExport } from "./sandbox-command.js";
 
 export type SystemEvidenceScope =
   | "command_process_completion"
@@ -46,6 +47,7 @@ export function buildSystemProcessResult(
     result.stderr.length - STREAM_EXCERPT_CHARS,
   );
   const writes = projectSandboxWriteReceipt(result);
+  const exportFailure = failedSandboxExport(result);
   const data = {
     evidenceScope,
     evidence: LEGACY_EVIDENCE_LABELS[evidenceScope],
@@ -62,12 +64,9 @@ export function buildSystemProcessResult(
       stdout: stdoutOmittedChars,
       stderr: stderrOmittedChars,
     },
-    observationMeta: {
-      kind: "volatile_external" as const,
-      carryPolicy: "never" as const,
-    },
   };
   const content = [
+    ...(exportFailure ? [exportFailure] : []),
     `Adapter evidence: ${evidenceScope}. Independent outcome check: not performed. Completion/dispatch alone does not verify the requested application, window or system effect; evaluate command evidence separately.`,
     ...(result.workspace ? [`Isolated copy: ${result.workspace.includedFiles} files. Excluded entries: ${result.workspace.excludedInputs} at input and ${result.workspace.excludedOutputs} at export.`] : []),
     `Target: ${target.id} (${target.transport})`,
@@ -89,7 +88,6 @@ export function buildSystemProcessResult(
   if (hasSuccessfulSystemObservation(result)) {
     return {
       ok: true,
-      producedNewInformation: true,
       content,
       ...(writes.change ? { change: writes.change } : {}),
       stdout: result.stdout,
@@ -104,11 +102,10 @@ export function buildSystemProcessResult(
       : `system_${result.status}`;
   return {
     ok: false,
-    producedNewInformation: false,
     errorCode,
-    error: hasUncertainDescendantState(result)
+    error: exportFailure ?? (hasUncertainDescendantState(result)
       ? "System command observation stopped. External or detached descendants may remain; inspect the target before retrying."
-      : "The target did not report successful command completion.",
+      : "The target did not report successful command completion."),
     content,
     ...(writes.change ? { change: writes.change } : {}),
     stdout: result.stdout,

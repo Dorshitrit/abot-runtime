@@ -41,7 +41,7 @@ test("a local sandboxed command bypasses the host shell, host cwd check and elev
   const f = await local(start);
   const receipt = await f.command({ ...params, cwd: "project-subdirectory", timeout_ms: 2500 }, { runtimePathResolver: f.paths });
   expect(receipt).toMatchObject({ ok: true, stdout: "command output", stderr: "diagnostics", exitCode: 0,
-    data: { appliedFiles: 1, mutationEvidence: true, changeSetId: "stage-1", outputCapture: { complete: true, stdoutBytes: 14 } } });
+    data: { appliedFiles: 1, changeSetId: "stage-1", outputCapture: { complete: true, stdoutBytes: 14 } } });
   expect(receipt.change?.content).toContain("ABot wrote 1 file");
   expect(receipt.content).not.toContain("ABot wrote 1 file");
   expect(receipt.data?.eventMeta).toMatchObject({sandboxFiles: {source: "local", changeSetId: "stage-1"}});
@@ -73,7 +73,7 @@ test("SYSTEM keeps the write receipt when the output does not fit delivery", asy
   const f = await local(start);
   const result = await f.command(params);
   expect(result).toMatchObject({ ok: false, errorCode: "system_output_delivery_pending",
-    data: { appliedFiles: 2, mutationEvidence: true, outputDelivery: "pending" } });
+    data: { appliedFiles: 2, outputDelivery: "pending" } });
   expect(result.change?.content).toContain("ABot wrote 2 files to the selected project.");
   expect(result.data).not.toHaveProperty("changeSetId");
   expect(start).toHaveBeenCalledOnce();
@@ -93,6 +93,48 @@ test("SYSTEM retains the temporary snapshot as downloadable files without claimi
   const stored = JSON.parse(await readFile(join(f.stateDir, "command-output", id, "receipt.json"), "utf8"));
   expect(stored).toMatchObject({ exitCode: 1, changeSetId: "download-snapshot", workspace });
   expect(stored).not.toHaveProperty("appliedFiles");
+});
+
+test.each([
+  ["binary", "note.txt.gz", "binary file"],
+  ["unsupportedName", 'דו"ח.txt', "unsupported name"],
+  ["protected", "hidden.txt", "protected entry"],
+  ["oversized", "../unsafe.txt", "size limit"],
+] as const)("SYSTEM explains a withheld %s export without treating sandbox stdout as a write", async (reason, path, label) => {
+  const workspace = {includedFiles: 1, excludedInputs: 0, excludedOutputs: 1, fileReceiptId: "internal-id",
+    directoriesChanged: true, exclusions: [{stage: "export", reason, count: 1, paths: [path], extra: "internal-id"}]};
+  const f = await local(async () => {
+    const child = resultProcess();
+    // The guest drains its streams before the host attempts writeback.
+    const completion = new Promise<never>((_, reject) => child.stderr.once("end", () =>
+      reject(Object.assign(new Error("sandbox_sync_destination_omitted"), {workspace}))));
+    return {...child, completion};
+  });
+  const receipt = await f.command(params);
+  expect(receipt).toMatchObject({ok: false, errorCode: "system_output_failed", stdout: "command output", stderr: "diagnostics",
+    data: {processStatus: "output_failed", outputCapture: {complete: true}}});
+  for (const text of [receipt.content, receipt.error]) {
+    expect(text).toContain("could not export");
+    expect(text).toContain(label);
+    if (reason === "binary" || reason === "unsupportedName") expect(text).toContain(JSON.stringify(path));
+  }
+  expect(receipt.change).toBeUndefined();
+  expect(JSON.stringify(receipt)).not.toMatch(/internal-id|hidden\.txt|unsafe\.txt|sandbox_sync_destination_omitted|appliedFiles/);
+  expect(f.hostRun).not.toHaveBeenCalled();
+});
+
+test("an unrelated SYSTEM failure cannot present an attached workspace as a blocked export", async () => {
+  const f = await local(async () => {
+    const child = resultProcess();
+    const workspace = {includedFiles: 1, excludedInputs: 0, excludedOutputs: 1,
+      exclusions: [{stage: "export", reason: "binary", count: 1, paths: ["unknown.gz"]}]};
+    const completion = new Promise<never>((_, reject) => child.stderr.once("end", () =>
+      reject(Object.assign(new Error("other_failure"), {workspace}))));
+    return {...child, completion};
+  });
+  const receipt = await f.command(params);
+  expect(receipt).toMatchObject({ok: false, errorCode: "system_output_failed"});
+  expect(JSON.stringify(receipt)).not.toMatch(/could not export|unknown\.gz|other_failure/);
 });
 
 test("a backend timeout preserves the receipt and unavailable isolation never calls the native runner", async () => {

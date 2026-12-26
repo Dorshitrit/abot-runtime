@@ -97,9 +97,12 @@ test("real planner graph runner binds compaction to graph rather than the first 
   expect(invoke.mock.calls[0]![0].modelStep).toBe("planner.graph");
 });
 
+const decisionCapacity = 32_000 - 4_096 - 1_200;
 test.each([
   { checkpointTokens: 9_000, accepted: true },
-  { checkpointTokens: 10_000, accepted: false },
+  { checkpointTokens: 10_000, accepted: true },
+  { checkpointTokens: decisionCapacity, accepted: true },
+  { checkpointTokens: decisionCapacity + 1, accepted: false },
 ])(
   "SUPER response respects its smaller decision consumer: $checkpointTokens tokens",
   async ({ checkpointTokens, accepted }) => {
@@ -126,7 +129,7 @@ test.each([
         inputTokens = JSON.stringify(input.messages).includes(
           "runtime_semantic_compaction_checkpoint_v2",
         )
-          ? 20_000
+          ? checkpointTokens + 1_000
           : 120_000;
       }
       return {

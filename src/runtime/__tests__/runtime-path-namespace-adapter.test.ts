@@ -129,7 +129,6 @@ describe.skipIf(process.platform === "win32")(
           }),
         ).resolves.toMatchObject({
           outcome: "failed",
-          observedEffect: "none",
           exactResult: {
             kind: "runtime_capability_rejection_v1",
             authority: "runtime",

@@ -8,9 +8,9 @@ import type { SemanticCompactionGenerationParams } from "./generation-contracts.
 import { hasExclusiveExecutionCompactionConsumers } from "./continuation-contract.js";
 import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./evidence-scope.js";
 import { executionObservationCoverageInstructions, resolveSemanticCompactionInstructions } from "./execution-evidence-instructions.js";
-import { buildMinimalSemanticCompactionInstructions, MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS } from "./minimal-instructions.js";
+import { buildMinimalSemanticCompactionInstructions, COMPACTION_UPDATE_INSTRUCTIONS } from "./minimal-instructions.js";
 import { bindSemanticCompactionSourceSlots } from "./source-slots.js";
-import { resolvePriorCompactionSourceDigests } from "./inherited-source-digests.js";
+import { resolvePriorCompactionSourceDigests, retainedCompactionDigests } from "./inherited-source-digests.js";
 import { projectOwnedCompactionSourceInput } from "../compaction-source-input.js";
 
 export type SemanticCompactionFoldState = Readonly<{
@@ -22,10 +22,12 @@ export type SemanticCompactionFoldState = Readonly<{
 export function buildSemanticCompactionMessages(
   params: SemanticCompactionGenerationParams,
 ): ChatMessage[] {
+  const prior = resolvePriorCompactionSourceDigests(params);
+  const update = retainedCompactionDigests(params).length > 0;
   return [
     Object.freeze({
       role: "system" as const,
-      content: resolveGenerationInstructions(params),
+      content: resolveGenerationInstructions(params, update),
     }),
     Object.freeze({
       role: "user" as const,
@@ -37,16 +39,12 @@ export function buildSemanticCompactionMessages(
         ...(params.previous
           ? { previousContinuation: params.previous.continuation }
           : {}),
-        ...(resolvePriorCompactionSourceDigests(params).length > 0
-          ? {
-              previousSourceDigests: bindSemanticCompactionSourceSlots(
-                resolvePriorCompactionSourceDigests(params),
-              ),
-            }
+        ...(prior.length && !update
+          ? { previousSourceDigests: bindSemanticCompactionSourceSlots(prior) }
           : {}),
         newSources: bindSemanticCompactionSourceSlots(
           params.sources.map((source) => projectOwnedCompactionSourceInput(source, params.projectSourceInput)),
-          resolvePriorCompactionSourceDigests(params).length,
+          prior.length,
         ),
       }),
     }),
@@ -106,7 +104,7 @@ export function buildSemanticCompactionSliceMessages(
   ];
 }
 
-/** Exhausted EA slice retry. Runtime retains the other source digests. */
+/** Only the active source accumulates evidence across ranges. */
 export function buildSemanticCompactionSliceUpdateMessages(
   params: SemanticCompactionGenerationParams,
   slice: SemanticCompactionSourceSlice,
@@ -119,15 +117,8 @@ export function buildSemanticCompactionSliceUpdateMessages(
     {
       role: "system",
       content: [
-        ...MINIMAL_COMPACTION_EVIDENCE_REQUIREMENTS,
-        ...executionObservationCoverageInstructions(params.binding.allowedConsumers),
-        "Return continuation and a sourceDigests object containing only sourceSlice.sourceKey. Write a cumulative digest of this source's earlier supplied ranges and its new contiguous range. The runtime retains every other source digest.",
-        "The range and its hash cover the supplied UTF-8 bytes. The runtime binds the key to its canonical source. Preserve source-specific requirements, identifiers and their task-relevant relationships in the digest.",
-        "Update the rolling continuation from previousContinuation and the supplied evidence. Preserve settled facts relevant to the assignment, reconcile changes supported by this range, and record coverage limits. Fill open work or next step only from recorded unresolved work.",
-        "The token allowance covers the assembled checkpoint including the retained digests. Use the available space for this source's evidence and the continuation.",
-        ...(params.projectionRepair ? [
-          `The runtime will measure the complete consumer input against its repair target of ${params.projectionRepair.targetInputTokens} tokens.`,
-        ] : []),
+        resolveGenerationInstructions(params, true),
+        "Use only sourceSlice.sourceKey. Combine partialSourceFold with this range in one digest. Keep exact identifiers, constraints and coverage limits.",
       ].join("\n"),
     },
     {
@@ -171,10 +162,11 @@ function projectActiveAssignment(params: SemanticCompactionGenerationParams) {
   };
 }
 
-function resolveGenerationInstructions(params: SemanticCompactionGenerationParams): string {
+function resolveGenerationInstructions(params: SemanticCompactionGenerationParams, update = false): string {
   if (params.projectionRepair) return [
-    buildMinimalSemanticCompactionInstructions(params.projectionRepair),
+    buildMinimalSemanticCompactionInstructions(params.projectionRepair, update),
     ...executionObservationCoverageInstructions(params.binding.allowedConsumers),
   ].join("\n");
-  return resolveSemanticCompactionInstructions(params.binding.allowedConsumers);
+  const instructions = resolveSemanticCompactionInstructions(params.binding.allowedConsumers);
+  return update ? [instructions, COMPACTION_UPDATE_INSTRUCTIONS].join("\n") : instructions;
 }

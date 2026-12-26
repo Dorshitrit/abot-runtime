@@ -19,6 +19,7 @@ import { scheduleFinalResponseMemory } from "../long-term-memory/finalization.js
 import { traceDebug } from "../observability/debug-logger.js";
 import type { SessionTerminalMessage } from "../../sessions/request-lifecycle/contracts.js";
 import type { TurnExecutionReceipt } from "../../sessions/memory/turn-execution-receipt.js";
+import type { SessionReference } from "../../shared/session-references.js";
 
 type RequestFinalizationResult =
   | { status: "completed"; output: string }
@@ -35,6 +36,8 @@ export function failRequest(params: {
 
 export async function finalizeRequest(params: {
   rawOutput: string;
+  projectReplyReferences?: (text: string, signal: AbortSignal) =>
+    Promise<{ output: string; sessionReferences?: readonly SessionReference[] }>;
   outputStopReason?: OutputStopReason;
   disposition?: RequestCompletionDisposition;
   outputTextMode?: RequestOutputTextMode;
@@ -65,13 +68,17 @@ export async function finalizeRequest(params: {
       disposition: "degraded_authoring",
     });
   }
-  const output = await resolveFinalizationOutput(
+  const text = await resolveFinalizationOutput(
     params.rawOutput,
     params.outputTextMode,
     params.lifecycle.signal,
     params.composeInvalidFinalOutput,
   );
-  if (!hasValidFinalOutput) params.lifecycle.signal.throwIfAborted();
+  const { output, sessionReferences } =
+    hasValidFinalOutput && params.disposition !== "blocked" && params.projectReplyReferences
+      ? await params.projectReplyReferences(text, params.lifecycle.signal)
+      : { output: text };
+  params.lifecycle.signal.throwIfAborted();
   const finalObservation = hasValidFinalOutput
     ? params.finalObservation
     : undefined;
@@ -98,6 +105,7 @@ export async function finalizeRequest(params: {
     requestId: params.requestId,
     agentMode: params.agentMode,
     output,
+    ...(sessionReferences ? { sessionReferences } : {}),
     ...completionDisplayFields(params.disposition, hasValidFinalOutput ? params.outputStopReason : undefined),
     grounding: "conversation",
     thinkingTrace: params.thinkingTrace,

@@ -119,7 +119,7 @@ test("rejects an unrelated package or a capability belonging to another plugin",
   await expect(reviewPluginUpdate(options, target)).rejects.toMatchObject({
     code: "plugin_update_identity",
   });
-  const collision = communityManifest(target.pluginId, "read_file");
+  const collision = communityManifest(target.pluginId, "local_search");
   options.download.mockResolvedValueOnce({
     archive: await communityArchive({ manifest: collision }),
     source: { ...pluginSource, ref: target.ref },
@@ -142,7 +142,8 @@ test("shows changes to permissions and new credentials, blocks missing secrets e
   });
   const { options, review, receipt, original } = await installed(manifest);
   const result = await reviewPluginUpdate(options, target);
-  expect(result.changes.join(" ")).toContain("mutating, approval always");
+  expect(result.changes.join(" ")).toContain("community_ping.ping: approval request_policy → approval always");
+  expect(result.changes.join(" ")).not.toContain("mutating");
   expect(result.blockers.join(" ")).toContain("required_key");
   await expect(
     applyPluginUpdate(options, await review()),

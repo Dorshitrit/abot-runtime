@@ -8,6 +8,7 @@ import {
 /** Runtime-only tool settings for the canonical request model profile. */
 export type RuntimeModelPluginConfig = Readonly<{
   deny?: readonly string[];
+  /** @deprecated Preserved for existing profiles only. Grants no execution access. */
   codeMode?: boolean;
 }>;
 
@@ -69,7 +70,8 @@ export function modelPluginConfigSchema(): Record<string, unknown> {
       codeMode: {
         type: "boolean",
         default: false,
-        description: "Allow eligible Execution Agent requests to chain plugin reads in a sandboxed script.",
+        deprecated: true,
+        description: "Deprecated. Existing profiles can retain this setting. It no longer enables Code Mode.",
       },
       deny: {
         type: "array",

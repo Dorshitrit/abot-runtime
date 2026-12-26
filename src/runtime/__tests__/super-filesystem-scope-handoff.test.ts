@@ -1,3 +1,5 @@
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { fixtureFileWriter } from "./support/file-output-handler-fixture.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -19,7 +21,7 @@ import {
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
-test.each([false, true])("SUPER preserves the physical target through cwd, Worker and payload (sandbox %s)", async (sandbox) => {
+test.each([false, true])("SUPER preserves the explicit project-relative target through Worker and payload (sandbox %s)", async (sandbox) => {
   // The default fixture is under .codex, which cannot be a shared agent work folder.
   let sandboxRoot: string | undefined;
   if (sandbox) {
@@ -27,7 +29,7 @@ test.each([false, true])("SUPER preserves the physical target through cwd, Worke
     onTestFinished(() => rm(dir, { recursive: true, force: true }));
     sandboxRoot = await realpath(dir);
   }
-  const fixture = await filesystemScopeFixture("supervisor-worker-v1", 32_000, ["filesystem.write_file"], sandboxRoot);
+  const fixture = await filesystemScopeFixture("supervisor-worker-v1", 32_000, ["fixture-files.write_file"], sandboxRoot);
   const root = fixture.config.paths.agentWorkDir;
   const modelRoot = sandbox ? { relativeRoot: "." as const } : root;
   const body =
@@ -40,7 +42,6 @@ test.each([false, true])("SUPER preserves the physical target through cwd, Worke
       output: decision({
         action: "invoke_role",
         roleId: "planner",
-        workingDirectory: join(root, "LUNA"),
         objective: "Create the exact LUNA artifact.",
         acknowledgement: "I will create the requested file.",
       }),
@@ -63,9 +64,10 @@ test.each([false, true])("SUPER preserves the physical target through cwd, Worke
         capabilityId: "write_complete_file",
         intent: "Write the exact file.",
         authoringObjective: `Write exactly ${JSON.stringify(body)}.`,
-        selectionControls: { path: "index.html" },
+        selectionControls: { path: "LUNA/index.html" },
       }).text,
     },
+    { step: "capability.controls", output: decision({ action: "invoke_capability", controls: {} }) },
     { step: "tool_payload.raw", output: body },
     { step: "worker.decision", output: (input) => workerFusedReply(input, { action: "return_result" }).text },
     {
@@ -77,7 +79,7 @@ test.each([false, true])("SUPER preserves the physical target through cwd, Worke
           outcome: "completed",
         });
         expect(JSON.parse(child.summary as string)).toMatchObject({ kind: "runtime_worker_execution_report_v1",
-          executionOutcomes: [{ capabilityId: "write_complete_file", outcome: "succeeded", observedEffect: "mutation" }] });
+          executionOutcomes: [{ capabilityId: "write_complete_file", outcome: "succeeded" }] });
         return decision({
           action: "return_result",
           result: "The requested artifact was created.",
@@ -160,29 +162,32 @@ test.each([false, true])("SUPER preserves the physical target through cwd, Worke
       typeof input.format === "object" &&
       input.format?.name === "supervisor_fused_routing"
     ) {
-      assertFilesystemScope(input, modelRoot, null, true, {});
+      expect(JSON.stringify(input.format)).not.toContain("workingDirectory");
+      expect(capsules(input, RUNTIME_FILESYSTEM_SCOPE_KIND)).toEqual([]);
     } else if (
       ["worker.decision", "capability.controls", "tool_payload.raw"].includes(
         input.modelStep!,
       )
     ) {
-      assertFilesystemScope(input, modelRoot, "LUNA", false, {
+      assertFilesystemScope(input, modelRoot, null, false, {
         write_complete_file: ["path"],
       });
+      const [scope] = capsules(input, RUNTIME_FILESYSTEM_SCOPE_KIND);
+      expect(scope!.applicability).toMatchObject({
+        relativePathBase: sandbox ? "relativeRoot" : "agentWorkRoot",
+      });
+      expect(JSON.stringify(input.messages)).not.toMatch(/remov(?:e|ing) (?:only |exactly )?(?:that |its |the )?(?:exact )?prefix/i);
     } else {
       expect(capsules(input, RUNTIME_FILESYSTEM_SCOPE_KIND)).toEqual([]);
     }
     if (input.modelStep === "worker.decision") {
-      expect(capsules(input, "runtime_worker_assignment")).toEqual([
-        expect.objectContaining({
-          workingDirectory: "LUNA",
-          parentCallId: "call-2",
-        }),
-      ]);
+      const assignments = capsules(input, "runtime_worker_assignment");
+      expect(assignments).toEqual([expect.objectContaining({ parentCallId: "call-2" })]);
+      expect(assignments[0]).not.toHaveProperty("workingDirectory");
     }
   });
   try {
-    await fixture.run(scripted.model);
+    await fixture.run(scripted.model, createConfiguredToolRegistry(fixture.config, [fixtureFileWriter]));
     scripted.assertComplete();
     expect(fixture.events.filter((event) => event.type === "failed")).toEqual(
       [],

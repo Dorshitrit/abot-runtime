@@ -65,7 +65,7 @@ export function tableModule(
       name: CORE_TOOL_CONTRACTS.agentTables.name,
       description: view.description,
       executionPolicies: [policy], requiresRequestBinding: true,
-      routingCapability: "semantic_lookup", catalogGroups: [...view.catalogGroups],
+      catalogGroups: [...view.catalogGroups],
       controlsRefinement: "mechanical_when_complete",
       eventPresentation: {
         metadata: { operation: { param: "operation", kind: "string" } },
@@ -80,6 +80,10 @@ export function tableModule(
       context?.abortSignal?.throwIfAborted();
       try {
         const id = context?.executionAuthority?.executionId;
+        if (id && policy === "execution-agent-v1" && params.mode === "lookup" &&
+            typeof params.query === "string" && params.query.trim()) {
+          return await operations.searchNames(params.query);
+        }
         const operation = params.operation;
         const declared = normalInvocation.operations.find(entry => entry.fixedParams?.mode === params.mode);
         const allowed = declared?.input.properties.operation;
@@ -96,7 +100,7 @@ export function tableModule(
         const output = JSON.stringify(result);
         const unchanged = write && !!result && typeof result === "object" && "changed" in result && result.changed === 0;
         return {
-          ok: true, content: output, producedNewInformation: true,
+          ok: true, content: output,
           data: {
             mutationEvidence: write && !unchanged,
             ...(unchanged ? { stateAlreadySatisfied: true } : {}),
@@ -108,8 +112,7 @@ export function tableModule(
         const failure = error instanceof TableError ? error
           : new TableError("tables_unavailable", "Cannot confirm the table operation. Check the current table before retrying.");
         const message = tableFailureMessage(params.operation, failure);
-        return { ok: false, content: message, error: message, errorCode: failure.code,
-          producedNewInformation: false };
+        return { ok: false, content: message, error: message, errorCode: failure.code };
       }
     },
   };

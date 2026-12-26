@@ -29,7 +29,6 @@ function assignment(count = 2, criterionCount = 1): AuditorAssignment {
     capabilityId: "fixture.observe",
     declaredEffect: "observation" as const,
     outcome: "succeeded" as const,
-    observedEffect: "observation" as const,
     assessment: { content: "Observed." },
     adapterResult: {
       kind: "generic_capability_result_v1" as const,
@@ -57,7 +56,6 @@ function assignment(count = 2, criterionCount = 1): AuditorAssignment {
       capabilityId: "fixture.observe",
       declaredEffect: "observation",
       outcome: "succeeded",
-      observedEffect: "observation",
       summaryPreview: { text: "Observed.", originalChars: 9, truncated: false },
       targetPreviews: [],
       referenceCount: 0,

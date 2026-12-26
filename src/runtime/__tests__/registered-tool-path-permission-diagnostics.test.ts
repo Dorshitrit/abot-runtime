@@ -64,12 +64,12 @@ test.each(["EACCES", "EPERM", "EIO"] as const)(
     const summary = errno === "EIO"
       ? "The target path could not be resolved safely. No external execution occurred."
       : "The target path could not be resolved because filesystem access was denied. No external execution occurred.";
-    expect(receipt).toMatchObject({ outcome: "failed", observedEffect: "none",
+    expect(receipt).toMatchObject({ outcome: "failed",
       exactResult: { kind: "runtime_capability_rejection_v1", authority: "runtime",
         stage: "before_external_execution", code: "runtime_tool_path_canonicalization_failed", message: summary } });
     const capsule = JSON.parse(buildExecutionCapabilityResultMessage(head, receipt, "model").content);
     expect(JSON.stringify(capsule.result).split(summary)).toHaveLength(2);
-    expect(capsule.result).toMatchObject({ observedEffect: "none", adapterResult: receipt.exactResult });
+    expect(capsule.result).toMatchObject({ adapterResult: receipt.exactResult });
     expect(JSON.stringify(capsule)).not.toContain(root);
     expect(JSON.stringify(capsule)).not.toContain("PRIVATE_FS_DETAIL");
     expect(f.onEvent.mock.calls.map(([name]) => name)).toEqual(["tool.failed"]);
@@ -137,7 +137,7 @@ test.each(["EACCES", "EPERM", "EIO"] as const)(
     const head = f.ledger.current();
     const receipt = head.state.capabilityExecutions[0]!;
     const code = errno === "EIO" ? "payload_target_context_read_failure" : "payload_target_context_access_denied";
-    expect(receipt).toMatchObject({ outcome: "failed", observedEffect: "none", exactResult: {
+    expect(receipt).toMatchObject({ outcome: "failed", exactResult: {
       kind: "runtime_capability_rejection_v1", stage: "before_external_execution", code,
     } });
     expect(projectResultSummary(receipt)).toContain('"target.txt"');

@@ -90,6 +90,27 @@ test("changed result bytes, stale hashes and missing original bytes never reuse"
   ).toBeUndefined();
 });
 
+test("matching legacy receipts ignores only validated retired metadata", () => {
+  const current = settledSource();
+  const adapter = current.adapterResult;
+  if (adapter.kind !== "registered_tool_execution_result_v1") throw new Error("test_registered_receipt_required");
+  const legacy = { kind: "operation_input", consumerOperationId: "apply", inputParam: "ticket", value: "old" };
+  const stored = { ...current, adapterResult: { ...adapter, operationInputReferences: [legacy] } };
+  const f = compactedSourceFixture([stored]);
+  const match = (result: typeof current) => resolveExecutionCompactedSources({ ...f.resolver, results: [result] });
+  expect(match(current)?.sources).toHaveLength(1);
+  expect(match(stored)?.sources).toHaveLength(1);
+  expect(match({ ...current, executionId: "different" })).toBeUndefined();
+  expect(match({ ...current, capabilityId: "different" })).toBeUndefined();
+  expect(match({ ...current, assessment: { content: "changed" } })).toBeUndefined();
+  expect(match({ ...current, adapterResult: { ...adapter, result: { ...adapter.result, content: "changed" } } }))
+    .toBeUndefined();
+  const malformed = { ...current, adapterResult: { ...adapter, operationInputReferences: [{ ...legacy, value: "" }] } };
+  const invalid = compactedSourceFixture([malformed]);
+  expect(resolveExecutionCompactedSources({ ...invalid.resolver, results: [current] })).toBeUndefined();
+  expect(resolveExecutionCompactedSources(invalid.resolver)).toBeUndefined();
+});
+
 test("native sources from the actual EA ledger are reusable after a committed root checkpoint", async () => {
   const f = await supervisionClosureFixture();
   f.installCheckpoint();

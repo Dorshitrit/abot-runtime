@@ -128,10 +128,6 @@ export interface RuntimeSelectionControllerDependencies {
   }>;
   readonly preferences: Readonly<Partial<import("../services/conversation-reasoning-preferences.js").ConversationReasoningPreferences> & {
     loadPinnedSessions(): string[];
-    loadSessionModes(
-      normalize: (value: unknown) => ToolPermissionMode,
-    ): Record<string, Record<string, unknown>>;
-    saveSessionModes(modes: Record<string, Record<string, unknown>>): void;
     loadLastToolPermissionMode(normalize: (value: unknown) => ToolPermissionMode): ToolPermissionMode;
     saveLastToolPermissionMode(mode: ToolPermissionMode): void;
     loadModelPreferences(): {
@@ -150,6 +146,8 @@ export interface RuntimeSelectionControllerDependencies {
     loadConfigDashboard?: ReasoningConfigClient["loadConfigDashboard"];
     saveConfigFile?: ReasoningConfigClient["saveConfigFile"];
     applyRuntimeConfiguration?: ReasoningConfigClient["applyRuntimeConfiguration"];
+    getSessionPermission?(sessionId: string, environmentId: string): Promise<Record<string, unknown>>;
+    setSessionPermission?(sessionId: string, mode: string, environmentId: string): Promise<Record<string, unknown>>;
     getAgentMode(environmentId: string): Promise<Record<string, unknown>>;
     setAgentMode(
       mode: AgentMode,
@@ -178,7 +176,8 @@ export declare function createRuntimeSelectionController(
   options: RuntimeSelectionControllerDependencies,
 ): {
   applyModelSelection(): void;
-  applySessionSnapshot(payload: Record<string, unknown>, scope: { environmentId: string; sessionId: string; viewVersion?: number }): boolean;
+  capturePermissionRead(sessionId: string, environmentId: string): () => boolean;
+  applySessionSnapshot(payload: Record<string, unknown>, scope: { environmentId: string; sessionId: string; viewVersion?: number; stalePermission?: boolean }): boolean;
   observeRunEvent(message: Record<string, unknown>): boolean;
   clearRunSelection(): void;
   pruneEmptyDraftSelections(scope?: { environmentId: string; sessionId: string }): boolean;
@@ -204,6 +203,9 @@ export declare function createRuntimeSelectionController(
   selectedModelPreference(): Record<string, unknown> | null;
   selectedModelSupportsImageInput(profileId?: string): boolean;
   setAgentMode(mode: AgentMode): Promise<boolean>;
-  setToolPermissionMode(mode: ToolPermissionMode): void;
+  setToolPermissionMode(mode: ToolPermissionMode): void | Promise<void>;
+  permissionSettings(): { toolPermissionMode: ToolPermissionMode; initializeSessionPermission?: boolean };
+  refreshSessionPermission(message?: Record<string, unknown>): Promise<void>;
+  submittedSessionPermission(attempt: { action: string; payload: { scope: { sessionId: string; environmentId: string } }; settings: { initializeSessionPermission?: boolean; toolPermissionMode: string } }): void;
   initializeSessionMode(sessionId: string): void;
 };

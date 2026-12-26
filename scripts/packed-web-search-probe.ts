@@ -209,8 +209,8 @@ export function createPackedWebSearchProbe(
     if (!discoveredUrls.some((url) => new URL(url).pathname === articlePath)) {
       throw new Error("packed Light did not discover the fixture article from its bundled catalog");
     }
-    if (search.producedNewInformation !== true) {
-      throw new Error("packed Light did not mark discovered information");
+    if (search.data?.hasData !== true || !search.content.trim()) {
+      throw new Error("packed Light did not return the discovered information");
     }
     if (!requestUrls.some((url) => new URL(url).pathname === "/robots.txt")) {
       throw new Error("packed Light skipped robots policy");
@@ -224,8 +224,8 @@ export function createPackedWebSearchProbe(
       params: { query: "qzvjkflpnmwx unrelatedmissingterm" },
     });
     assertLightMetadata(noMatches);
-    if (noMatches.producedNewInformation !== false) {
-      throw new Error("packed empty Light search claimed new information");
+    if (noMatches.data?.eventMeta?.urls?.length) {
+      throw new Error("packed empty Light search returned unexpected URLs");
     }
     if (noMatches.data?.hasData !== false) {
       throw new Error("packed empty Light search claimed source matches");

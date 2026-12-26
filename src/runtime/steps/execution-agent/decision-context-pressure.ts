@@ -30,7 +30,7 @@ export async function shouldDeferExecutionMemoryAuthoring(
   if (!input.contract.directResponseMemoryAuthoring) return false;
   const current = pressureByRequest.get(request);
   if (current?.callId === callId && current.deferred) return true;
-  const scopeKey = JSON.stringify([scope.capabilities.map(tool => tool.capabilityId).sort(), scope.codeModeOperationIds]);
+  const scopeKey = JSON.stringify(scope.capabilities.map(tool => tool.capabilityId).sort());
   const state = current?.callId === callId && current.scopeKey === scopeKey ? current : {
     callId, scopeKey, deferred: false, measurement: measureDecisionPressure(request, callId, input, assertCurrent),
   };

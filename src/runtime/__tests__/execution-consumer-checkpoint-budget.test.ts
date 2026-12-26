@@ -58,7 +58,8 @@ test("resolves one target for the final source set and keeps intermediate folds 
   const measure = vi.fn(async () => ({ targetInputTokens: 10_000, availableInputTokens: 12_048, fixedInputTokens: 8_500 }));
   const prepared = await f.stage.prepare([...f.original, childEvidence("first"), childEvidence("second")], { measureCheckpointBudget: measure });
   expect(measure).toHaveBeenCalledExactlyOnceWith(f.original);
-  expect(f.descriptions()).toEqual([expect.stringContaining("fit 4800 input tokens"), expect.stringContaining("fit 1500 input tokens")]);
+  // Intermediate folds have the full 16,000-token window minus 2,048 output and 500 safety tokens.
+  expect(f.descriptions()).toEqual([expect.stringContaining("fit 13452 input tokens"), expect.stringContaining("fit 1500 input tokens")]);
   if (prepared.kind !== "prepared") throw new Error("expected_candidate");
   await prepared.preparation.commit();
   const previous = f.controller.project([...f.original, childEvidence("first"), childEvidence("second"), childEvidence("third")]);

@@ -36,6 +36,7 @@ export const evidenceDescriptor: CapabilityDescriptor = {
 // Source observations and the evidence-backed mutation have different owners.
 const sourceDescriptor: CapabilityDescriptor = {
   ...evidenceDescriptor,
+  selectionControlIds: ["path", "query"],
   capabilityId: "evidence.read",
   summary: "Read exact source.",
   effect: "observation",
@@ -194,13 +195,11 @@ export async function createControlsEvidenceFixture(
               ? {
                   ...result,
                   outcome: "failed" as const,
-                  observedEffect: "none" as const,
                   failureOutcomeFingerprint: null,
                 }
               : {
                   ...result,
                   outcome: "succeeded" as const,
-                  observedEffect: "observation" as const,
                 },
           ),
         },

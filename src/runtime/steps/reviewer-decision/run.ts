@@ -16,6 +16,7 @@ import {
   REVIEWER_DECISION_MODEL_STEP,
   type ReviewerDecision,
   type ReviewerDecisionDiagnosticContext,
+  type ReviewerFileWrites,
   type ReviewerReviewSnapshot,
 } from "./contracts.js";
 import {
@@ -33,6 +34,7 @@ import {
 } from "./input.js";
 import { parseReviewerDecisionOutput } from "./parser.js";
 import { projectReviewerReviewSnapshot } from "./projection.js";
+import { readReviewerFileWrites, reduceReviewerFileWrites } from "./file-writes.js";
 
 export async function runReviewerDecision(
   request: RequestExecutionScope,
@@ -43,6 +45,7 @@ export async function runReviewerDecision(
       Parameters<typeof buildReviewerDecisionInput>[1]["budget"]
     >;
     contentBudget: ReviewerContentBudget;
+    fileWrites?: ReviewerFileWrites;
     skillGuidanceMessages?: readonly ChatMessage[];
   }>,
 ): Promise<ReviewerDecision> {
@@ -155,18 +158,20 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
     // The base envelope includes whole verified digests; raw reference bodies compete for the remaining space.
     const baseSnapshot = projectSnapshot(fixedContentBudget, false);
     const fixedTokens = reviewerContentTokenCount(baseSnapshot.evidence, [], fixedContentBudget);
-    // Reserve the larger verdict schema. The final snapshot still decides pass eligibility.
-    const budgetAssessmentSnapshot = Object.freeze({
-      ...baseSnapshot,
-      projectionComplete: true,
-      freshness: "current" as const,
-    });
-    const baseAssessment = assessReviewerDecisionInputBudget(context, {
+    let fileWrites = await readReviewerFileWrites(ledger.current(), baseSnapshot, context.toolResources?.readFileWrites);
+    const assessBase = () => assessReviewerDecisionInputBudget(context, {
       call,
-      snapshot: budgetAssessmentSnapshot,
+      snapshot: baseSnapshot,
       budget,
+      fileWrites,
       skillGuidanceMessages,
     });
+    let baseAssessment = assessBase();
+    while (fileWrites && (!baseAssessment.fits ||
+        baseAssessment.budget.estimatedInputTokens >= baseAssessment.budget.compactionTriggerInputTokens)) {
+      fileWrites = reduceReviewerFileWrites(fileWrites);
+      baseAssessment = assessBase();
+    }
     const contentBudget = resolveReviewerContentBudget({
       context,
       call,
@@ -174,6 +179,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
       baseAssessment,
       fixedTokens,
       projectSnapshot,
+      fileWrites,
       skillGuidanceMessages,
     });
     const snapshot = projectSnapshot(contentBudget, true);
@@ -182,6 +188,7 @@ export const GENERIC_REVIEWER_EXECUTOR: RoleExecutor<
       snapshot,
       budget,
       contentBudget,
+      fileWrites,
       skillGuidanceMessages,
     });
     const receipt = createRoleCallReviewerVerdictReceipt({
@@ -217,6 +224,7 @@ function resolveReviewerContentBudget(
     >;
     baseAssessment: ReturnType<typeof assessReviewerDecisionInputBudget>;
     fixedTokens: number;
+    fileWrites?: ReviewerFileWrites;
     skillGuidanceMessages?: readonly ChatMessage[];
     projectSnapshot: (
       budget: ReviewerContentBudget,
@@ -231,12 +239,12 @@ function resolveReviewerContentBudget(
   let reservedTokens = params.fixedTokens;
   let baseInputTokens = params.baseAssessment.budget.estimatedInputTokens;
   if (reservedTokens > 0 && !params.baseAssessment.fits) {
-    // Even the fixed evidence exceeds the hard ceiling. Fit whole digests to the available
-    // space; the projection marks every omitted source and disables a complete verdict.
+    // Fit whole digests to the available space and keep omissions visible to the Reviewer.
     const empty = params.projectSnapshot(createReviewerContentBudget(0, params.budget), false);
     const assessment = assessReviewerDecisionInputBudget(params.context, {
       call: params.call, budget: params.budget, skillGuidanceMessages: params.skillGuidanceMessages,
-      snapshot: { ...empty, projectionComplete: true, freshness: "current" },
+      fileWrites: params.fileWrites,
+      snapshot: empty,
     });
     reservedTokens = 0;
     baseInputTokens = assessment.budget.estimatedInputTokens;
@@ -256,6 +264,7 @@ function resolveReviewerContentBudget(
       call: params.call,
       snapshot: candidateSnapshot,
       budget: params.budget,
+      fileWrites: params.fileWrites,
       skillGuidanceMessages: params.skillGuidanceMessages,
     });
     if (

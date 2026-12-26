@@ -14,6 +14,7 @@ import { hostEnvironment, hostHome, runHost, type HostInvocation } from "./proce
 import { assertWindowsWslVersion, minimumSandboxWslVersion } from "./wsl-version.js";
 import { prepareWsl, wslShell } from "./wsl.js";
 import { describeHostOperationError, HostOperationError } from "./operation-diagnostics.js";
+import { traceSandboxFailure } from "./command-diagnostics.js";
 import { assertSandboxCommandsIdle, registerSandboxCommand } from "./command-activity.js";
 import { beginSandboxHelperUpdate, inspectSandboxHelperUpdate, isExistingSandboxInstallation, previousSandboxHelperDigest,
   pendingLimaSetup, readPendingHelperUpdate, readSandboxIdentityHint, readVerifiedSandboxDigest, recordVerifiedSandboxHelper,
@@ -156,7 +157,7 @@ export async function getNativeManagedGuestInvocation(signal?: AbortSignal) {
     maintain: async () => await outsideWindowsCommandAccess(() => runAutomaticSandboxMaintenance("command")) ?? needsSetup(new Error("sandbox_guest_unavailable"))});
 }
 
-export async function getManagedGuestInvocation(signal?: AbortSignal) {
+export async function getManagedGuestInvocation(signal?: AbortSignal, requestId?: string) {
   signal?.throwIfAborted();
   if (unsupported()) throw new Error("sandbox_guest_platform_unsupported");
   const observed = preparation;
@@ -165,6 +166,7 @@ export async function getManagedGuestInvocation(signal?: AbortSignal) {
     return await getNativeManagedGuestInvocation(signal);
   } catch (error) {
     signal?.throwIfAborted();
+    await traceSandboxFailure("acquire", error, requestId, messages);
     if (error instanceof Error && error.message === "sandbox_setup_busy") throw error;
     if (preparation === observed && !pending && !latestCheck && !("status" in Object(error))) {
       recordPreparation({state: "checked", finishedAt: Date.now(), status: needsSetup(error)});

@@ -84,7 +84,6 @@ test.each(["checkpoint", "direct"] as const)(
       executionId: f.result.executionId,
       callId: f.result.callId,
       outcome: f.result.outcome,
-      observedEffect: f.result.observedEffect,
       sourceFingerprint: f.source.sourceFingerprint,
     });
     expect(covered(projected)).not.toHaveProperty("adapterResult");

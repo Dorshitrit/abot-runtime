@@ -1,21 +1,28 @@
 import {
   EMPTY_CAPABILITY_CONTROLS_SCHEMA,
   partitionCapabilityControlsSchema,
+  type CapabilityControl,
   type CapabilityControlsPartitionResult,
   type CapabilityDescriptor,
 } from "../../orchestration/capability-adapters/index.js";
+import { EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH } from "./capability-invocation-contract.js";
 
-/** The evidence-owning EA selects the complete operation for ordinary observations. */
-export function ownsExecutionObservationControls(
-  descriptor: CapabilityDescriptor,
-): boolean {
-  if (descriptor.effect !== "observation") return false;
-  return descriptor.requiresPayloadAuthoringObjective !== true;
+/** Keep free text that can outgrow the decision's objective in the controls step. */
+function needsSeparateTextAuthoring(control: CapabilityControl): boolean {
+  const value = control.type === "array" ? control.items : control;
+  if (value.type !== "string" || "enum" in value) return false;
+  return !("maxLength" in value) || value.maxLength > EXECUTION_AGENT_OPERATION_OBJECTIVE_MAX_LENGTH;
 }
 
-/** EA owns optional source references; source-bound payloads need no Controls turn. */
+/** Preserve explicit selection bindings and complete source-bound payload inputs. */
 export function ownsExecutionDecisionControls(descriptor: CapabilityDescriptor): boolean {
-  return ownsExecutionObservationControls(descriptor) || descriptor.preparedPayloadSource === true;
+  if (descriptor.preparedPayloadSource) return true;
+  if (descriptor.requiresPayloadAuthoringObjective) return false;
+  const selected = descriptor.selectionControlIds ?? [];
+  if (selected.length && descriptor.controls.required.some(id => !selected.includes(id))) return false;
+  return Object.entries(descriptor.controls.properties).every(
+    ([id, control]) => selected.includes(id) || !needsSeparateTextAuthoring(control),
+  );
 }
 
 /**

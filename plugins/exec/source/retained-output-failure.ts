@@ -1,9 +1,9 @@
 import {
   failureResult,
-  projectSandboxWriteReceipt,
   type ToolExecutionContext,
   type ToolImplementationOutput,
 } from "../../../src/plugin-sdk/index.js";
+import { execSandboxWriteReceipt } from "./result-presentation.js";
 import type { ExecProcessSnapshot } from "./types.js";
 
 /** Output remains pending; neither an exit nor a size rejection is an acknowledgement. */
@@ -12,7 +12,7 @@ export function retainedOutputFailure(
   context?: ToolExecutionContext,
 ): ToolImplementationOutput {
   const expired = hasUnavailableOutput(snapshot);
-  const writes = projectSandboxWriteReceipt(snapshot);
+  const writes = execSandboxWriteReceipt(snapshot);
   const message = expired
     ? "The retained output expired or is no longer available. The command was already started; it has not been run again."
     : snapshot.outputFailure
@@ -30,7 +30,7 @@ export function retainedOutputFailure(
       data: {
         processId: snapshot.processId,
         processStatus: snapshot.status,
-        ...(snapshot.workspace?.temporary ? { workspace: snapshot.workspace } : {}),
+        ...(snapshot.workspace?.temporary || writes.directoriesChanged ? { workspace: snapshot.workspace } : {}),
         ...writes.data,
         nextCursor: snapshot.nextCursor,
         ...(snapshot.exitCode !== undefined

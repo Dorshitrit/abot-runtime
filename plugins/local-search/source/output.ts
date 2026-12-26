@@ -50,9 +50,11 @@ function render(params: {
     `Query: ${sanitizeJsonText(params.query)}`,
     `Mode: ${params.mode}`,
     `Returned matches: ${params.entries.length}${params.truncated ? " (bounded)" : ""}`,
-    ...(names.length > 0 ? ["Filename matches:", ...names] : []),
+    ...(names.length > 0 ? ["File path matches:", ...names] : []),
     ...(content.length > 0 ? ["Content matches:", ...content] : []),
-    ...(params.entries.length === 0 ? ["No matches found."] : []),
+    ...(params.entries.length === 0
+      ? [params.mode === "content" ? "No matches found." : "No matching files. Empty folders are not listed."]
+      : []),
     ...(params.truncated ? ["Additional matches were omitted."] : []),
   ].join("\n");
 }

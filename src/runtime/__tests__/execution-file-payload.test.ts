@@ -96,6 +96,15 @@ test.each([
 
 const providerOverflow = new ModelGatewayInvocationError("http", "context rejected", { cause: new ProviderContextOverflowError() });
 const strictOutputLimit = new ModelGatewayOutputLimitError("openai response incomplete: max_output_tokens");
+test("a strict provider cutoff uses the shared retry and cannot write truncated file bytes", async () => {
+  const f = await filePayloadFixture();
+  f.invoke.mockRejectedValue(strictOutputLimit);
+  const author = routeFilePayloadAuthor(f.request, { author: vi.fn() },
+    resolveRequestExecutionPolicy("execution-agent-v1").authority);
+  await expect(author.author(filePayloadInput())).resolves.toEqual({ status: "failed", code: "payload_output_limit_exceeded" });
+  expect(f.invoke).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(f.invoke.mock.calls[1]![0].messages)).not.toContain(strictOutputLimit.message);
+});
 test("keeps the direct provider overflow when compaction of a locally fitting file input is exhausted", async () => {
   const f = await filePayloadFixture();
   f.invoke.mockRejectedValueOnce(providerOverflow);
@@ -116,7 +125,7 @@ test.each([
   { error: new Error("context_compaction_input_exceeds_budget"), code: "payload_compaction_budget_exceeded" },
   { error: new Error("context_compaction_source_slice_exceeds_budget"), code: "payload_compaction_budget_exceeded" },
   { error: new ModelProviderFailure("context.compact", new ModelGatewayInvocationError("http", "context_compaction_source_slice_exceeds_budget")), code: "payload_context_invalid" },
-  { error: new ModelProviderFailure("execution.file_payload.raw", strictOutputLimit), code: "payload_output_limit_exceeded" },
+  { error: new ModelOutputIncompleteError({ outputLength: 0, providerCompletionReason: "max_output_tokens" }, "execution.file_payload.raw"), code: "payload_output_limit_exceeded" },
   { error: new ModelProviderFailure("context.compact", strictOutputLimit), code: "payload_model_invocation_failed" },
   { error: new ModelOutputIncompleteError({ outputLength: 0, providerCompletionReason: "max_tokens" }, "context.compact"), code: "payload_model_invocation_failed" },
   { error: new Error("context_compaction_projection_not_reduced"), code: "payload_context_invalid" },

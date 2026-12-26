@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isAssistantInitiativeMessage } from "../assistant-initiative.js";
 import { assertSessionMemoryScope, isExecutionSessionMemoryScope } from "./checkpoint-scope.js";
-import { readExecutionToolObservation } from "./execution-observation.js";
+import { readExecutionToolObservation, SUPERVISOR_TOOL_OBSERVATION_KIND } from "./execution-observation.js";
 
 import type { SessionMessage, SessionRecord } from "../types.js";
 import type {
@@ -177,9 +177,9 @@ function projectExecutionObservationFingerprintContent(
   message: SessionMessage,
   scope: SessionMemoryScope | undefined,
 ): string | undefined {
-  if (!isExecutionSessionMemoryScope(scope)) return undefined;
   if (message.role !== "assistant") return undefined;
-  if (!readExecutionToolObservation(message)) return undefined;
+  const kind = isExecutionSessionMemoryScope(scope) ? undefined : SUPERVISOR_TOOL_OBSERVATION_KIND;
+  if (!readExecutionToolObservation(message, kind)) return undefined;
   return message.observationContent;
 }
 

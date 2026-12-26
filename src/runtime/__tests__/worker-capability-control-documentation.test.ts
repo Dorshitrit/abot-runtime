@@ -147,7 +147,7 @@ describe("selected capability control documentation transport", () => {
   ])("rejects malformed direct-adapter metadata before execution: %j", async (documentation) => {
     const worker = await openWorker();
     const execute = vi.fn(async () => ({
-      outcome: "succeeded" as const, observedEffect: "observation" as const, summary: "unused",
+      outcome: "succeeded" as const, summary: "unused",
     }));
     const descriptor: WorkerCapabilityDescriptor = {
       capabilityId: "read_records", summary: "Read recent records.", effect: "observation",

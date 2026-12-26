@@ -1,3 +1,4 @@
+import { projectVisibleSupervisorHistoryContent } from "../session-memory/visible-execution-history.js";
 import type { SessionMemoryCompactor } from "../session-memory/contracts.js";
 import { createSemanticCompactionSha256Fingerprint } from "../semantic-compaction/contracts.js";
 import { foldSuperCompactionSource } from "./source-fold.js";
@@ -17,7 +18,7 @@ export function createSuperSessionMemoryCompactor(): SessionMemoryCompactor {
             id,
             content,
           })),
-          assistant: { id: assistant.id, content: assistant.content },
+          assistant: { id: assistant.id, content: projectVisibleSupervisorHistoryContent(assistant) },
         })),
       });
       onProgress?.({ step: "processing", unit: "turns", completedUnits: 0, totalUnits: turns.length });

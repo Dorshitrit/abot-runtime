@@ -1,4 +1,3 @@
-import { projectExecutionHistoryObservation } from "../steps/execution-agent/history-observation.js";
 import { publishRootUserInteraction } from "../user-interactions/root-publication.js";
 import { projectSuperWorkerDelegationSteering } from "./super-worker-steering.js";
 import { prepareRootCapabilityBinding, requireRootCallFrame } from "./root-capability-binding.js";
@@ -22,7 +21,7 @@ import type {
 } from "./root-execution-contracts.js";
 import { finalizeInvalidRootOutput } from "./root-invalid-output.js";
 import { commitSupervisorResponse } from "./root-response-commit.js";
-import { projectTurnExecutionReceipt } from "./turn-execution-receipt.js";
+import { projectRootTurnHistory } from "./turn-execution-receipt.js";
 import { projectRequestToolResults } from "../context/request-tool-results.js";
 import { emitRuntimeStatus } from "../events/runtime-status.js";
 import { isModelStepSteeringSuperseded } from "../model/model-step-steering.js";
@@ -67,6 +66,7 @@ import {
 } from "./root-observation-handoff.js";
 import { isRootReferenceDecision, performRootReferenceAction } from "./root-reference-action.js";
 import { applyRootModelWorkPlan } from "./root-plan-update.js";
+import { finalResponseMemory } from "../long-term-memory/finalization.js";
 import { projectRootMemoryRecallMessage } from "../long-term-memory/recall-context.js";
 import { createPlainRootAuthoredResponse } from "../orchestration/final-response/authoring-contract.js";
 
@@ -294,7 +294,6 @@ class RootExecutionSession {
       ...activation,
       decision: decisionOutcome.decision,
       memoryCandidates: decisionOutcome.memoryCandidates,
-      nestedOperationAdmission: decisionOutcome.nestedOperationAdmission,
       ...(decisionOutcome.interaction ? { interaction: decisionOutcome.interaction } : {}),
       decisionSteeringVersion: decisionOutcome.steeringVersion,
       requiresFreshPresentation,
@@ -423,9 +422,6 @@ class RootExecutionSession {
       roleId: decision.roleId,
       objective: decision.objective,
       ...projectSuperWorkerDelegationSteering(this.request, decision.roleId, activation.decisionSteeringVersion),
-      ...(decision.roleId === "planner" || decision.roleId === "worker"
-        ? { workingDirectory: decision.workingDirectory }
-        : {}),
       ...(decision.roleId === "worker" && decision.workerCapabilityScope
         ? { workerCapabilityScope: decision.workerCapabilityScope }
         : {}),
@@ -599,6 +595,10 @@ class RootExecutionSession {
     ) {
       return CONTINUE_ROOT_EXECUTION;
     }
+    params.attempt.failureStage = "project_observation";
+    const history = projectRootTurnHistory(
+      this.request, params.head, params.call,
+    );
     params.attempt.failureStage = "seal_response";
     this.request.abortSignal.throwIfAborted();
     if (!this.requestSteering.seal(params.decisionSteeringVersion)) {
@@ -614,7 +614,10 @@ class RootExecutionSession {
     });
     return Object.freeze({
       kind: "complete" as const,
-      result: Object.freeze(projectPolicyDegradedResult(this.request, output)),
+      result: Object.freeze({
+        ...projectPolicyDegradedResult(this.request, output),
+        ...(history.finalObservation ? history : {}),
+      }),
     });
   }
 
@@ -632,7 +635,7 @@ class RootExecutionSession {
       return CONTINUE_ROOT_EXECUTION;
     }
     attempt.failureStage = "project_observation";
-    let finalObservation = this.observationHandoff
+    const handoff = this.observationHandoff
       ? projectSupervisorFinalObservation(this.observationHandoff, this.resume)
       : undefined;
     attempt.publishDeferredTitle = () =>
@@ -671,10 +674,9 @@ class RootExecutionSession {
     ) {
       return CONTINUE_ROOT_EXECUTION;
     }
-    finalObservation = projectExecutionHistoryObservation(
-      this.request, activation.head, activation.call,
-    ) ?? finalObservation;
-    const executionReceipt = projectTurnExecutionReceipt(this.request, activation.head);
+    const history = projectRootTurnHistory(
+      this.request, activation.head, activation.call, handoff,
+    );
     attempt.failureStage = "seal_response";
     this.request.abortSignal.throwIfAborted();
     if (!this.requestSteering.seal(activation.decisionSteeringVersion)) {
@@ -698,11 +700,8 @@ class RootExecutionSession {
           : {}),
         ...(isBlockedCompletion ? { disposition: "blocked" as const } : {}),
         ...(authoredResponse.outputStopReason ? { outputStopReason: authoredResponse.outputStopReason } : {}),
-        ...(finalObservation ? { finalObservation } : {}),
-        ...(executionReceipt ? { executionReceipt } : {}),
-        ...(authoredResponse.memoryCandidates.length > 0
-          ? { memoryCandidates: authoredResponse.memoryCandidates }
-          : {}),
+        ...history,
+        ...finalResponseMemory(this.request, authoredResponse.memoryCandidates),
       }),
     });
   }

@@ -1,3 +1,4 @@
+import { withSupervisorPreparation } from "./support/supervisor-model-phases.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RegisteredToolNormalInvocation } from "../../capabilities/tool-types.js";
@@ -8,7 +9,7 @@ import { createRequestWorkerCapabilityProvider } from "../request/worker-capabil
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { createRequestSteeringInbox, REQUEST_STEERING_MESSAGE_KIND } from "../request/request-steering.js";
 import { createTestRequestExecutionScopeWithCapabilities } from "./support/request-execution-scope.js";
-import { runnerConfig, modelPolicy, separateSupervisorRunnerModelPhases } from "./support/supervisor-runner-model-phases.js";
+import { runnerConfig, modelPolicy } from "./support/supervisor-runner-model-phases.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -176,12 +177,15 @@ test.each([
     abortSignal: new AbortController().signal, requestSteering: steering,
     onAcknowledgement: vi.fn(), onSessionTitle: vi.fn(async () => undefined), onThinkingDelta: vi.fn(),
     onThinkingTrace: vi.fn(), onAnswerToken: vi.fn(), onEvent: vi.fn(),
-    modelGatewayClient: { invoke: separateSupervisorRunnerModelPhases(invoke, { planner: ".", worker: "." }), invokeRaw: vi.fn() },
+    modelGatewayClient: { invoke: withSupervisorPreparation(invoke), invokeRaw: vi.fn() },
   }, (view) => createRequestWorkerCapabilityProvider({
     request: view, executionPolicyAuthority: policy.authority, toolRegistryOverride: registry,
   }), { executionPolicy: policy });
 
-  await expect(runRequestRunner(request)).resolves.toEqual({ output: finalOutput, executionReceipt: expect.any(Object) });
+  await expect(runRequestRunner(request)).resolves.toEqual({
+    output: finalOutput, executionReceipt: expect.any(Object),
+    finalObservation: { observationContent: expect.any(String) },
+  });
   expect(workerDecisions).toBe(2);
   expect(invoke.mock.calls.some(([input]) => input.modelStep === "worker.result")).toBe(false);
   expect(plannerDecisions).toBe(caller === "planner" ? 3 : 0);

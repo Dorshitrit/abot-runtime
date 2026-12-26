@@ -108,6 +108,7 @@ export function createRuntimeWebClient({
     request(resolveApiPath(path), path, options);
   const longTermMemoryRequests = createLongTermMemoryRequests({
     requestApi,
+    getConfig,
     getEnvironmentId,
     environmentQuery,
     onMemoryDeleted,
@@ -203,6 +204,15 @@ export function createRuntimeWebClient({
           sessionId,
         )}/messages?${query}`,
       );
+    },
+
+    getSessionPermission(sessionId, environmentId = getEnvironmentId()) {
+      return requestApi(`/chat/sessions/${encodeURIComponent(sessionId)}/permission?environment=${environmentQuery(environmentId)}`);
+    },
+
+    setSessionPermission(sessionId, toolPermissionMode, environmentId = getEnvironmentId()) {
+      return requestApi(`/chat/sessions/${encodeURIComponent(sessionId)}/permission?environment=${environmentQuery(environmentId)}`,
+        { method: "POST", body: JSON.stringify({ toolPermissionMode }) });
     },
 
     markSessionRead({
@@ -313,6 +323,7 @@ export function createRuntimeWebClient({
       sessionId,
       agentMode,
       toolPermissionMode,
+      initializeSessionPermission,
       modelPreference,
       reasoningPreference,
     }) {
@@ -334,6 +345,7 @@ export function createRuntimeWebClient({
           sessionId,
           agentMode,
           toolPermissionMode,
+          ...(initializeSessionPermission === true ? { initializeSessionPermission } : {}),
           attachments,
           ...(modelPreference ? { modelPreference } : {}),
           ...(reasoningPreference !== undefined ? { reasoningPreference } : {}),

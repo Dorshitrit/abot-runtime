@@ -80,7 +80,10 @@ test("an unreadable private Supervisor source cannot affect the delegated review
   expect(probe.content).toContain(reportBody);
 });
 
-test("a bound Worker report sends its assessment while the exact observations are supplied separately", async () => {
+test.each([
+  { maxTokens: 32_000, complete: false },
+  { maxTokens: 100_000, complete: true },
+])("a bound Worker report keeps observations separate from its assessment at $maxTokens tokens", async ({ maxTokens, complete }) => {
   const f = await dependencyResultCompactionFixture({ retainWorkerReportBinding: true });
   expect(f.selected.workerReportBinding).toBeDefined();
   expect(f.selected.summary).toContain(DEPENDENCY_BODY_MARKER);
@@ -91,7 +94,7 @@ test("a bound Worker report sends its assessment while the exact observations ar
     objective: f.prompt, dependencyResultRefs: [f.selected.resultRef, followUp.resultRef]});
   const call = f.ledger.current().state.calls.at(-1)!;
   const snapshot = projectReviewerReviewSnapshot({requestId: f.requestId, requestObjective: f.prompt, ledger: f.ledger, call,
-    contextCompactionStore: f.store, contentBudget: {maxTokens: 32_000}, trace: false});
+    contextCompactionStore: f.store, contentBudget: {maxTokens}, trace: false});
   const context = projectReviewerModelContext(snapshot, call);
   const wire = [...context.referenceMessages.map(message => message.content), context.prompt].join("\n");
   expect(wire.split("The assigned source was observed.").length - 1).toBe(1);
@@ -101,9 +104,11 @@ test("a bound Worker report sends its assessment while the exact observations ar
   const selectedFact = snapshot.facts.find(fact => fact.factRef === f.selected.resultRef)!;
   expect(selectedFact.summary).not.toContain(DEPENDENCY_BODY_MARKER);
   expect(selectedFact.summaryContinuation).toBeUndefined();
-  expect(wire).not.toContain(DEPENDENCY_BODY_MARKER);
-  expect(snapshot.projectionComplete).toBe(false);
-  expect(JSON.stringify(createReviewerDecisionFormat(snapshot).schema)).not.toContain('"pass"');
+  expect(wire.split(DEPENDENCY_BODY_MARKER)).toHaveLength(2);
+  expect(wire.split("SOURCE_END")).toHaveLength(2);
+  expect(wire.includes("[runtime projection omitted")).toBe(!complete);
+  expect(snapshot.projectionComplete).toBe(complete);
+  expect(JSON.stringify(createReviewerDecisionFormat(snapshot).schema)).toContain('"pass"');
 });
 
 test("a scoped result can use only a matching inherited-report digest from a selected sibling", async () => {

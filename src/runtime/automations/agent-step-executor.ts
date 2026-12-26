@@ -152,7 +152,6 @@ export function createAutomationAgentStepExecutor(options: {
         actionFingerprint: string;
         source: OperationRef;
         target: OperationRef;
-        effect: string;
       }) => {
         input.signal.throwIfAborted();
         const allowed = node.tools.some((item) => sameOperation(item.operation, effect.source)) &&
@@ -205,10 +204,10 @@ export function createAutomationAgentStepExecutor(options: {
         const state = await options.persistence.read();
         const used = state.results.filter((item) => item.runId === options.runId)
           .reduce((sum, item) => sum + item.sizeBytes, 0);
-        const abortedMutatingEffect = effect.outcome.status === "executed" &&
+        const interruptedAfterDispatch = effect.outcome.status === "executed" &&
           effect.outcome.effect !== "read_only" &&
           hasToolAbortReceipt(effect.outcome.result);
-        const uncertain = effect.outcome.status === "uncertain" || abortedMutatingEffect;
+        const uncertain = effect.outcome.status === "uncertain" || interruptedAfterDispatch;
         const record = await options.results.save({
           runId: options.runId,
           nodeId: node.id,

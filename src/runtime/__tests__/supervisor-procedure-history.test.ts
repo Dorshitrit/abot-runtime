@@ -72,11 +72,12 @@ test.each([
     if (phase === "supervisor_fused_routing") {
       expect(scenario.requiresProcedure).toBe(true);
       expectConversation(procedureMessages(input), scenario.prompt);
-      return result({ action: "invoke_role", roleId: "worker", objective: scenario.objective, workerCapabilityScope: { catalogGroupIds: ["read", "write"] }, workingDirectory: "." });
+      return result({ action: "invoke_role", roleId: "worker", objective: scenario.objective, workerCapabilityScope: { catalogGroupIds: ["read", "write"] } });
     }
     if (phase === "worker.decision") {
-      expect(procedureCapsules(input).find(({ kind }) => kind === "runtime_worker_assignment"))
-        .toMatchObject({ objective: scenario.objective, workingDirectory: "." });
+      const assignment = procedureCapsules(input).find(({ kind }) => kind === "runtime_worker_assignment");
+      expect(assignment).toMatchObject({ objective: scenario.objective });
+      expect(assignment).not.toHaveProperty("workingDirectory");
       return result({ assessment: { requiresExecution: true, established: "", remaining: "The assigned outcome still requires execution.", evidenceRefs: [] }, selection: { action: "blocked", reason: "The fixture deliberately performs no external action." } });
     }
     if (phase === "supervisor_decision") return result({ action: "respond" });

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { readExecutionToolObservation } from "../../sessions/memory/execution-observation.js";
+import { createInMemorySessionStore } from "../adapters/in-memory-session-store.js";
 import type { RequestRunnerConfig } from "../config/runner/contracts.js";
+import { createRequestSessionMemory } from "../context/session-memory/controller.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -27,7 +30,13 @@ import type {
 import { runRootExecutionKernel } from "../request/root-execution-kernel.js";
 import { createRequestSteeringInbox } from "../request/request-steering.js";
 import type { RequestRoleExecutionHandoff } from "../request/result.js";
+import { EXECUTION_AGENT_V1_EXECUTION_POLICY } from "../request/role-executor-composition.js";
 import { buildDegradedFinalizationFallback } from "../steps/degraded-finalization/fallback.js";
+import { buildExecutionAgentInput } from "../steps/execution-agent/input.js";
+import {
+  activeEvidenceCall,
+  createControlsEvidenceFixture,
+} from "./support/execution-controls-evidence-fixture.js";
 import { createTestRequestExecutionScope } from "./support/request-execution-scope.js";
 
 const runnerConfig: RequestRunnerConfig = Object.freeze({
@@ -85,14 +94,15 @@ afterEach(() => {
 });
 
 describe("root operation-supervision terminal behavior", () => {
-  test("commits a truthful degraded response after the intervention limit", async () => {
+  test.each([false, true])("retains EA history only (EA=%s)", async (ea) => {
     const requestId = "root-operation-supervision-limit";
-    const ledger = await createRootLedger(requestId);
+    const ledger = await createRootLedger(requestId, ea);
+    const fact = "Project entry point is src/start.ts";
     const physicalExecution = vi.fn(async () =>
       Object.freeze({
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Read exact.txt.",
+        content: fact,
       }),
     );
     const adapter: WorkerCapabilityAdapter<unknown> = Object.freeze({
@@ -121,18 +131,17 @@ describe("root operation-supervision terminal behavior", () => {
       });
     });
 
-    const result = await runRootExecutionKernel({
-      request: createRequest({
-        requestId,
-        requestSteering,
-        adapter,
-        policy,
-      }),
-      ledger,
+    const request = createRequest({
+      requestId,
+      requestSteering,
+      adapter,
+      policy,
     });
+    const result = await runRootExecutionKernel({ request, ledger });
 
     const expectedOutput = buildDegradedFinalizationFallback(degradedInput);
-    expect(result).toEqual({
+    const { finalObservation, ...response } = result;
+    expect(response).toEqual({
       output: expectedOutput,
       outputTextMode: "exact",
     });
@@ -161,6 +170,51 @@ describe("root operation-supervision terminal behavior", () => {
     expect(ledger.current().state.calls[0]).toMatchObject({
       status: "completed",
     });
+    if (!ea) {
+      expect(finalObservation).toBeUndefined();
+      return;
+    }
+    const store = createInMemorySessionStore();
+    const { sessionId } = request;
+    await store.appendMessage(sessionId, "user", request.prompt, { requestId });
+    await store.appendMessage(sessionId, "assistant", result.output, {
+      requestId,
+      ...finalObservation,
+    });
+    const session = await store.getOrCreateSession(sessionId);
+    const saved = session.messages.at(-1)!;
+    expect(saved.content).not.toContain(fact);
+    expect(readExecutionToolObservation(saved)?.results).toHaveLength(3);
+    const memory = createRequestSessionMemory({
+      scope: "execution_agent",
+      sessionId,
+      session,
+      repository: store,
+      compactor: { compact: vi.fn(async () => "unused") },
+    });
+    const followUp = await createControlsEvidenceFixture({
+      prompt: "Continue with the project.",
+      sessionId,
+      sessionMemory: memory,
+    });
+    const head = followUp.ledger.current();
+    const { messages } = buildExecutionAgentInput(followUp.request, {
+      head,
+      call: activeEvidenceCall(head),
+      steeringSnapshot: followUp.steering.snapshot(),
+      includeAcknowledgement: false,
+      includeTitle: false,
+      allowPlanner: false,
+      allowAuditor: false,
+    });
+    const historical = messages.find(({ content }) => content.includes(fact));
+    expect(JSON.parse(historical!.content)).toMatchObject({
+      kind: "runtime_execution_history_turn_v1",
+      authority: "prior_conversation",
+      requestId,
+      assistantResponse: expectedOutput,
+    });
+    expect(messages.some(({ role }) => role === "tool")).toBe(false);
   });
 
   test("preserves unrelated capability errors as failures", async () => {
@@ -203,19 +257,24 @@ describe("root operation-supervision terminal behavior", () => {
   });
 });
 
-async function createRootLedger(requestId: string): Promise<RoleCallLedger> {
+async function createRootLedger(
+  requestId: string,
+  ea = false,
+): Promise<RoleCallLedger> {
   const ledger = createRoleCallLedger({
     requestId,
     policy: {
-      authority: {
-        id: "root-operation-supervision-test",
-        version: 1,
-        definitionHash: `sha256:${"b".repeat(64)}`,
-        rootContractId: "root_operation_supervision_test",
-        availableSubordinateContractIds: [],
-        capabilityAuthorities: ["root"],
-        terminalTextMode: "exact",
-      },
+      authority: ea
+        ? EXECUTION_AGENT_V1_EXECUTION_POLICY.authority
+        : {
+            id: "root-operation-supervision-test",
+            version: 1,
+            definitionHash: `sha256:${"b".repeat(64)}`,
+            rootContractId: "root_operation_supervision_test",
+            availableSubordinateContractIds: [],
+            capabilityAuthorities: ["root"],
+            terminalTextMode: "exact",
+          },
       limits: {
         maxDepth: 4,
         maxCalls: 8,
@@ -245,7 +304,7 @@ function createPolicy(
       RequestRoleExecutionHandoff
     >([]),
     rootContract: Object.freeze({
-      contractId: "root_operation_supervision_test",
+      contractId: ledger.current().policy.authority.rootContractId,
       decisionModelStep: "execution.decision",
       responseModelStep: "execution.response",
       projectCallIdentity(head: RoleCallLedgerHead) {

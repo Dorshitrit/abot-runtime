@@ -21,7 +21,6 @@ export function bindRequestToolRegistry(
     requestWorkingDirectory?: string;
     requestAttachments?: readonly ToolRequestAttachment[];
   }>,
-  extendRegistry?: (direct: ToolRegistry) => ToolRegistry,
 ): ToolRegistry {
   const registry = params.registry;
   let normalInvocations: readonly RegisteredToolNormalInvocation[] | undefined;
@@ -43,13 +42,13 @@ export function bindRequestToolRegistry(
     | readonly ToolAvailabilityEntry[]
     | undefined {
     if (!availableToolsResolved) {
-      availableTools = projectAvailableTools(catalog.listNormalInvocations?.());
+      availableTools = projectAvailableTools(resolveNormalInvocations());
       availableToolsResolved = true;
     }
     return availableTools;
   }
 
-  const direct = Object.freeze<ToolRegistry>({
+  return Object.freeze<ToolRegistry>({
     discoverOperations: () => discoverToolOperations(registry),
     listDefinitions: () => registry.listDefinitions(),
     ...(registry.listNormalInvocations
@@ -68,12 +67,6 @@ export function bindRequestToolRegistry(
         ? { requestWorkingDirectory: params.requestWorkingDirectory }
         : {}),
     }),
-  });
-  // Nested calls dispatch through the same bound executor. Shared state
-  // describes the complete catalog, including request additions.
-  const catalog = extendRegistry ? extendRegistry(direct) : direct;
-  return Object.freeze({
-    ...catalog,
     prepareSharedState: (sharedState?: ToolExecutionSharedState) => {
       const requestAvailableTools = resolveAvailableTools();
       const requestState: ToolExecutionSharedState = {

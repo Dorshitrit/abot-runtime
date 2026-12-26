@@ -125,6 +125,17 @@ export function createLongTermMemoryManager({
   return Object.freeze({
     mount,
     render,
+    focusRecord(id) {
+      const record = [...root.querySelectorAll("[data-memory-record-id]")]
+        .find(node => node.dataset.memoryRecordId === id);
+      if (!record) return false;
+      const toggle = record.querySelector('[data-memory-management-action="toggle-content"]');
+      if (toggle && !record.classList.contains("expanded")) toggleMemoryContent(toggle);
+      record.tabIndex = -1;
+      record.focus({ preventScroll: true });
+      record.scrollIntoView({ block: "center" });
+      return true;
+    },
     focus: () => root?.querySelector(".memory-management-heading h4")?.scrollIntoView({ block: "start" }),
   });
 }

@@ -10,7 +10,6 @@ import {
   type RoleCallLedgerHead,
   type RoleCapabilityDeclaredEffect,
   type RoleCapabilityExecutionOutcome,
-  type RoleCapabilityObservedEffect,
 } from "../role-calls/index.js";
 import type { WorkerSettledCapabilityResult } from "./contracts.js";
 import { normalizeCapabilityAdapterResult } from "../capability-adapters/result.js";
@@ -55,10 +54,9 @@ export function projectRoleSettledCapabilityResults(params: {
       execution.invocationAttempt < previousInvocationAttempt ||
       execution.invocationAttempt >= canonicalCall.activationCount ||
       !isRoleCapabilityId(execution.capabilityId) ||
-      !isCapabilityEffect(execution.declaredEffect) ||
+      (execution.declaredEffect !== undefined && !isCapabilityEffect(execution.declaredEffect)) ||
       execution.status !== "settled" ||
       !isCapabilityOutcome(execution.outcome) ||
-      !isObservedEffect(execution.observedEffect) ||
       !isValidSettledCapabilityText(execution, ROLE_CALL_RESULT_MAX_LENGTH) ||
       !isValidReferences(execution.references) ||
       !exactResult.ok
@@ -72,9 +70,8 @@ export function projectRoleSettledCapabilityResults(params: {
         callId: execution.callId,
         invocationAttempt: execution.invocationAttempt,
         capabilityId: execution.capabilityId,
-        declaredEffect: execution.declaredEffect,
+        ...(execution.declaredEffect ? { declaredEffect: execution.declaredEffect } : {}),
         outcome: execution.outcome,
-        observedEffect: execution.observedEffect,
         ...(execution.assessment ? { assessment: execution.assessment } : {}),
         ...(execution.references
           ? { references: Object.freeze([...execution.references]) }
@@ -137,17 +134,6 @@ function isCapabilityOutcome(
   input: unknown,
 ): input is RoleCapabilityExecutionOutcome {
   return input === "succeeded" || input === "failed";
-}
-
-function isObservedEffect(
-  input: unknown,
-): input is RoleCapabilityObservedEffect {
-  return (
-    input === "none" ||
-    input === "observation" ||
-    input === "mutation" ||
-    input === "indeterminate"
-  );
 }
 
 function isValidReferences(

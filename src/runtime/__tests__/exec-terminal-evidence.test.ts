@@ -66,8 +66,9 @@ test("a nonzero exit preserves files and streams and lists the observed effects 
     errorCode: "non_zero_exit",
     stdout: "retained stdout\n",
     stderr: "retained stderr\n",
-    data: { mutationEvidence: true, filesystemObservation: { complete: true } },
+    data: { filesystemObservation: { complete: true } },
   });
+  expect(result.data).not.toHaveProperty("mutationEvidence");
   expect(result.contextTextFields).toBeUndefined();
   expect(result.actions).toContainEqual(expect.objectContaining({ target: "changed.txt" }));
   expect(result.content).toContain("Filesystem changes observed: 1 under CWD (.)");
@@ -115,7 +116,8 @@ test("exec_wait reports settled failure and effects without replaying the comman
     ok: false,
     exitCode: 1,
     errorCode: "non_zero_exit",
-    data: { processId, processStatus: "completed", mutationEvidence: true },
+    data: { processId, processStatus: "completed" },
+    change: { content: expect.stringContaining("executed-once.txt (created)") },
   });
   expect(result.content).toContain("Filesystem changes observed: 1 under CWD (.)");
   expect(result.error).toContain("Filesystem changes observed: 1 under CWD (.)");
@@ -189,7 +191,7 @@ test.each([
     snapshot: { ...snapshot, terminationReason, exitCode },
   });
 
-  expect(result).toMatchObject({ ok: false, errorCode, exitCode, data: { mutationEvidence: true } });
+  expect(result).toMatchObject({ ok: false, errorCode, exitCode, change: { content: expect.stringContaining("changed.txt (created)") } });
   expect(result.error).toContain("Filesystem changes observed: 1 under CWD (.)");
   expect(result.error).toContain("does not establish that earlier effects were undone");
 });

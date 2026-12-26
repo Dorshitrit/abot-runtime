@@ -5,7 +5,7 @@ import {
   projectSemanticCompactionUtf8Boundaries,
 } from "../../semantic-compaction/chunking.js";
 import { createSemanticCompactionSha256Fingerprint } from "../../semantic-compaction/contracts.js";
-import { selectLargestFittingPrefix } from "./batching.js";
+import { selectLargestFittingPrefix } from "../../compaction-batching.js";
 import {
   projectSessionMemoryTurn,
   type SessionMemoryCompactionBatch,

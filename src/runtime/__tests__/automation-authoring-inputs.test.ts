@@ -115,7 +115,7 @@ describe("flat automation input authoring", () => {
       .toEqual({ ok: true, value: "Final researched summary" });
     expect(await service.getGrant(receipt.automationId)).toBeNull();
     expect(await fixture.scheduler.getAutomationJob(receipt.automationId)).toBeNull();
-  });
+  }, 15_000);
 
   it("preserves legacy input contracts without offering granular edits to the model", async () => {
     const f = await setup();

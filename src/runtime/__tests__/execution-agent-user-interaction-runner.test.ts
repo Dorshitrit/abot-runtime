@@ -29,7 +29,7 @@ function createFixture(emitMessages: boolean, invalidFirst = false) {
   const execute = vi.fn<WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]>(async () => {
     order.push("tool");
     return {
-      outcome: "succeeded", observedEffect: "observation",
+      outcome: "succeeded",
       summary: "Observed the requested target.", content: "observed-value",
     };
   });

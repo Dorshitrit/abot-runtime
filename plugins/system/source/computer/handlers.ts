@@ -97,7 +97,6 @@ export function createComputerHandlers(
         content: serializeComputerDesktops(desktops),
         data: {
           desktopCount: desktops.length,
-          observationMeta: { kind: "volatile_external", carryPolicy: "never" },
         },
       });
     }),

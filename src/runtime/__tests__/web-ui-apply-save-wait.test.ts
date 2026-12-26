@@ -58,7 +58,7 @@ async function saveAfterApply(kind: "model" | "plugin" | "runner") {
   const options = { rootDir: fixture.rootDir, configPath: fixture.configPath };
   if (kind === "plugin")
     return setRuntimePluginEnabled(options, {
-      pluginId: "filesystem",
+      pluginId: "local-search",
       enabled: false,
     });
   const runner = (await getConfigDashboardSnapshot(options)).files.requestRunner!;
@@ -92,7 +92,7 @@ test.each(["model", "plugin", "runner"] as const)(
     expect(settledBeforeRelease!).toBe(false);
     const config = await fixture.readConfig();
     if (kind === "model") expect(config.models.profiles).toHaveProperty("queued");
-    if (kind === "plugin") expect(config.plugins.disabledPluginIds).toContain("filesystem");
+    if (kind === "plugin") expect(config.plugins.disabledPluginIds).toContain("local-search");
     if (kind === "runner")
       expect((await fixture.readRunner()).stepDefaults.timeoutMs).toBe(12345);
   },

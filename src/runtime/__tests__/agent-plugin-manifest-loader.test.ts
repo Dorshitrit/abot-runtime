@@ -122,12 +122,12 @@ describe("Agent Plugins manifest loader", () => {
         operations: [
           {
             operationId: "lookup_alpha",
-            effect: "read_only",
             approval: "request_policy",
           },
         ],
       },
     });
+    expect(alpha.capabilities[0]?.normalInvocation.operations[0]).not.toHaveProperty("effect");
     await expect(
       alpha.capabilities[0]?.execute({ query: "runtime" }),
     ).resolves.toMatchObject({
@@ -198,7 +198,7 @@ describe("Agent Plugins manifest loader", () => {
     );
   });
 
-  test("projects skill-free mechanical controls refinement into the tool definition", async () => {
+  test("accepts legacy controls refinement without projecting it into the tool definition", async () => {
     const { config, rootDir } = await createRuntimeConfig();
     await writeManifestPlugin(rootDir, {
       pluginName: "mechanical-controls-plugin",
@@ -209,10 +209,8 @@ describe("Agent Plugins manifest loader", () => {
     config.plugins = { allow: ["mechanical-controls-plugin"] };
 
     const [loaded] = loadConfiguredRuntimePlugins(config);
-    expect(loaded?.capabilities[0]?.definition).toMatchObject({
-      name: "mechanical_lookup",
-      controlsRefinement: "mechanical_when_complete",
-    });
+    expect(loaded?.capabilities[0]?.definition.name).toBe("mechanical_lookup");
+    expect(loaded?.capabilities[0]?.definition).not.toHaveProperty("controlsRefinement");
   });
 
   test("rejects mechanical controls refinement when the capability owns skills", async () => {
@@ -352,11 +350,11 @@ describe("Agent Plugins manifest loader", () => {
           rich_capability: ["capability-skill"],
         },
       });
+      expect(tool?.definition).not.toHaveProperty("routingCapability");
+      expect(tool?.definition).not.toHaveProperty("developmentRoles");
       expect(tool?.definition).toMatchObject({
         name: "rich_capability",
-        routingCapability: "filesystem_mutation",
         catalogGroups: ["write"],
-        developmentRoles: ["establish", "mutate", "verify"],
         eventPresentation: {
           metadata: {
             path: { param: "target", kind: "string", default: "." },
@@ -410,7 +408,6 @@ describe("Agent Plugins manifest loader", () => {
               },
               required: ["query", "target", "start_line", "end_line"],
             },
-            effect: "mutating",
             approval: "request_policy",
             fixedParams: {
               mode: "strict",

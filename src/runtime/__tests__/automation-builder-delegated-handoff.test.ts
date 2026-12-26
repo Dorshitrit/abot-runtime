@@ -99,7 +99,7 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
       const results = capsule(input, "runtime_request_tool_results_v1").results;
       expect(results).toHaveLength(1);
       expect(results[0], JSON.stringify(results[0])).toMatchObject({ executionId: "capability-execution-1", callId: "call-3",
-        capabilityId: "create_automation_draft", outcome: "succeeded", observedEffect: "mutation",
+        capabilityId: "create_automation_draft", outcome: "succeeded",
         adapterResult: { kind: "registered_tool_execution_result_v1", result: { ok: true } },
       });
       created = JSON.parse(results[0].adapterResult.result.content) as Receipt;
@@ -117,7 +117,7 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
       const report = JSON.parse(child.summary);
       expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
         assessment: { established: workReport(), requiresExecution: false } });
-      expect(JSON.parse(report.evidence.requestToolResults.results[0].adapterResult.result.content)).toEqual(created);
+      expect(JSON.parse(child.evidence.requestToolResults.results[0].adapterResult.result.content)).toEqual(created);
       return decision({ action: "return_result", result: workReport() });
     } },
     { step: "supervisor.decision", output: (input) => {

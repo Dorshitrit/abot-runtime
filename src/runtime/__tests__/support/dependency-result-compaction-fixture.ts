@@ -43,7 +43,7 @@ export async function dependencyResultCompactionFixture(settings: { retainWorker
     controlsJson: "{}", actionFingerprint: hash("canonical source read") });
   await commit({ authority: "runtime", type: "settle_capability_execution",
     callId: producer.callId, executionId: "capability-execution-1", outcome: "succeeded",
-    observedEffect: "observation", summary: "Observed the complete assigned source.",
+    summary: "Observed the complete assigned source.",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
       result: { ok: true, tool: "source.read", content: BODY, producedNewInformation: true } } });
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async input => {

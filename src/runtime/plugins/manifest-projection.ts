@@ -95,17 +95,10 @@ export function projectManifestRuntimeContract(
           : {}),
         description: capability.description,
         ...(capability.searchKeywords ? { searchKeywords: capability.searchKeywords } : {}),
-        routingCapability: capability.routingCapability,
-        ...(capability.controlsRefinement
-          ? { controlsRefinement: capability.controlsRefinement }
-          : {}),
         catalogGroups: [
           ...(capability.catalogGroups ??
             extension.catalogGroups ?? [manifest.name]),
         ],
-        ...(capability.developmentRoles
-          ? { developmentRoles: [...capability.developmentRoles] }
-          : {}),
         ...(capability.eventPresentation
           ? { eventPresentation: capability.eventPresentation }
           : {}),
@@ -122,16 +115,13 @@ export function projectManifestRuntimeContract(
           ([operationId, operation]) => ({
             operationId,
             summary: operation.summary,
+            ...(operation.protocol ? { protocol: operation.protocol } : {}),
             ...(operation.priority !== undefined ? { priority: operation.priority } : {}),
-            ...(operation.resultReferences ? { resultReferences: operation.resultReferences } : {}),
-            ...(operation.directInvocationOnly !== undefined ? { directInvocationOnly: operation.directInvocationOnly } : {}),
             ...(operation.outputChannels ? { outputChannels: operation.outputChannels } : {}),
-            ...(operation.resultDataSchema ? { resultDataSchema: operation.resultDataSchema } : {}),
             input: operation.input,
             ...(operation.selectionControlIds
               ? { selectionControlIds: operation.selectionControlIds }
               : {}),
-            effect: operation.effect,
             approval: operation.approval,
             ...(operation.fixedParams
               ? { fixedParams: operation.fixedParams }

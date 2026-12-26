@@ -10,7 +10,7 @@ import { traceDebug } from "../observability/debug-logger.js";
 import type { BoundRequestModelInvocationContext } from "../request/contracts.js";
 import { resolveRequestModelStepInvoker } from "./invoke-step.js";
 import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "./model-step-port.js";
-import { resolveOutputIncompleteError } from "./provider-completion.js";
+import { createOutputRetryClaim, resolveOutputIncompleteError } from "./provider-completion.js";
 import { resolveStructuredOutputRepair } from "./structured-output-repair.js";
 import type { StreamRepetitionPolicy } from "./stream-array-repetition.js";
 import {
@@ -39,10 +39,10 @@ export type StructuredModelParseResult<T> =
 
 /**
  * What the owning step offers for one repair attempt after an output that
- * violated its schema: subsets of that schema, most complete first. The format
+ * violated its schema, most complete first. The format
  * itself is not replaced, so a provider that already enforces it sends the
  * same request as before; a provider that cannot enforce it sends the first
- * subset it can. `kind` names the derivation for traces.
+ * offer it can. `kind` names the derivation for traces.
  */
 export type StructuredModelRepairFormat = Readonly<{
   kind: string;
@@ -92,6 +92,9 @@ export async function invokeStructuredModelStep<T>(params: {
   contextRetention?: "exact";
   configuredInstructionPolicy?: ConfiguredStepInstructionPolicy;
   optionalContextProjection?: ModelStepOptionalContextProjection;
+  /** All evidence turns of one controls assignment share its single timeout retry. */
+  takeControlsTimeoutRetry?: () => boolean;
+  takeOutputRetry?: () => boolean;
   contextCompaction?: ModelStepContextCompactionController;
   /** Called only after an output that violated the schema; the next attempt alone uses the result. */
   resolveRepairFormat?: (
@@ -101,6 +104,7 @@ export async function invokeStructuredModelStep<T>(params: {
   parse: (
     text: string,
     abortSignal: AbortSignal,
+    repair?: ModelStructuredOutputRepair,
   ) => StructuredModelParseResult<T> | Promise<StructuredModelParseResult<T>>;
 }): Promise<T> {
   const modelStepInvoker = resolveRequestModelStepInvoker(params.request);
@@ -108,14 +112,9 @@ export async function invokeStructuredModelStep<T>(params: {
   const takeTimeoutRetry = () => {
     const available = controlsTimeoutRetryAvailable;
     controlsTimeoutRetryAvailable = false;
-    return available;
+    return available && (params.takeControlsTimeoutRetry?.() ?? true);
   };
-  let outputHeadroomRetryAvailable = params.modelStep === "execution.decision";
-  const takeOutputHeadroomRetry = () => {
-    if (!outputHeadroomRetryAvailable) return false;
-    outputHeadroomRetryAvailable = false;
-    return true;
-  };
+  const takeOutputRetry = params.takeOutputRetry ?? createOutputRetryClaim();
   let messages = params.messages;
   let previousRejectedOutput: string | undefined;
   let structuredOutputRepair: ModelStructuredOutputRepair | undefined;
@@ -142,7 +141,7 @@ export async function invokeStructuredModelStep<T>(params: {
       ...(params.callerSteering ? { callerSteering: params.callerSteering } : {}),
       format: attemptFormat,
       ...(params.streamRepetition ? { streamRepetition: params.streamRepetition } : {}),
-      ...(outputHeadroomRetryAvailable ? { takeOutputHeadroomRetry } : {}),
+      takeOutputRetry,
       ...(controlsTimeoutRetryAvailable ? { takeTimeoutRetry } : {}),
       ...(structuredOutputRepair ? { structuredOutputRepair } : {}),
       contextRetention: params.contextRetention,
@@ -157,6 +156,7 @@ export async function invokeStructuredModelStep<T>(params: {
         const incompleteError = resolveOutputIncompleteError(
           outputDiagnostics,
           params.modelStep,
+          repairAttempt,
         );
         if (incompleteError) {
           params.request.abortSignal.throwIfAborted();
@@ -169,7 +169,7 @@ export async function invokeStructuredModelStep<T>(params: {
           });
           throw incompleteError;
         }
-        const parsed = await params.parse(text, abortSignal);
+        const parsed = await params.parse(text, abortSignal, structuredOutputRepair);
         abortSignal.throwIfAborted();
         if (parsed.ok) {
           return Object.freeze({ ok: true as const, value: parsed.decision });
@@ -241,8 +241,8 @@ export async function invokeStructuredModelStep<T>(params: {
     attemptCompaction = withOptionalRepair(params.contextCompaction, variantRepair);
     if (checkpoint && repair && attemptCompaction) {
       const rejected = attempt.rejectedOutput;
-      attemptCompaction = { ...attemptCompaction, checkpointVariant: { ...checkpoint, format(withReference) {
-        const format = checkpoint.format(withReference);
+      attemptCompaction = { ...attemptCompaction, checkpointVariant: { ...checkpoint, format(withReference, messages) {
+        const format = checkpoint.format(withReference, messages);
         const subset = repair(rejected, format);
         return subset ? { ...format, enforceableSubsets: subset.subsets } : format;
       } } };

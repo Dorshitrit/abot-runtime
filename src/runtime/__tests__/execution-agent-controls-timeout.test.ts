@@ -57,7 +57,8 @@ test("one fresh controls attempt prepares and dispatches the selected mutation e
   expect(run.signals[1]!.aborted).toBe(false);
   expect(run.fixture.sourceExecute).toHaveBeenCalledOnce();
   expect(run.fixture.prepare).toHaveBeenCalledOnce();
-  expect(run.fixture.performed).toHaveBeenCalledExactlyOnceWith("capability-execution-2", { target: "chosen/report.txt" });
+  expect(run.fixture.performed).toHaveBeenCalledExactlyOnceWith("capability-execution-2",
+    { scope: "project", target: "chosen/report.txt" });
 });
 
 test("two controls deadlines return the unexecuted selection to EA with its timeout cause", async () => {

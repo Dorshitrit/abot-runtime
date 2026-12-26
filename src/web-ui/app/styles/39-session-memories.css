@@ -1,0 +1,171 @@
+.session-action.memories-action {
+  white-space: nowrap;
+}
+
+.memory-receipt {
+  width: min(554px, 100%);
+  margin-block: 16px 4px;
+  padding-inline: 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel-raised) 20%, var(--panel));
+  white-space: normal;
+}
+
+.memory-receipt,
+.session-memory-list {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.session-memory-group {
+  padding-block: 14px 8px;
+}
+
+.session-memory-group + .session-memory-group,
+.session-memory-group + .session-memory-notice {
+  border-block-start: 1px solid var(--line);
+}
+
+.session-memory-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  color: var(--text-strong);
+  font: 600 var(--font-size-lg)/1.5 var(--font-display);
+}
+
+.session-memory-title::before,
+.memory-receipt[data-status="failed"] .session-memory-notice::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='currentColor' stroke-width='1.4'%3E%3Cellipse cx='10' cy='4.5' rx='6' ry='2.5'/%3E%3Cpath d='M4 4.5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-10M4 9.5c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.session-memory-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 14px;
+  width: 100%;
+  padding-block: 7px;
+  padding-inline: 27px 3px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  line-height: 1.55;
+  text-align: start;
+}
+
+.session-memory-entry:hover {
+  background: var(--panel-soft);
+}
+
+.session-memory-text {
+  unicode-bidi: plaintext;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.memory-receipt .session-memory-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.session-memory-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+
+.session-memory-view::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-block-start: 1px solid currentColor;
+  border-inline-end: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.session-memory-view:dir(rtl)::after {
+  transform: rotate(-45deg);
+}
+
+.session-memory-entry:is(:hover, :focus-visible) .session-memory-view {
+  color: var(--accent-strong);
+}
+
+.session-memory-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding-block: 12px;
+  color: var(--amber);
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+}
+
+.memory-receipt[data-status="failed"] .session-memory-notice::before {
+  background: currentColor;
+}
+
+.confirmation-dialog.session-memories-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.session-memories-dialog .confirmation-content {
+  display: flex;
+  flex-direction: column;
+  max-height: min(75dvh, 680px);
+}
+
+.session-memory-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-block: 14px -10px;
+  padding-inline: 5px;
+  margin-inline: -5px;
+  border-block-start: 1px solid var(--line);
+}
+
+.session-memory-status {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: var(--font-size-lg);
+  line-height: 1.55;
+}
+
+.session-memory-status:empty,
+.session-memory-list:empty {
+  display: none;
+}
+
+@container (max-width: 380px) {
+  .session-memory-entry {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .session-memory-entry,
+  .session-memories-dialog .confirmation-close {
+    min-height: 44px;
+  }
+  .session-memories-dialog .confirmation-close {
+    width: 44px;
+    margin-block: -10px;
+  }
+}

@@ -49,8 +49,8 @@ export class RequestActivationEvents {
       legacyToken: (text) => base.legacyToken(text),
       thinkingDelta: (delta, accumulated) =>
         base.thinkingDelta(delta, accumulated),
-      completed: (output, disposition, outputStopReason) =>
-        publishCompletedOutput(base, output, disposition, outputStopReason),
+      completed: (output, disposition, outputStopReason, sessionReferences) =>
+        publishCompletedOutput(base, output, disposition, outputStopReason, sessionReferences),
       failed: (error, details) => base.failed(error, details),
       drain: async () => {
         await base.drain();

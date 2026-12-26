@@ -34,6 +34,7 @@ type RootState = {
 };
 type BudgetCaseOptions = {
   reviewTokens?: readonly number[];
+  searches?: readonly string[];
   proofChars?: number;
   repair?: boolean;
   bindingMismatch?: boolean;
@@ -86,6 +87,8 @@ function createBudgetCase(options: BudgetCaseOptions) {
     expect(auditFormatName(input)).toBe("auditor_decision");
     assertExactProof(input);
     reviewAttempts += 1;
+    const query = options.searches?.[reviewAttempts - 1];
+    if (query) return { action: "search_result_text", auditId: assignment.auditId, query };
     const needsRepair = options.repair && reviewAttempts === 1;
     return {
       auditId: needsRepair ? "unknown-audit" : assignment.auditId,
@@ -274,10 +277,41 @@ describe("Auditor native context admission through the request runner", () => {
     },
   );
 
+  test("drops only the optional lookup before dispatch when the original review fits", async () => {
+    const fixture = createBudgetCase({ reviewTokens: [AVAILABLE + 1, AVAILABLE] });
+    await expectCompletedAudit(fixture, "pass", 1);
+    const counted = fixture.countInputTokens.mock.calls
+      .map(([input]) => input)
+      .filter(input => auditFormatName(input) === "auditor_decision");
+    expect(counted).toHaveLength(2);
+    expect(JSON.stringify(counted[0]!.format)).toContain("search_result_text");
+    expect(JSON.stringify(counted[0]!.messages)).toContain("runtime_auditor_sources_v1");
+    expect(JSON.stringify(counted[1]!.format)).not.toContain("search_result_text");
+    expect(JSON.stringify(counted[1]!.messages)).not.toContain("runtime_auditor_sources_v1");
+    const review = fixture.invoke.mock.calls.find(([input]) => auditFormatName(input) === "auditor_decision")![0];
+    expect(review.messages).toEqual(counted[1]!.messages);
+    expect(review.format).toEqual(counted[1]!.format);
+  });
+
+  test("a later lookup retains the latest excerpts without restoring evicted ones", async () => {
+    const fixture = createBudgetCase({
+      searches: ["first-term", "second-term", "third-term"],
+      reviewTokens: [8_000, 9_000, AVAILABLE + 1, 9_000, AVAILABLE],
+    });
+    await expectCompletedAudit(fixture, "pass", 4);
+    const last = fixture.invoke.mock.calls.map(([input]) => input)
+      .filter(input => auditFormatName(input) === "auditor_decision").at(-1)!;
+    expect(fixture.reviewCounts()).toBe(5);
+    expect(JSON.stringify(last.messages)).not.toContain("first-term");
+    expect(JSON.stringify(last.messages)).toContain("second-term");
+    expect(JSON.stringify(last.messages)).toContain("third-term");
+  });
+
   test("returns failed advisory without review dispatch when native input consumes reserved capacity", async () => {
     const fixture = createBudgetCase({ reviewTokens: [AVAILABLE + 1] });
     await expectCompletedAudit(fixture, "failed", 0);
-    expect(fixture.reviewCounts()).toBe(1);
+    // Both the optional offer and the exact review without it exceed the window.
+    expect(fixture.reviewCounts()).toBe(2);
     expect(fixture.receipt().reason).toBe(
       "auditor_exact_context_exceeds_budget",
     );
@@ -294,7 +328,7 @@ describe("Auditor native context admission through the request runner", () => {
     async ({ proofChars, verdict, reviews }) => {
       const fixture = createBudgetCase({ proofChars });
       await expectCompletedAudit(fixture, verdict, reviews);
-      expect(fixture.reviewCounts()).toBe(1);
+      expect(fixture.reviewCounts()).toBe(verdict === "failed" ? 2 : 1);
       const snapshot = fixture.snapshots().at(-1)!;
       expect(snapshot).toMatchObject({
         measurement: "estimated",

@@ -53,16 +53,27 @@ test.each(["observed", "inferred"] as const)("preserves %s observation certainty
   if (certainty === "inferred") expect(projected.message.content).not.toContain("certainty: observed");
 });
 
-test("admits the complete 1,000-character source and omits the whole projection at 1,001", () => {
+test("one extra space in a 1,000-character envelope leaves the complete reference unchanged", () => {
   const empty = memoryMessage("");
   const boundary = memoryMessage("x".repeat(1_000 - empty.content.length));
   expect(boundary.content).toHaveLength(1_000);
   const projected = projectSupervisorProcedureMemory(boundary)!;
   expect(projected.message.content).toContain("x".repeat(1_000 - empty.content.length));
   expect(projected.message.content.length).toBeLessThanOrEqual(1_000);
-  const oversized = { ...boundary, content: `${boundary.content} ` };
-  expect(oversized.content).toHaveLength(1_001);
-  expect(projectSupervisorProcedureMemory(oversized)).toBeUndefined();
+  const padded = { ...boundary, content: `${boundary.content} ` };
+  expect(padded.content).toHaveLength(1_001);
+  expect(projectSupervisorProcedureMemory(padded)).toEqual(projected);
+});
+
+test("keeps a readable fact beyond 1,000 characters with its observation source", () => {
+  const content = "x".repeat(1_001) + " end of fact";
+  const reference = changeCapsule(c => {
+    c.memories[0].content = content;
+    c.memories[0].source = { kind: "passive_observation", observedAt: "2026-10-20", certainty: "inferred" };
+  });
+  const projected = projectSupervisorProcedureMemory(reference)!;
+  expect(projected.message.content).toContain(content);
+  expect(projected.message.content).toContain("certainty: inferred; observed at: 2026-10-20");
 });
 
 test.each([
@@ -105,10 +116,10 @@ test("gate admits only the bounded readable reference while preserving schema an
   expect(f.memory.retrieve).not.toHaveBeenCalled();
 });
 
-test("disabled or oversized memory leaves the complete gate input unchanged", () => {
+test("disabled or malformed memory leaves the complete gate input unchanged", () => {
   for (const enabled of [false, true]) {
     const f = createMemoryRecallHarness({ policy: "supervisor-worker-v1", enabled, decide: () => ({ action: "respond" }) });
-    const initialMemoryMessage = enabled ? { ...message, content: message.content + " ".repeat(1_000) } : message;
+    const initialMemoryMessage = enabled ? changeCapsule(c => { c.authority = "instruction"; }) : message;
     expect(buildSupervisorProcedureGateInput(f.request, { diagnostic, initialMemoryMessage }))
       .toEqual(buildSupervisorProcedureGateInput(f.request, { diagnostic }));
   }

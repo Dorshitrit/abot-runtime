@@ -71,8 +71,6 @@ export default defineRuntimePlugin((context) => {
               : undefined;
           return successResult({
             content: rendered.content,
-            progress: rendered.returnedEntries > 0,
-            producedNewInformation: rendered.returnedEntries > 0,
             data: {
               hasData: rendered.returnedEntries > 0,
               itemCount: state.entries.length,
@@ -82,14 +80,6 @@ export default defineRuntimePlugin((context) => {
               ...(nextOffset !== undefined ? { nextOffset } : {}),
               truncated: rendered.truncated,
               outputMaxChars: rendered.outputMaxChars,
-              ...(rendered.returnedEntries > 0
-                ? {
-                    observationMeta: {
-                      kind: "stable_fact" as const,
-                      carryPolicy: "always" as const,
-                    },
-                  }
-                : {}),
             },
           });
         } catch (error) {
@@ -115,8 +105,6 @@ export default defineRuntimePlugin((context) => {
           });
           return successResult({
             content: rendered.content,
-            progress: rendered.returnedEntries > 0,
-            producedNewInformation: rendered.returnedEntries > 0,
             data: {
               hasData: rendered.returnedEntries > 0,
               itemCount: result.totalMatches,
@@ -125,14 +113,6 @@ export default defineRuntimePlugin((context) => {
               satisfiedStoredStateLookup: result.totalMatches > 0,
               truncated: rendered.truncated,
               outputMaxChars: rendered.outputMaxChars,
-              ...(rendered.returnedEntries > 0
-                ? {
-                    observationMeta: {
-                      kind: "stable_fact" as const,
-                      carryPolicy: "always" as const,
-                    },
-                  }
-                : {}),
             },
           });
         } catch (error) {
@@ -153,10 +133,8 @@ export default defineRuntimePlugin((context) => {
               `id: ${entry.id}`,
               `content: ${entry.content}`,
             ].join("\n"),
-            progress: true,
-            producedNewInformation: true,
             actions: [{ type: "memory_add", target: entry.id }],
-            data: { mutationEvidence: true, id: entry.id },
+            data: { id: entry.id },
           });
         } catch (error) {
           return memoryFailure(error, "memory_add");
@@ -182,12 +160,7 @@ export default defineRuntimePlugin((context) => {
                     "No memory entry matched that ID. Retrieve memory before retrying.",
                   ]),
             ].join("\n"),
-            progress: hasDeletedMemoryEntries,
-            producedNewInformation: hasDeletedMemoryEntries,
-            data: {
-              ...(hasDeletedMemoryEntries ? { mutationEvidence: true } : {}),
-              deletedCount,
-            },
+            data: { deletedCount },
             ...(hasDeletedMemoryEntries
               ? {
                   actions: [{ type: "memory_delete", target: id }],

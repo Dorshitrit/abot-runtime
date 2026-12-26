@@ -375,7 +375,7 @@ test("preserves Skill digests and settled evidence when request tool results car
   await commitSkillFixture(fixture.ledger, {
     authority: "runtime", type: "settle_capability_execution", callId: worker.callId,
     executionId: fixture.ledger.current().state.capabilityExecutions[0]!.executionId,
-    outcome: "succeeded", observedEffect: "observation", summary: "Observed the requested target.",
+    outcome: "succeeded", summary: "Observed the requested target.",
     exactResult: {
       kind: "generic_capability_result_v1", authority: "capability_adapter",
       status: "executed", ok: true, payload: { observed: "Target exists." },

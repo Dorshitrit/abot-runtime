@@ -44,10 +44,7 @@ export async function executePreparedAndNormalizeAdapter(params: {
     });
   }
 
-  const normalized = normalizeCompletedAdapterExecution(
-    rawResult,
-    params.descriptor.effect,
-  );
+  const normalized = normalizeCompletedAdapterExecution(rawResult);
   if (normalized.ok) return normalized.execution;
 
   traceWorkerCapabilityResultRejected(

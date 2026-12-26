@@ -2,7 +2,9 @@ import type {
   LongTermMemoryRepository,
   LongTermMemoryStatus,
   MemoryClearResult,
+  MemoryRecordWithConversationWrite,
 } from "../contracts.js";
+import { projectMemoryListItem } from "../conversation-write.js";
 import { classifyMemoryFailure } from "../diagnostics.js";
 import type { MemoryListInput, MemoryListResult } from "./contracts.js";
 import { normalizeMemoryPage } from "./validation.js";
@@ -48,9 +50,23 @@ export async function listMemoryRecords(
         )
       : snapshot.records;
   return Object.freeze({
-    items: Object.freeze(records.slice(page.offset, page.offset + page.limit)),
+    items: Object.freeze(records.slice(page.offset, page.offset + page.limit).map(projectMemoryListItem)),
     total: records.length,
   });
+}
+
+export async function listSessionMemories(
+  repository: LongTermMemoryRepository,
+  sessionId: string,
+): Promise<readonly MemoryRecordWithConversationWrite[]> {
+  const { records } = await repository.read();
+  const matches: MemoryRecordWithConversationWrite[] = [];
+  for (const [position, record] of records.entries()) {
+    const { conversationWrite } = record;
+    if (!conversationWrite || conversationWrite.sessionId !== sessionId) continue;
+    matches.push(Object.freeze({ ...record, conversationWrite, position }));
+  }
+  return Object.freeze(matches);
 }
 
 export async function clearMemoryRecords(

@@ -33,7 +33,7 @@ function compareFields<T>(
 
 function operationAccess(operation?: AgentPluginOperationManifest): string {
   if (!operation) return "absent";
-  return `${operation.effect}, approval ${operation.approval}`;
+  return `approval ${operation.approval}`;
 }
 
 function capabilityChange(

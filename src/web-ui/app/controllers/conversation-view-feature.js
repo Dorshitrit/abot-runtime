@@ -46,5 +46,6 @@ export function createConversationViewFeature({
     return results;
   }
   return createConversationView({ ...viewOptions, filePreview, projectChanges, files, sparkActions,
+    getEnvironmentId: getFileEnvironmentId,
     loadCommandResults: filePreviewClient?.loadCommandResults ? loadCommandResults : undefined });
 }

@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 import type { HostConnection } from "./connection.js";
 import { projectSystemApplicationResultForBudget } from "../application-result-budget.js";
-import { brokerResultBudget } from "./broker-result-budget.js";
+import { brokerResultBudget, brokerResultEnvelope } from "./broker-result-budget.js";
 import { serveObservationSubscription } from "./observation-broker.js";
 import {
   createBrokerLocation,
@@ -54,12 +54,11 @@ async function dispatchBrokerRequest(
     params: input.params,
     abortSignal: signal,
   });
-  return {
-    ok: true,
-    result: input.operation === "system_applications"
+  return brokerResultEnvelope(
+    input.operation === "system_applications"
       ? projectSystemApplicationResultForBudget(result, brokerResultBudget)
       : result,
-  };
+  );
 }
 function serveBrokerSocket(
   socket: Socket,

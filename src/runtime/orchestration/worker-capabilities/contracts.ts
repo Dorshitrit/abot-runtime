@@ -5,18 +5,11 @@ import {
   type RoleCallDependencyResult,
   type RoleCallLedger,
   type RoleCallOperationSupervisionInterventionCommit,
-  type RoleCapabilityEffect,
   type RoleCapabilityDeclaredEffect,
   type RoleCapabilityExecutionOutcome,
-  type RoleCapabilityObservedEffect,
   type RoleCapabilityResultReference,
 } from "../role-calls/index.js";
-import type {
-  ToolCatalogGroup,
-  ToolControlsRefinement,
-  ToolDevelopmentRole,
-  ToolRoutingCapability,
-} from "../../../capabilities/tool-types.js";
+import type { ToolCatalogGroup } from "../../../capabilities/tool-types.js";
 import type { CapabilityAdapterResult } from "../capability-adapters/result.js";
 import type { ResultContent } from "../capability-adapters/result-content.js";
 import type {
@@ -43,7 +36,6 @@ export const WORKER_CAPABILITY_CONTROL_ENUM_VALUE_MAX_LENGTH = 256;
 export const WORKER_CAPABILITY_CONTROL_ARRAY_MAX_ITEMS = 64;
 
 export type WorkerCapabilityEffect = RoleCapabilityDeclaredEffect;
-export type WorkerCapabilityObservedEffect = RoleCapabilityObservedEffect;
 declare const WORKER_CAPABILITY_ASSIGNMENT_PROVENANCE_BRAND: unique symbol;
 export type WorkerCapabilityAssignmentProvenance = Readonly<{
   kind: "planner_plan_item_v1";
@@ -141,7 +133,7 @@ export type WorkerCapabilityControlDocumentation = Readonly<
 export type WorkerCapabilityDescriptor = Readonly<{
   capabilityId: string;
   summary: string;
-  effect: WorkerCapabilityEffect;
+  effect?: WorkerCapabilityEffect;
   controls: WorkerCapabilityControlsSchema;
   /** Plugin-owned argument reference; never execution inputs or defaults. */
   controlDocumentation?: WorkerCapabilityControlDocumentation;
@@ -149,16 +141,14 @@ export type WorkerCapabilityDescriptor = Readonly<{
   runtimePathControlIds?: readonly string[];
   /** Controls selected and frozen with capability identity before refinement. */
   selectionControlIds?: readonly string[];
-  /** Capability-owned control selection mode; eligibility belongs to the model-step owner. */
-  controlsRefinement?: ToolControlsRefinement;
+  /** Native tools can skip a separate controls step when selection is complete. */
+  controlsRefinement?: "mechanical_when_complete";
   /** Adapter captures an exact source before single-stage authoring. */
   preparedPayloadSource?: true;
+  /** A joint reader can also have its own standalone discovery contract. */
+  localSearchSource?: Readonly<{ name: string; kind: "names" | "text" }>;
   /** Manifest-owned routing metadata projected only in capability selection. */
   catalogGroups?: readonly ToolCatalogGroup[];
-  /** Manifest-owned semantic routing class for this capability. */
-  routingCapability?: ToolRoutingCapability;
-  /** Manifest-owned development phases served by this capability. */
-  developmentRoles?: readonly ToolDevelopmentRole[];
   /** Canonical payload contract requires an accepted authoring assignment. */
   requiresPayloadAuthoringObjective?: true;
 }>;
@@ -179,11 +169,9 @@ export type WorkerCapabilityAdapterResult = Readonly<Partial<ResultContent> & {
 }> & (
   | Readonly<{
       outcome: "succeeded";
-      observedEffect: RoleCapabilityEffect;
     }>
   | Readonly<{
       outcome: "failed";
-      observedEffect: WorkerCapabilityObservedEffect;
       /**
        * Opaque adapter-owned stable failure identity. `null` explicitly opts
        * this one failure out of supervision; omission is a contract violation.
@@ -195,8 +183,6 @@ export type WorkerCapabilityAdapterResult = Readonly<Partial<ResultContent> & {
 export type WorkerCapabilityAdapterExecutionInput<TContext> = Readonly<{
   context: TContext;
   call: RoleCallFrame;
-  /** Captured by the root policy for a capability that executes nested operations. */
-  admittedOperationIds?: readonly string[];
   /** Runtime-only proof of the exact request source allowed for this payload. */
   assignmentProvenance?: WorkerCapabilityPayloadSourceProvenance;
   executionId: string;
@@ -276,9 +262,8 @@ export type WorkerSettledCapabilityResult = Readonly<{
   callId: string;
   invocationAttempt: number;
   capabilityId: string;
-  declaredEffect: RoleCapabilityDeclaredEffect;
+  declaredEffect?: RoleCapabilityDeclaredEffect;
   outcome: RoleCapabilityExecutionOutcome;
-  observedEffect: RoleCapabilityObservedEffect;
   assessment?: Readonly<ResultContent>;
   references?: readonly RoleCapabilityResultReference[];
   /** Exact evidence owned by this producing call. */

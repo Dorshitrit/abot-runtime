@@ -220,6 +220,9 @@ export function createModelStepCompactionController(
       const generationSources = withSuperCompactionFailure(failureOwner, () =>
         resolveModelStepCompactionGenerationSources({
           store, previous, inherited, newSources,
+          continueAfterOutputCutoff: options.consumer === "execution.decision" &&
+            context?.projectionRepair?.reason === "provider_output_incomplete" &&
+            previous !== undefined && previous.sourceRevision <= options.sourceRevision,
           // A different consumer can exceed its cap even if every source is already covered.
           // Rebuild from the verified originals only on the final hard-budget path.
           recompactFromSources: context?.recompactFromSources ||

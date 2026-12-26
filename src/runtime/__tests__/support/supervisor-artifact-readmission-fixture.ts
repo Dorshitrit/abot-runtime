@@ -41,7 +41,7 @@ export function createArtifactReadmissionFixture(
     contextWindowTokens?: number;
     historyMessages?: TestRequestSeed["historyMessages"];
     targets?: readonly string[];
-    repairPhase?: "routing" | "directory";
+    repairPhase?: "routing" | "scope";
     steeringText?: string;
     calibration?: string;
     methodology?: string;
@@ -76,9 +76,7 @@ export function createArtifactReadmissionFixture(
                 action: "invoke_role",
                 roleId: "worker",
                 objective,
-                workingDirectory: options.repairPhase === "directory" && routingCalls === 1
-                  ? 17 : ".exact-artifacts",
-                workerCapabilityScope: { catalogGroupIds: ["read"] },
+                workerCapabilityScope: { catalogGroupIds: [options.repairPhase === "scope" && routingCalls === 1 ? "unknown" : "read"] },
               },
             }),
       meta: {},
@@ -113,7 +111,7 @@ export function createArtifactReadmissionFixture(
   };
   const input = buildSupervisorDelegationInput(request, {
     ...runOptions,
-    fusedRouting: true,
+    fusedRouting: true, gateRequiresProcedure: true,
     ...buildSupervisorCapabilityBriefOptions(request, runOptions),
   });
   const assess = (messages: readonly ChatMessage[], format = input.format) => {
@@ -147,7 +145,7 @@ export function createArtifactReadmissionFixture(
     assess,
     run: () => runSupervisorDecision(request, runOptions),
     inputs: () => invoke.mock.calls.map(([input]) => input),
-    // The fused routing decision owns both objective and directory; entry has no references.
+    // Only routing receives artifact references.
     workInputs: () => invoke.mock.calls.map(([input]) => input)
       .filter((input) => modelFormatName(input) !== "supervisor_fused_entry"),
   };

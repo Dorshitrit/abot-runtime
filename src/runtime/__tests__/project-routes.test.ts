@@ -60,6 +60,23 @@ test("project HTTP lifecycle persists empty projects and bound sessions without 
     expect(record?.project).toEqual(binding);
     expect(record?.messages).toEqual([]);
     expect(record?.requests).toBeUndefined();
+    expect((await sessions.getSessionSnapshot(sessionId))?.toolPermissionMode).toBe("ask");
+    const sessionPath = `/projects/${project.id}/sessions`;
+    const permission = { toolPermissionMode: "full_plus" };
+    expect((await post(sessionPath, permission, "https://external.invalid")).status).toBe(403);
+    for (const toolPermissionMode of ["FULL+", "full", null, {}]) {
+      const invalid = await post(sessionPath, { toolPermissionMode });
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toMatchObject({ error: "invalid_tool_permission_mode" });
+    }
+    expect(await sessions.getAllSessions()).toHaveLength(1);
+    const selected = await post(sessionPath, permission);
+    expect(selected.status).toBe(201);
+    const createdId = (await selected.json()).sessionId;
+    expect(await sessions.getSessionSnapshot(createdId)).toMatchObject({
+      ...permission, project: binding, messages: [],
+    });
+    expect((await sessions.getSessionSnapshot(sessionId))?.toolPermissionMode).toBe("ask");
     expect(
       (
         await post(

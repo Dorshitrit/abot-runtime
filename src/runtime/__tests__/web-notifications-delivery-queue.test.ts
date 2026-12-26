@@ -84,13 +84,17 @@ test("a mixed-environment burst records every item before waiting for native cap
   });
   const service = createService(deliver);
   observeBurst(service, 9);
-  await vi.waitFor(async () => expect(await allItems(service)).toHaveLength(9));
   let flushed = false;
-  const flushing = service.flush().then(() => {
-    flushed = true;
-  });
+  let flushing: Promise<void> | undefined;
   try {
-    expect(deliver).toHaveBeenCalledTimes(1);
+    // Recording spans two on-disk stores while the first delivery is held.
+    await vi.waitFor(async () => {
+      expect(await allItems(service)).toHaveLength(9);
+      expect(deliver).toHaveBeenCalledTimes(1);
+    }, { timeout: 5_000 });
+    flushing = service.flush().then(() => {
+      flushed = true;
+    });
     expect(
       (await allItems(service)).every(
         (item) => item.delivery.status === "pending",
@@ -99,7 +103,7 @@ test("a mixed-environment burst records every item before waiting for native cap
     expect(flushed).toBe(false);
   } finally {
     release();
-    await flushing;
+    await (flushing ?? service.flush());
   }
   expect(peak).toBe(1);
   expect(deliver).toHaveBeenCalledTimes(9);
@@ -108,7 +112,7 @@ test("a mixed-environment burst records every item before waiting for native cap
       (item) => item.delivery.status === "submitted",
     ),
   ).toBe(true);
-});
+}, 15_000);
 
 test("an uncertain or failed delivery does not prevent later queued notifications", async () => {
   const deliver = vi

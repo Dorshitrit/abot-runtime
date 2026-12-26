@@ -14,7 +14,6 @@ function availableTool(
     operationId,
     summary: "Get a forecast.",
     catalogGroups: Object.freeze(["web"]),
-    effect: "read_only",
     ...overrides,
   });
 }
@@ -26,16 +25,15 @@ describe("shared on-demand tool availability brief", () => {
       availableTool("shared", {
         toolName: "Zulu",
         catalogGroups: ["web", "read"],
-        effect: "mixed",
       }),
       availableTool("first"),
     ]);
     const brief = buildToolAvailabilityBrief(entries);
     const expectedText = [
       "Available tool operations: 3",
-      "- first (tool=weather_forecast; effect=read_only; groups=web) Get a forecast.",
-      "- shared (tool=Zulu; effect=mixed; groups=web,read) Get a forecast.",
-      "- shared (tool=alpha; effect=read_only; groups=web) Get a forecast.",
+      "- first (tool=weather_forecast; groups=web) Get a forecast.",
+      "- shared (tool=Zulu; groups=web,read) Get a forecast.",
+      "- shared (tool=alpha; groups=web) Get a forecast.",
     ].join("\n");
 
     expect(brief).toEqual({
@@ -100,7 +98,7 @@ describe("shared on-demand tool availability brief", () => {
     ]);
     const originalText = [
       "Available tool operations: 1",
-      `- forecast (tool=weather_forecast; effect=read_only; groups=web) ${summary}`,
+      `- forecast (tool=weather_forecast; groups=web) ${summary}`,
     ].join("\n");
     const marker = "\n[available tool brief truncated]";
 

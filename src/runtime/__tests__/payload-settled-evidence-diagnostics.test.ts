@@ -36,7 +36,6 @@ function settledResult(
     capabilityId: "example.observe",
     declaredEffect: "observation",
     outcome: "succeeded",
-    observedEffect: "observation",
     ...(content ? { assessment: { summary: `Observation ${index} completed.`, content } } : {}),
     references: [{ kind: "tool_target" as const, target }],
     adapterResult: {

@@ -24,20 +24,22 @@ export async function generateExecutionFifoSummary(
   let previous = params.previous;
   const groups = indexPrevious ? [results] : results.map(source => [source]);
   for (const [index, sources] of groups.entries()) {
+    // Count searchable notes as references. The compactor only sees the continuation.
+    const indexed = previous && indexPrevious?.(previous);
     const candidate = await generateSemanticCompactionCandidateBatched({
-      ...paired, sources, previous: indexPrevious && previous ? indexPrevious(previous) : previous,
+      ...paired, sources, previous: indexed ?? previous,
       laterRecordedResultCount: indexPrevious ? undefined : groups.length - index - 1,
       inheritedSourceDigests: previous ? undefined : params.inheritedSourceDigests,
       // Intermediate prefixes are allowed to exceed the decision window.
       checkCheckpointCapacity: undefined,
     });
-    // Keep saved notes intact when the compactor sees only their index. Drain the result queue
-    // before returning to the decision, so the last large result cannot fill the window again.
-    if (indexPrevious && previous) {
-      const prior = new Map(previous.sourceDigests.map(row => [row.sourceRef, row]));
-      previous = { ...candidate, sourceDigests: candidate.sourceDigests.map(row =>
-        row.sourceRef.startsWith("tool-result:") ? prior.get(row.sourceRef) ?? row : row) };
-    } else previous = candidate;
+    // Restore only index entries. A measured repair of a visible digest must survive.
+    const saved = previous?.sourceDigests;
+    previous = indexed && saved ? {
+      ...candidate,
+      sourceDigests: Object.freeze(candidate.sourceDigests.map((row, i) =>
+        row.digest === indexed.sourceDigests[i]?.digest ? saved[i]! : row)),
+    } : candidate;
     if ((await assess(previous)).fits) return previous;
   }
   // Non-tool evidence may also need compaction once the raw result queue is exhausted.

@@ -6,7 +6,8 @@ import { createSystemHandlers } from "../../computer-access/handlers.js";
 import { systemApplicationResult } from "../../computer-access/application-observation.js";
 import { connectNativeHost } from "../../computer-access/companion/native-session.js";
 import { createNativeResultBudget, nativeResultEnvelope } from "../../computer-access/companion/native-result-budget.js";
-import { HOST_WIRE_MAX_BYTES, type HostAgentMessage } from "../../computer-access/companion/protocol.js";
+import { brokerResultBudget, brokerResultEnvelope } from "../../computer-access/companion/broker-result-budget.js";
+import { HOST_WIRE_MAX_BYTES, isHostToolResult, type HostAgentMessage } from "../../computer-access/companion/protocol.js";
 import type { SystemApplication, SystemProcessResult, SystemProcessRunner, SystemTarget } from "../../computer-access/contracts.js";
 import type { ToolImplementation } from "../../plugin-sdk/index.js";
 
@@ -56,6 +57,23 @@ async function withNativeResult(
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
+
+test.each([true, false])("v1 accepts minimal results and counts the legacy wire flag for ok=%s", (ok) => {
+  const id = randomUUID();
+  const result = Object.freeze({ ok, content: "שלום" });
+  const legacy = { ...result, producedNewInformation: ok };
+  expect(isHostToolResult(result)).toBe(true);
+  expect(isHostToolResult(legacy)).toBe(true);
+  expect(isHostToolResult({ ...result, producedNewInformation: "yes" })).toBe(false);
+  expect(isHostToolResult({ ...result, content: 123 })).toBe(false);
+  const native = nativeResultEnvelope(id, result);
+  const broker = brokerResultEnvelope(result);
+  expect(native.result).toEqual(legacy);
+  expect(broker.result).toEqual(legacy);
+  expect(result).not.toHaveProperty("producedNewInformation");
+  expect(createNativeResultBudget(id).assess(result).envelopeBytes).toBe(Buffer.byteLength(JSON.stringify(native)));
+  expect(brokerResultBudget.assess(result).envelopeBytes).toBe(Buffer.byteLength(JSON.stringify(broker) + "\n"));
+});
 
 test("native result assessment counts the exact escaped UTF-8 wrapper", () => {
   const id = 'request-"\\-שלום-🚀';

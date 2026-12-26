@@ -200,6 +200,48 @@ test("keeps the aggregate capsule bounded and prefers newest values of a repeate
   expect(capsule.omittedRecordCount).toBe(9 - memories.length);
 });
 
+test("a whole omitted lookup still supersedes earlier values of its IDs", async () => {
+  const ledger = await rootedLedger();
+  const other = { ...MEMORY_RECORD, id: "date", content: "Use ISO dates." };
+  await recall(ledger, boundMemoryRecallResult({ available: true, records: [MEMORY_RECORD, other] }));
+  const revision = { ...MEMORY_RECORD, content: "Use bullet points." };
+  // The query fits alone but escapes twice in the linked action and tool result.
+  const query = "quoted preference " + '"'.repeat(1_000);
+  await recall(ledger, boundMemoryRecallResult({ available: true, records: [revision] }), 0, query);
+  const message = project(ledger)!;
+  expect(JSON.parse(message.content)).toMatchObject({
+    omittedRecallCount: 1,
+    omittedRecordCount: 2,
+    recalls: [{ recallId: "recall-1", memories: [other], omittedRecordCount: 1 }],
+  });
+  expect(message.content).not.toContain(MEMORY_RECORD.content);
+  expect(ledger.current().state.memoryRecalls[1]!.result!.records).toEqual([revision]);
+});
+
+test("only displayed records count toward the six slots when a revision is too large", async () => {
+  const ledger = await rootedLedger();
+  const other = { ...MEMORY_RECORD, id: "date", content: "Use ISO dates." };
+  await recall(ledger, boundMemoryRecallResult({ available: true, records: [MEMORY_RECORD, other] }));
+  const revision = { ...MEMORY_RECORD, content: "Quoted columns: " + '"'.repeat(1_800) };
+  const siblings = Array.from({ length: 5 }, (_, i) => ({
+    ...MEMORY_RECORD, id: `column-${i}`, content: `Column ${i}`,
+  }));
+  const latest = boundMemoryRecallResult({ available: true, records: [revision, ...siblings] });
+  expect(latest.records).toHaveLength(6);
+  await recall(ledger, latest);
+  const message = project(ledger)!;
+  expect(JSON.parse(message.content)).toMatchObject({
+    omittedRecallCount: 0,
+    omittedRecordCount: 2,
+    recalls: [
+      { memories: [other], omittedRecordCount: 1 },
+      { memories: siblings, omittedRecordCount: 1 },
+    ],
+  });
+  const messages = projectMemoryRecallContinuations(message).flatMap(group => group.messages);
+  expect(JSON.stringify(messages).length).toBeLessThanOrEqual(6000);
+});
+
 test("declares omitted queries and removes superseded data", async () => {
   const ledger = await rootedLedger();
   for (let index = 0; index < 8; index += 1) {
@@ -326,7 +368,7 @@ test("interleaves recall and capability pairs by activation while preserving cap
         executionId: "execution-1", callId: "call-1", invocationAttempt: 2,
         capabilityId: "test.observation", declaredEffect: "observation",
         intent: "Observe", controlsJson: "{}", status: "settled", outcome: "succeeded",
-        outcomeFingerprint: null, observedEffect: "observation",
+        outcomeFingerprint: null,
         exactResult: { kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true, payload: { content: "Observed" } },
       }],
     },

@@ -1,16 +1,17 @@
+import { executionFileScopeFixture } from "./support/execution-file-handoff-fixture.js";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type WebSocket from "ws";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { handleRunRequest } from "../request/handler.js";
-import { capsules, decision, filesystemScopeFixture, type FilesystemModelInput } from "./support/filesystem-scope-integration-fixture.js";
+import { capsules, decision, type FilesystemModelInput } from "./support/filesystem-scope-integration-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 test("EA carries a failed exact locator into a direct numeric read without controls or RAW calls", async () => {
-  const fixture = await filesystemScopeFixture("execution-agent-v1", 64_000, ["filesystem-ea.read_text"]);
+  const fixture = await executionFileScopeFixture(64_000, ["read_text"]);
   const content = "header\nx target one\nmiddle\ny target two\nfooter";
   const file = join(fixture.config.paths.agentWorkDir, "notes.txt");
   const final = "The selected file section was read.";
@@ -45,13 +46,13 @@ test("EA carries a failed exact locator into a direct numeric read without contr
       "execution.decision", "execution.decision", "execution.decision", "execution.decision", "execution.response",
     ]);
     expect(capsules(inputs[1]!, "runtime_tool_search_results_v1")[0]).toMatchObject({
-      matches: [expect.objectContaining({ capabilityId: "read_text", effect: "observation" })],
+      matches: [{ capabilityId: "read_text", summary: expect.any(String) }],
     });
-    expect(JSON.stringify(inputs[2]!.messages)).toContain("ea_locator_not_found");
+    expect(JSON.stringify(inputs[2]!.messages)).toContain("source_not_found");
     expect(JSON.stringify(inputs[3]!.messages)).toContain("y target two");
     const completed = fixture.events.filter(({ name }) => name === "tool.completed");
     expect(completed).toHaveLength(2);
-    expect(completed[0]).toMatchObject({ tool: "read_text", ok: false, meta: { errorCode: "ea_locator_not_found" } });
+    expect(completed[0]).toMatchObject({ tool: "read_text", ok: false, meta: { errorCode: "source_not_found" } });
     expect(completed[1]).toMatchObject({
       tool: "read_text", ok: true,
       meta: { startLine: 3, endLine: 5, complete: false, truncated: false, outputPreview: "middle\ny target two\nfooter" },

@@ -54,7 +54,6 @@ export function createApprovalRunnerFixture(
           throw new Error("dispatch_without_decision");
         if (approved) performed(executionId, "original");
         const result = {
-          observedEffect: approved ? "observation" : "none",
           summary: approved ? "Observed." : "Declined.",
           exactResult: {
             kind: "generic_capability_result_v1",
@@ -68,7 +67,6 @@ export function createApprovalRunnerFixture(
           return {
             ...result,
             outcome: "succeeded",
-            observedEffect: "observation",
           };
         return {
           ...result,

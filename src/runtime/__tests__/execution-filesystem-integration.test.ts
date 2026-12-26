@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
 import { RequestToolState } from "../capabilities/request-tool-state.js";
-import { loadConfiguredRuntimePlugins, runtimePluginsToToolModules } from "../plugins/loader.js";
+import { fixtureFileReader, fixtureFileWriter } from "./support/file-output-handler-fixture.js";
 import { createRequestWorkerCapabilityProvider } from "../request/worker-capability-composition.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { createRoleCallLedger, ROLE_CALL_OBJECTIVE_MAX_LENGTH, ROLE_CALL_RESULT_MAX_LENGTH,
@@ -23,6 +23,8 @@ import { refineExecutionCapabilityInvocations } from "../steps/execution-agent/r
 import { createObservationControlsFixture, observationRefinementCall } from "./support/execution-observation-controls-fixture.js";
 import type { WorkerCapabilityAdapterResult, WorkerSettledCapabilityResult } from "../orchestration/worker-capabilities/contracts.js";
 import { filePayloadOutput } from "./support/execution-file-output-fixture.js";
+import { fileTestModules } from "./support/execution-file-handoff-fixture.js";
+import { isPluginToolSelected, normalizePluginSelection } from "../plugins/selection.js";
 import type { ToolRequestPreparationContext } from "../../capabilities/tool-request-resources.js";
 
 const roots: string[] = [];
@@ -31,7 +33,7 @@ const FRESHNESS = { token: { kind: "request_steering_v1" as const, version: 0, u
 type FixtureOptions = {
   permission?: ToolPermissionMode;
   state?: unknown;
-  pluginIds?: readonly string[];
+  omitSuperFiles?: boolean;
   globalDeny?: string[];
   modelPlugins?: RuntimeModelPluginConfig;
   backupBeforeFileMutation?: ToolRequestPreparationContext["backupBeforeFileMutation"];
@@ -46,7 +48,7 @@ afterEach(async () => {
 async function fixture(policyId: "execution-agent-v1" | "supervisor-worker-v1", includeEa = true, root?: string,
   options: FixtureOptions = {}) {
   if (!root) { root = await mkdtemp(join(tmpdir(), "ea-file-integration-")); roots.push(root); }
-  const base = loadPublicRuntimeConfig(options.pluginIds ?? (includeEa ? ["filesystem", "filesystem-ea"] : ["filesystem"]));
+  const base = loadPublicRuntimeConfig([]);
   const config = { ...base, paths: { ...base.paths, agentWorkDir: root, workspaceDir: join(root, "workspace") },
     ...(options.globalDeny ? { plugins: { ...base.plugins, deny: options.globalDeny } } : {}),
   };
@@ -56,7 +58,13 @@ async function fixture(policyId: "execution-agent-v1" | "supervisor-worker-v1", 
   states.push(state);
   if (options.state) state.restore(options.state);
   const permission = options.permission ?? "full_access";
-  const modules = runtimePluginsToToolModules(loadConfiguredRuntimePlugins(config));
+  const selection = normalizePluginSelection({ enabled: true, deny: options.globalDeny });
+  const modules = [
+    ...(options.omitSuperFiles ? [] : [fixtureFileReader, fixtureFileWriter]),
+    ...(includeEa ? fileTestModules(config) : []),
+  ].filter(({ definition }) => isPluginToolSelected({
+    pluginId: definition.pluginName!, toolName: definition.name, selection,
+  }));
   const original = createConfiguredToolRegistry(config, modules);
   const registry = await original.prepareRequest!({
     requestId: "file-integration", rootContractId: policy.rootContract.contractId,
@@ -129,17 +137,16 @@ async function fixture(policyId: "execution-agent-v1" | "supervisor-worker-v1", 
 }
 
 test.each<{ name: string; options: FixtureOptions }>([
-  { name: "legacy available", options: {} },
-  { name: "legacy model-denied", options: { modelPlugins: { deny: ["filesystem"] },
-    globalDeny: ["filesystem.read_file"] } },
-  { name: "only EA plugin installed", options: { pluginIds: ["filesystem-ea"] } },
+  { name: "SUPER writer available", options: {} },
+  { name: "SUPER writer model-denied", options: { modelPlugins: { deny: ["fixture-files"] },
+    globalDeny: ["fixture-files.read_file"] } },
+  { name: "EA fixture only", options: { omitSuperFiles: true } },
 ])("composed EA reads directly and creates/edits through one dedicated author: $name", async ({ options }) => {
   const f = await fixture("execution-agent-v1", true, undefined, options);
   expect(f.provider.getDescriptors().map(({ capabilityId }) => capabilityId).sort())
-    .toEqual(["create_text", "edit_text", "insert_text_after", "read_text"]);
+    .toEqual(["create_text", "edit_text", "read_text"]);
   const tools = f.provider.getAvailableTools!()!;
   expect([...new Set(tools.map(({ toolName }) => toolName))].sort()).toEqual(["create_text", "edit_text", "read_text"]);
-  expect(tools).toContainEqual(expect.objectContaining({ operationId: "insert_text_after", toolName: "edit_text" }));
   expect(await f.execute("create_text", { path: "target.txt" }, "alpha\nkeep\n")).toMatchObject({ outcome: "succeeded" });
   const observed = await f.execute("read_text", { path: "target.txt", start_line: 2, end_line: 2 });
   expect(observed).toMatchObject({ outcome: "succeeded" });
@@ -179,7 +186,7 @@ function settledRead(result: WorkerCapabilityAdapterResult,
   executionId: string): WorkerSettledCapabilityResult {
   if (result.outcome !== "succeeded" || !result.exactResult) throw new Error("expected_successful_read");
   return { executionId, callId: "call-1", invocationAttempt: 1, capabilityId: "read_text",
-    declaredEffect: "observation", outcome: result.outcome, observedEffect: result.observedEffect,
+    declaredEffect: "observation", outcome: result.outcome,
     references: result.references,
     adapterResult: result.exactResult };
 }
@@ -209,7 +216,7 @@ test.each(["decline", "truncated_control", "mixed"])(
     });
     const result = await f.execute("edit_text", { path: "target.txt", range_ref: readRangeRef(observed) },
       "unused fixture body", [settledRead(observed, "read-1")]);
-    expect(result).toMatchObject({ outcome: "failed", observedEffect: "none", exactResult: {
+    expect(result).toMatchObject({ outcome: "failed", exactResult: {
       kind: "runtime_capability_rejection_v1", stage: "before_external_execution",
       code: kind === "decline" ? "payload_author_declined" : "payload_model_output_invalid",
       ...(kind === "decline" ? { message: expect.stringContaining(reason) } : {}),
@@ -281,13 +288,13 @@ test.each(["missing", "null", "unknown", "stale"])("EA rejects a %s range before
 });
 
 test.each<{ name: string; options: FixtureOptions; expected: string[] }>([
-  { name: "model plugin deny", options: { modelPlugins: { deny: ["filesystem-ea"] } }, expected: [] },
-  { name: "global plugin deny", options: { globalDeny: ["filesystem-ea"] }, expected: [] },
-  { name: "model operation deny", options: { modelPlugins: { deny: ["filesystem-ea.edit_text"] } },
+  { name: "model plugin deny", options: { modelPlugins: { deny: ["fixture-documents"] } }, expected: [] },
+  { name: "global plugin deny", options: { globalDeny: ["fixture-documents"] }, expected: [] },
+  { name: "model operation deny", options: { modelPlugins: { deny: ["fixture-documents.edit_text"] } },
     expected: ["create_text", "read_text"] },
-  { name: "global operation deny", options: { globalDeny: ["filesystem-ea.create_text"] },
-    expected: ["edit_text", "insert_text_after", "read_text"] },
-])("composed EA still honors its own $name without legacy fallback", async ({ options, expected }) => {
+  { name: "global operation deny", options: { globalDeny: ["fixture-documents.create_text"] },
+    expected: ["edit_text", "read_text"] },
+])("composed EA still honors its own $name without SUPER fallback", async ({ options, expected }) => {
   const f = await fixture("execution-agent-v1", true, undefined, options);
   expect(f.provider.getDescriptors().map(({ capabilityId }) => capabilityId).sort()).toEqual(expected);
   expect(f.provider.getAdapters().map(({ descriptor }) => descriptor.capabilityId).sort()).toEqual(expected);
@@ -295,8 +302,8 @@ test.each<{ name: string; options: FixtureOptions; expected: string[] }>([
   expect(f.invoke).not.toHaveBeenCalled();
 });
 
-test("SUPER still honors the legacy plugin model deny with the EA plugin installed", async () => {
-  const options = { modelPlugins: { deny: ["filesystem"] } };
+test("SUPER still honors the writer plugin model deny with an EA source present", async () => {
+  const options = { modelPlugins: { deny: ["fixture-files"] } };
   const baseline = await fixture("supervisor-worker-v1", false, undefined, options);
   const actual = await fixture("supervisor-worker-v1", true, baseline.root, options);
   expect(actual.provider.getDescriptors()).toEqual(baseline.provider.getDescriptors());
@@ -306,7 +313,7 @@ test("SUPER still honors the legacy plugin model deny with the EA plugin install
   expect(actual.invoke).not.toHaveBeenCalled();
 });
 
-test("installing the EA plugin preserves SUPER catalog and exact legacy payload messages/steps", async () => {
+test("adding an EA source preserves SUPER catalog and exact writer payload messages/steps", async () => {
   const baseline = await fixture("supervisor-worker-v1", false);
   const actual = await fixture("supervisor-worker-v1", true, baseline.root);
   expect(actual.provider.getDescriptors()).toEqual(baseline.provider.getDescriptors());

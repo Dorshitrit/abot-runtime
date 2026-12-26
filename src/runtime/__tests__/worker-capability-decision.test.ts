@@ -193,7 +193,6 @@ function withTestCapabilityInvocation(command: unknown): unknown {
         ok: record.outcome === "succeeded",
         payload: {
           outcome: record.outcome,
-          observedEffect: record.observedEffect,
           content: record.content ?? record.summary,
           ...(record.content && record.summary ? { summary: record.summary } : {}),
         },
@@ -222,7 +221,6 @@ function observationAdapter(
     },
     execute: vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Observed value: cobalt.",
     })),
   };
@@ -327,7 +325,6 @@ async function settleWorkerObservationEvidence(
     callId: call.callId,
     executionId: "capability-execution-1",
     outcome: "succeeded",
-    observedEffect: "observation",
     summary,
   });
   const resumedCall = head.state.calls.find(
@@ -402,7 +399,6 @@ describe("generic Worker capability decision boundary", () => {
       },
       execute: vi.fn(async () => ({
         outcome: "succeeded" as const,
-        observedEffect: "observation" as const,
         summary: "Inspected the target.",
       })),
     };
@@ -431,6 +427,7 @@ describe("generic Worker capability decision boundary", () => {
       selectedCapabilityExecution: {
         capabilityId: "inspect_target",
         intent: "Inspect the stored news artifact.",
+        operationObjective: "Read the stored news artifact at its registered path.",
         guidance: "",
       },
     });
@@ -611,6 +608,7 @@ describe("generic Worker capability decision boundary", () => {
       pendingCapabilitySelection: {
         capabilityId: descriptor.capabilityId,
         intent: "Execute the requested command.",
+        operationObjective: "List the current project directory.",
       },
     });
 
@@ -671,6 +669,13 @@ describe("generic Worker capability decision boundary", () => {
         catalogGroups: Object.freeze(["s", "r"]),
       },
       {
+        capabilityId: "read.three",
+        summary: "Check or update a third value.",
+        effect: "mixed",
+        controls: EMPTY_WORKER_CAPABILITY_CONTROLS_SCHEMA,
+        catalogGroups: Object.freeze(["s"]),
+      },
+      {
         capabilityId: "memory.one",
         summary: "Read one remembered exact value. ".repeat(8),
         effect: "observation",
@@ -684,35 +689,16 @@ describe("generic Worker capability decision boundary", () => {
     expect(projection).toMatchObject({
       kind: "grouped",
       groupCount: 4,
-      membershipCount: 6,
+      membershipCount: 7,
       promptPayload: {
         availableCapabilityCatalog: {
-          columns: ["capabilityId", "summary", "effect", "catalogGroups"],
+          columns: ["capabilityId", "summary", "catalogGroups"],
           entries: [
-            [
-              "memory.one",
-              "Read one remembered exact value. ".repeat(8),
-              "observation",
-              ["m"],
-            ],
-            [
-              "read.one",
-              "Read one exact value. ".repeat(8),
-              "observation",
-              ["r", "s"],
-            ],
-            [
-              "read.two",
-              "Read a second exact value. ".repeat(8),
-              "observation",
-              ["r"],
-            ],
-            [
-              "write.one",
-              "Write one exact value. ".repeat(8),
-              "mutation",
-              ["s", "w"],
-            ],
+            ["memory.one", "Read one remembered exact value. ".repeat(8), ["m"]],
+            ["read.one", "Read one exact value. ".repeat(8), ["r", "s"]],
+            ["read.three", "Check or update a third value.", ["s"]],
+            ["read.two", "Read a second exact value. ".repeat(8), ["r"]],
+            ["write.one", "Write one exact value. ".repeat(8), ["s", "w"]],
           ],
         },
       },
@@ -739,7 +725,6 @@ describe("generic Worker capability decision boundary", () => {
         {
           capabilityId: "read.one",
           summary: "Read.",
-          effect: "observation",
         },
       ],
     });
@@ -934,6 +919,7 @@ describe("generic Worker capability decision boundary", () => {
       pendingCapabilitySelection: {
         capabilityId: selected.capabilityId,
         intent: "Inspect one target.",
+        operationObjective: "Find the release date in the project notes.",
       },
     });
     const executionSchema = JSON.stringify(execution.schema);
@@ -971,6 +957,12 @@ describe("generic Worker capability decision boundary", () => {
       capabilities: [observation, secondObservation, mutation],
       maxBatchCapabilityExecutions: 4,
     });
+    const observations = {
+      capabilityId: { enum: ["example.observe", "example.observe.secondary"] },
+      operationObjective: { type: "string", minLength: 1 },
+    };
+    const write = { capabilityId: { enum: ["example.write"] } };
+    const single = { action: { enum: ["invoke_capability"] } };
     expect(format.schema).toMatchObject({
       type: "object",
       properties: {
@@ -978,18 +970,8 @@ describe("generic Worker capability decision boundary", () => {
           anyOf: [
             {},
             {},
-            {
-              properties: {
-                action: { enum: ["invoke_capability"] },
-                capabilityId: {
-                  enum: [
-                    "example.observe",
-                    "example.observe.secondary",
-                    "example.write",
-                  ],
-                },
-              },
-            },
+            { properties: { ...single, ...observations }, required: expect.arrayContaining(["operationObjective"]) },
+            { properties: { ...single, ...write }, required: ["action", "capabilityId", "intent"] },
             {
               properties: {
                 action: { enum: ["invoke_capabilities"] },
@@ -997,11 +979,10 @@ describe("generic Worker capability decision boundary", () => {
                   minItems: 2,
                   maxItems: 4,
                   items: {
-                    properties: {
-                      capabilityId: {
-                        enum: ["example.observe", "example.observe.secondary"],
-                      },
-                    },
+                    anyOf: [
+                      { properties: observations, required: expect.arrayContaining(["operationObjective"]) },
+                      { properties: write, required: ["capabilityId", "intent"] },
+                    ],
                   },
                 },
               },
@@ -1014,7 +995,7 @@ describe("generic Worker capability decision boundary", () => {
     });
     expect(format.postValidatedSchemaConstraints).toContainEqual({
       keyword: "maxLength",
-      path: "/properties/decision/anyOf/3/properties/invocations/items/properties/intent/maxLength",
+      path: "/properties/decision/anyOf/4/properties/invocations/items/anyOf/0/properties/intent/maxLength",
     });
     expect(JSON.stringify(format.schema)).not.toContain('"controls"');
 
@@ -1026,19 +1007,17 @@ describe("generic Worker capability decision boundary", () => {
       '"invoke_capabilities"',
     );
 
+    const readA = {
+      capabilityId: "example.observe", intent: "Read source A.", operationObjective: "Retrieve the value from A.",
+    };
+    const readB = {
+      capabilityId: "example.observe", intent: "Read source B.", operationObjective: "Retrieve the value from B.",
+    };
+    const secondary = { ...readB, capabilityId: "example.observe.secondary" };
     const accepted = parseWorkerDecisionOutput(
       workerDecisionText({
         action: "invoke_capabilities",
-        invocations: [
-          {
-            capabilityId: "example.observe",
-            intent: "Read source A.",
-          },
-          {
-            capabilityId: "example.observe.secondary",
-            intent: "Read source B.",
-          },
-        ],
+        invocations: [readA, secondary],
       }),
       undefined,
       {
@@ -1050,16 +1029,7 @@ describe("generic Worker capability decision boundary", () => {
       ok: true,
       decision: {
         action: "invoke_capabilities",
-        invocations: [
-          {
-            capabilityId: "example.observe",
-            intent: "Read source A.",
-          },
-          {
-            capabilityId: "example.observe.secondary",
-            intent: "Read source B.",
-          },
-        ],
+        invocations: [readA, secondary],
       },
     });
     if (accepted.ok && accepted.decision.action === "invoke_capabilities") {
@@ -1071,16 +1041,7 @@ describe("generic Worker capability decision boundary", () => {
       parseWorkerDecisionOutput(
         workerDecisionText({
           action: "invoke_capabilities",
-          invocations: [
-            {
-              capabilityId: "example.observe",
-              intent: "Read source A.",
-            },
-            {
-              capabilityId: "example.observe",
-              intent: "Read source B.",
-            },
-          ],
+          invocations: [readA, readB],
         }),
         undefined,
         {
@@ -1092,16 +1053,7 @@ describe("generic Worker capability decision boundary", () => {
       ok: true,
       decision: {
         action: "invoke_capabilities",
-        invocations: [
-          {
-            capabilityId: "example.observe",
-            intent: "Read source A.",
-          },
-          {
-            capabilityId: "example.observe",
-            intent: "Read source B.",
-          },
-        ],
+        invocations: [readA, readB],
       },
     });
 
@@ -1156,10 +1108,7 @@ describe("generic Worker capability decision boundary", () => {
         workerDecisionText({
           action: "invoke_capabilities",
           invocations: [
-            {
-              capabilityId: "example.observe",
-              intent: "Read source A.",
-            },
+            readA,
             {
               capabilityId: "example.write",
               intent: "Write source B.",
@@ -1173,24 +1122,20 @@ describe("generic Worker capability decision boundary", () => {
         },
       ),
     ).toMatchObject({
-      ok: false,
-      issues: [
-        expect.objectContaining({
-          code: "worker_capability_batch_effect_invalid",
-          path: "decision.invocations[1].capabilityId",
-        }),
-      ],
+      ok: true,
+      decision: {
+        action: "invoke_capabilities",
+        invocations: [
+          readA,
+          { capabilityId: "example.write", intent: "Write source B." },
+        ],
+      },
     });
     expect(
       parseWorkerDecisionOutput(
         workerDecisionText({
           action: "invoke_capabilities",
-          invocations: [
-            {
-              capabilityId: "example.observe",
-              intent: "Read source A.",
-            },
-          ],
+          invocations: [readA],
         }),
         undefined,
         {
@@ -1240,6 +1185,7 @@ describe("generic Worker capability decision boundary", () => {
       pendingCapabilityBatchSelection: intents.map((intent, index) => ({
         capabilityId: observation.capabilityId,
         intent,
+        operationObjective: "Retrieve the current value for the selected source.",
         selectionControls: { source: index === 0 ? "A" : "B" },
       })),
     });
@@ -1297,6 +1243,7 @@ describe("generic Worker capability decision boundary", () => {
       },
     });
     const serializedSchema = JSON.stringify(format.schema);
+    expect(serializedSchema).not.toContain('"operationObjective"');
     expect(serializedSchema).not.toContain("return_result");
     intents.forEach((intent) => {
       expect(serializedSchema).not.toContain(JSON.stringify(intent));
@@ -1482,7 +1429,6 @@ describe("generic Worker capability decision boundary", () => {
     const { ledger, call: firstCall } = await openWorkerLedger();
     const preparedExecute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: "Observed one exact current value.",
     }));
     const adapter: WorkerCapabilityAdapter<TestContext> = {
@@ -1624,7 +1570,6 @@ describe("generic Worker capability decision boundary", () => {
           acceptedControls: controls,
           execute: async () => ({
             outcome: "succeeded" as const,
-            observedEffect: "observation" as const,
             summary: "Observed the exact cross-call value.",
             content: exactContent,
           }),
@@ -1632,24 +1577,26 @@ describe("generic Worker capability decision boundary", () => {
       ),
     };
 
-    await createBinding(ledger, firstCall, adapter).execute({
-      capabilityId: adapter.descriptor.capabilityId, controls: {},
-      intent: "Observe the bounded value once.",
-    });
-    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute({
-      capabilityId: adapter.descriptor.capabilityId, controls: {},
-      intent: "Observe the bounded value twice.",
-    });
-    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute({
+    // Worker one supplies A B A B A. Worker two completes the cycle with B.
+    const observeA = {
       capabilityId: adapter.descriptor.capabilityId, controls: {},
       intent: "Observe the bounded value again.",
-    });
-    const warnedFirstCall = requireActiveWorkerCall(ledger);
+    };
+    const observeB = {
+      capabilityId: "example.observe", controls: {},
+      intent: "Read independent current-call evidence.",
+    };
+    await createBinding(ledger, firstCall, adapter).execute(observeA);
+    await createBinding(ledger, requireActiveWorkerCall(ledger)).execute(observeB);
+    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute(observeA);
+    await createBinding(ledger, requireActiveWorkerCall(ledger)).execute(observeB);
+    await createBinding(ledger, requireActiveWorkerCall(ledger), adapter).execute(observeA);
+    const completedFirstCall = requireActiveWorkerCall(ledger);
     await commit(ledger, {
       authority: "runtime",
       type: "return_child",
-      callerCallId: warnedFirstCall.parentCallId,
-      childCallId: warnedFirstCall.callId,
+      callerCallId: completedFirstCall.parentCallId,
+      childCallId: completedFirstCall.callId,
       outcome: "completed",
       summary: "The first Worker returned after observing the value.",
     });
@@ -1662,11 +1609,7 @@ describe("generic Worker capability decision boundary", () => {
       workingDirectory: "project",
     });
 
-    await createBinding(ledger, requireActiveWorkerCall(ledger)).execute({
-      capabilityId: "example.observe",
-      intent: "Read independent current-call evidence.",
-      controls: {},
-    });
+    await createBinding(ledger, requireActiveWorkerCall(ledger)).execute(observeB);
     const secondCallBeforeIntervention = requireActiveWorkerCall(ledger);
     const intervention = await createBinding(
       ledger,
@@ -1689,7 +1632,7 @@ describe("generic Worker capability decision boundary", () => {
       intervenedCall,
     );
     const originResult = results.results.find(
-      ({ executionId }) => executionId === "capability-execution-3",
+      ({ executionId }) => executionId === "capability-execution-5",
     );
     if (!originResult) throw new Error("supervision origin summary missing");
     expect(originResult).not.toHaveProperty("adapterResult");
@@ -1697,6 +1640,7 @@ describe("generic Worker capability decision boundary", () => {
 
     const compactedSource =
       readSuperWorkerCompactionSidecar(results)!.sources[0]!;
+    expect(compactedSource.sourceRef).toBe("capability-execution-6");
     const checkpoint = Object.freeze({
       kind: "runtime_semantic_compaction_checkpoint_v2" as const,
       scopeId: `worker:${intervenedCall.callId}:request-tool-results`,
@@ -1739,7 +1683,7 @@ describe("generic Worker capability decision boundary", () => {
 
     const invoke = createWorkerEvidenceModel(async (input) => {
       expect(input.modelStep).toBe(WORKER_RESULT_MODEL_STEP);
-      return { text: "Returned the exact value established by capability-execution-3.", meta: {} };
+      return { text: "Returned the exact value established by capability-execution-5.", meta: {} };
     });
     invoke.withEvidenceDecisions(false);
     const request = createRequest(invoke, { contextWindowTokens: 32_000 });
@@ -1775,22 +1719,22 @@ describe("generic Worker capability decision boundary", () => {
         },
         entries: [
           {
-            originExecutionId: "capability-execution-3",
+            originExecutionId: "capability-execution-5",
             notice: {
               stage: "intervention",
-              originExecutionId: "capability-execution-3",
+              originExecutionId: "capability-execution-5",
             },
             evidence: {
               kind: "embedded_cross_call_exact_result",
               acceptedAction: {
-                executionId: "capability-execution-3",
+                executionId: "capability-execution-5",
                 capabilityId: adapter.descriptor.capabilityId,
                 controls: {},
                 declaredEffect: "observation",
                 workingDirectory: "project",
               },
               receipt: {
-                executionId: "capability-execution-3",
+                executionId: "capability-execution-5",
                 callId: firstCall.callId,
               },
               adapterResult: {
@@ -1877,23 +1821,32 @@ describe("generic Worker capability decision boundary", () => {
       inspectProject,
     ] as const;
     const pendingCapabilityBatchSelection = [
-      { capabilityId: "inspect_project", intent: "Inspect the project tree." },
+      {
+        capabilityId: "inspect_project", intent: "Inspect the project tree.",
+        operationObjective: "List AbotMarket to depth two with at most 100 entries.",
+      },
       {
         capabilityId: "inspect_target",
         intent: "Inspect index.html.",
+        operationObjective: "Read the selected page markup.",
         selectionControls: { path: "AbotMarket/index.html" },
       },
       {
         capabilityId: "inspect_target",
         intent: "Inspect styles.css.",
+        operationObjective: "Read the selected stylesheet.",
         selectionControls: { path: "AbotMarket/styles.css" },
       },
       {
         capabilityId: "inspect_target",
         intent: "Inspect script.js.",
+        operationObjective: "Read the selected script.",
         selectionControls: { path: "AbotMarket/script.js" },
       },
-      { capabilityId: "inspect_json", intent: "Inspect products.json." },
+      {
+        capabilityId: "inspect_json", intent: "Inspect products.json.",
+        operationObjective: "Summarize AbotMarket/products.json to depth two.",
+      },
     ] as const;
     const format = createWorkerDecisionFormat({
       capabilities: availableCapabilities,
@@ -1972,8 +1925,9 @@ describe("generic Worker capability decision boundary", () => {
     expect(serializedSchema).not.toContain('"items":{"anyOf"');
     expect(serializedSchema).not.toContain('"capabilityId"');
     expect(serializedSchema).not.toContain('"intent"');
-    pendingCapabilityBatchSelection.forEach(({ intent }) => {
+    pendingCapabilityBatchSelection.forEach(({ intent, operationObjective }) => {
       expect(serializedSchema).not.toContain(JSON.stringify(intent));
+      expect(serializedSchema).not.toContain(JSON.stringify(operationObjective));
     });
     expect(format.postValidatedSchemaConstraints).toContainEqual({
       keyword: "maxLength",
@@ -2174,11 +2128,13 @@ describe("generic Worker capability decision boundary", () => {
       {
         capabilityId: "inspect_target",
         intent: "Inspect the HTML title.",
+        operationObjective: "Locate the title element in the selected page.",
         selectionControls: { path: "index.html" },
       },
       {
         capabilityId: "inspect_target",
         intent: "Inspect the stylesheet variables.",
+        operationObjective: "Find the root variables in the selected stylesheet.",
         selectionControls: { path: "style.css" },
       },
     ] as const;
@@ -2334,44 +2290,52 @@ describe("generic Worker capability decision boundary", () => {
         required: ["path"],
       },
     };
+    const pendingCapabilitySelection = {
+      capabilityId: "example.path", intent: quotedIntent, operationObjective: "Read safe.txt.",
+    };
     const format = createWorkerDecisionFormat({
       capabilities: [controlledCapability],
       allowReturnResult: false,
-      allowReturnFailure: false,
-      pendingCapabilitySelection: {
-        capabilityId: "example.path",
-        intent: quotedIntent,
-      },
+      pendingCapabilitySelection,
     });
     const executionParseOptions = {
       availableCapabilities: [controlledCapability],
       decisionPhase: "capability_execution",
-      allowedActions: ["invoke_capability"],
-      pendingCapabilitySelection: {
-        capabilityId: "example.path",
-        intent: quotedIntent,
-      },
+      allowedActions: ["return_failure", "invoke_capability"],
+      pendingCapabilitySelection,
     } as const;
     expect(format.schema).toMatchObject({
       type: "object",
       properties: {
         decision: {
-          properties: {
-            action: { enum: ["invoke_capability"] },
-            controls: {
+          anyOf: [
+            {
               properties: {
-                path: { type: "string", minLength: 1, maxLength: 8 },
-                locator: {
-                  anyOf: [
-                    { type: "string", minLength: 1, maxLength: 8 },
-                    { type: "null" },
-                  ],
-                },
+                action: { enum: ["return_failure"] },
+                reason: { type: "string", minLength: 1 },
               },
-              required: ["path", "locator"],
+              required: ["action", "reason"],
               additionalProperties: false,
             },
-          },
+            {
+              properties: {
+                action: { enum: ["invoke_capability"] },
+                controls: {
+                  properties: {
+                    path: { type: "string", minLength: 1, maxLength: 8 },
+                    locator: {
+                      anyOf: [
+                        { type: "string", minLength: 1, maxLength: 8 },
+                        { type: "null" },
+                      ],
+                    },
+                  },
+                  required: ["path", "locator"],
+                  additionalProperties: false,
+                },
+              },
+            },
+          ],
         },
       },
       required: ["decision"],
@@ -2382,44 +2346,33 @@ describe("generic Worker capability decision boundary", () => {
     );
     expect(JSON.stringify(format.schema)).not.toContain("example.path");
     expect(JSON.stringify(format.schema)).not.toContain("return_result");
-    expect(JSON.stringify(format.schema)).not.toContain("return_failure");
     expect(format.postValidatedSchemaConstraints).toContainEqual({
       keyword: "maxLength",
-      path: "/properties/decision/properties/controls/properties/path/maxLength",
+      path: "/properties/decision/anyOf/1/properties/controls/properties/path/maxLength",
     });
     expect(format.postValidatedSchemaConstraints).toContainEqual({
       keyword: "maxLength",
-      path: "/properties/decision/properties/controls/properties/locator/anyOf/0/maxLength",
+      path: "/properties/decision/anyOf/1/properties/controls/properties/locator/anyOf/0/maxLength",
     });
 
-    for (const action of ["return_result", "return_failure"] as const) {
-      expect(
-        parseWorkerDecisionOutput(
-          workerDecisionText({ action }),
-          undefined,
-          executionParseOptions,
-        ),
-      ).toMatchObject({
-        ok: false,
-        stage: "domain_parser",
-        issues: [
-          expect.objectContaining({
-            code: "worker_terminal_action_unavailable",
-            path: "decision.action",
-          }),
-        ],
-      });
-    }
+    const parseControls = (decision: unknown) =>
+      parseWorkerDecisionOutput(workerDecisionText(decision), undefined, executionParseOptions);
+    expect(parseControls({ action: "return_result" })).toMatchObject({
+      ok: false,
+      stage: "domain_parser",
+      issues: [{ code: "worker_terminal_action_unavailable", path: "decision.action" }],
+    });
+    expect(parseControls({ action: "return_failure", reason: "" })).toMatchObject({
+      ok: false,
+      stage: "domain_parser",
+      issues: [{ code: "worker_result_invalid", path: "decision.reason" }],
+    });
 
     expect(
-      parseWorkerDecisionOutput(
-        workerDecisionText({
-          action: "invoke_capability",
-          controls: { path: "safe.txt", locator: null },
-        }),
-        undefined,
-        executionParseOptions,
-      ),
+      parseControls({
+        action: "invoke_capability",
+        controls: { path: "safe.txt", locator: null },
+      }),
     ).toEqual({
       ok: true,
       decision: {
@@ -2452,16 +2405,7 @@ describe("generic Worker capability decision boundary", () => {
         "decision.controls.path",
       ],
     ] as const) {
-      expect(
-        parseWorkerDecisionOutput(
-          workerDecisionText({
-            action: "invoke_capability",
-            controls,
-          }),
-          undefined,
-          executionParseOptions,
-        ),
-      ).toMatchObject({
+      expect(parseControls({ action: "invoke_capability", controls })).toMatchObject({
         ok: false,
         stage: "domain_parser",
         issues: [expect.objectContaining({ code: issueCode, path })],
@@ -2469,16 +2413,12 @@ describe("generic Worker capability decision boundary", () => {
     }
 
     expect(
-      parseWorkerDecisionOutput(
-        workerDecisionText({
-          action: "invoke_capability",
-          capabilityId: "example.path",
-          intent: quotedIntent,
-          controls: { path: "safe.txt" },
-        }),
-        undefined,
-        executionParseOptions,
-      ),
+      parseControls({
+        action: "invoke_capability",
+        capabilityId: "example.path",
+        intent: quotedIntent,
+        controls: { path: "safe.txt" },
+      }),
     ).toMatchObject({
       ok: false,
       stage: "domain_parser",
@@ -2737,6 +2677,7 @@ describe("generic Worker capability decision boundary", () => {
     const pendingCapabilitySelection = {
       capabilityId: "edit_existing_file",
       intent: "Update the heading in the selected document.",
+      operationObjective: "Replace the visible heading in the selected page.",
       selectionControls: { path: "index.html" },
     } as const;
     const format = createWorkerDecisionFormat({
@@ -2836,7 +2777,6 @@ describe("generic Worker capability decision boundary", () => {
         {
           capabilityId: "example.observe",
           summary: descriptorSecret,
-          effect: "observation",
         },
       ],
     };
@@ -2894,7 +2834,6 @@ describe("generic Worker capability decision boundary", () => {
           capabilityId: "example.prior",
           declaredEffect: "observation" as const,
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           summary: "The current value is established.",
           content,
           references: Object.freeze([
@@ -3105,7 +3044,6 @@ describe("generic Worker capability decision boundary", () => {
       callId: call.callId,
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: resultSecret,
     });
     const currentCall = settledHead.state.calls.find(
@@ -3172,7 +3110,6 @@ describe("generic Worker capability decision boundary", () => {
           capabilityId: "example.observe",
           declaredEffect: "observation",
           outcome: "succeeded",
-          observedEffect: "observation",
           adapterResult: {
             kind: "generic_capability_result_v1",
             authority: "capability_adapter",
@@ -3180,7 +3117,6 @@ describe("generic Worker capability decision boundary", () => {
             ok: true,
             payload: {
               outcome: "succeeded",
-              observedEffect: "observation",
               content: resultSecret,
             },
           },
@@ -3222,7 +3158,7 @@ describe("generic Worker capability decision boundary", () => {
           event: "capability_result.projected",
           executionId: "capability-execution-1",
           capabilityId: "example.observe",
-          outcome: "succeeded", observedEffect: "observation",
+          outcome: "succeeded",
           summaryLength: 0,
           settledCapabilityResultCount: 1,
           settledCapabilityExecutionIds: ["capability-execution-1"],
@@ -3275,7 +3211,6 @@ describe("generic Worker capability decision boundary", () => {
       callId: call.callId,
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "mutation",
       summary: "Target index.html was created.",
     });
     const secondActivation = ledger
@@ -3296,7 +3231,6 @@ describe("generic Worker capability decision boundary", () => {
       callId: call.callId,
       executionId: "capability-execution-2",
       outcome: "succeeded",
-      observedEffect: "mutation",
       summary: "Target style.css was created.",
     });
     const currentCall = settledHead.state.calls.find(
@@ -3448,7 +3382,6 @@ describe("generic Worker capability decision boundary", () => {
       callId: call.callId,
       executionId: "capability-execution-1",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "First Worker observed cobalt.",
     });
     await commit(ledger, {
@@ -3486,7 +3419,6 @@ describe("generic Worker capability decision boundary", () => {
       callId: secondWorker.callId,
       executionId: "capability-execution-2",
       outcome: "succeeded",
-      observedEffect: "observation",
       summary: "Second Worker observed amber.",
     });
     const secondWorkerResumed = secondSettledHead.state.calls.find(
@@ -3749,6 +3681,7 @@ describe("generic Worker capability decision boundary", () => {
             action: "invoke_capability",
             capabilityId: "example.optional",
             intent,
+            operationObjective: "Inspect the current project at the default depth.",
           }),
           meta: {},
         };
@@ -3793,6 +3726,7 @@ describe("generic Worker capability decision boundary", () => {
 
   test("repairs invalid controls before merging the frozen capability selection", async () => {
     const intent = "Read the exact current value.";
+    const operationObjective = "Look up the current cobalt value.";
     const { ledger, call } = await openWorkerLedger();
     const adapter: WorkerCapabilityAdapter<TestContext> = {
       descriptor: {
@@ -3823,6 +3757,7 @@ describe("generic Worker capability decision boundary", () => {
             action: "invoke_capability",
             capabilityId: "example.observe",
             intent,
+            operationObjective,
           }),
           meta: {},
         };
@@ -3841,11 +3776,11 @@ describe("generic Worker capability decision boundary", () => {
             {
               capabilityId: "example.observe",
               summary: "Observe one exact current value.",
-              effect: "observation",
             },
           ],
           pendingCapabilitySelection: {
             capabilityId: "example.observe",
+            operationObjective,
           },
         });
         expect(JSON.stringify(executionMessages)).not.toContain(intent);
@@ -3888,7 +3823,7 @@ describe("generic Worker capability decision boundary", () => {
     expect(ledger.current().state.capabilityExecutions).toEqual([]);
   });
 
-  test("reopens the full catalog once when single-capability controls return a local failure", async () => {
+  test("reopens the catalog once and accepts a blocker from the replacement capability", async () => {
     configureDebugLogger({ enabled: true });
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const { ledger, call } = await openWorkerLedger();
@@ -3961,7 +3896,7 @@ describe("generic Worker capability decision boundary", () => {
         );
         expect(capsule).toMatchObject({
           selectedCapabilityAffordances: [
-            { capabilityId: "example.observe", effect: "observation" },
+            { capabilityId: "example.observe" },
           ],
           pendingCapabilitySelection: {
             capabilityId: "example.observe",
@@ -4017,41 +3952,25 @@ describe("generic Worker capability decision boundary", () => {
       expect(format).not.toContain('"intent"');
       expect(format).not.toContain("example.observe");
       expect(format).not.toContain("return_result");
-      expect(format).not.toContain("return_failure");
+      expect(format).toContain("return_failure");
       expect(messages).not.toContain("capabilitySelectionRejection");
-      expect(
-        runtimeMessageByKind(
-          input.messages,
-          "runtime_worker_capability_execution_assignment",
-        ),
-      ).toMatchObject({
+      const assignment = runtimeMessageByKind(
+        input.messages,
+        "runtime_worker_capability_execution_assignment",
+      );
+      expect(assignment).toMatchObject({
         selectedCapabilityAffordances: [
-          { capabilityId: "example.mutate", effect: "mutation" },
+          { capabilityId: "example.mutate" },
         ],
         pendingCapabilitySelection: {
           capabilityId: "example.mutate",
         },
       });
-      expect(
-        runtimeMessageByKind(
-          input.messages,
-          "runtime_worker_capability_execution_assignment",
-        ).pendingCapabilitySelection,
-      ).not.toHaveProperty("intent");
-      if (invocation === 4) {
-        return {
-          text: workerDecisionText({
-            action: "return_failure",
-            reason: "Attempt to veto the reaffirmed selection.",
-          }),
-          meta: {},
-        };
-      }
-      expect(messages).toContain("worker_terminal_action_unavailable");
+      expect(assignment.pendingCapabilitySelection).not.toHaveProperty("intent");
       return {
         text: workerDecisionText({
-          action: "invoke_capability",
-          controls: {},
+          action: "return_failure",
+          reason: "The target requires a user choice.",
         }),
         meta: {},
       };
@@ -4077,12 +3996,10 @@ describe("generic Worker capability decision boundary", () => {
         }),
       }),
     ).resolves.toEqual({
-      action: "invoke_capability",
-      capabilityId: "example.mutate",
-      intent: "Create the required artifact.",
-      controls: {},
+      action: "return_failure",
+      reason: "The target requires a user choice.",
     });
-    expect(invoke).toHaveBeenCalledTimes(5);
+    expect(invoke).toHaveBeenCalledTimes(4);
     expect(getExecutionGuidance).toHaveBeenNthCalledWith(1, "example.observe");
     expect(getExecutionGuidance).toHaveBeenNthCalledWith(2, "example.mutate");
     expect(rejectedExecute).not.toHaveBeenCalled();
@@ -4104,7 +4021,23 @@ describe("generic Worker capability decision boundary", () => {
     expect(JSON.stringify(reopened)).not.toContain(secretReason);
   });
 
-  test("binds a reaffirmed observation batch to execution", async () => {
+  test.each([
+    {
+      action: "invoke_capabilities",
+      output: { invocations: { invocation_1: { controls: {} }, invocation_2: { controls: {} } } },
+      expected: {
+        invocations: [
+          { capabilityId: "example.wait", controls: {} },
+          { capabilityId: "example.wait.secondary", controls: {} },
+        ],
+      },
+    },
+    {
+      action: "return_failure",
+      output: { reason: "The required process is unavailable." },
+      expected: { reason: "The required process is unavailable." },
+    },
+  ])("accepts $action after reselecting a batch", async ({ action, output, expected }) => {
     const { ledger, call } = await openWorkerLedger();
     const rejectedExecute = vi.fn();
     const selectedExecute = vi.fn();
@@ -4205,15 +4138,9 @@ describe("generic Worker capability decision boundary", () => {
       const format = JSON.stringify(input.format);
       expect(format).toContain("invoke_capabilities");
       expect(format).not.toContain("return_result");
-      expect(format).not.toContain("return_failure");
+      expect(format).toContain("return_failure");
       return {
-        text: workerDecisionText({
-          action: "invoke_capabilities",
-          invocations: {
-            invocation_1: { controls: {} },
-            invocation_2: { controls: {} },
-          },
-        }),
+        text: workerDecisionText({ action, ...output }),
         meta: {},
       };
     });
@@ -4228,13 +4155,7 @@ describe("generic Worker capability decision boundary", () => {
           head: ledger.current(),
         }),
       }),
-    ).resolves.toMatchObject({
-      action: "invoke_capabilities",
-      invocations: [
-        { capabilityId: "example.wait", controls: {} },
-        { capabilityId: "example.wait.secondary", controls: {} },
-      ],
-    });
+    ).resolves.toMatchObject({ action, ...expected });
     expect(invoke).toHaveBeenCalledTimes(4);
     expect(rejectedExecute).not.toHaveBeenCalled();
     expect(selectedExecute).not.toHaveBeenCalled();
@@ -4264,7 +4185,6 @@ describe("generic Worker capability decision boundary", () => {
           },
           execute: vi.fn(async () => ({
             outcome: "succeeded" as const,
-            observedEffect: "observation" as const,
             summary: `Executed ${capabilityId}.`,
           })),
         }) satisfies WorkerCapabilityAdapter<TestContext>,
@@ -4287,10 +4207,10 @@ describe("generic Worker capability decision boundary", () => {
         expect(input.format).toMatchObject({ name: "worker_evidence_and_selection" });
         expect(messages).toContain("availableCapabilityCatalog");
         expect(messages).toContain(
-          '"columns":["capabilityId","summary","effect","catalogGroups"]',
+          '"columns":["capabilityId","summary","catalogGroups"]',
         );
         expect(messages).toContain(
-          '["read.one","Capability read.one reads an exact current value without changing external state.","observation",["read"]]',
+          '["read.one","Capability read.one reads an exact current value without changing external state.",["read"]]',
         );
         expect(messages).toContain(
           "Capability read.one reads an exact current value",
@@ -4321,7 +4241,6 @@ describe("generic Worker capability decision boundary", () => {
             capabilityId: "read.one",
             summary:
               "Capability read.one reads an exact current value without changing external state.",
-            effect: "observation",
           },
         ],
         pendingCapabilitySelection: {
@@ -4467,7 +4386,6 @@ describe("generic Worker capability decision boundary", () => {
         },
         execute: vi.fn(async () => ({
           outcome: "succeeded" as const,
-          observedEffect: "observation" as const,
           summary: `Executed ${capabilityId}.`,
         })),
       } satisfies WorkerCapabilityAdapter<TestContext>;
@@ -4528,7 +4446,6 @@ describe("generic Worker capability decision boundary", () => {
     const { ledger, call: firstCall } = await openWorkerLedger();
     const execute = vi.fn(async () => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: opaqueObservation,
     }));
     const adapter: WorkerCapabilityAdapter<TestContext> = {
@@ -4671,7 +4588,6 @@ describe("generic Worker capability decision boundary", () => {
         capabilityId: "example.observe",
         status: "settled",
         outcome: "succeeded",
-        observedEffect: "observation",
         exactResult: adapterWithContent(opaqueObservation),
       }),
     ]);

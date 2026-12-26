@@ -14,9 +14,20 @@ export type SandboxCommandRequest = Readonly<{
   signal?: AbortSignal;
 }>;
 
+/** Counts are complete for the reported reason. Examples are optional, bounded relative names only. */
+export type SandboxExclusion = Readonly<{
+  stage: "input" | "export";
+  reason: "oversized" | "unsupportedName" | "binary" | "protected" | "ignored" | "linked" | "special" | "dependencyTree";
+  count: number;
+  paths?: readonly string[];
+  maxBytes?: number;
+}>;
+
 export type SandboxWorkspaceReceipt = Readonly<{
   /** Session workspace with downloadable snapshots and no project write authority. */
   temporary?: true;
+  /** The host created or removed at least one directory in the source workspace. Older hosts omit this. */
+  directoriesChanged?: true;
   /** Content-free, request-bound host manifest for the conversation UI. */
   fileReceiptId?: string;
   /** Host outcomes for a project proposal with outstanding changes. No file contents or host paths. */
@@ -24,6 +35,14 @@ export type SandboxWorkspaceReceipt = Readonly<{
   includedFiles: number;
   excludedInputs: number;
   excludedOutputs: number;
+  /** Optional on newer hosts. Always use the totals above for the number of omitted entries. */
+  exclusions?: readonly SandboxExclusion[];
+}>;
+
+/** A rejected start or completion can carry safe details without claiming successful execution. */
+export type SandboxCommandFailure = Error & Readonly<{
+  exclusion?: SandboxExclusion;
+  workspace?: SandboxWorkspaceReceipt;
 }>;
 
 export type SandboxCommandResult = Readonly<{

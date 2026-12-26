@@ -1,3 +1,4 @@
+import { executionFileScopeFixture } from "./support/execution-file-handoff-fixture.js";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -9,16 +10,16 @@ import {
 } from "../observability/debug-logger.js";
 import type { ModelGatewayClient } from "../ports.js";
 import { handleRunRequest } from "../request/handler.js";
+import { FILE_PAYLOAD_OUTPUT_INSTRUCTIONS } from "../request/execution-file-payload/output.js";
 import { PLUGIN_DISCOVERY_CATALOG_HEADER as GROUP_HEADER } from "../context/capability-descriptions.js";
 import {
   capsules,
   decision,
-  filesystemScopeFixture,
   messages,
   type FilesystemModelInput,
 } from "./support/filesystem-scope-integration-fixture.js";
 
-type Fixture = Awaited<ReturnType<typeof filesystemScopeFixture>>;
+type Fixture = Awaited<ReturnType<typeof executionFileScopeFixture>>;
 const ACTIVE_KIND = "runtime_tool_search_results_v1";
 const CAPABILITY_ID = "create_text";
 
@@ -28,7 +29,7 @@ afterEach(() => resetDebugLoggerConfig());
 test.each(["LUNA/index.html", "LUNA/README"])(
   "projects the registered file summary to EA and writes %s directly through RAW",
   async (path) => {
-    const fixture = await filesystemScopeFixture("execution-agent-v1", 32_000, ["filesystem-ea.create_text"]);
+    const fixture = await executionFileScopeFixture(32_000, ["create_text"]);
     try {
       const { summary, operation } = writeMetadata(fixture);
       const body = "Exact requested file content.\n";
@@ -90,7 +91,7 @@ test.each(["LUNA/index.html", "LUNA/README"])(
         expect(active.flatMap((capsule) => capsule.matches)).toEqual(
           input === inputs[0]
             ? []
-            : [{ capabilityId: CAPABILITY_ID, effect: "mutation", summary }],
+            : [{ capabilityId: CAPABILITY_ID, summary }],
         );
       }
 
@@ -109,6 +110,12 @@ test.each(["LUNA/index.html", "LUNA/README"])(
       });
 
       const raw = inputs[2]!;
+      expect(messages(raw)[0]).toMatchObject({
+        role: "system",
+        content: expect.stringContaining(FILE_PAYLOAD_OUTPUT_INSTRUCTIONS),
+      });
+      expect(occurrences(messages(raw), FILE_PAYLOAD_OUTPUT_INSTRUCTIONS)).toBe(1);
+      expect(JSON.stringify(messages(raw))).not.toContain("lookupPrefix");
       const prefix = "Canonical runtime context:\n";
       const canonical = messages(raw).filter(({ content }) =>
         content.startsWith(prefix),
@@ -120,14 +127,19 @@ test.each(["LUNA/index.html", "LUNA/README"])(
         settledCapabilityResults: [],
       });
       expect(capsules(raw, "execution_file_assignment_v1")).toEqual([
-        expect.objectContaining({ path, mode: "create", objective: `Write exactly ${JSON.stringify(body)}.` }),
+        expect.objectContaining({
+          authority: "accepted_assignment", path, mode: "create", objective: `Write exactly ${JSON.stringify(body)}.`,
+          outputProtocol: {
+            abortPrefix: expect.any(String), evidencePrefix: expect.any(String), suffix: expect.any(String),
+          },
+        }),
       ]);
       const source = capsules(raw, "execution_file_source_v1");
       expect(source).toEqual([expect.objectContaining({ path, mode: "create" })]);
       expect(source[0]).not.toHaveProperty("sourceText");
       expect(source[0]).not.toHaveProperty("selectedRangeContentVersion");
       expect(source[0]).not.toHaveProperty("coverage");
-      // A mutation-only scope has no auxiliary observation catalog for RAW.
+      // Only the EA decision receives a tool catalog.
       expect(capsules(raw, "execution_file_tools_v1")).toEqual([]);
       expect(occurrences(messages(raw), summary)).toBe(0);
       expect(
@@ -140,7 +152,7 @@ test.each(["LUNA/index.html", "LUNA/README"])(
 );
 
 test("an unrelated direct response does not select or author a filesystem operation", async () => {
-  const fixture = await filesystemScopeFixture("execution-agent-v1", 32_000, ["filesystem-ea.create_text"]);
+  const fixture = await executionFileScopeFixture(32_000, ["create_text"]);
   try {
     const { summary } = writeMetadata(fixture);
     const inputs: FilesystemModelInput[] = [];

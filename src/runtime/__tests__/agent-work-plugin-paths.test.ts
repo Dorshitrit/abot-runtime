@@ -8,20 +8,10 @@ import type { RuntimePluginEntrypoint } from "../../plugin-sdk/index.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
 import { loadBundledPluginEntrypoint } from "./public-plugin-test-support.js";
 
-type PluginToolResult = {
-  ok: boolean;
-  content: string;
-  data?: {
-    location?: string;
-    path?: string;
-    symbols?: Array<{ name?: string }>;
-  };
-};
-
-const createCodeOutlinePlugin = loadBundledPluginEntrypoint<
+const createLocalSearchPlugin = loadBundledPluginEntrypoint<
   Record<string, unknown>,
   RuntimePluginEntrypoint
->("code-outline");
+>("local-search");
 
 function handler(
   plugin: RuntimePluginEntrypoint,
@@ -51,8 +41,8 @@ async function createRoots(prefix: string) {
 }
 
 describe("agent work rooted plugins", () => {
-  test("Code outline resolves relative paths beneath agentWorkDir", async () => {
-    const roots = await createRoots("code-outline");
+  test("Local search resolves relative paths beneath agentWorkDir", async () => {
+    const roots = await createRoots("local-search");
     await mkdir(join(roots.rootDir, "src"));
     await mkdir(join(roots.agentWorkDir, "src"));
     await writeFile(
@@ -66,30 +56,25 @@ describe("agent work rooted plugins", () => {
       "utf8",
     );
 
-    const plugin = createCodeOutlinePlugin({
+    const plugin = createLocalSearchPlugin({
       rootDir: roots.rootDir,
       runtimePaths: roots,
       runtimePathResolver: createRuntimeToolPathResolver(roots),
     });
-    const execute = handler(plugin, "inspect_code_outline");
-    const result = (await execute({
-      path: "./src/app.ts",
-    })) as PluginToolResult;
-    const runtimeResult = (await execute({
+    const execute = handler(plugin, "local_search");
+    const params = { query: "function", mode: "content" };
+    const result = await execute({ ...params, path: "./src/app.ts" });
+    const runtimeResult = await execute({
+      ...params,
       path: join(roots.rootDir, "src", "app.ts"),
-    })) as PluginToolResult;
-
-    expect(result.ok).toBe(true);
-    expect(result.data).toMatchObject({
-      location: "agent_work",
-      path: "src/app.ts",
     });
-    expect(result.data?.symbols?.map((symbol) => symbol.name)).toContain(
-      "agentWorkOnly",
-    );
-    expect(result.data?.symbols?.map((symbol) => symbol.name)).not.toContain(
-      "runtimeOnly",
-    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: { logicalRoot: "src/app.ts", itemCount: 1 },
+    });
+    expect(result.content).toContain("agentWorkOnly");
+    expect(result.content).not.toContain("runtimeOnly");
     expect(runtimeResult.ok).toBe(false);
   });
 });

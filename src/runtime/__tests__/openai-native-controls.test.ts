@@ -86,11 +86,14 @@ const observationDescriptor = {
 };
 const pending = {
   capabilityId: observationDescriptor.capabilityId, intent: "Read selected evidence.",
+  operationObjective: "Find the first item in the selected evidence.",
   selectionControls: { path: "exact.txt" },
 };
 test.each([false, true])("SUPER preserves native controls and frozen selection, batch=%s", async (batch) => {
   const selections = batch
-    ? { pendingCapabilityBatchSelection: [pending, { ...pending, selectionControls: { path: "second.txt" } }] }
+    ? { pendingCapabilityBatchSelection: [pending, {
+      ...pending, operationObjective: "Find the second item in the selected evidence.", selectionControls: { path: "second.txt" },
+    }] }
     : { pendingCapabilitySelection: pending };
   const format = createWorkerDecisionFormat({
     capabilities: [observationDescriptor], maxBatchCapabilityExecutions: 2, ...selections,
@@ -109,6 +112,7 @@ test.each([false, true])("SUPER preserves native controls and frozen selection, 
   expect(result).toMatchObject({ ok: true });
   if (!result.ok) throw new Error("expected accepted controls");
   const invocations = result.decision.action === "invoke_capabilities" ? result.decision.invocations : [result.decision];
+  for (const invocation of invocations) expect(invocation).not.toHaveProperty("operationObjective");
   expect(invocations[0]).toMatchObject({ controls: { path: "exact.txt", query: "first" } });
   if (batch) expect(invocations[1]).toMatchObject({ controls: { path: "second.txt", query: "second" } });
   const invalid = structuredClone(decision);

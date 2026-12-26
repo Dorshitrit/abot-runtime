@@ -1,9 +1,57 @@
 import { confirmedSandboxProjectWrites } from "../plugin-sdk/sandbox-write-receipt.js";
 import { finished } from "node:stream/promises";
 import type { RuntimeToolPathResolver } from "../capabilities/tool-types.js";
-import type { PluginCommandSandbox, SandboxCommandRequest } from "../plugin-contract/command-sandbox.js";
+import type { PluginCommandSandbox, SandboxCommandFailure, SandboxCommandRequest, SandboxExclusion,
+  SandboxWorkspaceReceipt } from "../plugin-contract/command-sandbox.js";
+import { isSandboxReceiptPath } from "../plugin-contract/sandbox-writeback.js";
+import { redactSecretText } from "./security/secret-text.js";
 import { SystemOperationError, type SystemProcessResult, type SystemTarget, type SystemTargetId } from "./contracts.js";
 import type { SystemProcessCapture } from "./process-capture.js";
+
+const exportLabels: Partial<Record<SandboxExclusion["reason"], string>> = {
+  binary: "a binary file", unsupportedName: "an entry with an unsupported name", oversized: "a file over the size limit",
+  protected: "a protected entry", linked: "a linked entry", special: "a special entry", dependencyTree: "a dependency folder",
+};
+
+function isExportReason(reason: unknown): reason is SandboxExclusion["reason"] {
+  return typeof reason === "string" && Object.hasOwn(exportLabels, reason);
+}
+
+// Keep only host-screened export observations. A rejection cannot attest to any writes.
+function withheldWorkspace(error: unknown): SandboxWorkspaceReceipt | undefined {
+  if (!(error instanceof Error) || error.message !== "sandbox_sync_destination_omitted") return;
+  const workspace = (error as SandboxCommandFailure).workspace;
+  if (!workspace) return;
+  const {includedFiles, excludedInputs, excludedOutputs, exclusions} = workspace;
+  if (![includedFiles, excludedInputs, excludedOutputs].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 24_000) || !excludedOutputs) return;
+  const counts = {includedFiles, excludedInputs, excludedOutputs};
+  if (!Array.isArray(exclusions) || exclusions.length > 18) return counts;
+  const outputs: SandboxExclusion[] = [];
+  let remaining = excludedOutputs;
+  for (const item of exclusions) {
+    if (item?.stage !== "export") continue;
+    const {reason, count, paths} = item;
+    if (!isExportReason(reason) || !Number.isSafeInteger(count) || count < 1 || count > remaining ||
+        outputs.some(entry => entry.reason === reason)) return counts;
+    const path = Array.isArray(paths) && ["oversized", "binary", "unsupportedName"].includes(reason) ? paths[0] : undefined;
+    const safe = isSandboxReceiptPath(path) && !/[\p{Cc}\p{Cf}]/u.test(path) &&
+      !path.split("/").some(part => part.startsWith(".")) && redactSecretText(path) === path;
+    outputs.push({stage: "export", reason, count, ...(safe ? {paths: [path]} : {})});
+    remaining -= count;
+  }
+  return remaining ? counts : {...counts, exclusions: outputs};
+}
+
+export function failedSandboxExport(result: SystemProcessResult): string | undefined {
+  if (result.status !== "output_failed" || result.exitCode !== null || !result.workspace?.excludedOutputs ||
+      result.appliedFiles || result.changeSetId || result.workspace.directoriesChanged || result.workspace.fileReceiptId) return;
+  const outputs = result.workspace.exclusions?.filter(item => item.stage === "export") ?? [];
+  const item = outputs.find(entry => entry.paths?.length) ?? outputs.find(entry => entry.reason !== "dependencyTree") ?? outputs[0];
+  const name = item?.paths?.[0];
+  const description = item && isExportReason(item.reason) ? exportLabels[item.reason] : "all outputs";
+  return `The sandbox could not export ${description}${name ? " (" + JSON.stringify(name) + ")" : ""}. ` +
+    "No changes to the original files were confirmed. Command output describes the isolated copy.";
+}
 
 /** A sandboxed command never needs a native shell readiness probe. */
 export function nativeSandboxTarget(id: SystemTargetId): SystemTarget {
@@ -54,12 +102,15 @@ export async function runSandboxSystemCommand(
       ...(result.workspace ? {workspace: result.workspace} : {}),
       ...(appliedFiles ? { appliedFiles } : {}),
       ...(result.changeSetId ? { changeSetId: result.changeSetId } : {}) };
-  } catch {
+  } catch (error) {
     cancel();
     child.stdout.destroy();
     child.stderr.destroy();
     await streams;
-    return signal.aborted ? interrupted() : { exitCode: null, stdout: "", stderr: "", status: "output_failed", outputTruncated: true };
+    if (signal.aborted) return interrupted();
+    const workspace = withheldWorkspace(error);
+    return { exitCode: null, stdout: "", stderr: "", status: "output_failed", outputTruncated: true,
+      ...(workspace ? {workspace} : {}) };
   } finally {
     signal.removeEventListener("abort", cancel);
     capture.end();

@@ -19,10 +19,12 @@ describe("system-probe plugin parity", () => {
       "abot_skills",
       "system_probe",
     ]);
-    expect(registry.getDefinition("system_probe")).toMatchObject({
-      routingCapability: "filesystem_inspection",
-      developmentRoles: ["inspect", "verify"],
-      controlsRefinement: "mechanical_when_complete",
+    const definition = registry.getDefinition("system_probe");
+    expect(definition).not.toHaveProperty("routingCapability");
+    expect(definition).not.toHaveProperty("developmentRoles");
+    expect(definition).not.toHaveProperty("controlsRefinement");
+    expect(definition).toMatchObject({
+      catalogGroups: ["read", "system"],
       eventPresentation: {
         metadata: {
           path: { param: "path", kind: "string" },
@@ -52,7 +54,6 @@ describe("system-probe plugin parity", () => {
             properties: {},
             required: [],
           },
-          effect: "read_only",
           approval: "request_policy",
         },
         {
@@ -70,7 +71,6 @@ describe("system-probe plugin parity", () => {
             },
             required: ["path"],
           },
-          effect: "read_only",
           approval: "request_policy",
         },
       ],

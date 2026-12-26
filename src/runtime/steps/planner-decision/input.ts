@@ -1,10 +1,6 @@
 import { projectPlannerRetiredWork } from "./steering.js";
 import type { RequestSteeringSnapshot } from "../../request/request-steering.js";
 import { projectSupervisorWorkerCapabilityDescriptors } from "../../orchestration/worker-capabilities/supervisor-skill-authority.js";
-import {
-  buildRuntimeFilesystemScopeMessage,
-  canEstablishRuntimeWorkingDirectory,
-} from "../../context/runtime-filesystem-scope.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import {
   projectCapabilityBrief,
@@ -69,7 +65,6 @@ import {
 } from "./plan.js";
 import { buildPlannerDecisionInstructions } from "./prompt.js";
 import { buildPlannerChildContinuationPart } from "./resume.js";
-import { projectPlannerToolResults } from "./tool-results.js";
 import { buildCoreSkillReadContextMessages } from "../../context/core-skill-read-context.js";
 
 export type PlannerDecisionInputRequest = Pick<
@@ -112,7 +107,6 @@ export function buildPlannerDecisionInput(
   dependencyResults: readonly RoleCallDependencyResult[];
   availableWorkerCapabilityCatalog: readonly WorkerCapabilityCatalogGroup[];
   capabilityBrief: CapabilityBriefProjection;
-  inheritedWorkingDirectory?: string;
   planContext?: PlannerDecisionPlanContext;
   childResume?: RoleChildReturnContext;
   steering?: RequestSteeringSnapshot;
@@ -171,9 +165,6 @@ export function buildPlannerDecisionInput(
   const format = createPlannerDecisionFormat({
     availableChildRoleIds,
     availableWorkerCapabilityCatalog,
-    ...(inheritedWorkingDirectory !== undefined
-      ? { inheritedWorkingDirectory }
-      : {}),
     ...(planContext ? { planContext } : {}),
   });
   const childContinuationPart = childResume
@@ -190,24 +181,14 @@ export function buildPlannerDecisionInput(
     modelStep: PLANNER_DECISION_MODEL_STEP,
     callId: callIdentity.callId,
   });
-  const toolResultsProjection = projectPlannerToolResults(options.toolResults);
-  const filesystemMessage = buildRuntimeFilesystemScopeMessage({
-    scope: request.workerCapabilities.filesystemScope,
-    workingDirectory: inheritedWorkingDirectory,
-    canSelectWorkingDirectory: canEstablishRuntimeWorkingDirectory(
-      inheritedWorkingDirectory,
-      childInvocationAvailable,
-    ),
-  });
   const referenceMessages = [
     ...buildCoreSkillReadContextMessages(options.dependencyHead, "delegate"),
-    ...(filesystemMessage ? [filesystemMessage] : []),
     ...(request.temporalContext
       ? [buildRequestTemporalContextMessage(request.temporalContext)]
       : []),
     buildRequestSourceMessage(requestSource),
-    ...(toolResultsProjection.view.results.length > 0
-      ? [buildRequestToolResultsMessage(toolResultsProjection.view)]
+    ...(options.toolResults.results.length > 0
+      ? [buildRequestToolResultsMessage(options.toolResults)]
       : []),
   ];
   const budget = resolveModelContextBudget({
@@ -229,8 +210,6 @@ export function buildPlannerDecisionInput(
     hasWorkerSteering: options.steering !== undefined,
     hasCompletedChildResults: childResume !== undefined,
     hasDependencyResults: dependencyResults.length > 0,
-    workerRoleAvailable: availableChildRoleIds.includes("worker"),
-    workerWorkingDirectoryInherited: inheritedWorkingDirectory !== undefined,
     workerCapabilityCatalogAvailable:
       availableWorkerCapabilityCatalog.length > 0,
     ...(planContext ? { planContext } : {}),
@@ -313,13 +292,14 @@ export function buildPlannerDecisionInput(
       (total, result) => total + result.summary.length,
       0,
     ),
-    sourceToolResultCount: toolResultsProjection.sourceResultCount,
-    projectedToolResultCount: toolResultsProjection.view.results.length,
-    supersededToolResultCount: toolResultsProjection.supersededResultCount,
-    retainedFailedToolResultCount:
-      toolResultsProjection.retainedFailedResultCount,
-    retainedUntargetedToolResultCount:
-      toolResultsProjection.retainedUntargetedResultCount,
+    sourceToolResultCount: options.toolResults.results.length,
+    projectedToolResultCount: options.toolResults.results.length,
+    retainedFailedToolResultCount: options.toolResults.results.filter(
+      result => result.outcome === "failed",
+    ).length,
+    retainedUntargetedToolResultCount: options.toolResults.results.filter(
+      result => !result.references?.length,
+    ).length,
     allowedActions,
     configuredInstructionBlockCount: configuredInstructionMetadata.blockCount,
     configuredInstructionCharacterCount:
@@ -347,9 +327,6 @@ export function buildPlannerDecisionInput(
     availableWorkerCapabilityCatalog,
     capabilityBrief,
     ...(options.steering ? { steering: options.steering } : {}),
-    ...(inheritedWorkingDirectory !== undefined
-      ? { inheritedWorkingDirectory }
-      : {}),
     ...(planContext ? { planContext } : {}),
     ...(childResume ? { childResume } : {}),
   };

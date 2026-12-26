@@ -141,7 +141,6 @@ test("quarantining one owned checkpoint preserves a healthy sibling across snaps
     executionId: ledger.current().state.capabilityExecutions.at(-1)!
       .executionId,
     outcome: "succeeded",
-    observedEffect: "observation",
     summary: "Read second target.",
     exactResult: {
       kind: "generic_capability_result_v1",

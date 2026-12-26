@@ -21,8 +21,9 @@ test.each([false, true])("Windows Runtime exposes native commands and apps witho
   for (const module of prepared) {
     const original = selected.find(candidate => candidate.definition.name === module.definition.name)!;
     expect(module.definition).toEqual(original.definition);
-    expect(module.normalInvocation.operations.map(({ effect, approval }) => ({ effect, approval })))
-      .toEqual(original.normalInvocation.operations.map(({ effect, approval }) => ({ effect, approval })));
+    expect(module.normalInvocation.operations.map(({ operationId, approval }) => ({ operationId, approval })))
+      .toEqual(original.normalInvocation.operations.map(({ operationId, approval }) => ({ operationId, approval })));
+    for (const operation of module.normalInvocation.operations) expect(operation).not.toHaveProperty("effect");
   }
   const command = prepared.find(module => module.definition.name === "system_command")!;
   await command.implementation({ target: "windows", cwd: "C:\\", command: "Write-Output fixture" });

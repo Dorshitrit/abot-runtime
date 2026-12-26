@@ -3,8 +3,6 @@ import { payloadAuthoringFailureMessage } from "./payload-authoring-failure.js";
 import { prepareOperationPayload } from "./payload-lifecycle.js";
 import { RUNTIME_ROOT_ROLE_ID } from "../../orchestration/roles.js";
 import { PayloadEvidenceRequiredError } from "../../capabilities/payload-evidence-required.js";
-import { FilePayloadToolHandoff } from "../../capabilities/file-payload-tool-handoff.js";
-import { bindFilePayloadToolHandoff } from "./file-payload-tool-handoff.js";
 import {
   executionFreshnessRejection, payloadRejection, rejectPayloadLifecycle,
 } from "./payload-rejection.js";
@@ -77,9 +75,6 @@ async function prepareExecutionFilePayload(params: Preparation): Promise<Prepara
     if (error instanceof PayloadEvidenceRequiredError && params.executionFreshness?.token.kind === "request_steering_v1") {
       return rejectPayloadLifecycle({ executor: params.executor, lifecycle, code: error.code, message: error.message,
         fallback: payloadRejection(error.code, error.message, params.executionFreshness.token.version) });
-    }
-    if (error instanceof FilePayloadToolHandoff) {
-      return bindFilePayloadToolHandoff(params, error, reject(error.code, error.message));
     }
     const code = filePreparationFailureCode(error);
     return reject(code, error instanceof Error ? error.message : "The file content could not be prepared.");

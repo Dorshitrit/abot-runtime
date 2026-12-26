@@ -27,8 +27,6 @@
         "web_search": {
           "searchKeywords": ["online"],
           "description": "Search public Internet sources and return ranked snippets, URLs, and bounded readable source content. Uses Brave Search when BRAVE_SEARCH_API_KEY is configured; otherwise uses Light search over a limited catalog of public Hebrew and English sources. Light coverage is limited and cannot establish that information does not exist elsewhere. Cannot inspect local files, configured work paths, project state, or file URLs. Provide query for one search, or queries for up to five distinct searches.",
-          "routingCapability": "web_lookup",
-          "developmentRoles": ["auxiliary"],
           "eventPresentation": {
             "lifecycle": {
               "started": {
@@ -66,7 +64,6 @@
                 },
                 "required": ["query"]
               },
-              "effect": "read_only",
               "approval": "request_policy"
             },
             "search_many": {
@@ -89,7 +86,6 @@
                 },
                 "required": ["queries"]
               },
-              "effect": "read_only",
               "approval": "request_policy"
             }
           }
@@ -97,8 +93,6 @@
         "web_fetch": {
           "searchKeywords": ["webpage"],
           "description": "Read page content from exact public HTTP(S) URLs supplied by the user or found in search results or retrieved content. Copy URLs unchanged; never invent or repair article paths. Use web_search to discover pages when no exact URL is available. Cannot access local files, configured work paths, file URLs, localhost, or private-network targets. Provide url for one page, or urls for up to three pages.",
-          "routingCapability": "web_lookup",
-          "developmentRoles": ["auxiliary"],
           "eventPresentation": {
             "metadata": {
               "url": { "param": "url", "kind": "string" },
@@ -110,23 +104,6 @@
             "fetch_one": {
               "summary": "Read one public HTTP(S) URL already supplied by the user or found in search results or retrieved content. Copy it unchanged; never invent or repair article paths. Cannot access local files, configured work paths, file URLs, localhost, or private-network targets.",
               "outputChannels": {"text": "content", "data": "metadata"},
-              "resultDataSchema": {
-                "type": "object",
-                "description": "Fetch metadata. The content field contains the source titles, URLs and extracted page text.",
-                "properties": {
-                  "hasData": { "type": "boolean" },
-                  "itemCount": { "type": "integer" },
-                  "eventMeta": {
-                    "type": "object",
-                    "properties": {
-                      "urls": { "type": "array", "items": { "type": "string" }, "description": "Final fetched URLs in request order." },
-                      "partialUrls": { "type": "array", "items": { "type": "string" } }
-                    },
-                    "required": ["urls", "partialUrls"]
-                  }
-                },
-                "required": ["hasData", "itemCount", "eventMeta"]
-              },
               "input": {
                 "type": "object",
                 "additionalProperties": false,
@@ -139,29 +116,11 @@
                 },
                 "required": ["url"]
               },
-              "effect": "read_only",
               "approval": "request_policy"
             },
             "fetch_many": {
               "summary": "Read up to three public HTTP(S) URLs already supplied by the user or found in search results or retrieved content. Copy them unchanged; never invent or repair article paths. Cannot access local files, configured work paths, file URLs, localhost, or private-network targets.",
               "outputChannels": {"text": "content", "data": "metadata"},
-              "resultDataSchema": {
-                "type": "object",
-                "description": "Fetch metadata. The content field contains the source titles, URLs and extracted page text.",
-                "properties": {
-                  "hasData": { "type": "boolean" },
-                  "itemCount": { "type": "integer" },
-                  "eventMeta": {
-                    "type": "object",
-                    "properties": {
-                      "urls": { "type": "array", "items": { "type": "string" }, "description": "Final fetched URLs in request order." },
-                      "partialUrls": { "type": "array", "items": { "type": "string" } }
-                    },
-                    "required": ["urls", "partialUrls"]
-                  }
-                },
-                "required": ["hasData", "itemCount", "eventMeta"]
-              },
               "input": {
                 "type": "object",
                 "additionalProperties": false,
@@ -179,7 +138,6 @@
                 },
                 "required": ["urls"]
               },
-              "effect": "read_only",
               "approval": "request_policy"
             }
           }

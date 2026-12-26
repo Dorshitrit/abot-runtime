@@ -1,9 +1,11 @@
 import { saveConversationFiles } from "./review/conversation-files.js";
 import { rm } from "node:fs/promises";
 import type { SandboxCommandProcess, SandboxCommandRequest } from "../../plugin-contract/command-sandbox.js";
+import { startInSourceQueue } from "./source-queue.js";
 import { reserveCommandStaging } from "./staging-directory.js";
 import { runManagedGuest } from "./bridge/client.js";
 import { getManagedGuestInvocation } from "./host/readiness.js";
+import { traceSandboxFailure } from "./host/command-diagnostics.js";
 import { prepareSandboxNpmDependencies } from "./npm/prepare.js";
 import { prepareCommandProject, type CommandProjectTarget, type SandboxChangeDelivery } from "./project-command.js";
 import { prepareSessionWorkspace } from "./workspace/session.js";
@@ -19,8 +21,20 @@ export async function startIsolatedCommand(
   const sources = [timeout, stopped.signal];
   if (request.signal) sources.push(request.signal);
   const signal = AbortSignal.any(sources);
+  return startInSourceQueue({project: target?.projectIdentity, stateDir: host.stateDir, sessionId},
+    signal, timeout, () => stopped.abort(), () => launchIsolatedCommand({
+      request, target, host, writeback, sessionId, assertSessionLive, requestId, signal, timeout, stopped,
+    }));
+}
+
+async function launchIsolatedCommand({request, target, host, writeback, sessionId, assertSessionLive, requestId,
+  signal, timeout, stopped}: {
+  request: SandboxCommandRequest; target?: CommandProjectTarget; host: CommandSandboxDirectories;
+  writeback?: "automatic" | "review"; sessionId?: string; assertSessionLive?: () => Promise<void>; requestId?: string;
+  signal: AbortSignal; timeout: AbortSignal; stopped: AbortController;
+}): Promise<SandboxCommandProcess> {
   signal.throwIfAborted();
-  const invocation = await getManagedGuestInvocation(signal);
+  const invocation = await getManagedGuestInvocation(signal, requestId);
   let scratch: string | undefined;
   let warm: WindowsWarmClient | undefined;
   async function cleanup() {
@@ -38,6 +52,7 @@ export async function startIsolatedCommand(
     try { warm = await invocation.openWarm?.(signal); } catch { /* WSL can release the guest normally. */ }
     signal.throwIfAborted();
     scratch = await reserveCommandStaging(host.stateDir, signal);
+    signal.throwIfAborted();
     const prepared = target
       ? await prepareCommandProject(target, host, scratch, writeback === "automatic", signal, {sessionId, requestId, assertSessionLive})
       : await prepareSessionWorkspace(host.stateDir, scratch, sessionId, request.cwd, assertSessionLive);
@@ -51,36 +66,46 @@ export async function startIsolatedCommand(
     const child = runManagedGuest(invocation, workspace, npm, {command: request.command, relativeCwd, timeoutMs: request.timeoutMs, signal,
       // Removals and renames reach every host folder a command may write back to, including agent work.
       ...(target?.projectIdentity ? {trackProjectMutations: true} : {})});
+    let stage: "execution" | "writeback" = "execution";
     const completion = child.completion.then(async result => {
       const {exitCode} = result;
       if (result.timedOut || timeout.aborted) return {exitCode, timedOut: true as const};
       signal.throwIfAborted();
+      stage = "writeback";
+      const exclusions = [...prepared.exclusions, ...(result.exclusions ?? [])];
+      const copy = {includedFiles: workspace.baseline.files.size, excludedInputs, excludedOutputs: result.omitted,
+        ...(exclusions.length ? {exclusions} : {}), ...(target ? {} : {temporary: true as const})};
       // A nonzero shell exit can still leave real changes, just as it would in a local folder.
       const deliverChanges = exitCode !== null && (result.changes.length > 0 || result.directories !== undefined);
-      // A missing source can be a move to an excluded destination. Never turn that move into data loss.
-      if (writeback === "automatic" && result.omitted && deliverChanges) {
+      // An unlink proves the original is gone, not that its replacement was exported.
+      // Only a verified rename ties a missing source to a destination in this diff.
+      if ((writeback === "automatic" || !target) && result.omitted && deliverChanges) {
         const moved = new Set(result.changes.map(change => change.renamedFrom));
-        if (result.changes.some(change => change.after === null && !change.removed && !moved.has(change.path)))
-          throw new Error("sandbox_sync_destination_omitted");
+        if (result.changes.some(change => change.after === null && !moved.has(change.path)))
+          throw Object.assign(new Error("sandbox_sync_destination_omitted"), {workspace: copy});
       }
       const delivered: SandboxChangeDelivery = deliverChanges ? await prepared.save(result.changes, signal, result.directories) : {};
-      const {appliedPaths, fileVersions, remainingChanges, ...receipt} = delivered;
+      const {appliedPaths, directoriesChanged, fileVersions, remainingChanges, ...receipt} = delivered;
       // Failure to save presentation metadata cannot undo an already committed write.
       const fileReceiptId = sessionId && requestId && deliverChanges && result.changes.length
         ? await saveConversationFiles(host.stateDir, sessionId, requestId, result.changes, workspace.baseline.files,
             !target, target?.projectIdentity, receipt.changeSetId, appliedPaths, fileVersions, assertSessionLive).catch(() => undefined)
         : undefined;
       if (exitCode === 0 && !signal.aborted) warm?.renew();
-      return {exitCode, ...receipt, workspace: {includedFiles: workspace.baseline.files.size, ...(fileReceiptId ? {fileReceiptId} : {}),
-        ...(remainingChanges ? {remainingChanges} : {}), ...(target ? {} : {temporary: true as const}),
-        excludedInputs, excludedOutputs: result.omitted}};
+      return {exitCode, ...receipt, workspace: {...copy, ...(fileReceiptId ? {fileReceiptId} : {}),
+        ...(directoriesChanged ? {directoriesChanged} : {}),
+        ...(remainingChanges ? {remainingChanges} : {})}};
     }, (error: unknown) => {
       if (timeout.aborted) return {exitCode: null, timedOut: true as const};
+      throw error;
+    }).catch(async (error: unknown) => {
+      if (!signal.aborted) await traceSandboxFailure(stage, error, requestId);
       throw error;
     }).finally(cleanup);
     return {stdout: child.stdout, stderr: child.stderr, completion, cancel() {stopped.abort(); child.cancel();}};
   } catch (error) {
     await cleanup();
+    if (!signal.aborted) await traceSandboxFailure("start", error, requestId);
     throw error;
   }
 }

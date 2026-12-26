@@ -100,6 +100,38 @@ test.each(["startup", "environment stop"])(
   },
 );
 
+test("close before listening skips local startup and still releases the backend", async () => {
+  vi.spyOn(Server.prototype, "listen").mockReturnThis();
+  const handle = startWebUiServer({
+    host: "127.0.0.1",
+    port: 0,
+    backend: "runtime",
+    rootDir: tmpdir(),
+  });
+  const ready = expect(handle.ready()).rejects.toThrow("closed_before_listening");
+  await handle.close();
+  await ready;
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(mock.stop).toHaveBeenCalledOnce();
+});
+
+test("a failed bind leaves local work dormant", async () => {
+  vi.spyOn(Server.prototype, "listen").mockReturnThis();
+  const handle = startWebUiServer({
+    host: "127.0.0.1",
+    port: 0,
+    backend: "runtime",
+    rootDir: tmpdir(),
+  });
+  const failure = Object.assign(new Error("port in use"), { code: "EADDRINUSE" });
+  const ready = expect(handle.ready()).rejects.toBe(failure);
+  mock.server!.emit("error", failure);
+  await ready;
+  await handle.close();
+  expect(mock.start).not.toHaveBeenCalled();
+  expect(mock.stop).toHaveBeenCalledOnce();
+});
+
 test("repeated close shares shutdown and still stops the backend after startup failure", async () => {
   const failure = new Error("startup_failed");
   mock.start.mockRejectedValueOnce(failure);
@@ -110,6 +142,8 @@ test("repeated close shares shutdown and still stops the backend after startup f
     backend: "runtime",
     rootDir: tmpdir(),
   });
+  await handle.ready();
+  expect(mock.start).toHaveBeenCalledOnce();
   const first = handle.close();
   const second = handle.close();
   const outcomes = await Promise.allSettled([first, second]);
@@ -137,6 +171,8 @@ test("startup failure retains precedence while backend shutdown also fails", asy
     backend: "runtime",
     rootDir: tmpdir(),
   });
+  await handle.ready();
+  expect(mock.start).toHaveBeenCalledOnce();
   const closing = handle.close();
   const failure = new Error("startup_failed");
   rejectStartup(failure);

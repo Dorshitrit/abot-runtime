@@ -92,11 +92,12 @@ describe("attempt-local structured format repair", () => {
     expect(invoke).toHaveBeenCalledTimes(3);
   });
 
-  test("truncated output remains a completion failure without a repair", async () => {
+  test("repeated truncation remains a completion failure without schema repair", async () => {
     const invoke = vi.fn<ModelGatewayClient["invoke"]>()
       .mockResolvedValue({ text: "{", meta: { providerCompletionReason: "length" } });
     await expect(runStep(invoke)).rejects.toMatchObject({ code: "output_incomplete" });
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1]![0].structuredOutputRepair).toBeUndefined();
   });
 
   test("a provider failure does not enter format repair", async () => {

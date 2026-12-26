@@ -16,7 +16,7 @@ describe("Light result failure, scope, and output contracts", () => {
     const result = await plugin.handlers.web_search!({ query: "astronomy" });
 
     expect(result).toMatchObject({
-      ok: false, errorCode: "web_search_sources_unavailable", producedNewInformation: false,
+      ok: false, errorCode: "web_search_sources_unavailable",
       data: {
         hasData: false, itemCount: 0,
         eventMeta: {
@@ -27,9 +27,10 @@ describe("Light result failure, scope, and output contracts", () => {
             sourceErrors: sources.map(({ entryUrls }) => ({ url: entryUrls[0], errorCode: "web_fetch_http_error", error: expect.any(String) })),
           },
         },
-        observationMeta: { kind: "volatile_external", carryPolicy: "never" },
       },
     });
+    expect(result).not.toHaveProperty("data.observationMeta");
+    expect(result).not.toHaveProperty("producedNewInformation");
     expect(Buffer.byteLength(JSON.stringify(result), "utf8")).toBeLessThanOrEqual(128 * 1024);
   });
 
@@ -53,7 +54,7 @@ describe("Light result failure, scope, and output contracts", () => {
     const result = await plugin.handlers.web_search!({ query: "astronomy" });
 
     expect(result).toMatchObject({
-      ok: true, producedNewInformation: false,
+      ok: true,
       data: { hasData: false, itemCount: 0, eventMeta: {
         urls: [], lightSearch: { provider: "light", stopReason, sources: [], requests: 1 },
       } },
@@ -108,7 +109,7 @@ describe("Light result failure, scope, and output contracts", () => {
 
     const result = await plugin.handlers.web_search!({ queries });
 
-    expect(result).toMatchObject({ ok: true, producedNewInformation: true, data: { itemCount: 25 } });
+    expect(result).toMatchObject({ ok: true, data: { hasData: true, itemCount: 25 } });
     const eventMeta = result.data?.eventMeta as {
       urls: string[]; fetchedUrls: string[]; lightSearch: { sources: { url: string }[] };
     };

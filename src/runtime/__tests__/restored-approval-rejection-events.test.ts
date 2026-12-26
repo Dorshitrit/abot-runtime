@@ -70,7 +70,6 @@ describe("restored registered approval rejection evidence", () => {
         callId: parked.group.callId,
         status: "settled",
         outcome: "failed",
-        observedEffect: "none",
         outcomeFingerprint: null,
         exactResult: {
           kind: "runtime_capability_rejection_v1",
@@ -96,7 +95,6 @@ describe("restored registered approval rejection evidence", () => {
           executionId: original.executionId,
           capabilityId: original.capabilityId,
           outcome: "failed",
-          observedEffect: "none",
           adapterResult: {
             authority: "runtime",
             status: "rejected",
@@ -161,7 +159,6 @@ describe("restored registered approval rejection evidence", () => {
       expect(f.execute).not.toHaveBeenCalled();
       expect(settled).toMatchObject({
         outcome: "failed",
-        observedEffect: "none",
         exactResult: { code: "tool_approval_rejected" },
       });
       expect(f.onEvent.mock.calls.map(([name]) => name)).toEqual([

@@ -8,7 +8,7 @@ export type AcceptedCapabilityAction = Readonly<{
   executionId: string;
   capabilityId: string;
   controls: CapabilityJsonObject;
-  declaredEffect: RoleCapabilityExecution["declaredEffect"];
+  declaredEffect?: RoleCapabilityExecution["declaredEffect"];
   workingDirectory: string | null;
 }>;
 
@@ -27,7 +27,7 @@ export function projectAcceptedCapabilityAction(
     executionId: execution.executionId,
     capabilityId: execution.capabilityId,
     controls: parseAcceptedControls(execution.controlsJson),
-    declaredEffect: execution.declaredEffect,
+    ...(execution.declaredEffect ? { declaredEffect: execution.declaredEffect } : {}),
     workingDirectory: originCall.workingDirectory ?? null,
   });
 }

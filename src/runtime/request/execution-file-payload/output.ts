@@ -1,14 +1,18 @@
 import { PayloadEvidenceRequiredError } from "../../capabilities/payload-evidence-required.js";
 import { randomBytes } from "node:crypto";
-import { FilePayloadToolHandoff } from "../../capabilities/file-payload-tool-handoff.js";
+import { hasDuplicateJsonObjectMembers } from "../../model/json-object-members.js";
+import type { ExecutionAgentDecisionValidationIssue } from "../../steps/execution-agent/contracts.js";
+import {
+  parseResultLookupDecision, READ_RESULT_LINES_ACTION, SEARCH_RESULT_TEXT_ACTION,
+} from "../../steps/execution-agent/result-range-contract.js";
 
 /** Invocation-local control signals; ordinary file content remains exact RAW text. */
-export function createFilePayloadOutputProtocol() {
+export function createFilePayloadOutputProtocol(allowLookup = false) {
   const boundary = randomBytes(8).toString("hex");
   return Object.freeze({
     abortPrefix: `<<<ABORT ${boundary}>>>\n`,
     evidencePrefix: `<<<NEED_EVIDENCE ${boundary}>>>\n`,
-    toolPrefix: `<<<TOOL ${boundary}>>>\n`,
+    ...(allowLookup ? { lookupPrefix: `<<<LOOKUP ${boundary}>>>\n` } : {}),
     suffix: `\n<<<END ${boundary}>>>`,
   });
 }
@@ -16,11 +20,11 @@ export function createFilePayloadOutputProtocol() {
 type FilePayloadOutputProtocol = ReturnType<typeof createFilePayloadOutputProtocol>;
 
 export const FILE_PAYLOAD_OUTPUT_INSTRUCTIONS = [
-  "To write, return only the exact RAW file body. Do not wrap file content in WRITE/END markers, markdown fences or a JSON envelope. Preserve all body bytes, including its final newline.",
-  "If an authorized source fact is missing, request an offered observation or return outputProtocol.evidencePrefix + the specific missing fact + outputProtocol.suffix for the Execution Agent to resolve. No change is made by either frame.",
-  "Use abortPrefix for a refusal, inconsistent assignment, permission issue, or a change that cannot be made safely. Never put a refusal or request for information in the write body.",
-  "To decline, return outputProtocol.abortPrefix + a short reason + outputProtocol.suffix. A tool request uses the separately offered tool contract. Control frames must stand alone; only one optional final newline may follow their suffix.",
-  "An empty RAW response means an intentional empty file or range deletion when the assignment permits it. If responseFormat is declared, only file content must match it.",
+  "To write, return only the exact RAW file body, including its final newline. Never add WRITE/END markers, Markdown fences or a JSON envelope.",
+  "For a missing required fact, return outputProtocol.evidencePrefix + the specific missing fact + outputProtocol.suffix. This stops the write. The Execution Agent decides how to get evidence.",
+  "Use abortPrefix for refusal, conflicting instructions, missing permission or unsafe changes. Keep refusals and questions out of the body.",
+  "To decline, return outputProtocol.abortPrefix + a short reason + outputProtocol.suffix. Return control frames alone with at most one final newline after the suffix.",
+  "Empty RAW means an intentional empty file or range deletion when the assignment permits it. A declared responseFormat applies only to file content.",
 ].join("\n");
 
 /** The existing EA preparation catch turns this into a rejection before binding. */
@@ -33,22 +37,36 @@ export class FilePayloadAuthorDeclinedError extends Error {
   }
 }
 
-export function parseFilePayloadOutput(text: string, protocol: FilePayloadOutputProtocol): string {
+function parseLookup(body: string) {
+  if (body.length > 16_384) throw new Error("payload_model_output_invalid");
+  let record: Record<string, unknown>;
+  try { record = JSON.parse(body); }
+  catch { throw new Error("payload_model_output_invalid"); }
+  if (hasDuplicateJsonObjectMembers(body)) throw new Error("payload_model_output_invalid");
+  const action = record?.action;
+  if (action !== SEARCH_RESULT_TEXT_ACTION && action !== READ_RESULT_LINES_ACTION) throw new Error("payload_model_output_invalid");
+  const issues: ExecutionAgentDecisionValidationIssue[] = [];
+  const selection = parseResultLookupDecision(action, record, true, [], issues);
+  if (!selection || issues.length) throw new Error("payload_model_output_invalid");
+  return selection;
+}
+
+export function parseFilePayloadOutput(text: string, protocol: FilePayloadOutputProtocol) {
   if (!beginsFilePayloadControl(text)) {
     if (containsFrameBoundary(text, protocol)) throw new Error("payload_model_output_invalid");
     return text;
   }
   const framed = removeOptionalFinalNewline(text);
   const isAbort = framed.startsWith(protocol.abortPrefix);
-  const isTool = framed.startsWith(protocol.toolPrefix);
   const needsEvidence = framed.startsWith(protocol.evidencePrefix);
-  if (!isAbort && !isTool && !needsEvidence) throw new Error("payload_model_output_invalid");
+  const lookup = protocol.lookupPrefix && framed.startsWith(protocol.lookupPrefix);
+  if (!isAbort && !needsEvidence && !lookup) throw new Error("payload_model_output_invalid");
   if (!framed.endsWith(protocol.suffix)) throw new Error("payload_model_output_invalid");
   const prefixLength = framed.indexOf("\n") + 1;
   if (framed.length < prefixLength + protocol.suffix.length) throw new Error("payload_model_output_invalid");
   const body = framed.slice(prefixLength, -protocol.suffix.length);
   if (containsFrameBoundary(body, protocol)) throw new Error("payload_model_output_invalid");
-  if (isTool) throw new FilePayloadToolHandoff(body);
+  if (lookup) return parseLookup(body);
   const reason = body.trim();
   if (!reason || reason.length > 1024) throw new Error("payload_model_output_invalid");
   if (needsEvidence) throw new PayloadEvidenceRequiredError(reason);
@@ -56,11 +74,12 @@ export function parseFilePayloadOutput(text: string, protocol: FilePayloadOutput
 }
 
 function beginsFilePayloadControl(text: string): boolean {
-  return /^<<<(?:ABORT|TOOL|NEED_EVIDENCE)(?:\s|$)/.test(text);
+  return /^<<<(?:ABORT|TOOL|LOOKUP|NEED_EVIDENCE)(?:\s|$)/.test(text);
 }
 
 function containsFrameBoundary(body: string, protocol: FilePayloadOutputProtocol): boolean {
-  return Object.values(protocol).some((marker) => body.includes(marker.trim()));
+  // A stale or embedded lookup or retired TOOL request must never become file bytes.
+  return /<<<(?:TOOL|LOOKUP) [\da-f]{16}>>>/.test(body) || Object.values(protocol).some((marker) => body.includes(marker.trim()));
 }
 
 function removeOptionalFinalNewline(text: string): string {

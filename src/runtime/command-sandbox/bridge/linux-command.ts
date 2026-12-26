@@ -1,8 +1,8 @@
 import { lstat, rename } from "node:fs/promises";
 import { join } from "node:path";
-import type { SandboxCommandProcess } from "../../../plugin-contract/command-sandbox.js";
+import type { SandboxCommandProcess, SandboxExclusion } from "../../../plugin-contract/command-sandbox.js";
 import { startLinuxSandbox, verifyLinuxSandboxScratch } from "../linux/index.js";
-import { collectGuestChanges, type DirectoryChanges, type GuestChange, type InputFingerprint } from "./changes.js";
+import { collectGuestChanges, installedModulesStamp, type DirectoryChanges, type GuestChange, type InputFingerprint } from "./changes.js";
 import { trackGuestProjectFiles } from "./project-file-tracking.js";
 
 export async function linuxScratch(): Promise<string> {
@@ -17,13 +17,15 @@ export type IsolatedExecution = {
   command: string; relativeCwd: string; timeoutMs: number; signal: AbortSignal; trackProjectMutations?: boolean;
 };
 export type ChildWithChanges = Omit<SandboxCommandProcess, "completion"> & {
-  completion: Promise<{exitCode: number | null; timedOut?: true; changes: GuestChange[]; omitted: number; directories?: DirectoryChanges}>;
+  completion: Promise<{exitCode: number | null; timedOut?: true; changes: GuestChange[]; omitted: number;
+    exclusions?: SandboxExclusion[]; directories?: DirectoryChanges}>;
 };
 
 export async function runLinuxCopy(
   directory: string, baseline: ReadonlyMap<string, InputFingerprint>, npmDirectory: string | undefined,
   request: IsolatedExecution, directories: ReadonlySet<string>,
 ): Promise<ChildWithChanges> {
+  let installedModules: string | undefined;
   if (npmDirectory) {
     const install = await startLinuxSandbox({
       directory: npmDirectory, relativeCwd: ".",
@@ -43,6 +45,7 @@ export async function runLinuxCopy(
       if (!meta.isDirectory() || meta.isSymbolicLink()) throw new Error("sandbox_npm_install_output");
       // Move the directory itself. Only the guest ever follows package links inside it.
       await rename(modules, join(directory, "node_modules"));
+      installedModules = await installedModulesStamp(directory, request.signal);
     }
   }
   request.signal.throwIfAborted();
@@ -55,7 +58,7 @@ export async function runLinuxCopy(
     if (request.signal.aborted || result.timedOut || result.exitCode === null)
       return { ...result, changes: [], omitted: 0 };
     const originalDirectories = request.trackProjectMutations ? directories : undefined;
-    return { ...result, ...await collectGuestChanges(directory, baseline, request.signal, tracking, originalDirectories) };
+    return { ...result, ...await collectGuestChanges(directory, baseline, request.signal, tracking, originalDirectories, installedModules) };
   }).finally(() => tracking?.close());
   return { ...child, completion };
 }

@@ -3,6 +3,25 @@ import { applyTextDirection, renderMarkdown } from "../lib/text-format.js";
 export function createConversationReasoning({ documentRoot = document } = {}) {
   const expandedMessages = new Set();
   const renderedMessages = new Map();
+  const reducedMotion = documentRoot.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)");
+
+  function capturePreviewTop({ details, content, text }) {
+    if (!text || details.open || reducedMotion?.matches) return;
+    if (typeof content.animate !== "function") return;
+    return content.offsetTop;
+  }
+
+  function animatePreviewShift(binding, previousTop) {
+    if (previousTop === undefined) return;
+    // The bottom-aligned body moves up only when new lines overflow the preview.
+    const shift = previousTop - binding.content.offsetTop;
+    if (shift <= 0) return;
+    const distance = Math.min(shift, binding.summary.clientHeight / 2);
+    binding.animation = binding.content.animate([
+      { transform: `translateY(${distance}px)` },
+      { transform: "translateY(0)" },
+    ], { duration: 150, easing: "ease-out" });
+  }
 
   function beginRender(messages) {
     renderedMessages.clear();
@@ -29,6 +48,7 @@ export function createConversationReasoning({ documentRoot = document } = {}) {
     updateNode(message);
     details.addEventListener("toggle", () => {
       if (renderedMessages.get(message.id) !== binding) return;
+      binding.animation?.cancel();
       content.inert = !details.open;
       if (details.open) expandedMessages.add(message.id);
       else expandedMessages.delete(message.id);
@@ -41,12 +61,15 @@ export function createConversationReasoning({ documentRoot = document } = {}) {
     if (!binding) return false;
     const text = message.thinkingText || "";
     if (binding.text === text) return false;
+    binding.animation?.cancel();
+    const previousTop = capturePreviewTop(binding);
     binding.text = text;
     binding.details.hidden = !text;
     binding.summary.setAttribute("aria-label", text);
     applyTextDirection(binding.content, text);
     binding.content.innerHTML = renderMarkdown(text);
     binding.content.inert = !binding.details.open;
+    animatePreviewShift(binding, previousTop);
     return true;
   }
 

@@ -270,7 +270,6 @@ describe("registered tool prepared rejection events", () => {
       );
       expect(result).toMatchObject({
         outcome: "succeeded",
-        observedEffect: "mutation",
       });
       expect(result.exactResult).toEqual({
         kind: "registered_tool_execution_result_v1",
@@ -318,7 +317,6 @@ function expectInvocationRejection(
   };
   expect(result).toEqual({
     outcome: "failed",
-    observedEffect: "none",
     failureOutcomeFingerprint:
       createRegisteredToolWorkerFailureOutcomeFingerprint(exactResult),
     exactResult,
@@ -328,7 +326,6 @@ function expectInvocationRejection(
 function expectCanonicalRejection(result: unknown) {
   expect(result).toEqual({
     outcome: "failed",
-    observedEffect: "none",
     failureOutcomeFingerprint: null,
     exactResult: {
       kind: "runtime_capability_rejection_v1",

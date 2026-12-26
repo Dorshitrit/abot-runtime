@@ -79,6 +79,7 @@ test.each(scenarios)("SUPER restores $label without selection, reads or reauthor
         return { text: content, meta: {} };
       }
       if (input.modelStep === "supervisor.response") {
+        expect(capsules(input, "runtime_child_result")).toHaveLength(1);
         const result = capabilityResults(input).find(({ capabilityId }) => capabilityId === scenario.action);
         expect(result).toMatchObject({ capabilityId: scenario.action, outcome: succeeded ? "succeeded" : "failed" });
         if (scenario.concurrentEdit)
@@ -93,9 +94,20 @@ test.each(scenarios)("SUPER restores $label without selection, reads or reauthor
       const phase = supervisorFormatName(input);
       if (phase === "supervisor_fused_routing") {
         expect(JSON.stringify(input.format)).not.toContain('"author_skill"');
-        return { text: decision({ action: "invoke_role", roleId: "worker", objective: "Prepare the requested personal Skill change.", workingDirectory: ".", workerCapabilityScope: { catalogGroupIds: ["knowledge"] } }), meta: {} };
+        return { text: decision({ action: "invoke_role", roleId: "worker", objective: "Prepare the requested personal Skill change.", workerCapabilityScope: { catalogGroupIds: ["knowledge"] } }), meta: {} };
       }
       if (phase === "supervisor_decision" || phase === "supervisor_resume_skill_routing") {
+        if (rawCalls) {
+          expect(++routeCalls).toBe(2);
+          expect(phase).toBe("supervisor_decision");
+          expect(JSON.stringify(input.format)).not.toContain('"author_skill"');
+          expect(JSON.stringify(input.format)).toContain('"invoke_role"');
+          expect(capabilityResults(input)).toEqual([expect.objectContaining({
+            capabilityId: scenario.action, outcome: succeeded ? "succeeded" : "failed",
+          })]);
+          expect(capsules(input, "runtime_child_result")).toHaveLength(1);
+          return { text: decision({ action: "respond" }), meta: {} };
+        }
         if (phase === "supervisor_resume_skill_routing") selectionCalls += 1;
         expect(++routeCalls).toBe(1);
         expect(capsules(input, "runtime_child_result")).toContainEqual(expect.objectContaining({ roleId: "worker" }));
@@ -181,9 +193,9 @@ test.each(scenarios)("SUPER restores $label without selection, reads or reauthor
   expect(rawCalls).toBe(1);
   expect(selectionCalls).toBe(2);
   expect(authoringCalls).toBe(1);
-  expect(routeCalls).toBe(1);
+  expect(routeCalls).toBe(2);
   expect(base.invoke.mock.calls.slice(beforeRestart).map(([input]) => input.modelStep))
-    .toEqual(["supervisor.response"]);
+    .toEqual(["supervisor.decision", "supervisor.response"]);
   expect(base.invokeRaw).not.toHaveBeenCalled();
   expect(readEvents()).toHaveLength(original ? 2 : 1);
   const resumedEvents = events.slice(beforeRestartEvents);

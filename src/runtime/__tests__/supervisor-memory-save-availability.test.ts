@@ -13,8 +13,8 @@ afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
 const diagnostic = { requestId: "memory-recall-request", modelStep: "supervisor.decision" as const };
 const builders = [
-  ["compact gate", (request: RequestExecutionScope) => buildSupervisorProcedureGateInput(request, { diagnostic })],
-  ["full decision", (request: RequestExecutionScope) => buildSupervisorDecisionInput(request, {
+  ["gate", (request: RequestExecutionScope) => buildSupervisorProcedureGateInput(request, { diagnostic })],
+  ["decision", (request: RequestExecutionScope) => buildSupervisorDecisionInput(request, {
     diagnostic, toolResults: { sourceRevision: 0, results: [] },
   })],
 ] as const;
@@ -34,20 +34,23 @@ function fixture(prompt = "Remember that I prefer concise explanations.") {
   return { ...harness, memory, request };
 }
 
-test.each(builders)("%s projects active save availability without changing schema, user intent, or invoking memory", (_phase, buildInput) => {
+test.each(builders)("%s projects active save availability without changing schema, user intent, or invoking memory", (phase, buildInput) => {
   for (const prompt of ["Remember that I prefer concise explanations.", "Explain why the sky appears blue."]) {
     const f = fixture(prompt);
     const baseline = buildInput(deriveTestRequestExecutionScope(f.request, { longTermMemory: undefined }));
     const active = buildInput(f.request);
-    const guidance = buildSupervisorMemoryAvailabilityInstructions(f.memory).join("\n");
-    expect(guidance.length).toBeGreaterThan(0);
+    const guidance = buildSupervisorMemoryAvailabilityInstructions(f.memory, phase).join("\n");
+    const inactive = buildSupervisorMemoryAvailabilityInstructions(undefined, phase).join("\n");
+    expect(guidance).toContain("Core memory is on.");
+    expect(guidance).toContain(phase === "gate" ? "direct reply for app assessment" : "without a confirmed write");
+    expect(baseline.context.messages.filter(({ content }) => content.includes(inactive))).toHaveLength(1);
     expect(active.format).toEqual(baseline.format);
     expect(active.context.messages.map(({ role }) => role)).toEqual(baseline.context.messages.map(({ role }) => role));
     expect(active.context.messages.filter(({ role }) => role === "user")).toEqual([{ role: "user", content: prompt }]);
     expect(active.context.selectedHistoryMessageIds).toEqual(baseline.context.selectedHistoryMessageIds);
     expect(active.context.messages.filter(({ content }) => content.includes(guidance))).toHaveLength(1);
     expect(active.context.messages.map((message) => ({
-      ...message, content: message.content.replace(`\n${guidance}`, ""),
+      ...message, content: message.content.replace(`\n${guidance}`, `\n${inactive}`),
     }))).toEqual(baseline.context.messages);
     expect(f.gatewayInvoke).not.toHaveBeenCalled();
     expect(f.getAdapters).not.toHaveBeenCalled();
@@ -58,13 +61,25 @@ test.each(builders)("%s projects active save availability without changing schem
   }
 });
 
-test.each(builders)("%s omits save availability for absent, disabled, or learning-free services", (_phase, buildInput) => {
+test.each(builders)("%s scopes tool guidance to the phase when core learning is unavailable", (phase, buildInput) => {
   const f = fixture();
   const inactive = [undefined, { ...f.memory, enabled: false }, { ...f.memory, learning: undefined }];
   const baseline = buildInput(deriveTestRequestExecutionScope(f.request, { longTermMemory: undefined }));
   for (const memory of inactive) {
-    expect(buildSupervisorMemoryAvailabilityInstructions(memory)).toEqual([]);
+    const guidance = buildSupervisorMemoryAvailabilityInstructions(memory, phase).join("\n");
+    expect(guidance).not.toContain("Core memory is on.");
+    expect(guidance).not.toContain("app assessment");
+    if (phase === "gate") {
+      expect(guidance).toContain("requires action");
+      expect(guidance).toContain("Leave plans, promises and results for later.");
+      expect(guidance).not.toContain("personal notes");
+    } else {
+      expect(guidance).toContain("use the requested destination");
+      expect(guidance).toContain("matching successful tool write");
+      expect(guidance).toContain("When no storage option exists");
+    }
     const input = buildInput(deriveTestRequestExecutionScope(f.request, { longTermMemory: memory }));
     expect(input).toEqual(baseline);
+    expect(input.context.messages.filter(({ content }) => content.includes(guidance))).toHaveLength(1);
   }
 });

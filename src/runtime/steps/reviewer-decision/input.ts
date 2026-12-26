@@ -20,7 +20,6 @@ import type { RequestExecutionSeed } from "../../request/contracts.js";
 import {
   REVIEWER_DECISION_MODEL_STEP,
   REVIEWER_COMPLETION_TARGET_MAX_LENGTH,
-  REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH,
   REVIEWER_ITEM_SUMMARY_MAX_LENGTH,
   REVIEWER_KIND_MAX_LENGTH,
   REVIEWER_MAX_EVIDENCE,
@@ -33,6 +32,7 @@ import {
   type ReviewerDecisionDiagnosticContext,
   type ReviewerDecisionValidationIssue,
   type ReviewerEvidence,
+  type ReviewerFileWrites,
   type ReviewerFact,
   type ReviewerReviewSnapshot,
   type ReviewerSubject,
@@ -75,6 +75,7 @@ export function buildReviewerDecisionInput(
     diagnostic?: ReviewerDecisionDiagnosticContext;
     budget?: RequestContextBudget;
     contentBudget: ReviewerContentBudget;
+    fileWrites?: ReviewerFileWrites;
     skillGuidanceMessages?: readonly ChatMessage[];
   }>,
 ): {
@@ -110,6 +111,7 @@ export function buildReviewerDecisionInput(
   const parts = createReviewerDecisionInputParts(request, {
     call: options.call,
     snapshot,
+    fileWrites: options.fileWrites,
     skillGuidanceMessages: options.skillGuidanceMessages,
   });
   const context = projectRequestContext({
@@ -169,6 +171,7 @@ export function assessReviewerDecisionInputBudget(
     call: RoleCallFrame;
     snapshot: ReviewerReviewSnapshot;
     budget: RequestContextBudget;
+    fileWrites?: ReviewerFileWrites;
     skillGuidanceMessages?: readonly ChatMessage[];
   }>,
 ): RequestMessagesBudgetAssessment {
@@ -377,9 +380,9 @@ function parseEvidence(
       record,
       [
         "evidenceRef",
+        ...(record.attempt === undefined ? [] : ["attempt"]),
         "kind",
         "outcome",
-        "effect",
         "subjectRefs",
         "summary",
         ...(record.references === undefined ? [] : ["references"]),
@@ -394,6 +397,7 @@ function parseEvidence(
       issues,
     );
     const kind = parseKind(record.kind, `${path}.kind`, issues);
+    const attempt = parseEvidenceAttempt(record.attempt, `${path}.attempt`, issues);
     const outcome =
       record.outcome === "succeeded" || record.outcome === "failed"
         ? record.outcome
@@ -401,18 +405,6 @@ function parseEvidence(
     if (!outcome) {
       issues.push(
         issue("reviewer_snapshot_evidence_outcome_invalid", `${path}.outcome`),
-      );
-    }
-    const effect =
-      record.effect === "none" ||
-      record.effect === "observation" ||
-      record.effect === "mutation" ||
-      record.effect === "indeterminate"
-        ? record.effect
-        : undefined;
-    if (!effect) {
-      issues.push(
-        issue("reviewer_snapshot_evidence_effect_invalid", `${path}.effect`),
       );
     }
     const linkedSubjects = parseKnownReferenceArray(
@@ -432,12 +424,12 @@ function parseEvidence(
       `${path}.content`,
       issues,
     );
-    if (evidenceRef && kind && outcome && effect && summary) {
+    if (evidenceRef && kind && outcome && summary) {
       evidence.push({
         evidenceRef,
+        ...(attempt ? { attempt } : {}),
         kind,
         outcome,
-        effect,
         subjectRefs: linkedSubjects,
         summary,
         ...(references ? { references } : {}),
@@ -452,6 +444,23 @@ function parseEvidence(
     issues,
   );
   return evidence;
+}
+
+function parseEvidenceAttempt(
+  value: unknown,
+  path: string,
+  issues: ReviewerDecisionValidationIssue[],
+): ReviewerEvidence["attempt"] {
+  if (value === undefined) return undefined;
+  const record = asRecord(value);
+  if (record) exactKeys(record, ["callId", "invocationAttempt"], path, issues);
+  const callId = parseReference(record?.callId, `${path}.callId`, issues);
+  const invocationAttempt = record?.invocationAttempt;
+  if (typeof invocationAttempt !== "number" || !Number.isSafeInteger(invocationAttempt) || invocationAttempt < 1) {
+    issues.push(issue("reviewer_snapshot_attempt_invalid", path));
+    return undefined;
+  }
+  return callId ? { callId, invocationAttempt } : undefined;
 }
 
 function parseEvidenceReferences(
@@ -504,11 +513,7 @@ function parseOptionalContent(
   issues: ReviewerDecisionValidationIssue[],
 ): string | undefined {
   if (value === undefined) return undefined;
-  if (
-    typeof value !== "string" ||
-    value.trim().length === 0 ||
-    value.length > REVIEWER_EVIDENCE_CONTENT_MAX_LENGTH
-  ) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     issues.push(issue("reviewer_snapshot_content_invalid", path));
     return undefined;
   }

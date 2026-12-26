@@ -77,6 +77,7 @@ export function buildRuntimeFilesystemScopeMessage(
     )
   )
     return undefined;
+  const root = input.scope.relativeModelPaths ? "relativeRoot" : "agentWorkRoot";
   return markInvocationContextMessage({
     role: "system" as const,
     content: JSON.stringify({
@@ -89,9 +90,9 @@ export function buildRuntimeFilesystemScopeMessage(
       workingDirectory: input.workingDirectory ?? null,
       applicability: {
         canSelectWorkingDirectory: input.canSelectWorkingDirectory === true,
-        relativePathBase: input.scope.relativeModelPaths
-          ? "relativeRoot_plus_canonical_workingDirectory"
-          : "agentWorkRoot_plus_canonical_workingDirectory",
+        relativePathBase: input.workingDirectory || input.canSelectWorkingDirectory
+          ? `${root}_plus_canonical_workingDirectory`
+          : root,
         absolutePathSyntax: "runtime_host",
         allowedLocations: "defined_and_validated_by_each_operation",
         pathControls: projectRuntimePathControls(input.capabilities ?? []),

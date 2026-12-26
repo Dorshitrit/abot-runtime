@@ -124,7 +124,6 @@ test.each(["EA", "SUPER"] as const)(
     expect(projected!.receipt).toMatchObject({
       executionId: f.result.executionId,
       outcome: f.result.outcome,
-      observedEffect: f.result.observedEffect,
     });
     expect(projected!.receipt).not.toHaveProperty("summary");
     expect(JSON.stringify(projected)).not.toContain(content);

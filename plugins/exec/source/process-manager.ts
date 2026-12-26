@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { confirmedSandboxProjectWrites, type PluginCommandSandbox, type RuntimeToolPathResolver, type SandboxCommandProcess, type SandboxWorkspaceReceipt } from "../../../src/plugin-sdk/index.js";
 import { startCommandProcess } from "./command-process.js";
+import { completedWorkspaceReceipt, isWithheldSandboxWriteback, withheldWorkspaceReceipt } from "./sandbox-diagnostics.js";
+import { ExecProcessSlots } from "./process-slots.js";
 import { ExecTerminalDelivery } from "./terminal-delivery.js";
 import { createExecProcessOutput } from "./process-output.js";
 import { createExecOutputStore } from "./output-store.js";
@@ -16,8 +18,6 @@ import {
 import { ExecPluginError } from "./errors.js";
 import { assertSupportedShell } from "./shell-platform.js";
 import type { ExecProcessSnapshot, ExecTerminationReason } from "./types.js";
-
-const MAX_ACTIVE_PROCESSES_PER_SCOPE = 4;
 
 type ManagedExecProcess = {
   processId: string;
@@ -32,6 +32,7 @@ type ManagedExecProcess = {
   changeSetId?: string;
   appliedFiles?: number;
   workspace?: SandboxWorkspaceReceipt;
+  sandboxWritebackWithheld?: true;
   terminationReason?: ExecTerminationReason;
   settlePromise: Promise<void>;
   resolveSettled: () => void;
@@ -55,7 +56,9 @@ export type ExecProcessManager = Readonly<{
       idleTimeoutMs: number;
       hardTimeoutMs: number;
       abortSignal?: AbortSignal;
+      disposalSignal?: AbortSignal;
       pathResolver?: RuntimeToolPathResolver;
+      beforeStart?: () => Promise<void>;
       onDisposed?: (processId: string) => void;
       onStarted?: (processId: string, settled: Promise<void>) => void;
     }>,
@@ -94,7 +97,7 @@ export function createExecProcessManager(
   sandbox?: PluginCommandSandbox,
 ): ExecProcessDeliveryManager {
   const processes = new Map<string, ManagedExecProcess>();
-  const opening = new Map<string, number>();
+  const slots = new ExecProcessSlots();
 
   const unknownProcess = (): ExecPluginError =>
     new ExecPluginError(
@@ -106,11 +109,6 @@ export function createExecProcessManager(
     processes.delete(managed.processId);
     managed.onDisposed?.(managed.processId);
   };
-
-  const activeProcessCount = (scope: string): number =>
-    [...processes.values()].filter(
-      (managed) => managed.scope === scope && !managed.settled,
-    ).length + (opening.get(scope) ?? 0);
 
   const requestTermination = (
     managed: ManagedExecProcess,
@@ -199,6 +197,7 @@ export function createExecProcessManager(
         ...(managed.changeSetId ? { changeSetId: managed.changeSetId } : {}),
         ...(managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {}),
         ...(managed.workspace ? { workspace: managed.workspace } : {}),
+        ...(managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: true as const } : {}),
         ...output,
         ...(managed.terminationReason
           ? { terminationReason: managed.terminationReason }
@@ -262,46 +261,41 @@ export function createExecProcessManager(
   return Object.freeze({
     async start(params) {
       if (!sandbox) await assertSupportedShell();
-      if (activeProcessCount(params.scope) >= MAX_ACTIVE_PROCESSES_PER_SCOPE) {
-        throw new ExecPluginError(
-          "exec_process_limit_reached",
-          `The session already has ${MAX_ACTIVE_PROCESSES_PER_SCOPE} active exec processes.`,
-        );
-      }
-      opening.set(params.scope, (opening.get(params.scope) ?? 0) + 1);
       const processId = `exec_${randomUUID()}`;
+      const slot = await slots.acquire(params);
       let output: ManagedExecProcess["output"];
       let child: SandboxCommandProcess;
       try {
+        slot.assertLive();
+        if (params.beforeStart) await params.beforeStart();
         await store.cleanupExpired();
         output = await createExecProcessOutput(
           store,
           execOutputOwner(params.scope, processId),
         );
-        if (params.abortSignal?.aborted) {
-          await output.dispose();
-          params.abortSignal.throwIfAborted();
-        }
         try {
+          slot.assertLive();
+          const timeoutMs = slot.remainingMs(params.hardTimeoutMs);
+          if (!timeoutMs) throw new ExecPluginError("exec_hard_timeout", "The exec deadline expired before startup.");
           child = await startCommandProcess({
             command: params.shellCommand,
             cwd: params.cwd,
-            timeoutMs: params.hardTimeoutMs,
-            ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+            timeoutMs,
+            ...(slot.signal ? { signal: slot.signal } : {}),
           }, sandbox, params.pathResolver);
         } catch (error) {
           await output.dispose();
           throw error;
         }
-      } finally {
-        const count = opening.get(params.scope)! - 1;
-        if (count) opening.set(params.scope, count);
-        else opening.delete(params.scope);
+      } catch (error) {
+        slot.release();
+        throw error;
       }
       let resolveSettled: () => void = () => undefined;
       const settlePromise = new Promise<void>((resolve) => {
         resolveSettled = resolve;
       });
+      void settlePromise.then(slot.release);
       const managed: ManagedExecProcess = {
         processId,
         scope: params.scope,
@@ -320,7 +314,6 @@ export function createExecProcessManager(
         ...(params.onDisposed ? { onDisposed: params.onDisposed } : {}),
       };
       processes.set(managed.processId, managed);
-      params.onStarted?.(managed.processId, managed.settlePromise);
 
       output.attach(
         child,
@@ -336,14 +329,20 @@ export function createExecProcessManager(
           await streamsDrained;
           if (sandbox) managed.appliedFiles = confirmedSandboxProjectWrites(result);
           managed.changeSetId = result.changeSetId;
-          managed.workspace = result.workspace;
+          if (result.workspace) managed.workspace = completedWorkspaceReceipt(result.workspace, Boolean(sandbox));
           return settle(managed, result.exitCode ?? -1, result.timedOut ? "hard_timeout" : "completed");
         },
-        () => settle(managed, -1, sandbox ? "sandbox_failed" : "spawn_failed"),
+        (error: unknown) => {
+          if (sandbox && isWithheldSandboxWriteback(error)) {
+            managed.sandboxWritebackWithheld = true;
+            managed.workspace = withheldWorkspaceReceipt(error);
+          }
+          return settle(managed, -1, sandbox ? "sandbox_failed" : "spawn_failed");
+        },
       );
       managed.hardTimeout = setTimeout(
         () => requestTermination(managed, "hard_timeout"),
-        params.hardTimeoutMs,
+        slot.remainingMs(params.hardTimeoutMs),
       );
       managed.hardTimeout.unref?.();
       scheduleIdleTimeout(managed, params.idleTimeoutMs);
@@ -357,13 +356,23 @@ export function createExecProcessManager(
         }
       }
 
+      try {
+        if (params.disposalSignal?.aborted) requestTermination(managed, "aborted");
+        if (!managed.terminationReason) params.onStarted?.(managed.processId, managed.settlePromise);
+      } catch (error) {
+        requestTermination(managed, "aborted");
+        await managed.settlePromise;
+        throw error;
+      }
       if (
         params.yieldAfterMs === null ||
         params.yieldAfterMs >= params.hardTimeoutMs
       ) {
         await managed.settlePromise;
       } else {
-        await waitForSettlement(managed, params.yieldAfterMs);
+        await waitForSettlement(managed, slot.remainingMs(params.yieldAfterMs));
+        // A cancelled startup has no live request to consume a running handle.
+        if (managed.terminationReason === "aborted") await managed.settlePromise;
       }
       return peekSnapshot(managed);
     },
@@ -426,6 +435,7 @@ export function createExecProcessManager(
           ...(managed.changeSetId ? { changeSetId: managed.changeSetId } : {}),
           ...(managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {}),
           ...(managed.workspace ? { workspace: managed.workspace } : {}),
+          ...(managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: true as const } : {}),
           ...managed.output.checkpoint(),
           ...(managed.terminationReason
             ? { terminationReason: managed.terminationReason }

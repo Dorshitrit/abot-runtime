@@ -51,7 +51,7 @@ test("tool rejects incompatible explicit controls at create/update and accepts i
   for (const reasoningMode of ["off", "server-default", "budget"]) {
     const result = await f.create({ reasoningMode,
       ...(reasoningMode === "budget" ? { reasoningBudgetTokens: 128 } : {}) });
-    expect(result).toMatchObject({ ok: false, producedNewInformation: false });
+    expect(result).toMatchObject({ ok: false });
     expect(result.error).toContain("reasoning_budget_unsupported");
     expect(await f.scheduler.list()).toEqual([]);
   }

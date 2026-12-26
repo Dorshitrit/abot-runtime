@@ -19,16 +19,20 @@ export function resolveModelStepCompactionGenerationSources(params: Readonly<{
   inherited?: SemanticCompactionCheckpoint;
   newSources: readonly SemanticCompactionSource[];
   recompactFromSources?: true;
+  continueAfterOutputCutoff?: boolean;
 }>): CompactionGenerationSources {
   if (params.recompactFromSources) {
     const evidence = params.previous ?? params.inherited;
+    const sources = materializeRecompactionSources(params.store, evidence, params.newSources);
+    // Validate the original bytes even when the same decision can resume its
+    // checkpoint. Only uncovered evidence needs another pass through the model.
+    if (params.continueAfterOutputCutoff && params.previous) {
+      const uncovered = sources.slice(params.previous.sourceDigests.length);
+      if (uncovered.length) return { previous: params.previous, sources: uncovered };
+    }
     return {
       ...(evidence ? { requiresFullCoverage: true } : {}),
-      sources: materializeRecompactionSources(
-        params.store,
-        evidence,
-        params.newSources,
-      ),
+      sources,
     };
   }
   if (params.previous) {

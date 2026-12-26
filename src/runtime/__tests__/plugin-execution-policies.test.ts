@@ -1,5 +1,5 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -8,6 +8,7 @@ import { loadConfiguredRuntimePlugins, runtimePluginsToToolModules } from "../pl
 import { projectManifestRuntimeContract } from "../plugins/manifest-projection.js";
 import { parseToolDefinition } from "../../capabilities/tool-definition-validator.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { restrictToolRegistryToRequestMode } from "../capabilities/request-permission-tool-registry.js";
 import { ABOT_RUNTIME_EXTENSION } from "../../plugin-contract/manifest.js";
 import { REQUEST_EXECUTION_POLICY_IDS, DEFAULT_REQUEST_EXECUTION_POLICY_ID,
   isRequestExecutionPolicyId } from "../../shared/request-execution-policy.js";
@@ -85,12 +86,22 @@ test("preserves arbitrary plugin route metadata through projection, loading and 
   expect(Object.isFrozen(registry.getDefinition("route_probe")!.executionPolicies)).toBe(true);
 });
 
-test.each([
-  ["document-reader", ["execution-agent-v1"]],
-  ["filesystem", ["supervisor-worker-v1"]],
-  ["filesystem-ea", ["execution-agent-v1"]],
-  ["system", ["execution-agent-v1"]],
-] as const)("bundled %s declares its supported route in the manifest", (id, policies) => {
-  const raw = JSON.parse(readFileSync(join(process.cwd(), "plugins", id, "plugin.json"), "utf8"));
-  expect(parseAgentPluginManifest(raw, id).extensions[ABOT_RUNTIME_EXTENSION].executionPolicies).toEqual(policies);
+test("bundled system declares its supported route in the manifest", () => {
+  const raw = JSON.parse(readFileSync(join(process.cwd(), "plugins", "system", "plugin.json"), "utf8"));
+  expect(parseAgentPluginManifest(raw, "system").extensions[ABOT_RUNTIME_EXTENSION].executionPolicies)
+    .toEqual(["execution-agent-v1"]);
+});
+
+test("retired file plugins are absent and exec is discoverable on both routes", async () => {
+  for (const id of ["filesystem-ea", "filesystem", "document-reader"]) {
+    expect(existsSync(join(process.cwd(), "plugins", id, "plugin.json"))).toBe(false);
+  }
+  const config = loadPublicRuntimeConfig(["exec"]);
+  const registry = createConfiguredToolRegistry(config, runtimePluginsToToolModules(loadConfiguredRuntimePlugins(config)));
+  for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
+    const scoped = restrictToolRegistryToRequestMode(registry, "full_plus", undefined, policy);
+    expect(scoped.listDefinitions().map(tool => tool.name).sort()).toEqual(["exec", "exec_cancel", "exec_wait"]);
+    const operations = (await scoped.discoverOperations!()).flatMap(tool => tool.contract.operations.map(op => op.operationId));
+    expect(operations.sort()).toEqual(["cancel_process", "execute_command", "wait_for_process"]);
+  }
 });

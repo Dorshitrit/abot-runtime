@@ -53,8 +53,8 @@ describe("declarative plugin execution policies", () => {
     expect(prepare.mock.calls[0]![0].map(({ definition }) => definition.name)).toEqual(["alpha"]);
   });
 
-  test.each(["system", "document-reader"])("bundled %s is available only to EA, including direct execution rejection for SUPER", async plugin => {
-    const config = loadPublicRuntimeConfig([plugin]);
+  test("bundled system is available only to EA, including direct execution rejection for SUPER", async () => {
+    const config = loadPublicRuntimeConfig(["system"]);
     const modules = runtimePluginsToToolModules(loadConfiguredRuntimePlugins(config));
     const source = createConfiguredToolRegistry(config, modules);
     const ea = restrictToolRegistryToRequestMode(source, "full_plus", undefined, EA);

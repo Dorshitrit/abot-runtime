@@ -16,7 +16,6 @@ const source: AuditorCapabilityEvidence[] = ids.map((executionId) => ({
   capabilityId: "fixture.observe",
   declaredEffect: "observation",
   outcome: "succeeded",
-  observedEffect: "observation",
   assessment: { content: `Observed ${executionId}.` },
   adapterResult: {
     kind: "generic_capability_result_v1",
@@ -45,7 +44,6 @@ function assignment(selectedIds = ids.slice(0, 1)): AuditorAssignment {
       capabilityId: entry.capabilityId,
       declaredEffect: entry.declaredEffect,
       outcome: entry.outcome,
-      observedEffect: entry.observedEffect,
       summaryPreview: {
         text: entry.assessment!.content,
         originalChars: entry.assessment!.content.length,

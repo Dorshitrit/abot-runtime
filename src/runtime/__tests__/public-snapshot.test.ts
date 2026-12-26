@@ -385,7 +385,7 @@ describe("public snapshot builder and verifier", () => {
     const root = await mkdtemp(join(tmpdir(), "abot-public-gitignore-test-"));
     temporaryRoots.push(root);
     const nestedPublicPaths = [
-      "plugins/code-outline/skills/code-outline/SKILL.md",
+      "plugins/local-search/skills/local_search_skill/SKILL.md",
       "plugins/memory/src/index.cjs",
       "src/sessions/session-service.ts",
       "src/workspace/files.ts",

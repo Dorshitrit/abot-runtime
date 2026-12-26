@@ -31,7 +31,7 @@ afterEach(() => resetDebugLoggerConfig());
 type Fixture = Awaited<ReturnType<typeof createControlsEvidenceFixture>>;
 type Settlement = Pick<
   RoleCapabilityExecution,
-  "declaredEffect" | "outcome" | "observedEffect"
+  "declaredEffect" | "outcome"
 > & { rawOk: boolean; mutationEvidence?: boolean };
 const exactOutput = "  Plugin reports its operation succeeded.\n";
 
@@ -68,7 +68,6 @@ async function settle(fixture: Fixture, settlement: Settlement) {
     callId: call.callId,
     executionId: execution.executionId,
     outcome: settlement.outcome,
-    observedEffect: settlement.observedEffect,
     summary: exactOutput,
     exactResult,
   });
@@ -104,7 +103,6 @@ function toolResult(messages: readonly ChatMessage[]) {
 const missingMutationEvidence: Settlement = {
   declaredEffect: "mutation",
   outcome: "failed",
-  observedEffect: "none",
   rawOk: true,
 };
 
@@ -114,25 +112,22 @@ describe("EA canonical execution result consistency", () => {
     {
       declaredEffect: "observation",
       outcome: "succeeded",
-      observedEffect: "observation",
       rawOk: true,
     },
     {
       declaredEffect: "mutation",
       outcome: "succeeded",
-      observedEffect: "mutation",
       rawOk: true,
       mutationEvidence: true,
     },
     {
       declaredEffect: "mutation",
       outcome: "failed",
-      observedEffect: "mutation",
       rawOk: false,
       mutationEvidence: true,
     },
   ])(
-    "projects $outcome/$observedEffect consistently without replacing raw claims",
+    "projects $outcome for $declaredEffect consistently without replacing raw claims",
     async (settlement) => {
       const fixture = await createControlsEvidenceFixture();
       const { executionId, exactResult } = await settle(fixture, settlement);
@@ -144,6 +139,7 @@ describe("EA canonical execution result consistency", () => {
       );
       expect(head.state.capabilityExecutions[0]).not.toHaveProperty("assessment");
       expect(canonical).not.toHaveProperty("summary");
+      expect(canonical).not.toHaveProperty("observedEffect");
       const controls = projectSelectedControlsEvidence({
         requestId: fixture.request.requestId,
         head,
@@ -186,7 +182,6 @@ describe("EA canonical execution result consistency", () => {
             executionId,
             capabilityId: canonical.capabilityId,
             outcome: canonical.outcome,
-            observedEffect: canonical.observedEffect,
             adapterResult: exactResult,
           },
         });
@@ -238,7 +233,7 @@ describe("EA canonical execution result consistency", () => {
     }
   });
 
-  test.each(["outcome", "observedEffect", "assessment"] as const)(
+  test.each(["outcome", "assessment"] as const)(
     "rejects a settled record with invalid canonical %s instead of trusting raw ok",
     async (field) => {
       const fixture = await createControlsEvidenceFixture();
@@ -294,7 +289,6 @@ describe("EA canonical execution result consistency", () => {
     expect(receipt).not.toHaveProperty("summary");
     expect(receipt).toMatchObject({
       outcome: "failed",
-      observedEffect: "none",
       adapterResult: exactResult,
     });
   });

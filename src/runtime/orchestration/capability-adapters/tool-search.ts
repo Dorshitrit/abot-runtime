@@ -1,4 +1,5 @@
-import type { ToolAvailabilityEntry } from "../../../capabilities/tool-types.js";
+import type { DiscoveryTool } from "../../capabilities/tool-availability.js";
+import { CoreCatalogGroup } from "../../../capabilities/tool-catalog-groups.js";
 import { TOOL_QUERY_MAX_LENGTH, TOOL_SEARCH_RESULT_LIMIT } from "../role-calls/capability-discovery.js";
 import type { CapabilityDescriptor } from "./index.js";
 
@@ -18,7 +19,7 @@ function terms(text: string): string[] {
 
 type SearchEntry = {
   tool: CapabilityDescriptor;
-  metadata?: ToolAvailabilityEntry;
+  metadata?: DiscoveryTool;
   action: string;
   score: number;
   matchesSubject: boolean;
@@ -45,18 +46,16 @@ function wordForms(word: string): SearchTerm {
   return [...forms, ...singulars.filter(base => base && !connectingWords.has(base) && regularPlural(base) === word)];
 }
 
-/** The same source keywords we advertise must work as catalog queries. */
-export function discoverySource(tool: CapabilityDescriptor, entry: ToolAvailabilityEntry): string {
-  return tool.effect === "observation" && tool.runtimePathControlIds?.length ? "local files" : entry.pluginName ?? entry.toolName;
+function toolNames(tool: CapabilityDescriptor, entry?: DiscoveryTool): string[] {
+  return terms([tool.capabilityId, entry?.toolName, entry?.pluginName].join(" "));
 }
 
-function toolNames(tool: CapabilityDescriptor, entry?: ToolAvailabilityEntry): string[] {
-  return terms([tool.capabilityId, entry?.toolName, entry?.pluginName, entry && discoverySource(tool, entry)].join(" "));
-}
-
-export function hasNamedMatch(query: string, matches: readonly CapabilityDescriptor[], metadata: readonly ToolAvailabilityEntry[]): boolean {
+export function hasNamedMatch(query: string, matches: readonly CapabilityDescriptor[], metadata: readonly DiscoveryTool[]): boolean {
   const entries = new Map(metadata.map(entry => [entry.operationId, entry]));
-  const names = new Set(matches.flatMap(tool => toolNames(tool, entries.get(tool.capabilityId))));
+  const names = new Set(matches.flatMap(tool => {
+    const entry = entries.get(tool.capabilityId);
+    return [...toolNames(tool, entry), ...terms(entry?.operationSearchTerms ?? "")];
+  }));
   return terms(query).some(word => !connectingWords.has(word) && wordForms(word).some(form => names.has(form)));
 }
 
@@ -85,7 +84,7 @@ function selectActionMatches(entries: readonly SearchEntry[], query: readonly Se
     candidates.set(entry.action, group);
   }
   // Read and write are operation families in registries with more specific operation names.
-  for (const action of ["read", "write"]) {
+  for (const action of [CoreCatalogGroup.READ, CoreCatalogGroup.WRITE]) {
     if (candidates.has(action)) continue;
     const family = entries.filter(({ tool }) => tool.catalogGroups?.includes(action));
     if (family.length) candidates.set(action, family);
@@ -117,7 +116,14 @@ function selectActionMatches(entries: readonly SearchEntry[], query: readonly Se
 
 /** Search within the caller's eligible descriptors. Metadata never adds candidates. */
 export function findToolMatches(
-  catalog: readonly CapabilityDescriptor[], query: string, metadata: readonly ToolAvailabilityEntry[] = [],
+  catalog: readonly CapabilityDescriptor[], query: string, metadata: readonly DiscoveryTool[] = [],
+): readonly CapabilityDescriptor[] {
+  return rankToolMatches(catalog, query, metadata).slice(0, TOOL_SEARCH_RESULT_LIMIT);
+}
+
+/** Full ranking for discovery hints. Only findToolMatches selects an executable offer. */
+export function rankToolMatches(
+  catalog: readonly CapabilityDescriptor[], query: string, metadata: readonly DiscoveryTool[] = [],
 ): readonly CapabilityDescriptor[] {
   const normalized = query.trim().toLowerCase();
   const exact = catalog.find(tool => tool.capabilityId.toLowerCase() === normalized);
@@ -131,19 +137,22 @@ export function findToolMatches(
   const ranked = catalog.map(tool => {
     const entry = entries.get(tool.capabilityId);
     const names = new Set(toolNames(tool, entry));
+    const aliases = new Set(terms(entry?.operationSearchTerms ?? ""));
     const description = new Set(terms([tool.summary, entry?.summary, entry?.pluginDescription].join(" ")));
     let score = 0;
     let matchesSubject = false;
     let namesSubject = false;
     for (const term of keywords.values()) {
       const named = term.some(form => names.has(form));
+      const alias = term.some(form => aliases.has(form));
       const described = term.some(form => description.has(form));
-      if (!named && !described) continue;
+      if (!named && !alias && !described) continue;
       if (!term.some(form => requestedActions.has(form))) {
         matchesSubject = true;
         if (named) namesSubject = true;
       }
-      if (named) score += 4;
+      // Aliases improve ranking without narrowing the search to a named source.
+      if (named || alias) score += 4;
       if (described) score += 1;
     }
     return { tool, metadata: entry, action: terms(tool.capabilityId)[0] ?? "", score, matchesSubject, namesSubject };
@@ -161,5 +170,5 @@ export function findToolMatches(
   const matches = new Set([lexical[0]!, ...byAction, ...lexical]);
   // A stable sort preserves the relevance and action ordering within each priority.
   const priority = (tool: CapabilityDescriptor) => entries.get(tool.capabilityId)?.priority ?? 0;
-  return [...matches].sort((left, right) => priority(right) - priority(left)).slice(0, TOOL_SEARCH_RESULT_LIMIT);
+  return [...matches].sort((left, right) => priority(right) - priority(left));
 }

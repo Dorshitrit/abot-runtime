@@ -3,11 +3,7 @@ import {
   createStructuredDecisionEnvelopeSchema,
   structuredDecisionVariantSchemaPath,
 } from "../../model/structured-decision-envelope.js";
-import {
-  normalizeRoleCallWorkingDirectory,
-  ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH,
-  ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH,
-} from "../../orchestration/role-calls/index.js";
+import { ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH } from "../../orchestration/role-calls/index.js";
 import {
   isRuntimeDelegateRoleId,
   type RuntimeDelegateRoleId,
@@ -32,7 +28,6 @@ export function createPlannerDecisionFormat(
   options: Readonly<{
     availableChildRoleIds?: readonly RuntimeDelegateRoleId[];
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
-    inheritedWorkingDirectory?: string;
     planContext?: PlannerDecisionPlanContext;
   }> = {},
 ): ModelGatewayJsonSchemaFormat {
@@ -48,37 +43,10 @@ export function createPlannerDecisionFormat(
   const planContext = options.planContext
     ? normalizePlannerDecisionPlanContext(options.planContext)
     : undefined;
-  if (
-    options.inheritedWorkingDirectory !== undefined &&
-    normalizeRoleCallWorkingDirectory(options.inheritedWorkingDirectory) !==
-      options.inheritedWorkingDirectory
-  ) {
-    throw new Error("planner_inherited_working_directory_invalid");
-  }
   const workerAvailable = availableChildRoleIds.includes("worker");
-  const workingDirectoryRequired =
-    options.inheritedWorkingDirectory === undefined;
   const canInvoke =
     workerAvailable && plannerPlanAllowsInvocation(planContext);
   const selectingPlan = planContext?.mode === "select";
-  const invokeVariantDefinitions = canInvoke
-    ? [
-        Object.freeze({
-          worker: true,
-          schema: invokeRoleSchema({
-            availableChildRoleIds: ["worker"],
-            workingDirectoryRequired,
-            ...(workerCapabilityScopeContract.schema
-              ? {
-                  workerCapabilityScopeSchema:
-                    workerCapabilityScopeContract.schema,
-                }
-              : {}),
-            planContext,
-          }),
-        }),
-      ]
-    : [];
   const variants = [
     ...(!selectingPlan
       ? [
@@ -92,32 +60,28 @@ export function createPlannerDecisionFormat(
       action: literal("return_failure"),
       reason: { type: "string", minLength: 1 },
     }),
-    ...invokeVariantDefinitions.map(({ schema }) => schema),
   ];
-  const failureVariantIndex = !selectingPlan ? 1 : 0;
-  const invokeVariantStartIndex = failureVariantIndex + 1;
+  if (canInvoke) {
+    variants.push(invokeRoleSchema({
+      availableChildRoleIds: ["worker"],
+      workerCapabilityScopeSchema: workerCapabilityScopeContract.schema,
+      planContext,
+    }));
+  }
 
   return {
     type: "json_schema",
     name: "planner_decision",
     strict: true,
-    postValidatedSchemaConstraints: [
-      ...invokeVariantDefinitions.flatMap(({ worker }, index) =>
-        invokeRoleMaxLengthConstraints(
-          planContext,
-          variants.length,
-          invokeVariantStartIndex + index,
-          worker && workingDirectoryRequired,
-        ),
-      ),
-    ],
+    postValidatedSchemaConstraints: canInvoke
+      ? invokeRoleMaxLengthConstraints(planContext, variants.length, variants.length - 1)
+      : [],
     schema: createStructuredDecisionEnvelopeSchema(variants),
   };
 }
 
 function invokeRoleSchema(params: {
   availableChildRoleIds: readonly PlannerChildRoleId[];
-  workingDirectoryRequired?: boolean;
   workerCapabilityScopeSchema?: Record<string, unknown>;
   planContext?: PlannerDecisionPlanContext;
 }): Record<string, unknown> {
@@ -130,11 +94,6 @@ function invokeRoleSchema(params: {
       type: "string",
       enum: [...params.availableChildRoleIds],
     },
-    ...(params.workingDirectoryRequired
-      ? {
-          workingDirectory: boundedText(ROLE_CALL_WORKING_DIRECTORY_MAX_LENGTH),
-        }
-      : {}),
     ...(params.workerCapabilityScopeSchema && !isOrderedPlannerBatch(params.planContext)
       ? {
           workerCapabilityScope: params.workerCapabilityScopeSchema,
@@ -240,26 +199,16 @@ function invokeRoleMaxLengthConstraints(
   planContext: PlannerDecisionPlanContext | undefined,
   variantCount: number,
   variantIndex: number,
-  includeWorkingDirectory: boolean,
 ): Array<{ keyword: "maxLength"; path: string }> {
   const invokePath = structuredDecisionVariantSchemaPath(
     variantIndex,
     variantCount,
   );
-  const workingDirectoryConstraints = includeWorkingDirectory
-    ? [
-        {
-          keyword: "maxLength" as const,
-          path: `${invokePath}/properties/workingDirectory/maxLength`,
-        },
-      ]
-    : [];
   if (planContext?.mode === "select") {
-    return workingDirectoryConstraints;
+    return [];
   }
   if (planContext?.mode === "extend") {
     return [
-      ...workingDirectoryConstraints,
       {
         keyword: "maxLength",
         path: `${invokePath}/properties/extension/properties/items/items/properties/title/maxLength`,
@@ -272,7 +221,6 @@ function invokeRoleMaxLengthConstraints(
   }
   if (planContext?.mode === "declare") {
     return [
-      ...workingDirectoryConstraints,
       {
         keyword: "maxLength",
         path: `${invokePath}/properties/plan/properties/summary/maxLength`,
@@ -288,7 +236,6 @@ function invokeRoleMaxLengthConstraints(
     ];
   }
   return [
-    ...workingDirectoryConstraints,
     {
       keyword: "maxLength",
       path: `${invokePath}/properties/objective/maxLength`,

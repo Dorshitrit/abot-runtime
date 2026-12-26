@@ -67,7 +67,6 @@ function boundOperation(
         content: JSON.stringify(observation),
         data: {
           ...observation,
-          observationMeta: { kind: "volatile_external", carryPolicy: "never" },
         },
       });
     }

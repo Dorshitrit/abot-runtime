@@ -8,6 +8,8 @@ export function createAuthenticatedApprovals() {
   const pending = new Map<string, PendingApproval>();
   const waiters = new Set<PendingApproval>();
   const cancelled = () => ({ approved: false, reason: "Tool approval was cancelled." });
+  // A response without a boolean answer is not the approver's decision and must not read as a decline.
+  const invalid = () => ({ approved: false, reason: "Tool approval response was invalid." });
 
   return {
     controller(allowLegacy = true): ToolApprovalController {
@@ -32,7 +34,8 @@ export function createAuthenticatedApprovals() {
     decide(message: Record<string, unknown>): void {
       const entry = pending.get(String(message.approvalId));
       if (!entry?.allowLegacy) throw new Error("approval_not_pending");
-      entry.finish({ approved: message.approved === true,
+      if (typeof message.approved !== "boolean") { entry.finish(invalid()); return; }
+      entry.finish({ approved: message.approved,
         reason: typeof message.reason === "string" ? message.reason : undefined });
     },
     stop(): void {

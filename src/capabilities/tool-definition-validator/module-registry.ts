@@ -180,6 +180,6 @@ function projectCanonicalDefinition(params: {
   return {
     ...params.rawDefinition,
     params: { ...projection.params },
-    executionEffect: projection.executionEffect,
+    ...(projection.executionEffect ? { executionEffect: projection.executionEffect } : {}),
   };
 }

@@ -1,5 +1,6 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { projectCanonicalRequestToolResult } from "../../context/canonical-capability-result.js";
+import { legacyExecutionFingerprintFields, storedExactResult } from "../../orchestration/role-calls/checkpoint-fingerprints.js";
 import {
   createSemanticCompactionSha256Fingerprint,
   type SemanticCompactionSource,
@@ -8,16 +9,7 @@ import type {
   RoleCallLedgerHead,
   RoleCapabilityExecution,
 } from "../../orchestration/role-calls/index.js";
-import {
-  allocateExecutionResultWindow,
-  type ExecutionResultBudget,
-} from "./capability-result-budget.js";
-import {
-  buildExecutionResultWindowNotice,
-  omitRepresentedExecutionOutputPreview,
-  projectWindowedAdapterResult,
-  type ExecutionResultWindow,
-} from "../../context/execution-result-window.js";
+import { omitRepresentedExecutionOutputPreview } from "../../context/execution-result-window.js";
 
 export const EXECUTION_CAPABILITY_RESULT_MESSAGE_KIND =
   "runtime_execution_capability_result_v1" as const;
@@ -30,16 +22,13 @@ export function buildExecutionCapabilityResultMessage(
   head: RoleCallLedgerHead,
   execution: RoleCapabilityExecution,
   projection: "canonical" | "model" | "compactor" = "canonical",
-  window?: ExecutionResultWindow,
 ): ChatMessage {
   if (execution.status !== "settled" || execution.exactResult === undefined) {
     throw new Error("execution_agent_continuation_result_invalid");
   }
-  if (window && projection === "canonical") {
-    throw new Error("execution_agent_result_window_projection_invalid");
-  }
   const canonical = projectCanonicalRequestToolResult(head, execution);
-  const shown = window ? projectWindowedAdapterResult(execution.exactResult, window) : execution.exactResult;
+  // Preserve saved source fingerprints. Model views use the normalized receipt even on approval resume.
+  const receipt = projection === "canonical" ? storedExactResult(execution)! : canonical.adapterResult;
   return Object.freeze({
     role: "tool" as const,
     content: JSON.stringify({
@@ -51,10 +40,9 @@ export function buildExecutionCapabilityResultMessage(
         executionId: execution.executionId,
         capabilityId: execution.capabilityId,
         outcome: canonical.outcome,
-        observedEffect: canonical.observedEffect,
+        ...(projection === "canonical" ? legacyExecutionFingerprintFields(execution) : {}),
         ...(canonical.assessment ? { assessment: canonical.assessment } : {}),
-        adapterResult: projection === "canonical" ? shown : omitRepresentedExecutionOutputPreview(shown),
-        ...(window ? { presentation: buildExecutionResultWindowNotice(window, execution.exactResult) } : {}),
+        adapterResult: projection === "canonical" ? receipt : omitRepresentedExecutionOutputPreview(receipt),
       },
     }),
     toolCallId: execution.executionId,
@@ -68,7 +56,6 @@ export function buildExecutionCapabilityResultMessage(
 export function createExecutionResultSourceInputProjection(
   head: RoleCallLedgerHead,
   callId: string,
-  budget: ExecutionResultBudget,
 ): (source: SemanticCompactionSource) => SemanticCompactionSource {
   const executions = head.state.capabilityExecutions.filter(function isSettledExecutionOfCall(execution) {
     if (execution.callId !== callId) return false;
@@ -86,8 +73,7 @@ export function createExecutionResultSourceInputProjection(
     // Only the canonical source from this execution may be replaced by its model view.
     const original = buildExecutionCapabilityResultSource(head, execution);
     if (source.sourceFingerprint !== original.sourceFingerprint || source.content !== original.content) return source;
-    const window = allocateExecutionResultWindow(execution, budget);
-    const content = JSON.stringify(buildExecutionCapabilityResultMessage(head, execution, "compactor", window));
+    const content = JSON.stringify(buildExecutionCapabilityResultMessage(head, execution, "compactor"));
     const projected = content === source.content ? source : Object.freeze({
       sourceRef: source.sourceRef, sourceFingerprint: createSemanticCompactionSha256Fingerprint(content), content,
     });

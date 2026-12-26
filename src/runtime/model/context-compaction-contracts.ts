@@ -71,17 +71,26 @@ export type ModelStepCompactionStage = Readonly<{
 /** Ordered complete rows that an owner can omit only after counting its full provider view. */
 export type OptionalProviderContextProjection = Readonly<{
   rowCount: number;
-  render(retainedRows: number, maximumEvidenceCharacters?: number): readonly ChatMessage[];
-  /** Only source-bound, explicitly abbreviated evidence can make room for these rows. */
-  maximumEvidenceCharacters?: number;
+  render(retainedRows: number): readonly ChatMessage[];
+  /** A provider may decline to count a large optional view. The original input must still be counted. */
+  optionalCountFallback?: true;
+  /** A final optional offer can still fit alongside a smaller set of complete rows. */
+  offerOnSubset?(retained: readonly ChatMessage[]): readonly ChatMessage[];
+  /** Passive text measured last, without displacing any admitted rows or references. */
+  supplement?: Readonly<{
+    after: ChatMessage;
+    /** A fraction of 1 offers the full addition. Only the owner may shorten it. */
+    render(admitted: readonly ChatMessage[], fraction: number): readonly ChatMessage[];
+    nextStepReserveTokens: number;
+  }>;
 }>;
 
 export type ModelStepContextCompactionController = Readonly<{
   /** An active checkpoint can change the choices available in this very invocation. */
   checkpointVariant?: Readonly<{
     matches(messages: readonly ChatMessage[]): boolean;
-    format(withReference: boolean): ModelGatewayJsonSchemaFormat;
-    onDelivery(included: boolean): void;
+    format(withReference: boolean, messages?: readonly ChatMessage[]): ModelGatewayJsonSchemaFormat;
+    onDelivery(included: boolean, messages: readonly ChatMessage[]): void;
     wasDelivered(): boolean;
   }>;
   /** Count a whole passive reference only in the consuming view. Never compact it into history. */

@@ -54,7 +54,6 @@ const SCOPED_TOOL_RESULTS = Object.freeze({
       capabilityId: "write_complete_file",
       declaredEffect: "mutation" as const,
       outcome: "succeeded" as const,
-      observedEffect: "mutation" as const,
       summary: "Current Worker evidence remains available.",
     }),
   ]),

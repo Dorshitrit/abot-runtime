@@ -10,6 +10,7 @@ import {
   parseObservationSources,
 } from "./observation-state.js";
 import { normalizeMaturationPolicy } from "./maturation/retention.js";
+import { isConversationIdentifier } from "./maturation/conversation-evidence.js";
 import type { MaturationPolicy } from "./maturation/contracts.js";
 import { parseLearningCandidates, parseLearningReceipts } from "./maturation/state.js";
 
@@ -61,7 +62,7 @@ export function parseMemorySnapshot(
     revision: root.revision,
     ...(root.knowledgeRevision === undefined ? {} : { knowledgeRevision: readKnowledgeRevision(root.knowledgeRevision) }),
     ...(root.maturationPolicy === undefined ? {} : { maturationPolicy: parseMaturationPolicy(root.maturationPolicy) }),
-    records: root.records.map(parseMemoryRecord),
+    records: root.records.map(parseStoredMemoryRecord),
     vectors: root.vectors.map(parseVectorEntry),
     ...(root.learningCandidates === undefined ? {} : { learningCandidates: parseLearningCandidates(root.learningCandidates, root.schemaVersion) }),
     ...(root.learningReceipts === undefined ? {} : { learningReceipts: parseLearningReceipts(root.learningReceipts) }),
@@ -95,6 +96,20 @@ function freezeMemorySnapshot(
         }
       : {}),
   });
+}
+
+/** Storage attribution must never enter recall receipts or their context budget. */
+function parseStoredMemoryRecord(value: unknown): LongTermMemoryRecord {
+  const record = readRecord(value, "long_term_memory_record_corrupt");
+  const memory = parseMemoryRecord(record);
+  // Invalid optional attribution cannot invalidate the stored knowledge.
+  const write = record.conversationWrite;
+  if (!write || typeof write !== "object" || Array.isArray(write)) return memory;
+  if (!("action" in write && "sessionId" in write && "requestId" in write)) return memory;
+  const { action, sessionId, requestId } = write;
+  if (action !== "created" && action !== "updated") return memory;
+  if (!isConversationIdentifier(sessionId) || !isConversationIdentifier(requestId)) return memory;
+  return { ...memory, conversationWrite: { sessionId, requestId, action } };
 }
 
 export function parseMemoryRecord(value: unknown): LongTermMemoryRecord {
@@ -212,6 +227,7 @@ function freezeRecord(record: LongTermMemoryRecord): LongTermMemoryRecord {
     ...record,
     tags: Object.freeze([...record.tags]),
     provenance: Object.freeze({ ...record.provenance }),
+    ...(record.conversationWrite ? { conversationWrite: Object.freeze({ ...record.conversationWrite }) } : {}),
   });
 }
 

@@ -30,17 +30,16 @@ export function createSessionMemoryAwareCompactionController(
     getStages() {
       const activeStages = activeRequestController.getStages();
       const currentProjection = sessionMemory.project();
-      const hasCompactableSessionHistory =
-        currentProjection.compactableTurnCount > 0;
-      if (!hasCompactableSessionHistory) return activeStages;
+      if (!currentProjection.compactableTurnCount && !currentProjection.recent) return activeStages;
       return Object.freeze([
-        createSessionHistoryCompactionStage(request, request.sessionId, sessionMemory, currentProjection),
+        createSessionHistoryCompactionStage(request, request.sessionId, sessionMemory, currentProjection, "automatic"),
         ...activeStages,
       ]);
     },
     hasExhaustedVerifiedCompactionSources(messages) {
+      const current = sessionMemory.project();
       return (
-        sessionMemory.project().compactableTurnCount === 0 &&
+        !current.compactableTurnCount && !current.recent &&
         activeRequestController.hasExhaustedVerifiedCompactionSources?.(messages) === true
       );
     },

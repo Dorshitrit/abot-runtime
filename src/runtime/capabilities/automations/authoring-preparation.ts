@@ -5,6 +5,7 @@ import {
   AUTOMATION_CATALOG_OPERATION_REF_MAX_LENGTH,
   automationAuthoringCatalogScope,
   automationCatalogOperationRef,
+  projectAutomationAuthoringOperation,
   projectAutomationAuthoringCatalogIndex,
   requireAutomationCatalogScope,
 } from "./authoring-catalog.js";
@@ -42,8 +43,9 @@ export async function readAutomationAuthoringPreparation(
   const operations = operationRefs.map((ref) => {
     const selected = available.get(ref);
     if (!selected) throw new Error("automation_catalog_operation_not_found");
-    const { fixedParams: _fixedParams, ...operation } = selected;
-    return { ref, ...operation, granted: granted.has(ref) };
+    return { ref, ...projectAutomationAuthoringOperation(selected),
+      ...(selected.outputChannels ? { outputChannels: selected.outputChannels } : {}),
+      granted: granted.has(ref) };
   });
   const { models, savedAgents } = projectAutomationAuthoringCatalogIndex(catalog, 0, automationId);
   const result = {

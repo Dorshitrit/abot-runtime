@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { RuntimeProjectService } from "../../runtime/projects/contracts.js";
+import { isToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
+import { ProjectOperationError, type RuntimeProjectService } from "../../runtime/projects/contracts.js";
 import type { JsonObject, RuntimeEnvironment } from "./contracts.js";
 import { acceptConfigMutationRequest } from "./config-mutation-request.js";
 import { getString, sendJson } from "./http.js";
@@ -24,6 +25,10 @@ function isProjectFolderListing(segments: readonly string[]): boolean {
 function isProjectSessionCreation(segments: readonly string[]): boolean {
   if (segments.length !== 3) return false;
   return segments[2] === "sessions";
+}
+function projectSessionPermission(value: unknown = "ask") {
+  if (isToolPermissionMode(value)) return value;
+  throw new ProjectOperationError("invalid_tool_permission_mode", "Select Ask, Full or Full+.");
 }
 function isProjectDeletion(segments: readonly string[]): boolean {
   return segments.length === 2;
@@ -106,7 +111,7 @@ export class ProjectRoutes {
       return;
     }
     if (method === "POST" && isProjectSessionCreation(segments)) {
-      const session = await service.createSession(segments[1]!);
+      const session = await service.createSession(segments[1]!, projectSessionPermission(body?.toolPermissionMode));
       sendJson(response, 201, { ok: true, ...session });
       return;
     }

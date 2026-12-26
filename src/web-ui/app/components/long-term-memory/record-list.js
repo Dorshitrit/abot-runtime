@@ -37,7 +37,7 @@ function renderMemoryRecord(record, view) {
         <div class="memory-record-details">
           ${renderTags(record.tags)}
           <div class="memory-record-meta">
-            <span>${escapeHtml(memoryOriginLabel(record.origin))}</span>
+            <span>${escapeHtml(record.savedFromChat ? "Saved from chat" : memoryOriginLabel(record.origin))}</span>
             <span aria-hidden="true">·</span>
             <time datetime="${escapeAttribute(record.updatedAt)}" title="Created ${escapeAttribute(formatMemoryTimestamp(record.createdAt))}">
               Updated ${escapeHtml(formatMemoryTimestamp(record.updatedAt))}
@@ -80,7 +80,7 @@ function renderContent(content) {
   const collapsible = memoryContentNeedsExpansion(content);
   return `
     <div class="memory-record-content${collapsible ? " collapsible" : ""}">
-      <div class="memory-record-content-text">${escapeHtml(content)}</div>
+      <div class="memory-record-content-text" dir="auto">${escapeHtml(content)}</div>
       ${
         collapsible
           ? `<button class="memory-content-toggle" type="button" data-memory-management-action="toggle-content" aria-expanded="false" aria-label="Expand memory" title="Expand memory">${renderMemoryIcon("expand")}</button>`

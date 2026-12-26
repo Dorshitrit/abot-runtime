@@ -103,9 +103,10 @@ function directoryPlan(root: string, baseline: WorkspaceBaseline, changes: Direc
 }
 
 export async function syncDirectories(sourceRoot: string, baseline: WorkspaceBaseline, directories: DirectoryChanges,
-  allowed: (path: string) => Promise<boolean>, signal: AbortSignal, createdParents: Map<string, WorkspaceIdentity>): Promise<void> {
+  allowed: (path: string) => Promise<boolean>, signal: AbortSignal, createdParents: Map<string, WorkspaceIdentity>): Promise<boolean> {
   checkProjectSourceRoot(sourceRoot, baseline);
   const {rootIdentity} = baseline;
+  let changed = false;
   for (const path of directoryPlan(sourceRoot, baseline, directories, createdParents)) {
     signal.throwIfAborted();
     const name = basename(path);
@@ -119,8 +120,10 @@ export async function syncDirectories(sourceRoot: string, baseline: WorkspaceBas
     const child = baseline.directories.get(path);
     if (child) {
       await removeEmptyDirectory({rootPath: sourceRoot, rootIdentity, relativePath: path, parentPath, parent, child, name}, signal);
-      continue;
+    } else {
+      createdParents.set(path, await createReviewDirectory(sourceRoot, rootIdentity, parentPath, parent, name, signal));
     }
-    createdParents.set(path, await createReviewDirectory(sourceRoot, rootIdentity, parentPath, parent, name, signal));
+    changed = true;
   }
+  return changed;
 }

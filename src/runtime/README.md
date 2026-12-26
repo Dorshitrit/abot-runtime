@@ -17,10 +17,18 @@ The production path is:
    from that same compiled policy authority.
    Immediately after valid input, it also captures one immutable server-clock
    observation in the server's resolved IANA time zone. The same passive
-   request-time reference is projected only to model steps that choose
-   routing, plans, capabilities, or remaining controls. Presentation,
-   result-authoring, payload-authoring, review, audit, compaction, and
-   finalization steps do not receive it.
+   request-time reference records when the request started; a request resumed
+   after an approval wait keeps its original value. It is projected to the
+   model steps that choose plans, capabilities, remaining controls, or routing
+   after the Supervisor entry gate, and to the calls that write the final
+   answer to the user (`execution.response` and the answer call of
+   `supervisor.response`), so an answer can state dates relative to the
+   request. A Worker result that reuses the Worker's decision context
+   includes it as well. No other model call receives it; this includes the
+   Supervisor entry gate, the Supervisor's Skill-selection and
+   Skill-authoring calls, the separate Supervisor memory-authoring call, and
+   payload-authoring, review, audit, compaction, and degraded-finalization
+   steps.
 2. `request/runner.ts` consumes the frozen compiled policy, creates the
    canonical RoleCall ledger, attaches the client plan-event observer, creates
    the single canonical root, and starts the shared root kernel.
@@ -31,15 +39,17 @@ The production path is:
    After presentation and Skills preparation, a new Supervisor request first
    classifies whether a procedure is required, using the current request,
    the latest settled conversation turn, short system policy, captured Skill
-   guidance and optional bounded passive memory as readable text. The source
-   turn stays whole; exact admission can reject it when it exceeds the budget.
+   guidance and optional bounded passive memory as readable text. The latest
+   turn stays whole whenever the input fits. On overflow SUPER can summarize
+   that turn alone. The summary is passive context and grants no permission.
+   Entry and routing can reuse it within the same activation. The full session
+   checkpoint remains separate.
    Configured routing methodology is excluded from this gate and its budget.
    Direct replies proceed to response authoring with the existing full memory.
    Procedural requests separately choose Worker/Planner and a bounded objective,
    or an eligible initial root memory lookup, without a tool catalog or Worker
-   capability-group selection. This phase sees
-   one exact preceding settled conversation turn (including an assistant
-   initiative) and existing bounded memory/time/path
+   capability-group selection. This phase sees the same preceding turn
+   (including an assistant initiative) and existing bounded memory/time/path
    references, together with the same captured Skill guidance. Skills remain
    passive under the current request and are not copied into delegated objectives;
    execution owners retain their existing guidance and source-data projection.
@@ -65,11 +75,11 @@ The production path is:
    commits its result, and returns that result to the exact caller. A
    Supervisor or Planner that directly invokes a Worker may narrow that child
    to one or more request-scoped capability catalog groups; it never selects
-   the concrete capability. A Supervisor may establish a canonical working
-   directory on a Planner or Worker call. A Planner inherits that directory
-   mechanically into every Worker child; only when its own call has no such
-   scope does it select the Worker's directory. The runtime commits the result
-   as the canonical base for relative manifest-owned operation targets.
+   the concrete capability. The Supervisor and Planner pass the requested
+   target in the objective. Workers choose the controls for each operation.
+   Runtime-managed paths start at the request root, so a target in a subfolder
+   includes the folder name. A tool with its own working directory follows
+   its own contract.
 5. An authority permitted by the frozen policy may select one or more
    capabilities from its effective request-scoped catalog. The shared binding
    executes them, commits the settled results, and resumes that same canonical
@@ -80,15 +90,16 @@ The production path is:
    and results interleave with capabilities and memory recalls without guessing
    from prose or call IDs. EA decisions and response authoring share these exact
    evidence bytes and compaction identities; response authoring remains
-   presentation-only. One capability result may show the Execution Agent at
-   most 50% of the decision model's context window: text beyond that budget
-   is cut from the initial view. The compactor sees that same view. An EA decision
+   presentation-only. Model admission measures the full result with the other inputs.
+   When compaction is needed, the compactor receives the full source and can process
+   a large source in consecutive slices. After compaction an EA decision
    can search all retained outputs with `search_result_text` or use `read_result_lines` with a result reference,
    field and zero-based inclusive line range. A search accepts a single case-sensitive literal or an array
-   of up to four alternatives. Array results group matching lines by saved source and field. Overlapping
-   excerpts share one row with zero-based `queryIndexes`. In query order, `outputCoverage` reports
-   `complete` when all matching lines are represented, `partial` when any are omitted, and `none` for no match.
-   Adjacent context uses spare space within the shared search budget. Line numbers refer to saved tool output.
+   of alternatives. The reader enforces a limit of ten terms without hinting at a preferred count
+   in the model instructions, schema or retry. Arrays group hits by source and field with zero-based `queryIndexes`.
+   On long lines, search tries the first and last matches before interior matches and shows them in source order.
+   For each query, `outputCoverage` reports `complete` for all matches, `partial` for omitted hits and `none` for no hits.
+   Context around a match can be truncated even with complete coverage. Line numbers refer to saved tool output.
    The bounded source catalog includes recently selected receipts, and search also reaches
    older receipts after compaction or approval resume. Checkpoint summary matches identify sources for inspection.
    Selected findings stay eligible within budget until the next compaction. After steering, EA decisions
@@ -97,7 +108,7 @@ The production path is:
    File and controls authors can also receive retrieved excerpts from verified compacted
    sources already available to that author. For controls this requires explicit evidence selection.
    Optional excerpts yield to required input. Lookups read settled evidence without executing the originating capability.
-   Each result has its own allowance and stored compaction identity. When the decision input must be compacted,
+   Each result retains its stored compaction identity. When the decision input must be compacted,
    sources the agent has already read are compacted first and the results it
    has not read yet stay raw. That projection is admitted only while the
    decision's next-step reserve stays free; otherwise, as with a batch that
@@ -192,8 +203,8 @@ That step selects metadata; core loads an exact personal edit target and revisio
 and RAW writes the complete Markdown from the supplied sources. The full edit
 target remains verbatim through compaction. Existing approval/resume executes the
 prepared body and controls without reauthoring or refreshing a stale revision.
-A settled write or no-save outcome goes directly to the final response; it does
-not return to discovery or delegate more work. EA keeps its existing write flow.
+The Supervisor decides what remains from the settled receipt without reopening
+Skill authoring. An explicit no-save outcome goes to the final response.
 Success events show the saved name and ID without the document body.
 Personal documents live in `paths.runtimeDir/skills/personal.json`, shared across
 sessions/models in that environment; dev/prod separation follows the configured
@@ -277,16 +288,15 @@ isolation boundaries.
   After a successful search the ledger keeps up to ten other tools from the
   preceding offer, preferring those most recently invoked on that call. EA
   sees each still-authorized tool once, with earlier offers marked separately.
-  An empty search preserves the current offer and reports the miss to the next
-  decision. Discovery never carries over to another request. Search is available
-  while the request has eligible tools and remaining executions.
-  The ledger binds the query and IDs to the same call across approval
-  resume. Invocations use the regular adapter and permission checks.
+  Misses preserve the offer. Discovery is request-scoped and requires available tools and budget.
+  Approval resume preserves the query and IDs. All calls use regular adapters and permission checks.
+  With multiple authorized sources and room for the batch, EA offers `search_local_data` for names and chat excerpts.
+  EA can also `search_sessions` directly and page through visible chat messages with `read_session`. Each lookup uses normal approvals and request-scoped references.
 - **Delegated Planner contract** coordinates one bounded delegated objective.
   It declares every currently known execution outcome before its first child
-  dispatch. Each Worker invocation binds exactly one independently completable
-  production item; after consuming that bound result, a later activation may
-  select the next pending production item. Planner invokes only Worker and
+  dispatch. Each Worker handles one independently completable item. When
+  the next ordered item already has its scope and dispatch is available,
+  the runtime sends it directly to Worker. Planner invokes only Worker and
   represents the completed sub-process to Supervisor, which separately owns
   Reviewer delegation and audit decisions. For a Worker child, Planner selects
   only the smallest complete set of offered catalog groups; the Worker still
@@ -300,14 +310,14 @@ isolation boundaries.
   terminal passive child result: it cannot execute graph nodes, adopt a plan,
   or commit completion. The root model may explicitly adopt its exact proposal
   and report item progress alongside an existing decision.
-- **Worker** performs one bounded objective. It may return a substantive result
-  from supplied knowledge or invoke one offered capability when an external
-  observation or effect is required. Its structured decision selects the
-  action; substantive completion text is authored separately as raw text.
-- **Reviewer** independently assesses bounded supplied work in the delegated
-  policy and returns a human-readable summary plus a bounded, revision-bound
-  `reviewer_verdict_v1` receipt to its exact caller. The receipt is passive
-  canonical evidence; it does not choose remediation or finalization.
+- **Worker** performs one bounded objective using supplied evidence or offered
+  capabilities. It can report a blocker while preparing controls, including
+  after the one opportunity to reconsider its selection. A pending operation
+  cannot be reported as completed.
+- **Reviewer** assesses the evidence against the requested outcome and returns
+  a summary and a revision-bound `reviewer_verdict_v1`. Receipt bodies share
+  the available token budget. The Reviewer decides whether the evidence is
+  sufficient despite any omissions. The caller decides how to act on the verdict.
 - **Auditor** receives typed criteria and a complete canonical work inventory
   in the direct policy. It independently selects evidence by execution ID,
   then returns a passive pass/gaps/needs_evidence advisory. A request for more
@@ -319,9 +329,13 @@ isolation boundaries.
   adapter result, using the same source identity check as payload authoring;
   new or uncompacted results retain their original representation. The audit
   retains its own criteria and receives no EA continuation or decisions.
-  Summary omissions do not prove absence: missing material detail returns as
-  `gaps` for the EA to collect focused fresh evidence. `needs_evidence` selects
-  other existing representations, not hidden originals behind summaries.
+  During review the Auditor can search selected original texts or read lines
+  before or after compaction. It shares the writer's reader and lookup limit.
+  An action input records what was sent. Only the tool result and independent
+  observations can establish what happened. Lookups stay within the selected bundle and never run tools.
+  Each read counts toward the limit. The Auditor can repeat a read once its excerpt leaves the input.
+  The exact review takes priority over optional lookups. `needs_evidence` selects another bundle.
+  Missing facts can still be reported as `gaps`.
   Selected representations are never compacted again or truncated to fit. The
   configured model context budget controls admission, with no separate fixed evidence-count or
   character ceiling. Exact duplicate receipt supplements use explicit paths
@@ -361,10 +375,9 @@ or model prose.
 `orchestration/role-calls/` ledger v18 is the sole writer of the request-local call tree
 and role results. Each call frame records its caller, role, bounded objective,
 depth, status, result reference, and any canonical capability catalog-group
-scope. An authorized root, Planner, or Worker may also record one normalized
-working directory; the role-call reducer is the sole writer of that immutable
-scope. A Planner's Worker children inherit it mechanically and cannot replace
-it.
+scope. The Execution Agent can establish an immutable path base on its root
+call through the reducer. Existing delegated calls retain any bound directory
+on resume, including when a resumed Planner dispatches a Worker.
 A result returns only to that exact caller. The ledger mechanically binds each
 Supervisor-policy Planner or Worker result to its producer, caller, admitted
 revision, and a lineage fingerprint. Full lineage is derived on demand from the
@@ -378,12 +391,12 @@ call and capability-execution limits; model steps, role loops, providers, and
 tools do not maintain separate counters or retry policy. An over-budget
 transition is rejected before commit as `role_activation_limit_exceeded`.
 
-`orchestration/worker-capabilities/` is the shared capability engine retained
-for compatibility; its policy-neutral binding attaches offered descriptors and
-executions to the exact authorized call and activation, including a root call
-when the frozen policy permits it. Capability adapters execute concrete
-operations and report bounded settled facts; they do not select roles, declare
-overall completion, or write the final response.
+`orchestration/worker-capabilities/` binds offered descriptors and executions
+to the authorized call and activation, including eligible root calls. Within
+one batch it keeps the first invocation for each matching capability ID and
+action fingerprint to prevent duplicate execution. Invocations without a
+fingerprint remain separate. Adapters execute operations and report settled
+facts. The model chooses roles and decides when to respond.
 
 Worker-owned and ordinary root-owned capabilities use `tool_payload.raw`.
 The author validates the active principal against the frozen
@@ -397,35 +410,28 @@ presentation metadata and is never projected as payload authority or execution
 evidence. Before Worker payload or result authoring, dependency results are
 narrowed to their existing result fields and optional `semanticCheckpoints`;
 work receipts and derived lineage do not cross either raw authoring boundary.
-EA file operations alone use the isolated `execution.file_payload.raw` author.
-The `filesystem-ea` plugin is prepared only for EA requests; the EA registry
-replaces the legacy file read/write/edit surface using the EA plugin's independent
-permissions. Global plugin allowlists remain authoritative. Other plugins
-and the SUPER catalog, authoring instructions and staged lifecycle are unchanged.
-File reads execute directly. File writes select complete controls in the EA
-decision and author content once, with no location model or hidden repair.
+EA and SUPER can use `exec` for file operations when permitted.
+Global plugin allowlists remain authoritative.
+
+EA plugins that request file payload preparation use the isolated
+`execution.file_payload.raw` author. EA chooses the controls for the write.
+The author prepares one body and may inspect selected evidence before returning it.
 An exact edit uses file text already collected in canonical evidence, including
 multiple observed windows; preparing an edit never adds the whole file to model
 context. An explicitly selected revision-bound range supplies only that range.
-The file author may request auxiliary capabilities only when their declared
-effect is `observation`, within the already accepted capability scope and normal
-permissions. The writer receives observation tools from the current EA search offer. It can request a missing fact through
-`NEED_EVIDENCE` even if that set offers no observations. For older parked requests, the writer uses the authorized observations in the saved group scope.
-The parser validates the offer, and saved handoffs retain their scope and
-permission checks. After an observation settles, the accepted write resumes with
-that result. A required prerequisite mutation returns to EA through the existing
-decline path; the author cannot delegate another mutation or mixed-effect tool.
-An empty observation catalog still permits ordinary RAW writing or declining.
-Incompatible saved handoffs are rejected with their settled evidence retained.
-An active legacy approval chain that violates this policy is rejected before
-restoration or execution; the saved wait remains available for cancellation and
-the request must be submitted again, without migrating or replaying its effects.
-The file author preserves its accepted assignment while
-using the existing canonical result carrier, verified source digests, history
-reference memory and per-preparation compaction controller for passive evidence.
+The file author can return exact content, decline, or report missing facts through
+`NEED_EVIDENCE`. It receives no tool catalog. A missing fact stops that write
+before execution and returns a typed receipt to EA. EA can ask the user,
+report partial progress, or collect evidence and retry with normal permissions.
+Each batch operation keeps its receipt. Completed work is never replayed.
+The parser rejects retired tool frames. A saved approval still bound to an old
+writer tool request is rejected before adapter restoration or execution. Cancel
+the wait and submit a new request. Unrelated approvals remain valid.
+When selected results have verified digests, the file author can search their
+original text and read matching lines in the same preparation. Only the model
+requests excerpts. The assignment and history remain separate from the replies.
 The request ledger, task continuation, approval restore, events and context-window
-manager retain their existing contracts. File mutation queues are shared across
-the two bundled plugins; prepared source revisions are checked again at commit.
+manager retain their existing contracts.
 
 For `execution-agent-v1` and `supervisor-worker-v1`, the frozen request policy
 disables automatic loading of related files from prior artifact references before
@@ -434,15 +440,14 @@ observation capabilities; those settled results keep their existing downstream
 projection and compaction rules. An explicitly selected edit target retains its
 own target-context loading.
 
-For ordinary observation capabilities without payload authoring, the Execution
-Agent selects the complete operation controls in its decision, including optional
-ranges and locators. Only guidance for offered observation capabilities is included
-in that decision. Accepted controls are validated and passed directly to execution;
-optional null values mean omission and retain the tool's defaults. Mutation, mixed
-and ordinary payload-authored operations retain staged Controls; EA source-bound
-file payloads select all controls in the decision. The shared descriptors
-and Supervisor/Worker partition remain unchanged. Observation guidance and the
-expanded decision schema participate in the existing context budget.
+EA selects short controls directly, including optional ranges and locators.
+Explicit selection controls stay bound at decision time. If any other free-text
+value (including an array item) has no length limit or can exceed the operation
+objective limit, EA supplies a bounded objective and prepares the remaining
+controls in `capability.controls`. Partial selections with outstanding required
+values and ordinary payload authoring retain their staged contracts. Source-bound
+file payloads select all controls in the decision. Guidance follows the step that
+selects the controls. The shared descriptors and SUPER partition are unchanged.
 
 When an Execution Agent operation has remaining controls, its decision selects
 `controlsEvidenceExecutionIds` from the settled executions of that same root
@@ -453,19 +458,21 @@ results use the canonical evidence projection once per batch; each slot retains
 its own evidence bindings and bounded operation objective. Results already
 covered by the same EA call's verified checkpoint use their source digests;
 fresh or uncovered results retain their original representation. Reuse uses
-the shared source identity check and transfers neither the EA continuation nor
-unselected sources. The canonical ledger and selected-result binding stay exact;
-only the model-visible bodies change. Controls compaction
-is bound to that frozen assignment and steering version. The selection field
-ends at refinement and never enters adapter controls or prepared approvals.
+the shared identity check. Controls can inspect summarized results and prior
+action text for the selected slot. Long input strings use separate references.
+Up to six distinct lookups return passive excerpts outside the execution ledger. If an excerpt is too large,
+Controls can narrow the lookup when its offer and schema fit alongside the retained evidence. Compaction
+keeps the assignment and steering version. Selection ends at refinement, before adapter controls or prepared approvals.
 The delegated Supervisor workflow retains its shared Worker evidence scope and
 staged decision, Controls, payload, result and review contracts.
 
-An active request retries one local `capability.controls` deadline per preparation.
-If direct refinement times out again or exhausts structured-output validation, the kernel commits the canonical
+An explicit output cutoff permits one replacement per model step, shared across schema repairs and Controls lookups.
+The runtime first seeks a measured reduction where the provider allowance can grow. Otherwise it checks that the
+same input with a cutoff notice fits. Only visible final text can continue from a bounded tail. Compactors keep their own partitioning.
+If direct refinement exhausts its separate timeout retry, output retry or validation, the kernel commits the canonical
 `reconsider_capability_selection` RoleCall transition. It records the exact
 selection and fingerprint, advances the same root activation, and executes no
-adapter. Its bounded cause identifies the timeout or validation failure and excludes
+adapter. Its bounded cause identifies timeout, output cutoff or validation failure and excludes
 raw model output and is projected only to the immediately following Execution
 Agent activation. This projection is passive continuity only; it neither
 judges the selected capability, chooses a replacement, suppresses a later
@@ -594,9 +601,9 @@ and timeout defaults and overrides. Fresh configurations use schema version 2:
 Both maps are sparse external configuration. A missing
 `models.defaults.steps` entry resolves to the same id as the model step; only
 the four canonical non-identity overrides shown above need declarations. A
-missing root `steps` entry uses `stepDefaults.timeoutMs` and no additional
-instructions. Explicit timeout or `instructionRefs` values override only the
-named step.
+missing `steps` entry adds no instructions. Timeouts default to `stepDefaults.timeoutMs`,
+with a minimum default of 180 seconds for `capability.controls`. Explicit step
+timeouts and model calibrations take precedence, even when shorter.
 
 A file with no `schemaVersion` is legacy v1 and remains supported. The loader
 normalizes either external format to the same exhaustive, frozen internal
@@ -624,8 +631,10 @@ is a settled turn with no user message; it stays in ordinary chronological histo
 and follows the same retention policy. EA decision and response steps use a
 90 percent soft context threshold; other steps retain 70 percent. Input admission
 still preserves configured output and safety reserves, which can require
-compaction before the soft threshold. The default/SUPER history keeps the latest
-ten turns raw and summarizes only the older settled prefix. EA history also
+compaction before the soft threshold. Explicit SUPER compaction keeps the last
+ten settled turns raw. On automatic overflow SUPER can include recent turns
+when they are the only history available or the older prefix cannot free enough room.
+EA history also
 includes its settled tool observations, so its recent turns may be compacted
 when admission requires it. EA uses a separate checkpoint slot and evidence-aware
 source fingerprints; SUPER retains its original source, checkpoint and author.
@@ -641,28 +650,36 @@ Profiles cannot cap conversation messages independently. Client lifecycle uses
 the existing `context.compaction.*` events, with `session_history` retained as
 diagnostic scope metadata.
 
-Active-request semantic checkpoints retain their separate source scope. The
-compactor receives invocation-local source keys, and each returned digest is
-bound to that key before the runtime stores the existing v2 checkpoint. Every
-checkpoint projection identifies its contents as passive evidence from the
-listed sources; an omitted fact does not establish absence or change the active
-assignment, tool authority, approval state, or completion status.
+Active-request checkpoints bind each digest to its source before storing v2.
+SUPER can update the handoff for consecutive new verbatim sources in one call
+when they fit together. Each keeps its own identity, byte range and digest.
+Checkpoint contents remain passive evidence. Omission cannot establish absence
+or change the assignment, tool authority, approval state or completion status.
 
-Checkpoints bound exclusively to Execution Agent decision/response consumers
-use preservation guidance for unfinished implementation and transformations,
-including concrete identifiers, interfaces and their associations. Other consumer
-bindings retain their existing instructions. This changes new summary generation
-only: source fingerprints, checkpoint schemas, restore and budget policy stay
-unchanged, and previously saved summaries are not regenerated.
+For checkpoints used only by Execution Agent decisions and responses, the
+compactor updates the continuation and writes digests for new sources only.
+For a split source, it carries forward that source's partial digest. On overflow,
+repair can shorten earlier verified digests only if shortening new ones cannot
+fit the combined checkpoint. A changed objective keeps verified evidence and
+starts a fresh continuation. Explicit rebuilds still read the originals.
 
-The complete active-request checkpoint (source digests, continuation, and its
-reference envelope) has a shared token budget of 30 percent of the consuming
-model's configured context window. Generation validates the projected checkpoint
-using provider input counting when available, otherwise the configured estimator.
-There is no aggregate 8,000-character quota. Structural identity and per-field
-continuation constraints remain enforced; full-message admission separately
-accounts for instructions, other retained input, and response headroom. Oversized
-checkpoint output uses the existing repair path with measured usage and allowance.
+The active-request checkpoint, including source digests, continuation and
+references, must fit each consumer's input window after output and safety
+reserves. The runtime uses provider counts when available and the configured
+estimator otherwise. Each invocation checks the complete input, including
+instructions, schema and retained evidence. Generation can target a smaller
+size to leave room for the next step. Source identity and continuation field
+checks still apply. Oversized checkpoints use the existing repair path.
+
+EA and SUPER guard against consecutive cycles of one to three settled tool
+decisions in the same request. Each parallel batch counts as one decision.
+All members must match by operation and outcome fingerprint, regardless of
+order. A partial settlement cannot advance a cycle. After three repetitions
+the warning identifies the next expected decision and links its actual
+receipts. Requesting that whole decision again triggers an intervention
+without execution. Insisting again stops the run. A different settled
+decision retires the intervention and preserves all historical receipts.
+Legacy approval counters are checked only during restoration.
 
 Immediate operation-supervision evidence is bound to the current request, call,
 activation and ledger revision. After checkpoint projection, EA decision/response
@@ -677,7 +694,10 @@ and checkpoint fingerprints remain intact. The binding uses registered source
 bytes and fingerprints, never model-authored envelope labels. Uncovered and cross-call evidence keeps its
 canonical original. The final input, including this evidence, passes ordinary
 context admission before a new checkpoint is committed. Controls and payload
-authors do not receive this current supervision capsule.
+authors do not receive this current supervision capsule. When EA blocks a
+repeat, the decision may also receive a measured excerpt of the compacted
+original. The excerpt must fit alongside the admitted evidence and leave
+the next step's reserve intact.
 
 SUPER Workers also receive settled observations from their selected dependency
 results, including verified producer dependencies and completed child calls.
@@ -957,6 +977,9 @@ Creation is projected as six flat operations (`create_timer`, `create_once`,
 `create_interval`, `create_daily`, `create_weekly`, `create_monthly`). Each fixes
 the adapter's `action=create` and schedule kind mechanically and requires only
 its relevant timing fields. Calendar variants require an explicit IANA time zone.
+The six create operations share one summary. It asks for the prompt in the language
+of the user, because a fired run submits the saved prompt as its request text and
+the Runtime never rewrites a saved title or prompt.
 Missing required timing is rejected before dispatch; model and conversation
 binding remain owned by the active request. Recurrence changes use six matching
 `update_*` operations with complete required timing and fixed action/kind.

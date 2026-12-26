@@ -9,6 +9,7 @@ import {
 } from "../observability/debug-logger.js";
 import { handleRunRequest } from "../request/handler.js";
 import { createExecCommandPathFixture } from "./support/exec-command-path-fixture.js";
+import { runtimeCapsule } from "./support/execution-controls-evidence-fixture.js";
 import {
   createExecRequestScript,
   EXEC_REQUEST_FINAL,
@@ -132,6 +133,22 @@ test.each(policies)(
       readFile(join(result.project, "expected.txt"), "utf8"),
     ).resolves.toBe("project-content\n");
     const inputs = result.model.invoke.mock.calls.map(([input]) => input);
+    const writer = inputs.find(({ modelStep }) => modelStep === "capability.controls");
+    const assignment = runtimeCapsule(writer!.messages, policy === "execution-agent-v1"
+      ? "runtime_execution_capability_refinement_v1"
+      : "runtime_worker_capability_execution_assignment");
+    expect(assignment?.selectedCapabilityAffordances).toEqual([{
+      capabilityId: "execute_command",
+      summary: expect.stringContaining(process.platform === "win32" ? "Windows PowerShell" : "Bash"),
+    }]);
+    if (policy === "supervisor-worker-v1") {
+      expect(assignment?.pendingCapabilitySelection).toMatchObject({
+        operationObjective: "Run the verification command in the selected project.",
+      });
+      expect(JSON.stringify(writer?.format)).toContain('"cwd"');
+      expect(JSON.stringify(writer?.messages)).not.toContain("workingDirectory");
+      expect(inputs.some(({ format }) => typeof format === "object" && format?.name === "supervisor_working_directory")).toBe(false);
+    }
     const continuation = inputs
       .filter(
         ({ modelStep }) =>
@@ -177,6 +194,25 @@ test.each(policies)(
     expect(result.session?.messages.at(-1)?.content).toBe(EXEC_REQUEST_FINAL);
   },
 );
+
+test("EA prepares a long command only after selection and executes it once", async () => {
+  const content = "project-data-".repeat(1_500);
+  const result = await runExecRequest("execution-agent-v1", false, {
+    command: `printf '%s' '${content}' >> marker.txt`,
+    contextWindowTokens: 32_000,
+  });
+  const calls = result.model.invoke.mock.calls.map(([input]) => input);
+  const refinements = calls.filter(input => input.modelStep === "capability.controls");
+  expect(refinements).toHaveLength(1);
+  const selection = calls[calls.indexOf(refinements[0]!) - 1]!;
+  expect(selection.modelStep).toBe("execution.decision");
+  expect(JSON.stringify(selection.format)).not.toContain('"command"');
+  expect(JSON.stringify(refinements[0]!.format)).toContain('"command"');
+  expect(result.events.filter(({ name }) => name === "tool.completed")).toEqual([
+    expect.objectContaining({ tool: "exec", ok: true }),
+  ]);
+  await expect(readFile(join(result.project, "marker.txt"), "utf8")).resolves.toBe(content);
+});
 
 // A large window isolates delivery from semantic compaction; responses are scripted.
 test.each(policies)(

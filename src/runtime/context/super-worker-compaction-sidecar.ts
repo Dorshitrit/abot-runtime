@@ -49,7 +49,7 @@ export function bindSuperWorkerCompactionSources<T extends object>(
         execution.callId === callId && execution.status === "settled",
     )
     .map((execution) => projectCanonicalRequestToolResult(head, execution));
-  const dependencyObservations = projectSelectedDependencyObservations(head, call);
+  const dependencyObservations = projectSelectedDependencyObservations(head, call, undefined, "storage");
   const eligibleExecutionIds = Object.freeze(
     [...projectCurrentRequestToolResults(results), ...dependencyObservations]
       .filter(

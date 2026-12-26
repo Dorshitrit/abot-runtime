@@ -124,6 +124,10 @@ function createLongResultScript(plannerFailed: boolean): ModelEntry[] {
       output(input) {
         const assignment = readInvalidOutputCapsules(input, "runtime_worker_result_assignment").at(-1)!;
         expect(assignment).toMatchObject({ callId: "call-3", parentCallId: "call-2" });
+        expect(readInvalidOutputCapsules(input, "runtime_worker_assignment")).toMatchObject([
+          { callId: assignment.callId, objective: "Describe the supplied source." },
+        ]);
+        expect(assignment).not.toHaveProperty("objective");
         expect(assignment).not.toHaveProperty("dependencyResults");
         return WORKER_RESULT;
       },

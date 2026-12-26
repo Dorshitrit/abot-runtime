@@ -31,7 +31,7 @@ export function prepareAutomationDraftReceipt(
     mutationEvidence: boolean;
   }>,
 ) {
-  const output = { ok: true, content: JSON.stringify(receipt), producedNewInformation: true,
+  const output = { ok: true, content: JSON.stringify(receipt),
     data: { mutationEvidence: admission.mutationEvidence, currentStateEvidence: true } } as const;
   // These descriptors are only inputs to the existing target projector, never emitted actions.
   const selectedTargets = (admission.operation.selectionControlIds ?? []).map((key) => ({
@@ -41,7 +41,7 @@ export function prepareAutomationDraftReceipt(
   const references = projectToolTargetReferences(selectedTargets);
   const normalized = normalizeCapabilityAdapterResult({
     kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-    result: { ...output, tool: admission.tool, progress: false },
+    result: { ...output, tool: admission.tool },
     ...(references.length > 0 ? { references } : {}),
   });
   if (normalized.ok) return output;

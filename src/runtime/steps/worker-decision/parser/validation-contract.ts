@@ -1,5 +1,6 @@
 import type {
   WorkerControlDecision,
+  WorkerOperationSelection,
   WorkerDecisionPhase,
   WorkerDecisionValidationIssue,
 } from "../contracts.js";
@@ -12,20 +13,10 @@ import type {
 
 export type WorkerDecisionAction = WorkerControlDecision["action"];
 
-export type PendingCapabilityInvocation = Readonly<{
-  capabilityId: string;
-  intent: string;
-  authoringObjective?: string;
-  selectionControls?: WorkerCapabilityControls;
-}>;
+export type PendingCapabilityInvocation = WorkerOperationSelection;
 
-export type AcceptedCapabilityInvocation = Readonly<{
-  capabilityId: string;
-  intent: string;
-  authoringObjective?: string;
-  selectionControls?: WorkerCapabilityControls;
-  controls?: WorkerCapabilityControls;
-}>;
+export type AcceptedCapabilityInvocation = WorkerOperationSelection &
+  Readonly<{ controls?: WorkerCapabilityControls }>;
 
 export type DecisionValidationContext = Readonly<{
   decisionPhase: WorkerDecisionPhase;
@@ -39,6 +30,7 @@ export type DecisionValidationContext = Readonly<{
 export type ActionValidation = Readonly<{
   acceptedControls?: WorkerCapabilityControls;
   acceptedAuthoringObjective?: string;
+  acceptedOperationObjective?: string;
   acceptedSelectionControls?: WorkerCapabilityControls;
   acceptedBatchInvocations?: readonly AcceptedCapabilityInvocation[];
 }>;
@@ -47,6 +39,7 @@ export type CapabilityInvocationValidation = Readonly<{
   selectedCapability?: WorkerCapabilityDescriptor;
   controlsPartition?: WorkerCapabilityControlsPartition;
   authoringObjective?: string;
+  operationObjective?: string;
   selectionControls?: WorkerCapabilityControls;
   controls?: WorkerCapabilityControls;
 }>;
@@ -55,21 +48,12 @@ export type CapabilityInvocationValidationInput = Readonly<{
   record: Record<string, unknown>;
   path: string;
   includesActionKey: boolean;
-  observationOnly: boolean;
   executionRequiresPendingInvocation: boolean;
   decisionPhase: WorkerDecisionPhase;
   availableCapabilities: readonly WorkerCapabilityDescriptor[];
   pendingInvocation: PendingCapabilityInvocation | undefined;
   pendingSlotId: string | undefined;
 }>;
-
-export function hasObservationOnlyCapabilityMismatch(
-  params: Pick<CapabilityInvocationValidationInput, "observationOnly">,
-  selectedCapability: WorkerCapabilityDescriptor,
-): boolean {
-  if (!params.observationOnly) return false;
-  return selectedCapability.effect !== "observation";
-}
 
 export function createWorkerDecisionIssue(
   code: string,

@@ -7,7 +7,7 @@ import { AnthropicToolOutputCollector, type AnthropicToolOutputDeviation } from 
 export type AnthropicStreamOptions = Readonly<{
   /** Set when the structured result travels as this tool's input instead of text. */
   toolOutputName?: string;
-  /** Report a Messages generation cutoff to a consumer that rejects partial file content. */
+  /** Preserve a confirmed context-window cutoff on the terminal chat error. */
   reportContextWindowCutoff?: boolean;
   disconnectionEvidence?: AnthropicResponseDisconnectionEvidence;
   /** Told once when a completed response departed from one call of the declared tool. */

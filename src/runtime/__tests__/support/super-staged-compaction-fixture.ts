@@ -62,7 +62,6 @@ export function stagedSuperFixture(
   const execute = vi.fn(
     async (_input: { controls: Readonly<Record<string, unknown>> }) => ({
       outcome: "succeeded" as const,
-      observedEffect: "observation" as const,
       summary: STAGED_FACT,
       content: `${STAGED_RAW_MARKER}:${"source detail ".repeat(1_500)}${STAGED_FACT}`,
       references: [{ kind: "tool_target" as const, target: "report.txt" }],
@@ -79,8 +78,6 @@ export function stagedSuperFixture(
     const messages = input.messages as readonly ChatMessage[];
     const step = input.modelStep!;
     const formatName = (input.format as { name?: string } | undefined)?.name;
-    if (formatName === "supervisor_working_directory")
-      return { text: '{"workingDirectory":"."}', meta: {} };
     if (step === "supervisor.decision") {
       supervisorTurns += 1;
       if (supervisorTurns === 1)
@@ -126,6 +123,7 @@ export function stagedSuperFixture(
         action: "invoke_capability",
         capabilityId: descriptor.capabilityId,
         intent: "Inspect the canonical target.",
+        operationObjective: "Inspect the next observation in report.txt.",
       };
       return fused ? workerFusedReply(input, selection) : decision(selection);
     }
