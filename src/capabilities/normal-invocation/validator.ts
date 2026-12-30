@@ -1,6 +1,7 @@
 import { boundedInteger, boundedText, fail, hasExactKeys, identifier, isPlainObject, parseOperationPriority } from "./contract-fields.js";
 import { parseToolNormalInvocationInputSchema } from "./input-schema.js";
 import { parseOperationProtocol, validateLookupCount, validateOperationProtocolBindings } from "./operation-protocol.js";
+import { parseOperationRepairControls } from "./repair-controls.js";
 export { validateToolNormalInvocationInput } from "./input-value.js";
 import { validateLegacyResultReferences } from "./result-references.js";
 import { parseOptionalToolOutputChannels } from "./output-channels.js";
@@ -176,13 +177,13 @@ function parseOperation(
     !hasExactKeys(
       raw,
       ["operationId", "summary", "input", "approval"],
-      ["protocol", "effect", "priority", "selectionControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels", "resultReferences"],
+      ["protocol", "effect", "priority", "selectionControlIds", "repairControlIds", "fixedParams", "payload", "attachmentInput", "outputChannels", "resultReferences"],
     )
   ) {
     fail(
       toolName,
       path,
-      "operation must contain operationId/summary/input/approval and optional protocol/effect/priority/selectionControlIds/fixedParams/payload/attachmentInput/outputChannels",
+      "operation must contain operationId/summary/input/approval and optional protocol/effect/priority/selectionControlIds/repairControlIds/fixedParams/payload/attachmentInput/outputChannels",
     );
   }
   if (
@@ -204,6 +205,7 @@ function parseOperation(
     input,
     raw.selectionControlIds,
   );
+  const repairControls = parseOperationRepairControls(raw, `${toolName}.${path}`, selectionControlIds, input);
   const fixedParams = parseFixedParams(
     toolName,
     `${path}.fixedParams`,
@@ -239,6 +241,7 @@ function parseOperation(
     ...parseOptionalToolOutputChannels(raw.outputChannels, `${toolName}.${path}.outputChannels`),
     input,
     ...(selectionControlIds ? { selectionControlIds } : {}),
+    ...repairControls,
     ...(fixedParams ? { fixedParams } : {}),
     ...(payload ? { payload } : {}),
     ...(attachmentInput ? { attachmentInput } : {}),
@@ -445,6 +448,9 @@ export function parseToolNormalInvocationForDefinition(
   for (const [operationIndex, operation] of contract.operations.entries()) {
     const operationPath = `normalInvocation.operations.${operationIndex}`;
     validateOperationProtocolBindings(operation.operationId, operation, definition.runtimePathBindings);
+    const stagedRepair = operation.repairControlIds?.find(id => stagedOutputParams?.has(id));
+    if (stagedRepair)
+      fail(definition.name, `${operationPath}.repairControlIds`, `repair control ${stagedRepair} must remain in the effective public input`);
     for (const selectionControlId of operation.selectionControlIds ?? []) {
       if (stagedOutputParams?.has(selectionControlId)) {
         fail(

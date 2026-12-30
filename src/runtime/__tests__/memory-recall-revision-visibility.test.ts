@@ -87,7 +87,7 @@ async function runRevision(policy: RecallPolicy, revision: string, competingReco
     expect(harness.memory.retrieve.mock.calls.map(([input]) => input.query))
       .toEqual([REQUEST_PROMPT, broadQuery, latestQuery]);
     expect(results[0]!.records).toEqual([]);
-    expect(decisions).toHaveLength(3);
+    expect(decisions).toHaveLength(policy === "supervisor-worker-v1" ? 4 : 3);
     expect(recalls(decisions[1]!)[0]!.memories).toContainEqual(record);
     // Prove the newest record survived the service and the individual receipt limit.
     const receipt = boundMemoryRecallResult(results[2]!);
@@ -98,7 +98,7 @@ async function runRevision(policy: RecallPolicy, revision: string, competingReco
     const responses = harness.gatewayInvoke.mock.calls.map(([input]) => input)
       .filter(input => input.modelStep === "supervisor.response" || input.modelStep === "execution.response");
     expect(responses.length).toBeGreaterThan(0);
-    return { decision: [decisions[2]!], response: responses, receiptSize: JSON.stringify(receipt).length };
+    return { decision: decisions.slice(2), response: responses, receiptSize: JSON.stringify(receipt).length };
   } finally {
     await memory.retention?.stop();
   }

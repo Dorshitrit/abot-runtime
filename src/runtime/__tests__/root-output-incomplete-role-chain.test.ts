@@ -30,22 +30,12 @@ function returnedChild(input: InvalidOutputModelInput) {
   return readInvalidOutputCapsules(input, "runtime_child_result").at(-1)!;
 }
 
-function createReviewedWorkScript(): Entry[] {
-  return [
+function createDelegatedWorkScript(phase: "decision" | "response"): Entry[] {
+  const script: Entry[] = [
     {
       step: "supervisor.decision",
       output: decision({
-        action: "invoke_role",
-        roleId: "planner",
-        objective: "Coordinate an explanation of the supplied distinction.",
-        acknowledgement: "I will produce and review the explanation.",
-      }),
-    },
-    {
-      step: "planner.decision",
-      output: decision({
-        action: "invoke_role",
-        roleId: "worker",
+        action: "create_plan",
         plan: {
           summary: "Produce the requested explanation.",
           items: [
@@ -59,91 +49,36 @@ function createReviewedWorkScript(): Entry[] {
     },
     { step: "worker.decision", output: (input) => workerFusedReply(input, { action: "return_result" }).text },
     { step: "worker.result", output: WORK_RESULT },
-    {
-      step: "planner.decision",
-      output(input) {
-        expect(returnedChild(input)).toMatchObject({
-          callerCallId: "call-2",
-          childCallId: "call-3",
-          outcome: "completed",
-          summary: WORK_RESULT,
-          workReceipt: { kind: "work_result_v1", producerCallId: "call-3" },
-        });
-        return decision({ action: "return_result", result: WORK_RESULT });
-      },
-    },
-    {
-      step: "supervisor.decision",
-      output(input) {
-        expect(returnedChild(input)).toMatchObject({
-          callerCallId: "call-1",
-          childCallId: "call-2",
-          roleId: "planner",
-          outcome: "completed",
-          summary: WORK_RESULT,
-          workLineage: {
-            planner: {
-              items: [{ itemId: "plan-call-2-item-1", status: "done" }],
-            },
-          },
-        });
-        return decision({ action: "invoke_role", roleId: "reviewer" });
-      },
-    },
-    {
-      step: "reviewer.decision",
-      output(input) {
-        const audit = readInvalidOutputCapsules(
-          input,
-          "runtime_reviewer_audit_v4",
-        ).at(-1)!;
-        expect(audit.dependencySubjects).toEqual([
-          expect.objectContaining({
-            roleId: "planner",
-            summary: WORK_RESULT,
-            outcome: "completed",
-          }),
-        ]);
-        return decision({
-          action: "pass",
-          reviewScopeId: audit.auditScope.reviewScopeId,
-          summary: "The explanation satisfies the supplied objective.",
-          audit: {
-            evidenceAssessments: [],
-            completionAssessment: {
-              status: "satisfied",
-              evidenceRefs: [],
-              finding: "The supplied explanation establishes the distinction.",
-            },
-          },
-          gaps: [],
-        });
-      },
-    },
   ];
+  script.push({
+    step: "supervisor.decision",
+    output(input) {
+      expect(returnedChild(input)).toMatchObject({
+        callerCallId: "call-1",
+        childCallId: "call-2",
+        roleId: "worker",
+        outcome: "completed",
+        summary: WORK_RESULT,
+        workReceipt: { kind: "work_result_v1", producerCallId: "call-2", callerCallId: "call-1" },
+      });
+      expect(JSON.stringify(input.format)).not.toContain('"reviewer"');
+      return decision({ action: "respond" });
+    },
+    incomplete: phase === "decision",
+  });
+  return script;
 }
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
 test.each(["decision", "response"] as const)(
-  "retains reviewed canonical work when final root %s yields no usable answer",
-  async (phase) => {
-    const script = createReviewedWorkScript();
-    script.push({
-      step: "supervisor.decision",
-      output(input) {
-        expect(returnedChild(input)).toMatchObject({
-          callerCallId: "call-1",
-          childCallId: "call-4",
-          roleId: "reviewer",
-          reviewerVerdict: { verdict: "pass" },
-        });
-        return decision({ action: "respond" });
-      },
-      incomplete: phase === "decision",
-    });
+  "retains canonical work when final root %s yields no usable answer",
+  async phase => {
+    const script = createDelegatedWorkScript(phase);
     if (phase === "response") {
+      // A valid response proposal after the no-tool plan is reconsidered once.
+      script.push(script.at(-1)!);
       script.push({
         step: "supervisor.response",
         output: "",
@@ -174,7 +109,7 @@ test.each(["decision", "response"] as const)(
         progress: {
           planSummary: "",
           completed: [
-            { id: "plan-call-2-item-1", title: "Explain distinction" },
+            { id: "plan-call-1-item-1", title: "Explain distinction" },
           ],
           unresolved: [],
         },

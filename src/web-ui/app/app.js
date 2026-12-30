@@ -503,6 +503,7 @@ const appEventBindings = createAppEventBindings({
   actions: {
     renderSessions,
     loadSessions,
+    isLocalSessionSearch: sessionController.isLocalSearch,
     prepareQueueRecovery: () => composerQueueController.prepareRecoveryForNavigation(),
     saveSessionId: saveSessionIdForEnvironment,
     selectedEnvironmentId,

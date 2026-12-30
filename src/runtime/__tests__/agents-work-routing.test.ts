@@ -6,14 +6,13 @@ import type { ModelGatewayClient } from "../ports.js";
 import { createAgentApplication } from "../agents/application-service.js";
 import { FileAgentStateStore } from "../agents/file-store.js";
 import type { AgentActionPlan } from "../agents/workspace-records.js";
-import { agentApplicationFixture, applicationPlan, returnedWorkDecision, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
+import { scriptedDecision, agentApplicationFixture, applicationPlan, returnedWorkDecision, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
 
 afterEach(disposeAgentApplicationFixtures, 20_000);
 
 type Context = {
   mission: { id: string; criteria: { id: string }[] };
   acceptedPlan?: AgentActionPlan;
-  assessment?: { text: string };
 };
 type ReturnedWork = { attemptId: string; assignment: string; outcome: string; error: string | null; text: string; sessionId: string };
 type History = { entries: { role: string; text: string }[] };
@@ -61,7 +60,8 @@ const pantryModel: ModelGatewayClient["invoke"] = async input => {
   }
 
   let text: string;
-  if (input.format) text = JSON.stringify({ decision: decide() });
+  if (input.format) text = scriptedDecision(input,decide());
+  else if (receipt && !context.acceptedPlan) text = "Inventory report: " + receipt.text;
   else if (context.acceptedPlan) {
     switch (context.acceptedPlan.action) {
       case "answer_user": text = receipt ? "Inventory report: " + receipt.text : updated || "No list supplied."; break;
@@ -76,10 +76,7 @@ const pantryModel: ModelGatewayClient["invoke"] = async input => {
   } else if (request === seedRequest) {
     const items = request.match(/with (.+)\.$/)![1]!.split(" and ");
     text = bulletList(items);
-  } else {
-    const assessment = decide();
-    text = assessment.reason;
-  }
+  } else throw new Error("Unexpected management call");
   return { text, meta: { usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 } } };
 };
 
@@ -127,7 +124,7 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
 
       const calls = f.invoke.mock.calls.map(([input]) => input.messages as ChatMessage[]);
       const requestCalls = calls.filter(messages => records(messages, "agent_work_result_v1").length === 0);
-      expect(requestCalls).toHaveLength(policy === "supervisor-worker-v1" ? 3 : 2);
+      expect(requestCalls).toHaveLength(2);
       for (const messages of requestCalls) {
         expect(messages.filter(message => message.role === "user").map(message => message.content)).toEqual([request]);
         const history = records<History>(messages, "agent_conversation_history_v1")[0]!;
@@ -140,7 +137,7 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
       if (executes) {
         expect(actions).toEqual(["start_session", "answer_user"]);
         expect(f.run).toHaveBeenCalledOnce();
-        expect(f.run.mock.calls[0]![0].assignment.startsWith(request + "\n\n")).toBe(true);
+        expect(f.run.mock.calls[0]![0].assignment).toBe(request);
         expect(detail.messages.at(-1)?.text).toBe("Inventory report: " + completedAgentWork.output);
       } else {
         expect(actions).toEqual(["answer_user"]);
@@ -190,20 +187,22 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
         .toMatchObject([{ purpose: "reply", text: "Inventory report: " + result.output }]);
 
       const selection = f.invoke.mock.calls.map(([input]) => input).filter(input => typeof input.format === "object" && input.format.name === "persistent_agent_work_result_v1");
-      expect(selection).toHaveLength(1);
-      const format = selection[0]!.format;
-      if (typeof format !== "object") throw new Error("Missing work-result schema");
-      const schema = format.schema as Record<string, unknown>;
-      for (const action of ["answer_user", "continue_session"] as const) {
-        expect(validateJsonSchemaValue(schema, { decision: returnedWorkDecision(action) })).toBeUndefined();
+      expect(selection).toHaveLength(result.status === "completed" ? 0 : 1);
+      if (result.status !== "completed") {
+        const format = selection[0]!.format;
+        if (typeof format !== "object") throw new Error("Missing work-result schema");
+        const schema = format.schema as Record<string, unknown>;
+        for (const action of ["answer_user", "continue_session"] as const) {
+          expect(validateJsonSchemaValue(schema, { decision: returnedWorkDecision(action) })).toBeUndefined();
+        }
+        for (const action of ["complete", "ask_user", "wait", "start_session", "delegate_agent", "read_evidence"]) {
+          expect(validateJsonSchemaValue(schema, { decision: { action, reason: "Change direction" } })).toBeDefined();
+        }
+        expect(validateJsonSchemaValue(schema, { decision: { ...returnedWorkDecision("continue_session"), sessionId: "other-session" } })).toBeDefined();
       }
-      for (const action of ["complete", "ask_user", "wait", "start_session", "delegate_agent", "read_evidence"]) {
-        expect(validateJsonSchemaValue(schema, { decision: { action, reason: "Change direction" } })).toBeDefined();
-      }
-      expect(validateJsonSchemaValue(schema, { decision: { ...returnedWorkDecision("continue_session"), sessionId: "other-session" } })).toBeDefined();
       const returnedCalls = f.invoke.mock.calls.map(([input]) => input.messages as ChatMessage[])
         .filter(messages => records<ReturnedWork>(messages, "agent_work_result_v1").length > 0);
-      expect(returnedCalls).toHaveLength(policy === "execution-agent-v1" ? 2 : 3);
+      expect(returnedCalls).toHaveLength(result.status === "completed" ? 1 : 2);
       for (const messages of returnedCalls) {
         expect(records<ReturnedWork>(messages, "agent_work_result_v1")).toMatchObject([{
           attemptId: attempt.id, assignment: f.run.mock.calls[0]![0].assignment, text: result.output, outcome: result.status,

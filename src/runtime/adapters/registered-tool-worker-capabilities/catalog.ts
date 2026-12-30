@@ -193,6 +193,7 @@ function projectWorkerDescriptor(
   const controlsPartition = partitionWorkerCapabilityControlsSchema(
     controls.controls,
     selectionControlIds,
+    operation.repairControlIds,
   );
   if (!controlsPartition.ok || selectionControlIds === undefined) {
     throw new RegisteredToolWorkerCapabilityCompositionError(
@@ -231,6 +232,7 @@ function projectWorkerDescriptor(
       ? { controlDocumentation: controls.controlDocumentation }
       : {}),
     ...(runtimePathControlIds.length > 0 ? { runtimePathControlIds } : {}),
+    ...(controlsPartition.value.repairControlIds ? { repairControlIds: controlsPartition.value.repairControlIds } : {}),
     ...(controlsPartition.value.selectionControlIds.length > 0
       ? { selectionControlIds: controlsPartition.value.selectionControlIds }
       : {}),

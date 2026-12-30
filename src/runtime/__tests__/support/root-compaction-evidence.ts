@@ -1,6 +1,6 @@
+import { createRoleCallReviewerVerdictReceipt } from "./legacy-reviewer-receipt.js";
 import {
   composeRoleCallPlanChildObjective,
-  createRoleCallReviewerVerdictReceipt,
   projectRoleChildReturnContext,
   type RoleCallLedger,
 } from "../../orchestration/role-calls/index.js";

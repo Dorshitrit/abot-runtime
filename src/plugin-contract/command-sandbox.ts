@@ -9,6 +9,8 @@ import type { RuntimeToolPathResolver } from "../capabilities/tool-types.js";
  */
 export type SandboxCommandRequest = Readonly<{
   command: string;
+  /** Literal UTF-8 text for the command's standard input, followed by EOF. */
+  stdin?: string;
   cwd: string;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -58,6 +60,9 @@ export type SandboxCommandResult = Readonly<{
 export type SandboxCommandProcess = Readonly<{
   stdout: Readable;
   stderr: Readable;
+  /** Queued handles only. Resolves true when a child handle is available, false if startup ends without one.
+   * Never rejects. Startup errors and timeouts are reported through completion. */
+  dispatchReady?: Promise<boolean>;
   /** Settles after the command tree has finished and its changes are captured. */
   completion: Promise<SandboxCommandResult>;
   cancel(): void;

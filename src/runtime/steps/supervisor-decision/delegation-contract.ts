@@ -5,7 +5,7 @@ import {
   structuredDecisionVariantSchemaPath,
 } from "../../model/structured-decision-envelope.js";
 import {
-  SUPERVISOR_DELEGATE_ROLE_IDS,
+  selectSupervisorDecisionRoles,
   type SupervisorDelegateRoleId,
   type SupervisorRoutingDecisionParseResult,
 } from "./contracts.js";
@@ -14,9 +14,9 @@ import { createSupervisorDecisionFormat } from "./format.js";
 import { parseSupervisorDecisionOutput } from "./parser.js";
 
 type CanonicalParserOptions = NonNullable<Parameters<typeof parseSupervisorDecisionOutput>[1]>;
-export type SupervisorDelegationOptions = Pick<CanonicalParserOptions, "allowedRoleIds" | "allowMemoryRecall" | "availableWorkerCapabilityCatalog">;
+export type SupervisorDelegationOptions = Pick<CanonicalParserOptions, "allowedRoleIds" | "remainingRoleCalls" | "allowMemoryRecall" | "availableWorkerCapabilityCatalog">;
 
-/** Initial delegation offers Worker/Planner and eligible root recall, never tools or response. */
+/** Initial delegation offers Worker, ordered plans and eligible root recall, never tools or response. */
 export function createSupervisorDelegationFormat(
   options: SupervisorDelegationOptions = {},
 ): ModelGatewayJsonSchemaFormat {
@@ -57,11 +57,16 @@ export function parseSupervisorDelegationOutput(
   });
 }
 
+export function selectInitialDelegationRoles(registered?: readonly SupervisorDelegateRoleId[]) {
+  return selectSupervisorDecisionRoles(registered).filter(role => role === "worker");
+}
+
 function canonicalDelegationOptions(options: SupervisorDelegationOptions) {
-  const allowedRoleIds = (options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS).filter(isDelegationRole);
-  const canRecallBeforeDelegation = options.allowMemoryRecall === true && allowedRoleIds.length > 0;
+  const allowedRoleIds = selectInitialDelegationRoles(options.allowedRoleIds);
+  const canRecallBeforeDelegation = options.allowMemoryRecall === true && allowedRoleIds.includes("worker");
   return {
     allowMemoryRecall: canRecallBeforeDelegation,
+    remainingRoleCalls: options.remainingRoleCalls,
     allowSkillAuthoring: false,
     allowedRoleIds,
     availableWorkerCapabilityCatalog: allowedRoleIds.includes("worker")
@@ -70,10 +75,6 @@ function canonicalDelegationOptions(options: SupervisorDelegationOptions) {
     includeTitle: false,
     includeResponseRecommendation: false,
   };
-}
-
-function isDelegationRole(roleId: SupervisorDelegateRoleId): boolean {
-  return roleId === "worker" || roleId === "planner";
 }
 
 function hasDelegationActions(variants: readonly Record<string, unknown>[]): boolean {

@@ -1,16 +1,20 @@
+import { hasLiveProgress } from "./conversation-progress.js";
 import { renderAgentBudgetStop } from "./budget-stop.js";
 import { renderDelegatedApprovalAttention } from "./approval-attention.js";
 import { agentPlanRecoveryNotice } from "../../lib/agent-plan-recovery.js";
 import { formatToolName } from "../../lib/event-presentation.js";
 import { escapeHtml as html, escapeAttribute as attr, renderMarkdown } from "../../lib/text-format.js";
-import { isPausedAgentTask, isStandaloneAgentConversation, pausedAgentChatBlock, requiresAgentRecoveryBudget } from "./recovery.js";
+import { isPausedAgentTask, isStandaloneAgentConversation, pausedAgentChatBlock, hasUnknownAgentOutcome } from "./recovery.js";
 export function renderAgentConversation() {
   return `<header class="agents-conversation-head">
     <svg class="agents-drag" viewBox="0 0 6 12" aria-hidden="true"><path d="M1 1h.1M5 1h.1M1 6h.1M5 6h.1M1 11h.1M5 11h.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
     <span data-agent-portrait aria-hidden="true"></span>
     <div class="agents-chat-identity"><strong data-agents-chat-name dir="auto"></strong><small data-agents-chat-status></small></div>
     <details class="agents-manage" data-agents-manage>
-      <summary>Manage</summary>
+      <summary aria-label="Manage" title="Manage">
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 6h3m4 0h7M3 14h7m4 0h3"/><circle cx="8" cy="6" r="2"/><circle cx="12" cy="14" r="2"/></svg>
+        <span>Manage</span>
+      </summary>
       <div class="agents-manage-panel">
         <div class="agents-manage-task" data-agents-task-controls></div>
         <details class="agents-session-index" data-agents-session-index hidden>
@@ -26,10 +30,17 @@ export function renderAgentConversation() {
         <button type="button" class="agents-plain agents-recovered-drafts" data-agents-action="recovered-drafts" hidden>Saved drafts</button>
       </div>
     </details>
-    <button type="button" class="agents-close" data-agents-action="close-chat" aria-label="Close agent conversation">×</button>
+    <span data-agents-stop hidden></span>
+    <button type="button" class="agents-close agents-expand" data-agents-expand aria-pressed="false" aria-label="Expand conversation" title="Expand conversation">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5M3 12v5h5m4 0h5v-5"/><path d="M8 3v5H3m9-5v5h5M8 17v-5H3m9 5v-5h5"/></svg>
+    </button>
+    <button type="button" class="agents-close" data-agents-action="close-chat" aria-label="Close agent conversation" title="Close conversation">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+    </button>
   </header>
   <section class="agents-session-preview" data-agents-session-preview hidden aria-label="Work session preview"></section>
   <div class="agents-conversation-messages" data-agents-messages role="log" aria-label="Agent conversation"></div>
+  <section class="agents-chat-setup" data-agents-chat-setup aria-label="Set up how we work together" hidden></section>
   <div class="agents-response-status" data-agents-response-status role="status" aria-atomic="true"></div>
   <div data-agents-approvals></div>
   <div class="agents-recovery" data-agents-recovery hidden></div>
@@ -38,7 +49,7 @@ export function renderAgentConversation() {
   <form class="agents-compose" data-agents-form="message">
     <label class="sr-only" for="agentsMessageInput">Message your agent</label>
     <textarea id="agentsMessageInput" name="message" dir="auto" spellcheck="false" enterkeyhint="send" rows="1" maxlength="12000" placeholder="Talk to your agent…"></textarea>
-    <button class="agents-primary" type="submit" aria-label="Send message">↑</button>
+    <button class="agents-primary" type="submit" aria-label="Send message"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4m-6 6 6-6 6 6"/></svg></button>
   </form>`;
 }
 export function renderAgentMessages(messages = []) {
@@ -59,6 +70,30 @@ export function renderAgentApprovals(approvals = []) {
     return `<section class="agents-approval"><strong>${html(tool || "Session")} approval required</strong><p dir="auto">${html(request.description || request.summary || request.call?.clientStatus || "The work session is waiting for your approval.")}</p><div data-agent-approval-details="${index}" aria-label="Action details"></div><div class="agents-approval-actions"><button type="button" class="agents-primary" data-agent-approval="${index}" data-approved="true">Approve</button><button type="button" class="agents-plain" data-agent-approval="${index}" data-approved="false">Decline</button></div></section>`;
   }).join("");
 }
+export function canStopAgentTask(detail) {
+  return Boolean(detail?.mission?.id) && ["active", "awaiting_user_decision"].includes(detail.mission.status) &&
+    !detail.recovery?.budgetStopping && !detail.isDeleting && detail.agent?.status !== "archived";
+}
+
+// Replace the button when the mission changes, so a pending click retains its original target.
+export function renderAgentStop(detail) {
+  if (!canStopAgentTask(detail)) return "";
+  return `<button type="button" class="agents-plain" data-agents-action="cancel" data-mission-id="${attr(detail.mission.id)}" aria-label="Stop current task" title="Stop current task">Stop</button>`;
+}
+
+function renderCurrentTask(detail) {
+  const { mission } = detail;
+  const objective = mission.objective?.trim();
+  const latest = detail.messages?.at(-1);
+  if (hasLiveProgress(detail) && (!objective ||
+      (latest?.role === "user" && latest.missionId === mission.id && latest.text?.trim() === objective))) return "";
+  const text = objective || detail.updates?.findLast(item => item.missionId === mission.id && item.text?.trim())?.text.trim();
+  if (!text) return "";
+  const short = Array.from(text);
+  const summary = short.length > 160 ? short.slice(0, 159).join("").trimEnd() + "…" : text;
+  return `<section class="agents-current-task" aria-label="Current task">${objective ? "Current task" : "Latest update"}<p dir="auto">${html(summary)}</p></section>`;
+}
+
 export function renderAgentTaskState(detail) {
   if (!detail) return "";
   const budgetStop = renderAgentBudgetStop(detail);
@@ -67,6 +102,7 @@ export function renderAgentTaskState(detail) {
   if (delegatedApproval) return delegatedApproval;
   const mission = detail.mission;
   const status = detail.status || "idle";
+  if (mission?.status === "active" && canStopAgentTask(detail)) return renderCurrentTask(detail);
   if (status === "awaiting_user_decision" && detail.pendingUserQuestionId) {
     return "";
   }
@@ -81,12 +117,12 @@ export function renderAgentTaskState(detail) {
     const recordedReason = mission?.waitingReason;
     const reason = block || agentPlanRecoveryNotice(mission, detail.attempts, detail.planRecoveryStatus)
       || (recordedReason && !recordedReason.startsWith("agents_") ? recordedReason : "Choose how to continue this task.");
-    const newBudget = requiresAgentRecoveryBudget(detail);
-    const resume = !block || newBudget
-      ? `<button type="button" class="agents-primary" data-agents-action="resume">${newBudget ? "Review task &amp; budget" : "Continue task…"}</button>` : "";
+    const unknown = hasUnknownAgentOutcome(detail);
+    const resume = !block || unknown
+      ? `<button type="button" class="agents-primary" data-agents-action="resume">${unknown ? "Review task" : "Continue task…"}</button>` : "";
     return `<section class="agents-paused-task" aria-label="Paused task">
       <div role="status"><strong>Task paused</strong><p>${html(reason)}</p></div>
-      <div class="agents-pause-actions">${resume}<button type="button" class="agents-plain" data-agents-action="cancel">End task</button></div>
+      ${resume ? `<div class="agents-pause-actions">${resume}</div>` : ""}
     </section>`;
   }
   if (detail.recovery?.recordedWorkDelivery === "empty") return "<span>Task ended. The work session returned no public response.</span>";
@@ -95,13 +131,9 @@ export function renderAgentTaskState(detail) {
   return "";
 }
 export function renderTaskControls(detail) {
-  if (!detail?.mission || !["active", "awaiting_user_decision"].includes(detail.mission.status)) return "";
-  if (isPausedAgentTask(detail)) return "";
+  if (!canStopAgentTask(detail) || detail.mission.status !== "active" || !detail.hasWork) return "";
   const button = (action, label) => `<button type="button" class="agents-plain" data-agents-action="${action}">${label}</button>`;
-  if (detail.status === "awaiting_user_decision" || !detail.hasWork) {
-    return button("cancel", detail.pendingUserQuestionId || isStandaloneAgentConversation(detail) ? "End turn" : "Stop task");
-  }
-  return button("steer", "Pause and edit task") + button("pause", "Pause task") + button("cancel", "Stop task");
+  return button("steer", "Pause and edit task") + button("pause", "Pause task");
 }
 export function workSessionStatus(attempt) {
   if (!attempt) return "";

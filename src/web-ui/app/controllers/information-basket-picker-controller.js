@@ -3,6 +3,7 @@ export function createBasketPickerController({ client, getEnvironmentId, render,
   getRegistrationError = () => "", getSelectionLimit = () => 200 }) {
   let epoch = 0;
   let read = 0;
+  let pathEditVersion = 0;
   let state = emptyState();
   function emptyState() {
     return { open: false, loading: false, selectingAll: false, page: null, selectedPaths: [], pathDraft: "", linkId: "", linkName: "", error: "" };
@@ -26,6 +27,7 @@ export function createBasketPickerController({ client, getEnvironmentId, render,
   async function browse(path = "", cursor = "") {
     if (!state.open) return;
     const scope = capture();
+    const editVersionAtStart = pathEditVersion;
     state.loading = true;
     state.selectingAll = false;
     state.error = "";
@@ -36,8 +38,10 @@ export function createBasketPickerController({ client, getEnvironmentId, render,
       const sameDirectory = cursor && state.page?.directory === page.directory;
       const entries = sameDirectory ? [...state.page.entries, ...page.entries] : page.entries;
       state.page = { ...page, entries };
-      state.pathDraft = page.directory;
-      if (!sameDirectory) state.selectedPaths = [];
+      if (!sameDirectory) {
+        if (pathEditVersion === editVersionAtStart) state.pathDraft = page.directory;
+        state.selectedPaths = [];
+      }
     } catch (error) {
       if (isCurrentPickerRead(scope)) state.error = error.message || String(error);
     } finally {
@@ -122,7 +126,7 @@ export function createBasketPickerController({ client, getEnvironmentId, render,
   }
   return { snapshot, open, close, browse, select, selectAll, clearSelection, submit,
     environmentChanged: close,
-    setPath(value) { state.pathDraft = value; },
+    setPath(value) { pathEditVersion += 1; state.pathDraft = value; },
     browseDraft: () => browse(state.pathDraft.trim()),
     addDraft: () => submit(state.pathDraft.trim() ? [state.pathDraft.trim()] : []),
     more: () => state.page?.nextCursor && browse(state.page.directory, state.page.nextCursor),

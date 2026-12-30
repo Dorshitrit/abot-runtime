@@ -16,10 +16,8 @@ const STRUCTURED_OUTPUT_FAILURE_STEPS: ReadonlyMap<
 > = new Map([
   ["invalid_supervisor_decision", ["supervisor.decision"]],
   ["invalid_execution_agent_decision", ["execution.decision"]],
-  ["invalid_planner_decision", ["planner.decision"]],
   ["invalid_worker_evidence_assessment", ["worker.evidence"]],
   ["invalid_worker_decision", ["worker.decision", "capability.controls"]],
-  ["invalid_reviewer_decision", ["reviewer.decision"]],
   ["invalid_execution_agent_authored_response", ["execution.response"]],
   ["invalid_context_compaction_output", ["context.compact"]],
   ["invalid_super_compaction_whole_source_output", ["super.compact.whole_source"]],

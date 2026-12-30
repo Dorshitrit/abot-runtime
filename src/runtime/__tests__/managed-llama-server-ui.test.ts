@@ -29,6 +29,68 @@ async function dialogFixture() {
   return { api, dialog, element, changed, environment: (value: string) => { environment = value; }, document: h.document };
 }
 const click = (element: FakeElement, action: string) => element.querySelector('[data-llama-action="' + action + '"]')!.dispatch("click");
+const engineUpdate = {
+  installedRelease: { tag: "b100" },
+  release: { tag: "b200", name: "llama-b200.tar.gz", size: 1234 },
+};
+test("a missing engine keeps the initial install action without an update prompt", async () => {
+  const h = await dialogFixture();
+  h.api.getManagedLlamaServer.mockResolvedValueOnce({ server: server({ installation: "missing", release: engineUpdate.release }) });
+  click(h.element, "refresh"); await settle();
+  const install = h.element.querySelector('[data-llama-action="install"]')!;
+  expect(install.textContent).toContain("Download and install");
+  expect(install.disabled).toBe(false);
+  click(h.element, "install"); await settle();
+  expect(h.api.managedLlamaServerAction).toHaveBeenCalledExactlyOnceWith("install", {}, "dev");
+});
+test("a stale update button cannot interrupt a server that started while editing", async () => {
+  vi.useFakeTimers();
+  const h = await dialogFixture();
+  h.api.getManagedLlamaServer.mockResolvedValueOnce({ server: server(engineUpdate) });
+  click(h.element, "refresh"); await settle();
+  h.element.querySelector('[data-llama-field="sleepIdleSeconds"]')!.focus();
+  h.api.getManagedLlamaServer.mockResolvedValue({ server: server({ ...engineUpdate, ownsProcess: true, phase: "ready" }) });
+  await vi.advanceTimersByTimeAsync(5000);
+  click(h.element, "install"); await settle();
+  expect(h.api.managedLlamaServerAction).not.toHaveBeenCalled();
+});
+test.each([{ ownsProcess: true, phase: "ready" }, { legacyOwnsProcess: true }, { busy: true }])(
+  "engine update cannot interrupt an active operation %j",
+  async status => {
+    const h = await dialogFixture();
+    h.api.getManagedLlamaServer.mockResolvedValue({ server: server({ ...engineUpdate, ...status }) });
+    click(h.element, "refresh"); await settle();
+    const update = h.element.querySelector('[data-llama-action="install"]')!;
+    expect(update.textContent).toContain("Update engine");
+    expect(update.disabled).toBe(true);
+    expect(h.element.innerHTML).toContain("b100 → b200");
+    click(h.element, "install"); await settle();
+    expect(h.api.managedLlamaServerAction).not.toHaveBeenCalled();
+    expect(h.api.managedLlamaAction).not.toHaveBeenCalled();
+  },
+);
+test("updating a stopped engine preserves a draft and never saves or starts the server", async () => {
+  const h = await dialogFixture();
+  const update = () => h.element.querySelector('[data-llama-action="install"]');
+  expect(update()).toBeNull();
+  h.api.getManagedLlamaServer.mockResolvedValueOnce({ server: server(engineUpdate) });
+  click(h.element, "refresh"); await settle();
+  expect(update()!.disabled).toBe(false);
+  expect(h.element.querySelector('[data-llama-action="start"]')!.disabled).toBe(false);
+  const sleep = h.element.querySelector('[data-llama-field="sleepIdleSeconds"]')!;
+  sleep.value = "150"; sleep.dispatch("input");
+  h.api.managedLlamaServerAction.mockRejectedValueOnce(Object.assign(new Error("fixture"), { code: "install_failed" }));
+  click(h.element, "install"); await settle();
+  expect(h.element.innerHTML).toContain("install_failed");
+  expect(update()!.disabled).toBe(false);
+  expect(h.api.managedLlamaServerAction).toHaveBeenCalledExactlyOnceWith("install", {}, "dev");
+  h.api.managedLlamaServerAction.mockResolvedValueOnce({ server: server({ release: engineUpdate.release }) });
+  click(h.element, "install"); await settle();
+  expect(h.api.managedLlamaServerAction.mock.calls).toEqual([["install", {}, "dev"], ["install", {}, "dev"]]);
+  expect(update()).toBeNull();
+  expect(h.element.querySelector('[data-llama-field="sleepIdleSeconds"]')!.value).toBe("150");
+  expect(h.element.querySelector('[data-llama-action="save"]')!.disabled).toBe(false);
+});
 test("slot changes apply only to the selected chat model and survive reopening", async () => {
   const h = await dialogFixture();
   const other = { ...settings.models[0]!, alias: "second", modelPath: "/synthetic/second.gguf", parallelSlots: 2 };

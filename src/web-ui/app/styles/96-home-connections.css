@@ -1,125 +1,102 @@
-/* The same service triggers remain available at every Home width. */
+/* Persistent service triggers below the shared composer. Keep details and
+   remediation in the existing labelled buttons and service dialogs. */
 .home-connections {
-  --connection-padding: 19px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 186px), 1fr));
-  row-gap: 18px;
-  padding-block: var(--connection-padding);
-  background: color-mix(in srgb, var(--panel) 75%, var(--bg));
-  border: 1px solid var(--line);
-  border-radius: 15px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: clamp(0px, 10dvh - 88px, 24px);
+  padding-top: clamp(4px, 8dvh - 70px, 19px);
+  border-top: 1px solid var(--line);
 }
 .home-connections:not(:has(> :not([hidden]))) { display: none; }
 .home-connection-slot { min-width: 0; }
-.home-connection-slot:not([hidden]) ~ .home-connection-slot { border-inline-start: 1px solid var(--line); }
-
-.home-connection-card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  padding: 0 clamp(14px, 1.5vw, 25px);
-  border: 0;
-  background: transparent;
-  color: var(--text-strong);
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-button.home-connection-card:hover { background: transparent; }
-button.home-connection-card:hover:not(:disabled) .home-connection-heading,
-button.home-connection-card:hover:not(:disabled) .home-connection-heading svg {
-  color: var(--accent);
-}
-.home-connection-card:disabled { opacity: 1; }
-.home-connection-card:disabled .home-connection-heading > svg:last-child { display: none; }
+.home-connection-card,
 .home-connection-heading,
 .home-connection-footer,
 .home-connection-status {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  min-width: 0;
 }
-.home-connection-heading {
-  gap: 10px;
-  font-size: .90625rem;
-  font-weight: 500;
+.home-connection-card {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: .84375rem;
   letter-spacing: -.01em;
-  line-height: 1.5;
 }
+.home-connection-card:disabled { opacity: 1; }
+button.home-connection-card:hover { background: transparent; }
+button.home-connection-card:hover:not(:disabled) .home-connection-heading,
+button.home-connection-card:hover:not(:disabled) .home-connection-heading svg {
+  color: var(--accent);
+}
+.home-connection-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.home-connection-heading { color: color-mix(in srgb, var(--text) 72%, var(--muted)); }
 .home-connection-card svg {
   flex: none;
-  width: 19px;
-  height: 19px;
+  width: 17px;
+  height: 17px;
   stroke-width: 1.6;
 }
 .home-connection-heading > svg { color: var(--muted); }
-.home-connection-heading > svg:last-child {
-  width: 15px;
-  height: 15px;
-  margin-inline-start: auto;
-  color: var(--muted-2);
-}
+.home-connection-heading > svg:last-child { display: none; }
+/* Long diagnostics belong to the button title, accessible name and service
+   dialog. The toolbar keeps the same status line throughout startup. */
+.home-connection-detail { display: none; }
+.home-connection-heading, .home-connection-footer { max-width: 100%; }
 .home-connection-footer {
-  flex-wrap: wrap;
-  color: var(--muted-2);
+  color: var(--muted);
   font-size: var(--font-size-md);
   line-height: 1.45;
-  row-gap: 2px;
+  gap: 5px;
 }
-[data-connection-hint]::before { content: "·"; margin-inline-end: 6px; }
-.home-connection-detail {
-  flex-basis: 100%;
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-  color: var(--muted);
+.home-connection-heading span, .home-connection-status span, [data-connection-hint] {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
 }
-.home-connection-status { color: var(--muted); }
+[data-connection-hint]::before { content: "·"; margin-inline-end: 5px; }
+.home-connection-status { gap: 7px; }
 .home-connection-status > svg { width: 14px; height: 14px; }
-.home-connection-status[data-tone="success"] { color: var(--green); }
-.home-connection-status[data-tone="success"] > svg { display: none; }
-.home-connection-status[data-tone="success"]::before {
+.home-connection-status:is([data-tone="success"], [data-tone="neutral"]) > svg { display: none; }
+.home-connection-status:is([data-tone="success"], [data-tone="neutral"])::before {
   content: "";
   flex: none;
   width: 6px;
   height: 6px;
-  margin-inline-start: 1px;
   border-radius: 50%;
-  background: currentColor;
+  border: 1px solid currentColor;
 }
+.home-connection-status[data-tone="success"]::before { background: var(--green); border-color: var(--green); }
 .home-connection-status:is([data-tone="active"], [data-tone="attention"]) { color: var(--amber); }
 .home-connection-status[data-tone="failed"] { color: var(--danger); }
 .home-computer-access:not(.home-widget-expanded) { display: none; }
 .home-widget-dialog .home-computer-access { display: block; width: 100%; margin: 0; }
 .home-widget-dialog .home-computer-access .system-host-card-heading { margin-bottom: 8px; }
 
-.home-workspace-content:has(.home-automation-status:not([hidden]), .home-resources-panel:not([hidden])) .home-connections {
-  --connection-padding: 14px;
-}
-
-@media (max-height: 985px) {
-  .home-connections { --connection-padding: 15px; }
-}
-@media (max-width: 1330px) {
-  .home-connection-heading { font-size: var(--font-size-lg); gap: 7px; }
-  .home-connection-card { padding-inline: 15px; }
+@media (max-width: 1250px) {
+  .home-connection-card { flex-direction: column; align-items: start; gap: 3px; }
   .home-connection-footer { font-size: var(--font-size-sm); }
 }
-@media (max-width: 1130px) {
-  .home-connection-heading > svg:last-child { display: none; }
+@media (max-width: 795px), (max-height: 600px) {
+  .home-connections { margin-top: 0; padding-top: 4px; gap: 4px; }
+  .home-connection-slot { flex: 1; }
+  .home-connection-card { min-height: 44px; align-items: center; justify-content: center; }
+  .home-connection-heading { font-size: var(--font-size-sm); gap: 5px; }
 }
-@media (max-width: 990px) {
-  .home-connections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .home-connection-slot:nth-child(odd of :not([hidden])) { border-inline-start: 0; }
-  .home-connection-slot:nth-child(odd of :not([hidden])):not(:has(~ :not([hidden]))) { grid-column: 1 / -1; }
-}
-@media (max-width: 560px) {
-  .home-connection-card { gap: 4px; padding-inline: 11px; }
-  .home-connection-heading { font-size: var(--font-size-md); gap: 5px; }
-  .home-connection-heading svg { width: 16px; height: 16px; }
-  .home-connection-footer { font-size: var(--font-size-xs); column-gap: 4px; }
+@media (max-width: 610px) {
+  .home-connection-heading span,
+  .home-connection-status:not([data-tone="neutral"]) + [data-connection-hint],
+  .home-connection-status[data-tone="neutral"]:has(+ [data-connection-hint]:not([hidden])) span,
+  [data-connection-hint]::before { display: none; }
+  .home-connection-status { gap: 4px; }
+  .home-connection-footer { font-size: var(--font-size-xs); }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-connection-card { transition: none; }

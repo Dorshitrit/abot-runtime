@@ -6,7 +6,7 @@ import { createAgentCoordinationPort } from "../agents/coordination-port.js";
 import { reduceAgentCommand } from "../agents/state-reducer.js";
 import { projectAgentContext } from "../agents/context-projection.js";
 import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
-import { agentApplicationFixture, returnedWorkDecision, applicationPlan, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
+import { scriptedDecision, agentApplicationFixture, returnedWorkDecision, applicationPlan, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
 afterEach(disposeAgentApplicationFixtures,20_000);
 const answer="Use the user-selected fictional source A.";
 async function fixture(options:{reply?:"malformed"|"unknown_usage"|"needs_user";repeat?:boolean;work?:()=>Promise<AgentWorkResult>;onReply?:(app:AgentApplicationService)=>Promise<void>;noQuestion?:boolean}={}) {
@@ -16,7 +16,10 @@ async function fixture(options:{reply?:"malformed"|"unknown_usage"|"needs_user";
   let app!:AgentApplicationService;const coordination=createAgentCoordinationPort({store:f.store,application:()=>app});app=trackAgentApplication(createAgentApplication({...f.dependencies,...coordination}));
   let replyCalls=0;
   f.invoke.mockImplementation(async(input)=>{
-    const messages=input.messages as ChatMessage[],capsule=JSON.parse(messages[1]!.content),state=await f.store.read(),mission=state.missions.find((entry)=>entry.id===capsule.mission.id)!;
+    const messages = input.messages as ChatMessage[];
+    const state = await f.store.read();
+    const invocation = state.invocations.find(entry => entry.id === input.debugRequestId)!;
+    const mission = state.missions.find(entry => entry.id === invocation.missionId)!;
     if(input.format&&JSON.stringify(input.format).includes('"needs_user"')) {
       replyCalls++;
       expect(JSON.stringify(messages)).not.toContain("PRIVATE_COORDINATOR_STANDING_PROMPT");expect(JSON.stringify(messages)).not.toContain("PRIVATE_PRIOR_PARENT_FACT");
@@ -25,11 +28,14 @@ async function fixture(options:{reply?:"malformed"|"unknown_usage"|"needs_user";
     }
     const attempt=state.attempts.find((entry)=>entry.missionId===mission.id),exchange=state.mailbox.find((entry)=>entry.missionId===mission.id),received=state.messages.some((entry)=>entry.missionId===mission.id&&entry.text===answer);
     const plan=mission.objective==="PRIVATE_PRIOR_PARENT_FACT"?applicationPlan("answer_user"):mission.agentId==="abot"?(exchange?applicationPlan("complete",{evidenceIds:[exchange.id],metCriteriaIds:["request"]}):applicationPlan("delegate_agent",{recipientAgentId:"agent-a"})):(attempt?returnedWorkDecision():(received&&!options.repeat||options.noQuestion)?applicationPlan("start_session"):applicationPlan("ask_user"));
-    return {text:input.format?JSON.stringify({decision:plan}):plan.action==="ask_user"?"Which source should I use?":"Check the explicitly selected source.",meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};
+    return {text:input.format?scriptedDecision(input, plan):plan.action==="ask_user"?"Which source should I use?":"Check the explicitly selected source.",meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};
   });
   return {...f,app,replies:()=>replyCalls};
 }
-async function begin(f:Awaited<ReturnType<typeof fixture>>) {await f.app.send("abot",{messageId:"task",text:"Verify fictional source A",intent:"task"});}
+const explicitLimits = { ...agentMissionLimits(), maxModelCalls: 40, maxTotalTokens: 50_000 };
+async function begin(f: Awaited<ReturnType<typeof fixture>>, limits?: typeof explicitLimits) {
+  await f.app.send("abot", { messageId:"task", text:"Verify fictional source A", intent:"task", ...(limits ? { limits } : {}) });
+}
 
 async function beginThroughQuestionReply(f: Awaited<ReturnType<typeof fixture>>) {
   const answerQuestion = f.app.answerPeerClarification.bind(f.app);
@@ -44,8 +50,33 @@ async function beginThroughQuestionReply(f: Awaited<ReturnType<typeof fixture>>)
   expect(await handled).toBe("awaiting_user_decision");
 }
 
+test("an interactive delegation retains measured usage without creating limits or replaying a reply", {timeout:20_000}, async () => {
+  const f = await fixture();
+  await begin(f);
+  await f.app.whenIdle("abot");
+  const state = await f.store.read();
+  const exchange = state.mailbox[0]!;
+  const record = exchange.clarifications![0]!;
+  const child = state.missions.find(entry => entry.id === record.childMissionId)!;
+  const parent = state.missions.find(entry => entry.id === exchange.missionId)!;
+  for (const mission of [parent, child]) {
+    expect(mission.status).toBe("completed");
+    expect(mission.limits).toBeNull();
+  }
+  expect(exchange).toMatchObject({ limits: null, status: "answered", usage: { totalTokens: child.usage.totalTokens } });
+  expect(record).toMatchObject({ status: "answered", usageTokens: 10 });
+  const calls = state.invocations.filter(entry => entry.missionId === parent.id);
+  expect(parent.usage.modelCalls).toBe(calls.length + child.usage.modelCalls);
+  expect(parent.usage.totalTokens).toBe(calls.length * 10 + child.usage.totalTokens);
+  await f.app.answerPeerClarification({ parentAgentId: "abot", childAgentId: child.agentId, childMissionId: child.id,
+    exchangeId: exchange.id, questionMessageId: record.questionMessageId, signal: new AbortController().signal });
+  expect(f.replies()).toBe(1);
+  expect(f.run).toHaveBeenCalledOnce();
+  expect((await f.store.read()).mailbox).toEqual(state.mailbox);
+});
+
 test("the reply loan returns unused allowance, charges once and never promotes a peer answer to user authority",{timeout:20_000},async()=>{
-  const f=await fixture();await f.app.send("abot",{messageId:"private-parent",text:"PRIVATE_PRIOR_PARENT_FACT",intent:"message"});await f.app.whenIdle("abot");await begin(f);await f.app.whenIdle("abot");
+  const f=await fixture();await f.app.send("abot",{messageId:"private-parent",text:"PRIVATE_PRIOR_PARENT_FACT",intent:"message"});await f.app.whenIdle("abot");await begin(f,explicitLimits);await f.app.whenIdle("abot");
   const state=await f.store.read(),exchange=state.mailbox[0]!,record=exchange.clarifications![0]!,child=state.missions.find((entry)=>entry.id===record.childMissionId)!,parent=state.missions.find((entry)=>entry.id===exchange.missionId)!;
   expect(record).toMatchObject({status:"answered",usageTokens:10});expect(f.replies()).toBe(1);expect(child.limits).toMatchObject({maxModelCalls:23,maxTotalTokens:19990});
   expect(parent.usage.modelCalls).toBe(state.invocations.filter((entry)=>entry.missionId===parent.id).length+child.usage.modelCalls);
@@ -70,7 +101,7 @@ for(const reply of ["malformed","unknown_usage"] as const)test(`${reply} freezes
 });
 
 test("a child cannot exceed the agreed clarification-round limit",{timeout:20_000},async()=>{
-  const f=await fixture({repeat:true});await begin(f);await f.app.whenIdle("abot");const state=await f.store.read(),exchange=state.mailbox[0]!;
+  const f=await fixture({repeat:true});await begin(f,explicitLimits);await f.app.whenIdle("abot");const state=await f.store.read(),exchange=state.mailbox[0]!;
   expect(exchange.clarifications).toHaveLength(1);expect(f.replies()).toBe(1);expect(state.messages.filter((entry)=>entry.purpose==="question")).toHaveLength(1);expect(f.run).not.toHaveBeenCalled();expect(exchange.outcome).toBe("exhausted");
 });
 
@@ -121,7 +152,7 @@ test("child conversation during a reserved clarification loan cannot change the 
     await vi.waitFor(async()=>expect((await app.detail("agent-a")).messages.some((entry)=>entry.id==="reply:loan-chat")).toBe(true),{timeout:5000});
     const after=(await app.detail("agent-a")).mission!;expect(after.status).toBe(before.status);expect(after.revision).toBe(before.revision);expect(after.usage).toEqual(before.usage);checked=true;
   }});
-  await begin(f);await f.app.whenIdle("abot");expect(checked).toBe(true);expect((await f.app.detail("abot")).mission?.status).toBe("completed");
+  await begin(f,explicitLimits);await f.app.whenIdle("abot");expect(checked).toBe(true);expect((await f.app.detail("abot")).mission?.status).toBe("completed");
 });
 
 test("needs_user preserves known accounting and an explicit user answer resumes the same child task",{timeout:20_000},async()=>{
@@ -137,7 +168,7 @@ test("needs_user preserves known accounting and an explicit user answer resumes 
 test("a crash during the reserved coordinator call freezes the loan and cannot replay the question",{timeout:20_000},async()=>{
   let release!:()=>void,entered!:()=>void;
   const ready=new Promise<void>((resolve)=>{entered=resolve;}),gate=new Promise<void>((resolve)=>{release=resolve;});
-  const f=await fixture({onReply:async()=>{entered();await gate;}});await begin(f);await ready;
+  const f=await fixture({onReply:async()=>{entered();await gate;}});await begin(f,explicitLimits);await ready;
   try {
     const before=await f.store.read(),exchange=before.mailbox[0]!,record=exchange.clarifications![0]!;expect(record.status).toBe("reserved");
     const restored=trackAgentApplication(createAgentApplication(f.dependencies));await restored.recover();

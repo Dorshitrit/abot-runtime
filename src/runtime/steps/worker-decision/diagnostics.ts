@@ -259,12 +259,14 @@ export function traceWorkerEnvelopeRejected(params: {
 }
 
 export function traceWorkerDecisionAccepted(params: {
+  repairExecutionId?: string;
   diagnostic: WorkerDecisionDiagnosticContext;
   decision: WorkerControlDecision;
 }): void {
   traceDebug(WORKER_LOG_SCOPE, "decision.accepted", {
     ...baseFields(params.diagnostic),
     validationStage: "domain_parser",
+    ...(params.repairExecutionId ? { repairExecutionId: params.repairExecutionId } : {}),
     selectedAction: params.decision.action,
     ...decisionFields(params.decision),
   });

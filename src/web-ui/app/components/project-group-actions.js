@@ -12,7 +12,7 @@ export function createProjectGroupActions({ group, disabled, onDeleteProject, do
   button.setAttribute("aria-expanded", "false");
   const menuId = "project-actions-" + encodeURIComponent(group.id);
   button.setAttribute("aria-controls", menuId);
-  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.6 3.1 1.8 1 3-.9 2 3.5-2.4 2v2.6l2.4 2-2 3.5-3-.9-1.8 1L14 22h-4l-.6-3.1-1.8-1-3 .9-2-3.5 2.4-2v-2.6l-2.4-2 2-3.5 3 .9 1.8-1Z"/><circle cx="12" cy="12" r="3.4"/></svg>';
+  button.textContent = "•••";
   const menu = documentRoot.createElement("div");
   menu.id = menuId;
   menu.className = "session-menu";

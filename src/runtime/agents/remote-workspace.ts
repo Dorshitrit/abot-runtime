@@ -10,11 +10,15 @@ import { readRemoteAgentCommand, readRemoteAgentDefinition, remoteAgentPage, rem
 import { projectCommittedAgentDetail, projectRemoteAgentDetail, remoteAgentSummary } from "./remote-workspace-view.js";
 
 function optionalLimits(command: RemoteAgentCommand) {
-  return command.limits === undefined ? {} : { limits: readAgentMissionLimits(command.limits) };
+  return command.limits == null ? {} : { limits: readAgentMissionLimits(command.limits) };
 }
 async function remoteAgentAction(workspace: AgentWorkspaceOperations, detail: AgentApplicationDetail, command: RemoteAgentCommand) {
   const id = detail.agent.id;
-  if (command.action === "cancel") return workspace.application.cancel(id);
+  if (command.action === "cancel") {
+    if (!Object.hasOwn(command, "expectedMissionId")) return workspace.application.cancel(id);
+    return workspace.application.cancel(id, remoteAgentText(command.expectedMissionId, 256, "mission_id"));
+  }
+  if (Object.hasOwn(command, "expectedMissionId")) throw new Error("agents_input_fields");
   if (command.action === "pause") return workspace.application.pause(id);
   if (command.action === "archive" || command.action === "restore") {
     await workspace.management[command.action](id, remoteAgentRevision(command.expectedRevision));
@@ -53,6 +57,10 @@ async function remoteAgentSchedules(workspace: AgentWorkspaceOperations, detail:
 export async function executeRemoteAgentCommand(workspace: AgentWorkspaceOperations, sessions: SessionStore,
   value: Record<string, unknown>, local = false): Promise<Record<string, unknown>> {
   const command = readRemoteAgentCommand(value, local);
+  if (local && (command.type === "agents.setup.suggest.request" || command.type === "agents.setup.finish.request")) {
+    if (!workspace.setup) throw new Error("agents_setup_unavailable");
+    return workspace.setup(command);
+  }
   if (command.type === "agents.authoring.preview.request") {
     const input = readAgentAuthoring(command.authoring, true);
     requireRemoteAgentMode(input.toolPermissionMode, command.allowedModes);
@@ -107,7 +115,13 @@ export async function executeRemoteAgentCommand(workspace: AgentWorkspaceOperati
   }
   if (command.type.startsWith("agents.schedules.")) return remoteAgentSchedules(workspace, detail, command);
   if (command.type === "agents.update.request") {
-    await workspace.management.update(agentId, readRemoteAgentDefinition(command), remoteAgentRevision(command.expectedRevision));
+    const input = readRemoteAgentDefinition(command);
+    const previous = detail.agent.definition.onboarding;
+    const choices = "authoring" in input ? input.authoring.onboarding : input.onboarding;
+    // Only a local editor identifies these notes as instructions for work sessions.
+    if (!local && previous?.workGuidance && previous.notes !== choices?.notes)
+      throw new Error("agents_permission_denied");
+    await workspace.management.update(agentId, input, remoteAgentRevision(command.expectedRevision));
     return projectCommittedAgentDetail(workspace, sessions, agentId, command);
   }
   if (command.type === "agents.action.request") {

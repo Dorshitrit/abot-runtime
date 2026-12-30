@@ -4,7 +4,7 @@ import { canConfirmRestore } from "../controllers/project-restore-controller.js"
 const actionLabels = { create: "Create", replace: "Replace", delete: "Delete", unchanged: "Already matches", unavailable: "Unavailable" };
 const pageSize = 100;
 
-export function createProjectRestoreDialog({ host, documentRoot, actions }) {
+export function createProjectRestoreDialog({ host, documentRoot, actions, isWorkFolder }) {
   function element(tag, className = "", text = "") {
     const node = documentRoot.createElement(tag);
     node.className = className;
@@ -18,7 +18,7 @@ export function createProjectRestoreDialog({ host, documentRoot, actions }) {
     return node;
   }
   const dialog = element("dialog", "confirmation-dialog project-restore-dialog");
-  dialog.setAttribute("aria-label", "Project changes · Restore points");
+  dialog.setAttribute("aria-label", "Restore points");
   const content = element("div", "confirmation-content");
   const heading = element("header", "confirmation-heading");
   const close = button("×", actions.close, "confirmation-close");
@@ -40,13 +40,14 @@ export function createProjectRestoreDialog({ host, documentRoot, actions }) {
   const notice = element("p", "project-restore-status");
   notice.setAttribute("role", "status");
   const captureFailure = element("p", "project-restore-capture-failure", "ABot could not save a restore point at the start of the latest turn.");
+  const retention = element("p", "project-restore-retention", "Work folder restore points are available for up to 7 days. Older points may expire sooner to make room for new ones.");
   const coverage = element("p", "project-restore-coverage");
   const detail = element("section", "project-restore-preview");
   const controls = element("div", "confirmation-actions");
   const preview = button("Preview selected files", () => actions.preview(), "project-restore-inspect");
   const confirm = button("Confirm restore", actions.confirm, "project-restore-confirm");
   controls.append(preview, confirm);
-  content.append(heading, captureFailure, chooseLabel, coverage, group, detail, notice, controls);
+  content.append(heading, retention, captureFailure, chooseLabel, coverage, group, detail, notice, controls);
   dialog.append(content);
   host.appendChild(dialog);
   dialog.addEventListener("cancel", event => { event.preventDefault(); actions.close(); });
@@ -97,8 +98,8 @@ export function createProjectRestoreDialog({ host, documentRoot, actions }) {
   function renderPreview() {
     detail.replaceChildren();
     if (!state.preview) return;
-    detail.appendChild(element("h3", "", "Changes to the working tree"));
-    detail.appendChild(element("p", "", "Staged changes are preserved."));
+    detail.appendChild(element("h3", "", isWorkFolder() ? "Changes to the work folder" : "Changes to the working tree"));
+    if (!isWorkFolder()) detail.appendChild(element("p", "", "Staged changes are preserved."));
     const size = bytes => bytes === null ? "absent" : bytes.toLocaleString() + " bytes";
     for (const file of state.preview.files) {
       const row = element("section", "project-restore-change");
@@ -117,6 +118,7 @@ export function createProjectRestoreDialog({ host, documentRoot, actions }) {
       return;
     }
     if (!dialog.open) dialog.showModal();
+    retention.hidden = !isWorkFolder();
     captureFailure.hidden = !state.captureFailed;
     if (state.points !== previous?.points) renderPoints();
     points.value = state.pointId;

@@ -40,10 +40,30 @@ export function createAppearanceController({ storage, applyPalette, applyNavigat
     render();
   });
 
+  async function persistAppearance(paletteToSave, navigationToSave) {
+    pending = true;
+    error = "";
+    render();
+    try {
+      if (paletteToSave && paletteToSave !== savedColorPalette(storage))
+        await storage.setItem(PALETTE_PREFERENCE_KEY, paletteToSave);
+      if (navigationToSave !== savedNavigationMode(storage))
+        await storage.setItem(NAVIGATION_PREFERENCE_KEY, navigationToSave);
+      open = false;
+    } catch (failure) {
+      error = failure?.message || "Could not save appearance settings. Reload and try again.";
+      open = true;
+    } finally {
+      pending = false;
+      restoreAcknowledgedAppearance();
+      render();
+    }
+  }
+
   return {
     state,
     open() {
-      if (open) return;
+      if (open || pending) return;
       restoreAcknowledgedAppearance();
       error = "";
       open = true;
@@ -74,24 +94,13 @@ export function createAppearanceController({ storage, applyPalette, applyNavigat
     },
     async save() {
       if (!canPreviewAppearance()) return;
-      const paletteToSave = selectedId;
-      const navigationToSave = selectedNavigation;
-      pending = true;
-      error = "";
-      render();
-      try {
-        if (paletteToSave !== savedColorPalette(storage))
-          await storage.setItem(PALETTE_PREFERENCE_KEY, paletteToSave);
-        if (navigationToSave !== savedNavigationMode(storage))
-          await storage.setItem(NAVIGATION_PREFERENCE_KEY, navigationToSave);
-        open = false;
-      } catch (failure) {
-        error = failure?.message || "Could not save appearance settings. Reload and try again.";
-      } finally {
-        pending = false;
-        restoreAcknowledgedAppearance();
-        render();
-      }
+      return persistAppearance(selectedId, selectedNavigation);
+    },
+    toggleNavigationMode() {
+      if (open || pending) return;
+      const next = savedNavigationMode(storage) === "icons" ? "labels" : "icons";
+      applyNavigationMode(next);
+      return persistAppearance(null, next);
     },
     destroy() {
       unsubscribe?.();

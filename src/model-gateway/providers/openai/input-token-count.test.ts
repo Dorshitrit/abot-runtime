@@ -6,6 +6,7 @@ import {
   type GatewayResponse,
 } from "../../server.js";
 import { createInputTokenMeasurementStore } from "../../server/input-token-measurements.js";
+import { encodeProviderUserError, PROVIDER_USER_ERROR_HEADER } from "../../protocol/provider-user-error.js";
 import type { ModelGatewayRequest } from "../../types.js";
 import { completedFunction, controlsFormat, frame } from "./__tests__/native-function-fixture.js";
 
@@ -46,6 +47,22 @@ afterEach(() => {
 });
 
 describe("OpenAI input token counting", () => {
+  test.each(["PRIVATE_INVALID_JSON", '{"input_tokens":"PRIVATE_COUNT"}'])(
+    "keeps malformed successful counts separate from upstream HTTP rejections (%s)", async (body) => {
+      process.env.TEST_OPENAI_COUNT_KEY = "test-key";
+      const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body));
+      const response = createResponse();
+      await createInputTokenCountHandler({ modelPolicy: OPENAI_POLICY, fetchImpl })(
+        { messages: [{ role: "user", content: "Test" }], modelStep: "supervisor.response" }, response,
+      );
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      expect(response.statusCode).toBe(502);
+      expect(response.body).toBe("openai input token count response invalid");
+      expect(response.setHeader).toHaveBeenCalledWith(PROVIDER_USER_ERROR_HEADER,
+        encodeProviderUserError({ provider: "openai", code: "invalid_provider_response" }));
+    },
+  );
+
   test("counts the final Responses input without generation-only controls", async () => {
     process.env.TEST_OPENAI_COUNT_KEY = "test-key";
     const fetchImpl = vi.fn<typeof fetch>(

@@ -1,3 +1,4 @@
+import { initialAgentMessage } from "./conversation-intent.js";
 import { isDeepStrictEqual } from "node:util";
 import { markInvocationContextMessage } from "../../model-gateway/protocol/invocation-context.js";
 import type { AgentMission, AgentState } from "./agent-records.js";
@@ -40,6 +41,16 @@ export function currentReturnedWorkAttempt(state: AgentState, mission: AgentMiss
   return attempt;
 }
 
+/** The executor has answered an automatic user turn. Present the answer, including any gaps, exactly once. */
+export function automaticResultPlan(state: AgentState, mission: AgentMission, receipt: AgentWorkAttempt): AgentActionPlan | undefined {
+  const origin = initialAgentMessage(state, mission.id);
+  if (origin?.role !== "user" || origin.inputIntent !== "auto" || origin.source || origin.purpose !== "request") return;
+  if (state.mailbox.some(entry => entry.missionId === mission.id)) return;
+  if (receipt.result?.status !== "completed" || receipt.result.error !== null || !receipt.result.receiptId || !receipt.result.output?.trim()) return;
+  return { action:"answer_user", reason:"Present the work session's result and any limitations.",
+    sessionId:null, recipientAgentId:null, evidenceIds:[receipt.id], metCriteriaIds:[] };
+}
+
 type DecisionScope = Readonly<{
   state: AgentState; stage?: AgentInvocationStage; returnedAttemptId?: string; plan?: AgentActionPlan;
   conversationMessageId?: string; peerQuestion?: unknown; returnedExchangeId?: string;
@@ -47,10 +58,11 @@ type DecisionScope = Readonly<{
 
 export function returnedWorkForStage(input: DecisionScope, mission: AgentMission): AgentWorkAttempt | undefined {
   if (!input.returnedAttemptId || input.conversationMessageId || input.peerQuestion || input.returnedExchangeId) return;
-  if (input.stage === "authoring" && !input.plan) return;
   if (input.stage !== "authoring" && input.stage !== "assessment" && input.stage !== "selection" && input.stage !== "assessment_and_selection") return;
   const receipt = currentReturnedWorkAttempt(input.state, mission, input.stage === "authoring" ? input.plan : undefined);
-  return receipt?.id === input.returnedAttemptId ? receipt : undefined;
+  if (!receipt || receipt.id !== input.returnedAttemptId) return;
+  if (input.stage === "authoring" && !input.plan && !automaticResultPlan(input.state, mission, receipt)) return;
+  return receipt;
 }
 
 export function projectWorkResult(attempt: AgentWorkAttempt, limit: number) {

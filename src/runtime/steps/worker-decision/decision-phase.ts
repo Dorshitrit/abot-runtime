@@ -13,6 +13,7 @@ import { classifyRuntimeErrorType } from "../../observability/error-type.js";
 import { type WorkerControlDecision, type WorkerDecisionStepResult, type WorkerDecisionDiagnosticContext, WORKER_DECISION_MODEL_STEP } from "./contracts.js";
 import { traceWorkerModelCompleted, traceWorkerModelFailed, traceWorkerModelStarted } from "./diagnostics.js";
 import { buildWorkerDecisionInput } from "./input.js";
+import { prepareWorkerControlsReference } from "./controls-reference.js";
 import { workerSelectionStreamPolicy } from "./selection-stream.js";
 import type { WorkerDecisionInputOptions } from "./input/types.js";
 import { parseWorkerDecisionOutput } from "./parser.js";
@@ -77,7 +78,7 @@ export async function runWorkerDecisionPhase(
 
   let controlDecision: WorkerControlDecision;
   try {
-    const controller = createPolicyModelStepCompactionController(request, {
+    let controller = createPolicyModelStepCompactionController(request, {
       projectForCompaction: input.projectForCompaction,
       consumer: input.modelStep,
       call: options.call,
@@ -87,19 +88,28 @@ export async function runWorkerDecisionPhase(
       allowedConsumers: WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS,
       scopeId: workerCapabilityContextCompactionScopeId(options.call.callId),
     }, request.executionPolicy.authority);
+    const refining = usesEvidenceStep && diagnostic.decisionPhase === "capability_execution";
+    if (refining) {
+      controller = await withSuperFileWriteEvidence(controller, request, {
+        head: options.capabilitySource?.head, callId: options.call.callId, toolResults: options.requestToolResults,
+      });
+    }
+    const reference = refining
+      ? await prepareWorkerControlsReference(request.workerCapabilities.provider, input, controller)
+      : undefined;
     controlDecision = await invokeStructuredModelStep({
       request,
       modelStep: input.modelStep,
       format: input.format,
       streamRepetition: workerSelectionStreamPolicy(input, "direct"),
       messages: input.context.messages,
-      contextCompaction: usesEvidenceStep && diagnostic.decisionPhase === "capability_execution"
-        ? await withSuperFileWriteEvidence(controller, request, {
-            head: options.capabilitySource?.head,
-            callId: options.call.callId,
-            toolResults: options.requestToolResults,
-          })
-        : controller,
+      contextCompaction: reference?.controller ?? controller,
+      refreshRepairInput: usesEvidenceStep && input.controlRepair ? async () => {
+        const offer = input.controlRepair;
+        if (!offer?.executionIds.some(id => !offer.resolve(id))) return;
+        input = await prepareWorkerDecisionInput(request, options);
+        return { format: input.format, messages: input.context.messages };
+      } : undefined,
       timeoutReason: "worker_decision_timeout",
       invalidOutputReason: "invalid_worker_decision",
       parse: (text) => {
@@ -108,6 +118,7 @@ export async function runWorkerDecisionPhase(
           maxBatchCapabilityExecutions: input.maxBatchCapabilityExecutions,
           decisionPhase: diagnostic.decisionPhase,
           allowedActions: input.allowedActions,
+          controlRepair: input.controlRepair,
           ...(input.pendingCapabilitySelection
             ? {
                 pendingCapabilitySelection: input.pendingCapabilitySelection,
@@ -123,6 +134,7 @@ export async function runWorkerDecisionPhase(
         return parsed;
       },
     });
+    reference?.bind(controlDecision);
     traceWorkerModelCompleted({
       diagnostic,
       decision: controlDecision,

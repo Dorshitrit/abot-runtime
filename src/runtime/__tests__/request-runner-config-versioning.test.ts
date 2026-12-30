@@ -12,6 +12,8 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import { REQUEST_INVOKED_STEP_IDS } from "../config/runner/contracts.js";
 import { loadRequestRunnerConfig } from "../config/runner/loader.js";
+import { resolveModelStepTimeout } from "../model/model-step-timeout-policy.js";
+import { createRequestModelPolicy } from "../config/runner/model-policy.js";
 import { LEGACY_REQUEST_INVOKED_STEP_IDS } from "../config/runner/schema-version.js";
 
 const temporaryRoots: string[] = [];
@@ -92,6 +94,29 @@ afterEach(() => {
   }
 });
 
+function controlsTimeout(configPath: string, type: string, timeoutMs?: number) {
+  const runner = loadRequestRunnerConfig({ configPath });
+  const modelStep = "capability.controls";
+  const step = runner.steps[modelStep];
+  return resolveModelStepTimeout({
+    modelStep,
+    fallbackTimeoutMs: step.timeoutMs,
+    providerTimeoutsMs: step.providerTimeoutsMs,
+    modelPolicy: createRequestModelPolicy({
+      runnerConfig: runner,
+      platformPolicy: {
+        providers: { connection: { type } },
+        profiles: {
+          default: {
+            provider: "connection", model: "writer", contextWindowTokens: 8192,
+            calibration: { [modelStep]: { format: "json", timeoutMs } },
+          },
+        },
+      },
+    }),
+  });
+}
+
 describe("request runner config versioning", () => {
   test("loads the exact public 1.0.0 config without rewriting it", () => {
     const fixture = readPublicV1Fixture();
@@ -114,6 +139,7 @@ describe("request runner config versioning", () => {
       "capability.controls",
     );
     expect(loaded.steps["capability.controls"]?.timeoutMs).toBe(180_000);
+    expect(controlsTimeout(configPath, "llamacpp").timeoutMs).toBe(360_000);
     expect(loaded.models.defaults.steps["worker.evidence"]).toBe("worker.evidence");
     expect(loaded.steps["worker.evidence"]?.timeoutMs).toBe(90_000);
     expect(Object.keys(loaded.models.defaults.steps)).toEqual([
@@ -149,6 +175,7 @@ describe("request runner config versioning", () => {
     const configPath = createConfigPath(config);
     writeFileSync(join(dirname(configPath), "controls.md"), "Verify the target.");
     const loaded = loadRequestRunnerConfig({ configPath });
+    expect(controlsTimeout(configPath, "ollama").timeoutMs).toBe(360_000);
     expect(loaded.steps["capability.controls"].timeoutMs).toBe(180_000);
     expect(loaded.steps["execution.decision"].timeoutMs).toBe(90_000);
 
@@ -160,6 +187,26 @@ describe("request runner config versioning", () => {
     expect(loadRequestRunnerConfig({ configPath: createConfigPath(config) })
       .steps["capability.controls"].timeoutMs).toBe(45_000);
   });
+
+  test.each(["llamacpp", "ollama", "openai", "openai-chatgpt", "anthropic"])(
+    "uses the named %s connection only for inherited controls deadlines", (type) => {
+      const raw = createSparseV2Config();
+      const path = createConfigPath(raw);
+      const local = type === "llamacpp" || type === "ollama";
+      expect(controlsTimeout(path, type).timeoutMs).toBe(local ? 360_000 : 180_000);
+      expect(controlsTimeout(path, type, 45_000).timeoutMs).toBe(45_000);
+      raw.stepDefaults = { timeoutMs: 500_000 };
+      expect(controlsTimeout(createConfigPath(raw), type).timeoutMs).toBe(500_000);
+      raw.stepDefaults = { timeoutMs: 90_000 };
+      for (const timeoutMs of [45_000, 180_000, 480_000]) {
+        raw.steps = { "capability.controls": { timeoutMs } };
+        const manual = createConfigPath(raw);
+        expect(controlsTimeout(manual, type).timeoutMs).toBe(timeoutMs);
+        expect(controlsTimeout(manual, type, 105_000).timeoutMs).toBe(105_000);
+      }
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(createSparseV2Config());
+    },
+  );
 
   test.each(["legacy-v1", "v2"])(
     "%s ignores only retired step keys without reading their instructions or rewriting the file",

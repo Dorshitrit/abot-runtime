@@ -1,3 +1,4 @@
+import { markStreamRejection } from "../stream-rejection.js";
 import { readOpenAIStreamContextOverflow } from "./context-overflow.js";
 import type { ProviderContextOverflow } from "../../protocol/provider-context-overflow.js";
 import { readOpenAIFunctionResult } from "./function-result.js";
@@ -131,7 +132,7 @@ export class OpenAIResponsesStreamNormalizer {
     this.completedFunctionItems?.observe(event);
     const isFailedResponse = event.type === "response.failed";
     if (isFailedResponse) {
-      return this.fail(readOpenAIError(event.response), readOpenAIStreamContextOverflow(event, this.options.contextOverflow));
+      return this.fail(readOpenAIError(event.response), readOpenAIStreamContextOverflow(event, this.options.contextOverflow), readRecord(event.response).error);
     }
     if (isOpenAIRefusalEvent(event)) {
       return this.fail("openai response refused");
@@ -151,7 +152,7 @@ export class OpenAIResponsesStreamNormalizer {
       return [...thinking, ...this.consumeIncompleteResponse(data)];
     }
     if (event.type === "error") {
-      return this.fail(readOpenAIError(data), readOpenAIStreamContextOverflow(event, this.options.contextOverflow));
+      return this.fail(readOpenAIError(data), readOpenAIStreamContextOverflow(event, this.options.contextOverflow), event.error ?? event);
     }
     return thinking;
   }
@@ -179,7 +180,7 @@ export class OpenAIResponsesStreamNormalizer {
     data: unknown,
   ): NormalizedOpenAIStreamEvent[] {
     const response = readRecord(readRecord(data).response);
-    if (response.error != null) return this.fail(readOpenAIError(response));
+    if (response.error != null) return this.fail(readOpenAIError(response), undefined, response.error);
     const reason = readRecord(response.incomplete_details).reason;
     const incompleteStatus = response.status === "incomplete" ||
       (!this.options.requireCompletedResponse && response.status === undefined);
@@ -231,9 +232,9 @@ export class OpenAIResponsesStreamNormalizer {
     return contentEvents([...pending, ...result.text]);
   }
 
-  private fail(error: string, contextOverflow?: ProviderContextOverflow): NormalizedOpenAIStreamEvent[] {
+  private fail(error: string, contextOverflow?: ProviderContextOverflow, detail?: unknown): NormalizedOpenAIStreamEvent[] {
     this.terminal = true;
-    return [{ type: "error", error, ...(contextOverflow ? { contextOverflow } : {}) }];
+    return [markStreamRejection({ type: "error" as const, error, ...(contextOverflow ? { contextOverflow } : {}) }, detail)];
   }
 
   private finishFunctionOutput(response: unknown, name: string): NormalizedOpenAIStreamEvent[] {

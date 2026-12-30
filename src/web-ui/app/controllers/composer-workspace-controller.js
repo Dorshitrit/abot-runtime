@@ -49,7 +49,7 @@ export function createComposerWorkspaceController({
     if (isHome()) homeView.detach();
     else chatView.detach();
     workspace = next;
-    dom.composerInput.placeholder = isHome() ? "Start a conversation with ABot…" : chatPlaceholder;
+    dom.composerInput.placeholder = isHome() ? "What would you like to work on?" : chatPlaceholder;
     if (isHome()) homeView.display();
     else chatView.display();
     for (const surface of surfaces) moveSurface(surface);

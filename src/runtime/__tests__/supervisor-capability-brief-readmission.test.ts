@@ -6,6 +6,11 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { createReadmissionFixture } from "./support/supervisor-brief-readmission-fixture.js";
+import { createRootCompactionFixture } from "./support/root-compaction-fixture.js";
+import { createTestRequestExecutionScopeWithCapabilities } from "./support/request-execution-scope.js";
+import { projectRequestToolResults } from "../context/request-tool-results.js";
+import { projectCompletedSupervisorChildHistory } from "../steps/supervisor-decision/resume.js";
+import { runSupervisorDecision } from "../steps/supervisor-decision/run.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
@@ -13,6 +18,36 @@ afterEach(() => resetDebugLoggerConfig());
 function withoutBrief(messages: readonly ChatMessage[]) {
   return messages.filter((message) => !isCapabilityBriefMessage(message));
 }
+
+test("a plan keeps its scoped map when only combined history and evidence compaction can admit it", async () => {
+  const fixture = createReadmissionFixture();
+  const root = await createRootCompactionFixture("supervisor-worker-v1", {
+    prompt: "Finish the requested inspection. " + "input ".repeat(8_000),
+  });
+  const request = createTestRequestExecutionScopeWithCapabilities(
+    root.request, () => fixture.request.capabilities.provider, { executionPolicy: root.request.executionPolicy },
+  );
+  const { head, ledger, call } = root;
+  await runSupervisorDecision(request, {
+    allowedRoleIds: ["worker"], remainingRoleCalls: 2,
+    availableWorkerCapabilityCatalog: fixture.input.availableWorkerCapabilityCatalog,
+    skillReadHead: head, resume: projectCompletedSupervisorChildHistory(head),
+    call: {
+      rootCallId: call.callId, callId: call.callId, parentCallId: call.parentCallId,
+      depth: call.depth, invocationAttempt: call.activationCount,
+    },
+    toolResults: projectRequestToolResults({ ledger, head, callId: call.callId, modelStep: "supervisor.decision" }),
+  });
+  const first = root.counts[0]!.messages.find(isCapabilityBriefMessage);
+  expect(first?.content).toContain("Detail: bindings.");
+  expect(first?.content).toContain("read: fixture_plugin_0 [fixture_0]");
+  expect(root.rootInputs).toHaveLength(1);
+  const sent = root.rootInputs[0]!;
+  expect(sent.filter(isCapabilityBriefMessage)).toEqual([first]);
+  expect(JSON.stringify(sent)).toContain("runtime_session_memory_checkpoint_v1");
+  expect(JSON.stringify(sent)).toContain("runtime_semantic_compaction_checkpoint_v2");
+  expect(root.counts.at(-1)!.inputTokens).toBeLessThan(26_704);
+});
 
 test("does not introduce an initially absent brief even when the catalog fits", () => {
   const fixture = createReadmissionFixture();

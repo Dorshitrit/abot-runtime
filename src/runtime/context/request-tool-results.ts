@@ -66,10 +66,10 @@ export type RequestToolResultsView = Readonly<{
 }>;
 
 /**
- * Projects settled capability results in canonical ledger order. Direct
- * Planner-owned Workers receive only their exact call lane; other roles keep
- * request-wide summaries. Complete reference data is projected only back to
- * the exact call that produced it.
+ * Projects settled capability results in ledger order. A planned Worker sees
+ * only its own executions here, whether the plan came from the Supervisor or
+ * a resumed Planner. Previous Worker reports travel separately. Other calls
+ * can also see summaries of executions elsewhere in the request.
  */
 export function projectRequestToolResults(
   params: Readonly<{

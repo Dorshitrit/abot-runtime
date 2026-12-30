@@ -125,6 +125,9 @@ test.each([EA, SUPER] as const)("publication and fingerprint use the runner's ef
   const value = definition(node);
   expect(validate(value, [entry], runtime)).toEqual([]);
   const projection = projectAutomationModelDependencies(runtime, [node], [entry])!;
+  expect(projection.agents[0]!.invocations).toContainEqual(
+    expect.objectContaining({ modelStep: "capability.controls", timeoutMs: 360_000 }),
+  );
   expect(projection.agents[0]!.admission).toMatchObject({ primaryProfileId: "selected", policy: policy === EA ? SUPER : EA });
   expect(projection.agents[0]!.execution).toMatchObject({ primaryProfileId: "routed", policy });
   const unrestricted = { ...entry, executionPolicies: undefined };
@@ -132,6 +135,29 @@ test.each([EA, SUPER] as const)("publication and fingerprint use the runner's ef
   const blocked: AutomationCatalogOperation = { ...entry, executionPolicies: [policy === EA ? SUPER : EA] };
   expect(validate(value, [blocked], runtime)).toEqual([expect.objectContaining({ code: "automation_operation_unavailable" })]);
   expect(digest(value, [blocked], runtime)).not.toBe(digest(value, [entry], runtime));
+});
+
+test.each([EA, SUPER] as const)("%s only invalidates approval when a reachable deadline changes", async (policy) => {
+  const runtime = config(policy);
+  const root = await mkdtemp(join(tmpdir(), "automation-timeout-"));
+  roots.push(root);
+  runtime.requestRunner = { configPath: join(root, "runner.json") };
+  await writeFile(runtime.requestRunner.configPath, JSON.stringify({ schemaVersion: 2,
+    models: { defaults: { profileId: "selected", steps: {} } },
+    context: { outputReserveTokens: 1000, safetyReserveTokens: 200, attachmentReserveTokens: 100 },
+    stepDefaults: { timeoutMs: 90_000 }, steps: {},
+  }));
+  const entry = operation();
+  const withTools = definition(agent("reader", [entry]));
+  const textOnly = definition(agent("writer", []));
+  const inherited = digest(withTools, [entry], runtime);
+  const unaffected = digest(textOnly, [], runtime);
+  const profile = runtime.models!.profiles!.selected!;
+  profile.calibration = { "capability.controls": { timeoutMs: 180_000 } };
+  expect(digest(withTools, [entry], runtime)).not.toBe(inherited);
+  expect(digest(textOnly, [], runtime)).toBe(unaffected);
+  profile.calibration = { "capability.controls": { timeoutMs: 360_000 } };
+  expect(digest(withTools, [entry], runtime)).toBe(inherited);
 });
 
 test("missing model profiles still produce admission issues instead of throwing during route checks", () => {

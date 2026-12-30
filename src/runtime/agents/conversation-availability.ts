@@ -42,6 +42,7 @@ export function pausedChatBlock(state: AgentState, mission: AgentMission, replyi
   if (state.mailbox.some((entry) => entry.clarifications?.some((c) => c.childMissionId === mission.id && c.status === "reserved"))) return "agents_peer_clarification_pending";
   if (agentNeedsNewBudget(state, mission.id, replyingTo)) return "agents_chat_needs_resolution";
   if (hasUnresolvedAgentWork(state, mission.id)) return "agents_work_unresolved";
+  if (!mission.limits) return null;
   if (mission.usage.modelCalls >= mission.limits.maxModelCalls) return "agents_model_call_limit_reached";
   if (mission.usage.totalTokens >= mission.limits.maxTotalTokens) return "agents_token_limit_reached";
   if (mission.usage.consecutiveNoProgress >= mission.limits.maxConsecutiveNoProgress) return "agents_no_progress_limit_reached";

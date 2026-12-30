@@ -1,3 +1,5 @@
+import { isProviderName } from "../protocol/provider-failure-message.js";
+import { streamRejectionReason } from "../providers/stream-rejection.js";
 import type { ModelProviderChatInvocation } from "../providers/contracts.js";
 import type { GatewayResponse } from "./contracts.js";
 import type { GatewayModelIssues } from "./model-issues.js";
@@ -7,6 +9,7 @@ export async function writeChatStreamResponse(params: {
   response: GatewayResponse;
   abortSignal: AbortSignal;
   issues?: GatewayModelIssues;
+  presentationProvider?: () => string | undefined;
 }): Promise<void> {
   const { invocation, response, abortSignal } = params;
   let hasEmittedEvent = false;
@@ -15,7 +18,12 @@ export async function writeChatStreamResponse(params: {
   try {
     await invocation.stream({
       emit(event) {
-        response.write(`${JSON.stringify(event)}\n`);
+        const reason = event.type === "error" ? streamRejectionReason(event) : undefined;
+        const provider = reason && params.presentationProvider?.();
+        const frame = reason && isProviderName(provider)
+          ? { ...event, providerRejection: { code: "provider_stream", provider, reason } }
+          : event;
+        response.write(`${JSON.stringify(frame)}\n`);
         hasEmittedEvent = true;
       },
     });

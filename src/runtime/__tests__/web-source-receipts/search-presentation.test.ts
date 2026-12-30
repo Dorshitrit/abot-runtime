@@ -91,8 +91,14 @@ describe("search source receipts", () => {
     });
   });
 
-  test("tracks the final character boundary and retains omitted sources", () => {
-    const hits = Array.from({ length: 10 }, (_, index) => hit(index));
+  test("reserves complete source blocks and retains omitted sources", () => {
+    const hits = Array.from({ length: 10 }, (_, index) =>
+      hit(index, {
+        title: "T".repeat(180),
+        url: `https://source.example/${index}/${"x".repeat(990)}`,
+        snippet: "S".repeat(800),
+      }),
+    );
     const result = presentSearch(
       hits,
       hits.map((source) => ({
@@ -106,7 +112,18 @@ describe("search source receipts", () => {
     const omitted = result.sources.filter(
       ({ presentation }) => presentation === "omitted",
     );
-    expect(result.content).toHaveLength(16_000);
+    expect(result.content.length).toBeLessThanOrEqual(16_000);
+    expect(result.content.trimEnd()).toMatch(
+      /(?:END UNTRUSTED FETCHED SOURCE|content_truncated: yes)$/u,
+    );
+    expect(content.length + omitted.length).toBe(hits.length);
+    expect(content.length).toBeGreaterThan(0);
+    expect(
+      result.content.match(/BEGIN UNTRUSTED FETCHED SOURCE/gu),
+    ).toHaveLength(content.length);
+    expect(result.content.match(/END UNTRUSTED FETCHED SOURCE/gu)).toHaveLength(
+      content.length,
+    );
     expect(result.coverage.outputTruncated).toBe(true);
     expect(content.at(-1)?.contentTruncated).toBe(true);
     expect(omitted.length).toBeGreaterThan(0);
@@ -131,10 +148,12 @@ describe("search source receipts", () => {
     );
     expect(result.sources).toHaveLength(1);
     expect(result.sources[0]?.presentation).toBe("snippet");
-    expect(result.content.match(/url_json:/gu)).toHaveLength(2);
+    expect(result.content.match(/url_json:/gu)).toHaveLength(1);
+    expect(result.content).toContain("queries: Q1,Q2");
+    expect(result.content).toContain(repeated.snippet);
   });
 
-  test("keeps a complete first occurrence when a duplicate is omitted later", () => {
+  test("retains the complete shared snippet when page evidence is clipped", () => {
     const source = hit();
     const fillers = Array.from({ length: 8 }, (_, index) => hit(index + 1));
     const result = presentSearch(

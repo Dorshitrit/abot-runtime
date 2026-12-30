@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { buildToolStartEventMetadata } from "../../capabilities/tool-event-metadata.js";
+import { createConversationToolEvidence } from "../../web-ui/app/components/conversation-tool-evidence.js";
 import { createToolApprovalCard } from "../../web-ui/app/components/tool-approval-card.js";
 import { projectToolActivityEvent } from "../../web-ui/app/lib/tool-activity-event.js";
 import {
@@ -15,6 +16,7 @@ function fullLengthText(prefix: string, length = 4096): string {
   return prefix + "x".repeat(length - prefix.length - 2) + " \t";
 }
 const command = fullLengthText("  printf '<unsafe>'\n", 24576);
+const stdin = fullLengthText(" \n<script>שלום & $HOME</script>\r\n", 24576);
 const cwd = fullLengthText(" /outside configured roots/project ");
 const processId = "exec_" + "p".repeat(123);
 const cases: {
@@ -27,6 +29,15 @@ const cases: {
     params: { command, cwd },
     fields: [
       { label: "Command", value: command },
+      { label: "Working directory", value: cwd },
+    ],
+  },
+  {
+    tool: "exec",
+    params: { command, cwd, stdin },
+    fields: [
+      { label: "Command", value: command },
+      { label: "Standard input", value: stdin },
       { label: "Working directory", value: cwd },
     ],
   },
@@ -47,7 +58,7 @@ const cases: {
 
 describe("sensitive EXEC exact action approval display", () => {
   test.each(cases)(
-    "$tool manifest discloses exact controls through live and replay approval cards",
+    "$tool manifest discloses exact controls through live and replay approval cards (#$#)",
     async ({ tool, params, fields }) => {
       const config = loadPublicRuntimeConfig(["exec"]);
       const modules = runtimePluginsToToolModules(
@@ -121,10 +132,41 @@ describe("sensitive EXEC exact action approval display", () => {
           expect(card.querySelector("pre")?.textContent).toBe(command);
           expect(card.querySelector("unsafe")).toBeNull();
         }
+        if (params.stdin !== undefined) {
+          expect(meta).toMatchObject({ stdin, stdinTruncated: false });
+          expect(card.textContent).toContain("Prepared standard input");
+          expect(card.querySelector("script")).toBeNull();
+          const input = nodes.find(
+            (node) =>
+              node.getAttribute("aria-label") === "Prepared standard input",
+          );
+          expect(input?.tagName).toBe("pre");
+          expect(input?.textContent).toBe(stdin);
+        }
         expect(onDecision).not.toHaveBeenCalled();
       }
     },
   );
+
+  test("executed commands disclose even whitespace-only input as sent text", () => {
+    const value = "  \n\t";
+    const event = projectToolActivityEvent({
+      name: "tool.started",
+      tool: "exec",
+      meta: { stdin: value, stdinTruncated: false },
+    })!;
+    const node = createConversationToolEvidence(
+      { ...event, executed: true },
+      {
+        documentRoot: {
+          createElement: (tag: string) => new ContextElement(tag),
+        } as unknown as Document,
+      },
+    )!;
+    expect(node.querySelector("pre")?.textContent).toBe(value);
+    expect(node.textContent).toContain("Sent standard input");
+    expect(node.textContent).not.toContain("Prepared standard input");
+  });
 
   test("unrelated tools do not gain process controls", () => {
     expect(

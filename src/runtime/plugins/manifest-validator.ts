@@ -3,6 +3,7 @@ import { parseOptionalToolOutputChannels } from "../../capabilities/normal-invoc
 import { parseOptionalResultDataSchema } from "../../capabilities/normal-invocation/result-data-schema.js";
 import { parseDirectInvocationOnly, parseOperationPriority } from "../../capabilities/normal-invocation/contract-fields.js";
 import { parseOperationProtocol, validateLookupCount, validateOperationProtocolBindings } from "../../capabilities/normal-invocation/operation-protocol.js";
+import { parseOperationRepairControls } from "../../capabilities/normal-invocation/repair-controls.js";
 import { isToolControlsRefinement } from "../../capabilities/controls-refinement.js";
 import { parseRequiredToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
 import { parseRequestExecutionPolicies } from "../../shared/request-execution-policy.js";
@@ -365,6 +366,7 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
       "resultReferences",
       "input",
       "selectionControlIds",
+      "repairControlIds",
       "effect",
       "approval",
       "skills",
@@ -420,6 +422,7 @@ function parseOperation(value: unknown, path: string): ParsedOperation {
       ),
       input: input as AgentPluginOperationManifest["input"],
       ...(selectionControlIds ? { selectionControlIds } : {}),
+      ...parseOperationRepairControls(operation, path, selectionControlIds),
       approval: operation.approval as AgentPluginOperationManifest["approval"],
       ...(fixedParams ? { fixedParams } : {}),
       ...(payload

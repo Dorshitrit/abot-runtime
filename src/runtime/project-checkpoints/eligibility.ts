@@ -7,11 +7,13 @@ import type { SessionProject } from "../../sessions/project-binding.js";
 import { readProjectFileState } from "../../shared/project-files/file-state.js";
 import { createProjectGitRead, requireGitRead, type GitRead } from "../../shared/project-files/git-process.js";
 import { isProjectRelativePath } from "../../shared/project-files/relative-path.js";
-import { capturedIdentity } from "../command-sandbox/workspace/contracts.js";
+import { isAgentWorkSource } from "../command-sandbox/agent-work-source.js";
+import { capturedIdentity, type WorkspaceIdentity } from "../command-sandbox/workspace/contracts.js";
 import { withReviewIgnore } from "../command-sandbox/review/ignore.js";
 import { systemGit, workspaceIgnoreContext } from "../command-sandbox/workspace/git-inventory.js";
 import { checkProjectSourceRoot, isWithin, omissionForName, protectedWorkspaceText } from "../command-sandbox/workspace/policy.js";
 import { runtimeProjectRepository } from "../projects/repository.js";
+import { DEFAULT_AGENT_WORK_DIR } from "../config/layout.js";
 import { checkpointInventory, hasUnsupportedGitAncestor } from "./inventory.js";
 import { checkpointGitPathAllowed } from "./path-modes.js";
 import { checkpointLimits, type CheckpointTarget } from "./contracts.js";
@@ -34,21 +36,38 @@ export async function canonicalCheckpointProtectedPaths(runtimeDir: string, path
   return [...new Set([...lexical, ...await Promise.all(lexical.map(canonicalEvenIfMissing))])];
 }
 
+/** A work folder inside runtime state is only admitted under its dedicated subdirectory. */
+function protectedRoots(target: CheckpointTarget) {
+  const runtime = resolve(target.runtimeDir);
+  const configured = target.protectedPaths ?? [];
+  if (target.workFolder && isWithin(join(runtime, DEFAULT_AGENT_WORK_DIR), target.project.directory))
+    return configured.filter(root => resolve(root) !== runtime);
+  return [runtime, ...configured];
+}
+
 export function checkpointPathAllowed(target: CheckpointTarget, path: string): boolean {
   if (!isProjectRelativePath(path) || path.split("/").some(part => omissionForName(part))) return false;
   const absolute = resolve(target.project.directory, path);
-  return ![target.runtimeDir, ...(target.protectedPaths ?? [])].some(root => isWithin(resolve(root), absolute));
+  return !protectedRoots(target).some(root => isWithin(resolve(root), absolute));
 }
 
 export async function checkpointRootIdentity(project: SessionProject, runtimeDir: string, protectedPaths: readonly string[] = []): Promise<string> {
+  return checkpointTargetIdentity({project, runtimeDir, protectedPaths});
+}
+
+export async function checkpointTargetIdentity(target: CheckpointTarget): Promise<string> {
+  const {project, workFolder} = target;
   const directory = await realpath(project.directory);
   if (directory !== project.directory || !isAbsolute(directory)) throw new Error("project_checkpoint_root_changed");
-  if ([runtimeDir, ...protectedPaths].some(path => isWithin(resolve(path), directory))) throw new Error("project_checkpoint_protected_root");
+  if (protectedRoots(target).some(path => isWithin(resolve(path), directory))) throw new Error("project_checkpoint_protected_root");
+  if (workFolder && (!isAgentWorkSource(workFolder) || project.id !== workFolder.id || directory !== workFolder.directory))
+    throw new Error("project_checkpoint_root_changed");
+  if (workFolder && isWithin(directory, await realpath(target.runtimeDir))) throw new Error("project_checkpoint_protected_root");
   const stat = await lstat(directory, { bigint: true });
   if (!stat.isDirectory() || stat.ino <= 0n) throw new Error("project_checkpoint_root_changed");
   const rootIdentity = capturedIdentity(stat);
-  const selectedProject = { ...rootIdentity, id: project.id, directory };
-  checkProjectSourceRoot(directory, {rootIdentity, selectedProject});
+  const selectedProject = workFolder ?? { ...rootIdentity, id: project.id, directory };
+  checkProjectSourceRoot(directory, {rootIdentity, selectedProject, trustedAgentWorkRoot: workFolder?.directory});
   return JSON.stringify([directory, rootIdentity.device, rootIdentity.inode, rootIdentity.birthtimeNs]);
 }
 
@@ -93,7 +112,7 @@ export async function ignoredCheckpointPaths(git: GitRead, paths: readonly strin
 }
 
 type WorktreeFile =
-  | {kind: "file"; path: string; bytes: Buffer; sha256: string; mode: number; version: string}
+  | {kind: "file"; path: string; bytes: Buffer; sha256: string; mode: number; version: string; identity: WorkspaceIdentity}
   | {kind: "missing"; path: string; version: "missing"}
   | {kind: "skipped"};
 
@@ -134,20 +153,22 @@ export async function readEligibleCheckpointFile(target: CheckpointTarget, path:
   const after = await readProjectFileState(root, path, rootDevice);
   if (before.version !== after.version || after.kind !== "file") return {kind: "skipped"};
   return {kind: "file", path, bytes: read.bytes, sha256: createHash("sha256").update(read.bytes).digest("hex"),
-    mode: Number(info.mode & 0o777n), version: after.version};
+    mode: Number(info.mode & 0o777n), version: after.version, identity: capturedIdentity(info)};
 }
 
 export async function prepareCheckpointFileReads(target: CheckpointTarget, paths: readonly string[]) {
-  const identity = await checkpointRootIdentity(target.project, target.runtimeDir, target.protectedPaths);
-  const git = await checkpointGit(target);
+  const identity = await checkpointTargetIdentity(target);
+  const dedicated = Boolean(target.workFolder);
+  const workContext = dedicated ? await workspaceIgnoreContext(target.project.directory, true, target.signal) : undefined;
+  const git = workContext?.standalone ? null : await checkpointGit(target);
   if (!git) {
-    const { standalone, stamp } = await workspaceIgnoreContext(target.project.directory, false, target.signal);
+    const { standalone, stamp } = workContext ?? await workspaceIgnoreContext(target.project.directory, false, target.signal);
     return async (path: string): Promise<WorktreeFile> => {
       if (!standalone || !stamp || !paths.includes(path) || !checkpointPathAllowed(target, path)) return {kind: "skipped"};
-      return withReviewIgnore(target.project.directory, target.runtimeDir, false, async allowed => {
+      return withReviewIgnore(target.project.directory, target.runtimeDir, dedicated, async allowed => {
         if (!await allowed(path)) return {kind: "skipped"};
         const file = await readEligibleCheckpointFile(target, path);
-        if (!await allowed(path) || identity !== await checkpointRootIdentity(target.project, target.runtimeDir, target.protectedPaths))
+        if (!await allowed(path) || identity !== await checkpointTargetIdentity(target))
           return {kind: "skipped"};
         return file;
       }, target.signal, stamp);
@@ -165,7 +186,7 @@ export async function prepareCheckpointFileReads(target: CheckpointTarget, paths
   return async (path: string): Promise<WorktreeFile> => {
     if (!eligible.has(path)) return {kind: "skipped"};
     const file = await readEligibleCheckpointFile(target, path);
-    if (identity !== await checkpointRootIdentity(target.project, target.runtimeDir, target.protectedPaths)) return {kind: "skipped"};
+    if (identity !== await checkpointTargetIdentity(target)) return {kind: "skipped"};
     if ((await ignoredCheckpointPaths(git, [path])).has(path)) return {kind: "skipped"};
     return file;
   };

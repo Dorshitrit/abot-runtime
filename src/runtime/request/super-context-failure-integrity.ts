@@ -158,8 +158,6 @@ function isFailureStepOwnedByContract(step: string, contract: string): boolean {
   switch (contract) {
     case "supervisor":
       return step === "supervisor.decision" || step === "supervisor.response";
-    case "delegated.planner":
-      return step === "planner.decision";
     case "delegated.worker":
       return [
         "worker.decision",
@@ -167,8 +165,6 @@ function isFailureStepOwnedByContract(step: string, contract: string): boolean {
         "capability.controls",
         "tool_payload.raw",
       ].includes(step);
-    case "delegated.reviewer":
-      return step === "reviewer.decision";
     default:
       return false;
   }

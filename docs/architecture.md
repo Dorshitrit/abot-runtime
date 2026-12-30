@@ -21,7 +21,9 @@ client or host
 ```
 
 The canonical root always starts and ends the semantic request. The default
-Supervisor contract may respond directly or delegate one bounded objective.
+Supervisor may respond directly, delegate one objective to a Worker, or use
+`create_plan` to assign a sequence of objectives. The runtime dispatches each
+Worker in order and returns the results to the Supervisor for assessment.
 The opt-in Execution Agent contract may execute capabilities directly. The
 runtime never chooses a route from prompt words, paths, tool names, or task
 categories.
@@ -32,10 +34,14 @@ categories.
 - **Supervisor** is the default delegated model contract for that root.
 - **Execution Agent** is the opt-in direct-capability contract for the same
   root and kernel.
-- **Planner** coordinates a bounded sub-process through child role calls.
+- **Planner Graph** offers the Execution Agent an optional plan proposal.
 - **Worker** produces a bounded result and owns concrete capability selection.
-- **Reviewer** audits supplied work and returns advisory findings to its caller.
+- **Auditor** provides advisory findings to the Execution Agent. The Supervisor
+  evaluates Worker results directly.
 
+SUPER offers `create_plan` when the Supervisor has planning authority,
+a registered Worker and a positive call budget. The v3 policy fingerprint
+preserves historical Planner and Reviewer records.
 The active role model proposes one strict semantic action. Runtime orchestration
 validates and executes that exact action, commits it to the role-call ledger,
 and returns child results to the exact caller.
@@ -71,23 +77,20 @@ specific capability identity.
 
 ## Client Events
 
-Planner child-call commits are projected through the existing
-`planner.plan.*` event family. For client compatibility those payloads retain
-`stage=development_plan`, even though the runtime no longer has a Development
-loop. Execution Agent may explicitly adopt a returned Planner proposal and
-report item statuses alongside an existing decision; its canonical root
-record projects through that same event family. The model chooses progress,
-and neither the advisory return nor a tool result automatically marks work
-complete. Events remain presentation rather than execution evidence or a
-second state store. Tool execution keeps the existing `tool.*` lifecycle.
+Supervisor plans use the same `planner.plan.*` events and `stage=development_plan`
+as historical Planner sessions. Each planned Worker
+return updates its item in the ledger before the runtime emits events.
+The Execution Agent uses the same events when it explicitly adopts a Planner
+proposal and reports progress. Only the Execution Agent sets item statuses
+for its adopted plan. Tool execution keeps the existing `tool.*` lifecycle.
 
 ## Configuration
 
 Runtime config owns installed models, plugin availability, environments, and
 the request-runner config reference. Plugin packages own every concrete tool
 and skill declaration. The request-runner config owns model-step mappings,
-context budgets, and step timeouts only. It does not configure a role
-hierarchy, work profile, or fixed role sequence.
+context budgets, step timeouts and step guidance through `instructionRefs`.
+It does not configure a role hierarchy, work profile, or fixed role sequence.
 
 Environment profiles isolate generated state. Model profiles select providers
 and calibration, and may select one code-owned `execution.policy`. Omission

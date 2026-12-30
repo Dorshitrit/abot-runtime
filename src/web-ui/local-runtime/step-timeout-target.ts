@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { runnerTimeoutForProvider } from "../../model-gateway/policy/provider-step-timeouts.js";
 import { canonicalConfigFilePath } from "../../runtime/adapters/config-file-transaction.js";
 import { buildRuntimeModelConfiguration } from "../../runtime/config/builders.js";
 import { parseRequestRunnerConfig } from "../../runtime/config/runner/versioned-config.js";
@@ -148,9 +149,8 @@ export async function resolveStepTimeoutTarget(
   if (!runnerFile?.exists || runnerFile.invalidJson)
     return unavailable("runner_unavailable");
   const runner = parseRequestRunnerConfig(runnerFile.config, runnerFile.path);
-  if (
-    runner.steps[receipt.modelStep]?.timeoutMs !== receipt.configuredTimeoutMs
-  )
+  const step = runner.steps[receipt.modelStep];
+  if (!step || step.timeoutMs !== receipt.configuredTimeoutMs)
     return unavailable("runner_timeout_changed");
   const slot = runner.models.defaults.steps[receipt.modelStep];
   if (slot !== receipt.calibrationSlotId)
@@ -179,10 +179,11 @@ export async function resolveStepTimeoutTarget(
     providerType !== receipt.provider
   )
     return unavailable("model_binding_changed");
-  const currentTimeoutMs =
-    calibration?.timeoutMs ?? runner.steps[receipt.modelStep]?.timeoutMs;
+  const currentTimeoutMs = calibration?.timeoutMs ??
+    runnerTimeoutForProvider(step.timeoutMs, step.providerTimeoutsMs, providerType);
   const originalStillConfigured = currentTimeoutMs === receipt.timeoutMs;
-  const alreadyIncreased = currentTimeoutMs === base.proposedTimeoutMs;
+  // An upgraded runner default can equal an old suggestion without a saved override.
+  const alreadyIncreased = calibration?.timeoutMs === base.proposedTimeoutMs;
   if (!originalStillConfigured && !alreadyIncreased)
     return unavailable("timeout_changed");
   if (

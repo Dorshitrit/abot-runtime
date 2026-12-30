@@ -26,7 +26,7 @@ afterEach(resetDebugLoggerConfig);
 /** Exercise the sibling selection, producer handoff and consumer input through the request runner. */
 function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCapabilityAdapter<unknown>) {
   const workerInputs: InvalidOutputModelInput[][] = [[], [], []];
-  const plannerInputs: InvalidOutputModelInput[] = [];
+  const supervisorInputs: InvalidOutputModelInput[] = [];
   let nextReading = 0;
   const execute = vi.fn(async () => ({
     outcome: "succeeded" as const, summary: "Assigned source read.",
@@ -34,15 +34,10 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
   }));
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
     if (input.modelStep === "supervisor.decision") {
-      if (plannerInputs.length) return reply({ action: "respond" });
-      return reply({ action: "invoke_role", roleId: "planner", objective: "Coordinate three source checks.",
-        acknowledgement: "I will check the sources and summarize the findings." });
-    }
-    if (input.modelStep === "planner.decision") {
       const children = readInvalidOutputCapsules(input, "runtime_child_result");
-      plannerInputs.push(input);
+      supervisorInputs.push(input);
       if (!children.length) return reply({
-        action: "invoke_role", roleId: "worker",
+        action: "create_plan", acknowledgement: "I will check the sources and summarize the findings.",
         plan: { summary: "Check sources in sequence.", items: [
           { workerCapabilityScope: workerScope, title: "Read", objective: "Read and assess the initial source." },
           { workerCapabilityScope: workerScope, title: "Compare", objective: "Assess the prior result and report a comparison." },
@@ -50,11 +45,11 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
         ] },
       });
       expect(children).toHaveLength(3);
-      return reply({ action: "return_result", result: "The source checks are complete." });
+      return reply({ action: "respond" });
     }
     if (input.modelStep === "worker.decision") {
       const assignment = readInvalidOutputCapsules(input, "runtime_worker_assignment")[0]!;
-      const worker = ["call-3", "call-4", "call-5"].indexOf(String(assignment.callId));
+      const worker = ["call-2", "call-3", "call-4"].indexOf(String(assignment.callId));
       const inputs = workerInputs[worker]!;
       inputs.push(input);
       if (worker === 2 && approvalWrite && inputs.length === 1)
@@ -77,28 +72,28 @@ function createWorkerChain(secondWorkerReads: boolean, approvalWrite?: WorkerCap
       ...(approvalWrite ? { toolPermissionMode: "ask", approvalGate: { resolve: async () => ({ kind: "awaiting_approval" as const }) } } : {}),
     });
   }
-  return { makeRequest, execute, workerInputs, plannerInputs };
+  return { makeRequest, execute, workerInputs, supervisorInputs };
 }
 
 async function collectWorkerChain(secondWorkerReads: boolean) {
-  const { makeRequest, execute, workerInputs, plannerInputs } = createWorkerChain(secondWorkerReads);
+  const { makeRequest, execute, workerInputs, supervisorInputs } = createWorkerChain(secondWorkerReads);
   await expect(runRequestRunner(makeRequest())).resolves.toEqual({
     output: "Checks complete.", executionReceipt: expect.any(Object),
     finalObservation: { observationContent: expect.any(String) },
   });
   expect(execute).toHaveBeenCalledTimes(secondWorkerReads ? 2 : 1);
-  expect(plannerInputs).toHaveLength(2);
+  expect(supervisorInputs).toHaveLength(2);
   expect(workerInputs.map(inputs => inputs.length)).toEqual([2, secondWorkerReads ? 2 : 1, 1]);
-  return { thirdWorker: workerInputs[2]![0]!, planner: plannerInputs.at(-1)! };
+  return { thirdWorker: workerInputs[2]![0]!, supervisor: supervisorInputs.at(-1)! };
 }
 
 function expectVisibleOnce(input: InvalidOutputModelInput, text: string) {
   expect(JSON.stringify(input.messages).split(text).length - 1, text).toBe(1);
 }
 
-test("a no-tool Worker hands on its own assessment without copying its selected ancestor into the next Worker", async () => {
-  const { thirdWorker, planner } = await collectWorkerChain(false);
-  const children = readInvalidOutputCapsules(planner, "runtime_child_result");
+test("a no-tool Worker hands on findings without copying its selected ancestor's assessment into the next Worker", async () => {
+  const { thirdWorker, supervisor } = await collectWorkerChain(false);
+  const children = readInvalidOutputCapsules(supervisor, "runtime_child_result");
   expect(children.map(child => child.resultRef)).toEqual(["result-1", "result-2", "result-3"]);
   const first = JSON.parse(children[0]!.summary);
   const second = JSON.parse(children[1]!.summary);
@@ -106,27 +101,28 @@ test("a no-tool Worker hands on its own assessment without copying its selected 
   expect(second.executionOutcomes).toEqual([]);
   expect(JSON.stringify(second)).toContain(assessments[1]);
   expectVisibleOnce(thirdWorker, sourceReadings[0]);
-  expectVisibleOnce(planner, sourceReadings[0]);
-  expectVisibleOnce(thirdWorker, assessments[0]!);
+  expectVisibleOnce(supervisor, sourceReadings[0]);
+  expect(JSON.stringify(thirdWorker.messages)).not.toContain(assessments[0]);
+  expectVisibleOnce(supervisor, assessments[0]);
   expectVisibleOnce(thirdWorker, assessments[1]!);
   expect(JSON.stringify(second)).not.toContain(assessments[0]);
 });
 
-test("a Worker and its Planner each receive a directly selected shared report once alongside the second Worker's own receipt", async () => {
-  const { thirdWorker, planner } = await collectWorkerChain(true);
-  const children = readInvalidOutputCapsules(planner, "runtime_child_result");
+test("a Worker and its Supervisor each receive a directly selected shared report once alongside the second Worker's own receipt", async () => {
+  const { thirdWorker, supervisor } = await collectWorkerChain(true);
+  const children = readInvalidOutputCapsules(supervisor, "runtime_child_result");
   const second = JSON.parse(children[1]!.summary);
   expect(second.executionOutcomes).toContainEqual(expect.objectContaining({
-    executionId: "capability-execution-2", callId: "call-4", outcome: "succeeded"
+    executionId: "capability-execution-2", callId: "call-3", outcome: "succeeded"
   }));
-  for (const input of [planner, thirdWorker]) {
+  for (const input of [supervisor, thirdWorker]) {
     for (const reading of sourceReadings) expectVisibleOnce(input, reading);
   }
-  expectVisibleOnce(planner, assessments[0]!);
-  expectVisibleOnce(planner, assessments[1]!);
-  expectVisibleOnce(planner, assessments[2]!);
-  expectVisibleOnce(thirdWorker, assessments[0]!);
-  expectVisibleOnce(thirdWorker, assessments[1]!);
+  expectVisibleOnce(supervisor, assessments[0]!);
+  expectVisibleOnce(supervisor, assessments[1]!);
+  expectVisibleOnce(supervisor, assessments[2]!);
+  expect(JSON.stringify(thirdWorker.messages)).not.toContain(assessments[0]);
+  expect(JSON.stringify(thirdWorker.messages)).not.toContain(assessments[1]);
 });
 
 test("a Worker returning a compacted ancestor preserves its admitted digest and never restores omitted source bytes", async () => {
@@ -175,10 +171,14 @@ test("durable approval restores a no-tool sibling's report lineage before execut
   const waiting = await runRequestRunner(fixture.makeRequest(), { durableApproval: true });
   if (waiting.kind !== "awaiting_approval") throw new Error("Expected the third Worker to park for approval.");
   const continuation = JSON.parse(JSON.stringify(waiting.continuation));
-  expect(continuation.preparedGroup.callId).toBe("call-5");
+  expect(continuation.preparedGroup.callId).toBe("call-4");
+  expect(continuation.callers).toMatchObject([{
+    callerCall: { callId: "call-1", roleId: "supervisor" },
+    childCallId: "call-4", planItemIds: ["plan-call-1-item-3"],
+  }]);
   expect(continuation.ledger.state.results[1]).toMatchObject({
-    resultRef: "result-2", producerCallId: "call-4", workerReportBinding: { dependencies: [
-      expect.objectContaining({ resultRef: "result-1", producerCallId: "call-3" }),
+    resultRef: "result-2", producerCallId: "call-3", workerReportBinding: { dependencies: [
+      expect.objectContaining({ resultRef: "result-1", producerCallId: "call-2" }),
     ] },
   });
   expect(continuation.ledger.state.results[1].summary).not.toContain(sourceReadings[0]);
@@ -195,9 +195,12 @@ test("durable approval restores a no-tool sibling's report lineage before execut
   expect(writes).toEqual(["capability-execution-2"]);
   expect(restore).toHaveBeenCalledOnce();
   expect(fixture.execute).toHaveBeenCalledOnce();
-  for (const input of [fixture.workerInputs[2]!.at(-1)!, fixture.plannerInputs.at(-1)!]) {
+  const worker = fixture.workerInputs[2]!.at(-1)!;
+  const supervisor = fixture.supervisorInputs.at(-1)!;
+  expect(JSON.stringify(worker.messages)).not.toContain(assessments[0]);
+  expectVisibleOnce(supervisor, assessments[0]);
+  for (const input of [worker, supervisor]) {
     expectVisibleOnce(input, sourceReadings[0]);
-    expectVisibleOnce(input, assessments[0]);
     expectVisibleOnce(input, assessments[1]);
     expect(JSON.stringify(input.messages)).not.toContain("STALE_SOURCE_BYTES");
   }

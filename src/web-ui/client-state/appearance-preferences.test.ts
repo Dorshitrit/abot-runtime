@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebClientStateStore } from "./store.js";
 import { decodePreference, updatePreference } from "./preferences.js";
-import { COLOR_PALETTES, PALETTE_PREFERENCE_KEY, savedColorPalette } from "../app/lib/color-palettes.js";
+import { COLOR_PALETTES, DEFAULT_PALETTE_ID, PALETTE_PREFERENCE_KEY, savedColorPalette } from "../app/lib/color-palettes.js";
 // @ts-expect-error Browser controller shared with storage tests.
 import { createAppearanceController } from "../app/controllers/appearance-controller.js";
 
@@ -49,11 +49,11 @@ function setup(initial: string | null = null) {
 
 test("preview cancels without a write, while apply restores in a new controller", async () => {
   const { controller, storage, apply } = setup();
-  expect(apply).toHaveBeenLastCalledWith("harbor");
+  expect(apply).toHaveBeenLastCalledWith("onyx");
   controller.open(); controller.select("midnight");
   expect(apply).toHaveBeenLastCalledWith("midnight");
   controller.close();
-  expect(apply).toHaveBeenLastCalledWith("harbor");
+  expect(apply).toHaveBeenLastCalledWith("onyx");
   expect(storage.setItem).not.toHaveBeenCalled();
   controller.open(); controller.select("graphite");
   await controller.save();
@@ -94,5 +94,18 @@ test("external acknowledged updates preserve an active preview and cancel uses l
 });
 
 test("startup reads acknowledged state rather than an unconfirmed optimistic value", () => {
-  expect(savedColorPalette({ getItem: () => "midnight", snapshot: () => ({ preferences: {} }) })).toBe("harbor");
+  expect(savedColorPalette({ getItem: () => "midnight", snapshot: () => ({ preferences: {} }) })).toBe("onyx");
+});
+
+test("Onyx is the fallback without replacing any saved palette, including Harbor", () => {
+  expect(DEFAULT_PALETTE_ID).toBe("onyx");
+  for (const value of [null, "unknown", ""]) {
+    expect(savedColorPalette({ getItem: () => value })).toBe("onyx");
+  }
+  for (const { id } of COLOR_PALETTES) {
+    const { storage, apply, controller } = setup(id);
+    expect(apply).toHaveBeenLastCalledWith(id);
+    expect(storage.setItem).not.toHaveBeenCalled();
+    controller.destroy();
+  }
 });

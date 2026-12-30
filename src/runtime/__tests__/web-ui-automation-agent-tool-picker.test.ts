@@ -1,4 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
+import { FakeElement } from "./support/fake-element.js";
+// @ts-expect-error Browser-only JavaScript module has no declaration surface.
+import { renderAutomationStepPreview } from "../../web-ui/app/components/automations/step-preview.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { readAutomationNodePatch, renderAutomationNodeInspector, updateAgentToolPicker } from "../../web-ui/app/components/automations/node-inspector.js";
 
@@ -87,7 +90,6 @@ describe("ABot Studio agent tool picker", () => {
     const selectedCount = { textContent: "" };
     const noResults = { hidden: true };
     const picker = {
-      dataset: { unavailableCount: "0" },
       querySelector: (selector: string) => ({
         "[data-agent-tool-search]": search,
         "[data-agent-tool-count]": selectedCount,
@@ -114,6 +116,70 @@ describe("ABot Studio agent tool picker", () => {
     expect(catalogOptions.hidden).toBe(false);
   });
 
+  test.each([true, false])("removes only explicitly marked missing operations (empty catalog: %s)", (empty) => {
+    const missing = { toolName: "retired", operationId: "inspect", contractVersion: 1 };
+    const other = { toolName: "retired", operationId: "inspect_path", contractVersion: 1 };
+    const replacement = { ...missing, contractVersion: 2 };
+    const catalog = { operations: [], grantableOperations: empty ? [] : [replacement] };
+    const saved = [{ operation: missing, usage: "required" }, { operation: other, usage: "available" }];
+    const node = agent(structuredClone(saved));
+    const root = new FakeElement("div", {} as ConstructorParameters<typeof FakeElement>[1]);
+    root.innerHTML = renderAutomationNodeInspector(node, catalog);
+    const form = root.querySelector("form")!;
+    expect(renderAutomationStepPreview(node, catalog)).toContain("2 unavailable");
+    const removals = form.querySelectorAll("[data-remove-unavailable]");
+    expect(removals).toHaveLength(2);
+    expect(removals.every((input) => !input.hasAttribute("checked"))).toBe(true);
+    expect(removals[0]!.parentElement!.textContent).toContain("retired");
+    expect(removals[0]!.parentElement!.textContent).toContain("inspect");
+    expect(removals[0]!.parentElement!.textContent).toContain("Required");
+    vi.stubGlobal("FormData", class { get() { return ""; } });
+    try {
+      const read = () => readAutomationNodePatch(form, node, catalog).tools;
+      expect(read()).toEqual(saved);
+      Object.assign(removals[0]!, { checked: true });
+      expect(read()).toEqual([saved[1]]);
+      if (!empty) {
+        Object.assign(form.querySelector("[data-agent-tool]")!, { checked: true });
+        form.querySelector("[data-tool-usage]")!.value = "required";
+        expect(read()).toEqual([saved[1], { operation: replacement, usage: "required" }]);
+        Object.assign(form.querySelector("[data-agent-tool]")!, { checked: false });
+      }
+      Object.assign(removals[1]!, { checked: true });
+      expect(read()).toEqual([]);
+      expect(node.tools).toEqual(saved);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("keeps the required tool between two missing operations when removing only the last one", () => {
+    const operation = { toolName: "reader", operationId: "read", contractVersion: 1 };
+    const tools = [
+      { operation: { ...operation, toolName: "old_reader" }, usage: "available" },
+      { operation, usage: "required" },
+      { operation: { ...operation, toolName: "other_reader" }, usage: "required" },
+    ];
+    const node = agent(tools);
+    const catalog = { operations: [], grantableOperations: [operation] };
+    const root = new FakeElement("div", {} as ConstructorParameters<typeof FakeElement>[1]);
+    root.innerHTML = renderAutomationNodeInspector(node, catalog);
+    const form = root.querySelector("form")!;
+    const active = form.querySelector("[data-agent-tool]")!;
+    Object.assign(active, { checked: active.hasAttribute("checked") });
+    const usage = form.querySelector("[data-tool-usage]")!;
+    usage.value = usage.querySelector("option[selected]")!.value;
+    Object.assign(form.querySelectorAll("[data-remove-unavailable]")[1]!, { checked: true });
+    vi.stubGlobal("FormData", class { get() { return ""; } });
+    try {
+      expect(readAutomationNodePatch(form, node, catalog).tools).toEqual(tools.slice(0, 2));
+      Object.assign(active, { checked: false });
+      expect(readAutomationNodePatch(form, node, catalog).tools).toEqual([tools[0]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("saves only checked operation references with their existing usage values", () => {
     const chosen = operation("web_search", "search_web", "Search one public query", "web");
     const omitted = operation("fixture_catalog", "list_sample_items", "List sample items", "Fixture Catalog");
@@ -121,10 +187,17 @@ describe("ABot Studio agent tool picker", () => {
     const omittedKey = JSON.stringify([omitted.toolName, omitted.operationId, omitted.contractVersion]);
     const form = {
       querySelector: () => null,
-      querySelectorAll: (selector: string) => selector === "[data-agent-tool]:checked"
-        ? [{ dataset: { agentTool: chosenKey } }]
-        : [{ dataset: { toolUsage: chosenKey }, value: "required" },
-          { dataset: { toolUsage: omittedKey }, value: "available" }],
+      querySelectorAll: (selector: string) => {
+        if (selector === "[data-agent-tool]") return [
+          { dataset: { agentTool: chosenKey }, checked: true },
+          { dataset: { agentTool: omittedKey }, checked: false },
+        ];
+        if (selector === "[data-tool-usage]") return [
+          { dataset: { toolUsage: chosenKey }, value: "required" },
+          { dataset: { toolUsage: omittedKey }, value: "available" },
+        ];
+        return [];
+      },
     };
     vi.stubGlobal("FormData", class {
       get(name: string) {

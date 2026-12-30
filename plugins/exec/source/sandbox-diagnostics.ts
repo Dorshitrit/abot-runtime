@@ -3,6 +3,7 @@ import type {
   SandboxExclusion,
   SandboxWorkspaceReceipt,
 } from "../../../src/plugin-sdk/index.js";
+import { isWorkFolderFailure, workFolderFailureMessage } from "../../../src/plugin-sdk/work-folder-writeback.js";
 import type { ExecProcessSnapshot } from "./types.js";
 
 const reasons: Record<SandboxExclusion["reason"], [string, string]> = {
@@ -61,8 +62,11 @@ export function isSandboxExclusionList(
   return true;
 }
 
-export function isWithheldSandboxWriteback(error: unknown): error is SandboxCommandFailure {
-  return error instanceof Error && error.message === "sandbox_sync_destination_omitted";
+export function sandboxFailureDiagnostics(error: unknown): Pick<ExecProcessSnapshot, "workspace" | "sandboxWritebackWithheld"> {
+  if (!(error instanceof Error)) return {};
+  if (error.message === "sandbox_sync_destination_omitted")
+    return {sandboxWritebackWithheld: true, workspace: withheldWorkspaceReceipt(error)};
+  return isWorkFolderFailure(error.message) ? {sandboxWritebackWithheld: error.message} : {};
 }
 
 export function completedWorkspaceReceipt(
@@ -77,7 +81,7 @@ export function completedWorkspaceReceipt(
 }
 
 /** A failed export carries observations only, never a confirmed write or a download. */
-export function withheldWorkspaceReceipt(error: SandboxCommandFailure): SandboxWorkspaceReceipt | undefined {
+function withheldWorkspaceReceipt(error: SandboxCommandFailure): SandboxWorkspaceReceipt | undefined {
   if (!error.workspace) return;
   const {includedFiles, excludedInputs, excludedOutputs, exclusions} = error.workspace;
   if (![includedFiles, excludedInputs, excludedOutputs].every(isSandboxEntryCount) || !excludedOutputs) return;
@@ -115,10 +119,11 @@ export function sandboxFileLimitMessage({exclusion}: SandboxCommandFailure): str
 }
 
 export function sandboxResultDiagnostics(snapshot: ExecProcessSnapshot) {
-  const withheld = snapshot.terminationReason === "sandbox_failed" && snapshot.sandboxWritebackWithheld;
+  const reason = snapshot.terminationReason === "sandbox_failed" && snapshot.sandboxWritebackWithheld;
+  const withheld = reason === true;
   const message = withheld
     ? "The sandbox withheld automatic writeback to prevent data loss. A file was removed in the sandbox and some output could not be exported. No changes were applied."
-    : undefined;
+    : workFolderFailureMessage(reason);
   const groups = snapshot.workspace?.exclusions ?? [];
   const stage = withheld ? "export" : "input";
   const relevant = groups.filter(item => item.stage === stage);

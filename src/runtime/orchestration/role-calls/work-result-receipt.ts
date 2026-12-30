@@ -37,6 +37,7 @@ export type CanonicalRoleCallWorkResultReceiptInput = Readonly<{
   resultRef: string;
   outcome: RoleCallResult["outcome"];
   steeringVersion?: number;
+  toolChangeRequested?: true;
   policy: RoleCallPolicy;
   admittedHeadRevision: number | undefined;
 }>;
@@ -93,6 +94,7 @@ export function createCanonicalRoleCallWorkResultReceipt(
     producer: input.child,
     resultRef: input.resultRef,
     outcome: input.outcome,
+    ...(input.toolChangeRequested ? { toolChangeRequested: true } : {}),
     ...(input.steeringVersion !== undefined ? { steeringVersion: input.steeringVersion } : {}),
     sourceRevision,
   });

@@ -119,7 +119,10 @@ async function invokeWithIssues(
     params.abortSignal,
     clientOptions.getStreamInactivityTimeoutMs,
   );
-  const stream = new ChatStreamAccumulator({ ...params, onDiagnostic: issues.observe });
+  const stream = new ChatStreamAccumulator({
+    ...params, onDiagnostic: issues.observe,
+    allowProviderPresentation: () => permitsModelContentTrace(params.modelStep, params.messages),
+  });
 
   while (true) {
     const { done, value } = await streamReader.read();

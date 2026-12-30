@@ -183,9 +183,8 @@ test("a failed core read returns an explicit failure to SUPER without claiming g
   expect(selections).toBe(1);
 });
 
-test("hands the read snapshot to Planner and its Worker without objective copies or a repeated read", async () => {
+test("hands the read snapshot to a planned Worker without objective copies or a repeated read", async () => {
   let supervisor = 0;
-  let planner = 0;
   let selection = 0;
   const store = {
     list: () => [{ skillId: document.skillId, name: document.name, description: document.description }],
@@ -212,22 +211,16 @@ test("hands the read snapshot to Planner and its Worker without objective copies
         readId: "skill-read-1", skillIds: [document.skillId], documents: [document.content],
       });
       expect(skillActionIndexes(input)).toEqual([]);
-      return { action: "invoke_role", roleId: "planner", objective };
+      return { action: "create_plan", plan: { summary: objective, items: [{ title: "Explain the distinction", objective }] } };
     },
     decide(input) {
       expect(JSON.stringify(jsonMessages(input))).toContain(document.content);
       if (input.modelStep === "supervisor.decision") {
         expect(++supervisor).toBe(1);
         expect(skillActionIndexes(input)).toEqual([]);
-        expect(jsonMessages(input).some(({ kind }) => kind === "runtime_child_result")).toBe(true);
+        expect(jsonMessages(input).find(({ kind }) => kind === "runtime_child_result"))
+          .toMatchObject({ callerCallId: "call-1", childCallId: "call-2", roleId: "worker", outcome: "completed" });
         return { action: "respond" };
-      }
-      if (input.modelStep === "planner.decision") {
-        if (++planner === 1) return {
-          action: "invoke_role", roleId: "worker",
-          plan: { summary: objective, items: [{ title: "Explain the distinction", objective }] },
-        };
-        return { action: "return_result", result: "The requested distinction was explained." };
       }
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       expect(input.modelStep).toBe("worker.result");
@@ -254,9 +247,7 @@ test("hands the read snapshot to Planner and its Worker without objective copies
       });
       continue;
     }
-    if (input.modelStep === "planner.decision") {
-      expect(assignments).toMatchObject([{ kind: "runtime_planner_assignment", objective }]);
-    }
+    expect(input.modelStep).not.toBe("planner.decision");
     for (const assignment of assignments) expect(assignment.objective).toBe(objective);
   }
 });

@@ -7,6 +7,7 @@ import {
 import type { SemanticCompactionGenerationParams } from "../semantic-compaction/generation-contracts.js";
 import { doesSuperCheckpointFit, type prepareSuperCheckpointBudget, type SuperCompactionSourcePlan } from "./checkpoint-budget.js";
 import { projectSuperContinuation } from "./continuation-projection.js";
+import { projectSuperCompactionTask } from "./capsule.js";
 import { trySuperCapacityFold } from "./capacity-fold.js";
 import { fitSuperCheckpointExcerpts } from "./checkpoint-excerpts.js";
 
@@ -38,11 +39,7 @@ export async function fitSuperRetainedDigests(
       onProgress: (progress) => params.onProgress?.({
         ...progress, unit: "sources", completedUnits: sourcePlans.length, totalUnits: sourcePlans.length,
       }),
-      currentRequest: params.request.prompt,
-      assignment: {
-        ...params.binding,
-        preservationObjective: params.preservationObjective,
-      },
+      ...projectSuperCompactionTask(params),
       source: modelInput,
       maxCharacters,
       allowIntermediateJoins: true,

@@ -164,7 +164,11 @@ test.each([
   const result = handlers.exec({ command: "example" });
   child.finish({ exitCode: 0, workspace });
   const receipt = await result;
-  expect(receipt).toMatchObject({ ok: false, errorCode: "no_observable_result", exitCode: 0 });
+  expect(receipt).toMatchObject({
+    ok: false, errorCode: "no_observable_result", exitCode: 0,
+    data: { processStatus: "completed", outputBounds: { rendered: { returnedChars: receipt.content.length } } },
+  });
+  expect(receipt.content).not.toMatch(/^(Exit code|Process status):/m);
   expect(receipt.data).not.toHaveProperty("appliedFiles");
   expect(receipt.data).not.toHaveProperty("workspace.directoriesChanged");
   expect(receipt.change?.content ?? "").not.toContain("directory changes");

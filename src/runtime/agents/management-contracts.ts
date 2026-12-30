@@ -3,7 +3,7 @@ import type { AgentDefinition, AgentRecord } from "./agent-records.js";
 import type { RequestExecutionPolicyId } from "../../shared/request-execution-policy.js";
 
 /** Trusted management configuration; execution policy is derived by the runtime. */
-export type AgentDefinitionInput = Omit<AgentDefinition, "executionPolicy">;
+export type AgentDefinitionInput = Omit<AgentDefinition, "executionPolicy" | "projectId"> & { projectId?: string | null };
 
 export type AgentManagementInput = AgentDefinitionInput | { authoring: AgentAuthoringInput };
 

@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ToolAvailabilityEntry } from "../../capabilities/tool-types.js";
 import { isCapabilityBriefMessage } from "../context/capability-brief.js";
+import { createGateway, modelPolicy } from "./support/llamacpp-gateway-fixture.js";
+import { INVALID_OUTPUT_RUNNER_CONFIG } from "./support/root-invalid-output-fixture.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -87,9 +89,47 @@ function createRequest(): SupervisorDecisionInputRequest {
 }
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
-afterEach(() => resetDebugLoggerConfig());
+afterEach(() => { vi.unstubAllGlobals(); resetDebugLoggerConfig(); });
 
 describe("Supervisor capability brief input boundaries", () => {
+  test("a resumed plan keeps the tool map in the measured llama.cpp prompt even with no estimated optional space", async () => {
+    const gateway = createGateway("first-system-only", ["ok"]);
+    const request = { ...createRequest(), modelPolicy, runnerConfig: INVALID_OUTPUT_RUNNER_CONFIG };
+    const input = buildSupervisorDecisionInput(request, {
+      toolResults, allowedRoleIds: ["worker"], remainingRoleCalls: 2,
+      availableWorkerCapabilityCatalog: catalog,
+      capabilityBriefEntries: entries.map(entry => ({ ...entry, toolName: "inspect" })),
+      capabilityBriefBudgetMessages: [{ role: "system", content: "x".repeat(300_000) }],
+      diagnostic: { requestId: request.requestId, modelStep: "supervisor.decision", callId: "root", invocationAttempt: 2 },
+      resume: {
+        callerCallId: "root", invocationAttempt: 2, returnedChildCallId: "first", returnedResultRef: "result",
+        completedChildren: [{
+          callerCallId: "root", childCallId: "first", resultRef: "result", roleId: "worker", dependencyResultRefs: [],
+          objective: "Inspect the record.", outcome: "failed", summary: "The selected source lacked access.",
+        }],
+      },
+    });
+    const brief = input.context.messages.filter(isCapabilityBriefMessage);
+    expect(brief).toHaveLength(1);
+    expect(brief[0]!.content).toContain("read: search-plugin [inspect] | web: weather-plugin [inspect]");
+    for (const entry of entries) {
+      expect(brief[0]!.content).not.toContain(entry.pluginDescription!);
+      expect(brief[0]!.content).not.toContain(entry.operationId);
+    }
+    const params = {
+      modelPolicy, modelStep: input.modelStep, format: input.format, messages: input.context.messages,
+      agentMode: request.agentMode, abortSignal: new AbortController().signal,
+    };
+    await gateway.client.countInputTokens({ ...params, provider: "llamacpp" });
+    await gateway.client.invoke(params);
+    const upstream = gateway.exchanges.flatMap(exchange => exchange.upstream);
+    const counted = upstream.find(({ path }) => path.endsWith("/input_tokens"))!.payload;
+    const sent = upstream.find(({ path }) => path === "/v1/chat/completions")!.payload;
+    expect(sent).toEqual(counted);
+    expect(sent.messages[0]!.content).toContain(brief[0]!.content);
+    expect(JSON.stringify(sent.messages)).toContain("The selected source lacked access.");
+  });
+
   test("adds only one passive reference without changing unrelated intent, history, or route schema", () => {
     const request = createRequest();
     const options = {

@@ -5,7 +5,8 @@ import { inspectGguf } from "./gguf-metadata.js";
 import { serverFailure, serverPath, type ServerModel, type ServerSettings } from "./settings.js";
 
 function requireModel(value: unknown): asserts value { if (!value) throw serverFailure("unsupported_server_model"); }
-export async function inspectTemplate(path: string): Promise<{ templatePath: string; templateSha256: string }> {
+type TemplateObserver = (alias: string, template: string) => void;
+export async function inspectTemplate(path: string, observe?: (text: string) => void): Promise<{ templatePath: string; templateSha256: string }> {
   const canonical = serverPath(await realpath(serverPath(path)));
   const file = await openManagedRead(canonical);
   try {
@@ -23,10 +24,11 @@ export async function inspectTemplate(path: string): Promise<{ templatePath: str
     const content = bytes.subarray(0, size);
     const text = new TextDecoder("utf-8", { fatal: true }).decode(content);
     requireModel(text.includes("{{") || text.includes("{%"));
+    observe?.(text);
     return { templatePath: canonical, templateSha256: createHash("sha256").update(content).digest("hex") };
   } finally { await file.close(); }
 }
-export async function validateServerModel(model: ServerModel, embedding = false): Promise<ServerModel> {
+export async function validateServerModel(model: ServerModel, embedding = false, observe?: TemplateObserver): Promise<ServerModel> {
   const inspected = await inspectGguf(model.modelPath), data = inspected.metadata;
   requireModel((data["split.count"] ?? 1) === 1 && (data["split.no"] ?? 0) === 0);
   const architecture = data["general.architecture"];
@@ -37,22 +39,23 @@ export async function validateServerModel(model: ServerModel, embedding = false)
   requireModel(embedding ? [1, 2, 3].includes(Number(pooling)) : pooling === 0);
   const result = { ...model, modelPath: inspected.path };
   if (model.templatePath) {
-    const template = await inspectTemplate(model.templatePath);
+    const template = await inspectTemplate(model.templatePath, text => observe?.(model.alias, text));
     requireModel(template.templateSha256 === model.templateSha256);
     Object.assign(result, template);
   }
   if (!embedding && !model.templatePath) {
     const template = data["tokenizer.chat_template"];
     requireModel(typeof template === "string" && (template.includes("{{") || template.includes("{%")));
+    observe?.(model.alias, template);
   }
   if (model.projectorPath) result.projectorPath = (await inspectGguf(model.projectorPath)).path;
   return result;
 }
-export async function validateServerModels(settings: ServerSettings, os = process.platform): Promise<ServerSettings> {
+export async function validateServerModels(settings: ServerSettings, os = process.platform, observe?: TemplateObserver): Promise<ServerSettings> {
   const models: ServerModel[] = [];
   const all = [...settings.models, ...(settings.embedding ? [settings.embedding] : [])];
   if (os !== "darwin" && all.some(model => model.gpuLayers !== 0)) throw serverFailure("cpu_only_server");
-  for (const model of settings.models) models.push(await validateServerModel(model));
+  for (const model of settings.models) models.push(await validateServerModel(model, false, observe));
   let embedding = settings.embedding;
   if (embedding) {
     const validated = await validateServerModel(embedding, true);

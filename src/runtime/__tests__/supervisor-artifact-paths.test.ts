@@ -122,7 +122,7 @@ async function runDelegation(
     if (phase === "supervisor_fused_entry")
       return { text: JSON.stringify({ decision: { requiresProcedure: true } }), meta: {} };
     if (phase === "supervisor_fused_routing")
-      return { text: JSON.stringify({ decision: { action: "invoke_role", roleId: "planner", objective } }), meta: {} };
+      return { text: JSON.stringify({ decision: { action: "invoke_role", roleId: "worker", objective } }), meta: {} };
     throw new Error("unexpected_artifact_test_phase");
   });
   const request = createRequest({
@@ -141,7 +141,7 @@ async function runDelegation(
       invocationAttempt: 1,
     },
     toolResults,
-    allowedRoleIds: ["planner"],
+    allowedRoleIds: ["worker"],
   });
   return {
     request,
@@ -242,7 +242,7 @@ describe("Supervisor session artifact path reference", () => {
       ).toHaveLength(1);
     }
     expect(result.outcome).toMatchObject({
-      decision: { action: "invoke_role", roleId: "planner", objective: "Update the existing news summary." },
+      decision: { action: "invoke_role", roleId: "worker", objective: "Update the existing news summary." },
       steeringVersion: 0,
     });
   });
@@ -257,7 +257,7 @@ describe("Supervisor session artifact path reference", () => {
     expect(result.outcome).toEqual({
       decision: {
         action: "invoke_role",
-        roleId: "planner",
+        roleId: "worker",
         objective,
       },
       steeringVersion: 0,
@@ -297,7 +297,7 @@ describe("Supervisor session artifact path reference", () => {
   });
 
   test.each(["calibration", "steering"] as const)(
-    "reserves %s without a Worker catalog when admitting Planner references",
+    "reserves %s without a Worker catalog when admitting Worker references",
     (kind) => {
       const base = createRequest();
       const pendingText = "p".repeat(100_000);
@@ -332,7 +332,7 @@ describe("Supervisor session artifact path reference", () => {
           },
         },
       });
-      const roleOptions = { allowedRoleIds: ["planner"] as const };
+      const roleOptions = { allowedRoleIds: ["worker"] as const };
       const reserved = buildSupervisorCapabilityBriefOptions(
         request,
         roleOptions,

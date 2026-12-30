@@ -14,7 +14,7 @@ const emptyRequestMessages = {
   failed: "The request failed before a message was saved.",
 };
 
-export function renderAgentSessionPreview({ session, label, status, loading, error }) {
+export function renderAgentSessionPreview({ session, label, status, loading, error, canRestore }) {
   const request = session?.requests.at(-1);
   const state = request?.status;
   const title = (label || session?.title || "Work session").replace(/\s+/g, " ").trim();
@@ -34,6 +34,7 @@ export function renderAgentSessionPreview({ session, label, status, loading, err
 
   return `<header>
     <div class="agents-session-heading"><strong dir="auto">${html(heading)}</strong>${subtitle ? `<small>${html(subtitle)}</small>` : ""}</div>
+    ${canRestore ? '<button type="button" class="project-restore-entry" data-agents-action="restore-files">Restore points</button>' : ""}
     <button type="button" class="agents-close" data-agents-action="close-session" aria-label="Close work session">×</button>
   </header><div class="agents-session-transcript">${notice ? `<p class="agents-session-notice" role="${error ? "alert" : "status"}" dir="auto">${html(notice)}</p>` : ""}${transcript}</div>`;
 }

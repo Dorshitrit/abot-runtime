@@ -30,9 +30,9 @@ initial feature.
 
 ### Restoring a project file
 
-Shell commands, including sandboxed commands, do not create per-file restore
-points. A compatible file plugin can request a private backup before it
-overwrites a project file. Each successful backup saves a separate version.
+Inside a project, shell commands do not create per-file restore points.
+A compatible file plugin can request a private backup before it overwrites
+a project file. Each successful backup saves a separate version.
 
 Open **Restore points** in the project header in the local Web UI, choose a
 saved version and a file, preview the change, and confirm. The restore changes
@@ -40,6 +40,31 @@ the working copy and preserves Git staging. Git projects also have restore
 points from the start of a turn. Restore points share a per-environment limit
 of 32 points and 128 MiB, expire after 30 days, and are removed when the
 conversation is deleted. The maximum size of a backed-up file is 1 MiB.
+
+### Restoring a file outside a project
+
+Before a sandboxed EXEC or SYSTEM command syncs changes to the configured
+work folder, ABot saves one private restore point for the files it will
+delete or replace. Moving a file over another saves both originals. New
+files and unchanged files use no backup space.
+
+Open **Restore points** in the original local Chat conversation or in the
+Agent's work session. Select the originals, preview the changes and confirm.
+Restoring a moved file recreates the original at its old path. A newly
+created destination remains in place. Recovery restores file contents. It
+does not undo permission changes or restore deleted metadata. If a path
+is now ignored, remove the matching ignore rule before restoring it.
+
+Work folder history is separate from project history. Each environment
+keeps up to 32 points and 128 MiB across sessions. Older points make room
+automatically. Points expire after seven days or when the session is
+deleted. ABot cleans up expired copies on startup and while running.
+
+This covers supported sandbox file syncs only. Unsandboxed commands and
+temporary workspaces have no such protection. If an original has changed
+during the command or ABot cannot back up the whole batch, sync stops
+before writing. The limit is 1 MiB per original or replacement and 16 MiB
+of originals per command.
 
 ## Permission modes
 

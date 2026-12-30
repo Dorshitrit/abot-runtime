@@ -93,8 +93,8 @@ test("typed provider overflow compacts once and retries fused routing with exact
   const f = createOverflowFixture("recover");
   const result = await runRequestRunner(f.request);
   expect(result.output).toBe(RAW_ANSWER);
-  expect(f.fusedCalls()).toHaveLength(2);
-  const [before, after] = f.fusedCalls();
+  expect(f.fusedCalls()).toHaveLength(3);
+  const [before, after, recheck] = f.fusedCalls();
   expect(hasCheckpoint(before!)).toBe(false);
   expect(hasCheckpoint(after!)).toBe(true);
   expect(memoryFusionCapsules(before!, "runtime_child_result")[0]?.summary).toBe(ORIGINAL_CHILD_DETAIL);
@@ -104,6 +104,13 @@ test("typed provider overflow compacts once and retries fused routing with exact
   expect(memoryFusionCapsules(after!, MEMORY_CAPSULE)).toHaveLength(1);
   expect(firstMessage(after!)).toEqual(firstMessage(before!));
   expect(firstMessage(after!).content.split(RESPONSE_GUIDANCE)).toHaveLength(2);
+  expect(recheck!.format).toEqual(after!.format);
+  expect(memoryFusionCapsules(recheck!, CHECKPOINT_CAPSULE))
+    .toEqual(memoryFusionCapsules(after!, CHECKPOINT_CAPSULE));
+  expect(memoryFusionCapsules(recheck!, MEMORY_CAPSULE))
+    .toEqual(memoryFusionCapsules(after!, MEMORY_CAPSULE));
+  expect(firstMessage(recheck!).content.split(RESPONSE_GUIDANCE)).toHaveLength(2);
+  expect(JSON.stringify(recheck!.messages)).not.toContain("The supplied comparison observed cobalt pigment.");
   expect(result.memoryCandidates).toMatchObject([{
     content: MEMORY_PROPOSAL.content,
     assessment: { target: MEMORY_KNOWLEDGE.entries[0], evidence: {

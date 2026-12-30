@@ -25,7 +25,7 @@ import { createRequestSteeringInbox } from "../../request/request-steering.js";
 import { runExecutionAgentDecision } from "../../steps/execution-agent/run.js";
 import { runExecutionAgentResponse } from "../../steps/execution-agent/response-run.js";
 import { runSupervisorDecision } from "../../steps/supervisor-decision/run.js";
-import { runSupervisorResponse } from "../../steps/supervisor-response/run.js";
+import { runSupervisorAuthoredResponse } from "../../steps/supervisor-response/run.js";
 import { createTestRequestExecutionScope, deriveTestRequestExecutionScope } from "./request-execution-scope.js";
 import { createSuperSessionMemoryCompactor } from "../../context/super-compaction/history.js";
 import { projectSuperCompactionConfiguration } from "../../context/super-compaction/configuration.js";
@@ -174,7 +174,7 @@ export async function createRootCompactionFixture(
       rootInputs.push([...messages]);
       const text = options.response
         ? "The source observation is available."
-        : JSON.stringify({ decision: typeof input.format === "object" && ["supervisor_procedure_gate", "supervisor_fused_entry", "supervisor_fused_entry_with_memory_candidates"].includes(String(input.format?.name))
+        : JSON.stringify({ decision: typeof input.format === "object" && ["supervisor_fused_entry", "supervisor_fused_entry_with_memory_candidates"].includes(String(input.format?.name))
           ? { requiresProcedure: false } : { action: "respond" } });
       return { text, meta: {} };
     }
@@ -358,7 +358,7 @@ export async function createRootCompactionFixture(
       return runExecutionAgentDecision(request, executionOptions);
     }
     if (options.response)
-      return runSupervisorResponse(request, supervisorOptions);
+      return runSupervisorAuthoredResponse(request, supervisorOptions).then(result => result.finalResponse);
     return runSupervisorDecision(request, supervisorOptions);
   };
   return {

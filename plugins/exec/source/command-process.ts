@@ -5,9 +5,9 @@ import type {
   SandboxCommandRequest,
   SandboxCommandResult,
 } from "../../../src/plugin-sdk/index.js";
-import { ExecPluginError } from "./errors.js";
+import { ExecPluginError, ExecStdinError } from "./errors.js";
 import { sandboxFileLimitMessage } from "./sandbox-diagnostics.js";
-import { spawnExecShell, killExecProcessTree } from "./shell-process.js";
+import { execInputFailed, spawnExecShell, killExecProcessTree } from "./shell-process.js";
 
 /** The process manager owns output and timeouts for either execution route. */
 export async function startCommandProcess(
@@ -46,10 +46,14 @@ export async function startCommandProcess(
     }
   }
   try {
-    const child = spawnExecShell(request.command, request.cwd);
+    const child = spawnExecShell(request.command, request.cwd, request.stdin);
     const completion = new Promise<SandboxCommandResult>((resolve, reject) => {
       child.once("error", reject);
-      child.once("close", (exitCode) => resolve({ exitCode }));
+      child.once("close", (exitCode) => {
+        if (request.stdin !== undefined && execInputFailed(child.stdin?.errored))
+          return reject(new ExecStdinError());
+        resolve({ exitCode });
+      });
     });
     return {
       stdout: child.stdout,

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { MODEL_STEP_TIMED_OUT_EVENT } from "../model/model-step-timeout-event.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import {
@@ -48,7 +49,10 @@ async function runStagedWorker(replies: readonly Reply[]) {
   const pending = fixture.invokeWorker();
   await vi.runAllTimersAsync();
   const result = await pending;
-  return { ...fixture, result, signals };
+  const timeouts = vi.mocked(fixture.request.onEvent).mock.calls
+    .filter(([name]) => name === MODEL_STEP_TIMED_OUT_EVENT)
+    .map(([, data]) => data);
+  return { ...fixture, result, signals, timeouts };
 }
 
 test("a Worker prepares the selected controls again on a fresh deadline and executes once", async () => {
@@ -56,6 +60,9 @@ test("a Worker prepares the selected controls again on a fresh deadline and exec
   expect(f.signals).toHaveLength(2);
   expect(f.signals[0]?.aborted).toBe(true);
   expect(f.signals[1]?.aborted).toBe(false);
+  expect(f.timeouts).toMatchObject([{
+    modelStep: "capability.controls", retryScheduled: true, issueId: f.signals[0]!.reason.issueId,
+  }]);
   expect(f.execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ controls }));
   expect(f.result.execution).toMatchObject({ outcome: "completed" });
   expect(f.ledger.current().state.capabilityExecutions).toHaveLength(1);
@@ -68,6 +75,12 @@ test.each([
   "a Worker returns $scenario to the caller with no tool execution", async ({ replies }) => {
     const f = await runStagedWorker(replies);
     expect(f.signals).toHaveLength(replies.length);
+    expect(f.timeouts).toMatchObject([
+      { retryScheduled: true, issueId: f.signals[0]!.reason.issueId },
+      { issueId: f.signals.at(-1)!.reason.issueId },
+    ]);
+    expect(f.timeouts[1]).not.toHaveProperty("retryScheduled");
+    expect(f.timeouts[1]!.invocationId).not.toBe(f.timeouts[0]!.invocationId);
     expect(f.result.execution).toMatchObject({ outcome: "failed" });
     expect(JSON.parse(f.result.execution.summary)).toMatchObject({
       modelStep: "capability.controls", reason: "worker_decision_timeout",

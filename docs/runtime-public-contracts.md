@@ -90,9 +90,12 @@ session-bound reference validation:
 `attachmentStore`.
 
 Attachment references use `kind: "image" | "file"`. Supported images continue
-through the model vision input. A compatible plugin can resolve files from
-`requestAttachments` for the current request. The Runtime never inserts binary
-document payloads into model context. The `local-search` plugin can search bounded
+through the model vision input. The built-in chat reader resolves documents
+from persisted user messages in the same session through the current turn.
+It supplies bounded metadata separately from the user text and returns extracted
+text on demand. Plugins still receive only the current request's uploads through
+`requestAttachments`. The Runtime never inserts binary document payloads into
+model context. The `local-search` plugin can search bounded
 filenames or text only beneath configured agent-work and workspace roots.
 
 ## EventSink
@@ -124,9 +127,10 @@ Planner events follow snapshot-plus-diff semantics:
 - Planner payloads retain `stage=development_plan` for client compatibility.
   This field is presentation metadata and does not identify a runtime loop.
 
-These events describe canonical delegated Planner state. A `planner.graph`
-advisory under `execution-agent-v1` is a passive subordinate result and does
-not create `planner.plan.*` state or events.
+These events describe Supervisor plans and remain readable for historical
+Planner calls.
+The Execution Agent also uses them when it explicitly adopts a `planner.graph`
+proposal and reports progress. The advisory result alone creates no plan events.
 
 Supervisor delegation is reported by `role.delegated` only after a direct
 child call is committed under the Supervisor root contract. Its payload carries
@@ -134,8 +138,9 @@ child call is committed under the Supervisor root contract. Its payload carries
 `objective` (up to 8,192 characters). The ordinary request envelope supplies
 request identity and ordering. The event records accepted delegation, not child
 execution success, request completion, or a change of active display role; it has
-no `stage` or `phase`. Execution Agent calls and nested Planner-to-Worker calls
-do not produce this event.
+no `stage` or `phase`. Each Worker dispatched from a Supervisor plan is a
+direct child. Execution Agent calls and historical nested Worker calls under
+a Planner are outside this event's scope.
 
 The event uses existing request-event persistence and replay. Resuming an
 already-open child after approval does not emit another delegation. Clients
@@ -147,8 +152,8 @@ sessions without recorded delegation events retain their existing presentation.
 Projection adds no model invocation or model-visible context and preserves the
 existing synchronous commit-observer and event-delivery failure behavior.
 
-A direct Planner return under the Supervisor root contract also projects
-`role.returned` after its canonical `child_returned` commit. Its payload carries
+Historical SUPER sessions can contain `role.returned` for a Planner return
+to the Supervisor after its canonical `child_returned` commit. Its payload carries
 `callerCallId`, `callerRole=supervisor`, `childCallId`, `childRole=planner`,
 `outcome=completed|failed`, and the exact committed result `summary`. The summary
 is not truncated to the delegation objective limit. The event is a historical
@@ -327,13 +332,15 @@ atomically settles the operation outcome and exactly one validated canonical
 adapter result in the RoleCall ledger. A settled execution cannot omit that
 evidence, and a running execution cannot carry it.
 
-Exact result projection is bound mechanically to the producing call. A direct
+The runtime binds each direct result to its producing call. A direct
 root keeps its strict native assistant-tool-call / linked-tool-result lane. A
 delegated Worker receives its own complete adapter result through
 `runtime_request_tool_results_v1`, and later payload authoring in that same call
-receives the same canonical evidence. Supervisors, Planners, Reviewers, sibling
-Workers, unrelated calls, and unrelated requests receive only their existing
-bounded receipts or child handoffs; the exact body is not copied to them.
+receives the same canonical evidence. A planned Worker's direct results cover
+only its own call. In SUPER, a verified Worker report can carry original output
+to the Supervisor or to another Worker through a bound dependency. These
+handoffs preserve the originating execution ID. Unrelated calls and requests
+do not inherit that evidence.
 
 This lifecycle is generic for every registered plugin and must not require
 plugin-specific Runtime projection code. See
@@ -385,8 +392,11 @@ after direct capability settlement; it is not a second tool or evidence store.
 The canonical root alone owns request completion and the final user-facing
 response. Its frozen model-facing contract is Supervisor under the omitted
 default `supervisor-worker-v1` policy and Execution Agent under the opt-in
-`execution-agent-v1` policy. Planner, Worker, Reviewer, and Auditor return
-bounded results to their exact callers. The RoleCall ledger validates state
+`execution-agent-v1` policy. The Supervisor can delegate one Worker or use
+`create_plan` to declare ordered Worker assignments. The runtime dispatches
+them in order and returns their results to the Supervisor. EA retains its
+advisory Planner and Auditor. Historical Planner and Reviewer receipts remain readable.
+Each result returns to its exact caller. The RoleCall ledger validates state
 transitions; capability adapters establish only their reported operation
 outcomes. No layer should combine these owners into a transcript-shaped
 conditional or infer completion from one successful tool event.
@@ -399,12 +409,19 @@ create a policy-specific persistence or completion path.
 
 ## Prompt And Policy Contracts
 
-Prompt text parsed into a Supervisor, Execution Agent, delegated Planner,
-Planner Graph, Worker, Reviewer, or Auditor action is part of the runtime
-contract. Changing a role action, advisory result, or capability envelope is a
-behavior change and requires coverage at its owning parser, ledger, or
-capability boundary. `planner.graph` and `planner.decision` are distinct model
-steps and contracts; neither is a compatibility alias for the other.
+Prompt text parsed into a Supervisor, Execution Agent, Planner Graph, Worker
+or Auditor action is part of the runtime contract. Changing a role action,
+advisory result or capability envelope requires coverage at its owning parser,
+ledger or capability boundary. The Execution Agent uses `planner.graph` and
+`auditor.decision`. SUPER retains `planner.decision` and `reviewer.decision`
+for configuration and history only.
+
+Current SUPER Workers resume the same assignment after approval. If a Worker
+is waiting under a legacy Planner, the active caller chain requires that
+retired role. The host returns `approval_resume_unavailable` before executing
+the pending tool. The request remains cancellable. Cancel it, check which
+actions already settled and submit a fresh request for the remaining work.
+Completed Planner history alone does not prevent resumption.
 
 Prompt and policy ownership is tracked in
 [runtime-prompt-policy-contracts.md](runtime-prompt-policy-contracts.md), and

@@ -1,17 +1,24 @@
 import { mkdir, open, writeFile, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { NPM_TARBALLS_DIRECTORY } from "../npm/acquisition-plan.js";
+import { isSandboxStdin } from "../standard-input.js";
 import { workspaceLimits } from "../workspace/contracts.js";
 import { fingerprint, relativeName, type InputFingerprint } from "./changes.js";
 import { decodeData, type Frame } from "./frames.js";
 
+function parseInput(frame: Frame) {
+  if (frame.version === 1 && !Object.hasOwn(frame, "stdin")) return {};
+  if (frame.version === 2 && isSandboxStdin(frame.stdin)) return {stdin: frame.stdin};
+  throw new Error("sandbox_bridge_header_invalid");
+}
+
 export function parseStart(frame: Frame | undefined) {
-  if (!frame || frame.type !== "start" || frame.version !== 1 || typeof frame.command !== "string" ||
+  if (!frame || frame.type !== "start" || typeof frame.command !== "string" ||
       !frame.command.trim() || frame.command.includes("\0") || Buffer.byteLength(frame.command) > 128 * 1024 ||
       typeof frame.timeoutMs !== "number" || !Number.isSafeInteger(frame.timeoutMs) ||
       frame.timeoutMs < 1 || frame.timeoutMs > 3_600_000 || frame.cwd !== "." && !relativeName(frame.cwd))
     throw new Error("sandbox_bridge_header_invalid");
-  return {command: frame.command, relativeCwd: frame.cwd as string, timeoutMs: frame.timeoutMs,
+  return {...parseInput(frame), command: frame.command, relativeCwd: frame.cwd as string, timeoutMs: frame.timeoutMs,
     ...(frame.trackProjectMutations === true ? {trackProjectMutations: true} : {})};
 }
 

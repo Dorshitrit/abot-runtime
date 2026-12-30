@@ -1,5 +1,12 @@
 import type { ModelGatewayProviderConfig } from "../../types.js";
 
+class MissingLlamaCppApiKey extends TypeError {}
+
+export function llamaCppSettingsFailure(error: unknown) {
+  const code = error instanceof MissingLlamaCppApiKey ? "missing_api_key" : "provider_configuration";
+  return { code, provider: "llamacpp" } as const;
+}
+
 export function resolveLlamaCppUrls(baseUrl: string): { apiUrl: string; serverUrl: string } {
   const url = new URL(baseUrl);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
@@ -21,7 +28,7 @@ export function resolveLlamaCppProviderSettings(config?: ModelGatewayProviderCon
       throw new TypeError("llamacpp_api_key_env_invalid");
     }
     const apiKey = process.env[config.apiKeyEnv]?.trim();
-    if (!apiKey) throw new TypeError(`missing llama.cpp API key env: ${config.apiKeyEnv}`);
+    if (!apiKey) throw new MissingLlamaCppApiKey(`missing llama.cpp API key env: ${config.apiKeyEnv}`);
     headers.Authorization = `Bearer ${apiKey}`;
   }
   return { ...urls, headers };

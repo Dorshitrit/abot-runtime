@@ -29,7 +29,7 @@ function decodeCapsules(
 }
 
 export function stagedSuperFixture(
-  throughPlanner: boolean,
+  planned: boolean,
   options: { twoWorkers?: boolean } = {},
 ) {
   const prompt =
@@ -38,7 +38,14 @@ export function stagedSuperFixture(
   const calls: Array<{ step: string; messages: readonly ChatMessage[] }> = [];
   const events: Array<{ name: string; data?: Record<string, unknown> }> = [];
   let supervisorTurns = 0;
-  let plannerTurns = 0;
+  const workerCapabilityScope = { catalogGroupIds: ["other"] };
+  const plan = {
+    summary: prompt,
+    items: [
+      { workerCapabilityScope, title: "Inspect target", objective: prompt },
+      ...(options.twoWorkers ? [{ workerCapabilityScope, title: "Compare target", objective: prompt }] : []),
+    ],
+  };
   let workerTurns = 0;
   let controlsTurns = 0;
   const decision = (value: unknown) => ({
@@ -75,42 +82,14 @@ export function stagedSuperFixture(
     }),
   );
   const respond = withSupervisorPreparation(async (input) => {
-    const messages = input.messages as readonly ChatMessage[];
     const step = input.modelStep!;
     const formatName = (input.format as { name?: string } | undefined)?.name;
     if (step === "supervisor.decision") {
       supervisorTurns += 1;
-      if (supervisorTurns === 1)
-        return decision({
-          action: "invoke_role",
-          roleId: throughPlanner ? "planner" : "worker",
-          objective: prompt,
-          ...(!throughPlanner
-            ? { workerCapabilityScope: { catalogGroupIds: ["other"] } }
-            : {}),
-          acknowledgement: "Inspecting the requested evidence.",
-        });
-      if (supervisorTurns === 2)
-        return decision({ action: "invoke_role", roleId: "reviewer" });
-      return decision({ action: "respond" });
-    }
-    if (step === "planner.decision") {
-      plannerTurns += 1;
-      if (plannerTurns === 1)
-        return decision({
-          action: "invoke_role",
-          roleId: "worker",
-          plan: {
-            summary: prompt,
-            items: [
-              { workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Inspect target", objective: prompt },
-              ...(options.twoWorkers
-                ? [{ workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Compare target", objective: prompt }]
-                : []),
-            ],
-          },
-        });
-      return decision({ action: "return_result", result: STAGED_FACT });
+      if (supervisorTurns > 1) return decision({ action: "respond" });
+      const acknowledgement = "Inspecting the requested evidence.";
+      if (!planned) return decision({ action: "invoke_role", roleId: "worker", objective: prompt, workerCapabilityScope, acknowledgement });
+      return decision({ action: "create_plan", acknowledgement, plan });
     }
     if (step === "worker.decision") {
       const fused = formatName === "worker_evidence_and_selection";
@@ -148,32 +127,6 @@ export function stagedSuperFixture(
       return { text: JSON.stringify({ digest: STAGED_FACT, continuation: STAGED_FACT }), meta: {} };
     if (step.startsWith("super.compact."))
       return { text: STAGED_FACT, meta: {} };
-    if (step === "reviewer.decision") {
-      const audit = decodeCapsules(messages).find(
-        ({ kind }) => kind === "runtime_reviewer_audit_v4",
-      )! as {
-        auditScope: { reviewScopeId: string };
-        effects: readonly { evidenceRef: string }[];
-      };
-      return decision({
-        action: "pass",
-        reviewScopeId: audit.auditScope.reviewScopeId,
-        audit: {
-          evidenceAssessments: audit.effects.map(({ evidenceRef }) => ({
-            evidenceRef,
-            status: "supports",
-            finding: STAGED_FACT,
-          })),
-          completionAssessment: {
-            status: "satisfied",
-            evidenceRefs: audit.effects.map(({ evidenceRef }) => evidenceRef),
-            finding: STAGED_FACT,
-          },
-        },
-        summary: STAGED_FACT,
-        gaps: [],
-      });
-    }
     if (step === "supervisor.response") return { text: STAGED_FACT, meta: {} };
     throw new Error(`unexpected_staged_model_step:${step}`);
   });
@@ -211,7 +164,7 @@ export function stagedSuperFixture(
     };
   });
   const original = createTestRequestExecutionScope({
-    requestId: `staged-super-${throughPlanner}`,
+    requestId: `staged-super-${planned}`,
     sessionId: "staged-session",
     prompt,
     historyMessages: [],
@@ -228,12 +181,10 @@ export function stagedSuperFixture(
         [
           "supervisor.decision",
           "supervisor.response",
-          "planner.decision",
           "worker.evidence",
           "worker.decision",
           "worker.result",
           "capability.controls",
-          "reviewer.decision",
           "context.compact",
         ].map((step) => [step, { timeoutMs: 20000 }]),
       ),

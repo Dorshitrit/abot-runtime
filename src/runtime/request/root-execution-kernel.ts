@@ -9,6 +9,7 @@ import {
 } from "../orchestration/role-executors/approval-continuation.js";
 import { isWorkerCapabilityApprovalWait } from "../orchestration/worker-capabilities/approval-contracts.js";
 import { createEnteredChildInvocation } from "../orchestration/role-executors/child-invocation/entered-child.js";
+import { nextRootPlanWorker } from "./root-plan-dispatch.js";
 import { projectRootChildCompletion } from "./root-child-completion.js";
 import type {
   RootActivation,
@@ -190,6 +191,9 @@ class RootExecutionSession {
     };
     try {
       const activation = this.resolveActivation(attempt);
+      const next = nextRootPlanWorker(activation, this.resume);
+      if (next) return await this.invokeRole(next, next.decision, attempt);
+      if (this.resume) emitSupervisorResumeStatus(this.request);
       const decisionActivation = await this.decide(activation, attempt);
       if (
         !(await this.publishImmediatePresentation(decisionActivation, attempt))
@@ -242,9 +246,6 @@ class RootExecutionSession {
       call,
       ...(this.resume ? { resume: this.resume } : {}),
     });
-    if (this.resume) {
-      emitSupervisorResumeStatus(this.request);
-    }
     return Object.freeze({ head, call, callIdentity });
   }
 
@@ -408,7 +409,10 @@ class RootExecutionSession {
     decision: Extract<RootContractDecision, { action: "invoke_role" }>,
     attempt: RootActivationAttempt,
   ): Promise<RootLoopControl> {
-    if (!this.isInvocationCurrent(activation.decisionSteeringVersion)) {
+    // Committed items retain their steering binding. A stale Worker yields
+    // before any model or tool call, retiring the unfinished items.
+    if (decision.plannerPlan?.mode !== "select" &&
+        !this.isInvocationCurrent(activation.decisionSteeringVersion)) {
       return CONTINUE_ROOT_EXECUTION;
     }
     attempt.failureStage = "invoke_child";
@@ -425,6 +429,7 @@ class RootExecutionSession {
       ...(decision.roleId === "worker" && decision.workerCapabilityScope
         ? { workerCapabilityScope: decision.workerCapabilityScope }
         : {}),
+      ...(decision.plannerPlan ? { plannerPlan: decision.plannerPlan } : {}),
       turnCount: activation.call.activationCount,
     });
     if (isRoleApprovalWait(child)) return child;

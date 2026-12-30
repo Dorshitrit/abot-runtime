@@ -5,7 +5,8 @@ import {
   createRoleCallLedger, type RoleCallLedger,
 } from "../orchestration/role-calls/index.js";
 import {
-  issueWorkerReportBinding, workerReportContainsCheckpointDigest, workerReportContainsObservation, workerReportSummaryFingerprint,
+  issueWorkerReportBinding, workerReportContainsCheckpointDigest, workerReportContainsObservation,
+  workerReportDisplaysCheckpointDigest, workerReportSummaryFingerprint,
 } from "../orchestration/role-calls/worker-report-binding.js";
 import { projectCanonicalRequestToolResult } from "../context/canonical-capability-result.js";
 import { createCapabilityResultCompactionSource } from "../context/capability-result-compaction-source.js";
@@ -150,13 +151,15 @@ test.each([true, false])("checkpoint digest authority survives restore only for 
   const digest = { sourceRef, sourceFingerprint, digest: "Partial findings recorded at compaction." };
   const identity = { kind: "runtime_semantic_compaction_checkpoint_v2", roleId: "worker", callId: producer,
     scopeId: `worker:${producer}:request-tool-results`, evidenceScope: SEMANTIC_COMPACTION_EVIDENCE_SCOPE };
-  const semanticCheckpoint = { ...identity, checkpointSourceRevision: head.revision, coveredSources: [digest],
+  const covered = { ...digest, sourceRef: "another-execution" };
+  const semanticCheckpoint = { ...identity, checkpointSourceRevision: head.revision, coveredSources: [digest, covered],
     coveredResults: [{ executionId: row.executionId, callId: producer, sourceFingerprint }] };
   const makeSummary = (checkpoint: typeof semanticCheckpoint) => JSON.stringify({
     kind: "runtime_worker_execution_report_v1", callId: producer, parentCallId: "call-1",
     invocationAttempt: head.state.calls.find(call => call.callId === producer)!.activationCount, sourceRevision: head.revision,
     evidence: { dependencyResults: [], requestToolResults: { kind: "runtime_request_tool_results_v1", authority: "reference_data",
       sourceRevision: head.revision, results: [], semanticCheckpoint: checkpoint } } });
+  expect(issueWorkerReportBinding(makeSummary({ ...semanticCheckpoint, coveredSources: [covered] }), requestId)).toBeUndefined();
   const summary = makeSummary(semanticCheckpoint);
   const binding = issueWorkerReportBinding(summary, requestId);
   expect(binding?.dependencies).toEqual([]);
@@ -177,9 +180,13 @@ test.each([true, false])("checkpoint digest authority survives restore only for 
   for (const active of [ledger, restored]) {
     const result = active.current().state.results[0]!;
     expect(workerReportContainsCheckpointDigest(result, checkpoint, digest)).toBe(issued);
+    expect(workerReportContainsCheckpointDigest(result, checkpoint, covered)).toBe(false);
+    expect(workerReportDisplaysCheckpointDigest(result, checkpoint, covered)).toBe(issued);
+    expect(workerReportDisplaysCheckpointDigest(structuredClone(result), checkpoint, covered)).toBe(false);
     for (const change of [{ requestId: "other" }, { roleId: "planner" }, { callId: pending }, { scopeId: "other" },
       { sourceRevision: head.revision + 1 }, { evidenceScope: null }]) {
       expect(workerReportContainsCheckpointDigest(result, { ...checkpoint, ...change }, digest)).toBe(false);
+      expect(workerReportDisplaysCheckpointDigest(result, { ...checkpoint, ...change }, covered)).toBe(false);
     }
     expect(workerReportContainsCheckpointDigest(result, checkpoint, { ...digest, digest: "Revised." })).toBe(false);
     expect(workerReportContainsCheckpointDigest(result, checkpoint, { ...digest, sourceFingerprint: workerReportSummaryFingerprint("other") })).toBe(false);

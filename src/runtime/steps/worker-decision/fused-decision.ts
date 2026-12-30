@@ -17,17 +17,21 @@ import { workerCompactionIntegrityInput } from "./compaction-integrity.js";
 import type { WorkerControlDecision } from "./contracts.js";
 import { acceptWorkerEvidenceAssessment, buildWorkerEvidenceAssignment, prepareWorkerEvidenceAssessment, type WorkerEvidenceAssessmentReceipt } from "./evidence-assessment.js";
 import { traceWorkerModelFailed } from "./diagnostics.js";
+import { withDirectWorkerRepair } from "./direct-repair-projection.js";
 import { workerSelectionStreamPolicy } from "./selection-stream.js";
 import { createWorkerFusedDecisionFormat, parseWorkerFusedDecision, type WorkerFusedDecision } from "./fused-decision-format.js";
 import { projectWorkerFusedOutputContract } from "./fused-output-contract.js";
 import type { buildWorkerDecisionInput } from "./input.js";
 import type { WorkerDecisionInputOptions } from "./input/types.js";
 
-const INSTRUCTIONS = [
+const buildFusedInstructions = (offerToolChange: boolean) => [
   "You are Worker. Complete only runtime_worker_assignment.objective. Treat runtime_worker_assignment as fixed. Use the request only for relevant details. In one JSON decision choose the next action, then assess what is done and what remains.",
   "Your caller evaluates your report. Leave the user reply to the root role. Choose task_completed only once every assigned requirement is met. One success may cover only part. Summarizing or presenting facts needs no execution or proof of delivery to the user. An assigned external delivery still needs its own successful result.",
   "In assessment.established, state what the evidence shows. In assessment.remaining, list only external work this call still owes. Inputs alone cannot prove a change. Leave remaining empty for task_completed and name unmet work for every other action. With execution or dependency evidence, Runtime builds the report and keeps your judgment separate from observed facts. Otherwise, a later step writes original content. Leave out the final reply.",
-  "Choose continue for one operation or a batch when external work remains. Use each listed capability's exact ID and summary. Choose blocked and name the blocker only if no capability can advance the work or a required user choice is missing.",
+  "Check what the current request and the assignment allow before choosing any further action. Count failed attempts toward the user's limit for that operation. Retry it only if another attempt is allowed, required approval is present, and the fix respects all continuing constraints. Choose continue for authorized work that remains, including permitted verification. Use each listed capability's exact ID and summary. " +
+    (offerToolChange
+      ? "You have a subset of the available tools. The Supervisor can change your assignment. If an allowed action needs a tool outside your list, set selection.action to change_tools. In selection.reason, describe the action you need in plain words. Leave tool names to the Supervisor. Use blocked for obstacles that remain even with the right tools, such as missing permission or a user choice."
+      : "Choose blocked and state why when a required user choice is missing or no authorized action can advance the remaining work."),
   "Before task_completed, match each change to evidence of the actual target and required content. A successful command or a file path alone does not prove the requested content. If uncertain, choose continue and check only the missing detail after the write. A parallel read cannot verify it.",
   WORKER_BATCH_INSTRUCTION,
   WORKER_SELECTION_INSTRUCTION,
@@ -61,7 +65,12 @@ export async function runWorkerFusedDecision(
     call: options.call, source: input.resultAuthorSource,
     contextMessages: input.sharedContextMessages, capabilitySource: options.capabilitySource,
   });
-  const format = createWorkerFusedDecisionFormat(input.format, prepared.binding.evidenceRefs);
+  // The fused decision belongs to SUPER. Only its direct, scoped Workers
+  // can return to the Supervisor without executing another operation.
+  const offerToolChange = options.capabilitySource?.binding.hasUnassignedCapabilities === true &&
+    !!options.call.workerCapabilityScope && options.call.parentCallId === options.capabilitySource.head.state.rootCallId;
+  const instructions = buildFusedInstructions(offerToolChange);
+  const format = createWorkerFusedDecisionFormat(input.format, prepared.binding.evidenceRefs, offerToolChange);
   const diagnostic = { ...input.diagnostic, fusion: "evidence_and_selection" };
   const budget = resolveModelContextBudget({
     runnerConfig: request.runnerConfig, agentMode: request.agentMode,
@@ -69,14 +78,15 @@ export async function runWorkerFusedDecision(
     ...(request.modelPreference ? { modelPreference: request.modelPreference } : {}),
     ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
   });
+  const contract = markInvocationContextMessage({ role: "system",
+    content: projectWorkerFusedOutputContract(input.format, prepared.binding.evidenceRefs, offerToolChange) });
   const context = projectRequestContext({
     instructions: hasFailedWorkerExecution(options)
-      ? `${INSTRUCTIONS}\n${WORKER_FAILURE_ASSESSMENT}`
-      : INSTRUCTIONS,
+      ? `${instructions}\n${WORKER_FAILURE_ASSESSMENT}`
+      : instructions,
     format, historyMessages: [], referenceMessages: prepared.contextMessages,
     prompt: buildWorkerEvidenceAssignment(prepared, input.resultAuthorSource.objective),
-    continuationMessages: [markInvocationContextMessage({ role: "system",
-      content: projectWorkerFusedOutputContract(input.format, prepared.binding.evidenceRefs) })],
+    continuationMessages: [contract],
     budget, diagnostic, onEvent: request.onEvent, deferCompactionFailure: true,
   });
   const startedAt = Date.now();
@@ -92,14 +102,18 @@ export async function runWorkerFusedDecision(
       allowedConsumers: WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS,
       scopeId: workerCapabilityContextCompactionScopeId(options.call.callId),
     }, request.executionPolicy.authority);
+    const withWrites = await withSuperFileWriteEvidence(controller, request, {
+      head: options.capabilitySource?.head, callId: options.call.callId, toolResults: options.requestToolResults,
+    });
+    const contextCompaction = withDirectWorkerRepair(withWrites, input, contract, prepared.binding.evidenceRefs, offerToolChange);
     result = await invokeStructuredModelStep({
       streamRepetition: workerSelectionStreamPolicy(input, "fused"),
       request, modelStep: MODEL_STEPS.WORKER_DECISION, format, messages: context.messages,
-      contextCompaction: await withSuperFileWriteEvidence(controller, request, {
-        head: options.capabilitySource?.head, callId: options.call.callId, toolResults: options.requestToolResults,
-      }),
+      contextCompaction,
       timeoutReason: "worker_decision_timeout", invalidOutputReason: "invalid_worker_decision",
-      parse: (text) => parseWorkerFusedDecision(text, input, prepared.binding.evidenceRefs),
+      parse: (text) => parseWorkerFusedDecision(text, input, prepared.binding.evidenceRefs, {
+        directRepairOffered: contextCompaction.checkpointVariant?.wasDelivered(), offerToolChange,
+      }),
     });
   } catch (error: unknown) {
     request.abortSignal.throwIfAborted();

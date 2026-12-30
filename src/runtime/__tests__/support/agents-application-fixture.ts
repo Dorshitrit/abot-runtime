@@ -33,6 +33,33 @@ export function returnedWorkDecision(action: "answer_user" | "continue_session" 
   return { action, reason };
 }
 
+/** Script the provider-facing choice. Tests that care about identity select a key explicitly. */
+export function scriptedDecision(input: Parameters<ModelGatewayClient["invoke"]>[0],
+  plan: AgentActionPlan | ReturnType<typeof returnedWorkDecision>) {
+  if (typeof input.format !== "object" || input.format.name !== "persistent_agent_route_v1" || !("sessionId" in plan)) return JSON.stringify({decision:plan});
+  const { action,publicUpdate,reason } = plan;
+  const selected = (decision:Record<string,unknown>) => JSON.stringify({decision});
+  type Variant = {properties:{action:{enum:string[]}}};
+  const schema = input.format.schema as {properties:{decision:Variant & {anyOf?:Variant[]}}};
+  const decision = schema.properties.decision;
+  const options = decision.anyOf ?? [decision];
+  const fields = (name:string) => options.find(option=>option.properties.action.enum.includes(name))?.properties;
+  if (action==="answer_user" || action==="ask_user") {
+    const response = fields("respond");
+    if (response) {
+      if ("clarify" in response) return selected({action:"respond",clarify:action==="ask_user"});
+      return action==="ask_user" ? selected({action:"exhausted",reason}) : selected({action:"respond"});
+    }
+  }
+  if (action==="delegate_agent") return selected({action:"delegate_peer_1",publicUpdate});
+  if (action==="start_session" || action==="continue_session") {
+    const requiresContext = "needsContext" in (fields("new_session") ?? {});
+    return selected({action:action==="start_session" ? "new_session" : "continue_work_1",
+      ...(requiresContext ? {needsContext:true}:{}),publicUpdate});
+  }
+  return selected({action,reason});
+}
+
 export const completedAgentWork:AgentWorkResult={status:"completed",output:"Verified result: https://example.test/source",error:null,receiptId:"terminal-1",usage:{modelCalls:2,totalTokens:20}};
 export async function agentApplicationFixture(options:{policy?:"execution-agent-v1"|"supervisor-worker-v1";choose?:(state:AgentState)=>AgentActionPlan|ReturnType<typeof returnedWorkDecision>|string;result?:AgentWorkResult;run?:()=>Promise<AgentWorkResult>}={}) {
   const config=await createRuntimeConfig();
@@ -48,7 +75,7 @@ export async function agentApplicationFixture(options:{policy?:"execution-agent-
     else if(input.format) {
       const returned = typeof input.format === "object" && input.format.name === "persistent_agent_work_result_v1";
       const plan=options.choose?.(state)??(returned ? returnedWorkDecision() : applicationPlan("start_session"));
-      text=typeof plan==="string"?plan:JSON.stringify({decision:plan});
+      text=typeof plan==="string"?plan:scriptedDecision(input,plan);
     }
     return {text,meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};
   });

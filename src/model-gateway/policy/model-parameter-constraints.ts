@@ -19,6 +19,7 @@ export function resolveConstrainedParameter(params: {
   key: ModelParameterKey;
   value?: ModelParameterValue;
   profile?: ModelParameterProfile;
+  reasoning?: ModelParameterProfile["reasoning"];
   providerConstraint?: ModelParameterConstraint;
   nativeSentinel?: boolean;
 }): { value?: ModelParameterValue; warnings: ModelParameterDiagnostic[] } {
@@ -27,8 +28,8 @@ export function resolveConstrainedParameter(params: {
   const warnings: ModelParameterDiagnostic[] = [];
   const warn = (code: string, message: string) => warnings.push({ code, key, ...(profile ? { profileId: profile.id } : {}), message });
   if (value === undefined) return { warnings };
-  if (key === "reasoning_effort" && profile?.reasoning) {
-    const reasoning = profile.reasoning;
+  const reasoning = params.reasoning ?? profile?.reasoning;
+  if (key === "reasoning_effort" && reasoning) {
     const effort = String(value);
     const supportsEffort = reasoning.efforts.includes(effort) && (effort !== "none" || reasoning.canDisableThinking === true);
     if (!supportsEffort) {
@@ -39,7 +40,7 @@ export function resolveConstrainedParameter(params: {
         mappingSupported ? `Requested effort ${effort} is sent as ${mapped}.` : `Requested effort ${effort} is not supported; the server selects its default.`);
     }
   }
-  if (key === "thinking_budget" && value === 0 && profile?.reasoning?.canDisableThinking !== true && profile?.reasoning) {
+  if (key === "thinking_budget" && value === 0 && reasoning && reasoning.canDisableThinking !== true) {
     value = undefined;
     warn("model_thinking_off_unsupported", "Zero would disable thinking, which this model does not support; the budget is omitted.");
   }

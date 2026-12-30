@@ -6,7 +6,7 @@ import type { AgentWorkResult } from "./application-contracts.js";
 import type { AgentActionPlan, AgentConversationMessage, AgentMailboxRecord, AgentPeerUsage, AgentResponsibilityTrace, AgentWorkAttempt } from "./workspace-records.js";
 import type { AgentWorkspaceCommand } from "./workspace-commands.js";
 import { isAgentWorkspaceKind } from "./workspace-commands.js";
-import { readAgentMissionLimits, rejectAgentRecord, requireAgentFields, requireAgentInteger, requireAgentText, requireAgentTimestamp } from "./record-validation.js";
+import { isAgentProjectId, readAgentMissionLimits, rejectAgentRecord, requireAgentFields, requireAgentInteger, requireAgentText, requireAgentTimestamp } from "./record-validation.js";
 
 export function agentWorkspaceHash(value: unknown): string {
   return `sha256:${createHash("sha256").update(JSON.stringify(value, (_key, item: unknown) => {
@@ -90,7 +90,10 @@ export function readAgentWorkAttempt(value: unknown): AgentWorkAttempt {
   const record = requireAgentFields(value, ["id", "agentId", "missionId", "agentRevision", "missionRevision", "request", "mode", "fingerprint", "status", "claimId", "result", "outputHash", "userResolved", "createdAt", "updatedAt"], "agentAttempt");
   for (const key of ["id", "agentId", "missionId"]) boundedText(record[key], `agentAttempt.${key}`, 256);
   for (const key of ["agentRevision", "missionRevision"]) requireAgentInteger(record[key], 1, `agentAttempt.${key}`);
-  const request = requireAgentFields(record.request, ["agentId", "missionId", "attemptId", "requestId", "sessionId", "assignment", "modelProfileId", "toolPermissionMode"], "agentAttempt.request");
+  const optional = ["projectId", "workGuidance"].filter(key => record.request != null && Object.hasOwn(record.request, key));
+  const request = requireAgentFields(record.request, ["agentId", "missionId", "attemptId", "requestId", "sessionId", "assignment", "modelProfileId", "toolPermissionMode", ...optional], "agentAttempt.request");
+  if (optional.includes("projectId") && !isAgentProjectId(request.projectId)) rejectAgentRecord("agentAttempt.projectId");
+  if (optional.includes("workGuidance")) boundedText(request.workGuidance, "agentAttempt.workGuidance", 2000);
   for (const key of Object.keys(request)) boundedText(request[key], `agentAttempt.request.${key}`);
   if (!["ask", "full_access", "full_plus"].includes(request.toolPermissionMode as string)) rejectAgentRecord("agentAttempt.permission");
   if (request.agentId !== record.agentId || request.missionId !== record.missionId || request.attemptId !== record.id) rejectAgentRecord("agentAttempt.identity");
@@ -116,7 +119,7 @@ function validateResponsibilityTrace(value: unknown): asserts value is AgentResp
 export function readAgentMailboxRecord(value: unknown): AgentMailboxRecord {
   const record = requireAgentFields(value, ["id", "agentId", "missionId", "missionRevision", "traceId", "recipientAgentId", "assignment", "limits", "status", "outcome", "output", "usage", "createdAt", "updatedAt",...(value&&typeof value==="object"&&Object.hasOwn(value,"clarifications")?["clarifications"]:[])], "agentMailbox");
   for (const key of ["id", "agentId", "missionId", "traceId", "recipientAgentId", "assignment"]) boundedText(record[key], `agentMailbox.${key}`);
-  requireAgentInteger(record.missionRevision, 1, "agentMailbox.missionRevision"); readAgentMissionLimits(record.limits);
+  requireAgentInteger(record.missionRevision, 1, "agentMailbox.missionRevision"); if (record.limits !== null) readAgentMissionLimits(record.limits);
   if (!["pending", "answered", "unknown"].includes(record.status as string)) rejectAgentRecord("agentMailbox.status");
   if(record.outcome!==null&&!["completed","exhausted","cancelled"].includes(record.outcome as string)) rejectAgentRecord("agentMailbox.outcome");
   if(Object.hasOwn(record,"clarifications")){if(!Array.isArray(record.clarifications))rejectAgentRecord("agentMailbox.clarifications");for(const item of record.clarifications)readAgentPeerClarification(item);}

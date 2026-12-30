@@ -1,5 +1,7 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { SemanticCompactionSourceSlice } from "../semantic-compaction/chunking.js";
+import type { SemanticCompactionGenerationParams } from "../semantic-compaction/generation-contracts.js";
+import { projectPreservationObjective } from "../semantic-compaction/generation-input.js";
 import {
   buildSuperCompactionInstructions,
   type SuperCompactionStage,
@@ -9,6 +11,15 @@ export type SuperCompactionDerivedContext = Readonly<{
   coverage?: string;
   content?: string;
 }>;
+
+/** Keep the request and its objective reference together for every active
+ * compaction stage. Canonical checkpoint bindings still use the original text. */
+export function projectSuperCompactionTask(params: SemanticCompactionGenerationParams) {
+  return {
+    currentRequest: params.request.prompt,
+    assignment: { ...params.binding, ...projectPreservationObjective(params) },
+  };
+}
 
 /** Serialize once: every stage sees the exact same passive evidence bytes. */
 export function createSuperCompactionCapsule(params: {

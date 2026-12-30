@@ -164,7 +164,10 @@ describe("anthropic provider adapter", () => {
     expect(unsupported.kind === "error" && unsupported.message).toContain("anthropic_model_unsupported: claude-sonnet-5");
     delete process.env[ANTHROPIC_TEST_KEY_ENV];
     await expect(adapter.invoke(anthropicParams(anthropicRequest(), fetchImpl as unknown as typeof fetch)))
-      .resolves.toEqual({ kind: "error", statusCode: 500, message: `missing Anthropic API key env: ${ANTHROPIC_TEST_KEY_ENV}` });
+      .resolves.toEqual({
+        kind: "error", statusCode: 500, message: `missing Anthropic API key env: ${ANTHROPIC_TEST_KEY_ENV}`,
+        presentation: { provider: "anthropic", code: "missing_api_key" },
+      });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -172,7 +175,10 @@ describe("anthropic provider adapter", () => {
     const body = JSON.stringify({ type: "error", error: { type: "api_error", message: "rejected" } });
     const fetchImpl = vi.fn(async () => new Response(body, { status, headers: { "retry-after": "1" } }));
     const result = await adapter.invoke(anthropicParams(anthropicRequest(), fetchImpl as unknown as typeof fetch));
-    expect(result).toEqual({ kind: "error", statusCode: status, message: body });
+    expect(result).toEqual({
+      kind: "error", statusCode: status, message: body,
+      presentation: { provider: "anthropic", code: "provider_http", status },
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
@@ -202,7 +208,11 @@ describe("anthropic provider adapter", () => {
   test("reports an invalid count response instead of guessing", async () => {
     const fetchImpl = vi.fn(async () => Response.json({ tokens: 3 }));
     await expect(adapter.countInputTokens!(anthropicParams(anthropicRequest(), fetchImpl as unknown as typeof fetch)))
-      .resolves.toEqual({ kind: "error", statusCode: 502, message: "anthropic input token count response invalid" });
+      .resolves.toEqual({
+        kind: "error", statusCode: 502, message: "anthropic input token count response invalid",
+        presentation: { provider: "anthropic", code: "invalid_provider_response" },
+      });
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 });
 

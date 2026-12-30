@@ -1,4 +1,5 @@
 import { defaultServerSettings, renderServerDialog } from "./rendering.js";
+import { canInstallEngine } from "./engine-update.js";
 
 /** Drafts stay local until Save. Closing never stops an engine or retries a write. */
 export function createManagedServerDialog({ client, getEnvironmentId, documentRoot = document, onChange = () => {} }) {
@@ -69,6 +70,7 @@ export function createManagedServerDialog({ client, getEnvironmentId, documentRo
   async function action(name) {
     if (name === "close") { close(); return; }
     if (state.busy && name !== "stop") return;
+    if (name === "install" && !canInstallEngine(state.server, state.server?.release)) return;
     if (name === "refresh") { await refresh(); return; }
     if (name.startsWith("add-candidate:")) {
       try { add(state.candidates[Number(name.split(":")[1])]); state.error = ""; }

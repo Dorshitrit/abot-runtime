@@ -58,13 +58,12 @@ export function renderAgent(root, snapshot) {
     setText("[data-agent-status]", state.label);
     setText("[data-agent-title]", state.title);
     setText("[data-agent-description]", state.description);
-    homeCaption.hidden = Boolean(snapshot.status && !snapshot.status.preferences.enabled);
   } else {
     const notice = workspaceActivityNotice(snapshot);
     setText("[data-agent-description]", notice);
     agent.querySelector("[data-agent-description]").hidden = !notice;
   }
-  const states = coWorkerActivityStates(snapshot.status, { collectionCaption: !homeCaption });
+  const states = coWorkerActivityStates(snapshot.status, { collectionCaption: true });
   const summaries = homeCaption ? null : activitySummaryLabels(snapshot, states);
   const tones = coWorkerActivityTones(snapshot.status);
   for (const [key, [label, time]] of Object.entries(states)) {
@@ -76,4 +75,5 @@ export function renderAgent(root, snapshot) {
     else agent.querySelector(`[data-orbit-phase="${key}"]`).setAttribute("data-phase-state", tone);
     setText(`[data-agent-${key}-time]`, time);
   }
+  return state;
 }

@@ -12,7 +12,7 @@ const EVIDENCE_INSTRUCTIONS = [
 const SHARED_COMPACTION_POLICY = [
   EVIDENCE_INSTRUCTIONS,
   "Stages share a fixed input per unit. Source windows are exact ranges of the supplied representation, which may omit proven duplicates. Outer ranges and fingerprints describe that representation. Merge inputs and earlier outputs are summaries, never original evidence.",
-  "Keep each fact with its source. Preserve uncertainties and contradictions. Distinguish receipt ranges from the coverage of the document or operation inside.",
+  "Keep facts, uncertainties and contradictions with their sources. Window boundaries are internal. Report gaps only when the source shows missing data.",
   "Return only plain text. Omit JSON, Markdown fences, preambles and source envelopes.",
 ].join("\n");
 
@@ -20,8 +20,8 @@ const STAGE_RESPONSIBILITIES: Readonly<
   Record<SuperCompactionStage, readonly string[]>
 > = Object.freeze({
   coverage: Object.freeze([
-    "Report only coverage and limits visible in this source range. Include units, bounds, totals, truncation and any continuation position. Treat prior handoff as background.",
-    "Runtime tracks the outer range. Keep inner ranges with their subjects and units. Never invent bounds.",
+    "Report coverage and limits stated inside the source: units, bounds, totals, truncation and any continuation position. Treat prior handoff as background.",
+    "Runtime tracks outer byte ranges. Omit these ranges and split points from the account. Keep inner ranges with their subjects and units.",
     "If this range adds no coverage detail, say so briefly. Skip facts, record lists, document content and judgments about completion.",
   ]),
   content: Object.freeze([
@@ -32,7 +32,7 @@ const STAGE_RESPONSIBILITIES: Readonly<
   ]),
   merge: Object.freeze([
     "Combine both drafts from adjacent ranges of one source. Keep distinct facts, exact identifiers and values, outcomes, contradictions and coverage limits from both. Cut repetition first.",
-    "Keep each fact linked to its subject and range. Name omitted details. Never invent facts, fill gaps from the request or claim full fidelity.",
+    "Adjacent windows are contiguous. Join split records where supported. Omit internal boundaries. Name omitted details. Never invent facts, fill gaps from the request or claim full fidelity.",
     "Return only the combined account. Skip planning, action choices, completion judgments and draft reviews.",
   ]),
   continuation: Object.freeze([

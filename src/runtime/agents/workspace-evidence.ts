@@ -1,3 +1,4 @@
+import { DIRECT_WORK_DELIVERY, directWorkReplyCommand } from "./direct-work-reply.js";
 import { agentNeedsNewBudget } from "./conversation-availability.js";
 import type { AgentWorkspaceCommand } from "./workspace-commands.js";
 import type { AgentMission, AgentState } from "./agent-records.js";
@@ -30,6 +31,10 @@ const recordedReplyFailures = new Set([
 /** Bind terminal delivery to a measured result. The command carries no caller-supplied response text. */
 export function recordedWorkReplyCommand(state: AgentState, mission: AgentMission, reason: string):
   Extract<AgentWorkspaceCommand, {kind:"publish_recorded_work_result"}> | undefined {
+  if (reason === DIRECT_WORK_DELIVERY) {
+    const attempt = state.attempts.find(entry => entry.missionId === mission.id);
+    return attempt && directWorkReplyCommand(state, mission, attempt);
+  }
   const legacy = mission.status === "awaiting_user_decision";
   if (legacy && (reason !== rejectedRecordedReply || mission.waitingReason !== reason)) return;
   if (!legacy && (mission.status !== "active" || !recordedReplyFailures.has(reason))) return;

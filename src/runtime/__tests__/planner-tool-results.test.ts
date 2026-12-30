@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { REQUEST_TOOL_RESULTS_MESSAGE_KIND, type RequestToolResult } from "../context/request-tool-results.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
-import { buildPlannerDecisionInput } from "../steps/planner-decision/input.js";
-import { createPlannerBriefFixture } from "./support/planner-capability-brief-fixture.js";
+import { buildSupervisorDecisionInput } from "../steps/supervisor-decision/input.js";
+import { createProcedureOrchestrationFixture } from "./support/supervisor-procedure-orchestration-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
@@ -33,10 +33,10 @@ function result(
   });
 }
 
-function plannerResults(results: readonly RequestToolResult[]) {
-  const { request, inputOptions } = createPlannerBriefFixture();
-  const input = buildPlannerDecisionInput(request, {
-    ...inputOptions, toolResults: { sourceRevision: 12, results },
+function supervisorResults(results: readonly RequestToolResult[]) {
+  const { request } = createProcedureOrchestrationFixture(() => ({ requiresProcedure: true }));
+  const input = buildSupervisorDecisionInput(request, {
+    allowedRoleIds: ["worker"], remainingRoleCalls: 2, toolResults: { sourceRevision: 12, results },
   });
   const message = input.context.messages.find(row =>
     row.role === "user" && row.content.includes(REQUEST_TOOL_RESULTS_MESSAGE_KIND),
@@ -45,7 +45,7 @@ function plannerResults(results: readonly RequestToolResult[]) {
   return JSON.parse(message!.content).results;
 }
 
-describe("Planner tool-result projection", () => {
+describe("Supervisor tool results during planning", () => {
   test.each([true, false])("preserves parallel peers and later attempts, read first=%s", readFirst => {
     const write = result("write", "succeeded", "document");
     const read = {
@@ -54,15 +54,15 @@ describe("Planner tool-result projection", () => {
     } as const;
     const rows = readFirst ? [read, write] : [write, read];
     const later = { ...write, executionId: "later", invocationAttempt: 2 };
-    expect(plannerResults(rows)).toEqual(rows);
-    expect(plannerResults([...rows, later])).toEqual([...rows, later]);
+    expect(supervisorResults(rows)).toEqual(rows);
+    expect(supervisorResults([...rows, later])).toEqual([...rows, later]);
   });
 
   test.each([true, false])("retains distinct outcomes on one target, failure first=%s", failedFirst => {
     const failed = result("failed", "failed", "project/events.json");
     const successful = result("succeeded", "succeeded", "project/events.json");
     const rows = failedFirst ? [failed, successful] : [successful, failed];
-    expect(plannerResults(rows)).toEqual(rows);
+    expect(supervisorResults(rows)).toEqual(rows);
   });
 
   test("preserves multi-target and untargeted results when all targets recur", () => {
@@ -72,6 +72,6 @@ describe("Planner tool-result projection", () => {
       result("untargeted-observation", "succeeded"),
       result("successful-html", "succeeded", "project/index.html"),
     ];
-    expect(plannerResults(rows)).toEqual(rows);
+    expect(supervisorResults(rows)).toEqual(rows);
   });
 });

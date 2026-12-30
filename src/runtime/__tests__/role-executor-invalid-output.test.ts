@@ -140,10 +140,6 @@ afterEach(() => resetDebugLoggerConfig());
 describe("exhausted child model output", () => {
   test.each([
     [
-      "planner",
-      () => structuredFailure("invalid_planner_decision", "planner.decision"),
-    ],
-    [
       "worker",
       () => structuredFailure("invalid_worker_decision", "worker.decision"),
     ],
@@ -157,22 +153,16 @@ describe("exhausted child model output", () => {
     ["worker", () => providerFailure("worker.evidence")],
     ["worker", () => incompleteOutput("worker.decision")],
     ["worker", () => incompleteOutput("worker.result")],
-    ["planner", () => incompleteOutput("planner.decision")],
-    ["reviewer", () => incompleteOutput("reviewer.decision")],
     ["planner", () => incompleteOutput("planner.graph")],
     ["reviewer", () => incompleteOutput("auditor.decision")],
     ["worker", () => timeoutOutput("worker.decision")],
     ["worker", () => timeoutOutput("worker.result")],
-    ["planner", () => timeoutOutput("planner.decision")],
-    ["reviewer", () => timeoutOutput("reviewer.decision")],
     ["planner", () => timeoutOutput("planner.graph")],
     ["reviewer", () => timeoutOutput("auditor.decision")],
     ["worker", () => providerFailure("worker.decision")],
     ["worker", () => providerFailure("worker.result")],
     ["worker", () => providerFailure("capability.controls")],
-    ["planner", () => providerFailure("planner.decision")],
     ["planner", () => providerFailure("planner.graph")],
-    ["reviewer", () => providerFailure("reviewer.decision")],
     ["reviewer", () => providerFailure("auditor.decision")],
     ...SUPER_COMPACTION_STEPS.flatMap((step) =>
       (["planner", "worker", "reviewer"] as const).flatMap((roleId) => [
@@ -191,10 +181,6 @@ describe("exhausted child model output", () => {
     ["planner", compactionFailure],
     ["worker", compactionFailure],
     ["reviewer", compactionFailure],
-    [
-      "reviewer",
-      () => structuredFailure("invalid_reviewer_decision", "reviewer.decision"),
-    ],
   ] as const)(
     "%s returns a passive failure to its exact caller",
     async (roleId, createError) => {
@@ -280,10 +266,7 @@ describe("exhausted child model output", () => {
     const returned = await invokeChild(ledger, {
       roleId: "reviewer",
       async execute() {
-        throw structuredFailure(
-          "invalid_reviewer_decision",
-          "reviewer.decision",
-        );
+        throw incompleteOutput("auditor.decision");
       },
     });
     expect(returned.execution).toEqual({
@@ -473,10 +456,7 @@ describe("exhausted child model output", () => {
             },
           });
           expect(opened.ok).toBe(true);
-          throw structuredFailure(
-            "invalid_planner_decision",
-            "planner.decision",
-          );
+          throw incompleteOutput("planner.graph");
         },
       }),
     ).rejects.toThrow(

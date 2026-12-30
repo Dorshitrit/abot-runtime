@@ -89,12 +89,16 @@ it("enforces the delegated contract even for direct calls with forged controls",
   }, {
     operationId: "manage_tables", effect: "mixed",
     input: { properties: { operation: { enum: ["create", "rows", "schema", "delete", "restore"] } } },
+  }, {
+    operationId: "append_table_rows", effect: "mixed", selectionControlIds: ["table"],
+    fixedParams: { mode: "append", operation: "rows" },
   }]);
   expect(await extension.reference!(["read_tables"])).toBeUndefined();
   expect(await extension.reference!(["manage_tables"])).toBeUndefined();
   for (const [mode, operations] of [
     ["read", ["create", "rows", "schema", "delete", "restore", "note_details", "notes"]],
     ["write", ["catalog", "read", "trash", "note_details", "notes"]],
+    ["append", ["create", "read", "schema", "delete", "restore", "notes"]],
   ] as const) {
     for (const operation of operations) {
       expect(await module.implementation({ ...create, mode, operation }, host(operation)))
@@ -102,6 +106,26 @@ it("enforces the delegated contract even for direct calls with forged controls",
     }
   }
   expect(await database.query({ kind: "catalog" })).toMatchObject({ tables: [] });
+});
+
+it("binds a delegated append to one delivered table identity without persisting the grant", async () => {
+  const { database, input, resources } = await setup();
+  const definition = JSON.parse(create.argumentsJson);
+  const original = await database.change({ kind: "create", requestId: "old", ...definition });
+  const extension = (await prepareAgentTables({ ...input, ...delegated }))!;
+  const saved = resources.snapshot();
+  const target = { table: "Plans" };
+  expect(await extension.controlsReference!("manage_tables", target)).toBeUndefined();
+  expect(await extension.controlsReference!("append_table_rows", { table: "Unknown" })).toBeUndefined();
+  const offer = await extension.controlsReference!("append_table_rows", target);
+  expect(offer?.data.insertSchema).toEqual({ ...target, columns: definition.columns });
+  offer!.onDelivery(true);
+  expect(resources.snapshot()).toEqual(saved);
+  await database.change({ kind: "deleteTable", requestId: "remove", tableId: original.tableId, expectedRevision: original.revision });
+  await database.change({ kind: "create", requestId: "new", ...definition });
+  const params = { mode: "append", operation: "rows", ...target, rowsJson: JSON.stringify([{ Task: "New" }]) };
+  expect(await extension.module.implementation(params, host("append"))).toMatchObject({ ok: false, errorCode: "table_reference_stale" });
+  expect(await database.query({ kind: "catalog" })).toMatchObject({ tables: [{ name: "Plans", rowCount: 1 }] });
 });
 
 it("projects only current presence for SUPER, ignoring trash and empty journal text", async () => {

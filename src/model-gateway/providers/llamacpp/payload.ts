@@ -49,7 +49,8 @@ type LlamaCppReasoningControls = {
 function projectLlamaCppReasoningControls(invocation: ResolvedModelInvocation): LlamaCppReasoningControls {
   const controls: LlamaCppReasoningControls = {};
   if (invocation.think !== undefined) {
-    controls.reasoning_effort = invocation.think;
+    if (invocation.parameters?.fields.reasoning_effort?.reasoningMode !== "toggle")
+      controls.reasoning_effort = invocation.think;
     controls.chat_template_kwargs = { enable_thinking: invocation.think !== "none" };
   }
   const thinkingIsDisabled = invocation.think === "none";

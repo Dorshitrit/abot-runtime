@@ -83,11 +83,35 @@ unavailable, inspect the Runtime trace for `runtime.long_term_memory` diagnostic
 The normal final response should still complete because memory failures are
 isolated from response delivery.
 
+## Upgrading from System Probe
+
+ABot no longer bundles the `system-probe` plugin or the **Machine health review**
+starter. Existing workflows can still refer to `system_probe.inspect_system_state`
+or `system_probe.inspect_disk_state_for_path`. The upgrade does not redirect
+these calls or grant access to `system` or `exec`.
+
+- Review **Plugins** and model permissions. A restrictive `plugins.allow` list
+  containing only the old plugin or tool selects no installed plugins while
+  it is absent. Clearing the list allows all otherwise eligible plugins.
+  Select the tools you intend to allow before removing an obsolete rule.
+- Pause affected schedules while you edit. In Studio, replace the missing
+  **Tool** operation and check the inputs of steps that use its result.
+  For an **Agent**, open **Edit step** and mark each obsolete operation
+  under **Agent tools** for removal. Review the instructions and any
+  replacement operations, then choose **Save step**.
+- Choose **Check**, review permissions and **Publish**. Start a new run
+  before resuming the schedule. Replaying an old run uses its original revision.
+
+Before installing a plugin that reuses an old tool name, review the source,
+saved selection rules and automation permissions. A compatible operation
+with the same tool name, operation ID and contract version can match an
+existing grant.
+
 ## ABot Studio Reports `automation_contract_changed`
 
 Studio checks the tool and model contracts pinned at publication before a run
-starts. Removing the plugin `effect` field changes that contract for workflows
-that use plugin operations, including tools assigned to an agent. A mismatch
+starts. A missing plugin operation or a change to the plugin `effect` field
+can affect a Tool step or an operation assigned to an Agent. A mismatch
 blocks the run before any workflow step executes. Replaying an older run still
 checks its original revision.
 

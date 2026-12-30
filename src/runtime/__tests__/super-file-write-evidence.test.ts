@@ -14,6 +14,10 @@ import { buildRequestToolResultsMessage, projectRequestToolResults } from "../co
 import { bindRequestToolResultsMessage } from "../context/request-tool-results-message-binding.js";
 import { withSuperFileWriteEvidence } from "../context/super-file-write-evidence.js";
 import { createSupervisorToolEvidence } from "../context/supervisor-tool-evidence.js";
+import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/index.js";
+import { createSuperContinuation } from "../context/super-compaction/continuation.js";
+import { createSuperResultHandoffProjection } from "../context/super-result-handoff-projection.js";
+import { buildCompletedSupervisorChildContinuationParts } from "../steps/supervisor-decision/resume.js";
 import { createSuperWorkerSteeringFixture } from "./support/super-worker-steering-fixture.js";
 import { commit } from "./support/super-mixed-compaction-fixture.js";
 
@@ -69,7 +73,7 @@ async function fixture(supervisor = false) {
   const messages = supervisor
     ? createSupervisorToolEvidence(request, input)!.buildMessages()
     : [buildRequestToolResultsMessage(toolResults)];
-  return { request: { requestId: request.requestId, toolResources }, input, read, messages, data };
+  return { request: { ...request, toolResources }, input, read, messages, data, ledger };
 }
 
 test.each([false, true])("only the host-confirmed backup appears alongside the visible result, supervisor=%s", async (root) => {
@@ -97,6 +101,78 @@ test.each([false, true])("unbound copies and checkpoint identities cannot recove
     ...packet, results: [{ executionId, sourceRef: executionId, checkpointScopeId: "covered" }],
   }));
   expect(project([covered])).toBeUndefined();
+});
+
+function compactFirstReceipt({ request, input }: Pick<Awaited<ReturnType<typeof fixture>>, "request" | "input">) {
+  const evidence = createSupervisorToolEvidence(request, input)!;
+  const initial = evidence.buildMessages();
+  const scopeId = `role:supervisor:${input.callId}:continuation`;
+  const sources = evidence.compaction.scanCompactionSources(initial, scopeId, new Map());
+  return evidence.compaction.projectCheckpointMessages(initial, scopeId, {
+    kind: "runtime_semantic_compaction_checkpoint_v2", scopeId, sourceRevision: input.head.revision,
+    requestId: request.requestId, currentRequestFingerprint: hash(request.prompt), objectiveFingerprint: hash(request.prompt),
+    roleId: "supervisor", callId: input.callId, contextLane: "role_continuation",
+    allowedConsumers: ["supervisor.decision", "supervisor.response"], continuation: createSuperContinuation("Done."),
+    sourceDigests: sources.slice(0, 1).map(({ source }) => ({
+      sourceRef: source.sourceRef, sourceFingerprint: source.sourceFingerprint, digest: "Operation finished.",
+    })),
+  }, new Map(), true);
+}
+
+test("only the original compacted Supervisor receipt carries a confirmed write within budget", async () => {
+  const { request, input } = await fixture(true);
+  const messages = compactFirstReceipt({ request, input });
+  const result = await withSuperFileWriteEvidence(controller, request, input);
+  const project = result.projectOptionalProviderContext!;
+  const optional = project(messages)!;
+  expect(optional.rowCount).toBe(1);
+  expect(optional.render(0)).toBe(messages);
+  const [row] = JSON.parse(optional.render(1).at(-1)!.content).results;
+  expect(row).toMatchObject({ checkpointScopeId: `role:supervisor:${input.callId}:continuation`, outcome: "succeeded",
+    appliedFileWrites: { paths: ["target.txt.bak"], omitted: 0 } });
+  expect(row).not.toHaveProperty("summary");
+  expect(JSON.stringify(messages)).not.toContain("target.txt.bak");
+  const copy = bindRequestToolResultsMessage(input.toolResults, messages.at(-1)!.content);
+  expect(project([...messages.slice(0, -1), copy])).toBeUndefined();
+  const differentHead = await withSuperFileWriteEvidence(controller, request, { ...input, head: { ...input.head } });
+  expect(differentHead.projectOptionalProviderContext!(messages)).toBeUndefined();
+});
+
+test("output from a yielded Worker leaves the previous compacted write on its own receipt", async () => {
+  const { request, ledger, input: { callId: callerCallId } } = await fixture(true);
+  const opened = await commit(ledger, {
+    authority: "active_role", type: "open_child", callerCallId, roleId: "worker",
+    objective: "Observe progress.", workerSteeringVersion: 0,
+  });
+  const { callId, activationCount } = opened.state.calls.at(-1)!;
+  const begun = await commit(ledger, {
+    authority: "active_role", type: "begin_capability_execution", callId, invocationAttempt: activationCount,
+    capabilityId: "fixture.observe", declaredEffect: "observation", intent: "Check progress.", controlsJson: "{}",
+  });
+  await commit(ledger, {
+    authority: "runtime", type: "settle_capability_execution", callId,
+    executionId: begun.state.capabilityExecutions.at(-1)!.executionId, outcome: "succeeded",
+    exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
+      result: { tool: "meter", ok: true, content: "Read.", stdout: "Progress recorded." } },
+  });
+  const head = await commit(ledger, {
+    authority: "runtime", type: "return_child", callerCallId, childCallId: callId,
+    outcome: "yielded", steeringVersion: 1, summary: "Control returned after a user update.",
+  });
+  const toolResults = projectRequestToolResults({ ledger, head, callId: callerCallId, modelStep: "supervisor.decision" });
+  const input = { head, toolResults, callId: callerCallId };
+  const messages = compactFirstReceipt({ request, input });
+  const caller = head.state.calls.find(call => call.callId === callerCallId)!;
+  const handoff = createSuperResultHandoffProjection(head, caller, () => undefined);
+  const child = buildCompletedSupervisorChildContinuationParts(head).at(-1)!;
+  const projected = handoff.projectProviderMessages([...messages, ...child.messages]);
+  const result = await withSuperFileWriteEvidence(controller, request, input);
+  const optional = result.projectOptionalProviderContext!(projected)!;
+  const [write, observation] = JSON.parse(optional.render(1)[messages.length - 1]!.content).results;
+  expect(write).not.toHaveProperty("summary");
+  expect(write.appliedFileWrites.paths).toEqual(["target.txt.bak"]);
+  expect(observation.stdout).toBe("Progress recorded.");
+  expect(observation).not.toHaveProperty("appliedFileWrites");
 });
 
 test("a missing receipt or an unrelated request, call or revision leaves the original context intact", async () => {

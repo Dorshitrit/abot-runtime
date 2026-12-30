@@ -10,7 +10,16 @@ export type LightCachedDocument = Readonly<{
   page?: FetchedPage;
 }>;
 
-type CacheEntry = Readonly<{ value: LightCachedDocument; size: number }>;
+type CacheEntry = Readonly<{
+  value: LightCachedDocument;
+  size: number;
+  lookup: boolean;
+}>;
+
+// Distinct extraction policies share one eviction and byte budget.
+function cacheKey(url: string, lookup: boolean): string {
+  return lookup ? "lookup:" + url : url;
+}
 
 export function createDocumentCache(
   config: Pick<LightConfig, "cacheMaxDocuments" | "cacheMaxBytes">,
@@ -29,8 +38,13 @@ export function createDocumentCache(
     }
   }
 
-  function get(url: string, now = Date.now()): LightCachedDocument | undefined {
-    const canonical = aliases.get(url) ?? url;
+  function get(
+    url: string,
+    now = Date.now(),
+    lookup = false,
+  ): LightCachedDocument | undefined {
+    const key = cacheKey(url, lookup);
+    const canonical = aliases.get(key) ?? key;
     const entry = entries.get(canonical);
     if (!entry) return undefined;
     if (entry.value.expiresAt <= now) {
@@ -46,10 +60,12 @@ export function createDocumentCache(
     value: LightCachedDocument,
     requestedUrl: string,
     now = Date.now(),
+    lookup = false,
   ): void {
+    const key = cacheKey(value.document.canonicalUrl, lookup);
     const excludedFromIndex = value.document.noIndex === true;
     if (excludedFromIndex) {
-      remove(value.document.canonicalUrl);
+      remove(key);
       return;
     }
     if (value.expiresAt <= now) return;
@@ -57,8 +73,7 @@ export function createDocumentCache(
     if (config.cacheMaxDocuments === 0) return;
     const size = Buffer.byteLength(JSON.stringify(value), "utf8");
     if (size > config.cacheMaxBytes) return;
-    const url = value.document.canonicalUrl;
-    remove(url);
+    remove(key);
     while (
       entries.size >= config.cacheMaxDocuments ||
       bytes + size > config.cacheMaxBytes
@@ -67,14 +82,15 @@ export function createDocumentCache(
       if (oldest === undefined) break;
       remove(oldest);
     }
-    entries.set(url, { value, size });
+    entries.set(key, { value, size, lookup });
     bytes += size;
-    aliases.set(requestedUrl, url);
+    aliases.set(cacheKey(requestedUrl, lookup), key);
   }
 
   function forSources(
     sourceIds: ReadonlySet<string>,
     now = Date.now(),
+    lookup = false,
   ): readonly LightCachedDocument[] {
     const values: LightCachedDocument[] = [];
     for (const [url, entry] of entries) {
@@ -82,6 +98,7 @@ export function createDocumentCache(
         remove(url);
         continue;
       }
+      if (entry.lookup !== lookup) continue;
       if (sourceIds.has(entry.value.sourceId)) values.push(entry.value);
     }
     return Object.freeze(values);

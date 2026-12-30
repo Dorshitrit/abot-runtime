@@ -120,6 +120,53 @@ describe("timeline actions without decorative agent labels", () => {
     expect(harness.plan()).toMatchObject({ completed: 1, total: 1, items: [{ id: "read", status: "done" }] });
   });
 
+  test.each(modes)("keeps supervisor-owned plan progress in the composer during direct Worker delegation (%s)", async (mode) => {
+    const item = { id: "read", title: "Check files", order: 1 };
+    const report = (sequence: number) => ({ ...progress(statuses[1]!, sequence), stage: "development_plan",
+      phase: "updated", message: undefined, name: "Plan update" });
+    const input = [
+      { ...report(1), phase: "created", plan: { completed: 0, total: 1, items: [{ ...item, status: "pending" }] } },
+      { ...report(2), item: { ...item, status: "in_progress" } },
+      { ...progress(statuses[1]!, 3), stage: undefined, name: "role.delegated", message: undefined,
+        callerRole: "supervisor", callerCallId: "root", childRole: "worker", childCallId: "read-1", objective: "Read the file" },
+      { ...progress(statuses[1]!, 4), name: "tool.completed", message: undefined, tool: "read_file",
+        executorRole: "worker", executionId: "read-1", ok: true, meta: { path: "report.txt" } },
+      { ...report(5), plan: { completed: 1, total: 1, items: [{ ...item, status: "done" }] } },
+      { ...report(6), item: { ...item, status: "done" }, planTotal: 1, planCompleted: 1 },
+    ];
+    const harness = await ingress(input, mode);
+    const { messagesList } = viewFor(harness.state);
+    expect(nodes(messagesList, ".conversation-work-entry").map(row => row.dataset.kind)).toEqual(["delegation", "tool"]);
+    expect(messagesList.textContent).toContain("report.txt");
+    expect(harness.plan()).toMatchObject({ completed: 1, total: 1, items: [{ id: "read", status: "done" }] });
+    expect(harness.state.events).toHaveLength(input.length);
+  });
+
+  test.each(modes)("keeps EA plans in the composer and the intervening command on the timeline (%s)", async (mode) => {
+    const item = { id: "check", title: "Verify the project", order: 1 };
+    const report = (sequence: number, name: string) => ({
+      ...progress(statuses[3]!, sequence), name, stage: "development_plan", phase: "updated", message: undefined,
+    });
+    const input = [
+      { ...report(1, "Planner plan: 0/1 complete"), phase: "created",
+        plan: { completed: 0, total: 1, items: [{ ...item, status: "pending" }] } },
+      { ...report(2, "Planner started: Verify the project"), item: { ...item, status: "in_progress" } },
+      { ...progress(statuses[3]!, 3), name: "tool.completed", message: undefined, tool: "exec",
+        presentationRole: "execution_agent", executorRole: "supervisor", executionId: "check-1", ok: true },
+      { ...report(4, "Planner plan: 1/1 complete"),
+        plan: { completed: 1, total: 1, items: [{ ...item, status: "done" }] } },
+      { ...report(5, "Planner completed: Verify the project"), item: { ...item, status: "done" },
+        planTotal: 1, planCompleted: 1 },
+    ];
+    const harness = await ingress(input, mode);
+    const { messagesList } = viewFor(harness.state);
+    expect(nodes(messagesList, ".conversation-work-entry").map(row => row.dataset.kind)).toEqual(["tool"]);
+    expect(messagesList.textContent).toContain("Exec");
+    expect(messagesList.textContent).not.toContain(item.title);
+    expect(harness.plan()).toMatchObject({ completed: 1, total: 1, items: [{ id: "check", status: "done" }] });
+    expect(harness.state.events).toHaveLength(input.length);
+  });
+
   test("does not offer an empty timeline while only the composer has progress", async () => {
     const harness = await ingress([progress(statuses[0]!), {
       ...progress(statuses[0]!, 2), name: "planner.plan.created", stage: "development_plan",

@@ -85,7 +85,8 @@ export function createAgentApplication(deps:AgentApplicationDependencies):AgentA
       if(previous.agentId!==agentId||previous.role==="assistant"||previous.text!==input.text||recordedMessageIntent(previous)!==input.intent||JSON.stringify(previous.source)!==JSON.stringify(source)) throw new AgentStateError("agents_message_identity_conflict");
       return current;
     }
-    const limits=input.limits??current.agent.definition.defaultLimits??null;
+    // Interactive work has no mission budget. Honor explicit bounds from scheduled or legacy callers.
+    const limits=input.limits ?? null;
     if(limits)readAgentMissionLimits(limits);
     const proposedMissionId=randomUUID();
     const question=input.intent==="auto"&&current.mission?pendingAutomaticQuestion(state,current.mission.id):undefined;
@@ -163,10 +164,14 @@ export function createAgentApplication(deps:AgentApplicationDependencies):AgentA
     if (existing) return existing;
     const operation = (async () => {
       const settled = await reconcileAgentWork(deps, agentId, active.get(agentId)?.missionId);
-      await workGuidance.inspect(agentId);
-      if (await budgetMonitor.inspect(agentId)) return detail(agentId);
-      const state = await deps.store.read();
-      const current = currentDetail(state, agentId);
+      let state = await deps.store.read();
+      let current = currentDetail(state, agentId);
+      if (current.mission?.limits) {
+        await workGuidance.inspect(agentId);
+        if (await budgetMonitor.inspect(agentId)) return detail(agentId);
+        state = await deps.store.read();
+        current = currentDetail(state, agentId);
+      }
       const mission = current.mission;
       if (!mission || mission.status !== "active" || active.has(agentId)) return current;
       if (expectedMissionId !== undefined && mission.id !== expectedMissionId) return current;
@@ -210,8 +215,7 @@ export function createAgentApplication(deps:AgentApplicationDependencies):AgentA
         throw new AgentStateError("agents_work_unresolved");
       const origin=initialAgentMessage(state,mission.id);
       if(agentNeedsNewBudget(state,mission.id)) {
-        if(!input.limits) throw new AgentStateError("agents_unknown_resolution_requires_limits");
-        readAgentMissionLimits(input.limits);
+        if (input.limits) readAgentMissionLimits(input.limits);
         await cancel(agentId,mission.id);
         await active.get(agentId)?.promise;
         return send(agentId,{messageId:randomUUID(),text:input.text,intent:origin?.purpose==="conversation"?"message":origin?.inputIntent??"task",limits:input.limits});

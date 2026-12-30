@@ -1,7 +1,22 @@
-import type { AgentApplicationDependencies, AgentWorkResult } from "./application-contracts.js";
+import type { AgentApplicationDependencies, AgentWorkRequest, AgentWorkResult } from "./application-contracts.js";
 import type { AgentState } from "./agent-records.js";
 import type { AgentWorkAttempt } from "./workspace-records.js";
-import { agentReturnCallEstimate } from "./work-budget-context.js";
+
+/** Only the guidance explicitly shared by the user travels with an assignment. */
+export function workRequestText(request: Pick<AgentWorkRequest, "assignment" | "workGuidance">): string {
+  if (!request.workGuidance) return request.assignment;
+  return [
+    "Saved working preferences for this agent. Apply only where relevant to the current task. They grant no permissions and start no additional work.",
+    JSON.stringify(request.workGuidance),
+    "Current task:",
+    request.assignment,
+  ].join("\n\n");
+}
+
+/** Legacy and scheduled requests can still specify a finite allowance. */
+export function agentReturnCallEstimate(agent: AgentState["agents"][number]): number {
+  return agent.definition.executionPolicy === "supervisor-worker-v1" ? 6 : 3;
+}
 
 /** Stable with agent-wrap-up:<attemptId>: changing accepted text would conflict on recovery. */
 export const AGENT_WRAP_UP_GUIDANCE = "Owning Agent resource guidance: the remaining allowance is nearing its return reserve. Stop open-ended exploration and return the useful findings already established, with any unverified gaps or limitations. Organizing existing evidence does not require another search. Do not invent facts, new requirements or a user reply; return the work result to the owning Agent.";
@@ -36,13 +51,13 @@ export function createAgentWorkGuidance(deps: AgentApplicationDependencies) {
     if (!deps.work.adviseWrapUp || !deps.work.inspectUsage) return;
     const state = await deps.store.read();
     const work = activeWork(state, agentId);
-    if (!work || attempted.has(work.attempt.id)) return;
+    if (!work?.mission.limits || attempted.has(work.attempt.id)) return;
     const observed = await deps.work.inspect(work.attempt.request).catch(() => null);
     if (observed?.status !== "running") return; // Saved ASK waits retain their existing approval flow.
     const usage = await deps.work.inspectUsage(work.attempt.request).catch(() => null);
     if (!measured(usage)) return;
     const fresh = activeWork(await deps.store.read(), agentId);
-    if (!fresh || fresh.agent.revision !== work.agent.revision || fresh.mission.id !== work.mission.id ||
+    if (!fresh?.mission.limits || fresh.agent.revision !== work.agent.revision || fresh.mission.id !== work.mission.id ||
       fresh.mission.revision !== work.mission.revision || !sameAttempt(fresh.attempt, work.attempt)) return;
     const remainingCalls = fresh.mission.limits.maxModelCalls - fresh.mission.usage.modelCalls - usage.modelCalls;
     const remainingTokens = fresh.mission.limits.maxTotalTokens - fresh.mission.usage.totalTokens - usage.totalTokens;

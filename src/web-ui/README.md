@@ -93,8 +93,10 @@ their applied configuration. Saved edits remain on disk for a later explicit
 Apply. A failed restoration is reported as unavailable, and shutdown never
 restarts a gateway or environment during rollback.
 
-A model step reaching its Runtime timeout shows a dismissible suggestion in the
-current conversation. **Double & restart** saves twice the recorded limit for
+A model attempt reaching its Runtime timeout shows a dismissible suggestion in
+the current conversation. When a controls retry is scheduled, the first timeout
+already offers the suggestion and reports the retry. Each expired attempt has
+its own issue ID. **Double & restart** saves twice the recorded limit for
 that model's specific calibration step, then uses the existing idle-only Apply.
 If work is still active, the change stays saved and Restart can be requested
 later. Shared or changed configuration targets open Model settings instead of
@@ -246,15 +248,22 @@ schedule-draft, and queue guards also apply to browser navigation. Declining a
 transition keeps the accepted view and address. An unavailable environment never
 redirects its conversation or Job identifier into another environment.
 
-## Personal Skills
+## Skills
 
 The local Runtime backend exposes `/skills` for personal Skills created with the
 model or entered manually with New Skill. Creation requires a name, short
 description and content; the Store generates the ID. The workspace has
 active/archive lists and loads the selected content on demand. Name, ID and description are read-only; only active content is editable.
 Archive removes a Skill from new model discovery and reads, while keeping it
-viewable and restorable here. Built-in Skills are excluded. Existing captured
+viewable and restorable here. Existing captured
 Skill evidence in conversations remains unchanged.
+
+The ABot tab shows all packaged Skills as read-only Markdown. Each switch
+controls future discovery and reads in the selected environment. All start
+enabled. GET `/web-api/runtime/skills/builtin` lists metadata and preferences.
+GET `/web-api/runtime/skills/builtin/:id` loads a document even when disabled.
+PATCH on that path accepts only `{enabled, expectedRevision}` for the preference.
+The server rejects stale revisions and content edits.
 
 GET `/web-api/runtime/skills` lists personal metadata; POST creates from
 `{name, description, content}`. `/:id` reads a document or
@@ -412,8 +421,9 @@ Legacy records remain readable as chat history but do not gain file access.
 
 ## Project changes in chat
 
-Expanding a successful file action loads its current changes against Git HEAD
-in the returned-preview area. When available, a unified diff with fixed green/red
+Expanding an eligible `write_file` or `edit_file` action loads the file's
+current changes against Git HEAD in the returned-preview area. This inline
+view does not apply to `exec`. When available, a unified diff with green/red
 colors and additions/deletions counts replaces the plain excerpt automatically,
 without a second disclosure button. Without Git or an available diff, the
 existing returned excerpt remains unchanged. This is the file's current Git

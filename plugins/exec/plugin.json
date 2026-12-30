@@ -20,11 +20,17 @@
       "capabilities": {
         "exec": {
           "catalogGroups": ["read", "write", "exec"],
-          "description": "Run a non-interactive shell command to search, read, write and edit files, create directories, process text, and run code, builds and tests. Optional cwd defaults to '.'. Relative paths in the command start at cwd. Ask/Full require exact-action approval and Full+ runs automatically. Use exec_wait with the returned process ID and cursor for active commands.",
+          "description": "Run a non-interactive shell command to search, read, write and edit files, create directories, process text, and run code, builds and tests. Optional stdin supplies literal text once. Optional cwd defaults to '.'. Relative paths in the command start at cwd. Ask/Full require exact-action approval and Full+ runs automatically. Use exec_wait with the returned process ID and cursor for active commands.",
           "eventPresentation": {
             "metadata": {
               "command": {
                 "param": "command",
+                "kind": "string",
+                "maxLength": 24576,
+                "preserveWhitespace": true
+              },
+              "stdin": {
+                "param": "stdin",
                 "kind": "string",
                 "maxLength": 24576,
                 "preserveWhitespace": true
@@ -41,7 +47,8 @@
           "operations": {
             "execute_command": {
               "priority": 1,
-              "summary": "Non-interactive shell. Search/read/write/edit files, mkdir, process text, run code/builds/tests. Use cwd='.' or a known existing directory. NEVER use one created in this command or batch.",
+              "repairControlIds": ["cwd"],
+              "summary": "Non-interactive shell. Search/read/write/edit files, mkdir, process text, run code/builds/tests. Optional stdin sends literal text once, no added newline. Use cwd='.' or a known existing directory. NEVER use one created in this command or batch.",
               "outputChannels": {"text": "metadata", "data": "metadata"},
               "input": {
                 "type": "object",
@@ -52,7 +59,8 @@
                     "minLength": 1,
                     "maxLength": 24576
                   },
-                  "cwd": { "type": "string", "minLength": 1, "maxLength": 4096 }
+                  "cwd": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                  "stdin": { "type": "string", "minLength": 0, "maxLength": 24576 }
                 },
                 "required": ["command"]
               },
@@ -62,7 +70,7 @@
         },
         "exec_wait": {
           "searchKeywords": ["command", "progress"],
-          "catalogGroups": ["read", "exec"],
+          "catalogGroups": ["read", "write", "exec"],
           "description": "Continue observing the exact running shell process returned by exec. Use only the process ID and next cursor from the latest exec or exec_wait result. This does not start the command again.",
           "eventPresentation": {
             "metadata": {

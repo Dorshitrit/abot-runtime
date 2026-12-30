@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { confirmedSandboxProjectWrites, type PluginCommandSandbox, type RuntimeToolPathResolver, type SandboxCommandProcess, type SandboxWorkspaceReceipt } from "../../../src/plugin-sdk/index.js";
 import { startCommandProcess } from "./command-process.js";
-import { completedWorkspaceReceipt, isWithheldSandboxWriteback, withheldWorkspaceReceipt } from "./sandbox-diagnostics.js";
+import { completedWorkspaceReceipt, sandboxFailureDiagnostics } from "./sandbox-diagnostics.js";
 import { ExecProcessSlots } from "./process-slots.js";
 import { ExecTerminalDelivery } from "./terminal-delivery.js";
 import { createExecProcessOutput } from "./process-output.js";
@@ -15,7 +15,7 @@ import {
   type ExecOutputStore,
 } from "./output-snapshot.js";
 
-import { ExecPluginError } from "./errors.js";
+import { ExecPluginError, ExecStdinError } from "./errors.js";
 import { assertSupportedShell } from "./shell-platform.js";
 import type { ExecProcessSnapshot, ExecTerminationReason } from "./types.js";
 
@@ -24,6 +24,7 @@ type ManagedExecProcess = {
   scope: string;
   child: SandboxCommandProcess;
   startedAt: number;
+  awaitingDispatch: boolean;
   cursor: number;
   output: Awaited<ReturnType<typeof createExecProcessOutput>>;
   settling: boolean;
@@ -32,7 +33,7 @@ type ManagedExecProcess = {
   changeSetId?: string;
   appliedFiles?: number;
   workspace?: SandboxWorkspaceReceipt;
-  sandboxWritebackWithheld?: true;
+  sandboxWritebackWithheld?: ExecProcessSnapshot["sandboxWritebackWithheld"];
   terminationReason?: ExecTerminationReason;
   settlePromise: Promise<void>;
   resolveSettled: () => void;
@@ -51,6 +52,7 @@ export type ExecProcessManager = Readonly<{
     params: Readonly<{
       scope: string;
       shellCommand: string;
+      stdin?: string;
       cwd: string;
       yieldAfterMs: number | null;
       idleTimeoutMs: number;
@@ -128,7 +130,7 @@ export function createExecProcessManager(
     managed: ManagedExecProcess,
     idleTimeoutMs: number,
   ): void => {
-    if (managed.settling || managed.settled) return;
+    if (managed.awaitingDispatch || managed.settling || managed.settled) return;
     if (managed.idleTimeout) clearTimeout(managed.idleTimeout);
     managed.idleTimeout = setTimeout(
       () => requestTermination(managed, "idle_timeout"),
@@ -190,6 +192,7 @@ export function createExecProcessManager(
       Object.freeze({
         processId: managed.processId,
         status,
+        ...(status === "running" && managed.awaitingDispatch ? { queued: true as const } : {}),
         nextCursor: managed.cursor,
         ...(managed.exitCode === undefined
           ? {}
@@ -197,7 +200,7 @@ export function createExecProcessManager(
         ...(managed.changeSetId ? { changeSetId: managed.changeSetId } : {}),
         ...(managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {}),
         ...(managed.workspace ? { workspace: managed.workspace } : {}),
-        ...(managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: true as const } : {}),
+        ...(managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: managed.sandboxWritebackWithheld } : {}),
         ...output,
         ...(managed.terminationReason
           ? { terminationReason: managed.terminationReason }
@@ -279,6 +282,7 @@ export function createExecProcessManager(
           if (!timeoutMs) throw new ExecPluginError("exec_hard_timeout", "The exec deadline expired before startup.");
           child = await startCommandProcess({
             command: params.shellCommand,
+            ...(params.stdin !== undefined ? { stdin: params.stdin } : {}),
             cwd: params.cwd,
             timeoutMs,
             ...(slot.signal ? { signal: slot.signal } : {}),
@@ -301,6 +305,7 @@ export function createExecProcessManager(
         scope: params.scope,
         child,
         startedAt: Date.now(),
+        awaitingDispatch: Boolean(child.dispatchReady),
         cursor: 1,
         output,
         settling: false,
@@ -333,10 +338,8 @@ export function createExecProcessManager(
           return settle(managed, result.exitCode ?? -1, result.timedOut ? "hard_timeout" : "completed");
         },
         (error: unknown) => {
-          if (sandbox && isWithheldSandboxWriteback(error)) {
-            managed.sandboxWritebackWithheld = true;
-            managed.workspace = withheldWorkspaceReceipt(error);
-          }
+          if (sandbox) Object.assign(managed, sandboxFailureDiagnostics(error));
+          if (error instanceof ExecStdinError) return settle(managed, -1, "stdin_failed");
           return settle(managed, -1, sandbox ? "sandbox_failed" : "spawn_failed");
         },
       );
@@ -345,7 +348,16 @@ export function createExecProcessManager(
         slot.remainingMs(params.hardTimeoutMs),
       );
       managed.hardTimeout.unref?.();
-      scheduleIdleTimeout(managed, params.idleTimeoutMs);
+      // Waiting for the source lease consumes the hard deadline, never the idle allowance.
+      if (child.dispatchReady) {
+        void child.dispatchReady.then((started) => {
+          if (!started || managed.terminationReason) return;
+          managed.awaitingDispatch = false;
+          scheduleIdleTimeout(managed, params.idleTimeoutMs);
+        });
+      } else {
+        scheduleIdleTimeout(managed, params.idleTimeoutMs);
+      }
       if (params.abortSignal) {
         managed.abortListener = () => requestTermination(managed, "aborted");
         if (params.abortSignal.aborted) managed.abortListener();
@@ -435,7 +447,7 @@ export function createExecProcessManager(
           ...(managed.changeSetId ? { changeSetId: managed.changeSetId } : {}),
           ...(managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {}),
           ...(managed.workspace ? { workspace: managed.workspace } : {}),
-          ...(managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: true as const } : {}),
+          ...(managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: managed.sandboxWritebackWithheld } : {}),
           ...managed.output.checkpoint(),
           ...(managed.terminationReason
             ? { terminationReason: managed.terminationReason }

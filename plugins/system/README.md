@@ -19,7 +19,10 @@ only those referenced by the offered capabilities. These are plugin instructions
 distinct from readable Knowledge Skills such as Desktop GUI Interaction. SYSTEM
 retains its Execution Agent route; no request-global computer context or new
 role-routing mechanism is added. Command guidance derives shell family and cwd
-rules from the captured request routes. It does not probe another host, expose
+rules from the captured request routes. Sandbox offers describe the workspace
+and applicable write receipts. Native offers describe host permissions and
+elevation. The shared guide covers checks common to both modes.
+Request preparation does not probe another host, expose
 internal shell paths or claim desktop readiness.
 
 ## Application executable observations
@@ -77,7 +80,11 @@ files and retains a safe process receipt.
 There is no new total-output quota or truncation. Checking and final delivery still
 materialize text in memory. The existing SDK context-text contract lets the Runtime
 admit or compact the checked text using its normal model-context budget; even the
-compaction model receives only checked text. Small clean results are unchanged.
+compaction model receives only checked text. For newly delivered commands, the
+text appears once in `stdout` and `stderr`. The process summary names both fields
+and gives their JavaScript string lengths. `summaryOmittedChars` counts the
+characters left out of that summary, independently of capture truncation.
+Application launch receipts and previously stored observations keep their format.
 
 `extensions["ai.abot.runtime"].settings.defaults.outputRetentionMs` in the plugin's
 `plugin.json` controls retention; the default is seven days after capture completes. Cleanup protects active captures and removes expired
@@ -110,7 +117,10 @@ capture implementation,
 returns the process receipt, and serves 64 KiB byte chunks. SYSTEM verifies the
 capture ID, stream, offset, byte count and SHA-256 before delivering text through
 the existing context-text contract. UTF-8 characters may cross chunk boundaries.
-The model receives one tool result; transport chunks do not invoke a model.
+The model receives one tool result. The Companion keeps SHA-256 digests in its
+private capture receipt. The plugin strips the transfer descriptor and digest
+fields from new Runtime receipts, including failed deliveries. Capture IDs,
+byte counts and delivery status remain available when supplied by the host.
 
 Output references belong to the authenticated Companion connection. Transfers
 protect their captures from expiry until closed or disconnected; the configured

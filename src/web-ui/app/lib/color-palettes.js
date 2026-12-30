@@ -1,5 +1,5 @@
 export const PALETTE_PREFERENCE_KEY = "abot-web.colorPalette";
-export const DEFAULT_PALETTE_ID = "harbor";
+export const DEFAULT_PALETTE_ID = "onyx";
 export const COLOR_PALETTES = [
   { id: "harbor", name: "Harbor", description: "Deep blue · sea glass", background: "#090f17", panel: "#0d151e", accent: "#82d4c2" },
   { id: "midnight", name: "Midnight", description: "Near black · ice blue", background: "#090b10", panel: "#10131b", accent: "#97bdff" },

@@ -23,7 +23,8 @@ vi.mock("../plugins/bundled-root.js", () => ({
   resolveBundledRuntimeRoot: () => bundled.root,
 }));
 
-const coreNames = ["abot_skills", "schedules", "automations", "automation_builder"] as const;
+const defaultCoreNames = ["abot_skills", "schedules", "automations", "automation_builder"] as const;
+const coreNames = [...defaultCoreNames, "chat_attachments"] as const;
 const collisionId = "fixture-collision";
 const operationCollisions = [
   ["list_skills", "abot_skills"],
@@ -125,7 +126,13 @@ describe.each(loaders)("$name core tool collision isolation", ({ name: loadingMo
     },
   );
 
-  test.each([...operationCollisions, ["run_code_mode", "code_mode"] as const])(
+  test.each([
+    ...operationCollisions,
+    ["read_attachment", "chat_attachments"] as const,
+    ["list_chat_attachments", "chat_attachments"] as const,
+    ["append_table_rows", "agent_tables"] as const,
+    ["run_code_mode", "code_mode"] as const,
+  ])(
     "ignores a custom capability colliding with %s from %s before loading its entrypoint",
     async (operationId) => {
       const f = await fixture("custom_skill_lookup", true, collisionId, operationId);
@@ -224,7 +231,8 @@ test.each(["schedules", "automations", "automation_builder"])(
     }, { getService, ready });
     expect(tools.listDefinitions().map(({ name: toolName }) => toolName))
       .toEqual(["abot_skills", "fixture_ping", "schedules", "automations", "automation_builder"]);
-    for (const coreName of coreNames) {
+    expect(tools.getDefinition("chat_attachments")).toBeUndefined();
+    for (const coreName of defaultCoreNames) {
       expect(tools.getDefinition(coreName)?.pluginName).toBeUndefined();
       expect(tools.listNormalInvocations!().find(({ toolName }) => toolName === coreName))
         .toBeDefined();

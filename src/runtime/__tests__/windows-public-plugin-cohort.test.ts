@@ -11,7 +11,7 @@ import {
   removePluginSelectionFixtures,
 } from "./plugin-selection-fixture.js";
 
-const WINDOWS_COHORT = ["exec", "gmail", "google-calendar", "local-search", "memory", "system", "system-probe", "web"];
+const WINDOWS_COHORT = ["exec", "gmail", "google-calendar", "local-search", "memory", "system", "web"];
 
 afterEach(async () => {
   vi.unstubAllGlobals();

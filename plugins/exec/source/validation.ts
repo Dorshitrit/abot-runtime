@@ -3,7 +3,7 @@ import {
   type ToolCallAdapter,
 } from "../../../src/plugin-sdk/index.js";
 import { ExecPluginError } from "./errors.js";
-import { EXEC_COMMAND_MAX_CHARS } from "./settings.js";
+import { EXEC_COMMAND_MAX_CHARS, EXEC_STDIN_MAX_CHARS } from "./settings.js";
 
 function isExecutableCommand(value: string): boolean {
   if (value.trim().length === 0) return false;
@@ -24,6 +24,20 @@ export function readExecCommand(value: unknown): string {
   }
   return command;
 }
+
+function isExecStdin(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > EXEC_STDIN_MAX_CHARS) return false;
+  // UTF-8 encoding silently replaces unpaired UTF-16 surrogates.
+  return !/[\uD800-\uDFFF]/u.test(value);
+}
+
+export function readExecStdin(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  if (isExecStdin(value)) return value;
+  throw new ExecPluginError("exec_stdin_invalid", stdinHint);
+}
+
+const stdinHint = `Use up to ${EXEC_STDIN_MAX_CHARS} characters of Unicode text for stdin, or omit it.`;
 
 function isInvalidExecParameter(name: string, value: unknown): boolean {
   if (typeof value !== "string") return true;
@@ -49,6 +63,9 @@ export function createExecAdapter(sandboxed = false): ToolCallAdapter {
     },
     validateCall(input) {
       const params = withExecDefaults(input.params);
+      if (params.stdin != null && !isExecStdin(params.stdin)) {
+        return { error: "invalid params for exec: invalid stdin", repairHint: stdinHint };
+      }
       const invalid = ["command", "cwd"].filter((name) =>
         isInvalidExecParameter(name, params[name]),
       );

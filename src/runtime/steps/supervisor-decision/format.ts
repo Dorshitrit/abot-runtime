@@ -1,4 +1,6 @@
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
+import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema.js";
+import { orderedWorkerPlanSchema } from "../worker-plan/schema.js";
 import { createMemoryRecallDecisionSchema } from "../memory-recall-decision.js";
 import { SUPERVISOR_SKILL_AUTHORING_ROUTE_SCHEMA } from "../supervisor-skill-authoring/contract.js";
 import {
@@ -10,7 +12,8 @@ import { SUPERVISOR_RESPONSE_RECOMMENDATION_MAX_LENGTH } from "./response-recomm
 import { createWorkerCapabilityScopeDecisionContract } from "../worker-capability-scope-decision.js";
 import {
   SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH,
-  SUPERVISOR_DELEGATE_ROLE_IDS,
+  selectSupervisorDecisionRoles,
+  supervisorPlanCapacity,
   SUPERVISOR_OBJECTIVE_MAX_LENGTH,
   SUPERVISOR_TITLE_MAX_LENGTH,
   type SupervisorDelegateRoleId,
@@ -23,13 +26,12 @@ export function createSupervisorDecisionFormat(
     includeResponseRecommendation?: boolean;
     allowMemoryRecall?: boolean;
     allowSkillAuthoring?: boolean;
+    remainingRoleCalls?: number;
     allowedRoleIds?: readonly SupervisorDelegateRoleId[];
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
   }> = {},
 ): ModelGatewayJsonSchemaFormat {
-  const allowedRoleIds = uniqueRoleIds(
-    params.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS,
-  );
+  const allowedRoleIds = selectSupervisorDecisionRoles(params.allowedRoleIds);
   const includeAcknowledgement = params.includeAcknowledgement === true;
   const includeTitle = params.includeTitle === true;
   const includeResponseRecommendation =
@@ -41,17 +43,12 @@ export function createSupervisorDecisionFormat(
       availableWorkerCapabilityCatalog,
     );
   const workerAvailable = allowedRoleIds.includes("worker");
-  const reviewerAvailable = allowedRoleIds.includes("reviewer");
-  const objectiveRoleIds = allowedRoleIds.filter(
-    (roleId): roleId is Exclude<SupervisorDelegateRoleId, "reviewer"> =>
-      roleId !== "reviewer",
-  );
   const scopedWorkerRequired =
     workerAvailable && workerCapabilityScopeContract.required;
-  const unscopedObjectiveRoleIds = objectiveRoleIds.filter(
+  const unscopedObjectiveRoleIds = allowedRoleIds.filter(
     (roleId) => roleId !== "worker" || !scopedWorkerRequired,
   );
-  const objectiveInvokeVariants = [
+  const invokeVariants = [
     ...(scopedWorkerRequired
       ? [
           invokeRoleSchema(
@@ -72,20 +69,10 @@ export function createSupervisorDecisionFormat(
         ]
       : []),
   ];
-  const invokeVariants = [
-    ...objectiveInvokeVariants,
-    ...(reviewerAvailable
-      ? [
-          invokeRoleSchema(
-            includeAcknowledgement,
-            includeTitle,
-            ["reviewer"],
-            undefined,
-            false,
-          ),
-        ]
-      : []),
-  ];
+  const capacity = supervisorPlanCapacity(params.allowedRoleIds, params.remainingRoleCalls);
+  const planVariant = capacity > 0 ? createPlanSchema(
+    capacity, workerCapabilityScopeContract.schema, includeAcknowledgement, includeTitle,
+  ) : undefined;
   const variants = [
     respondSchema(
       includeAcknowledgement,
@@ -93,6 +80,7 @@ export function createSupervisorDecisionFormat(
       includeResponseRecommendation,
     ),
     ...invokeVariants,
+    ...(planVariant ? [planVariant] : []),
     ...(params.allowSkillAuthoring ? [SUPERVISOR_SKILL_AUTHORING_ROUTE_SCHEMA] : []),
     ...(params.allowMemoryRecall
       ? [
@@ -115,11 +103,26 @@ export function createSupervisorDecisionFormat(
       includeResponseRecommendation,
       variantCount: variants.length,
       invokeVariantCount: invokeVariants.length,
-      objectiveInvokeVariantCount: objectiveInvokeVariants.length,
+      planVariant,
       allowMemoryRecall: params.allowMemoryRecall === true,
     }),
     schema: createStructuredDecisionEnvelopeSchema(variants),
   };
+}
+
+function createPlanSchema(
+  capacity: number,
+  scopeSchema: Record<string, unknown> | undefined,
+  includeAcknowledgement: boolean,
+  includeTitle: boolean,
+) {
+  const properties = {
+    action: literal("create_plan"),
+    plan: orderedWorkerPlanSchema(capacity, scopeSchema),
+    ...(includeAcknowledgement ? { acknowledgement: boundedText(SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH, 2) } : {}),
+    ...(includeTitle ? { title: boundedText(SUPERVISOR_TITLE_MAX_LENGTH, 2) } : {}),
+  };
+  return exactObject(properties, Object.keys(properties));
 }
 
 function respondSchema(
@@ -163,7 +166,6 @@ function invokeRoleSchema(
   includeTitle: boolean,
   allowedRoleIds: readonly SupervisorDelegateRoleId[],
   workerCapabilityScopeSchema?: Record<string, unknown>,
-  includeObjective = true,
 ): Record<string, unknown> {
   return exactObject(
     {
@@ -172,9 +174,7 @@ function invokeRoleSchema(
         type: "string",
         enum: [...allowedRoleIds],
       },
-      ...(includeObjective
-        ? { objective: boundedText(SUPERVISOR_OBJECTIVE_MAX_LENGTH) }
-        : {}),
+      objective: boundedText(SUPERVISOR_OBJECTIVE_MAX_LENGTH),
       ...(workerCapabilityScopeSchema
         ? { workerCapabilityScope: workerCapabilityScopeSchema }
         : {}),
@@ -193,7 +193,7 @@ function invokeRoleSchema(
     [
       "action",
       "roleId",
-      ...(includeObjective ? ["objective"] : []),
+      "objective",
       ...(workerCapabilityScopeSchema ? ["workerCapabilityScope"] : []),
       ...(includeAcknowledgement ? ["acknowledgement"] : []),
       ...(includeTitle ? ["title"] : []),
@@ -207,12 +207,15 @@ function createPostValidatedConstraints(params: {
   includeResponseRecommendation: boolean;
   variantCount: number;
   invokeVariantCount: number;
-  objectiveInvokeVariantCount: number;
+  planVariant?: Record<string, unknown>;
   allowMemoryRecall: boolean;
 }): Array<{ keyword: "maxLength"; path: string }> {
   const base = (index: number) =>
     structuredDecisionVariantSchemaPath(index, params.variantCount);
   return [
+    ...(params.planVariant
+      ? collectDecisionMaxLengthConstraints(params.planVariant, base(1 + params.invokeVariantCount))
+      : []),
     ...(params.allowMemoryRecall
       ? [
           "query",
@@ -248,7 +251,7 @@ function createPostValidatedConstraints(params: {
         ]
       : []),
     ...Array.from(
-      { length: params.objectiveInvokeVariantCount },
+      { length: params.invokeVariantCount },
       (_, index) => index + 1,
     ).map((index) => ({
       keyword: "maxLength" as const,
@@ -276,12 +279,6 @@ function createPostValidatedConstraints(params: {
         : []),
     ]),
   ];
-}
-
-function uniqueRoleIds(
-  roleIds: readonly SupervisorDelegateRoleId[],
-): readonly SupervisorDelegateRoleId[] {
-  return [...new Set(roleIds)];
 }
 
 function exactObject(

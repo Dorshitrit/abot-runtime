@@ -159,7 +159,7 @@ export function createConfigModelRendering({
               { type: "number", step: "0.01" },
             )}</label>
             ${renderReasoningBudget(file, [...basePath, "generation"], renderConfigInput, { supported: isTokenBudgetModel(file, state.configDashboard, profile), dashboard: state.configDashboard })}
-            ${renderReasoningEffort(file, [...basePath, "generation"], renderConfigInput)}`}
+            ${renderReasoningEffort(file, [...basePath, "generation"], renderConfigInput, state.configDashboard)}`}
             ${!parameters ? modeBudgets : ""}
           </div>
           <button
@@ -260,7 +260,7 @@ export function createConfigModelRendering({
               ["contextWindowTokens"],
               { type: "number", min: "1", step: "1" },
             )}</label>` : ""}
-            ${!parameters && isTokenBudgetModel(model, state.configDashboard) ? renderReasoningEffort(model, ["generation"], renderConfigInput) : ""}
+            ${!parameters ? renderReasoningEffort(model, ["generation"], renderConfigInput, state.configDashboard) : ""}
             ${!parameters ? renderReasoningBudget(model, ["generation"], renderConfigInput, { supported: isTokenBudgetModel(model, state.configDashboard), dashboard: state.configDashboard }) : ""}
             ${!parameters ? modeBudgets : ""}
             ${renderModelReasoningSummary(model, state.configDashboard)}

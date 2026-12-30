@@ -4,6 +4,7 @@ import {
   type WorkerCapabilityControlsValidation,
 } from "./controls.js";
 import type { WorkerCapabilityControlsSchema } from "./contracts.js";
+import { normalizeRepairControlIds } from "../../../capabilities/normal-invocation/repair-controls.js";
 import { projectToolInputPropertyModes } from "../../../capabilities/normal-invocation/input-property-modes.js";
 
 export type WorkerCapabilitySelectionControlIdsNormalization =
@@ -19,6 +20,7 @@ export type WorkerCapabilityControlsPartition = Readonly<{
   selectionSchema: WorkerCapabilityControlsSchema;
   remainingSchema: WorkerCapabilityControlsSchema;
   selectionControlIds: readonly string[];
+  repairControlIds?: readonly string[];
 }>;
 
 export type WorkerCapabilityControlsPartitionResult =
@@ -72,6 +74,7 @@ export function normalizeWorkerCapabilitySelectionControlIds(
 export function partitionWorkerCapabilityControlsSchema(
   schema: WorkerCapabilityControlsSchema,
   selectionControlIds?: unknown,
+  repairControlIds?: unknown,
 ): WorkerCapabilityControlsPartitionResult {
   const normalizedSchema = normalizeWorkerCapabilityControlsSchema(schema);
   if (!normalizedSchema.ok) {
@@ -86,6 +89,10 @@ export function partitionWorkerCapabilityControlsSchema(
     return normalizedSelectionControlIds;
   }
 
+  const repair = repairControlIds === undefined ? undefined : normalizeRepairControlIds(
+    normalizedSchema.value.properties, normalizedSelectionControlIds.value, repairControlIds,
+  );
+  if (repairControlIds !== undefined && !repair) return failure("repair_control_ids_invalid");
   const selected = new Set(normalizedSelectionControlIds.value);
   return Object.freeze({
     ok: true as const,
@@ -99,6 +106,7 @@ export function partitionWorkerCapabilityControlsSchema(
         (controlId) => !selected.has(controlId),
       ),
       selectionControlIds: normalizedSelectionControlIds.value,
+      ...(repair ? { repairControlIds: repair } : {}),
     }),
   });
 }

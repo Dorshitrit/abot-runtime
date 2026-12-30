@@ -5,7 +5,7 @@ import { createConnectionCard } from "../home-connections/card.js";
 export function createManagedServerHome({ panel, client, getEnvironmentId, supported, ready, documentRoot = panel.ownerDocument }) {
   let active = false, suspended = false, generation = 0, environment, timer;
   let server = null, unavailable = false, localOnly = false;
-  const card = createConnectionCard({ documentRoot, id: "llama", label: "llama.cpp server", icon: "cpu" });
+  const card = createConnectionCard({ documentRoot, id: "llama", label: "llama.cpp", icon: "cpu" });
   const { button } = card;
   panel.replaceChildren(button);
   const dialog = createManagedServerDialog({ client, getEnvironmentId, documentRoot,

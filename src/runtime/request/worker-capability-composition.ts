@@ -24,7 +24,7 @@ import type {
 } from "../ports.js";
 import type { ToolRequestAttachment } from "../../capabilities/tool-types.js";
 import type { WorkerCapabilityAdapterProvider, WorkerCapabilityPayloadAuthor } from "../orchestration/worker-capabilities/index.js";
-import { extendRequestRegistry, type RequestToolExtension } from "../capabilities/request-extension.js";
+import { extendRequestRegistry, hasRequestGrant, type RequestToolExtension } from "../capabilities/request-extension.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createRequestRuntimeToolRegistry } from "../capabilities/request-runtime-tool-registry.js";
 import { routeFilePayloadAuthor } from "./execution-file-payload/author.js";
@@ -160,11 +160,21 @@ export function createRequestWorkerCapabilityProvider(
   });
   const extension = params.extensions?.find(item => item.reference);
   const referenceFor = extension?.reference;
+  const controlsOwner = params.extensions?.find(item => item.controlsReference);
   const extensionIds = extension?.module.normalInvocation.operations.map(item => item.operationId) ?? [];
   return Object.freeze({
     ...provider,
     ...candidates,
     getAvailableTools,
+    ...(controlsOwner ? {
+      getControlsReference: async (capabilityId: string, selection: Readonly<Record<string, unknown>>) => {
+        const { module, controlsReference } = controlsOwner;
+        if (!module.normalInvocation.operations.some(item => item.operationId === capabilityId)) return;
+        const definition = getRequestToolRegistry().getDefinition(module.definition.name);
+        if (!definition || !hasRequestGrant(definition)) return;
+        return controlsReference?.(capabilityId, selection);
+      },
+    } : {}),
     ...(extension && referenceFor ? {
       getDecisionReference: async (selected?: readonly string[]) => {
         if (!getRequestToolRegistry().getDefinition(extension.module.definition.name)) return;

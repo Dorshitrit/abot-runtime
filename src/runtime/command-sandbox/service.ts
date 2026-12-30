@@ -2,6 +2,7 @@ import { withWindowsCommandAccess } from "../local-host/windows-command-access.j
 import type { PluginCommandSandbox, SandboxCommandRequest } from "../../plugin-contract/command-sandbox.js";
 import { createRuntimeToolPathResolver } from "../capabilities/runtime-target-path.js";
 import { resolveSandboxRequest } from "./request-authority.js";
+import { isSandboxStdin } from "./standard-input.js";
 import { startIsolatedCommand } from "./start.js";
 
 export type CommandSandboxDirectories = Readonly<{
@@ -48,10 +49,13 @@ function captureCommand(request: SandboxCommandRequest): SandboxCommandRequest {
   if (typeof request.command !== "string" || !request.command.trim() ||
       request.command.includes("\0") || Buffer.byteLength(request.command) > 128 * 1024)
     throw new Error("sandbox_command_invalid");
+  const stdin = request.stdin;
+  if (stdin !== undefined && !isSandboxStdin(stdin)) throw new Error("sandbox_stdin_invalid");
   if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs < 1 || request.timeoutMs > 3_600_000)
     throw new Error("sandbox_timeout_invalid");
   return Object.freeze({
     command: request.command,
+    ...(stdin !== undefined ? {stdin} : {}),
     cwd: request.cwd,
     timeoutMs: request.timeoutMs,
     signal: request.signal,

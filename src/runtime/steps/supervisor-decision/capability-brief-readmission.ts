@@ -4,12 +4,12 @@ import type { ModelStepContextCompactionController } from "../../model/model-ste
 import { traceDebug } from "../../observability/debug-logger.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import { buildSupervisorCapabilityBriefOptions } from "./capability-brief.js";
-import { SUPERVISOR_DECISION_MODEL_STEP } from "./contracts.js";
+import { SUPERVISOR_DECISION_MODEL_STEP, supervisorPlanCapacity } from "./contracts.js";
 import type { buildSupervisorDecisionInput } from "./input.js";
 
 type BriefRoutingInput = Pick<
   ReturnType<typeof buildSupervisorDecisionInput>,
-  "format" | "allowedRoleIds" | "availableWorkerCapabilityCatalog"
+  "format" | "allowedRoleIds" | "remainingRoleCalls" | "availableWorkerCapabilityCatalog"
 >;
 
 /** Optional routing metadata yields capacity to actual repair and steering. */
@@ -39,6 +39,7 @@ export function createSupervisorCapabilityBriefReadmissionController(
       return {
         entries: briefOptions.capabilityBriefEntries,
         groups: input.availableWorkerCapabilityCatalog,
+        retainBindings: supervisorPlanCapacity(input.allowedRoleIds, input.remainingRoleCalls) > 0,
         budget: admission.budget,
         format: input.format,
         additionalBudgetMessages: briefOptions.capabilityBriefBudgetMessages,

@@ -5,7 +5,7 @@ import type {
 import { projectStoredCompletedRoleChild } from "../../orchestration/role-calls/child-return.js";
 import { childResultSourceMessage } from "../child-own-execution-closing.js";
 import { buildSupervisorChildContinuationParts } from "../../steps/supervisor-decision/resume.js";
-import { buildPlannerCompletedChildMessages } from "../../steps/planner-decision/resume.js";
+import { buildPlannerCompletedChildMessages } from "./historical-planner-child.js";
 import type { SemanticCompactionSource } from "./contracts.js";
 import { readStoredSourceMessage } from "./super-source-message.js";
 

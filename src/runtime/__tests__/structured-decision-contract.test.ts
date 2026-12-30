@@ -5,24 +5,8 @@ import {
   projectOllamaFormat,
 } from "../../model-gateway/structured-output.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../model-gateway/types.js";
-import { createPlannerDecisionFormat } from "../steps/planner-decision/format.js";
-import { createReviewerDecisionFormat } from "../steps/reviewer-decision/format.js";
-import type { ReviewerReviewSnapshot } from "../steps/reviewer-decision/contracts.js";
 import { createSupervisorDecisionFormat } from "../steps/supervisor-decision/format.js";
 import { createWorkerDecisionFormat } from "../steps/worker-decision/format.js";
-
-const reviewSnapshot = {
-  reviewScopeId: "review-scope-1",
-  reviewerCallId: "call-reviewer",
-  callerCallId: "call-planner",
-  sourceRevision: 1,
-  projectionComplete: true,
-  freshness: "current",
-  allowedGapKinds: ["missing_evidence"],
-  subjects: [],
-  facts: [],
-  evidence: [],
-} satisfies ReviewerReviewSnapshot;
 
 const quotedWorkerIntent = 'Inspect fetch("products.json").';
 const secondQuotedWorkerIntent = 'Inspect fetch("backup.json").';
@@ -152,8 +136,8 @@ const lunaBatchFormat = createWorkerDecisionFormat({
     { capabilityId: "inspect_json", intent: lunaBatchIntents[4], operationObjective: "Validate products.json." },
   ],
 });
-const plannerFormat = createPlannerDecisionFormat({
-  availableChildRoleIds: ["worker"],
+const supervisorPlanFormat = createSupervisorDecisionFormat({
+  allowedRoleIds: ["worker"], remainingRoleCalls: 2,
   availableWorkerCapabilityCatalog: [
     {
       groupId: "example",
@@ -164,7 +148,7 @@ const plannerFormat = createPlannerDecisionFormat({
 });
 const roleFormats = [
   ["supervisor", createSupervisorDecisionFormat()],
-  ["planner", plannerFormat],
+  ["supervisor plan", supervisorPlanFormat],
   ["worker", createWorkerDecisionFormat()],
   [
     "worker single controls",
@@ -180,15 +164,14 @@ const roleFormats = [
   ["worker batch controls", lunaBatchFormat],
   ["worker operation-target selection", operationTargetSelectionFormat],
   ["worker operation-target controls", operationTargetExecutionFormat],
-  ["reviewer", createReviewerDecisionFormat(reviewSnapshot)],
 ] as const satisfies readonly (readonly [
   string,
   ModelGatewayJsonSchemaFormat,
 ])[];
 
 describe("canonical structured role-decision contract", () => {
-  test("Supervisor and Planner delegate without a directory choice across provider projections", () => {
-    for (const format of [createSupervisorDecisionFormat(), plannerFormat]) {
+  test("Supervisor delegates directly or by plan without a directory choice across provider projections", () => {
+    for (const format of [createSupervisorDecisionFormat(), supervisorPlanFormat]) {
       const openAI = projectOpenAIResponsesFormat(format);
       const ollama = projectOllamaFormat(format);
       for (const schema of [format.schema, openAI.format!.schema, ollama.format]) {

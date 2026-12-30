@@ -55,7 +55,7 @@ export function parseFusedSupervisorRouting(text: string, options: FusedRoutingO
   const { decision } = accepted;
   if (decision.action === "respond" || decision.action === "recall_memory") return { ok: true, decision };
   if (decision.action !== "invoke_role") return invalidFusedDecision("supervisor_fused_action_invalid");
-  if (decision.roleId !== "worker" && decision.roleId !== "planner") return invalidFusedDecision("supervisor_fused_role_invalid");
+  if (decision.roleId !== "worker") return invalidFusedDecision("supervisor_fused_role_invalid");
   return { ok: true, decision };
 }
 

@@ -2,15 +2,12 @@ import { hasValidWorkerObjective, workerObjectiveField } from "../selection-obje
 import { isRoleCapabilityId } from "../../../orchestration/role-calls/index.js";
 import {
   WORKER_CAPABILITY_INTENT_MAX_LENGTH,
-  canOfferWorkerCapabilityBatchSelection,
   partitionWorkerCapabilityControlsSchema,
   validateWorkerCapabilitySelectionControls,
   type WorkerCapabilityDescriptor,
 } from "../../../orchestration/worker-capabilities/index.js";
 import type {
   PreparedWorkerCapabilitySelection,
-  WorkerDecisionCapabilityResumeSource,
-  WorkerDecisionCapabilitySource,
   WorkerDecisionInputOptions,
   WorkerPendingCapabilitySelection,
   WorkerSelectedCapabilityBatchExecution,
@@ -186,26 +183,4 @@ function normalizeSelectedCapabilityBatchExecution(
     normalizeSelectedCapabilityExecution(invocation, capabilities, true),
   );
   return Object.freeze({ invocations: Object.freeze(invocations) });
-}
-
-export function canOfferCapabilityBatch(params: {
-  capabilities: readonly WorkerCapabilityDescriptor[];
-  canonicalSource:
-    | WorkerDecisionCapabilitySource
-    | WorkerDecisionCapabilityResumeSource
-    | undefined;
-  selectedCapabilityBatchExecution:
-    | WorkerSelectedCapabilityBatchExecution
-    | undefined;
-  selectedCapabilityExecution: WorkerSelectedCapabilityExecution | undefined;
-}): boolean {
-  if (params.selectedCapabilityBatchExecution) return true;
-  if (params.selectedCapabilityExecution) return false;
-  if (!params.canonicalSource) return false;
-  const remaining =
-    params.canonicalSource.head.policy.limits.maxCapabilityExecutions -
-    params.canonicalSource.head.state.capabilityExecutions.length;
-  if (remaining < 2) return false;
-
-  return canOfferWorkerCapabilityBatchSelection(params.capabilities);
 }

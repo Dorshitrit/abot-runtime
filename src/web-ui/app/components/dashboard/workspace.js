@@ -1,7 +1,6 @@
+import { renderHomeGreeting } from "./greeting.js";
 import { updateLiveRegion } from "../../lib/live-region.js";
-import { getDashboardJobTemplates } from "../../lib/dashboard-job-templates.js";
-import { renderDashboardActivity } from "./activity.js";
-import { renderDashboardConversations } from "./recent-conversations.js";
+import { createDashboardRecent } from "./recent.js";
 import { renderDashboardAutomations } from "./automations.js";
 import { createBasketSourcePicker } from "../information-basket/source-picker.js";
 import { renderDashboardResources, dashboardResourcesSummary, hasDashboardResourceAttention } from "./resources-attention.js";
@@ -17,31 +16,35 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
   root.classList.add("home-workspace");
   root.innerHTML = `<div class="home-workspace-body">
     <div class="home-workspace-content">
-      <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
+      <div class="home-hero">
+        <div class="home-greeting" data-home-greeting></div>
+        <div class="home-tables-tip" data-dashboard-tables hidden></div>
+        <div data-home-errors></div>
+        <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
+      </div>
       <section class="home-agents" data-home-agents aria-label="Agents" hidden></section>
-      <section class="home-connections" aria-label="Connections" hidden>
-        <section class="home-connection-slot" data-home-computer hidden aria-label="Computer access"></section>
-        <section class="home-connection-slot" data-home-socket hidden aria-label="Socket connection"></section>
-        <section class="home-connection-slot" data-home-llama hidden aria-label="Local llama.cpp server"></section>
-        <section class="home-connection-slot" data-home-sandbox hidden aria-label="Sandbox"></section>
-      </section>
-      <div class="home-tables-tip" data-dashboard-tables hidden></div>
       <section class="home-panel home-resources-panel" aria-label="Resources needing attention" data-dashboard-resources hidden></section>
       <section class="home-automation-status" aria-label="Automations in progress" aria-live="polite" data-dashboard-automations hidden></section>
       <div class="home-overview">
         <section class="home-panel home-recent-panel" aria-label="Recent conversations" data-dashboard-conversations></section>
         <section class="home-panel home-activity-panel" aria-label="Recent activity" data-dashboard-activity></section>
       </div>
-      <section class="home-account-cards" aria-label="Calendar and inbox" hidden>
-        <div data-home-calendar></div>
-        <div data-home-gmail></div>
-      </section>
       <div class="home-setup-host" data-dashboard-setup hidden></div>
       <section class="home-panel home-approvals-panel" aria-label="Pending approvals" data-dashboard-approvals hidden></section>
     </div>
+    <section class="home-account-cards" aria-label="Calendar and inbox" hidden>
+      <div data-home-calendar></div>
+      <div data-home-gmail></div>
+    </section>
     <div class="home-approval-dock" data-dashboard-approval-dock hidden></div>
     <section class="home-workspace-start" aria-label="Start a new conversation">
       <div class="home-composer-host" data-dashboard-composer></div>
+    </section>
+    <section class="home-connections" aria-label="Connections" hidden>
+      <section class="home-connection-slot" data-home-computer hidden aria-label="Computer access"></section>
+      <section class="home-connection-slot" data-home-socket hidden aria-label="Socket connection"></section>
+      <section class="home-connection-slot" data-home-llama hidden aria-label="Local llama.cpp server"></section>
+      <section class="home-connection-slot" data-home-sandbox hidden aria-label="Sandbox"></section>
     </section>
   </div>`;
   const overview = root.querySelector(".home-overview");
@@ -54,6 +57,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
   const content = root.querySelector(".home-workspace-content");
   const composerHost = root.querySelector("[data-dashboard-composer]");
   const setupHost = root.querySelector("[data-dashboard-setup]");
+  const greeting = root.querySelector("[data-home-greeting]");
   const learningPanel = root.querySelector("[data-dashboard-learning]");
   const automationPanel = root.querySelector("[data-dashboard-automations]");
   const resourcesPanel = root.querySelector("[data-dashboard-resources]");
@@ -67,7 +71,21 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     return content;
   }
   const returnParents = { approvals: approvalHome };
-  const compactWidgets = createCompactHomeLayout({ root, content });
+  const recent = createDashboardRecent({ conversations, activity, getSnapshot: () => currentSnapshot });
+  function onDockLayoutChange(scrollDock) {
+    // Move the live panels together. In a short window, pinned approvals and
+    // accounts could otherwise leave no space to scroll the rest of Home.
+    const destination = scrollDock ? content : content.parentElement;
+    if (accounts.parentElement === destination) return;
+    const focused = root.ownerDocument.activeElement;
+    const restoreFocus = accounts.contains(focused) || approvalDock.contains(focused);
+    destination.insertBefore(approvalDock, scrollDock ? greeting.parentElement : composerHost.parentElement);
+    destination.insertBefore(accounts, scrollDock ? setupHost : approvalDock);
+    if (restoreFocus) focused.focus({ preventScroll: true });
+  }
+  const compactWidgets = createCompactHomeLayout({
+    root, content, onLayoutChange: recent.setCompact, onDockLayoutChange,
+  });
   for (const [id, label, icon, element] of [
     ["learning", "ABot Spark", "learning", learningPanel],
     ["conversations", "Recent conversations", "conversations", conversations],
@@ -77,6 +95,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
   ]) compactWidgets.register({
     id, label, icon, element,
     getReturnParent: returnParents[id],
+    getDesktopControl: id === "activity" ? recent.jobsControl : undefined,
     isAvailable: () => id !== "learning" || Boolean(passiveLearning),
     getSummary: () => dashboardWidgetSummaries(currentSnapshot, passiveLearning?.snapshot?.(), dashboardApprovalIndex(approvals))[id],
   });
@@ -113,6 +132,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
   function render(snapshot) {
     currentSnapshot = snapshot;
     const setupRequired = snapshot.composerAvailable === false;
+    if (!setupRequired) renderHomeGreeting(greeting);
     connections.hidden = setupRequired;
     const resourceAttention = snapshot.resourceAttention || {};
     resourcesPanel.hidden = setupRequired || !hasDashboardResourceAttention(resourceAttention);
@@ -156,33 +176,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     });
     updateLiveRegion(automationPanel, automationMarkup);
 
-    updateLiveRegion(
-      activity,
-      renderDashboardActivity({
-        runs: snapshot.runs,
-        loading: snapshot.loadingActivity,
-        error: snapshot.activityError,
-        supported: snapshot.supportsSchedules,
-        templates: getDashboardJobTemplates(),
-      }),
-    );
-    updateLiveRegion(
-      conversations,
-      renderDashboardConversations({
-        sessions: snapshot.sessionOverview?.sessions ?? snapshot.sessions,
-        overview: snapshot.sessionOverview,
-        loading: snapshot.loadingSessions,
-        error: snapshot.sessionsError,
-      }),
-    );
-    activity.setAttribute(
-      "aria-busy",
-      String(Boolean(snapshot.loadingActivity)),
-    );
-    conversations.setAttribute(
-      "aria-busy",
-      String(Boolean(snapshot.loadingSessions)),
-    );
+    recent.render();
     compactWidgets.refresh();
   }
 

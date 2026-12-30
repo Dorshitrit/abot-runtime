@@ -1,6 +1,12 @@
 import { escapeHtml } from "../../lib/text-format.js";
 
 const FAILURE_DESCRIPTIONS = {
+  automation_contract_changed: {
+    scope: "run",
+    title: "Published tools or models changed",
+    reason: "The current tools or model settings no longer match the published workflow. No steps ran.",
+    action: "Review the tools and models in each step. Fix unavailable selections, check the draft and publish it before starting a new run.",
+  },
   automation_model_call_limit_reached: {
     title: "Model call limit reached",
     reason: "The run used all permitted model calls before its next model invocation.",

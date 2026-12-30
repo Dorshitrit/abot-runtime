@@ -32,7 +32,7 @@ const ROLE_CALL_PLAN_EVENT_PRESENTATION = createRequestPlanEventPresentation({
 });
 
 /**
- * Projects only the client-visible top-level Planner's already-committed
+ * Projects the root's ordered plan or a legacy top-level Planner's committed
  * canonical plan. It never proposes work or changes role-call state.
  */
 export function projectRequestPlannerRoleCallCommit(
@@ -63,12 +63,13 @@ export function projectRequestPlannerRoleCallCommit(
       : returnedChild?.roleId === "planner"
         ? returnedChild
         : undefined;
-  const plannerCallId = planner?.callId;
-  if (
-    !plannerCallId ||
-    planner.depth !== 1 ||
-    planner.parentCallId !== commit.head.state.rootCallId
-  ) {
+  const rootId = commit.head.state.rootCallId;
+  const plannerCallId = effect.planItemIds && effect.callerCallId === rootId
+    ? rootId
+    : planner?.depth === 1 && planner.parentCallId === rootId
+      ? planner.callId
+      : undefined;
+  if (!plannerCallId) {
     return Object.freeze([]);
   }
   return projectRequestPlanCommit({

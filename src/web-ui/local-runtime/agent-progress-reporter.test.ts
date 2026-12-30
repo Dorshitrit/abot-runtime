@@ -75,8 +75,8 @@ test.each([24, 4, 3])("quiet reporting respects a %i-call allowance across concu
 });
 
 test.each(["calls", "tokens"])("an optional status respects %s already spent by the active worker", async (limit) => {
-  const {f, detail, source} = await workingMission();
-  const limits = detail.mission!.limits;
+  const {f, detail, source} = await workingMission(24);
+  const limits = detail.mission!.limits!;
   const live = {...source, workUsage: {modelCalls: limit === "calls" ? limits.maxModelCalls - detail.mission!.usage.modelCalls : 1,
     totalTokens: limit === "tokens" ? limits.maxTotalTokens - detail.mission!.usage.totalTokens : 10}};
   const invoke = createAgentManagementModel(f.dependencies);

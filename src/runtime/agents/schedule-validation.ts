@@ -5,30 +5,33 @@ function fail(): never { throw new AgentStateError("agents_schedule_invalid"); }
 function text(value: unknown, max: number): value is string { return typeof value === "string" && value.trim().length > 0 && value.length <= max; }
 function integer(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number { return Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max; }
 function timestamp(value: unknown): value is string { return typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value; }
-export function readAgentScheduleInput(value: unknown): AgentScheduleInput {
+export function readAgentScheduleInput(value: unknown): Required<AgentScheduleInput> {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail();
   const input = value as AgentScheduleInput;
   if (!text(input.id, 160) || !/^[a-zA-Z0-9_-]+$/.test(input.id) || !text(input.agentId, 160) || !text(input.title, 200) || !text(input.text, 32_000)) fail();
   if (!timestamp(input.startAt) || !integer(input.maxOccurrences, 1, 1000)) fail();
   if (input.intervalMs === null ? input.maxOccurrences !== 1 : !integer(input.intervalMs, 60_000, 365 * 86_400_000)) fail();
-  readAgentMissionLimits(input.limits);
+  if (input.limits != null) readAgentMissionLimits(input.limits);
   return structuredClone({ id: input.id, agentId: input.agentId, title: input.title, text: input.text, startAt: input.startAt,
-    intervalMs: input.intervalMs, maxOccurrences: input.maxOccurrences, limits: input.limits });
+    intervalMs: input.intervalMs, maxOccurrences: input.maxOccurrences, limits: input.limits ?? null });
 }
 export function readAgentScheduleState(value: unknown): AgentScheduleState {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail();
-  // Legacy coordinator identity is projected only; reads never rewrite the journal.
+  // Legacy journals required explicit limits. Reads project the schema without rewriting the file.
   const legacy = value as { schemaVersion?: unknown; schedules?: unknown };
-  if (legacy.schemaVersion === 1) {
+  if (legacy.schemaVersion === 1 || legacy.schemaVersion === 2) {
     if (!Array.isArray(legacy.schedules)) fail();
-    value = { ...value, schemaVersion: 2, schedules: legacy.schedules.map((entry) =>
-      entry && typeof entry === "object" ? { ...entry, agentId: entry.agentId === "spark" ? "abot" : entry.agentId } : entry) };
+    value = { ...value, schemaVersion: 3, schedules: legacy.schedules.map((entry) => {
+      if (!entry || typeof entry !== "object" || entry.limits == null) fail();
+      return legacy.schemaVersion === 1 && entry.agentId === "spark" ? { ...entry, agentId: "abot" } : entry;
+    }) };
   }
   const state = value as AgentScheduleState;
-  if (state.schemaVersion !== 2 || !integer(state.revision, 0) || !Array.isArray(state.schedules)) fail();
+  if (state.schemaVersion !== 3 || !integer(state.revision, 0) || !Array.isArray(state.schedules)) fail();
   const ids = new Set<string>();
   for (const record of state.schedules) {
     readAgentScheduleInput(record);
+    if (record.limits === undefined) fail();
     if (ids.has(record.id)) fail(); ids.add(record.id);
     if (!integer(record.revision, 1) || !["active", "completed", "cancelled", "awaiting_user_decision"].includes(record.status)) fail();
     const binding = record.binding;

@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 import { inspectLlamaCppSystemMessageRender } from "./system-message-render.js";
 
 const privateText = "sensitive upstream detail";
+const serverFailure = { code: "provider_http", provider: "llamacpp", status: 500 };
 const signature = "Jinja Exception: Unsupported message arrangement.";
 const payload = { model: "fixture", messages: [
   { role: "system", content: "Policy." },
@@ -56,10 +57,12 @@ test.each([401, 403, 404, 503])("does not classify a template-shaped body under 
 
 test.each([
   ["malformed JSON", () => new Response(`${privateText} {`, { status: 500 })],
+  ["empty body", () => new Response("", { status: 500 })],
   ["missing body", () => new Response(null, { status: 500 })],
 ] as const)("keeps a %s error response fatal and sanitized", async (_name, response) => {
   await expect(inspect(response())).rejects.toMatchObject({
     message: "llamacpp_system_message_render_invalid_response",
+    presentation: serverFailure,
   });
 });
 
@@ -70,6 +73,7 @@ test("bounds error bytes while streaming, cancels overflow and releases the read
   const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
   await expect(inspect(new Response(body, { status: 500 }))).rejects.toMatchObject({
     message: "llamacpp_system_message_render_response_too_large",
+    presentation: serverFailure,
   });
   expect(pull).toHaveBeenCalledOnce();
   expect(cancel).toHaveBeenCalledOnce();
@@ -82,6 +86,7 @@ test("keeps body-read failures fatal without leaking their upstream reason", asy
   }, { highWaterMark: 0 });
   await expect(inspect(new Response(body, { status: 500 }))).rejects.toMatchObject({
     message: "llamacpp_system_message_render_unavailable",
+    presentation: serverFailure,
   });
   expect(body.locked).toBe(false);
 });

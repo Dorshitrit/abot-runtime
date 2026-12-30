@@ -151,6 +151,7 @@ describe("runtime composition", () => {
       ...overrides,
       sessions: runtime.sessions,
       personalSkills: defaults.services.personalSkills,
+      builtinSkills: defaults.services.builtinSkills,
       projects: {
         list: expect.any(Function),
         catalog: expect.any(Function),

@@ -1,4 +1,3 @@
-import type { RequestSteeringSnapshot } from "../request/request-steering.js";
 import type { ChatMessage, ModelStructuredOutputRepair } from "../../model-gateway/types.js";
 import type { ModelStep } from "../../shared/model-steps.js";
 import type { ConfiguredStepInstructionPolicy } from "../config/runner/step-instructions.js";
@@ -42,8 +41,6 @@ export type ModelStepInvocationInput<T> = Readonly<{
   abortSignal?: AbortSignal;
   /** A frozen caller decision; supersession returns control instead of retrying this step. */
   boundSteeringVersion?: number;
-  /** Exact user updates returned to a Planner by its own yielded Worker. */
-  callerSteering?: RequestSteeringSnapshot;
   format?: "json" | Record<string, unknown>;
   /** Local stream observer only. Never part of the model request or conversation. */
   streamRepetition?: StreamRepetitionPolicy;

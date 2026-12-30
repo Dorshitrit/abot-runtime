@@ -19,7 +19,7 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
     await f.app.send(id,conversation);await f.app.whenIdle();
     const discussion=await f.app.detail(id);
     expect(discussion.mission?.status).toBe("completed");expect(discussion.responsibility.map((entry)=>entry.plan.action)).toEqual(["answer_user"]);
-    expect(discussion.mission?.usage.modelCalls).toBe(policy==="execution-agent-v1"?2:3);expect(f.run).not.toHaveBeenCalled();
+    expect(discussion.mission?.usage.modelCalls).toBe(2);expect(f.run).not.toHaveBeenCalled();
     const selection=f.invoke.mock.calls.find(([input])=>input.format)![0];
     const messages=selection.messages as ChatMessage[];
     expect(JSON.parse(messages[1]!.content).mission.acceptedMode).toBe("auto");
@@ -38,10 +38,7 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
     const fresh = "Check the latest sources in a new work session.";
     const f = await agentApplicationFixture({policy, choose(state) {
       const mission = state.missions.at(-1)!;
-      if (mission.objective === recap) {
-        const read = state.responsibility.some((trace) => trace.missionId === mission.id && trace.plan.action === "read_evidence");
-        return read ? applicationPlan("answer_user") : applicationPlan("read_evidence", {sessionId:state.sessions[0]!.sessionId});
-      }
+      if (mission.objective === recap) return JSON.stringify({decision:{action:"recall_work_1"}});
       const attempt = state.attempts.find((entry) => entry.missionId === mission.id);
       return attempt ? returnedWorkDecision() : applicationPlan("start_session");
     }});
@@ -54,7 +51,8 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
     await f.app.whenIdle();
     const detail = await f.app.detail(id);
     const actions = detail.responsibility.filter((trace) => trace.missionId === detail.mission!.id);
-    expect(actions.map((trace) => trace.plan.action)).toEqual(["read_evidence", "answer_user"]);
+    expect(actions.map((trace) => trace.plan.action)).toEqual(["answer_user"]);
+    expect(actions[0]?.plan.evidenceIds).toEqual([original.id]);
     expect(detail.mission).toMatchObject({status:"completed",usage:{attempts:0}});
     expect(f.run).toHaveBeenCalledOnce();
     for (const [call] of f.invoke.mock.calls) {
@@ -63,9 +61,9 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
       const history = context.slice(2, -1);
       expect(history.map(message => message.role)).toEqual(["system"]);
       expect(JSON.parse(history[0]!.content)).toMatchObject({
-        kind: "agent_conversation_history_v1", authority: "prior_dialogue_only", forMessageId: "recap",
+        kind: "agent_conversation_history_v1", authority: "prior_dialogue_only", ...(!call.format ? {forMessageId:"recap"} : {}),
         entries: expect.arrayContaining([
-          expect.objectContaining({ id: "research", missionId: original.missionId, role: "user", text: research }),
+          expect.objectContaining({ ...(!call.format ? {id:"research", missionId:original.missionId} : {}), role: "user", text: research }),
         ]),
       });
     }
@@ -133,11 +131,10 @@ test("explicit retry of a legacy rejected Conversation answers the original mess
   const messages=f.invoke.mock.calls[0]![0].messages as ChatMessage[];expect(messages.filter((item)=>item.role==="user").map((item)=>item.content)).toEqual(["Discuss the monitor options","I only want an explanation"]);expect(f.run).not.toHaveBeenCalled();
 });
 
-test("unknown conversation usage requires explicit new limits and preserves conversation intent",{timeout:20_000},async()=>{
+test("unknown usage starts a separate accounting record only after an explicit user reply",{timeout:20_000},async()=>{
   const f=await agentApplicationFixture();f.invoke.mockResolvedValueOnce({text:"A response with missing accounting",meta:{}});
   await f.app.send(id,{messageId:"chat",text:"Explain monitors",intent:"message"});await f.app.whenIdle();expect((await f.app.detail(id)).recovery.requiresNewBudget).toBe(true);
-  await expect(f.app.resolve(id,{action:"continue",text:"Please answer my question"})).rejects.toMatchObject({code:"agents_unknown_resolution_requires_limits"});
-  await f.app.resolve(id,{action:"continue",text:"Please answer my question",limits:agentMissionLimits()});await f.app.whenIdle();const state=await f.store.read();
+  await f.app.resolve(id,{action:"continue",text:"Please answer my question"});await f.app.whenIdle();const state=await f.store.read();
   expect(state.missions.map((entry)=>entry.status)).toEqual(["cancelled","completed"]);expect(state.invocations[0]?.status).toBe("usage_unknown");expect(state.responsibility).toEqual([]);expect(f.run).not.toHaveBeenCalled();
 });
 

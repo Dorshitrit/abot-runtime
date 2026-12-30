@@ -36,6 +36,8 @@ export type AgentPluginOperationManifest = Readonly<{
   resultReferences?: readonly ToolOperationResultReference[];
   input: ToolNormalInvocationInput;
   selectionControlIds?: readonly string[];
+  /** Only these inputs may change on repair. Omit to allow all non-selection inputs. */
+  repairControlIds?: readonly string[];
   approval: ToolNormalInvocationApproval;
   fixedParams?: Readonly<Record<string, ToolNormalInvocationFixedValue>>;
   payload?: ToolNormalInvocationPayload;

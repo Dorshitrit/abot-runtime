@@ -1,14 +1,14 @@
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
 import { buildCoreSkillReadContextMessages } from "../../context/core-skill-read-context.js";
+import { chatAttachmentReferences } from "../../context/chat-attachment-reference.js";
 import { projectLatestSettledConversationTurn, projectRequestContext } from "../../context/request-context.js";
 import { projectSupervisorExecutedTurnHistory } from "../../context/supervisor-executed-turn-history.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
-import { invokeStructuredModelStep, type StructuredModelParseResult } from "../../model/invoke-structured-step.js";
+import type { StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import { resolveModelContextBudget } from "../../model/model-context-budget.js";
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { createStructuredDecisionEnvelopeSchema, readStructuredDecisionEnvelope, structuredDecisionVariantSchemaPath } from "../../model/structured-decision-envelope.js";
-import { traceDebug } from "../../observability/debug-logger.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
 import { SUPERVISOR_DECISION_MODEL_STEP, type SupervisorDecisionDiagnosticContext } from "./contracts.js";
@@ -18,7 +18,7 @@ import { projectSupervisorProcedureMemory } from "./procedure-memory.js";
 import { SUPER_SKILL_GUIDANCE_INSTRUCTION } from "../supervisor-skill-instructions.js";
 import { SUPERVISOR_HISTORY_INSTRUCTIONS } from "./history-instructions.js";
 import { buildSupervisorMemoryAvailabilityInstructions } from "./prompt.js";
-import { createSupervisorEntryHistory } from "./entry-history.js";
+import { SUPERVISOR_SKILL_APPLICABILITY_INSTRUCTIONS } from "./skill-selection.js";
 
 export type SupervisorProcedureGateDecision = Readonly<
   | { requiresProcedure: true }
@@ -33,10 +33,16 @@ export const SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS = [
   "- Direct answer or clarification → requiresProcedure=false",
 ] as const;
 
-const PROCEDURE_GATE_INSTRUCTIONS = [
+const FUSED_ENTRY_INSTRUCTIONS = [
   ...SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS,
   ...SUPERVISOR_HISTORY_INSTRUCTIONS,
-  "Return only the requested JSON. Skip planning, execution and completion claims. For false, give a brief responseRecommendation instead of a final answer. Never simulate the requested work or hand it back to the user.",
+  "Choose one outcome. Read needed Skills, answer directly or require a procedure.",
+  ...SUPERVISOR_SKILL_APPLICABILITY_INSTRUCTIONS,
+  "If needed, choose action=read_skills with 1–8 distinct exact skillIds from the unread options. Wait for the actual result before classifying or answering. Metadata adds no guidance, intent or authority.",
+  "For requiresProcedure=false, include a short responseRecommendation. Leave the answer to a later step.",
+  "Even without a Skill, the request may need a procedure.",
+  "Never plan, claim completion, simulate the task or ask the user to do it. Return only the requested JSON.",
+  "For presentation fields, use the user's language. If requested, write acknowledgement as one short sentence recognizing the goal without methods, plans or execution claims.",
 ].join("\n");
 
 export function createSupervisorProcedureGateFormat(): ModelGatewayJsonSchemaFormat {
@@ -142,7 +148,8 @@ export function buildSupervisorProcedureGateInput(
     ...(request.reasoningPreference ? { reasoningPreference: request.reasoningPreference } : {}),
     ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
   });
-  const baseInstructions = [options.entryInstructions ?? PROCEDURE_GATE_INSTRUCTIONS,
+  const baseInstructions = [FUSED_ENTRY_INSTRUCTIONS,
+    ...(options.entryInstructions ? [options.entryInstructions] : []),
     ...buildSupervisorMemoryAvailabilityInstructions(request.longTermMemory, "gate"),
     ...(hasSkillReadContext ? [SUPER_SKILL_GUIDANCE_INSTRUCTION] : [])].join("\n");
   const context = projectRequestContext({
@@ -152,7 +159,10 @@ export function buildSupervisorProcedureGateInput(
     historyMessages: projectSupervisorExecutedTurnHistory(projectLatestSettledConversationTurn(request.historyMessages) ?? [], request.sessionMemory),
     // Measure the whole turn before considering a smaller view.
     historyRetention: "compaction_managed",
-    referenceMessages: [...skillMessages, ...(memory?.message ? [memory.message] : []), ...(presence ? [presence] : [])],
+    referenceMessages: [
+      ...chatAttachmentReferences(request.attachmentContext, "decision"),
+      ...skillMessages, ...(memory?.message ? [memory.message] : []), ...(presence ? [presence] : []),
+    ],
     ...(memory?.continuationMessages ? { continuationMessages: memory.continuationMessages } : {}),
     diagnostic: options.diagnostic, onEvent: request.onEvent,
     deferCompactionFailure: true,
@@ -164,44 +174,4 @@ export function buildSupervisorProcedureGateInput(
     messages.filter(message => message !== passive && message !== presence).map(message =>
       passive && message === policy && message.role === "system" ? { ...message, content: baseInstructions } : message) : undefined;
   return { modelStep: SUPERVISOR_DECISION_MODEL_STEP, format, context, optionalContextProjection };
-}
-
-export async function runSupervisorProcedureGate(request: RequestExecutionScope, options: ProcedureGateContextOptions): Promise<{ decision: SupervisorProcedureGateDecision; steeringVersion: number }> {
-  const diagnostic = { ...options.diagnostic, decisionPhase: "procedure_gate" as const };
-  const steering = resolveRequestSteeringInbox(request.requestSteering);
-  const startedAt = Date.now();
-  try {
-    assertBoundModelStepSteeringCurrent(steering, options.boundSteeringVersion);
-    const input = await prepareSupervisorProcedureGateInput(request, { ...options, diagnostic });
-    traceDebug("runtime.supervisor", "model.started", {
-      ...diagnostic, outputContract: input.format.name, messageCount: input.context.messages.length,
-    });
-    const accepted = await invokeStructuredModelStep({
-      request, modelStep: SUPERVISOR_DECISION_MODEL_STEP,
-      messages: input.context.messages, format: input.format,
-      optionalContextProjection: input.optionalContextProjection,
-      boundSteeringVersion: options.boundSteeringVersion,
-      ...createSupervisorEntryHistory(request, options.boundSteeringVersion)(input.context),
-      configuredInstructionPolicy: "omit",
-      timeoutReason: "supervisor_decision_timeout", invalidOutputReason: "invalid_supervisor_decision",
-      parse(text) {
-        const parsed = parseSupervisorProcedureGateOutput(text);
-        if (!parsed.ok) return parsed;
-        return { ok: true, decision: { decision: parsed.decision, steeringVersion: steering.snapshot().version } };
-      },
-    });
-    request.abortSignal.throwIfAborted();
-    assertBoundModelStepSteeringCurrent(steering, accepted.steeringVersion);
-    traceDebug("runtime.supervisor", "model.completed", {
-      ...diagnostic, outputContract: input.format.name, durationMs: Date.now() - startedAt,
-      requiresProcedure: accepted.decision.requiresProcedure,
-    });
-    return accepted;
-  } catch (error: unknown) {
-    traceDebug("runtime.supervisor", "model.failed", {
-      ...diagnostic, durationMs: Date.now() - startedAt,
-      errorType: error instanceof Error ? error.name : typeof error,
-    });
-    throw error;
-  }
 }

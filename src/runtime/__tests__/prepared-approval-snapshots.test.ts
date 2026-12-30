@@ -280,6 +280,15 @@ describe("prepared approval snapshots", () => {
     expect(native.execute).not.toHaveBeenCalled();
   });
 
+  test("executes none of an approved group when one plugin operation has disappeared", async () => {
+    const f = fixture(false, false, true);
+    const { ledger, group } = await parked(f);
+    await expect(resumeCapabilityApprovalGroup({
+      context: {}, ledger, group, adapters: f.adapters().slice(0, 2), decisions: approve(group),
+    })).rejects.toThrow("prepared_approval_execution_mismatch");
+    expect(f.execute).not.toHaveBeenCalled();
+  });
+
   test("rejects a different source operation before restoring a plugin invocation", async () => {
     const f = fixture(false, false, true);
     const { ledger, group } = await parked(f);

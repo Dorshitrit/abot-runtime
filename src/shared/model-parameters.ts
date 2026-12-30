@@ -61,6 +61,8 @@ export type ResolvedModelParameter = Readonly<{
   /** Transport support is known even when model-specific support is unknown. */
   supported: boolean;
   modelSupport: "supported" | "unsupported" | "unknown";
+  /** A switch has one enabled state even when older profiles stored a named effort. */
+  reasoningMode?: "toggle" | "levels" | "unknown" | "unsupported";
   omitted: boolean;
   explicit: boolean;
   note?: string;

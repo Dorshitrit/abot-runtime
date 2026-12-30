@@ -162,6 +162,9 @@ test.each(["count", "invoke"] as const)("stops %s after one probe on an unrelate
   const result = operation === "count"
     ? await countLlamaCppInputTokens(params)
     : await createLlamaCppProviderAdapter().invoke(params);
-  expect(result).toEqual({ kind: "error", statusCode: 502, message: "llamacpp_system_message_render_unavailable" });
+  expect(result).toEqual({
+    kind: "error", statusCode: 502, message: "llamacpp_system_message_render_unavailable",
+    presentation: { provider: "llamacpp", code: "provider_http", status: 500 },
+  });
   expect(f.wire.map(({ url }) => url)).toEqual(["http://fixture/apply-template"]);
 });

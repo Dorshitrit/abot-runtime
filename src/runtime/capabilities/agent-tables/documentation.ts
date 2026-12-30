@@ -48,9 +48,8 @@ export const DELEGATED_TABLE_HELP = {
     argumentsJson: `Encode one JSON object. For read: ${TABLE_READ_HELP}`,
   },
   write: {
-    summary: "Create or change saved lists, tables and rows. Read existing data first. Delete to Trash or restore.",
+    summary: "Create tables, edit columns, update or delete existing rows after reading them, or restore from Trash.",
     operation: `create: ${help.create} schema: ${help.schema}`,
-    argumentsJson: "Encode one JSON object. rows: append with {table,insert:[values]} using column names from a table read or created in this request. " +
-      `${ROW_EDITS} delete: ${help.delete} restore: ${help.restore}`,
+    argumentsJson: `Encode one JSON object. rows: ${ROW_EDITS} delete: ${help.delete} restore: ${help.restore}`,
   },
 } as const;

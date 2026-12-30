@@ -10,6 +10,7 @@ import { createRequestSteeringInbox } from "../request/request-steering.js";
 import { buildSupervisorSkillSelectionInput } from "../steps/supervisor-decision/skill-selection-input.js";
 import { parseSupervisorSkillSelectionOutput } from "../steps/supervisor-decision/skill-selection.js";
 import { prepareSupervisorDecision } from "../steps/supervisor-decision/preparation.js";
+import { prepareSupervisorResumeSkillRouting } from "../steps/supervisor-decision/resume-skill-routing.js";
 import { createCoreSkillContextFixture } from "./support/core-skill-read-context-fixture.js";
 import { semanticContractFixture } from "./support/semantic-compaction-contract-fixture.js";
 
@@ -140,6 +141,45 @@ test("one copied Store snapshot binds the visible catalog, schema and parser des
   }
   expect(f.list).toHaveBeenCalledOnce();
   expect(f.read).not.toHaveBeenCalled();
+});
+
+test("selection and resume gate dependent metadata by exact request operations without constraining core reads", async () => {
+  const f = await createCoreSkillContextFixture();
+  const gated = { ...candidate, skillId: "conditional-guide", name: "Conditional guidance" };
+  const operation = { toolName: "reference", operationId: "inspect" };
+  const offered = { ...operation, summary: "Inspect", catalogGroups: ["other"] as const };
+  const tools = vi.fn(() => [offered]);
+  const read = vi.fn(() => gated);
+  const request = createRequestExecutionScope({
+    seed: f.request, executionPolicy: f.request.executionPolicy,
+    knowledgeSkillStore: {
+      list: () => [candidate, gated], read,
+      getDiscoveryRequirements: id => id === gated.skillId ? [operation] : undefined,
+    },
+    createWorkerCapabilities: () => ({ ...f.request.capabilities.provider, getAvailableTools: tools }),
+  });
+  const initial = buildSupervisorSkillSelectionInput(request);
+  expect(selectionEnum(initial)).toEqual([candidate.skillId, gated.skillId]);
+  expect(candidateMetadata(initial).skills.map(skill => skill.skillId)).toEqual(selectionEnum(initial));
+  expect(JSON.stringify(initial.context.messages)).not.toContain(gated.content);
+
+  await f.open("worker");
+  const resume = await f.finish();
+  const skillReadHead = f.ledger.current();
+  tools.mockReturnValue([{ ...offered, toolName: "different" }]);
+  const routing = prepareSupervisorResumeSkillRouting(request, {
+    resume, skillReadHead,
+    skillSelectionWindow: request.supervisorSkillSelectionWindows.bind({
+      rootCallId: skillReadHead.state.rootCallId!, returnedResultRef: resume.returnedResultRef,
+    }),
+  });
+  expect(routing?.eligibleSkillIds).toEqual([candidate.skillId]);
+  expect(routing?.instructionAppendix).not.toContain(gated.skillId);
+  const fallback = buildSupervisorSkillSelectionInput(request, { resume, skillReadHead });
+  expect(selectionEnum(fallback)).toEqual([candidate.skillId]);
+  expect(candidateMetadata(fallback).skills.map(skill => skill.skillId)).toEqual(selectionEnum(fallback));
+  expect(read).not.toHaveBeenCalled();
+  expect(request.knowledgeSkillStore!.read(gated.skillId)).toBe(gated);
 });
 
 test("selection displays complete applicability and every candidate beyond the old 80-character and 512-token bounds", () => {

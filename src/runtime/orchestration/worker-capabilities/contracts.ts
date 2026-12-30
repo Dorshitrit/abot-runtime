@@ -1,5 +1,4 @@
 import {
-  ROLE_CAPABILITY_ID_MAX_LENGTH,
   ROLE_CALL_OBJECTIVE_MAX_LENGTH,
   type RoleCallFrame,
   type RoleCallDependencyResult,
@@ -20,7 +19,6 @@ import type { ToolApprovalRequest } from "../../ports.js";
 import type { ToolInputDocumentation } from "../../../capabilities/normal-invocation/input-documentation.js";
 import type { ToolInputPropertyModes } from "../../../capabilities/normal-invocation/input-property-modes.js";
 
-export const WORKER_CAPABILITY_ID_MAX_LENGTH = ROLE_CAPABILITY_ID_MAX_LENGTH;
 /** Client-facing capability narration; never an execution objective or payload. */
 export const WORKER_CAPABILITY_INTENT_MAX_LENGTH = 500;
 /** Immutable Worker-only assignment for authoring one capability payload. */
@@ -141,6 +139,8 @@ export type WorkerCapabilityDescriptor = Readonly<{
   runtimePathControlIds?: readonly string[];
   /** Controls selected and frozen with capability identity before refinement. */
   selectionControlIds?: readonly string[];
+  /** Optional allowlist for changes in a repair. Other controls retain their original values. */
+  repairControlIds?: readonly string[];
   /** Native tools can skip a separate controls step when selection is complete. */
   controlsRefinement?: "mechanical_when_complete";
   /** Adapter captures an exact source before single-stage authoring. */
@@ -326,6 +326,8 @@ export type WorkerCapabilityBinding = Readonly<{
   callId: string;
   invocationAttempt: number;
   capabilities: readonly WorkerCapabilityDescriptor[];
+  /** The scope filtered at least one capability from this same authorized catalog. */
+  hasUnassignedCapabilities?: true;
   execute(
     input: Readonly<{
       capabilityId: string;

@@ -11,8 +11,10 @@ import type { ModelGatewayClient } from "../ports.js";
 import { createRequestExecutionScope } from "../request/execution-scope.js";
 import {
   buildSupervisorProcedureGateInput, createSupervisorProcedureGateFormat,
-  parseSupervisorProcedureGateOutput, runSupervisorProcedureGate, SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS,
+  parseSupervisorProcedureGateOutput,
 } from "../steps/supervisor-decision/procedure-gate.js";
+import { runProcedureEntry } from "./support/supervisor-procedure-orchestration-fixture.js";
+import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 import { createMemoryRecallHarness, modelMessages } from "./support/memory-recall-runner.js";
 import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
 import { buildSupervisorDecisionInput } from "../steps/supervisor-decision/input.js";
@@ -23,6 +25,8 @@ afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 const envelope = (decision: unknown) => JSON.stringify({ decision });
 const required = { requiresProcedure: true };
 const answer = { requiresProcedure: false, responseRecommendation: "Give the requested explanation." };
+const response = { action: "respond", responseRecommendation: answer.responseRecommendation };
+const delegation = { action: "invoke_role", roleId: "worker", objective: "Save the supplied content." };
 const methodology = "CONFIGURED_ROUTING_GUIDANCE_SENTINEL";
 
 function fixture(options: {
@@ -30,7 +34,7 @@ function fixture(options: {
   countInputTokens?: ModelGatewayClient["countInputTokens"];
 } = {}) {
   const h = createMemoryRecallHarness({ policy: "supervisor-worker-v1", decide: () => required });
-  const invoke = vi.fn<ModelGatewayClient["invoke"]>(async () => ({ text: envelope(required), meta: {} }));
+  const invoke = vi.fn<ModelGatewayClient["invoke"]>(async () => ({ text: envelope(answer), meta: {} }));
   const invokeRaw = vi.fn<ModelGatewayClient["invokeRaw"]>();
   const store = { list: vi.fn(() => []), read: vi.fn(() => undefined) };
   const request = createRequestExecutionScope({
@@ -90,8 +94,8 @@ test.each([undefined, null, "", "   ", "x".repeat(301), 123])(
       .toEqual({ ok: true, decision: { requiresProcedure: false } });
     const f = fixture();
     f.invoke.mockResolvedValue({ text: envelope(decision), meta: {} });
-    await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic }))
-      .resolves.toEqual({ decision: { requiresProcedure: false }, steeringVersion: 0 });
+    await expect(runProcedureEntry(f.request))
+      .resolves.toEqual({ decision: { action: "respond" }, steeringVersion: 0 });
     expect(f.invoke).toHaveBeenCalledOnce();
   },
 );
@@ -112,7 +116,6 @@ test("projects only instructions and the exact current request when no settled h
   expect(input.modelStep).toBe("supervisor.decision");
   expect(input.context.messages).toHaveLength(2);
   expect(input.context.messages[0]!.role).toBe("system");
-  expect(input.context.messages[0]!.content).toContain(SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS.join("\n"));
   expect(input.context.messages[1]).toEqual({ role: "user", content: f.request.prompt, attachments: f.request.attachments });
   expect(input.context.selectedHistoryMessageIds).toEqual([]);
   expect(input.context.budget.parts.selectedHistoryInputTokens).toBe(0);
@@ -125,16 +128,21 @@ test("projects only instructions and the exact current request when no settled h
   expect(f.getAdapters).not.toHaveBeenCalled();
 });
 
-test.each([required, answer])("invokes the existing decision step and captures the accepted steering version", async (decision) => {
+test.each([required, answer])("routes the fused entry and captures the accepted steering version", async (decision) => {
   const f = fixture();
-  f.invoke.mockResolvedValue({ text: envelope(decision), meta: {} });
-  const expected = buildSupervisorProcedureGateInput(f.request, { diagnostic: f.diagnostic });
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic, boundSteeringVersion: 0 }))
-    .resolves.toEqual({ decision, steeringVersion: 0 });
-  expect(f.invoke).toHaveBeenCalledOnce();
-  expect(f.invoke.mock.calls[0]![0]).toMatchObject({
-    modelStep: "supervisor.decision", messages: expected.context.messages, format: expected.format,
+  f.invoke.mockResolvedValueOnce({ text: envelope(decision), meta: {} });
+  f.invoke.mockResolvedValueOnce({ text: envelope(delegation), meta: {} });
+  await expect(runProcedureEntry(f.request)).resolves.toEqual({
+    decision: decision.requiresProcedure ? delegation : response, steeringVersion: 0,
   });
+  const phases = f.invoke.mock.calls.map(([input]) => supervisorFormatName(input));
+  expect(phases).toEqual(decision.requiresProcedure
+    ? ["supervisor_fused_entry", "supervisor_fused_routing"] : ["supervisor_fused_entry"]);
+  const messages = modelMessages(f.invoke.mock.calls[0]![0]);
+  expect(messages).toEqual([
+    expect.objectContaining({ role: "system" }),
+    { role: "user", content: f.request.prompt, attachments: f.request.attachments },
+  ]);
   expect(f.invokeRaw).not.toHaveBeenCalled();
   expect(f.getAdapters).not.toHaveBeenCalled();
 });
@@ -142,8 +150,8 @@ test.each([required, answer])("invokes the existing decision step and captures t
 test("uses the existing repair flow, then returns only an accepted decision", async () => {
   const f = fixture({ methodology });
   f.invoke.mockResolvedValueOnce({ text: envelope({ requiresProcedure: "true" }), meta: {} });
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic }))
-    .resolves.toEqual({ decision: required, steeringVersion: 0 });
+  await expect(runProcedureEntry(f.request))
+    .resolves.toEqual({ decision: response, steeringVersion: 0 });
   expect(f.invoke).toHaveBeenCalledTimes(2);
   expect(f.invoke.mock.calls[1]![0].modelStep).toBe("supervisor.decision");
   for (const [input] of f.invoke.mock.calls) expect(JSON.stringify(input.messages)).not.toContain(methodology);
@@ -153,14 +161,14 @@ test("uses the existing repair flow, then returns only an accepted decision", as
 test("exhausted malformed output remains a typed failure, never a default boolean", async () => {
   const f = fixture();
   f.invoke.mockResolvedValue({ text: envelope({ requiresProcedure: "false" }), meta: {} });
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic }))
+  await expect(runProcedureEntry(f.request))
     .rejects.toBeInstanceOf(StructuredModelInvalidOutputError);
   expect(f.invoke).toHaveBeenCalledTimes(3);
 });
 
 test("exact retention rejects an oversized input before provider dispatch or compaction", async () => {
   const f = fixture({ capacity: 1500, prompt: "Required input ".repeat(3000) });
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic }))
+  await expect(runProcedureEntry(f.request))
     .rejects.toThrow("request_context_final_envelope_exceeds_window");
   expect(f.invoke).not.toHaveBeenCalled();
   expect(f.invokeRaw).not.toHaveBeenCalled();
@@ -170,7 +178,7 @@ test("provider failures propagate without being interpreted as a gate decision",
   const f = fixture();
   const failure = new Error("fixture_provider_failure");
   f.invoke.mockRejectedValue(failure);
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic })).rejects.toBe(failure);
+  await expect(runProcedureEntry(f.request)).rejects.toBe(failure);
   expect(f.invoke).toHaveBeenCalledOnce();
 });
 
@@ -178,14 +186,17 @@ test("cancellation before invocation never dispatches a model call", async () =>
   const f = fixture();
   const cancelled = new Error("fixture_cancelled");
   f.abortController.abort(cancelled);
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic })).rejects.toBe(cancelled);
+  await expect(runProcedureEntry(f.request)).rejects.toBe(cancelled);
   expect(f.invoke).not.toHaveBeenCalled();
 });
 
 test("a stale bound steering version is rejected before dispatch", async () => {
   const f = fixture();
-  expect(f.requestSteering.append({ steerId: "new-request", text: "Only explain it." }).ok).toBe(true);
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic, boundSteeringVersion: 0 }))
+  f.store.list.mockImplementationOnce(() => {
+    expect(f.requestSteering.append({ steerId: "new-request", text: "Only explain it." }).ok).toBe(true);
+    return [];
+  });
+  await expect(runProcedureEntry(f.request))
     .rejects.toBeInstanceOf(ModelStepSteeringSupersededError);
   expect(f.invoke).not.toHaveBeenCalled();
 });
@@ -196,20 +207,21 @@ test("steering arriving during a bound gate cannot be accepted", async () => {
     expect(f.requestSteering.append({ steerId: "change", text: "Only explain it." }).ok).toBe(true);
     return { text: envelope(required), meta: {} };
   });
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic, boundSteeringVersion: 0 }))
+  await expect(runProcedureEntry(f.request))
     .rejects.toBeInstanceOf(ModelStepSteeringSupersededError);
   expect(f.invoke).toHaveBeenCalledOnce();
 });
 
-test("an unbound gate re-evaluates new steering through the shared invocation lifecycle", async () => {
+test("a fresh Supervisor invocation re-evaluates new steering after a superseded entry", async () => {
   const f = fixture({ methodology });
   f.invoke.mockImplementationOnce(async () => {
     f.requestSteering.append({ steerId: "change", text: "Only explain it." });
     return { text: envelope(required), meta: {} };
   });
   f.invoke.mockResolvedValue({ text: envelope(answer), meta: {} });
-  await expect(runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic }))
-    .resolves.toEqual({ decision: answer, steeringVersion: 1 });
+  await expect(runProcedureEntry(f.request)).rejects.toBeInstanceOf(ModelStepSteeringSupersededError);
+  await expect(runProcedureEntry(f.request))
+    .resolves.toEqual({ decision: response, steeringVersion: 1 });
   expect(f.invoke).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(f.invoke.mock.calls[1]![0].messages)).toContain("Only explain it.");
   for (const [input] of f.invoke.mock.calls) expect(JSON.stringify(input.messages)).not.toContain(methodology);
@@ -229,10 +241,12 @@ test("configured routing guidance cannot consume the gate budget or enter its pr
   expect(resolveConfiguredStepInstructionMetadata({ ...metadataInput, configuredInstructionPolicy: "omit" }))
     .toEqual({ blockCount: 0, characterCount: 0, refs: [], contentHashes: [] });
   expect(resolveConfiguredStepInstructionMetadata(metadataInput)).toMatchObject({ blockCount: 1 });
-  await expect(runSupervisorProcedureGate(configured.request, { diagnostic: configured.diagnostic }))
-    .resolves.toEqual({ decision: required, steeringVersion: 0 });
+  await expect(runProcedureEntry(configured.request))
+    .resolves.toEqual({ decision: response, steeringVersion: 0 });
   expect(configured.invoke).toHaveBeenCalledOnce();
-  expect(configured.invoke.mock.calls[0]![0].messages).toEqual(plainInput.context.messages);
+  await runProcedureEntry(plain.request);
+  expect(configured.invoke.mock.calls[0]![0].messages).toEqual(plain.invoke.mock.calls[0]![0].messages);
+  expect(JSON.stringify(configured.invoke.mock.calls[0]![0].messages)).not.toContain(methodology);
   expect(configured.invokeRaw).not.toHaveBeenCalled();
 });
 
@@ -246,7 +260,7 @@ test("provider token counting sees the same isolated gate envelope as dispatch",
     };
   });
   const f = fixture({ methodology, countInputTokens });
-  await runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic });
+  await runProcedureEntry(f.request);
   expect(countInputTokens).toHaveBeenCalledOnce();
   expect(countInputTokens.mock.calls[0]![0].messages).toEqual(f.invoke.mock.calls[0]![0].messages);
   expect(JSON.stringify(countInputTokens.mock.calls[0]![0].messages)).not.toContain(methodology);
@@ -256,7 +270,7 @@ test.each([
   ["delegation", buildSupervisorDelegationInput], ["legacy routing", buildSupervisorDecisionInput],
 ] as const)("keeps configured guidance and its reserve in %s after the isolated gate", async (_phase, buildInput) => {
   const f = fixture({ methodology });
-  await runSupervisorProcedureGate(f.request, { diagnostic: f.diagnostic });
+  await runProcedureEntry(f.request);
   const input = buildInput(f.request, {
     diagnostic: f.diagnostic, toolResults: { sourceRevision: 0, results: [] }, allowedRoleIds: ["worker"],
   });

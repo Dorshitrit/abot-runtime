@@ -60,7 +60,7 @@ export function projectSupervisorProcedureEntry(
 
 function hasProcedureDelegate(options: ProcedureEntryOptions): boolean {
   const roles = options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS;
-  return roles.some((role) => role === "worker" || role === "planner");
+  return roles.includes("worker");
 }
 
 export function canRecallSupervisorMemory(

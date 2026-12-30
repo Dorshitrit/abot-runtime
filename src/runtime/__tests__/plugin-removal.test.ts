@@ -17,7 +17,7 @@ test("removes the installer-owned directory only after disable and activation, p
   expect(before.plugins.find((p) => p.id === f.input.pluginId)?.removable).toBe(
     true,
   );
-  expect(before.plugins.find((p) => p.id === "system-probe")?.removable).toBe(
+  expect(before.plugins.find((p) => p.id === "local-search")?.removable).toBe(
     false,
   );
   const result = await removeRuntimePlugin(f, f.input);
@@ -161,7 +161,7 @@ test.each(["receipt", "folder", "parent"])(
   },
 );
 
-test.each(["system-probe", "../plugins", "missing"])(
+test.each(["local-search", "../plugins", "missing"])(
   "built-in or unknown target %s is never removed",
   async (pluginId) => {
     const f = await installedRemovalFixture();

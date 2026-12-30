@@ -29,6 +29,11 @@ it("binds requests to a local browser, bounded selections and explicit confirmat
   const points = await fetch(root + query);
   expect(points.status).toBe(200); expect(points.headers.get("cache-control")).toBe("private, no-store");
   expect(service.list).toHaveBeenCalledWith("dev", "chat");
+  const work = origin + "/agents/work-folder-restore-points";
+  expect((await fetch(work + query)).status).toBe(400);
+  expect((await fetch(root + query + "&agentId=abot")).status).toBe(400);
+  expect((await fetch(work + query + "&agentId=abot")).status).toBe(200);
+  expect(service.list).toHaveBeenLastCalledWith("dev", "chat", "abot");
   expect((await fetch(root + "/files" + query + "&pointId=point")).status).toBe(200);
   expect((await fetch(root + "/files" + query + "&pointId=point&path=foo")).status).toBe(400);
   expect((await post("preview", { pointId: "point", fileIds: ["one"] })).status).toBe(200);

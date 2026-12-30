@@ -48,7 +48,7 @@ function workerProvider(
 
 describe("manifest-derived ordinary invocation registry", () => {
   test("projects the configured plugin catalog without a second tool list", () => {
-    const config = loadPublicRuntimeConfig(["system-probe", "web"]);
+    const config = loadPublicRuntimeConfig(["memory", "web"]);
     const plugins = loadConfiguredRuntimePlugins(config);
     const manifestOperations = plugins
       .flatMap((plugin) => plugin.capabilities)

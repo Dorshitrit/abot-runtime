@@ -19,11 +19,15 @@ function hasPreviewFile(file) {
   return file.patch === undefined || typeof file.patch === "string";
 }
 
-export function createProjectRestoreRequests({ requestApi }) {
+export function createProjectRestoreRequests({ requestApi, getConfig }) {
   function path(input, action = "", pointId) {
+    if (getConfig && getConfig()?.backend !== "runtime") throw new Error("Restore points require the local Runtime backend.");
     const query = new URLSearchParams({ environment: input.environmentId, sessionId: input.sessionId });
     if (pointId) query.set("pointId", pointId);
-    return "/chat/project-changes/restore-points" + action + "?" + query;
+    if (input.agentId === undefined) return "/chat/project-changes/restore-points" + action + "?" + query;
+    if (!hasIdentifier(input.agentId)) throw new Error("Choose an Agent work session.");
+    query.set("agentId", input.agentId);
+    return "/agents/work-folder-restore-points" + action + "?" + query;
   }
   async function loadRestorePoints(input) {
     const data = await requestApi(path(input), { signal: input.signal });

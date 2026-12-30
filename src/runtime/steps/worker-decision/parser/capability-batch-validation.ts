@@ -1,3 +1,4 @@
+import { canBatchDelegatedOperation } from "../../../capabilities/core-tool-contracts.js";
 import type { WorkerDecisionValidationIssue } from "../contracts.js";
 import { workerCapabilityBatchExecutionSlotId } from "../format.js";
 import { normalizeWorkerCapabilityIntent } from "./accepted-decision.js";
@@ -35,6 +36,7 @@ export function validateCapabilityBatchDecision(
     return {};
   }
 
+  const availableCapabilities = context.availableCapabilities.filter(canBatchDelegatedOperation);
   const acceptedBatchInvocations: AcceptedCapabilityInvocation[] = [];
   invocations.forEach((input, index) => {
     const pendingSlotId = capabilityBatchPendingSlotId(context, index);
@@ -56,7 +58,7 @@ export function validateCapabilityBatchDecision(
         includesActionKey: false,
         executionRequiresPendingInvocation: false,
         decisionPhase: context.decisionPhase,
-        availableCapabilities: context.availableCapabilities,
+        availableCapabilities,
         pendingInvocation,
         pendingSlotId,
       },

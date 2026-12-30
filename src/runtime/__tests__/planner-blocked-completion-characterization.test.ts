@@ -15,7 +15,6 @@ import {
   configureDebugLogger,
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
-import { projectPlannerDecisionPlanContext } from "../steps/planner-decision/index.js";
 import { buildSupervisorContinuationPart } from "../steps/supervisor-decision/resume.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -55,7 +54,7 @@ async function commit(
   return result;
 }
 
-describe("Planner blocked-result handoff", () => {
+describe("Historical Planner blocked-result handoff", () => {
   test("preserves blocked work through a normal Planner return without finalizing the request", async () => {
     const ledger = createLedger();
     await commit(ledger, { authority: "runtime", type: "create_root" });
@@ -96,11 +95,6 @@ describe("Planner blocked-result handoff", () => {
       summary: "The bounded result could not be produced.",
     });
     const blockedHead = ledger.current();
-    const plannerCall = blockedHead.state.calls.find(
-      ({ callId }) => callId === "call-2",
-    );
-    if (!plannerCall) throw new Error("planner_call_missing");
-
     expect(blockedHead.state.plans[0]?.itemStates).toEqual([
       {
         itemId: "plan-call-2-item-1",
@@ -108,9 +102,6 @@ describe("Planner blocked-result handoff", () => {
         childCallId: "call-3",
       },
     ]);
-    expect(projectPlannerDecisionPlanContext({ ledger, call: plannerCall }))
-      .toMatchObject({ mode: "extend", existingItemCount: 1 });
-
     const returned = await commit(ledger, {
       authority: "runtime",
       type: "return_child",

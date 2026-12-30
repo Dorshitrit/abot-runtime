@@ -4,6 +4,7 @@ import { deliverPluginTextResult, failureResult, type ToolExecutionContext,
   type ToolImplementationOutput } from "../../../src/plugin-sdk/index.js";
 import { SYSTEM_OUTPUT_CAPABILITY, SYSTEM_OUTPUT_CHUNK_BYTES, readSystemOutputTransfer,
   type ComputerAccessConnection, type HostOperation } from "../../../src/plugin-sdk/computer-access.js";
+import { withCommandStreams } from "./command-output-presentation.js";
 import type { SystemRequestRoute } from "./request-target-snapshot.js";
 
 type CompanionRoute = Extract<SystemRequestRoute, { kind: "companion" }>;
@@ -36,23 +37,44 @@ export async function executeCompanionCommand(input: {
     ? { ...captured, data: { ...captured.data, changeSetLocation: "companion",
       eventMeta: {sandboxFiles: {source: "companion", temporary: false, hostId: route.hostId,
         connectionId: route.connectionId, changeSetId: captured.data.changeSetId}} } } : captured;
-  if (!receipt.data?.outputTransfer && !receipt.ok) return receipt;
+  const settled = withoutTransferMetadata(receipt);
+  if (!receipt.data?.outputTransfer && !receipt.ok) return settled;
   let transfer: Transfer | undefined;
   try {
     transfer = readSystemOutputTransfer(receipt.data?.outputTransfer);
     const stdout = await readStream(call, transfer, "stdout", context?.abortSignal);
-    const stderr = await readStream(call, transfer, "stderr", context?.abortSignal);
-    const { outputTransfer: _transfer, ...data } = receipt.data ?? {};
-    const delivered = deliverPluginTextResult({ ...receipt, stdout, stderr: stderr || receipt.stderr,
-      data: { ...data, outputDelivery: "complete", summaryOmittedChars: { stdout: stdout.length, stderr: stderr.length } },
-    }, ["stdout", "stderr"], context?.resultBudget);
-    if (delivered.errorCode === "plugin_result_too_large") return transferFailure(receipt, context);
+    const capturedStderr = await readStream(call, transfer, "stderr", context?.abortSignal);
+    const stderr = capturedStderr || settled.stderr || "";
+    const output = withCommandStreams({
+      ...settled,
+      data: { ...settled.data, outputDelivery: "complete" },
+    }, stdout, stderr);
+    const delivered = deliverPluginTextResult(output, ["stdout", "stderr"], context?.resultBudget);
+    if (delivered.errorCode === "plugin_result_too_large") return transferFailure(settled, context);
     return delivered;
   } catch {
-    return transferFailure(receipt, context);
+    return transferFailure(settled, context);
   } finally {
     if (transfer) await call("system_command_output_close", { captureId: transfer.id }, AbortSignal.timeout(3_000)).catch(() => undefined);
   }
+}
+
+/** The original transfer stays private to the reader and the Companion's disk receipt. */
+function withoutTransferMetadata(receipt: ToolImplementationOutput): ToolImplementationOutput {
+  if (!receipt.data) return receipt;
+  const { outputTransfer, ...data } = receipt.data;
+  const capture = data.outputCapture;
+  if (hasCaptureDigests(capture)) {
+    const { stdoutSha256: _stdout, stderrSha256: _stderr, ...metadata } = capture;
+    data.outputCapture = metadata;
+    return { ...receipt, data };
+  }
+  return outputTransfer === undefined ? receipt : { ...receipt, data };
+}
+
+function hasCaptureDigests(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.hasOwn(value, "stdoutSha256") || Object.hasOwn(value, "stderrSha256");
 }
 
 async function readStream(call: HostCall, transfer: Transfer, stream: "stdout" | "stderr", signal?: AbortSignal): Promise<string> {

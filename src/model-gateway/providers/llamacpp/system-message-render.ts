@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isPlainObject } from "../../structured-output/format-contract.js";
-import { readLlamaCppRenderResponse } from "./system-message-render-response.js";
+import { isProviderConnectionFailure } from "../connection-failure.js";
+import { LlamaCppRenderError, readLlamaCppRenderResponse } from "./system-message-render-response.js";
 
 import {
   describeLlamaCppMarkerMismatch, describeLlamaCppMissingToolNames,
@@ -144,8 +145,11 @@ export async function inspectLlamaCppSystemMessageRender(params: ProbeParams): P
       outcome: signal?.aborted ? "aborted" : "error", reason: signal?.aborted ? "aborted" : "render_error", httpStatus,
     }));
     signal?.throwIfAborted();
-    if (error instanceof SyntaxError) throw new Error("llamacpp_system_message_render_invalid_response");
-    if (error instanceof Error && /^llamacpp_system_message_render_(http_\d{3}|invalid_response|response_too_large)$/.test(error.message)) throw error;
-    throw new Error("llamacpp_system_message_render_unavailable");
+    if (error instanceof LlamaCppRenderError) throw error;
+    if (error instanceof SyntaxError) throw new LlamaCppRenderError("invalid_response");
+    if (isProviderConnectionFailure(error)) {
+      throw new LlamaCppRenderError("unavailable", { provider: "llamacpp", code: "provider_unreachable" });
+    }
+    throw new LlamaCppRenderError("unavailable");
   }
 }

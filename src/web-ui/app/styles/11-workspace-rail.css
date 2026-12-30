@@ -1,10 +1,10 @@
 /* The shell, drawers and floating Spark panel all use the same width. */
 :root {
-  --workspace-rail-width: 218px;
-  --rail-inset: 14px;
-  --rail-button-height: clamp(32px, 5.2dvh - 12px, 45px);
-  --rail-brand-height: 75px;
-  --rail-group-gap: 20px;
+  --workspace-rail-width: 233px;
+  --rail-inset: 15px;
+  --rail-button-height: clamp(32px, 5.2dvh - 12px, 40px);
+  --rail-brand-height: 83px;
+  --rail-group-gap: 21px;
 }
 
 @media (max-width: 1330px) {
@@ -38,9 +38,9 @@
   align-items: center;
   width: var(--workspace-rail-width);
   height: 100dvh;
-  padding: 0 var(--rail-inset) 17px;
+  padding: 0 var(--rail-inset) 19px;
   border-right: 1px solid var(--line);
-  background: color-mix(in srgb, var(--bg), var(--panel));
+  background: var(--panel);
 }
 
 .workspace-brand {
@@ -54,8 +54,35 @@
 
 .workspace-brand img {
   display: block;
-  width: 33px;
-  height: 33px;
+  width: 34px;
+  height: 34px;
+}
+
+.workspace-rail .workspace-brand .product-site-link {
+  font-size: 1.4375rem;
+  font-weight: 620;
+  color: var(--text-strong);
+  letter-spacing: -.05em;
+  line-height: 1.2;
+}
+.workspace-brand .product-site-link span {
+  margin-block-start: -8px;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+}
+.workspace-brand [data-rail-toggle] {
+  display: grid;
+  place-items: center;
+  margin-inline: auto -5px;
+  padding: 0;
+  min-width: 34px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+.workspace-brand [data-rail-toggle]:hover {
+  color: var(--text-strong);
+  background: var(--control-bg-hover);
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -83,16 +110,19 @@
 
 .rail-group-title {
   flex: none;
-  margin: var(--rail-group-gap) 13px 9px;
+  display: flex;
+  align-items: center;
+  min-height: 29px;
+  margin: var(--rail-group-gap) 12px 3px;
   color: var(--muted-2);
   font-size: 0.65625rem;
   font-weight: 600;
-  letter-spacing: .12em;
+  letter-spacing: .13em;
   line-height: 1.45;
   text-transform: uppercase;
 }
 
-.rail-group-title:first-child { margin-top: 11px; }
+.rail-group-title:first-child { margin-top: 0; }
 .rail-spacer { flex: 1; }
 
 .workspace-rail button:is(.rail-button, .spark-launcher) {
@@ -108,7 +138,7 @@
   padding: 0 12px;
   gap: 13px;
   border-color: transparent;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
   color: color-mix(in srgb, var(--muted) 60%, var(--text-strong));
   box-shadow: none;
@@ -154,7 +184,6 @@
 }
 
 .workspace-rail .rail-icon .spark-orbit { width: 20px; height: 20px; }
-.workspace-rail .rail-icon-studio { color: var(--accent); }
 
 .rail-button > .rail-button-label {
   display: block;
@@ -162,8 +191,9 @@
   overflow: hidden;
   color: currentColor;
   font-size: var(--font-size-lg);
-  font-weight: 400;
+  font-weight: 420;
   line-height: 1.4;
+  letter-spacing: -.009em;
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;
@@ -186,7 +216,7 @@
   position: relative;
   flex: none;
   width: 100%;
-  margin-top: 9px;
+  margin-top: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
@@ -256,6 +286,24 @@
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* Keep the independent, draggable Spark chat launcher next to the picker. */
+@media (min-width: 761px) {
+  :root:not([data-navigation="icons"]) .workspace-rail .spark-rail-launcher {
+    position: absolute;
+    bottom: 20px;
+    right: var(--rail-inset);
+    width: var(--rail-button-height);
+    padding: 0;
+    border: 0;
+  }
+  .workspace-rail .spark-rail-launcher .spark-launcher { padding: 0; justify-content: center; }
+  .workspace-rail .spark-launcher-label { display: none; }
+  :root:not([data-navigation="icons"]) .workspace-rail:has(.spark-rail-launcher:not([hidden]) > .spark-launcher:not([hidden])) .rail-runtime {
+    align-self: start;
+    width: calc(100% - var(--rail-button-height) - 8px);
+  }
 }
 
 /* A single horizontal row adapts to the available destinations on mobile. */

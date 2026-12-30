@@ -16,7 +16,9 @@ export type PreparedNpm = Awaited<ReturnType<typeof prepareSandboxNpmDependencie
 export async function sendGuestInput(
   output: Writable, workspace: PreparedWorkspace, npm: PreparedNpm | undefined, request: IsolatedExecution,
 ): Promise<void> {
-  await writeFrame(output, { type: "start", version: 1, command: request.command,
+  // Older guests must reject input-bearing commands instead of running them with EOF.
+  const input = request.stdin === undefined ? {version: 1} : {version: 2, stdin: request.stdin};
+  await writeFrame(output, { type: "start", ...input, command: request.command,
     cwd: request.relativeCwd, timeoutMs: request.timeoutMs, ...(request.trackProjectMutations ? {trackProjectMutations: true} : {}) });
   for (const path of workspace.baseline.directories.keys()) {
     request.signal.throwIfAborted();

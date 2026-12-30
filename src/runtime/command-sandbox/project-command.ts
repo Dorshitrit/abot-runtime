@@ -57,7 +57,10 @@ export async function prepareCommandProject(target: CommandProjectTarget, host: 
     }
     if (!await isCurrentWritebackSource(expected, host)) throw new Error("sandbox_project_source_changed");
     await request?.assertSessionLive?.();
-    const {appliedPaths, directoriesChanged} = await syncWorkspace(source, workspace.baseline, output, directories, scratch, signal);
+    const workFolder = isAgentWorkSource(expected) ? {
+      ...request, source: expected, runtimeDir: dirname(host.stateDir), protectedPaths: host.protectedPaths,
+    } : undefined;
+    const {appliedPaths, directoriesChanged} = await syncWorkspace(source, workspace.baseline, output, directories, scratch, signal, workFolder);
     return {appliedPaths, ...(appliedPaths.size ? {appliedFiles: appliedPaths.size} : {}),
       ...(directoriesChanged ? {directoriesChanged: true} : {})};
   }

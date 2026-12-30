@@ -1,4 +1,5 @@
 import { toolMediaSafeError, toolMediaSafeMessage } from "../../observability/tool-media-privacy.js";
+import { providerHttpFailure } from "../http-failure.js";
 import { observeParameterOmissions } from "../parameter-issues.js";
 import type {
   ModelProviderInputTokenCountParams,
@@ -6,7 +7,7 @@ import type {
 } from "../contracts.js";
 import { createProviderEnvelopeFingerprint } from "../envelope-budget.js";
 import { prepareLlamaCppSystemMessages } from "./system-message-packing.js";
-import { resolveLlamaCppProviderSettings } from "./settings.js";
+import { llamaCppSettingsFailure, resolveLlamaCppProviderSettings } from "./settings.js";
 
 function readLlamaCppInputTokenCount(value: unknown): number | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -29,6 +30,7 @@ export async function countLlamaCppInputTokens(
     return {
       kind: "error",
       statusCode: 500,
+      presentation: llamaCppSettingsFailure(error),
       message: toolMediaSafeMessage(
         error instanceof Error ? error.message : "llamacpp_configuration_invalid",
         params.requestBody,
@@ -50,6 +52,7 @@ export async function countLlamaCppInputTokens(
     return {
       kind: "error",
       statusCode: response.status || 502,
+      presentation: providerHttpFailure("llamacpp", response.status, message),
       message: toolMediaSafeMessage(message || "llamacpp input token count error", params.requestBody),
     };
   }
@@ -62,6 +65,7 @@ export async function countLlamaCppInputTokens(
     return {
       kind: "error",
       statusCode: 502,
+      presentation: { provider: "llamacpp", code: "invalid_provider_response" },
       message: "llamacpp input token count response invalid",
     };
   }

@@ -128,17 +128,18 @@ export async function createExecApprovalFixture(disabled = false) {
       mode: ToolPermissionMode;
       approval?: ToolApprovalController;
       commandCount?: number;
+      commands?: readonly ApprovalScriptAction["controls"][];
       ordinary?: boolean;
     }) {
+      const commands = options.commands ?? EXEC_APPROVAL_COMMANDS.slice(0, options.commandCount ?? 1)
+        .map((command, index) => index === 0 ? {command} : {command, cwd: null});
       const actions: readonly ApprovalScriptAction[] = options.ordinary
         ? [{ capabilityId: "read_approval_fixture", controls: {} }]
-        : EXEC_APPROVAL_COMMANDS.slice(0, options.commandCount ?? 1).map(
-            (command, index) => ({
-              capabilityId: "execute_command",
-              operationObjective: "Perform the exact fixture action.",
-              controls: index === 0 ? { command } : { command, cwd: null },
-            }),
-          );
+        : commands.map(controls => ({
+            capabilityId: "execute_command",
+            operationObjective: "Perform the exact fixture action.",
+            controls,
+          }));
       const model = createExecApprovalScript(
         options.policy,
         actions,

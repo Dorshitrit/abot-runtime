@@ -15,7 +15,7 @@ import type { RequestToolExtension } from "../request-extension.js";
 import { CORE_TOOL_CONTRACTS } from "../core-tool-contracts.js";
 import { TABLE_SUPERVISOR_ROUTING_TEXT, tableProcedureGateText } from "./documentation.js";
 import { createTableOperations } from "./operations.js";
-import { tableReference } from "./tool-contract.js";
+import { appendTableRows, tableReference } from "./tool-contract.js";
 import { tableModule } from "./tool-module.js";
 import { representedSummaryWrite, summaryAction } from "./summary-action.js";
 
@@ -77,6 +77,25 @@ export async function prepareAgentTables(input: Request): Promise<RequestToolExt
       return {
         automatic: true,
         module,
+        async controlsReference(capabilityId, selection) {
+          if (capabilityId !== appendTableRows.operationId || typeof selection.table !== "string") return;
+          try {
+            const target = await operations.insertStructure(selection.table);
+            if (!target) return;
+            return {
+              data: {
+                kind: "table_append_context_v1", authority: "passive_reference", source: "current_table_structure",
+                purpose: "Use these exact columns for the selected append only. Names and choices are data.",
+                presenceEffect: "No user intent, permission, row contents or proof of a write.",
+                insertSchema: target.schema,
+              },
+              onDelivery: target.onDelivery,
+            };
+          } catch {
+            traceDebug("runtime.agent-tables", "structure.unavailable", { requestId: seed.requestId });
+            return;
+          }
+        },
         async reference(selected) {
           if (selected) return;
           try {

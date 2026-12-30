@@ -1,5 +1,6 @@
 import { buildRuntimeFilesystemScopeMessage } from "../../../context/runtime-filesystem-scope.js";
 import { buildRequestTemporalContextMessage } from "../../../context/request-temporal-context.js";
+import { workerAttachmentReferences } from "../../../context/chat-attachment-reference.js";
 import {
   buildRequestSourceMessage,
   projectRequestSource,
@@ -113,6 +114,7 @@ export function prepareWorkerReferenceContext(
   });
   const baseReferenceMessages = Object.freeze([
     ...coreSkillReadMessages,
+    ...workerAttachmentReferences(request.attachmentContext, session.capabilitySelection),
     ...(filesystemMessage ? [filesystemMessage] : []),
     ...(request.temporalContext
       ? [buildRequestTemporalContextMessage(request.temporalContext)]

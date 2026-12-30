@@ -3,7 +3,7 @@ import type { AgentApplicationService, AgentPollRunner } from "./application-con
 
 export type AgentScheduleInput = Readonly<{
   id: string; agentId: string; title: string; text: string; startAt: string;
-  intervalMs: number | null; maxOccurrences: number; limits: AgentMissionLimits;
+  intervalMs: number | null; maxOccurrences: number; limits?: AgentMissionLimits | null;
 }>;
 export type AgentScheduleUpdate = Omit<AgentScheduleInput, "id" | "agentId">;
 export type AgentScheduleBinding = Readonly<{
@@ -15,12 +15,12 @@ export type AgentScheduleOccurrence = Readonly<{
   status: "claimed" | "accepted" | "skipped" | "unknown";
   reason: string; missionId: string | null; createdAt: string; binding: AgentScheduleBinding;
 }>;
-export type AgentScheduleRecord = AgentScheduleInput & Readonly<{
+export type AgentScheduleRecord = Required<AgentScheduleInput> & Readonly<{
   revision: number; binding: AgentScheduleBinding;
   status: "active" | "completed" | "cancelled" | "awaiting_user_decision";
   nextRunAt: string | null; occurrences: readonly AgentScheduleOccurrence[];
 }>;
-export type AgentScheduleState = { schemaVersion: 2; revision: number; schedules: AgentScheduleRecord[] };
+export type AgentScheduleState = { schemaVersion: 3; revision: number; schedules: AgentScheduleRecord[] };
 export type AgentScheduleService = Readonly<{
   list(agentId?: string): Promise<readonly AgentScheduleRecord[]>;
   create(input: AgentScheduleInput): Promise<AgentScheduleRecord>;

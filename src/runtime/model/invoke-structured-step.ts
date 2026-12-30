@@ -3,7 +3,6 @@ import type {
   ModelGatewayJsonSchemaFormat,
   ModelStructuredOutputRepair,
 } from "../../model-gateway/types.js";
-import type { RequestSteeringSnapshot } from "../request/request-steering.js";
 import type { ModelStep } from "../../shared/model-steps.js";
 import type { ConfiguredStepInstructionPolicy } from "../config/runner/step-instructions.js";
 import { traceDebug } from "../observability/debug-logger.js";
@@ -87,7 +86,6 @@ export async function invokeStructuredModelStep<T>(params: {
   createInvocationTailMessages?: () => readonly ChatMessage[];
   timeoutReason: string;
   boundSteeringVersion?: number;
-  callerSteering?: RequestSteeringSnapshot;
   invalidOutputReason: string;
   contextRetention?: "exact";
   configuredInstructionPolicy?: ConfiguredStepInstructionPolicy;
@@ -96,6 +94,12 @@ export async function invokeStructuredModelStep<T>(params: {
   takeControlsTimeoutRetry?: () => boolean;
   takeOutputRetry?: () => boolean;
   contextCompaction?: ModelStepContextCompactionController;
+  /** The owner may withdraw an option between retries. Re-admit its instructions
+   * and schema together without resetting the attempt or timeout budgets. */
+  refreshRepairInput?: () => Promise<Readonly<{
+    format: ModelGatewayJsonSchemaFormat;
+    messages: ChatMessage[];
+  }> | undefined>;
   /** Called only after an output that violated the schema; the next attempt alone uses the result. */
   resolveRepairFormat?: (
     rejectedOutput: string,
@@ -115,7 +119,8 @@ export async function invokeStructuredModelStep<T>(params: {
     return available && (params.takeControlsTimeoutRetry?.() ?? true);
   };
   const takeOutputRetry = params.takeOutputRetry ?? createOutputRetryClaim();
-  let messages = params.messages;
+  let baseInput: Pick<typeof params, "messages" | "format"> = params;
+  let messages = baseInput.messages;
   let previousRejectedOutput: string | undefined;
   let structuredOutputRepair: ModelStructuredOutputRepair | undefined;
   let attemptFormat = params.format;
@@ -138,7 +143,6 @@ export async function invokeStructuredModelStep<T>(params: {
         ? { promptCacheBoundaryBeforeMessage: params.promptCacheBoundaryBeforeMessage } : {}),
       timeoutReason: params.timeoutReason,
       boundSteeringVersion: params.boundSteeringVersion,
-      ...(params.callerSteering ? { callerSteering: params.callerSteering } : {}),
       format: attemptFormat,
       ...(params.streamRepetition ? { streamRepetition: params.streamRepetition } : {}),
       takeOutputRetry,
@@ -231,13 +235,14 @@ export async function invokeStructuredModelStep<T>(params: {
     const deliveredVariant = variant?.wasDelivered() ? variant : undefined;
     const checkpoint = params.contextCompaction?.checkpointVariant;
     const deliveredCheckpoint = checkpoint?.wasDelivered() ? checkpoint.format(!!deliveredVariant) : undefined;
-    structuredOutputRepair = resolveStructuredOutputRepair(attempt.rejectedOutput, deliveredCheckpoint ?? deliveredVariant?.format ?? params.format);
+    structuredOutputRepair = resolveStructuredOutputRepair(attempt.rejectedOutput, deliveredCheckpoint ?? deliveredVariant?.format ?? baseInput.format);
+    if (params.refreshRepairInput) baseInput = (await params.refreshRepairInput()) ?? baseInput;
     const repair = structuredOutputRepair === "json_schema_violation" ? params.resolveRepairFormat : undefined;
-    const baseRepair = repair?.(attempt.rejectedOutput, params.format);
+    const baseRepair = repair?.(attempt.rejectedOutput, baseInput.format);
     const variantRepair = variant && repair?.(attempt.rejectedOutput, variant.format);
     const repairFormat = deliveredCheckpoint ? repair?.(attempt.rejectedOutput, deliveredCheckpoint)
       : deliveredVariant ? variantRepair : baseRepair;
-    attemptFormat = baseRepair ? { ...params.format, enforceableSubsets: baseRepair.subsets } : params.format;
+    attemptFormat = baseRepair ? { ...baseInput.format, enforceableSubsets: baseRepair.subsets } : baseInput.format;
     attemptCompaction = withOptionalRepair(params.contextCompaction, variantRepair);
     if (checkpoint && repair && attemptCompaction) {
       const rejected = attempt.rejectedOutput;
@@ -269,7 +274,7 @@ export async function invokeStructuredModelStep<T>(params: {
     });
     previousRejectedOutput = attempt.rejectedOutput;
     messages = buildModelRepairAttemptMessages(
-      params.messages, repairHint, params.promptCacheBoundaryBeforeMessage, attempt.repairReference,
+      baseInput.messages, repairHint, params.promptCacheBoundaryBeforeMessage, attempt.repairReference,
     );
   }
 

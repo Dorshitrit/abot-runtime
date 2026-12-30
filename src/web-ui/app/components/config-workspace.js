@@ -101,6 +101,7 @@ export function createConfigWorkspace({
   const workspaceView = createConfigWorkspaceView({
     toolSandboxClient,
     modelPluginViewState,
+    onModelEditorOpen: () => parameterPreview.refreshOnOpen(),
     onNavigationChange: () => {
       navigationRevision += 1;
       onNavigationChange();

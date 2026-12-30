@@ -82,11 +82,33 @@ function schemaColumns(table: TableView, input: Fields) {
   });
 }
 
+export function isInsertOnly(operation: string, input: unknown) {
+  return operation === "rows" && !!input && typeof input === "object" && Object.hasOwn(input, "insert") &&
+    !Object.hasOwn(input, "update") && !Object.hasOwn(input, "delete");
+}
+
+function decodeAppendRows(table: TableView, raw: unknown) {
+  if (typeof raw === "string") {
+    const numeric = new Set(table.columns.filter(column => column.type === "number").map(column => column.name));
+    try {
+      return JSON.parse(raw, (key: string, value: unknown, context?: { source?: string }) => {
+        if (typeof value !== "number" || !numeric.has(key)) return value;
+        // Keep the original token even when the numeric value rounded to a safe integer.
+        if (context?.source) return context.source;
+        throw new TableError("invalid_value", "Use decimal strings for number columns.");
+      }) as unknown;
+    } catch (error) {
+      if (error instanceof TableError) throw error;
+    }
+  }
+  throw new TableError("invalid_table_arguments", "Supply rowsJson as a JSON array encoded in a string.");
+}
+
 function tableChange(operation: string, table: TableView, input: Fields, refs: TableReferences) {
-  if (operation === "rows" && Object.hasOwn(input, "insert") &&
-      !Object.hasOwn(input, "update") && !Object.hasOwn(input, "delete")) {
+  if (operation === "append" || isInsertOnly(operation, input)) {
     refs.requireInsert(table);
-    return rowActions(table, input, refs);
+    const rows = operation === "append" ? { insert: decodeAppendRows(table, input.insert) } : input;
+    return rowActions(table, rows, refs);
   }
   refs.requireTable(table, operation !== "rows");
   if (operation === "rows") return rowActions(table, input, refs);
@@ -98,6 +120,7 @@ function tableChange(operation: string, table: TableView, input: Fields, refs: T
 }
 
 const editable = {
+  append: ["table", "insert"],
   rows: ["table", "insert", "update", "delete"],
   schema: ["table", "name", "description", "columns", "drop", "order"],
   delete: ["table"],

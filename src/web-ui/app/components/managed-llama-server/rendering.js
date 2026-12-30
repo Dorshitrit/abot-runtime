@@ -1,4 +1,5 @@
 import { escapeAttribute as attr, escapeHtml as html } from "../../lib/text-format.js";
+import { canInstallEngine, engineInstallLabel, hasEngineUpdate, renderEngineUpdate } from "./engine-update.js";
 
 export const defaultServerSettings = () => ({ startup: "manual", port: 8080, sleepIdleSeconds: 60,
   maxLoadedModels: 2, models: [], embedding: null });
@@ -31,6 +32,18 @@ function hasEmptyOllamaDiscovery(state) {
   if (state.skipped.length) return false;
   return state.candidates.length === 0;
 }
+function renderEngineInstall(server, busy, action) {
+  const release = server?.release;
+  const updating = hasEngineUpdate(server, release);
+  if (server?.installation === "installed" && !updating) {
+    return release?.tag ? `<p class="runtime-setup-feedback">Installed engine · llama.cpp ${html(release.tag)}</p>` : "";
+  }
+  const message = updating ? renderEngineUpdate(server, release)
+    : '<p class="runtime-setup-feedback">Install the engine once. Models stay on your computer and are never downloaded by this setup.</p>';
+  const details = release ? `<details data-llama-section="download"><summary>Engine download</summary><p>${html(release.tag)} · ${html(release.name)} · ${html(release.size)} bytes</p></details>` : "";
+  const blocked = busy || !canInstallEngine(server, release);
+  return message + details + action("install", engineInstallLabel(server, release, busy), blocked);
+}
 export function renderServerDialog(state) {
   const server = state.server, settings = state.draft;
   const busy = state.busy || server?.busy;
@@ -43,7 +56,7 @@ export function renderServerDialog(state) {
     <div class="runtime-setup-content"><p class="runtime-setup-feedback" role="status">${html(serverDescription(server))}</p>
     <p class="runtime-setup-feedback">ABot owns this server. Closing this window keeps it running; stopping ABot stops it and its model processes.</p>
     ${server?.legacyOwnsProcess ? '<p class="runtime-setup-feedback">The earlier single-model engine is still running.</p>' + action("stop-legacy", "Stop earlier managed engine", busy) : ""}
-    ${server?.installation !== "installed" ? `<p class="runtime-setup-feedback">Install the engine once. Models stay on your computer and are never downloaded by this setup.</p>${server?.release ? `<details data-llama-section="download"><summary>Engine download</summary><p>${html(server.release.tag)} · ${html(server.release.name)} · ${html(server.release.size)} bytes</p></details>` : ""}${action("install", busy === "install" ? "Installing…" : "Download and install engine", busy || running || server?.legacyOwnsProcess || server?.supported === false)}` : ""}
+    ${renderEngineInstall(server, busy, action)}
     <fieldset class="llama-server-settings"${disable(locked)}><legend>Server settings</legend><div class="llama-server-fields">
       <label class="runtime-setup-field"><span>When to start</span><select data-llama-field="startup"><option value="manual"${settings.startup === "manual" ? " selected" : ""}>Start manually</option><option value="with-abot"${settings.startup === "with-abot" ? " selected" : ""}>Start with ABot</option></select></label>
       ${input("port", "Chat server port", settings.port, "number", 'min="1024" max="65535"')}

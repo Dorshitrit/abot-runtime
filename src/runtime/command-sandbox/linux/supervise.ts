@@ -29,7 +29,7 @@ export function confirmedExit(status: string, code: number | null): boolean {
 }
 
 export function superviseLinuxChild(child: ChildProcess, deadline: number, signal: AbortSignal | undefined,
-  cgroup: string, clean: () => Promise<void>): Promise<SandboxCommandProcess> {
+  cgroup: string, clean: () => Promise<void>, stdin?: string): Promise<SandboxCommandProcess> {
   let reason: Error | undefined, receipt = "", ready = false, closed = false, bytes = 0;
   let started!: (process: SandboxCommandProcess) => void, failed!: (error: Error) => void;
   let settle!: (result: SandboxCommandResult) => void, reject!: (error: Error) => void;
@@ -69,10 +69,18 @@ export function superviseLinuxChild(child: ChildProcess, deadline: number, signa
   const bootstrap = child.stdio.at(5) as Readable;
   const gate = child.stdio.at(6) as Duplex;
   gate.on("error", () => stop("namespace_unconfirmed"));
+  child.stdin?.on("error", (error: NodeJS.ErrnoException) => {
+    // Commands may exit without reading all input. Other pipe failures invalidate delivery.
+    if (error.code !== "EPIPE" && error.code !== "ECONNRESET") stop("stdin_failed");
+  });
   bootstrap.on("data", (data: Buffer) => {
     if (reason || !pin || ready || data.length !== 1 || data[0] !== 0x52) { stop("bootstrap_failed"); return; }
     // Only the trusted bootstrap owns the write side before the payload can start.
     // An inherited monitor copy can keep the descriptor open for the whole command.
+    if (stdin !== undefined) {
+      if (!child.stdin) return stop("stdin_unavailable");
+      child.stdin.end(stdin, "utf8");
+    }
     ready = true;
     started(result);
   });

@@ -26,6 +26,41 @@ async function setup() {
   return { root, store, management: store.personalSkills, file: join(root, "skills/personal.json") };
 }
 
+test("concurrent switches persist only preferences and keep disabled names and IDs reserved", async () => {
+  const { root, store, management, file } = await setup();
+  const second = createRuntimeKnowledgeSkillStore(root, system);
+  const personal = await management.create(input);
+  const before = await readFile(file, "utf8");
+  const results = await Promise.allSettled([store, second].map(owner =>
+    owner.builtinSkills.setEnabled(packaged.skillId, 1, false)));
+  expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  expect(results).toContainEqual({ status: "rejected", reason: expect.objectContaining({ code: "knowledge_skill_revision_conflict" }) });
+  expect(JSON.parse(await readFile(join(root, "skills/builtin.json"), "utf8"))).toEqual({
+    schemaVersion: 1, skills: [{ skillId: packaged.skillId, enabled: false, revision: 2 }],
+  });
+  expect(store.read(packaged.skillId)).toBeUndefined();
+  expect(second.read(packaged.skillId)).toBeUndefined();
+  await expect(store.create({ ...input, name: packaged.name })).rejects.toMatchObject({ code: "knowledge_skill_name_duplicate" });
+  await expect(management.updateContent(packaged.skillId, 2, "overwrite")).rejects.toMatchObject({ code: "knowledge_skill_read_only" });
+  expect(await readFile(file, "utf8")).toBe(before);
+  expect(store.read(personal.skillId)).toMatchObject({ content: personal.content });
+  await second.builtinSkills.setEnabled(packaged.skillId, 2, true);
+  expect(store.read(packaged.skillId)).toEqual({ ...packaged, source: "system" });
+});
+
+test("invalid preference storage cannot silently enable packaged documents or overwrite preferences", async () => {
+  const { root, store, management } = await setup();
+  const personal = await management.create(input);
+  const file = join(root, "skills/builtin.json");
+  const invalid = JSON.stringify({ schemaVersion: 1, skills: [{ skillId: packaged.skillId, enabled: "false", revision: 2 }] });
+  await writeFile(file, invalid);
+  expect(() => store.read(packaged.skillId)).toThrow("knowledge_skill_storage_invalid");
+  await expect(store.builtinSkills.setEnabled(packaged.skillId, 1, true))
+    .rejects.toMatchObject({ code: "knowledge_skill_storage_invalid" });
+  expect(await readFile(file, "utf8")).toBe(invalid);
+  expect(store.read(personal.skillId)).toMatchObject(input);
+});
+
 test("management creation generates active personal metadata and is immediately available to the model and after restart", async () => {
   const f = await setup();
   const created = await f.management.create({ ...input, name: "  My review  ", description: "  Review changes for this user.  " });

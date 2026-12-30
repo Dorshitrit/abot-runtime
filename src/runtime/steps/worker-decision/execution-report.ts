@@ -6,6 +6,7 @@ import {
 } from "../../context/operation-supervision-evidence-binding.js";
 import { isRequestToolResultsMessageBoundToView } from "../../context/request-tool-results-message-binding.js";
 import { REQUEST_TOOL_RESULTS_MESSAGE_KIND } from "../../context/request-tool-results.js";
+import { summarizeOwnExecution } from "../../context/worker-own-execution.js";
 import type { WorkerResultAuthorSource } from "./contracts.js";
 import type { WorkerEvidenceAssessmentReceipt } from "./evidence-assessment.js";
 import { createWorkerReportDependencyProjector } from "./execution-report-dependencies.js";
@@ -101,17 +102,6 @@ function projectOwnOutcomes(capsule: RecordValue | undefined, callId: string): r
     outcomes.set(result.executionId, pickFields(result, OUTCOME_FIELDS));
   }
   return [...outcomes.values()];
-}
-
-/** States the call footprint as a runtime fact, so an empty outcome list is not left to inference. */
-function summarizeOwnExecution(outcomes: readonly RecordValue[]): RecordValue {
-  const succeeded = outcomes.filter(({ outcome }) => outcome === "succeeded");
-  return {
-    authority: "runtime_observed",
-    settledExecutionCount: outcomes.length,
-    succeededExecutionCount: succeeded.length,
-    presenceEffect: "Counts only capability executions this call itself ran. settledExecutionCount 0 means this call ran no capability and changed no file, system or external state itself; dependency results are the work of other calls. A returned or completed call with settledExecutionCount 0 performed no action, whatever its assessment says.",
-  };
 }
 
 function readVisibleDependencies(messages: readonly ChatMessage[], source: WorkerResultAuthorSource): readonly RecordValue[] {

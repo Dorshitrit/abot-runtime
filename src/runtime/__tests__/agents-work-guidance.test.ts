@@ -1,17 +1,18 @@
+import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 import { afterEach, expect, test, vi } from "vitest";
 import type { SessionRequestReplay } from "../../sessions/types.js";
 import type { AgentWorkResult } from "../agents/application-contracts.js";
 import { AGENT_WRAP_UP_GUIDANCE, createAgentWorkGuidance } from "../agents/work-guidance.js";
 import { createOrdinaryAgentSessionPort } from "../agents/ordinary-session-port.js";
 import { createRequestSteeringInbox } from "../request/request-steering.js";
-import { agentReturnCallEstimate } from "../agents/work-budget-context.js";
+import { agentReturnCallEstimate } from "../agents/work-guidance.js";
 import { agentApplicationFixture, completedAgentWork, disposeAgentApplicationFixtures } from "./support/agents-application-fixture.js";
 
 afterEach(disposeAgentApplicationFixtures);
 const running: AgentWorkResult = { ...completedAgentWork, status: "running", output: null, usage: null };
 async function fixture(policy: "execution-agent-v1" | "supervisor-worker-v1" = "execution-agent-v1") {
   const f = await agentApplicationFixture({ policy, result: running });
-  await f.app.send("agent-a", { messageId: "work", text: "Compare the supplied notes", intent: "task" });
+  await f.app.send("agent-a", { messageId: "work", text: "Compare the supplied notes", intent: "task", limits:agentMissionLimits() });
   await f.app.whenIdle();
   const detail = await f.app.detail("agent-a"), attempt = detail.attempts[0]!;
   const request = attempt.request, generation = "generation-a";
@@ -23,7 +24,7 @@ async function fixture(policy: "execution-agent-v1" | "supervisor-worker-v1" = "
   const handle = vi.fn(async () => {});
   const port = createOrdinaryAgentSessionPort({ sessions: { getRequestReplayById: async () => replay,
     getSessionById: async () => null, getOrCreateSession: async () => { throw new Error("must not create work"); } }, requests: { handle, steer } });
-  const usage = { value: { modelCalls: detail.mission!.limits.maxModelCalls - detail.mission!.usage.modelCalls - agentReturnCallEstimate(detail.agent), totalTokens: 10 } as AgentWorkResult["usage"] };
+  const usage = { value: { modelCalls: detail.mission!.limits!.maxModelCalls - detail.mission!.usage.modelCalls - agentReturnCallEstimate(detail.agent), totalTokens: 10 } as AgentWorkResult["usage"] };
   const inspectUsage = vi.fn(async () => usage.value);
   const deps = { ...f.dependencies, work: { ...f.dependencies.work, inspectUsage, adviseWrapUp: port.adviseWrapUp! } };
   return { f, deps, detail, attempt, replay, inbox, steer, handle, usage, inspectUsage, guidance: createAgentWorkGuidance(deps) };

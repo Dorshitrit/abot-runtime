@@ -129,19 +129,19 @@ describe("Agent plugin compiled catalog selection", () => {
         }
       };`,
     });
-    config.plugins = { allow: ["system-probe", "consumer-probe"] };
+    config.plugins = { allow: ["local-search", "consumer-probe"] };
 
     const plugins = loadConfiguredRuntimePlugins(config);
 
     expect(plugins.map(({ id }) => id)).toEqual([
-      "system-probe",
+      "local-search",
       "consumer-probe",
     ]);
     expect(
       plugins.flatMap(({ capabilities }) =>
         capabilities.map(({ definition }) => definition.name),
       ),
-    ).toEqual(["system_probe", "consumer_probe"]);
+    ).toEqual(["local_search", "consumer_probe"]);
   });
 
   test("discovers a physical package root only once through an alias", async () => {
@@ -154,17 +154,17 @@ describe("Agent plugin compiled catalog selection", () => {
     const aliasRoot = join(aliasParent, "runtime");
     await symlink(process.cwd(), aliasRoot, "dir");
     const config = runtimeConfigForRoot(aliasRoot);
-    config.plugins = { allow: ["system-probe"] };
+    config.plugins = { allow: ["local-search"] };
 
     expect(loadConfiguredRuntimePlugins(config).map(({ id }) => id)).toEqual([
-      "system-probe",
+      "local-search",
     ]);
   });
 
   test("rejects a consumer plugin that duplicates a bundled plugin id", async () => {
     const { config, rootDir } = await createRuntimeConfig();
     await writeManifestPlugin(rootDir, {
-      pluginName: "system-probe",
+      pluginName: "local-search",
       capabilities: {
         consumer_duplicate_probe: { skillName: "duplicate-probe-skill" },
       },
@@ -177,7 +177,7 @@ describe("Agent plugin compiled catalog selection", () => {
     config.plugins = { allow: ["consumer_duplicate_probe"] };
 
     expect(() => loadConfiguredRuntimePlugins(config)).toThrow(
-      "Duplicate runtime plugin id: system-probe",
+      "Duplicate runtime plugin id: local-search",
     );
   });
 });

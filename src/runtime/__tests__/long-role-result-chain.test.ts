@@ -7,7 +7,6 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { runRequestRunner } from "../request/runner.js";
-import { REVIEWER_ITEM_SUMMARY_MAX_LENGTH } from "../steps/reviewer-decision/contracts.js";
 import {
   createInvalidOutputRequest,
   readInvalidOutputCapsules,
@@ -20,95 +19,51 @@ type ModelEntry = Readonly<{
 }>;
 
 const WORKER_RESULT = "Observed source detail. ".repeat(450) + "SOURCE_END";
-const PLANNER_RESULT = "Integrated finding with supporting context. ".repeat(240) + "PLAN_END";
 const SECOND_RESULT = "The complete supplied source was assessed.";
 const PLANNER_OBJECTIVE = "Coordinate the source assessment and its report.";
-const FINAL_OUTPUT = "The source assessment and independent review are complete.";
+const FINAL_OUTPUT = "The source assessment has returned.";
 const decision = (value: unknown) => JSON.stringify({ decision: value });
 
-function returnedChild(input: InvalidOutputModelInput) {
-  return readInvalidOutputCapsules(input, "runtime_child_result").at(-1)!;
-}
-
-function assertSourceDependency(
-  input: InvalidOutputModelInput,
-  kind: string,
-  includesReceipt: boolean,
-) {
-  const assignment = readInvalidOutputCapsules(input, kind).at(-1)!;
-  expect(assignment).toMatchObject({ callId: "call-4", parentCallId: "call-2" });
-  expect(assignment.dependencyResults).toHaveLength(1);
-  const dependency = assignment.dependencyResults[0];
-  expect(dependency).toMatchObject({
-    producerCallId: "call-3",
+function assertSourceDependency(input: InvalidOutputModelInput) {
+  const assignment = readInvalidOutputCapsules(input, "runtime_worker_assignment").at(-1)!;
+  const parentCallId = "call-1";
+  const producerCallId = "call-2";
+  expect(assignment).toMatchObject({ callId: "call-3", parentCallId });
+  expect(assignment.dependencyResults).toMatchObject([{
+    producerCallId,
     resultRef: "result-1",
     roleId: "worker",
     outcome: "completed",
     summary: WORKER_RESULT,
-  });
-  if (!includesReceipt) {
-    expect(dependency).not.toHaveProperty("receipt");
-    expect(dependency).not.toHaveProperty("workLineage");
-    return;
-  }
-  expect(dependency.receipt).toMatchObject({
-    kind: "work_result_v1",
-    producerCallId: "call-3",
-    callerCallId: "call-2",
-  });
+    receipt: { kind: "work_result_v1", producerCallId, callerCallId: parentCallId },
+  }]);
 }
 
-function independentReview(
-  input: InvalidOutputModelInput,
-  plannerFailed: boolean,
-): string {
-  const audit = readInvalidOutputCapsules(input, "runtime_reviewer_audit_v4").at(-1)!;
-  expect(audit.dependencySubjects).toEqual([
-    expect.objectContaining({
-      roleId: "planner",
-      summary: PLANNER_RESULT.slice(0, REVIEWER_ITEM_SUMMARY_MAX_LENGTH).trim(),
-      outcome: plannerFailed ? "failed" : "completed",
-    }),
-  ]);
-  expect(audit.effects).toEqual([]);
-  return decision({
-    action: "report_gaps",
-    reviewScopeId: audit.auditScope.reviewScopeId,
-    summary: "The independent review reflects the supplied result.",
-    audit: {
-      evidenceAssessments: [],
-      completionAssessment: {
-        status: "gap",
-        evidenceRefs: [],
-        finding: "The supplied result establishes the assessment outcome.",
-      },
+function assertRootPlanResults(input: InvalidOutputModelInput) {
+  const children = readInvalidOutputCapsules(input, "runtime_child_result");
+  expect(children).toMatchObject([
+    {
+      childCallId: "call-2", callerCallId: "call-1", resultRef: "result-1", summary: WORKER_RESULT,
+      workReceipt: { kind: "work_result_v1", producerCallId: "call-2", callerCallId: "call-1" },
     },
-    gaps: [{
-      kind: "missing_evidence",
-      subjectRefs: [],
-      factRefs: [],
-      evidenceRefs: [],
-      summary: "The bounded review projection does not establish full completion.",
-    }],
+    {
+      childCallId: "call-3", callerCallId: "call-1", resultRef: "result-2",
+      outcome: "completed", dependencyResultRefs: ["result-1"],
+    },
+  ]);
+  expect(JSON.parse(children[1]!.summary)).toMatchObject({
+    kind: "runtime_worker_execution_report_v1", callId: "call-3", parentCallId: "call-1",
+    assessment: { authority: "accepted_model_judgment", established: SECOND_RESULT },
   });
+  expect(JSON.stringify(input.messages).split(WORKER_RESULT)).toHaveLength(2);
 }
 
-function createLongResultScript(plannerFailed: boolean): ModelEntry[] {
-  return [
+function createLongResultScript(): ModelEntry[] {
+  const work: ModelEntry[] = [
     {
       step: "supervisor.decision",
       output: decision({
-        action: "invoke_role",
-        roleId: "planner",
-        objective: PLANNER_OBJECTIVE,
-        acknowledgement: "I will coordinate and independently review the assessment.",
-      }),
-    },
-    {
-      step: "planner.decision",
-      output: decision({
-        action: "invoke_role",
-        roleId: "worker",
+        action: "create_plan",
         plan: {
           summary: PLANNER_OBJECTIVE,
           items: [
@@ -123,7 +78,7 @@ function createLongResultScript(plannerFailed: boolean): ModelEntry[] {
       step: "worker.result",
       output(input) {
         const assignment = readInvalidOutputCapsules(input, "runtime_worker_result_assignment").at(-1)!;
-        expect(assignment).toMatchObject({ callId: "call-3", parentCallId: "call-2" });
+        expect(assignment).toMatchObject({ callId: "call-2", parentCallId: "call-1" });
         expect(readInvalidOutputCapsules(input, "runtime_worker_assignment")).toMatchObject([
           { callId: assignment.callId, objective: "Describe the supplied source." },
         ]);
@@ -135,95 +90,35 @@ function createLongResultScript(plannerFailed: boolean): ModelEntry[] {
     {
       step: "worker.decision",
       output(input) {
-        assertSourceDependency(input, "runtime_worker_assignment", true);
+        assertSourceDependency(input);
         return workerFusedReply(input, { action: "return_result" }, SECOND_RESULT).text;
       },
     },
-    {
-      step: "planner.decision",
-      output(input) {
-        expect(returnedChild(input)).toMatchObject({
-          childCallId: "call-4",
-          resultRef: "result-2",
-          outcome: "completed",
-          dependencyResultRefs: ["result-1"],
-        });
-        const report = JSON.parse(returnedChild(input).summary);
-        expect(report).toMatchObject({
-          kind: "runtime_worker_execution_report_v1", callId: "call-4", parentCallId: "call-2",
-          assessment: { authority: "accepted_model_judgment", established: SECOND_RESULT },
-        });
-        const original = readInvalidOutputCapsules(input, "runtime_child_result").find(child => child.resultRef === "result-1");
-        expect(original).toMatchObject({
-          childCallId: "call-3", outcome: "completed", summary: WORKER_RESULT,
-          workReceipt: { kind: "work_result_v1", producerCallId: "call-3", callerCallId: "call-2" },
-        });
-        expect(JSON.stringify(input.messages).split(WORKER_RESULT)).toHaveLength(2);
-        return plannerFailed
-          ? decision({ action: "return_failure", reason: PLANNER_RESULT })
-          : decision({ action: "return_result", result: PLANNER_RESULT });
-      },
-    },
-    {
-      step: "supervisor.decision",
-      output(input) {
-        expect(returnedChild(input)).toMatchObject({
-          callerCallId: "call-1",
-          childCallId: "call-2",
-          resultRef: "result-3",
-          roleId: "planner",
-          outcome: plannerFailed ? "failed" : "completed",
-          summary: PLANNER_RESULT,
-          workReceipt: {
-            kind: "work_result_v1",
-            producerCallId: "call-2",
-            callerCallId: "call-1",
-          },
-          workLineage: {
-            planner: {
-              items: [
-                { itemId: "plan-call-2-item-1", status: "done", resultRef: "result-1" },
-                { itemId: "plan-call-2-item-2", status: "done", resultRef: "result-2" },
-              ],
-            },
-          },
-        });
-        return decision({ action: "invoke_role", roleId: "reviewer" });
-      },
-    },
-    {
-      step: "reviewer.decision",
-      output: (input) => independentReview(input, plannerFailed),
-    },
-    {
-      step: "supervisor.decision",
-      output(input) {
-        expect(returnedChild(input)).toMatchObject({
-          callerCallId: "call-1",
-          childCallId: "call-5",
-          resultRef: "result-4",
-          roleId: "reviewer",
-          outcome: "completed",
-          reviewerVerdict: {
-            verdict: "report_gaps",
-          },
-        });
-        return decision({ action: "respond" });
-      },
-    },
-    { step: "supervisor.response", output: FINAL_OUTPUT },
   ];
+  const route: ModelEntry = {
+    step: "supervisor.decision",
+    output(input) {
+      assertRootPlanResults(input);
+      return decision({ action: "respond" });
+    },
+  };
+  return [...work, route, route, {
+    step: "supervisor.response",
+    output(input) {
+      assertRootPlanResults(input);
+      return FINAL_OUTPUT;
+    },
+  }];
 }
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
-test.each([false, true])(
-  "preserves long prose through Worker authoring, sibling report, Planner and independent review (Planner failed: %s)",
-  async (plannerFailed) => {
+test(
+  "preserves long prose through Worker authoring, sibling report and Supervisor response",
+  async () => {
     expect(WORKER_RESULT.length).toBeGreaterThan(8_192);
-    expect(PLANNER_RESULT.length).toBeGreaterThan(8_192);
-    const script = createLongResultScript(plannerFailed);
+    const script = createLongResultScript();
     let next = 0;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(withSupervisorPreparation(async (input) => {
       const entry = script[next++];

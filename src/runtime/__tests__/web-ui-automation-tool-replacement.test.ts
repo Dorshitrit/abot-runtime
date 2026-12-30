@@ -4,6 +4,8 @@ import type { ToolNode } from "../automations/definition-contracts.js";
 import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { readAutomationNodePatch, renderAutomationNodeInspector, renderAutomationToolInputs, operationIdentity } from "../../web-ui/app/components/automations/node-inspector.js";
+// @ts-expect-error Browser-only JavaScript module has no declaration surface.
+import { renderAutomationStepPreview } from "../../web-ui/app/components/automations/step-preview.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -37,6 +39,7 @@ test.each([["removed_reader", 1], ["new_reader", 1], ["new_reader", 2]] as const
     expect(options.map((option) => option.textContent)).toEqual(["New Reader · Read", "Other Reader · Read"]);
     expect(options.map((option) => option.value)).toEqual(f.available.map(operationIdentity));
     const exact = toolName === "new_reader" && version === 2;
+    expect(renderAutomationStepPreview(f.node, f.catalog).includes("Operation unavailable")).toBe(!exact);
     expect(choices.value).toBe(exact ? operationIdentity(f.available[0]) : "");
   },
 );

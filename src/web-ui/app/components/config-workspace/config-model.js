@@ -21,7 +21,7 @@ export const MODEL_EXECUTION_ROUTES = Object.freeze({
   "supervisor-worker-v1": Object.freeze({
     label: "Supervisor",
     description:
-      "Coordinates the request and may answer directly or delegate planning, execution, and review to specialist roles. Tools run through a Worker.",
+      "Can answer directly, assign a task to a Worker, or plan a sequence of tasks. Workers use tools and the Supervisor evaluates the results.",
   }),
   "execution-agent-v1": Object.freeze({
     label: "Execution Agent",

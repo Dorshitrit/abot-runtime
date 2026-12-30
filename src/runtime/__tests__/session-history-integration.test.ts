@@ -251,8 +251,10 @@ it("keeps cross-session tools out of SUPER even when a worker receives the read 
     { step: "worker.decision", output: input => workerFusedReply(input, { action: "return_result" }, "Done.").text },
     { step: "worker.result", output: "No records inspected." },
     { step: "supervisor.decision", output: decision({ action: "respond" }) },
+    { step: "supervisor.decision", output: decision({ action: "respond" }) },
     { step: "supervisor.response", output: "Done." },
   ], { supervisor: true });
+  expect(calls.filter(call => call.modelStep === "supervisor.decision")).toHaveLength(4);
   expect(JSON.stringify(calls.find(call => call.modelStep === "worker.decision")!.format)).toContain("search_local_files");
   expect(JSON.stringify(calls.map(call => [call.messages, call.format]))).not.toMatch(/search_sessions|read_session|search_local_data/);
 });

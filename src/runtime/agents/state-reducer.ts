@@ -1,3 +1,4 @@
+import { canOfferAgentSetup } from "./authoring-prompt.js";
 import { beginAgentDeletion, finishAgentDeletion, wasAgentDeleted } from "./deletion-state.js";
 import { isAgentWorkspaceKind, type AgentWorkspaceCommand } from "./workspace-commands.js";
 import { reduceAgentWorkspace } from "./workspace-reducer.js";
@@ -112,7 +113,7 @@ function updateDefinition(
 ): Transition {
   const owner = requireActiveAgent(state, command.agentId);
   if (hasUnfinishedAgentMission(state, owner.id)) throw new AgentStateError("agents_agent_busy");
-  const agent = {
+  const agent: AgentRecord = {
     ...owner,
     definition: command.definition,
     revision: owner.revision + 1,
@@ -274,6 +275,23 @@ function applyAgentCommand(
   switch (command.kind) {
     case "register_agent":
       return registerAgent(state, command, at);
+    case "record_setup_greeting": {
+      const owner = requireActiveAgent(state, command.agentId);
+      if (owner.revision !== command.agentRevision || !owner.definition.onboarding?.workGuidance || owner.setupGreeting)
+        throw new AgentStateError("agents_setup_unavailable");
+      // Place a slow introduction before any replies sent since setup. Don't invalidate scheduled work.
+      const setupGreeting = { createdAt: owner.updatedAt, text: command.text };
+      return { state: replaceAgent(state, { ...owner, setupGreeting }), kind: "agent_setup_greeted",
+        reason: "Agent introduction saved." };
+    }
+    case "skip_agent_setup": {
+      const owner = requireActiveAgent(state, command.agentId);
+      if (hasUnfinishedAgentMission(state, owner.id)) throw new AgentStateError("agents_agent_busy");
+      if (!canOfferAgentSetup(owner)) throw new AgentStateError("agents_setup_unavailable");
+      // Dismissing a UI suggestion does not alter the execution revision pinned by schedules.
+      const definition = {...owner.definition, onboarding:{...owner.definition.onboarding!, setupSkipped:true as const}};
+      return {state:replaceAgent(state,{...owner, definition}),kind:"agent_definition_updated",reason:"Setup invitation dismissed."};
+    }
     case "update_definition":
       return updateDefinition(state, command, at);
     case "archive_agent":

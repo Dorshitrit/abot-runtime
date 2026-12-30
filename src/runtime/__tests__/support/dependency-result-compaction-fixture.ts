@@ -26,8 +26,12 @@ export const DEPENDENCY_BODY_MARKER = "LARGE_CANONICAL_DEPENDENCY_BODY";
 export const UNSELECTED_RESULT_MARKER = "UNSELECTED_RESULT_MUST_STAY_OUT";
 const BODY = `${DEPENDENCY_BODY_MARKER}\n${"exact observed source detail ".repeat(4_000)}\nSOURCE_END`;
 
-/** A real Worker report enters the ledger before a later Worker selects it. */
-export async function dependencyResultCompactionFixture(settings: { retainWorkerReportBinding?: boolean } = {}) {
+/** Commit a real Worker return and leave the caller active for handoff tests. */
+export async function completedWorkerReportFixture(settings: {
+  retainWorkerReportBinding?: boolean;
+  content?: string;
+  summary?: string;
+} = {}) {
   const policy = resolveRequestExecutionPolicy("supervisor-worker-v1");
   const requestId = "dependency-result-compaction";
   const prompt = "Use the selected observation to assess the assigned source.";
@@ -43,9 +47,9 @@ export async function dependencyResultCompactionFixture(settings: { retainWorker
     controlsJson: "{}", actionFingerprint: hash("canonical source read") });
   await commit({ authority: "runtime", type: "settle_capability_execution",
     callId: producer.callId, executionId: "capability-execution-1", outcome: "succeeded",
-    summary: "Observed the complete assigned source.",
+    summary: settings.summary ?? "Observed the complete assigned source.",
     exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: true, tool: "source.read", content: BODY, producedNewInformation: true } } });
+      result: { ok: true, tool: "source.read", content: settings.content ?? BODY, producedNewInformation: true } } });
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async input => {
     if (input.modelStep !== "worker.decision") throw new Error("unexpected_report_model_step");
     return workerFusedReply(input, { action: "return_result" }, "The assigned source was observed.");
@@ -78,6 +82,12 @@ export async function dependencyResultCompactionFixture(settings: { retainWorker
   await commit({ authority: "runtime", type: "return_child", callerCallId: "call-1",
     childCallId: producer.callId, outcome: "completed", summary: report.result,
     ...(settings.retainWorkerReportBinding && report.workerReportBinding ? { workerReportBinding: report.workerReportBinding } : {}) });
+  return { policy, request, requestId, prompt, ledger, invoke, options, commit };
+}
+
+/** A real Worker report enters the ledger before a later Worker selects it. */
+export async function dependencyResultCompactionFixture(settings: { retainWorkerReportBinding?: boolean } = {}) {
+  const { policy, request, requestId, prompt, ledger, invoke, options, commit } = await completedWorkerReportFixture(settings);
   const selected = ledger.current().state.results.at(-1)!;
   await commit({ authority: "active_role", type: "open_child", callerCallId: "call-1",
     roleId: "worker", objective: "Unrelated sibling work." });

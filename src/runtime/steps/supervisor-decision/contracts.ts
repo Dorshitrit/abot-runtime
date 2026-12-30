@@ -12,12 +12,33 @@ import {
 import type {
   RoleChildReturnContext,
   RoleCallWorkerCapabilityScope,
+  RoleCallPlanBinding,
 } from "../../orchestration/role-calls/index.js";
 
 export const SUPERVISOR_DECISION_MODEL_STEP = MODEL_STEPS.SUPERVISOR_DECISION;
 
 export const SUPERVISOR_ROLE_ID = RUNTIME_ROOT_ROLE_ID;
-export const SUPERVISOR_DELEGATE_ROLE_IDS = RUNTIME_DELEGATE_ROLE_IDS;
+// Historical Planner and Reviewer returns still use RuntimeDelegateRoleId.
+export const SUPERVISOR_DELEGATE_ROLE_IDS = Object.freeze(
+  RUNTIME_DELEGATE_ROLE_IDS.filter(isSupervisorDecisionRoleId),
+);
+export type SupervisorDecisionRoleId = Exclude<RuntimeDelegateRoleId, "reviewer" | "planner">;
+
+export function supervisorPlanCapacity(
+  roles: readonly RuntimeDelegateRoleId[] = SUPERVISOR_DELEGATE_ROLE_IDS,
+  remainingRoleCalls?: number,
+): number {
+  if (!roles.includes("worker")) return 0;
+  if (remainingRoleCalls === undefined || !Number.isSafeInteger(remainingRoleCalls)) return 0;
+  return Math.max(0, remainingRoleCalls);
+}
+
+export function selectSupervisorDecisionRoles(
+  registered: readonly RuntimeDelegateRoleId[] = SUPERVISOR_DELEGATE_ROLE_IDS,
+): readonly SupervisorDecisionRoleId[] {
+  return SUPERVISOR_DELEGATE_ROLE_IDS.filter((role) => registered.includes(role));
+}
+
 export const SUPERVISOR_DECISION_ACTIONS = Object.freeze([
   "respond",
   "invoke_role",
@@ -46,26 +67,24 @@ export type SupervisorRespondDecision = Readonly<{
 export type SupervisorDecisionPhase =
   (typeof SUPERVISOR_DECISION_PHASES)[number];
 
-type SupervisorInvokeRoleDecisionMetadata = Readonly<{
+type SupervisorInvokeRoleDecisionBase = Readonly<{
   action: "invoke_role";
+  objective: string;
   acknowledgement?: string;
   title?: string;
 }>;
-
-type SupervisorInvokeRoleDecisionBase = Readonly<
-  SupervisorInvokeRoleDecisionMetadata & { objective: string }
->;
 
 export type SupervisorInvokeRoleDecision =
   | Readonly<
       SupervisorInvokeRoleDecisionBase & {
         roleId: "worker";
+        plannerPlan?: Extract<RoleCallPlanBinding, { mode: "declare" }>;
         workerCapabilityScope?: RoleCallWorkerCapabilityScope;
       }
     >
   | Readonly<
       SupervisorInvokeRoleDecisionBase & {
-        roleId: Exclude<SupervisorDelegateRoleId, "worker">;
+        roleId: Exclude<SupervisorDecisionRoleId, "worker">;
       }
     >;
 
@@ -83,36 +102,10 @@ export type SupervisorDecisionOutcome = Readonly<{
   memoryCandidates?: readonly MemoryCandidate[];
 }>;
 
-export type SupervisorRoutingInvokeRoleDecision =
-  | Readonly<
-      SupervisorInvokeRoleDecisionBase & {
-        roleId: "worker";
-        workerCapabilityScope?: RoleCallWorkerCapabilityScope;
-      }
-    >
-  | Readonly<
-      SupervisorInvokeRoleDecisionBase & {
-        roleId: "planner";
-      }
-    >
-  | Readonly<
-      SupervisorInvokeRoleDecisionBase & {
-        roleId: Exclude<
-          SupervisorDelegateRoleId,
-          "planner" | "reviewer" | "worker"
-        >;
-      }
-    >
-  | Readonly<
-      SupervisorInvokeRoleDecisionMetadata & {
-        roleId: "reviewer";
-      }
-    >;
-
 export type SupervisorRoutingDecision =
   | MemoryRecallDecision
   | SupervisorRespondDecision
-  | SupervisorRoutingInvokeRoleDecision
+  | SupervisorInvokeRoleDecision
   | Readonly<{ action: "author_skill"; acknowledgement?: never; title?: never }>;
 
 export type SupervisorDecisionValidationStage =
@@ -124,14 +117,6 @@ export type SupervisorDecisionValidationIssue = Readonly<{
   path: string;
   message: string;
 }>;
-
-export type SupervisorDecisionParseResult =
-  | Readonly<{ ok: true; decision: SupervisorDecision }>
-  | Readonly<{
-      ok: false;
-      stage: SupervisorDecisionValidationStage;
-      issues: readonly SupervisorDecisionValidationIssue[];
-    }>;
 
 export type SupervisorRoutingDecisionParseResult =
   | Readonly<{ ok: true; decision: SupervisorRoutingDecision }>
@@ -161,6 +146,12 @@ export type SupervisorDecisionCallIdentity = Readonly<{
 }>;
 
 export type SupervisorResumeContext = RoleChildReturnContext;
+
+export function isSupervisorDecisionRoleId(
+  value: unknown,
+): value is SupervisorDecisionRoleId {
+  return isRuntimeDelegateRoleId(value) && value !== "reviewer" && value !== "planner";
+}
 
 export function isSupervisorDelegateRoleId(
   value: unknown,

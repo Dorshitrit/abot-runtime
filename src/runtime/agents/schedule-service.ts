@@ -7,7 +7,7 @@ import { createAgentScheduleRunner } from "./schedule-runner.js";
 import { AgentStateError } from "./state-error.js";
 export type { AgentScheduleInput, AgentScheduleUpdate, AgentScheduleRecord, AgentScheduleService } from "./schedule-contracts.js";
 
-/** Agent-owned wakeups are ordinary bounded messages; they never invoke a model or a looper. */
+/** Agent-owned wakeups send ordinary task messages through the Agent application. */
 export function createAgentScheduleService(deps: AgentScheduleDependencies): AgentScheduleService {
   const store = new AgentScheduleStore(deps.filename); const now = deps.now ?? Date.now;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -39,7 +39,8 @@ export function createAgentScheduleService(deps: AgentScheduleDependencies): Age
     update(id, expectedRevision, value, ownerId) {
       return store.transaction(async (state) => {
         const latest = requireAgentSchedule(state, id, expectedRevision, ownerId);
-        const input = readAgentScheduleInput({ ...value, id, agentId: latest.agentId });
+        // A client that no longer offers budget controls cannot erase a legacy cap when editing the schedule.
+        const input = readAgentScheduleInput({ ...value, id, agentId: latest.agentId, limits: value.limits ?? latest.limits });
         if (Date.parse(input.startAt) <= now()) throw new AgentStateError("agents_schedule_start_must_be_future");
         const detail = await deps.application.detail(latest.agentId);
         if (detail.agent.status !== "active") throw new AgentStateError("agents_agent_not_active");

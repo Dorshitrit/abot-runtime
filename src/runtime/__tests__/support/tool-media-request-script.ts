@@ -24,16 +24,13 @@ export function createMediaRequestScript(policy: MediaPolicy) {
       return reply({ action: "respond" });
     }
     if (step === "supervisor.decision") {
-      if (turn === 1) return reply({ action: "invoke_role", roleId: "planner", objective: "Inspect the fixture.", acknowledgement: "I will inspect the fixture." });
-      if (turn === 2) return reply({ action: "invoke_role", roleId: "reviewer" });
-      expect(turn).toBe(3);
-      return reply({ action: "respond" });
-    }
-    if (step === "planner.decision") {
-      if (turn === 1) return reply({ action: "invoke_role", roleId: "worker", plan: { summary: "Inspect the fixture.", items: [{ workerCapabilityScope: { catalogGroupIds: ["fixture"] }, title: "Inspect fixture", objective: "Inspect the fixture." }] }, });
+      if (turn === 1) return reply({ action: "create_plan", plan: { summary: "Inspect the fixture.",
+        items: [{ workerCapabilityScope: { catalogGroupIds: ["fixture"] }, title: "Inspect fixture", objective: "Inspect the fixture." }] } });
       expect(turn).toBe(2);
-      expect(JSON.stringify(input.messages)).toContain(MEDIA_FINAL);
-      return reply({ action: "return_result", result: MEDIA_FINAL });
+      expect(readHandoffCapsule(input, "runtime_child_result")).toMatchObject({
+        roleId: "worker", outcome: "completed", summary: expect.stringContaining(MEDIA_FINAL),
+      });
+      return reply({ action: "respond" });
     }
     if (step === "worker.decision") {
       const assignment = readHandoffCapsule(input, "runtime_worker_evidence_assignment_v1");
@@ -43,14 +40,6 @@ export function createMediaRequestScript(policy: MediaPolicy) {
       expect(turn).toBe(2);
       expect(assignment.evidenceRefs).toHaveLength(1);
       return workerFusedReply(input, { action: "return_result" }, MEDIA_FINAL);
-    }
-    if (step === "reviewer.decision") {
-      const audit = readHandoffCapsule(input, "runtime_reviewer_audit_v4");
-      expect(audit.effects).toHaveLength(1);
-      return reply({ action: "report_gaps", reviewScopeId: audit.auditScope.reviewScopeId, summary: "Only the producing Worker received the original pixels.", audit: {
-        evidenceAssessments: audit.effects.map((effect: { evidenceRef: string }) => ({ evidenceRef: effect.evidenceRef, status: "supports", finding: "A bounded tool observation succeeded." })),
-        completionAssessment: { status: "gap", evidenceRefs: audit.effects.map((effect: { evidenceRef: string }) => effect.evidenceRef), finding: "Original pixels were not delegated to this review." },
-      }, gaps: [{ kind: "missing_evidence", subjectRefs: [], factRefs: [], evidenceRefs: [], summary: "Original pixels remain scoped to Worker." }] });
     }
     if (["execution.response", "supervisor.response"].includes(step))
       return { text: MEDIA_FINAL, meta: {} };

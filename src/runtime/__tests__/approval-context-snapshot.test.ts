@@ -90,7 +90,7 @@ describe("context persistence at approval wait", () => {
     ).toThrow("source_invalid");
   });
 
-  test("restores source evidence required by a later reviewer and rejects missing evidence", () => {
+  test("restores the Worker checkpoint's source evidence and rejects missing evidence", () => {
     const store = createRequestContextCompactionStore();
     const source = {
       sourceRef: "execution-1",

@@ -2,6 +2,7 @@ import {
   PLUGIN_RESULT_SERIALIZED_MAX_BYTES,
   successResult,
   type SuccessResultInput,
+  type ToolResultBudget,
 } from "../../../src/plugin-sdk/index.js";
 import type { WebSourcesReceipt } from "./source-receipt-contract.js";
 
@@ -29,8 +30,9 @@ function limitReceiptSources(
 export function successWithSourceReceipts(
   input: SuccessResultInput,
   receipt: WebSourcesReceipt,
+  budget?: ToolResultBudget,
 ) {
-  const baseline = successResult(input);
+  const baseline = successResult(input, budget);
   if (!baseline.ok) return baseline;
   for (let count = receipt.sources.length; count >= 0; count -= 1) {
     const candidate = {
@@ -45,7 +47,11 @@ export function successWithSourceReceipts(
         },
       },
     };
-    if (fitsPluginResultBudget(candidate)) return Object.freeze(candidate);
+    if (
+      fitsPluginResultBudget(candidate) &&
+      (!budget || budget.assess(candidate).fits)
+    )
+      return Object.freeze(candidate);
   }
   return baseline;
 }

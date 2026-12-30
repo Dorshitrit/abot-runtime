@@ -39,7 +39,7 @@ async function fixture(plugins?: unknown, id = "managed-example") {
   await writeFile(configPath, JSON.stringify(rootConfig));
   const manifest = JSON.parse(
     await readFile(
-      join(process.cwd(), "plugins", "system-probe", "plugin.json"),
+      join(process.cwd(), "plugins", "local-search", "plugin.json"),
       "utf8",
     ),
   );
@@ -80,7 +80,7 @@ describe("plugin configuration management", () => {
       state: "enabled",
     });
     expect(
-      snapshot.plugins.find((plugin) => plugin.id === "system-probe")?.onboardingAvailable,
+      snapshot.plugins.find((plugin) => plugin.id === "local-search")?.onboardingAvailable,
     ).toBe(true);
     expect(snapshot.application).toBe("restart_required");
     expect(JSON.stringify(snapshot)).not.toContain(
@@ -90,10 +90,10 @@ describe("plugin configuration management", () => {
   });
 
   test("a consumer copy with a public ID is unavailable in onboarding", async () => {
-    const { rootDir } = await fixture(undefined, "system-probe");
+    const { rootDir } = await fixture(undefined, "local-search");
     const local = discoverAgentPluginManifests(rootDir);
     const snapshot = projectPluginSnapshot(local, {});
-    expect(snapshot.plugins).toMatchObject([{ id: "system-probe", onboardingAvailable: false }]);
+    expect(snapshot.plugins).toMatchObject([{ id: "local-search", onboardingAvailable: false }]);
   });
 
   test("only exact published plugin directories from the Runtime package qualify", async () => {
@@ -120,7 +120,7 @@ describe("plugin configuration management", () => {
       enabled: false,
     });
     expect(managed(disabled)).toMatchObject({ selectedCapabilityCount: 0, onboardingAvailable: false });
-    expect(disabled.plugins.find((plugin) => plugin.id === "system-probe")?.onboardingAvailable).toBe(true);
+    expect(disabled.plugins.find((plugin) => plugin.id === "local-search")?.onboardingAvailable).toBe(true);
     expect(disabled.restartRequired).toBe(true);
     expect(disabled).not.toHaveProperty("backupPath");
 
@@ -142,7 +142,7 @@ describe("plugin configuration management", () => {
 
   test("adds an unselected plugin while retaining capability denies", async () => {
     const options = await fixture({
-      allow: ["system-probe"],
+      allow: ["local-search"],
       deny: ["second_lookup"],
     });
     const result = await setRuntimePluginEnabled(options, {
@@ -153,7 +153,7 @@ describe("plugin configuration management", () => {
       selectedCapabilityCount: 1,
       state: "partial",
     });
-    expect(result.selection.allow).toEqual(["managed-example", "system-probe"]);
+    expect(result.selection.allow).toEqual(["local-search", "managed-example"]);
     expect(result.selection.deny).toEqual(["second_lookup"]);
   });
 

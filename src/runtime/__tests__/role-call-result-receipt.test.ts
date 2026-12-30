@@ -1,8 +1,8 @@
+import { createRoleCallReviewerVerdictReceipt } from "./support/legacy-reviewer-receipt.js";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import {
   createRoleCallLedger,
-  createRoleCallReviewerVerdictReceipt,
   projectRoleChildReturnContext,
   ROLE_CALL_OBJECTIVE_MAX_LENGTH,
   ROLE_CALL_RESPONSE_MAX_LENGTH,
@@ -23,7 +23,7 @@ import {
   resetDebugLoggerConfig,
 } from "../observability/debug-logger.js";
 import { EXECUTION_AGENT_V1_EXECUTION_POLICY } from "../request/role-executor-composition.js";
-import { buildSupervisorContinuationMessages } from "../steps/supervisor-decision/resume.js";
+import { buildSupervisorContinuationPart } from "../steps/supervisor-decision/resume.js";
 
 const REVIEW_OBJECTIVE = "Review the supplied work against its requirements.";
 type TestContext = Readonly<Record<string, never>>;
@@ -237,11 +237,11 @@ describe("role-call reviewer verdict receipts", () => {
       projected.completedChildren[0]?.receipt as RoleCallReviewerVerdictReceipt,
     );
     const supervisorResult = JSON.parse(
-      buildSupervisorContinuationMessages({
+      buildSupervisorContinuationPart({
         resume: projected,
         currentCallId: "call-1",
         currentInvocationAttempt: 2,
-      }).at(-1)!.content,
+      }).messages.at(-1)!.content,
     ) as Record<string, unknown>;
     expect(supervisorResult).toMatchObject({
       summary: "Reviewer found one evidence gap.",

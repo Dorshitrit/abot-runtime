@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from "vitest";
 import { join } from "node:path";
-import type { ChatMessage } from "../../model-gateway/types.js";
 import type { AgentApplicationService, AgentWorkResult } from "../agents/application-contracts.js";
 import type { AgentState } from "../agents/agent-records.js";
 import { createAgentApplication } from "../agents/application-service.js";
@@ -9,7 +8,7 @@ import { createAgentCoordinationPort } from "../agents/coordination-port.js";
 import { reconcileCancelledExchange } from "../agents/cancelled-exchange-reducer.js";
 import { FileAgentStateStore } from "../agents/file-store.js";
 import { readAgentState } from "../agents/state-validation.js";
-import { agentApplicationFixture, applicationPlan, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
+import { scriptedDecision, agentApplicationFixture, applicationPlan, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
 import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 
 afterEach(disposeAgentApplicationFixtures, 20_000);
@@ -25,10 +24,9 @@ async function exhaustedDelegation(policy: "execution-agent-v1" | "supervisor-wo
   app = trackAgentApplication(createAgentApplication(deps));
   f.cancel.mockResolvedValue({...measured,usage:measuredAtStop ? measured.usage : null});
   f.invoke.mockImplementation(async input => {
-    const capsule = JSON.parse((input.messages as ChatMessage[])[1]!.content);
-    const agentId = (await f.store.read()).missions.find(m => m.id === capsule.mission.id)!.agentId;
+    const { agentId } = (await f.store.read()).invocations.find(record => record.id === input.debugRequestId)!;
     const plan = agentId === "abot" ? applicationPlan("delegate_agent",{recipientAgentId:"agent-a"}) : applicationPlan("start_session");
-    return {text:input.format ? JSON.stringify({decision:plan}) : "Read the supplied notes.",meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};
+    return {text:input.format ? scriptedDecision(input, plan) : "Read the supplied notes.",meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};
   });
   await app.send("abot",{messageId:"task",text:"Delegate reading the notes",intent:"task",limits:agentMissionLimits()});
   await app.whenIdle();

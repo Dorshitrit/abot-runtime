@@ -1,7 +1,8 @@
+import { providerFailureMessage, readProviderFailure, type ProviderFailure } from "./provider-failure-message.js";
+
 type ProviderUserErrorCode = "ollama_unreachable" | "ollama_model_not_found";
 
-export type ProviderUserErrorPresentation = Readonly<{
-  code: ProviderUserErrorCode;
+export type ProviderUserErrorPresentation = (ProviderFailure | Readonly<{ code: ProviderUserErrorCode }>) & Readonly<{
   endpoint?: string;
   model?: string;
 }>;
@@ -17,13 +18,9 @@ const MAX_HEADER_LENGTH = 4_096;
 export function encodeProviderUserError(
   options: ProviderUserErrorPresentation,
 ): string | undefined {
-  if (!isProviderUserErrorCode(options.code)) return undefined;
-  const body = JSON.stringify({
-    kind: "model_provider_user_error_v1",
-    code: options.code,
-    endpoint: safeProviderEndpoint(options.endpoint),
-    model: safeOllamaModelId(options.model),
-  } satisfies ProviderUserError);
+  const facts = "provider" in options ? readProviderFailure(options) : readOllamaFailure(options);
+  if (!facts) return undefined;
+  const body = JSON.stringify({ kind: "model_provider_user_error_v1", ...facts } satisfies ProviderUserError);
   if (body.length > 2_048) return undefined;
   const header = encodeURIComponent(body);
   return header.length <= MAX_HEADER_LENGTH ? header : undefined;
@@ -37,22 +34,25 @@ export function readProviderUserErrorMessage(header: string | null | undefined):
     if (body.length > 2_048) return undefined;
     value = JSON.parse(body);
   } catch { return undefined; }
-  if (!isProviderUserError(value)) return undefined;
-  const endpoint = safeProviderEndpoint(value.endpoint);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (record.kind !== "model_provider_user_error_v1") return undefined;
+  const failure = readProviderFailure(record);
+  if (failure) return providerFailureMessage(failure);
+  const ollama = readOllamaFailure(record);
+  if (!ollama) return undefined;
+  const { endpoint, model } = ollama;
   const address = endpoint ? ` at ${endpoint}` : "";
-  if (value.code === "ollama_unreachable")
+  if (ollama.code === "ollama_unreachable")
     return `Can't reach Ollama${address}. Check that Ollama is running and that its address is correct.`;
-  const model = safeOllamaModelId(value.model);
   if (!model)
     return `The selected model isn't installed in Ollama${address}. Install the model on the machine running Ollama, then try again.`;
   return `Model "${model}" isn't installed in Ollama${address}. Run \`ollama pull ${model}\` on the machine running Ollama, then try again.`;
 }
 
-function isProviderUserError(value: unknown): value is ProviderUserError {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  if (record.kind !== "model_provider_user_error_v1") return false;
-  return isProviderUserErrorCode(record.code);
+function readOllamaFailure(record: Record<string, unknown>) {
+  if (!isProviderUserErrorCode(record.code)) return undefined;
+  return { code: record.code, endpoint: safeProviderEndpoint(record.endpoint), model: safeOllamaModelId(record.model) };
 }
 
 function isProviderUserErrorCode(code: unknown): code is ProviderUserErrorCode {

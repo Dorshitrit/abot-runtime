@@ -88,9 +88,9 @@ test.each(["chat", "raw"] as const)("%s explains an exact Ollama missing-model r
 test.each(["chat", "raw"] as const)("%s does not disclose or reinterpret an arbitrary 404 body", async (endpoint) => {
   const error = await invokeThroughGateway(endpoint, async () => new Response("SECRET_UPSTREAM_BODY", { status: 404 }));
   expect((error as Error).message).toContain("SECRET_UPSTREAM_BODY");
-  expect(readModelGatewayUserMessage(error)).toBe(
-    "The model service could not complete the request (HTTP 404). Check the model connection and configuration.",
-  );
+  const message = readModelGatewayUserMessage(error);
+  expect(message).toContain("Ollama · HTTP 404");
+  expect(message).not.toMatch(/SECRET|ollama pull|install/iu);
 });
 
 test("schema projection failure remains a local failure before provider fetch", async () => {

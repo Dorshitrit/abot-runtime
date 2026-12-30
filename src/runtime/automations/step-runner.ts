@@ -16,7 +16,8 @@ import type { AutomationGrantManager } from "./permission-grants.js";
 import type { AutomationResultStore } from "./result-store.js";
 import type { AutomationJournalState } from "./storage-records.js";
 import { executeAutomationToolStep, type AutomationToolStepOutcome } from "./tool-step-executor.js";
-import { remainingAutomationResultBytes } from "./result-capacity.js";
+import { automationToolOutput } from "./tool-step-output.js";
+import { automationStreamBudget, remainingAutomationResultBytes } from "./result-capacity.js";
 import type { AutomationToolLifetimes } from "./tool-lifetimes.js";
 import { normalizeAutomationStepInterruption } from "./step-interruption.js";
 import { sourceAttachmentsForNode, type AttachmentInputOperation } from "./source-attachment-access.js";
@@ -201,17 +202,19 @@ export function createAutomationStepRunner(options: {
     });
     return sourceManifest;
   };
-  async function saveNodeOutput(nodeId: string, value: unknown) {
+  async function saveNodeOutput(nodeId: string, outcome: AutomationToolStepOutcome) {
     const state = await options.persistence.read();
     const used = state.results.filter((item) => item.runId === options.runId)
       .reduce((sum, item) => sum + item.sizeBytes, 0);
+    const runBytes = options.definition.limits.maxStoredArtifactBytes - used;
+    const environmentBytes = remainingAutomationResultBytes(state);
+    const streamBudget = automationStreamBudget(state, options.runId, runBytes, environmentBytes);
     return options.results.save({
       runId: options.runId,
       nodeId,
       kind: "node_output",
-      value,
-      maxBytes: Math.min(options.definition.limits.maxStoredArtifactBytes - used,
-        remainingAutomationResultBytes(state)),
+      value: automationToolOutput(outcome, streamBudget),
+      maxBytes: Math.min(runBytes, environmentBytes),
     });
   }
 
@@ -264,7 +267,7 @@ export function createAutomationStepRunner(options: {
       afterEffect: async (attempt, outcome, notDispatched) => {
         const settledCompletion = normalizeAutomationStepInterruption(toolCompletion(step, outcome), signal);
         completion = settledCompletion;
-        const stored = await saveNodeOutput(step.id, toolResultValue(outcome));
+        const stored = await saveNodeOutput(step.id, outcome);
         await publishAutomationResult({ ...options, record: stored,
           publish: () => options.transactions.settleNode({
             runId: options.runId,
@@ -318,20 +321,4 @@ function toolCompletion(step: CompiledAutomationStep, result: AutomationToolStep
   if (hasToolAbortReceipt(result.result)) return stepFailure(step, "request_aborted");
   return result.ok ? { status: "succeeded" } :
     stepFailure(step, result.errorCode ?? result.result.errorCode ?? "automation_tool_failed");
-}
-
-function toolResultValue(result: AutomationToolStepOutcome): unknown {
-  if (result.kind !== "settled") return { kind: result.kind, code: result.code, message: result.message };
-  return {
-    text: result.result.content,
-    ...(result.result.data !== undefined ? { data: result.result.data } : {}),
-    receipt: {
-      ok: result.ok,
-      ...(result.effect ? { effect: result.effect } : {}),
-      ...(result.result.interruption ? { interruption: result.result.interruption } : {}),
-      completionActions: result.completionActions,
-      ...((result.errorCode ?? result.result.errorCode)
-        ? { errorCode: result.errorCode ?? result.result.errorCode } : {}),
-    },
-  };
 }

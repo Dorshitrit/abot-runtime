@@ -33,6 +33,20 @@ function previewDependencyFiles(state) {
   return files.filter((file) => ids.has(file.id));
 }
 
+function previewProvider(state, id, provider) {
+  const type = provider?.type;
+  if (type !== "llamacpp") return { type };
+  const file = state.configDashboard.files.runtime;
+  const baseline = state.baselinesByKey?.get(`${file.kind}:${file.id}`);
+  const saved = baseline?.models?.providers?.[id];
+  // An applied Raw JSON draft can change the binding before the server sees it.
+  if (baseline && (saved?.type !== type ||
+    saved.baseUrl !== provider.baseUrl || saved.apiKeyEnv !== provider.apiKeyEnv)) {
+    return { type, connectionChanged: true };
+  }
+  return { type };
+}
+
 export function modelParameterPreviewCandidate(state) {
   const dashboard = state.configDashboard;
   const configuredProviders = dashboard?.files?.runtime?.config?.models?.providers ?? {};
@@ -41,7 +55,7 @@ export function modelParameterPreviewCandidate(state) {
     .filter((id) => typeof id === "string"));
   return {
     modelId: state.selectedConfigModelId,
-    providers: Object.fromEntries([...providerIds].map((id) => [id, { type: configuredProviders[id]?.type }])),
+    providers: Object.fromEntries([...providerIds].map((id) => [id, previewProvider(state, id, configuredProviders[id])])),
     models: files.map((file) => ({
       id: file.id,
       provider: file.config?.provider,
@@ -94,6 +108,7 @@ function annotateDraftSources(state, modelId, presentation) {
 
 export function createModelParameterPreview({ state, root, previewParameters, renderConfigDashboard, reconcileDrafts = () => {} }) {
   let requestGeneration = 0;
+  let previousRequest;
   function redraw() {
     const restoreFocus = captureFocusedControl(root);
     renderConfigDashboard();
@@ -116,11 +131,25 @@ export function createModelParameterPreview({ state, root, previewParameters, re
     }
     disableStaleRecommendations(modelId);
   }
+  function refreshOnOpen() {
+    const dashboard = state.configDashboard;
+    if (!previewParameters || !dashboard || !state.selectedConfigModelId) return;
+    if (previousRequest?.dashboard === dashboard && previousRequest.modelId === state.selectedConfigModelId &&
+      Date.now() - previousRequest.started < 2000) return;
+    previousRequest = undefined;
+    const providers = dashboard.files.runtime?.config?.models?.providers;
+    const usesLlama = previewDependencyFiles(state).some((file) => {
+      const provider = referencedModelDeclaration(dashboard, file).provider ?? file.config?.provider;
+      return providers?.[provider]?.type === "llamacpp";
+    });
+    if (usesLlama) void refresh();
+  }
   async function refresh() {
     if (!previewParameters || !state.configDashboard) return;
     const dashboard = state.configDashboard;
     const candidate = modelParameterPreviewCandidate(state);
     if (!candidate.modelId) return;
+    previousRequest = { dashboard, modelId: candidate.modelId, started: Date.now() };
     const fingerprint = JSON.stringify(candidate);
     const generation = ++requestGeneration;
     for (const metadata of pendingScopes(dashboard.modelParameters?.[candidate.modelId])) {
@@ -142,6 +171,7 @@ export function createModelParameterPreview({ state, root, previewParameters, re
     } catch {
       if (generation !== requestGeneration || state.configDashboard !== dashboard) return;
       if (JSON.stringify(modelParameterPreviewCandidate(state)) !== fingerprint) return;
+      previousRequest = undefined;
       const metadata = dashboard.modelParameters?.[candidate.modelId];
       if (!metadata) return;
       for (const scope of pendingScopes(metadata)) {
@@ -152,5 +182,5 @@ export function createModelParameterPreview({ state, root, previewParameters, re
       redraw();
     }
   }
-  return { invalidate, refresh };
+  return { invalidate, refresh, refreshOnOpen };
 }

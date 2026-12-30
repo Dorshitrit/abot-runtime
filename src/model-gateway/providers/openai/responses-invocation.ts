@@ -1,3 +1,4 @@
+import { providerHttpFailure } from "../http-failure.js";
 import { readOpenAIHttpContextOverflow } from "./context-overflow.js";
 import { resolveModelInvocationStep } from "../../../shared/model-step-registry.js";
 import type { ProviderContextOverflow } from "../../protocol/provider-context-overflow.js";
@@ -102,6 +103,9 @@ export async function invokeOpenAIResponses(
     return {
       kind: "error",
       statusCode: response.status || 502,
+      presentation: providerHttpFailure(
+        params.invocation.profile.provider === "openai-chatgpt" ? "openai-chatgpt" : "openai", response.status, message,
+      ),
       message: toolMediaSafeMessage(message || "openai error", params.requestBody),
       ...(contextOverflow ? { contextOverflow } : {}),
     };

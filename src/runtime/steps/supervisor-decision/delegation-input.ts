@@ -1,4 +1,4 @@
-import { projectCapabilityBrief } from "../../context/capability-brief.js";
+import { projectCapabilityBrief, projectCapabilityBriefAtHeadroom } from "../../context/capability-brief.js";
 import { resolveCapabilityBriefHeadroom } from "../../context/capability-brief-budget.js";
 import type { RequestContextPinnedPart } from "../../context/request-context-contracts.js";
 import { estimateMessageTokens } from "../../context/token-estimator.js";
@@ -10,11 +10,12 @@ import { buildSparkConversationInstructions } from "../../context/spark-conversa
 import { projectLatestSettledConversationTurn, projectRequestContext } from "../../context/request-context.js";
 import { projectSupervisorExecutedTurnHistory } from "../../context/supervisor-executed-turn-history.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
+import { chatAttachmentReferences } from "../../context/chat-attachment-reference.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
 import { resolveModelContextBudget } from "../../model/model-context-budget.js";
 import { traceDebug } from "../../observability/debug-logger.js";
-import { SUPERVISOR_DECISION_MODEL_STEP, SUPERVISOR_DELEGATE_ROLE_IDS } from "./contracts.js";
-import { createSupervisorDelegationFormat } from "./delegation-contract.js";
+import { SUPERVISOR_DECISION_MODEL_STEP, supervisorPlanCapacity } from "./contracts.js";
+import { createSupervisorDelegationFormat, selectInitialDelegationRoles } from "./delegation-contract.js";
 import { buildSupervisorDelegationInstructions } from "./delegation-prompt.js";
 import { projectSupervisorArtifactPaths } from "./artifact-paths.js";
 import type { buildSupervisorDecisionInput, SupervisorDecisionInputRequest } from "./input.js";
@@ -31,8 +32,9 @@ export function buildSupervisorDelegationInput(
     fusedRouting?: boolean; gateRequiresProcedure?: boolean; routingGuidance?: ChatMessage;
   },
 ): ReturnType<typeof buildSupervisorDecisionInput> {
-  const allowedRoleIds = [...new Set(options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS)]
-    .filter((role) => role === "worker" || role === "planner");
+  const { remainingRoleCalls } = options;
+  const allowedRoleIds = selectInitialDelegationRoles(options.allowedRoleIds);
+  const canCreatePlan = supervisorPlanCapacity(allowedRoleIds, remainingRoleCalls) > 0;
   const availableWorkerCapabilityCatalog = allowedRoleIds.includes("worker")
     ? (options.availableWorkerCapabilityCatalog ?? []) : [];
   const allowMemoryRecall = options.allowMemoryRecall === true && options.memoryRecallMessage === undefined;
@@ -48,7 +50,7 @@ export function buildSupervisorDelegationInput(
       currentInvocationAttempt: diagnostic.invocationAttempt,
     }));
   }
-  const format = createSupervisorDelegationFormat({ allowedRoleIds, allowMemoryRecall, availableWorkerCapabilityCatalog });
+  const format = createSupervisorDelegationFormat({ allowedRoleIds, remainingRoleCalls, allowMemoryRecall, availableWorkerCapabilityCatalog });
   const skillMessages = buildCoreSkillReadContextMessages(options.skillReadHead, "delegate");
   const hasSkillReadContext = skillMessages.length > 0;
   const budget = resolveModelContextBudget({
@@ -61,7 +63,7 @@ export function buildSupervisorDelegationInput(
   const instructions = [
     buildSupervisorDelegationInstructions({
       hasWorkerCapabilityCatalog: availableWorkerCapabilityCatalog.length > 0,
-      allowedRoleIds, allowMemoryRecall, hasMemoryRecallContext: options.memoryRecallMessage !== undefined,
+      allowedRoleIds, remainingRoleCalls, allowMemoryRecall, hasMemoryRecallContext: options.memoryRecallMessage !== undefined,
       fusedRouting: options.fusedRouting,
       gateRequiresProcedure: options.gateRequiresProcedure,
     }),
@@ -71,6 +73,7 @@ export function buildSupervisorDelegationInput(
   const scheduledExecution = projectScheduledExecutionContext(request, instructions, "decision");
   const referenceMessages: ChatMessage[] = [
     ...scheduledExecution.referenceMessages,
+    ...chatAttachmentReferences(request.attachmentContext, "decision"),
     ...skillMessages,
     ...(!options.memoryRecallMessage && options.initialMemoryMessage ? [options.initialMemoryMessage] : []),
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
@@ -91,14 +94,19 @@ export function buildSupervisorDelegationInput(
     onEvent: request.onEvent,
     deferCompactionFailure: true,
   };
-  const capabilityBrief = projectCapabilityBrief({
+  const catalog = {
     groups: availableWorkerCapabilityCatalog,
-    context: contextInput,
-    ...(options.capabilityBriefEntries === undefined
-      ? {} : { entries: options.capabilityBriefEntries }),
-    ...(options.capabilityBriefBudgetMessages === undefined
-      ? {} : { additionalBudgetMessages: options.capabilityBriefBudgetMessages }),
+    entries: options.capabilityBriefEntries,
+    retainBindings: canCreatePlan,
+  };
+  const capabilityBrief = projectCapabilityBrief({
+    ...catalog, context: contextInput, additionalBudgetMessages: options.capabilityBriefBudgetMessages,
   });
+  const minimumDelegationBrief = catalog.retainBindings && capabilityBrief.level === "descriptions"
+    ? projectCapabilityBriefAtHeadroom({
+        ...catalog, includeDescriptions: false, headroom: 0, tokenEstimation: budget.tokenEstimation,
+      }).message
+    : catalog.retainBindings ? capabilityBrief.message : undefined;
   if (capabilityBrief.message) referenceMessages.push(capabilityBrief.message);
   const artifactPathsProjection = projectSupervisorArtifactPaths({
     targets: request.sessionArtifactPaths,
@@ -132,12 +140,14 @@ export function buildSupervisorDelegationInput(
     omittedHistoryMessageCount: context.omittedHistoryMessageIds.length,
     referenceMessageCount: referenceMessages.length,
     allowedRoleIds,
+    canCreatePlan,
   });
   return {
     context, format, modelStep: SUPERVISOR_DECISION_MODEL_STEP,
     delegationOnly: true,
+    minimumDelegationBrief,
     includeAcknowledgement: false, includeTitle: false, includeResponseRecommendation: false,
-    allowMemoryRecall, allowSkillAuthoring: false, allowedRoleIds,
+    allowMemoryRecall, allowSkillAuthoring: false, allowedRoleIds, remainingRoleCalls,
     availableWorkerCapabilityCatalog,
     ...(artifactPathsProjection ? { artifactPathsProjection } : {}),
   };

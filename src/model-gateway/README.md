@@ -436,6 +436,20 @@ trace can contain complete prompts, conversation history, schemas, tool
 observations, and image payloads; treat the bounded files as sensitive runtime
 state.
 
+## Provider failure messages
+
+The built-in adapters classify rejections for chat, raw generation and supported
+input-token counts. They keep HTTP diagnostics separate from a bounded set of
+presentation facts. A recognized code can distinguish a quota problem from a
+rate limit. Unknown responses use the status without quoting upstream text.
+The gateway builds the presentation header itself. Recognized streaming
+rejections use the internal error frame when the response has already started.
+A connection failure or stream error carries no invented upstream HTTP status.
+
+The client attaches the safe message to the existing error. SUPER and EA use
+that message for the failed reply and its saved history. Cancellation, context
+overflow, retry decisions and tool-media privacy retain their existing owners.
+
 ## Provider adapters
 
 Provider protocols are isolated behind `ModelProviderAdapter`. Gateway routing,

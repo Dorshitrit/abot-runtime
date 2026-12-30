@@ -10,7 +10,7 @@ import type { ModelGatewayClient } from "../ports.js";
 import { projectSuperCompactionConfiguration } from "../context/super-compaction/configuration.js";
 import { projectStoredCompletedRoleChild } from "../orchestration/role-calls/index.js";
 import { runPlannerGraph } from "../steps/planner-graph/run.js";
-import { runSupervisorResponse } from "../steps/supervisor-response/run.js";
+import { runSupervisorAuthoredResponse } from "../steps/supervisor-response/run.js";
 import {
   createRootCompactionFixture,
 } from "./support/root-compaction-fixture.js";
@@ -166,7 +166,7 @@ test.each([
       },
       fixture.head.policy,
     );
-    const response = runSupervisorResponse(request, {
+    const response = runSupervisorAuthoredResponse(request, {
       resume: {
         callerCallId: fixture.call.callId,
         invocationAttempt: fixture.call.activationCount,
@@ -189,9 +189,9 @@ test.each([
       }),
     });
     if (accepted) {
-      await expect(response).resolves.toBe(
-        "The source observation is available.",
-      );
+      await expect(response).resolves.toMatchObject({
+        finalResponse: "The source observation is available.",
+      });
       expect(fixture.rootInputs).toHaveLength(1);
       expect(JSON.stringify(fixture.rootInputs[0])).toContain(
         "runtime_semantic_compaction_checkpoint_v2",

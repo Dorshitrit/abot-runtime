@@ -49,37 +49,19 @@
 
 /* Keep header actions readable inside the smaller shared row. */
 .workspace-page-header > button,
-.workspace-page-header .toolbar-actions button,
-.sidebar-topline .icon-button {
+.workspace-page-header .toolbar-actions button {
   height: 24px;
   min-height: 24px;
   padding: 1px 6px;
   font-size: var(--font-size-xs);
   line-height: 18px;
 }
-.sidebar-topline .icon-button { width: 24px; min-width: 24px; padding: 0; }
-.sidebar-topline .icon-button svg { width: 15px; height: 15px; }
-#sessionsHeading { font-size: var(--font-size-sm); line-height: 16px; }
 .workspace-page-header .toolbar-actions { gap: 4px; }
 .workspace-page-header .workspace-page-heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .workspace-page-header .workspace-page-heading h2 { min-width: 0; order: -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-header .chat-heading-copy { gap: 0; }
 .chat-header .current-project-context { font-size: 10px; line-height: 11px; }
 .workspace-page-header .product-site-link { font-size: 10px; line-height: 14px; }
-
-@media (min-width: 761px) {
-  .app-shell .sessions-panel {
-    padding-top: 0;
-  }
-
-  .app-shell .sessions-panel .sidebar-topline {
-    flex: 0 0 var(--workspace-header-height);
-    min-height: var(--workspace-header-height);
-    margin-inline: -12px;
-    padding-inline: 12px;
-    border-bottom: 1px solid var(--line);
-  }
-}
 
 @media (max-width: 760px) {
   .app-shell {

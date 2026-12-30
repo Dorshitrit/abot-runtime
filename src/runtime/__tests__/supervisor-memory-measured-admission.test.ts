@@ -79,15 +79,19 @@ test.each(["fit", "unavailable"] as const)("the complete memory union stays in t
   expectWholeMemory(union);
   expect(f.estimate(union).fits).toBe(true);
   const calls = f.postChildCalls();
-  expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([MEMORY_FORMAT, "supervisor.response"]);
-  expect(isAfterChildRouting(calls[0]!)).toBe(true);
-  expect(JSON.stringify(calls[0]!.format)).toContain('"read_skills"');
-  expectWholeMemory(calls[0]!);
+  expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
+    MEMORY_FORMAT, MEMORY_FORMAT, "supervisor.response",
+  ]);
+  for (const input of calls.slice(0, 2)) {
+    expect(isAfterChildRouting(input)).toBe(true);
+    expect(JSON.stringify(input.format)).toContain('"read_skills"');
+    expectWholeMemory(input);
+  }
   expect(result.memoryCandidates).toMatchObject([{ assessment: { target: {
     id: f.knowledge.entries[0]!.id, version: "7", content: LARGE_MEMORY_CONTENT,
   } } }]);
-  expect(memoryFusionCapsules(calls[1]!, MEMORY_REFERENCE)).toEqual([]);
-  expect(calls[1]).not.toHaveProperty("format");
+  expect(memoryFusionCapsules(calls[2]!, MEMORY_REFERENCE)).toEqual([]);
+  expect(calls[2]).not.toHaveProperty("format");
   expect(f.store.read).not.toHaveBeenCalled();
 });
 
@@ -98,16 +102,19 @@ test("a high provider count drops only memory and retains combined Skill/routing
   expectWholeMemory(f.measuredUnion());
   const calls = f.postChildCalls();
   expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
-    "supervisor_resume_skill_routing", "supervisor_memory_candidates", "supervisor.response",
+    "supervisor_resume_skill_routing", "supervisor_resume_skill_routing", "supervisor_memory_candidates", "supervisor.response",
   ]);
-  expect(JSON.stringify(calls[0]!.format)).toContain('"read_skills"');
-  expect(memoryFusionCapsules(calls[0]!, MEMORY_REFERENCE)).toEqual([]);
-  expectWholeMemory(calls[1]!);
-  expect(requiresContextCompaction(true, f.estimate(calls[1]!))).toBe(false);
+  for (const input of calls.slice(0, 2)) {
+    expect(isAfterChildRouting(input)).toBe(true);
+    expect(JSON.stringify(input.format)).toContain('"read_skills"');
+    expect(memoryFusionCapsules(input, MEMORY_REFERENCE)).toEqual([]);
+  }
+  expectWholeMemory(calls[2]!);
+  expect(requiresContextCompaction(true, f.estimate(calls[2]!))).toBe(false);
   expect(result.memoryCandidates).toMatchObject([{ assessment: { target: {
     id: f.knowledge.entries[0]!.id, version: "7", content: LARGE_MEMORY_CONTENT,
   } } }]);
-  expect(calls[2]).not.toHaveProperty("format");
+  expect(calls[3]).not.toHaveProperty("format");
   expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === "supervisor_skill_selection")).toBe(false);
   expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === MEMORY_FORMAT)).toBe(false);
   expect(f.store.read).not.toHaveBeenCalled();

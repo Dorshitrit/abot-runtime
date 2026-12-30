@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import { permitsModelContentTrace } from "../observability/content-trace-policy.js";
+import { PROVIDER_USER_ERROR_HEADER } from "../protocol/provider-user-error.js";
+import { fetchModelGatewayResponse } from "./invocation-error.js";
+import { attachModelGatewayHttpUserMessage } from "./user-message.js";
 import { withModelIssues } from "./model-issues.js";
 
 import { traceDebug } from "../../runtime/observability/debug-logger.js";
@@ -153,21 +157,27 @@ async function countWithIssues(
   let result: ModelGatewayInputTokenCountResult;
   try {
     diagnostics.setPhase("bridge_fetch");
-    const response = await fetch(`${clientOptions.baseUrl}/input-tokens`, {
+    const response = await fetchModelGatewayResponse(`${clientOptions.baseUrl}/input-tokens`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
       signal: params.abortSignal,
       body: JSON.stringify(requestBody),
-    });
+    }, params.abortSignal, { preserveErrorIdentity: true });
+    params.abortSignal.throwIfAborted();
     statusCode = response.status;
     issues.readHeader(response);
     diagnostics.setPhase("bridge_response");
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
-      throw issues.bindFailure(new Error(
+      params.abortSignal.throwIfAborted();
+      const error = new Error(
         `bridge_input_token_count_failed:${response.status}:${toolMediaSafeMessage(errorText || "empty error body", projection.messages)}`,
+      );
+      throw issues.bindFailure(attachModelGatewayHttpUserMessage(
+        error, response.status, response.headers.get(PROVIDER_USER_ERROR_HEADER),
+        permitsModelContentTrace(params.modelStep, params.messages),
       ));
     }
     diagnostics.setPhase("bridge_parse");

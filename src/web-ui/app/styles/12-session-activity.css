@@ -3,9 +3,9 @@
   flex: 0 0 12px;
   width: 12px;
   height: 12px;
-  border: 1.5px solid var(--line);
-  border-top-color: var(--accent);
-  border-right-color: var(--accent);
+  border: 1.5px solid var(--line-strong);
+  border-top-color: var(--green);
+  border-right-color: var(--green);
   border-radius: 50%;
   animation: session-working-spin 900ms linear infinite;
 }

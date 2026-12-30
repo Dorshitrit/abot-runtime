@@ -39,6 +39,7 @@ test("waiting handles can be cancelled, disposed or timed out without dispatch o
   const {start, stateDir} = await fixture();
   const owner = processFixture(), never = processFixture(), next = processFixture();
   const running = await start(owner.launch);
+  expect(running.dispatchReady).toBeUndefined();
   const cancelled = await start(never.launch);
   const dispose = new AbortController();
   const disposed = await start(never.launch, undefined, dispose);
@@ -50,6 +51,7 @@ test("waiting handles can be cancelled, disposed or timed out without dispatch o
   cancelled.cancel();
   dispose.abort();
   deadline.abort();
+  expect(await Promise.all([cancelled.dispatchReady, disposed.dispatchReady, expired.dispatchReady])).toEqual([false, false, false]);
   expect(await results).toMatchObject([
     {status: "rejected", reason: {name: "AbortError"}},
     {status: "rejected", reason: {name: "AbortError"}},
@@ -58,6 +60,7 @@ test("waiting handles can be cancelled, disposed or timed out without dispatch o
   expect(next.launch).not.toHaveBeenCalled();
   owner.finish();
   await running.completion;
+  expect(await last.dispatchReady).toBe(true);
   await vi.waitFor(() => expect(next.launch).toHaveBeenCalledOnce());
   next.finish();
   expect(await last.completion).toEqual({exitCode: 0, appliedFiles: 1});
@@ -65,6 +68,46 @@ test("waiting handles can be cancelled, disposed or timed out without dispatch o
   expect(await diagnostic).toBe("diagnostic");
   expect(never.launch).not.toHaveBeenCalled();
   expect(await readdir(stateDir)).toEqual([]);
+});
+
+test("dispatch waits for the queued child handle, independently of command completion", async () => {
+  const {start} = await fixture();
+  const first = processFixture(), second = processFixture();
+  const owner = await start(first.launch);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const launch = vi.fn(async () => {
+    await gate;
+    return second.launch();
+  });
+  const queued = await start(launch);
+  const ready = vi.fn();
+  void queued.dispatchReady?.then(ready);
+  first.finish();
+  await owner.completion;
+  await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
+  expect(ready).not.toHaveBeenCalled();
+  release();
+  expect(await queued.dispatchReady).toBe(true);
+  second.finish();
+  await queued.completion;
+});
+
+test("failed queued startup resolves dispatch as false and preserves the error for completion", async () => {
+  const {start} = await fixture();
+  const first = processFixture(), last = processFixture();
+  const owner = await start(first.launch);
+  const failure = new Error("sandbox_workspace_cwd_unavailable");
+  const failed = await start(async () => { throw failure; });
+  const next = await start(last.launch);
+  const rejected = expect(failed.completion).rejects.toBe(failure);
+  first.finish();
+  await owner.completion;
+  expect(await failed.dispatchReady).toBe(false);
+  await rejected;
+  expect(await next.dispatchReady).toBe(true);
+  last.finish();
+  await next.completion;
 });
 
 test("a cancellation after dispatch holds the queue until the command has actually settled", async () => {
@@ -97,9 +140,11 @@ test("another owner of the disk lease delays launch and a cancelled waiter never
     const waiting = await start(never.launch);
     waiting.cancel();
     await expect(waiting.completion).rejects.toMatchObject({name: "AbortError"});
+    expect(await waiting.dispatchReady).toBe(false);
     const next = await start(last.launch);
     expect(last.launch).not.toHaveBeenCalled();
     await release();
+    expect(await next.dispatchReady).toBe(true);
     await vi.waitFor(() => expect(last.launch).toHaveBeenCalledOnce());
     last.finish();
     await next.completion;
@@ -118,5 +163,6 @@ test("a queued child timing out after launch closes both proxy streams even when
   await vi.waitFor(() => expect(second.launch).toHaveBeenCalledOnce());
   second.interrupt();
   expect(await pending.completion).toMatchObject({timedOut: true});
+  expect(await pending.dispatchReady).toBe(true);
   await Promise.all([output, errors]);
 });

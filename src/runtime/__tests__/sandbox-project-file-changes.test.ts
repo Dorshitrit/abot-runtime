@@ -10,6 +10,7 @@ import { prepareCommandProject } from "../command-sandbox/project-command.js";
 import { bindSandboxRequestPaths, resolveSandboxRequest } from "../command-sandbox/request-authority.js";
 import { applySandboxReviewFile, listSandboxReviews, readSandboxReview } from "../command-sandbox/review/store.js";
 import { runtimeProjectRepository } from "../projects/repository.js";
+import { listWorkFolderCheckpoints, readWorkFolderCheckpoint, workFolderTarget } from "../project-checkpoints/work-folder.js";
 
 const original = Buffer.from("\ufeffnotes before the command\r\n");
 const destinationBefore = Buffer.from("local destination content\r\n");
@@ -30,7 +31,7 @@ async function fixture(options: {automatic?: boolean; selected?: boolean; existi
   let active = true;
   const assertSessionLive = async () => { if (!active) throw new Error("session_closed"); };
   const access = {assertSessionLive};
-  const {resolver} = await bindSandboxRequestPaths({runtimeDirectory: runtimeDir, sessionId: session.id, session,
+  const {resolver, project: sourceIdentity} = await bindSandboxRequestPaths({runtimeDirectory: runtimeDir, sessionId: session.id, session,
     agentWorkDirectory: directory, requestWorkingDirectory: directory, requestId: "command", onDispose: () => {}, assertSessionLive});
   const authority = await resolveSandboxRequest(resolver, stateDir, ".");
   if (authority.kind !== "project") throw new Error("expected a staged source");
@@ -65,7 +66,15 @@ async function fixture(options: {automatic?: boolean; selected?: boolean; existi
     expect(saved.sort()).toEqual(expected.sort());
   }
   const apply = (id: string, index: number) => applySandboxReviewFile(stateDir, id, index, access);
-  return {source, destination, runtimeDir, stateDir, runOnCopy, restoreBackups, setActive: (value: boolean) => { active = value; },
+  async function workFolderOriginals() {
+    const target = workFolderTarget(runtimeDir, sourceIdentity!);
+    const points = await listWorkFolderCheckpoints(target, session.id);
+    expect(points).toHaveLength(1);
+    const point = await readWorkFolderCheckpoint(target, session.id, points[0]!.id);
+    return Object.fromEntries(point!.files.map(file => [file.path, file.kind === "file" && Buffer.from(file.bytes, "base64")]));
+  }
+  return {source, destination, runtimeDir, stateDir, runOnCopy, restoreBackups, workFolderOriginals,
+    setActive: (value: boolean) => { active = value; },
     listBackups: () => restore.list(...scope), apply,
     save: (changes: Parameters<typeof prepared.save>[0]) => prepared.save(changes, authority.signal)};
 }
@@ -192,19 +201,20 @@ test("a saved source backup alone cannot authorize replacing the destination", a
   expect(await readFile(f.destination)).toEqual(destinationBefore);
 });
 
-test.each([true, false])("an authorized deletion works without guest tracking or a restore point (selected=%s)", async selected => {
+test.each([true, false])("an untracked deletion preserves the configured work folder's original (selected=%s)", async selected => {
   const f = await fixture({selected});
   const changes = await f.runOnCopy(removeSource);
-  await writeFile(f.source, "newer local bytes");
+  if (selected) await writeFile(f.source, "newer local bytes");
   const receipt = await f.save(changes.map(({path, after, executable}) => ({path, after, executable})));
   expect(receipt.appliedFiles).toBe(1);
   expect(receipt.changeSetId).toBeUndefined();
   await missing(f.source);
   expect(await listSandboxReviews(f.stateDir)).toEqual([]);
   if (selected) expect(await f.listBackups()).toEqual([]);
+  else expect(await f.workFolderOriginals()).toEqual({"source.txt": original});
 });
 
-test.each([true, false])("a new rename target receives the source bytes without a backup (selected=%s)", async selected => {
+test.each([true, false])("a new rename target receives the source bytes (selected=%s)", async selected => {
   const f = await fixture({selected, executable: process.platform !== "win32"});
   const receipt = await f.save(await f.runOnCopy(moveSource));
   expect(receipt.appliedFiles).toBe(2);
@@ -213,6 +223,7 @@ test.each([true, false])("a new rename target receives the source bytes without 
   expect(await readFile(f.destination)).toEqual(original);
   expect(await listSandboxReviews(f.stateDir)).toEqual([]);
   if (selected) expect(await f.listBackups()).toEqual([]);
+  else expect(await f.workFolderOriginals()).toEqual({"source.txt": original});
 });
 
 test.each([true, false])("editing and moving a file in one command updates both paths (selected=%s)", async selected => {
@@ -227,6 +238,7 @@ test.each([true, false])("editing and moving a file in one command updates both 
   expect(await readFile(f.destination, "utf8")).toBe("rewritten before the move\n");
   expect(await listSandboxReviews(f.stateDir)).toEqual([]);
   if (selected) expect(await f.listBackups()).toEqual([]);
+  else expect(await f.workFolderOriginals()).toEqual({"source.txt": original, "destination.txt": destinationBefore});
 });
 
 test("deletion cannot reach a host file absent from the command's baseline", async () => {

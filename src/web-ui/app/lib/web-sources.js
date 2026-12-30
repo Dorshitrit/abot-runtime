@@ -15,9 +15,11 @@ function record(value) {
     : null;
 }
 
-function operationForTool(toolName) {
+function operationForTool(toolName, legacy = false) {
   if (toolName === "web_search") return "search";
   if (toolName === "web_fetch") return "fetch";
+  if (legacy) return "";
+  if (["web_open", "web_find", "web_read"].includes(toolName)) return "fetch";
   return "";
 }
 
@@ -51,7 +53,7 @@ function normalizeSource(value, legacy = false) {
 
 function normalizeReceipt(value, toolName, legacy = false) {
   const receipt = record(value);
-  const operation = operationForTool(toolName);
+  const operation = operationForTool(toolName, legacy);
   if (!receipt || !operation || receipt.operation !== operation) return null;
   if (receipt.version !== (legacy ? 0 : 1)) return null;
   if (!Array.isArray(receipt.sources)) return null;
@@ -98,7 +100,7 @@ function normalizedUrlSet(values) {
 
 export function normalizeLegacyWebSources(value, toolName) {
   const meta = record(value);
-  const operation = operationForTool(toolName);
+  const operation = operationForTool(toolName, true);
   if (!meta || !operation || !Array.isArray(meta.urls)) return null;
   if (meta.urls.length > MAX_SOURCES_PER_RECEIPT) return null;
   const fetched = normalizedUrlSet(meta.fetchedUrls);
@@ -164,11 +166,14 @@ export function buildConversationSources(events = []) {
       receipt.sources.length > 0 || receipt.omittedSourceCount > 0;
     if (!hasSourceEvidence) continue;
     const identity = replayIdentity(event);
-    const replayKey = identity ? `${identity}|${JSON.stringify(receipt)}` : "";
+    const replayKey = identity
+      ? `${identity}|${event.tool}|${JSON.stringify(receipt)}`
+      : "";
     if (replayKey && seen.has(replayKey)) continue;
     if (replayKey) seen.add(replayKey);
     groups.push({
       ...receipt,
+      tool: event.tool,
       id: identity || `source-call-${groups.length + 1}`,
       callId: typeof event.callId === "string" ? event.callId : "",
     });

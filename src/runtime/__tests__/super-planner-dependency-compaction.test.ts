@@ -1,158 +1,148 @@
-import { expect, test } from "vitest";
-import type { ChatMessage } from "../../model-gateway/types.js";
-import { projectRequestToolResults } from "../context/request-tool-results.js";
-import { createRequestContextCompactionStore } from "../context/semantic-compaction/store.js";
-import { createDependencyResultSource, dependencyResultSourceRef } from "../context/semantic-compaction/super-dependency-result-source.js";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/contracts.js";
 import { captureRequestContextCompaction } from "../context/semantic-compaction/snapshot.js";
+import {
+  createDependencyResultSource, dependencyResultSourceRef, projectSelectedDependencyResultSources,
+} from "../context/semantic-compaction/super-dependency-result-source.js";
 import { assertSuperCompactionSourceIntegrity, assertSuperCompactionCheckpointIntegrity } from "../context/semantic-compaction/super-source-integrity.js";
-import { createPolicyModelStepCompactionController } from "../context/super-compaction/routing.js";
+import { createSuperContinuation } from "../context/super-compaction/continuation.js";
+import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { captureRoleCallLedgerCheckpoint, restoreRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { restoreApprovalCompaction } from "../request/approval-wait/super-compaction-restore.js";
-import { buildPlannerDecisionInput } from "../steps/planner-decision/input.js";
-import { runPlannerDecision } from "../steps/planner-decision/run.js";
-import { CORE_SKILL_DOCUMENT } from "./support/core-skill-read-context-fixture.js";
-import { compactFact, countEnvelope, EXCLUDED, parkPlannerChild, plannerDependencyFixture, returnParkedPlannerChild, SOURCE_BODY } from "./support/planner-dependency-compaction-fixture.js";
-import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
+import { readInvalidOutputCapsules } from "./support/invalid-output-request.js";
+import { compactFact, EXCLUDED, plannerDependencyFixture, SOURCE_BODY } from "./support/planner-dependency-compaction-fixture.js";
+import { commitDependencyCommand } from "./support/super-dependency-observation-fixture.js";
 
-type Fixture = Awaited<ReturnType<typeof plannerDependencyFixture>>;
+beforeEach(() => configureDebugLogger({ enabled: false }));
+afterEach(resetDebugLoggerConfig);
 
-function capsule(messages: readonly ChatMessage[], kind: string) {
-  for (const message of messages) {
-    if (message.role !== "user") continue;
-    const value = JSON.parse(message.content);
-    if (value.kind === kind) return value;
-  }
-  throw new Error(`expected ${kind}`);
-}
-
-async function compactThroughPlanner(f: Fixture) {
-  const sourceInput = buildPlannerDecisionInput(f.request, f.options);
-  expect(f.call.childCallIds).toEqual([]);
-  expect(f.options.toolResults.results).toHaveLength(17);
-  expect(f.selected.map(({ outcome }) => outcome)).toEqual(["failed", "completed", "failed", "completed", "completed", "failed"]);
-  const rawRows = capsule(sourceInput.context.messages, "runtime_planner_assignment").dependencyResults;
-  expect(rawRows.map((row: { summary: string }) => row.summary)).toEqual(f.selected.map(result => result.summary));
-  expect(f.selected.filter(result => result.outcome === "completed").reduce((n, result) => n + result.summary.length, 0)).toBeGreaterThan(150_000);
-  expect(countEnvelope(sourceInput.context.messages, sourceInput.format)).toBeGreaterThan(32_000);
-  await runPlannerDecision(f.request, f.options);
-  const plannerInputs = f.invoke.mock.calls.filter(([input]) => input.modelStep === "planner.decision");
-  expect(plannerInputs).toHaveLength(1);
-  const input = plannerInputs[0]![0];
-  const measured = f.counts.filter(count => count.step === "planner.decision");
+test.each([false, true])("a direct Worker compacts six selected sibling results under pressure (shared evidence %s)", async sharedInherited => {
+  const f = await plannerDependencyFixture({ sharedInherited });
+  const original = JSON.stringify(f.head.state);
+  const before = f.invoke.mock.calls.length;
+  expect(f.call.roleId).toBe("worker");
+  expect(f.selected.map(row => row.outcome)).toEqual(["failed", "completed", "failed", "completed", "completed", "failed"]);
+  expect(f.selected.reduce((size, row) => size + row.summary.length, 0)).toBeGreaterThan(150_000);
+  expect(f.head.state.capabilityExecutions).toHaveLength(17);
+  const result = await f.runWorker();
+  expect(result.action).toBe("return_result");
+  const inputs = f.invoke.mock.calls.slice(before).map(([input]) => input).filter(input => input.modelStep === "worker.decision");
+  expect(inputs).toHaveLength(1);
+  const measured = f.counts.filter(count => count.step === "worker.decision");
   expect(measured.some(count => count.tokens > 32_000)).toBe(true);
   expect(measured.at(-1)!.tokens).toBeLessThan(26_704);
-  expect(measured.at(-1)!.messages).toEqual(input.messages);
-  expect(capsule(input.messages as readonly ChatMessage[], "runtime_request_tool_results_v1").results)
-    .toEqual(capsule(sourceInput.context.messages, "runtime_request_tool_results_v1").results);
-  return { rawRows, messages: input.messages as readonly ChatMessage[], store: f.request.contextCompactionStore! };
-}
-
-test("a new SUPER Planner admits six selected siblings without losing receipts, ledger bytes or restore authority", async () => {
-  const f = await plannerDependencyFixture();
-  const originalLedger = JSON.stringify(f.head.state);
-  const { rawRows, messages, store } = await compactThroughPlanner(f);
-  expect(f.call.callId).toBe("call-9");
-  expect(rawRows.every((row: { inheritedReportEvidence?: unknown }) => row.inheritedReportEvidence === undefined)).toBe(true);
-  const checkpoint = store.get(f.scopeId)!;
-  const selectedSources = f.selected.map(createDependencyResultSource);
-  const entries = checkpoint.sourceDigests.filter(digest => digest.sourceRef.startsWith("dependency-result:"));
-  expect(entries.map(({ sourceRef }) => sourceRef).sort()).toEqual(selectedSources.map(({ sourceRef }) => sourceRef).sort());
-  for (const source of selectedSources) expect(store.materializeSource(source.sourceRef, source.sourceFingerprint)).toEqual(source);
-  expect(checkpoint.sourceDigests.some(entry => entry.sourceRef.includes(CORE_SKILL_DOCUMENT.skillId))).toBe(true);
-  const assignment = capsule(messages, "runtime_planner_assignment");
-  expect(assignment.callId).toBe(f.call.callId);
-  expect(assignment.objective).toBe(f.call.objective);
-  expect(assignment.completedChildResultCount).toBe(0);
-  expect(assignment.dependencyResults.map((row: { resultRef: string }) => row.resultRef)).toEqual(f.call.dependencyResultRefs);
-  assignment.dependencyResults.forEach((row: Record<string, unknown>, i: number) => {
-    const { summary, summaryProjection, ...rest } = row;
-    const { summary: original, ...expectedRest } = rawRows[i];
-    expect(rest).toEqual(expectedRest);
-    expect(summary).not.toBe(original);
-    expect(summaryProjection).toMatchObject({ kind: "semantic_checkpoint", scopeId: f.scopeId,
-      sourceRef: selectedSources[i]!.sourceRef, sourceFingerprint: selectedSources[i]!.sourceFingerprint });
-  });
-  const wire = JSON.stringify(messages);
-  for (const result of f.selected.filter(result => result.outcome === "completed"))
-    expect(wire.split(compactFact(dependencyResultSourceRef(result.resultRef)))).toHaveLength(2);
+  expect(measured.at(-1)!.messages).toEqual(inputs[0]!.messages);
+  const wire = JSON.stringify(inputs[0]!.messages);
   expect(wire).not.toContain(SOURCE_BODY);
   expect(wire).not.toContain(EXCLUDED);
-  expect(capsule(messages, "runtime_request_tool_results_v1").results.map((row: { executionId: string }) => row.executionId))
-    .toEqual(f.options.toolResults.results.map(row => row.executionId));
-  expect(JSON.stringify(f.ledger.current().state)).toBe(originalLedger);
-  const integrity = { requestId: f.request.requestId, prompt: f.request.prompt, head: f.head, store };
-  expect(() => assertSuperCompactionCheckpointIntegrity({ ...integrity, checkpoint })).not.toThrow();
+  const assignment = readInvalidOutputCapsules(inputs[0]!, "runtime_worker_assignment")[0]!;
+  expect(assignment.callId).toBe(f.call.callId);
+  expect(assignment.objective).toBe(f.call.objective);
+  const previous = readInvalidOutputCapsules(inputs[0]!, "runtime_request_tool_results_v1")
+    .filter(packet => packet.source === "previous_worker");
+  const dependencies = [...(assignment.dependencyResults ?? []), ...previous.flatMap(packet => packet.dependencyResults)];
+  expect(dependencies.map(row => row.resultRef).sort()).toEqual([...f.call.dependencyResultRefs].sort());
+  for (const row of dependencies) {
+    const selected = f.selected.find(result => result.resultRef === row.resultRef)!;
+    expect(row.producerCallId).toBe(selected.producerCallId);
+    expect(row.outcome).toBe(selected.outcome);
+    if (row.roleId === "worker") expect(row).not.toHaveProperty("producerObjective");
+    if (row.roleId === "planner") expect(row.producerObjective).toBe("Assess assigned batch 0.");
+  }
+  const store = f.request.contextCompactionStore!;
+  const checkpoint = store.get(f.scopeId)!;
+  const sources = projectSelectedDependencyResultSources(f.head, f.call);
+  for (const result of f.selected.filter(row => row.outcome === "completed")) {
+    const source = createDependencyResultSource(result);
+    expect(store.materializeSource(source.sourceRef, source.sourceFingerprint)).toEqual(source);
+    expect(wire.split(compactFact(source.sourceRef))).toHaveLength(2);
+  }
+  if (f.inherited) {
+    const ref = f.inherited.resultRef;
+    expect(f.selected.filter(row => row.workerReportBinding?.dependencies.some(dep => dep.resultRef === ref))).toHaveLength(3);
+    expect(sources.filter(row => row.sourceRef === dependencyResultSourceRef(ref, true))).toHaveLength(1);
+    expect(sources.some(row => row.sourceRef === dependencyResultSourceRef(ref))).toBe(false);
+  }
+  expect(JSON.stringify(f.ledger.current().state)).toBe(original);
+  expect(() => assertSuperCompactionCheckpointIntegrity({
+    requestId: f.request.requestId, prompt: f.request.prompt, head: f.head, store, checkpoint,
+  })).not.toThrow();
+});
 
-  const snapshot = JSON.parse(JSON.stringify(captureRequestContextCompaction(store)));
-  await parkPlannerChild(f.ledger, f.call.callId);
-  const ledgerCheckpoint = JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(f.ledger)));
-  const restored = restoreApprovalCompaction({ snapshot, ledgerCheckpoint, requestId: f.request.requestId,
-    prompt: f.request.prompt, executionPolicy: f.request.executionPolicy });
-  const ledger = restoreRoleCallLedgerCheckpoint(ledgerCheckpoint, { requestId: f.request.requestId, policy: f.head.policy });
-  const commit = await returnParkedPlannerChild(ledger, f.call.callId);
-  const head = ledger.current();
-  const call = head.state.calls.find(frame => frame.callId === f.call.callId)!;
-  const rerunRequest = deriveTestRequestExecutionScope(f.request, { contextCompactionStore: restored });
+async function parkedAfterHistoricalPlanner() {
+  const f = await plannerDependencyFixture({ historicalPlanner: true, sharedInherited: true });
+  const { head, ledger, call, scopeId } = f;
+  const { requestId, prompt, executionPolicy } = f.request;
+  const store = f.request.contextCompactionStore!;
+  const selectedSources = projectSelectedDependencyResultSources(head, call);
+  expect(selectedSources).toEqual(f.selected.map(createDependencyResultSource));
+  store.registerSources(selectedSources);
+  store.commit({
+    kind: "runtime_semantic_compaction_checkpoint_v2", requestId, currentRequestFingerprint: hash(prompt),
+    roleId: "planner", callId: call.callId, scopeId, sourceRevision: head.revision,
+    objectiveFingerprint: hash(call.objective!), contextLane: "role_continuation",
+    allowedConsumers: ["planner.decision", "planner.graph"],
+    sourceDigests: selectedSources.map(({ sourceRef, sourceFingerprint }) => ({
+      sourceRef, sourceFingerprint, digest: compactFact(sourceRef),
+    })),
+    continuation: createSuperContinuation("Checked the selected reports."),
+  });
+  const commit = (command: unknown) => commitDependencyCommand(ledger, command);
+  await commit({ authority: "runtime", type: "return_child", callerCallId: "call-1",
+    childCallId: call.callId, outcome: "completed", summary: "The historical review finished." });
+  await commit({ authority: "active_role", type: "open_child", callerCallId: "call-1", roleId: "worker",
+    objective: "Verify the assessment independently." });
+  const worker = ledger.current().state.calls.at(-1)!;
+  await commit({ authority: "active_role", type: "begin_capability_execution", callId: worker.callId,
+    invocationAttempt: worker.activationCount, capabilityId: "read_document", declaredEffect: "observation",
+    intent: "Check the assessment.", controlsJson: "{}" });
+  const ledgerCheckpoint = JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(ledger)));
+  const restore = (snapshot: ReturnType<typeof captureRequestContextCompaction>) =>
+    restoreApprovalCompaction({ snapshot, ledgerCheckpoint, requestId, prompt, executionPolicy });
+  return { ...f, store, restore, worker, ledgerCheckpoint,
+    integrity: { requestId, prompt, head: ledger.current(), store } };
+}
+
+test("a completed Planner's original checkpoint survives a later direct Worker wait without replay", async () => {
+  const f = await parkedAfterHistoricalPlanner();
   const before = f.invoke.mock.calls.length;
-  await runPlannerDecision(rerunRequest, { ...f.options, call, dependencyHead: head, progress: { kind: "role_child", ledger, commit },
-    toolResults: projectRequestToolResults({ ledger, head, callId: call.callId, modelStep: "planner.decision" }) });
-  const resumedCalls = f.invoke.mock.calls.slice(before);
-  expect(resumedCalls.map(([input]) => input.modelStep)).toEqual(["planner.decision"]);
-  const resumed = capsule(resumedCalls[0]![0].messages as readonly ChatMessage[], "runtime_planner_assignment");
-  expect(resumed.completedChildResultCount).toBe(1);
-  expect(resumed.dependencyResults).toEqual(assignment.dependencyResults);
-  expect(captureRequestContextCompaction(restored)).toEqual(snapshot);
+  const snapshot = captureRequestContextCompaction(f.store);
+  const store = f.restore(JSON.parse(JSON.stringify(snapshot)));
+  expect(captureRequestContextCompaction(store)).toEqual(snapshot);
+  const restored = restoreRoleCallLedgerCheckpoint(f.ledgerCheckpoint, {
+    requestId: f.request.requestId, policy: f.head.policy,
+  });
+  expect(restored.current().state).toEqual(f.ledger.current().state);
+  expect(restored.current().state.activeCallId).toBe(f.worker.callId);
+  expect(f.worker.parentCallId).toBe("call-1");
+  expect(f.invoke.mock.calls).toHaveLength(before);
 });
 
-test("a shared inherited report stays raw in its admitted Planner row with all 17 tool receipts", async () => {
-  const f = await plannerDependencyFixture({ sharedInherited: true });
-  const inherited = f.inherited!;
-  const { rawRows, messages, store } = await compactThroughPlanner(f);
-  const evidence = (rows: { inheritedReportEvidence?: unknown[] }[]) => rows.flatMap(row => row.inheritedReportEvidence ?? []);
-  const fromLedger = f.selected.filter(result => result.workerReportBinding?.dependencies.some(ref => ref.resultRef === inherited.resultRef));
-  expect(fromLedger).toHaveLength(3);
-  expect(evidence(rawRows)).toEqual([expect.objectContaining({ resultRef: inherited.resultRef, summary: inherited.summary })]);
-  const assignment = capsule(messages, "runtime_planner_assignment");
-  expect(evidence(assignment.dependencyResults)).toEqual(evidence(rawRows));
-  expect(store.get(f.scopeId)!.sourceDigests.map(row => row.sourceRef)).not.toContain(dependencyResultSourceRef(inherited.resultRef));
-  expect(capsule(messages, "runtime_request_tool_results_v1").results).toHaveLength(17);
-});
-
-test("a genuine report selected by a different Planner cannot be rebound into this Planner's checkpoint on restore", async () => {
-  const f = await plannerDependencyFixture();
-  const { store } = await compactThroughPlanner(f);
+test("a genuine sibling result selected by another historical Planner cannot replace a checkpoint source", async () => {
+  const f = await parkedAfterHistoricalPlanner();
+  const { store, scopeId, integrity } = f;
   const other = createDependencyResultSource(f.excluded);
-  const scope = store.get(f.scopeId)!;
+  const scope = store.get(scopeId)!;
   const victim = dependencyResultSourceRef(f.selected[0]!.resultRef);
   store.registerSources([other]);
-  const integrity = { requestId: f.request.requestId, prompt: f.request.prompt, head: f.head, store };
   expect(() => assertSuperCompactionSourceIntegrity(integrity)).not.toThrow();
   const changed = { ...scope, sourceDigests: scope.sourceDigests.map(entry => entry.sourceRef === victim
     ? { ...entry, sourceRef: other.sourceRef, sourceFingerprint: other.sourceFingerprint } : entry) };
   expect(() => assertSuperCompactionCheckpointIntegrity({ ...integrity, checkpoint: changed })).toThrow();
   const snapshot = captureRequestContextCompaction(store);
-  await parkPlannerChild(f.ledger, f.call.callId);
-  expect(() => restoreApprovalCompaction({
-    snapshot: { ...snapshot, checkpoints: snapshot.checkpoints.map(checkpoint => checkpoint.scopeId === f.scopeId ? changed : checkpoint) },
-    ledgerCheckpoint: captureRoleCallLedgerCheckpoint(f.ledger), requestId: f.request.requestId,
-    prompt: f.request.prompt, executionPolicy: f.request.executionPolicy,
-  })).toThrow("context_compaction_snapshot_source_incompatible");
-  expect(store.get(f.scopeId)).toBe(scope);
+  expect(() => f.restore({ ...snapshot, checkpoints: [changed] })).toThrow("context_compaction_snapshot_source_incompatible");
+  expect(store.get(scopeId)).toBe(scope);
 });
 
-test("copying the visible assignment into an ordinary user message conveys no authority to register sibling reports", async () => {
-  const f = await plannerDependencyFixture();
-  const input = buildPlannerDecisionInput(f.request, f.options);
-  const row = capsule(input.context.messages, "runtime_planner_assignment");
-  row.dependencyResults[0].summary = EXCLUDED;
-  const clean = createRequestContextCompactionStore();
-  const scoped = deriveTestRequestExecutionScope(f.request, { contextCompactionStore: clean });
-  const controller = createPolicyModelStepCompactionController(scoped, {
-    call: f.call, plannerReportHead: f.head, consumer: "planner.decision", sourceRevision: f.head.revision,
-    allowedConsumers: ["planner.decision", "planner.graph"],
-  }, f.request.executionPolicy.authority);
-  const copy: ChatMessage = { role: "user", content: JSON.stringify(row) };
-  const outcome = await controller.getStages()[0]!.prepare([copy]);
-  expect(outcome.kind).toBe("unavailable");
-  expect(captureRequestContextCompaction(clean).sources).toEqual([]);
+test("altering historical source text and its stored fingerprint cannot change the canonical report", async () => {
+  const f = await parkedAfterHistoricalPlanner();
+  const snapshot = captureRequestContextCompaction(f.store);
+  const [first, ...others] = snapshot.sources;
+  const content = JSON.stringify({ ...JSON.parse(first!.content), summary: EXCLUDED });
+  const changed = { ...first!, content, sourceFingerprint: hash(content) };
+  const scope = f.store.get(f.scopeId)!;
+  const sourceDigests = scope.sourceDigests.map(entry => entry.sourceRef === changed.sourceRef
+    ? { ...entry, sourceFingerprint: changed.sourceFingerprint } : entry);
+  expect(() => f.restore({ ...snapshot, sources: [changed, ...others], checkpoints: [{ ...scope, sourceDigests }] }))
+    .toThrow("context_compaction_snapshot_source_incompatible");
 });

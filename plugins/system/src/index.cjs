@@ -6732,7 +6732,7 @@ function projectSystemCommandTargets(snapshot, hasRuntimePathResolver) {
 function systemCommandGuidance(snapshot, hasRuntimePathResolver) {
   const targets = projectSystemCommandTargets(snapshot, hasRuntimePathResolver);
   if (targets.length === 0) return "";
-  return ` Command targets: ${targets.map(describeCommandTarget).join("; ")}.`;
+  return ` Command targets: ${targets.map(describeCommandTarget).join("; ")}. Runs as the host user, even outside the project. elevated=true requires OS approval and adds no credentials.`;
 }
 function supportsRuntimeRelativeCommandDirectory(route, hasRuntimePathResolver) {
   if (!hasRuntimePathResolver) return false;
@@ -6741,22 +6741,35 @@ function supportsRuntimeRelativeCommandDirectory(route, hasRuntimePathResolver) 
   return route.target.transport === "native";
 }
 function describeCommandTarget(target) {
-  const transport = target.transport === "host_companion" ? "companion, command readiness unprobed" : target.transport;
-  const cwd = target.cwd === "runtime_relative_or_absolute" ? "cwd absolute or agent-work-relative; workspace/ uses workspace root" : "cwd absolute in target OS";
+  const transport = target.transport === "host_companion" ? "companion, readiness unprobed" : target.transport;
+  const cwd = target.cwd === "runtime_relative_or_absolute" ? "cwd absolute or agent-work-relative; workspace/ uses workspace root" : "absolute cwd on target";
   return `${target.target} (${target.shell}; ${transport}; ${cwd})`;
 }
+function isLocalSandboxRoute(route) {
+  if (route.kind !== "native") return false;
+  return route.target.transport === "native";
+}
+function describeSandboxRoute(route) {
+  const id = routeTargetId(route);
+  if (isLocalSandboxRoute(route)) return `${id} project or private session`;
+  if (route.kind === "native") return `${id} interop unavailable`;
+  if (!route.capabilities?.includes(SYSTEM_SANDBOX_CAPABILITY))
+    return `${id} Companion sandbox unavailable`;
+  return `${id} Companion empty workspace`;
+}
+function sandboxCommandGuidance(snapshot) {
+  if (!snapshot.length) return "";
+  const hasWindowsTarget = snapshot.some((route) => routeTargetId(route) === "windows");
+  const shell = hasWindowsTarget ? "Bash (Linux Bash on Windows)" : "Bash";
+  const targets = snapshot.map(describeSandboxRoute).join(", ");
+  const receipts = snapshot.some(isLocalSandboxRoute) ? " Locally, appliedFiles counts confirmed writes. changeSetId marks pending changes or a download if workspace.temporary." : "";
+  return ` Sandbox uses ${shell} without elevation. Use cwd '.' and relative paths. $HOME is temporary. ${targets}.${receipts}`;
+}
 function systemRequestTargetGuidance(toolName, snapshot, hasRuntimePathResolver, sandboxed = false) {
-  if (usesCommandTargetContract(toolName) && sandboxed) {
-    const routes = snapshot.map((route) => {
-      if (route.kind === "native")
-        return route.target.transport === "native" ? `${route.target.id}: cwd '.' for the project or private session workspace` : `${route.target.id}: interop unavailable`;
-      return route.capabilities?.includes(SYSTEM_SANDBOX_CAPABILITY) ? `${route.target}: Companion empty workspace, cwd '.'` : `${route.target}: Companion sandbox unavailable`;
-    });
-    return ` Sandbox: Bash (Linux Bash on Windows); no elevation. Write output files relative to cwd. ${routes.join("; ")}.`;
-  }
-  if (usesCommandTargetContract(toolName))
-    return systemCommandGuidance(snapshot, hasRuntimePathResolver);
-  return ` Available targets for this request: ${snapshot.map(routeTargetId).join(", ")}.`;
+  if (!usesCommandTargetContract(toolName))
+    return ` Available targets for this request: ${snapshot.map(routeTargetId).join(", ")}.`;
+  if (sandboxed) return sandboxCommandGuidance(snapshot);
+  return systemCommandGuidance(snapshot, hasRuntimePathResolver);
 }
 function usesCommandTargetContract(toolName) {
   return toolName === "system_command";
@@ -7677,6 +7690,39 @@ function prepareComputerModules(rootDir, modules, routes, connection, preparatio
 // plugins/system/source/companion-command-output.ts
 var import_node_crypto9 = require("node:crypto");
 var import_node_string_decoder = require("node:string_decoder");
+
+// plugins/system/source/command-output-presentation.ts
+function withCommandStreams(receipt, stdout, stderr) {
+  const reference = `See stdout (${stdout.length} characters) and stderr (${stderr.length} characters).`;
+  return {
+    ...receipt,
+    content: [receipt.content, reference].join("\n"),
+    stdout,
+    stderr,
+    data: {
+      ...receipt.data,
+      summaryOmittedChars: { stdout: stdout.length, stderr: stderr.length }
+    }
+  };
+}
+function localCommandSummary(target, result, error) {
+  const { workspace, spawnedProcess } = result;
+  const lines = [
+    `Command on ${target.id} (${target.transport}). Process status: ${result.status}. Exit code: ${result.exitCode ?? "unavailable"}.`,
+    "Command completion alone does not verify the requested effect."
+  ];
+  if (workspace) lines.push(
+    `Isolated copy: ${workspace.includedFiles} files. Excluded entries: ${workspace.excludedInputs} at input and ${workspace.excludedOutputs} at export.`
+  );
+  if (spawnedProcess) lines.push(
+    `Spawned helper PID ${spawnedProcess.pid} in runtime OS namespace. The executable comes from spawn arguments.`
+  );
+  if (result.status === "output_failed" && error) lines.push(error);
+  if (result.outputTruncated) lines.push("Raw stream capture truncated.");
+  return lines.join("\n");
+}
+
+// plugins/system/source/companion-command-output.ts
 function supportsCompanionCommandOutput(route) {
   return route.capabilities?.includes(SYSTEM_OUTPUT_CAPABILITY) === true;
 }
@@ -7704,26 +7750,41 @@ async function executeCompanionCommand(input) {
       changeSetId: captured.data.changeSetId
     } }
   } } : captured;
-  if (!receipt.data?.outputTransfer && !receipt.ok) return receipt;
+  const settled = withoutTransferMetadata(receipt);
+  if (!receipt.data?.outputTransfer && !receipt.ok) return settled;
   let transfer;
   try {
     transfer = readSystemOutputTransfer(receipt.data?.outputTransfer);
     const stdout = await readStream(call, transfer, "stdout", context?.abortSignal);
-    const stderr = await readStream(call, transfer, "stderr", context?.abortSignal);
-    const { outputTransfer: _transfer, ...data } = receipt.data ?? {};
-    const delivered = deliverPluginTextResult({
-      ...receipt,
-      stdout,
-      stderr: stderr || receipt.stderr,
-      data: { ...data, outputDelivery: "complete", summaryOmittedChars: { stdout: stdout.length, stderr: stderr.length } }
-    }, ["stdout", "stderr"], context?.resultBudget);
-    if (delivered.errorCode === "plugin_result_too_large") return transferFailure(receipt, context);
+    const capturedStderr = await readStream(call, transfer, "stderr", context?.abortSignal);
+    const stderr = capturedStderr || settled.stderr || "";
+    const output = withCommandStreams({
+      ...settled,
+      data: { ...settled.data, outputDelivery: "complete" }
+    }, stdout, stderr);
+    const delivered = deliverPluginTextResult(output, ["stdout", "stderr"], context?.resultBudget);
+    if (delivered.errorCode === "plugin_result_too_large") return transferFailure(settled, context);
     return delivered;
   } catch {
-    return transferFailure(receipt, context);
+    return transferFailure(settled, context);
   } finally {
     if (transfer) await call("system_command_output_close", { captureId: transfer.id }, AbortSignal.timeout(3e3)).catch(() => void 0);
   }
+}
+function withoutTransferMetadata(receipt) {
+  if (!receipt.data) return receipt;
+  const { outputTransfer, ...data } = receipt.data;
+  const capture = data.outputCapture;
+  if (hasCaptureDigests(capture)) {
+    const { stdoutSha256: _stdout, stderrSha256: _stderr, ...metadata } = capture;
+    data.outputCapture = metadata;
+    return { ...receipt, data };
+  }
+  return outputTransfer === void 0 ? receipt : { ...receipt, data };
+}
+function hasCaptureDigests(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.hasOwn(value, "stdoutSha256") || Object.hasOwn(value, "stderrSha256");
 }
 async function readStream(call, transfer, stream, signal) {
   const size = stream === "stdout" ? transfer.stdoutBytes : transfer.stderrBytes;
@@ -7959,6 +8020,20 @@ function systemExecutionBinding(snapshot, sandbox) {
 // plugins/system/source/local-command-output.ts
 var import_node_path15 = require("node:path");
 
+// src/plugin-sdk/work-folder-writeback.ts
+var messages = {
+  sandbox_sync_original_changed: "A file changed while the command ran. No changes were applied to the work folder.",
+  sandbox_sync_checkpoint_limit: "The restore point exceeds the limit of 1 MiB per file or 16 MiB per command. No changes were applied to the work folder.",
+  sandbox_sync_checkpoint_unavailable: "ABot could not save a complete restore point. No changes were applied to the work folder.",
+  sandbox_sync_publication_changed: "A file changed during sync. Check the work folder for earlier changes that may already have been applied."
+};
+function isWorkFolderFailure(reason) {
+  return typeof reason === "string" && Object.hasOwn(messages, reason);
+}
+function workFolderFailureMessage(reason) {
+  return isWorkFolderFailure(reason) ? messages[reason] : void 0;
+}
+
 // plugins/system/source/security/windows-output-directory.ts
 var import_node_child_process5 = require("node:child_process");
 var import_promises12 = require("node:fs/promises");
@@ -8092,17 +8167,31 @@ function createLocalSystemCommandOutput(plugin) {
         outputTruncated: Boolean(captured.failure)
       };
     }
-    const sandbox = plugin.commandSandbox;
+    const provider = plugin.commandSandbox;
+    let failure;
+    const sandbox = provider && {
+      async start(request, paths) {
+        const child = await provider.start(request, paths);
+        void child.completion.catch((error) => {
+          if (error instanceof Error) failure = workFolderFailureMessage(error.message);
+        });
+        return child;
+      }
+    };
     return {
       run: (input) => input.abortSignal?.aborted ? runSystemProcess(input) : capture((sink) => runSystemProcess(input, sink)),
       ...sandbox ? { runSandbox: (request) => capture((sink) => runSandboxSystemCommand(sandbox, request, sink, context?.runtimePathResolver ?? plugin.runtimePathResolver)) } : {},
       async present(target, result) {
         if (captured?.failure) return outputFailure(target, result, context, captured.receipt, captured.failure, captured.failureKind);
         const receipt = buildSystemProcessResult(target, result, "command_process_completion");
-        const delivered = deliverPluginTextResult({
+        const error = result.status === "output_failed" && failure ? failure : receipt.error;
+        const output = withCommandStreams({
           ...receipt,
+          ...error ? { error } : {},
+          content: localCommandSummary(target, result, error),
           data: { ...receipt.data, ...captured?.receipt ? { outputCapture: captured.receipt } : {} }
-        }, CONTEXT_STREAMS, context?.resultBudget);
+        }, result.stdout, result.stderr);
+        const delivered = deliverPluginTextResult(output, CONTEXT_STREAMS, context?.resultBudget);
         if (delivered.errorCode === "plugin_result_too_large")
           return outputFailure(target, result, context, captured?.receipt);
         return delivered;

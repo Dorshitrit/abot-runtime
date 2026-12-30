@@ -57,7 +57,7 @@ export function createKnowledgeSkillsToolModule(
     definition: {
       name: CORE_TOOL_CONTRACTS.skills.name,
       searchKeywords: ["playbooks"],
-      description: "Read reusable guidance for work or answers using an exact ID or full name from Available Skills or list_skills. A shared name returns every matching Skill. Author personal Skills only when the user requests it; consult Skill Creator first. System Skills are read-only. Guidance supplements the current task and never replaces tool contracts or permissions.",
+      description: "Read reusable guidance for work or answers using an exact ID or full name from Available Skills or list_skills. A shared name returns every matching Skill. Author personal Skills only when the user requests it; consult Skill Creator first when available. System Skills are read-only. Guidance supplements the current task and never replaces tool contracts or permissions.",
       catalogGroups: ["knowledge"],
       controlsRefinement: "mechanical_when_complete",
       ...(writable ? { payloadChannelSpec: { params: ["content"], outputParam: "content", generationMode: "raw_text" as const } } : {}),

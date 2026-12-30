@@ -22,7 +22,7 @@ const scopedCatalog: NonNullable<SupervisorDelegationOptions["availableWorkerCap
 ];
 const invocation = (roleId: string) => ({ action: "invoke_role", roleId, objective: "Perform the requested procedure." });
 
-test("delegation has one exact Worker/Planner branch without tool or presentation choices", () => {
+test("delegation without a plan budget offers only Worker and no tool or presentation choices", () => {
   const format = createSupervisorDelegationFormat();
   expect(format).toMatchObject({ type: "json_schema", name: "supervisor_delegation", strict: true });
   const variants = decisionVariants(format.schema);
@@ -32,7 +32,7 @@ test("delegation has one exact Worker/Planner branch without tool or presentatio
     required: ["action", "roleId", "objective"],
     properties: {
       action: { type: "string", enum: ["invoke_role"] },
-      roleId: { type: "string", enum: ["planner", "worker"] },
+      roleId: { type: "string", enum: ["worker"] },
       objective: { type: "string", minLength: 1, maxLength: SUPERVISOR_OBJECTIVE_MAX_LENGTH },
     },
   });
@@ -43,8 +43,8 @@ test("delegation has one exact Worker/Planner branch without tool or presentatio
   ]);
 });
 
-test.each(["worker", "planner"])("the native parser accepts the existing unscoped %s contract", (roleId) => {
-  const decision = invocation(roleId);
+test("the native parser accepts the existing unscoped Worker contract", () => {
+  const decision = invocation("worker");
   const canonical = parseSupervisorDecisionOutput(JSON.stringify({ decision }), {
     allowedRoleIds: ["worker", "planner"], availableWorkerCapabilityCatalog: [],
   });
@@ -52,7 +52,7 @@ test.each(["worker", "planner"])("the native parser accepts the existing unscope
   expect(parse(decision)).toEqual({ ok: true, decision });
 });
 
-test("role availability is intersected with Worker/Planner and preserves canonical deduplication", () => {
+test("role availability is intersected with Worker and preserves canonical deduplication", () => {
   const options = { allowedRoleIds: ["worker", "reviewer", "worker"] as const };
   expect(decisionVariants(createSupervisorDelegationFormat(options).schema)[0]).toMatchObject({
     properties: { roleId: { enum: ["worker"] } },
@@ -62,13 +62,16 @@ test("role availability is intersected with Worker/Planner and preserves canonic
     ok: false, stage: "domain_parser", issues: [{ code: "supervisor_role_invalid", path: "decision.roleId" }],
   });
   expect(parse({ action: "invoke_role", roleId: "reviewer" }, options)).toMatchObject({
-    ok: false, issues: [{ code: "supervisor_role_invalid" }],
+    ok: false, issues: expect.arrayContaining([
+      expect.objectContaining({ code: "supervisor_role_invalid", path: "decision.roleId" }),
+    ]),
   });
 });
 
 test.each([
   { allowedRoleIds: [] },
   { allowedRoleIds: ["reviewer"] },
+  { allowedRoleIds: ["planner"], remainingRoleCalls: 2, allowMemoryRecall: true },
 ] satisfies SupervisorDelegationOptions[])("no offered action produces a closed format boundary: %j", (options) => {
   expect(() => createSupervisorDelegationFormat(options)).toThrow("supervisor_delegation_actions_unavailable");
   expect(parse(invocation("worker"), options).ok).toBe(false);
@@ -116,13 +119,13 @@ test.each([
   {},
   { availableWorkerCapabilityCatalog: scopedCatalog },
   { allowedRoleIds: ["worker"], availableWorkerCapabilityCatalog: scopedCatalog },
-  { allowedRoleIds: ["planner"], availableWorkerCapabilityCatalog: scopedCatalog },
+  { allowedRoleIds: ["worker", "planner"], remainingRoleCalls: 2, availableWorkerCapabilityCatalog: scopedCatalog },
   { allowMemoryRecall: true, availableWorkerCapabilityCatalog: scopedCatalog },
   { allowedRoleIds: ["worker"] },
-  { allowedRoleIds: ["planner"] },
+  { allowedRoleIds: ["worker", "planner"], remainingRoleCalls: 2 },
   { allowedRoleIds: ["worker", "planner"] },
   { allowedRoleIds: ["worker"], allowMemoryRecall: true },
-  { allowedRoleIds: ["planner"], allowMemoryRecall: true },
+  { allowedRoleIds: ["worker", "planner"], remainingRoleCalls: 2, allowMemoryRecall: true },
   { allowedRoleIds: ["worker", "planner"], allowMemoryRecall: true },
 ] satisfies SupervisorDelegationOptions[])("provider schemas retain valid post-validation paths: %j", (options) => {
   const format = createSupervisorDelegationFormat(options);
@@ -224,7 +227,7 @@ test("offered groups require valid initial Worker scope and preserve canonical s
   expect(variants.find(v => JSON.stringify(v).includes('"workerCapabilityScope"'))).toMatchObject({
     required: expect.arrayContaining(["workerCapabilityScope"]),
   });
-  expect(parse(invocation("planner"), options)).toEqual({ ok: true, decision: invocation("planner") });
+  expect(parse(invocation("planner"), options).ok).toBe(false);
   expect(parse({ ...invocation("planner"), workerCapabilityScope: decision.workerCapabilityScope }, options).ok).toBe(false);
   const recall = { action: "recall_memory", query: "Prior facts." };
   expect(parse(recall, { ...options, allowMemoryRecall: true })).toEqual({ ok: true, decision: recall });

@@ -50,12 +50,13 @@ test.each(["found", "empty", "unavailable", "oversized"] as const)(
       decide: () => { throw new Error("Unexpected legacy decision or child"); },
     });
     await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
-    expect(routing.mock.calls.map(([options]) => options.gateRequiresProcedure)).toEqual([true, false]);
+    expect(routing.mock.calls.map(([options]) => options.gateRequiresProcedure)).toEqual([true, false, false]);
     expect(f.memory.retrieve.mock.calls.map(([input]) => input.query)).toEqual([REQUEST_PROMPT, RECALL_QUERY]);
     expect(f.getAdapters).not.toHaveBeenCalled();
     const calls = f.gatewayInvoke.mock.calls.map(([input]) => input);
     expect(calls.flatMap(input => supervisorFormatName(input) ?? [])).toEqual([
-      "supervisor_fused_entry_with_memory_candidates", "supervisor_fused_routing", "supervisor_fused_routing",
+      "supervisor_fused_entry_with_memory_candidates",
+      "supervisor_fused_routing", "supervisor_fused_routing", "supervisor_fused_routing",
     ]);
     for (const input of calls.filter(input => input.modelStep === "supervisor.response")) {
       const action = modelMessages(input).find(message => message.toolCalls?.[0]?.name === "recall_memory");
@@ -171,9 +172,8 @@ test.each(["found", "empty", "unavailable", "oversized"] as const)(
   },
 );
 
-test("a true re-gate can select Planner and preserve its completed child result", async () => {
+test("a true re-gate can plan and preserve its completed Worker result", async () => {
   let delegations = 0;
-  let plannerCalls = 0;
   const objective = "Prepare the requested bounded explanation.";
   const result = "The requested explanation is complete.";
   const f = createMemoryRecallHarness({
@@ -182,28 +182,23 @@ test("a true re-gate can select Planner and preserve its completed child result"
       if (++delegations === 1) return { action: "recall_memory", query: RECALL_QUERY };
       expect(JSON.stringify(input.format)).not.toContain('"recall_memory"');
       expect(recallCapsules(input)).toHaveLength(1);
-      return { action: "invoke_role", roleId: "planner", objective };
+      expect(JSON.stringify(input.format)).toContain('"create_plan"');
+      return { action: "create_plan", plan: { summary: objective, items: [{ title: "Explain the distinction", objective }] } };
     },
     decide(input) {
-      if (input.modelStep === "planner.decision") {
-        if (++plannerCalls === 1) return {
-          action: "invoke_role", roleId: "worker",
-          plan: { summary: objective, items: [{ title: "Explain the distinction", objective }] },
-        };
-        return { action: "return_result", result };
-      }
       if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return result;
       expect(supervisorFormatName(input)).toBe("supervisor_decision_with_memory_candidates");
       expect(jsonMessages(input)).toContainEqual(expect.objectContaining({
-        kind: "runtime_child_result", roleId: "planner", outcome: "completed", summary: result,
+        kind: "runtime_child_result", roleId: "worker", callerCallId: "call-1", outcome: "completed", summary: result,
       }));
       return { action: "respond" };
     },
   });
   await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
   expect(delegations).toBe(2);
-  expect(plannerCalls).toBe(2);
+  expect(f.gatewayInvoke.mock.calls.filter(([input]) => input.modelStep === "worker.decision")).toHaveLength(1);
+  expect(f.gatewayInvoke.mock.calls.some(([input]) => input.modelStep === "planner.decision")).toBe(false);
   expect(f.gatewayInvoke.mock.calls.filter(([input]) => supervisorFormatName(input) === "supervisor_fused_entry_with_memory_candidates")).toHaveLength(1);
   expect(f.memory.retrieve.mock.calls.map(([input]) => input.query)).toEqual([REQUEST_PROMPT, RECALL_QUERY]);
 });

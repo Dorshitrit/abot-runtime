@@ -15,26 +15,6 @@ export function workerModelSelection(value: unknown): unknown {
   }
 }
 
-/** The scenario explicitly owns readiness; this builder only supplies the actual bound references. */
-export function workerEvidenceDecision(
-  input: EvidenceInput,
-  requiresExecution: boolean,
-  established = "",
-  remaining = requiresExecution ? "The assigned outcome still requires execution." : "",
-) {
-  if (input.modelStep !== "worker.evidence") throw new Error("fixture_worker_evidence_step_required");
-  return { requiresExecution, established, remaining, evidenceRefs: evidenceReferences(input) };
-}
-
-export function workerEvidenceReply(
-  input: EvidenceInput,
-  requiresExecution: boolean,
-  established?: string,
-  remaining?: string,
-) {
-  return { text: JSON.stringify({ decision: workerEvidenceDecision(input, requiresExecution, established, remaining) }), meta: {} };
-}
-
 /** Build one real fused call from the scenario's explicit selection and actual bound evidence. */
 export function workerFusedDecision(
   input: EvidenceInput,

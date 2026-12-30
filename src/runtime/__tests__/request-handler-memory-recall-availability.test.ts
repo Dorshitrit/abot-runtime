@@ -121,7 +121,11 @@ test.each([
     expect(isRequestExecutionScope(request)).toBe(true);
     expect(request.memoryRecallLimit).toBe(limit);
     expect(request.executionPolicy.authority.id).toBe(policy);
-    expect(offered).toEqual([...Array<boolean>(limit).fill(true), false]);
+    expect(offered).toEqual([
+      ...Array<boolean>(limit).fill(true),
+      false,
+      ...(policy === "supervisor-worker-v1" ? [false] : []),
+    ]);
     expect(harness.memory.retrieve).toHaveBeenCalledTimes(limit + 1);
     expect(harness.invokeRaw).not.toHaveBeenCalled();
     expect(

@@ -86,5 +86,5 @@ test("schema five loads without changing bytes and upgrades on the first accepte
   expect(await readFile(file, "utf8")).toBe(bytes);
   const pending = await store.beginDeletion("agent-a", old.revision);
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual(pending);
-  expect(pending.schemaVersion).toBe(6);
+  expect(pending.schemaVersion).toBe(7);
 });

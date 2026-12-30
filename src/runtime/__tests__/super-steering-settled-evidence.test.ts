@@ -30,13 +30,14 @@ function observedSample(input: Input) {
 }
 
 test.each([
-  { caller: "supervisor", memory: false },
-  { caller: "supervisor", memory: true },
-  { caller: "planner", memory: false },
+  { route: "direct", memory: false },
+  { route: "direct", memory: true },
+  { route: "planned", memory: false },
+  { route: "planned", memory: true },
 ])(
-  "an interrupted Worker returns settled output to its $caller and the answer writer (memory=$memory)",
-  async ({ caller, memory }) => {
-    const requestId = "settled-steering-" + caller;
+  "an interrupted $route Worker returns settled output to its Supervisor and the answer writer (memory=$memory)",
+  async ({ route, memory }) => {
+    const requestId = "settled-steering-" + route;
     const steering = createRequestSteeringInbox({ requestId });
     const execute = vi.fn(async () => ({
       outcome: "succeeded",
@@ -53,15 +54,11 @@ test.each([
       const resumed = capsules(input, "runtime_child_result").length > 0;
       if (input.modelStep === "supervisor.decision") {
         if (resumed) return reply({ action: "respond", ...(memory ? { memoryCandidates: [] } : {}) });
-        if (caller === "planner") return reply({ action: "invoke_role", roleId: "planner", objective });
-        return reply({ action: "invoke_role", roleId: "worker", objective, workerCapabilityScope });
-      }
-      if (input.modelStep === "planner.decision") {
-        if (resumed) return reply({ action: "return_result", result: observedSample(input) });
-        return reply({
-          action: "invoke_role", roleId: "worker",
+        if (route === "planned") return reply({
+          action: "create_plan",
           plan: { summary: objective, items: [{ title: "Read", objective, workerCapabilityScope }] },
         });
+        return reply({ action: "invoke_role", roleId: "worker", objective, workerCapabilityScope });
       }
       if (input.modelStep === "capability.controls") {
         return reply({ action: "invoke_capability", controls: { query } });
@@ -99,7 +96,6 @@ test.each([
     expect(JSON.stringify(workers[1]!.messages)).toContain(metadata);
     const resumed = inputs.slice(inputs.indexOf(workers[1]!) + 1);
     const expectedSteps = ["supervisor.decision", "supervisor.response"];
-    if (caller === "planner") expectedSteps.unshift("planner.decision");
     expect(resumed.map(input => input.modelStep)).toEqual(expectedSteps);
     if (memory) expect(supervisorFormatName(resumed[0]!)).toBe("supervisor_decision_with_memory_candidates");
     expect(capsules(resumed[0]!, "runtime_child_result")).toContainEqual(
@@ -107,12 +103,7 @@ test.each([
     );
     for (const input of resumed) {
       const receipts = capsules(input, REQUEST_TOOL_RESULTS_MESSAGE_KIND);
-      // A Planner can relay its answer, but the root cannot open its grandchild's output.
-      if (caller === "planner" && input.modelStep !== "planner.decision") {
-        expect(JSON.stringify(receipts)).not.toContain(reading);
-      } else {
-        expect(receipts).toMatchObject([{ results: [{ stdout: reading, outcome: "succeeded" }] }]);
-      }
+      expect(receipts).toMatchObject([{ results: [{ stdout: reading, outcome: "succeeded" }] }]);
       expect(capsules(input, REQUEST_STEERING_MESSAGE_KIND)).toMatchObject([
         { authority: "user", updates: [{ sequence: 1, text: update }] },
       ]);

@@ -8,10 +8,16 @@ function skillMutationError(error, action) {
   return "A Skill already uses this name. Choose a different name. Your draft is kept.";
 }
 
-/** Owns personal Skill drafts and environment-bound reads/mutations. */
+function isBuiltin(item) {
+  return item.source === "system" && typeof item.enabled === "boolean" && Number.isSafeInteger(item.revision);
+}
+
+/** Owns personal Skill drafts and environment-bound Skill reads and switches. */
 export function createSkillsController({ client, getEnvironmentId, render,
   confirmDiscard = (message) => confirmDialog(message, { title: "Unsaved Skill", confirmLabel: "Discard changes", tone: "danger" }) }) {
-  const state = { items: [], skill: null, draft: "", archived: false, creating: false, name: "", description: "",
+  const supportsBuiltin = [client.listBuiltinSkills, client.readBuiltinSkill, client.setBuiltinSkillEnabled]
+    .every((method) => typeof method === "function");
+  const state = { items: [], skill: null, draft: "", archived: false, builtin: false, creating: false, name: "", description: "",
     loading: false, reading: false, mutation: "", error: "", message: "" };
   let epoch = 0;
   let listRead = 0;
@@ -19,9 +25,10 @@ export function createSkillsController({ client, getEnvironmentId, render,
   let draftRevision = 0;
   let leaveRevision = 0;
   let active = false;
-  const snapshot = () => ({ ...state, items: [...state.items], dirty: isDirty() });
+  const snapshot = () => ({ ...state, items: [...state.items], dirty: isDirty(), supportsBuiltin, environmentId: getEnvironmentId() });
   const publish = () => render(snapshot());
   function isDirty() {
+    if (state.builtin) return false;
     if (state.creating) return Boolean(state.name || state.description || state.draft);
     return Boolean(state.skill && state.draft !== state.skill.content);
   }
@@ -84,14 +91,25 @@ export function createSkillsController({ client, getEnvironmentId, render,
   }
   async function refresh() {
     if (!client.supportsSkills()) return;
+    if (state.builtin && (state.mutation || state.reading || state.loading)) return;
     const scope = capture();
     const read = ++listRead;
+    if (state.builtin) { state.error = ""; state.message = ""; }
     state.loading = true;
     publish();
     try {
-      const result = await client.listPersonalSkills(scope.environmentId);
+      const result = state.builtin
+        ? await client.listBuiltinSkills(scope.environmentId)
+        : await client.listPersonalSkills(scope.environmentId);
       if (!isCurrent(scope) || read !== listRead) return;
-      state.items = result.items.filter((item) => item.source === "personal");
+      if (state.builtin) {
+        state.items = result.items.filter(isBuiltin);
+        const selected = state.items.find((item) => item.skillId === state.skill?.skillId) || state.items[0];
+        if (selected) await loadSkill(selected.skillId);
+        else clearEditor();
+      } else {
+        state.items = result.items.filter((item) => item.source === "personal");
+      }
     } catch (error) {
       if (!isCurrent(scope) || read !== listRead) return;
       state.error = error.message || String(error);
@@ -102,6 +120,7 @@ export function createSkillsController({ client, getEnvironmentId, render,
   async function select(skillId) {
     if (state.skill?.skillId === skillId) return true;
     if (!await acceptLeave()) return false;
+    if (state.builtin && state.loading) return false;
     if (!state.items.some((item) => item.skillId === skillId)) return false;
     return loadSkill(skillId);
   }
@@ -114,8 +133,15 @@ export function createSkillsController({ client, getEnvironmentId, render,
     state.reading = true;
     publish();
     try {
-      const { skill } = await client.readPersonalSkill(skillId, scope.environmentId);
+      const { skill } = state.builtin
+        ? await client.readBuiltinSkill(skillId, scope.environmentId)
+        : await client.readPersonalSkill(skillId, scope.environmentId);
       if (!isCurrent(scope) || read !== detailRead) return false;
+      if (state.builtin) {
+        acceptBuiltinDetail(skillId, skill);
+        state.skill = skill;
+        return true;
+      }
       if (skill.source !== "personal" || skill.skillId !== skillId) throw new Error("This personal Skill is unavailable.");
       state.skill = skill;
       state.draft = skill.content;
@@ -128,6 +154,36 @@ export function createSkillsController({ client, getEnvironmentId, render,
       if (isCurrent(scope) && read === detailRead) { state.reading = false; publish(); }
     }
   }
+  function acceptBuiltinDetail(skillId, skill) {
+    if (!isBuiltin(skill) || skill.skillId !== skillId || typeof skill.content !== "string")
+      throw new Error("This ABot Skill is unavailable.");
+    state.items = state.items.map((item) => item.skillId === skillId
+      ? { ...item, enabled: skill.enabled, revision: skill.revision } : item);
+  }
+  async function setBuiltinEnabled(skillId, enabled) {
+    if (!state.builtin || state.loading || state.reading || state.mutation) return false;
+    const item = state.items.find((entry) => entry.skillId === skillId);
+    if (!item || typeof enabled !== "boolean" || item.enabled === enabled) return false;
+    const scope = capture();
+    Object.assign(state, { mutation: "toggle", error: "", message: "" });
+    publish();
+    try {
+      const { skill } = await client.setBuiltinSkillEnabled(skillId, enabled, item.revision, scope.environmentId);
+      if (!isCurrent(scope)) return false;
+      acceptBuiltinDetail(skillId, skill);
+      if (state.skill?.skillId === skillId) state.skill = skill;
+      state.message = `${skill.name} ${skill.enabled ? "enabled" : "disabled"} in ${scope.environmentId}.`;
+      return true;
+    } catch (error) {
+      if (!isCurrent(scope)) return false;
+      state.error = error.code === "knowledge_skill_revision_conflict"
+        ? "This Skill changed elsewhere. Refresh to see the latest settings."
+        : error.message || String(error);
+      return false;
+    } finally {
+      if (isCurrent(scope)) { state.mutation = ""; publish(); }
+    }
+  }
   function setDraft(content) {
     if (!canEdit()) return;
     state.draft = content;
@@ -136,7 +192,7 @@ export function createSkillsController({ client, getEnvironmentId, render,
     publish();
   }
   async function beginCreate() {
-    if (!await acceptLeave()) return false;
+    if (state.builtin || !await acceptLeave()) return false;
     clearEditor();
     Object.assign(state, { creating: true, archived: false, error: "", message: "" });
     publish();
@@ -189,18 +245,28 @@ export function createSkillsController({ client, getEnvironmentId, render,
       if (isCurrent(scope)) { state.mutation = ""; publish(); }
     }
   }
-  async function setArchived(archived) {
-    if (state.archived === archived) return true;
+  async function setFilter(filter) {
+    const builtin = filter === "builtin";
+    const archived = filter === "archived";
+    if (builtin && !supportsBuiltin) return false;
+    if (state.builtin === builtin && state.archived === archived) return true;
     if (!await acceptLeave()) return false;
+    const changeSource = state.builtin !== builtin;
+    state.builtin = builtin;
     state.archived = archived;
     state.error = "";
     state.message = "";
     clearEditor();
-    publish();
+    if (changeSource) {
+      listRead += 1;
+      state.items = [];
+      state.loading = false;
+      await refresh();
+    } else publish();
     return true;
   }
   async function reloadSelected() {
-    if (!state.skill || !await acceptLeave()) return false;
+    if (state.builtin || !state.skill || !await acceptLeave()) return false;
     return loadSkill(state.skill.skillId);
   }
   async function mutate(action) {
@@ -254,7 +320,8 @@ export function createSkillsController({ client, getEnvironmentId, render,
     active = value;
     if (entering) void refresh();
   }
-  return { snapshot, refresh, select, setDraft, setArchived, reloadSelected, prepareLeave,
+  return { snapshot, refresh, select, setDraft, setFilter, setBuiltinEnabled, reloadSelected, prepareLeave,
+    setArchived: (archived) => setFilter(archived ? "archived" : "active"),
     isDirty, environmentChanged, setActive, beginCreate, setCreationField, cancelCreate,
     save: () => state.creating ? create() : mutate("save"),
     archive: () => mutate("archive"), restore: () => mutate("restore") };

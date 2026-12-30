@@ -1,4 +1,5 @@
 import type { SessionProject } from "../../sessions/project-binding.js";
+import type { AgentWorkSourceIdentity } from "../command-sandbox/agent-work-source.js";
 
 export const checkpointLimits = Object.freeze({
   fileBytes: 1024 * 1024,
@@ -12,6 +13,8 @@ export const checkpointLimits = Object.freeze({
 
 export type CheckpointTarget = {
   project: SessionProject;
+  /** Only the host's work-folder authority can provide this identity. */
+  workFolder?: AgentWorkSourceIdentity;
   runtimeDir: string;
   protectedPaths?: readonly string[];
   signal?: AbortSignal;
@@ -34,7 +37,7 @@ export type ProjectCheckpoint = CheckpointSummary & {
   projectId: string;
   sessionId: string;
   requestId: string;
-  /** Present on individual file backups, which may occur repeatedly during one request. */
+  /** A request can contain several backups, each protecting one mutation or batch. */
   mutationId?: string;
   rootIdentity: string;
   files: CheckpointFile[];

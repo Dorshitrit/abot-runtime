@@ -16,6 +16,8 @@ export type RequestStepInstructionBlock = Readonly<{
 
 export type RequestStepConfig = {
   timeoutMs: number;
+  /** Present only when inheriting a provider-sensitive runner default. */
+  providerTimeoutsMs?: Readonly<Record<string, number>>;
   instructionBlocks?: readonly RequestStepInstructionBlock[];
 };
 

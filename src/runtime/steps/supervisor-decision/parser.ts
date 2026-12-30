@@ -1,16 +1,18 @@
 import {
-  isSupervisorDelegateRoleId,
+  isSupervisorDecisionRoleId,
   SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH,
-  SUPERVISOR_DECISION_ACTIONS,
-  SUPERVISOR_DELEGATE_ROLE_IDS,
+  supervisorPlanCapacity,
+  selectSupervisorDecisionRoles,
   SUPERVISOR_OBJECTIVE_MAX_LENGTH,
   SUPERVISOR_TITLE_MAX_LENGTH,
   type SupervisorDecisionDiagnosticContext,
   type SupervisorRoutingDecision,
   type SupervisorRoutingDecisionParseResult,
   type SupervisorDecisionValidationIssue,
+  type SupervisorDecisionRoleId,
   type SupervisorDelegateRoleId,
 } from "./contracts.js";
+import { parseWorkerPlanDeclaration } from "../worker-plan/parser.js";
 import type { RoleCallWorkerCapabilityScope } from "../../orchestration/role-calls/index.js";
 import type { WorkerCapabilityCatalogGroup } from "../../orchestration/worker-capabilities/index.js";
 import { parseSupervisorSkillAuthoringRoute } from "../supervisor-skill-authoring/contract.js";
@@ -44,6 +46,7 @@ export function parseSupervisorDecisionOutput(
     includeResponseRecommendation?: boolean;
     allowMemoryRecall?: boolean;
     allowSkillAuthoring?: boolean;
+    remainingRoleCalls?: number;
     allowedRoleIds?: readonly SupervisorDelegateRoleId[];
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
     diagnostic?: SupervisorDecisionDiagnosticContext;
@@ -53,9 +56,7 @@ export function parseSupervisorDecisionOutput(
   const includeTitle = options.includeTitle === true;
   const includeResponseRecommendation =
     options.includeResponseRecommendation === true;
-  const allowedRoleIds = [
-    ...new Set(options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS),
-  ];
+  const allowedRoleIds = selectSupervisorDecisionRoles(options.allowedRoleIds);
   const workerCapabilityScopeContract =
     createWorkerCapabilityScopeDecisionContract(
       options.availableWorkerCapabilityCatalog ?? [],
@@ -147,9 +148,11 @@ export function parseSupervisorDecisionOutput(
   }
   let normalizedAcknowledgement: string | undefined;
   let acknowledgementOriginalLength: number | undefined;
+  const capacity = supervisorPlanCapacity(options.allowedRoleIds, options.remainingRoleCalls);
+  let plan: ReturnType<typeof parseWorkerPlanDeclaration>;
   let workerCapabilityScope: RoleCallWorkerCapabilityScope | undefined;
   const selectedAction =
-    record.action === "respond" || record.action === "invoke_role"
+    record.action === "respond" || record.action === "invoke_role" || record.action === "create_plan"
       ? record.action
       : undefined;
 
@@ -158,8 +161,20 @@ export function parseSupervisorDecisionOutput(
       issue(
         "supervisor_action_invalid",
         "decision.action",
-        `Action must be one of: ${SUPERVISOR_DECISION_ACTIONS.join(", ")}.`,
+        "Use one of the offered actions.",
       ),
+    );
+  } else if (selectedAction === "create_plan") {
+    exactKeys(record, [
+      "action", "plan",
+      ...(includeAcknowledgement ? ["acknowledgement"] : []),
+      ...(includeTitle ? ["title"] : []),
+    ], issues);
+    plan = parseWorkerPlanDeclaration(
+      record,
+      capacity,
+      issues,
+      workerCapabilityScopeContract,
     );
   } else if (selectedAction === "respond") {
     exactKeys(
@@ -176,13 +191,12 @@ export function parseSupervisorDecisionOutput(
       issues,
     );
   } else {
-    const reviewerInvocationSelected = record.roleId === "reviewer";
     exactKeys(
       record,
       [
         "action",
         "roleId",
-        ...(reviewerInvocationSelected ? [] : ["objective"]),
+        "objective",
         ...(record.roleId === "worker" && workerCapabilityScopeContract.required
           ? ["workerCapabilityScope"]
           : []),
@@ -192,7 +206,7 @@ export function parseSupervisorDecisionOutput(
       issues,
     );
     if (
-      !isSupervisorDelegateRoleId(record.roleId) ||
+      !isSupervisorDecisionRoleId(record.roleId) ||
       !allowedRoleIds.includes(record.roleId)
     ) {
       issues.push(
@@ -203,16 +217,14 @@ export function parseSupervisorDecisionOutput(
         ),
       );
     }
-    if (!reviewerInvocationSelected) {
-      validateBoundedText({
-        value: record.objective,
-        maximumLength: SUPERVISOR_OBJECTIVE_MAX_LENGTH,
-        code: "supervisor_objective_invalid",
-        path: "decision.objective",
-        label: "Objective",
-        issues,
-      });
-    }
+    validateBoundedText({
+      value: record.objective,
+      maximumLength: SUPERVISOR_OBJECTIVE_MAX_LENGTH,
+      code: "supervisor_objective_invalid",
+      path: "decision.objective",
+      label: "Objective",
+      issues,
+    });
     if (record.roleId === "worker" && workerCapabilityScopeContract.required) {
       workerCapabilityScope = parseSupervisorWorkerCapabilityScope(
         record.workerCapabilityScope,
@@ -259,6 +271,7 @@ export function parseSupervisorDecisionOutput(
   const decision = buildAcceptedSupervisorRoutingDecision({
     record,
     selectedAction,
+    plan,
     includeAcknowledgement,
     includeTitle,
     includeResponseRecommendation,
@@ -282,7 +295,8 @@ export function parseSupervisorDecisionOutput(
 
 function buildAcceptedSupervisorRoutingDecision(params: {
   record: Record<string, unknown>;
-  selectedAction: "invoke_role" | "respond";
+  selectedAction: "invoke_role" | "respond" | "create_plan";
+  plan?: ReturnType<typeof parseWorkerPlanDeclaration>;
   includeAcknowledgement: boolean;
   includeTitle: boolean;
   includeResponseRecommendation: boolean;
@@ -308,36 +322,26 @@ function buildAcceptedSupervisorRoutingDecision(params: {
         : {}),
     };
   }
-  const objective = (params.record.objective as string | undefined)?.trim();
+  if (params.plan) {
+    return { action: "invoke_role", roleId: "worker", ...params.plan, ...presentation };
+  }
+  if (params.selectedAction !== "invoke_role") throw new Error("supervisor_plan_binding_missing");
+  const objective = (params.record.objective as string).trim();
   if (params.record.roleId === "worker") {
     return {
       action: "invoke_role",
       roleId: "worker",
-      objective: objective as string,
+      objective,
       ...(params.workerCapabilityScope
         ? { workerCapabilityScope: params.workerCapabilityScope }
         : {}),
       ...presentation,
     };
   }
-  if (params.record.roleId === "planner") {
-    return {
-      action: "invoke_role",
-      roleId: "planner",
-      objective: objective as string,
-      ...presentation,
-    };
-  }
-  if (params.record.roleId === "reviewer") {
-    return { action: "invoke_role", roleId: "reviewer", ...presentation };
-  }
   return {
     action: "invoke_role",
-    roleId: params.record.roleId as Exclude<
-      SupervisorDelegateRoleId,
-      "planner" | "reviewer" | "worker"
-    >,
-    objective: objective as string,
+    roleId: params.record.roleId as Exclude<SupervisorDecisionRoleId, "worker">,
+    objective,
     ...presentation,
   };
 }

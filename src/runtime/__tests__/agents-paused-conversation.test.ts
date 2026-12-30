@@ -125,7 +125,7 @@ test("a side reply with unknown usage preserves the pause and reserves recovery 
   const count = f.invoke.mock.calls.length;
   await f.app.send(agent, {...followUp, messageId:"another"});
   await f.app.whenIdle();
-  await expect(f.app.resolve(agent, {action:"continue",text:"Please continue."})).rejects.toMatchObject({code:"agents_unknown_resolution_requires_limits"});
+  expect((await f.app.detail(agent)).mission?.id).toBe(before.id);
   expect(f.invoke).toHaveBeenCalledTimes(count);
   expect(f.run).toHaveBeenCalledOnce();
 }, 20_000);

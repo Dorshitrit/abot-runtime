@@ -12,7 +12,7 @@ import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import type { RequestRoleExecutionHandoff } from "../../request/result.js";
 import type { PlannerGraphOutcome } from "./contracts.js";
 import { PLANNER_GRAPH_MODEL_STEP } from "./contracts.js";
-import { PLANNER_DECISION_MODEL_STEP } from "../planner-decision/contracts.js";
+import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import { createPolicyModelStepCompactionController } from "../../context/super-compaction/routing.js";
 import { buildPlannerGraphInput } from "./input.js";
 import { parsePlannerGraphOutput } from "./parser.js";
@@ -33,7 +33,7 @@ export async function runPlannerGraph(
       call,
       sourceRevision: head.revision,
       allowedConsumers: Object.freeze([
-        PLANNER_DECISION_MODEL_STEP,
+        MODEL_STEPS.PLANNER_DECISION,
         PLANNER_GRAPH_MODEL_STEP,
       ]),
     }, request.executionPolicy.authority),

@@ -17,18 +17,6 @@ export const AUTOMATION_STARTERS: readonly AutomationStarter[] = [
     ],
   },
   {
-    id: "machine-health", title: "Machine health review", category: "Operations",
-    description: "Inspect current resources and turn the measurements into a prioritized maintenance note.",
-    setup: "Choose a model. Review the machine scope before granting and running.",
-    objective: "Review a current machine snapshot and suggest checks justified by its measurements.",
-    steps: [
-      { kind: "tool", key: "machine", title: "Measure machine resources", toolName: "system_probe", operationId: "inspect_system_state" },
-      { kind: "agent", key: "review", title: "Prioritize follow-up checks", sources: ["machine"],
-        role: "Use machine as the sole observation. It is one point in time, not a historical baseline or permission to execute commands.",
-        prompt: "Summarize CPU, memory, disk and uptime values actually present. Separate observed pressure from uncertain causes. Give up to three proportionate follow-up checks; do not invent thresholds, trends, outages, or completed repairs." },
-    ],
-  },
-  {
     id: "web-research", title: "Research note to file", category: "Research",
     description: "Search a question, draft a sourced note, then save that exact note to your chosen file.",
     setup: "Enter a search query and choose a model. Each run saves a new research-note.md in its own output folder.",

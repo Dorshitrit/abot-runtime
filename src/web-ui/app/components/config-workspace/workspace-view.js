@@ -14,6 +14,7 @@ export function createConfigWorkspaceView({
   modelPluginViewState,
   toolSandboxClient,
   onNavigationChange = () => {},
+  onModelEditorOpen = () => {},
   state,
   dom,
   eventTarget,
@@ -38,6 +39,9 @@ export function createConfigWorkspaceView({
 }) {
   const host = createSandboxHostControl(toolSandboxClient, undefined, {showAutoUpdate: true});
   let sandboxFocusIsCurrent;
+  let modelsActive = false;
+  let renderedDashboard;
+  let previewQueued = false;
   const operationsSection = dom.configDashboard.parentElement?.querySelector?.(
     "#configOperationsSection",
   );
@@ -55,6 +59,16 @@ export function createConfigWorkspaceView({
       Boolean(state.selectedConfigModelId) &&
       models.some((model) => model.id === state.selectedConfigModelId)
     );
+  }
+
+  // A route can activate Models and select a different profile in the same turn.
+  function previewOpenedModel() {
+    if (!modelsActive || !renderedDashboard || previewQueued) return;
+    previewQueued = true;
+    queueMicrotask(() => {
+      previewQueued = false;
+      if (modelsActive && renderedDashboard === state.configDashboard) onModelEditorOpen();
+    });
   }
 
   function requestRunnerUsesSparseOverrides(requestRunner) {
@@ -215,6 +229,10 @@ export function createConfigWorkspaceView({
     syncDirtyPresentation({ syncRawEditor: true });
     syncDashboardInteractivity();
     modelPluginViewState?.restore();
+    if (dashboard !== renderedDashboard) {
+      renderedDashboard = dashboard;
+      previewOpenedModel();
+    }
   }
 
   function syncActiveCategory() {
@@ -230,9 +248,11 @@ export function createConfigWorkspaceView({
   function activateCategory(category) {
     if (!CONFIG_CATEGORIES.includes(category)) return;
     state.activeCategory = category;
+    modelsActive = category === "models";
     syncActiveCategory();
     mountSandboxSettings();
     syncDashboardSummary();
+    previewOpenedModel();
     onNavigationChange();
   }
 
@@ -242,7 +262,9 @@ export function createConfigWorkspaceView({
     if (!model) return false;
     state.selectedConfigModelId = profileId;
     state.activeCategory = "models";
+    modelsActive = true;
     renderConfigDashboard({ revealProvider: textOf(model.config?.provider) });
+    previewOpenedModel();
     onNavigationChange();
     return true;
   }
@@ -364,7 +386,7 @@ export function createConfigWorkspaceView({
 
   return {
     activateCategory,
-    leaveWorkspace() { host.mount(null); },
+    leaveWorkspace() { modelsActive = false; host.mount(null); },
     focusSandboxSettings(isCurrent) {
       sandboxFocusIsCurrent = isCurrent;
       settleSandboxFocus();

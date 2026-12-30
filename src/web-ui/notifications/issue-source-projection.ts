@@ -66,8 +66,11 @@ export function projectNotificationIssue(event: Record<string, unknown>): Notifi
       !id(event.timeoutSource)) return;
     const profileId = id(event.configurationProfileId) ? event.configurationProfileId : event.profileId;
     const slot = id(event.calibrationSlotId) ? event.calibrationSlotId : "";
-    return { ...common, outcome: "failed", title: "Model step timed out",
-      body: `Model profile "${event.profileId}" exceeded its ${event.modelStep} step timeout. Review the timeout and increase it if this step needs more time.`,
+    const retryScheduled = event.retryScheduled === true;
+    return { ...common, outcome: "failed", title: retryScheduled ? "Model attempt timed out" : "Model step timed out",
+      body: retryScheduled
+        ? `ABot scheduled an automatic retry for ${event.modelStep} with model profile "${event.profileId}". You can increase the timeout for future calls.`
+        : `Model profile "${event.profileId}" exceeded its ${event.modelStep} step timeout. Review the timeout and increase it if this step needs more time.`,
       grouping: { source: "model", provider, profile: event.profileId, cause: "model_step_timeout",
         remediationTarget: profileId, configuration: { model: event.model, modelStep: event.modelStep,
           timeoutMs: event.timeoutMs, configuredTimeoutMs: event.configuredTimeoutMs,

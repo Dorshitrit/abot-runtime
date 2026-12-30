@@ -11,7 +11,7 @@ import { captureRoleCallLedgerCheckpoint } from "../orchestration/role-calls/che
 import { projectRoleChildReturnContext } from "../orchestration/role-calls/index.js";
 import { restoreApprovalCompaction } from "../request/approval-wait/super-compaction-restore.js";
 import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
-import { buildPlannerCompletedChildMessages } from "../steps/planner-decision/resume.js";
+import { buildPlannerCompletedChildMessages } from "../context/semantic-compaction/historical-planner-child.js";
 import { buildSupervisorChildContinuationParts } from "../steps/supervisor-decision/resume.js";
 import { commit, mixedWorkerFixture } from "./support/super-mixed-compaction-fixture.js";
 
@@ -64,7 +64,7 @@ async function parkedAfterReturn(planner: boolean, legacy: boolean) {
     return restoreApprovalCompaction({ requestId: head.state.requestId, prompt,
       ledgerCheckpoint, snapshot, executionPolicy: resolveRequestExecutionPolicy() });
   };
-  const handoff = createSuperResultHandoffProjection(head, parent, undefined, () => undefined);
+  const handoff = createSuperResultHandoffProjection(head, parent, () => undefined);
   return { messages: messages.filter(message => message.role === "user"), handoff,
     ownExecution, sourceRef, scopeId, restore };
 }

@@ -32,7 +32,7 @@ export function createConnectionCard({ documentRoot, id, label, icon, opensDialo
     const needsDetail = disabled || statusTone === "attention" || statusTone === "failed";
     detailNode.hidden = !detail || (!needsDetail && (statusTone === "success" || Boolean(hint)));
     button.disabled = disabled;
-    const description = [label, status, detail, actionLabel].filter(Boolean).join(". ");
+    const description = [label, status, hint, detail, actionLabel].filter(Boolean).join(". ");
     button.setAttribute("aria-label", description);
     button.setAttribute("title", description);
   }

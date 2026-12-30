@@ -15,7 +15,7 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) te
   f.cancel.mockResolvedValue({...stopped,usage:null});
   const inspectUsage = vi.fn(async () => ({modelCalls:5,totalTokens:20_001}));
   const app = trackAgentApplication(createAgentApplication({...f.dependencies,work:{...f.dependencies.work,inspectUsage}}));
-  await app.send("agent-a",{messageId:"task",text:"Research the supplied topic",intent:"task"});
+  await app.send("agent-a",{messageId:"task",text:"Research the supplied topic",intent:"task",limits:agentMissionLimits()});
   await vi.waitFor(() => expect(f.run).toHaveBeenCalledOnce(), {timeout:5000});
   await Promise.all([app.refresh("agent-a"), app.refresh("agent-a")]);
   await app.whenIdle();
@@ -25,7 +25,7 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) te
   expect(detail.attempts[0]!.status).toBe("settled");
   expect(detail.attempts[0]!.result!.usage).toBeNull();
   expect(detail.messages.filter(message => message.role === "assistant")).toEqual([]);
-  expect(detail.mission!.usage.totalTokens).toBe(policy === "execution-agent-v1" ? 20 : 30);
+  expect(detail.mission!.usage.totalTokens).toBe(20);
   expect((await f.store.read()).changes.some(change => change.reason === "agents_token_limit_reached")).toBe(true);
   expect(readAgentState(await f.store.read())).toEqual(await f.store.read());
 });
@@ -35,7 +35,7 @@ test("a delayed budget cancellation remains stopped and is reconciled without re
   const inspectUsage = vi.fn(async () => ({modelCalls:22,totalTokens:100}));
   const deps = {...f.dependencies,work:{...f.dependencies.work,inspectUsage}};
   const app = trackAgentApplication(createAgentApplication(deps));
-  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task"}); await app.whenIdle();
+  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task",limits:agentMissionLimits()}); await app.whenIdle();
   f.cancel.mockResolvedValue(running);
   await app.refresh("agent-a");
   expect((await app.detail("agent-a")).mission).toMatchObject({status:"awaiting_user_decision",waitingReason:"agents_model_call_limit_reached"});
@@ -54,7 +54,7 @@ test("restart honors the persisted budget stop and only cancels the same existin
   const f = await agentApplicationFixture({result:running});
   const deps = {...f.dependencies,work:{...f.dependencies.work,inspectUsage:async () => ({modelCalls:22,totalTokens:100})}};
   const app = trackAgentApplication(createAgentApplication(deps));
-  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task"}); await app.whenIdle();
+  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task",limits:agentMissionLimits()}); await app.whenIdle();
   f.cancel.mockResolvedValue(running); await app.refresh("agent-a");
   const request = (await app.detail("agent-a")).attempts[0]!.request;
   f.cancel.mockResolvedValue(stopped);
@@ -68,7 +68,7 @@ test("restart honors the persisted budget stop and only cancels the same existin
 test("unknown measurements cannot be invented into budget exhaustion", {timeout:20_000}, async () => {
   const f = await agentApplicationFixture({result:running});
   const app = trackAgentApplication(createAgentApplication({...f.dependencies,work:{...f.dependencies.work,inspectUsage:async () => null}}));
-  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task"}); await app.whenIdle();
+  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task",limits:agentMissionLimits()}); await app.whenIdle();
   await app.refresh("agent-a");
   expect((await app.detail("agent-a")).mission!.status).toBe("active");
   expect(f.cancel).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ test("a budget stop cannot resume or grant a new allowance while its cancellatio
   const f = await agentApplicationFixture({result:running});
   const app = trackAgentApplication(createAgentApplication({...f.dependencies,work:{...f.dependencies.work,
     inspectUsage:async () => ({modelCalls:22,totalTokens:100})}}));
-  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task"}); await app.whenIdle();
+  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task",limits:agentMissionLimits()}); await app.whenIdle();
   f.cancel.mockResolvedValue(running); await app.refresh("agent-a");
   const before = await app.detail("agent-a"), calls = f.invoke.mock.calls.length;
   await expect(app.resolve("agent-a",{action:"continue",text:"Continue",limits:agentMissionLimits()})).rejects.toThrow("agents_work_unresolved");
@@ -94,7 +94,7 @@ test("a delayed budget-cancel result cannot exhaust a replacement conversation",
   const f = await agentApplicationFixture({result:running});
   const app = trackAgentApplication(createAgentApplication({...f.dependencies,work:{...f.dependencies.work,
     inspectUsage:async () => ({modelCalls:22,totalTokens:100})}}));
-  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task"}); await app.whenIdle();
+  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task",limits:agentMissionLimits()}); await app.whenIdle();
   const old = (await app.detail("agent-a")).mission!;
   let release!: (value:AgentWorkResult) => void;
   f.cancel.mockImplementationOnce(() => new Promise(resolve => {release=resolve;}));

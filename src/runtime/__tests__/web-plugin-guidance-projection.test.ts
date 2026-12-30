@@ -3,6 +3,12 @@ import { join } from "node:path";
 
 import { describe, expect, test } from "vitest";
 
+import sourceEntrypoint from "../../../plugins/web/source/index.js";
+import type { RuntimePluginEntrypointFactory } from "../../plugin-contract/entrypoint.js";
+import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
+import { RequestToolState } from "../capabilities/request-tool-state.js";
+import { loadBundledPluginEntrypoint } from "./public-plugin-test-support.js";
+import { fixtureContext } from "./web-light-search/search-fixture.js";
 import { projectNormalInvocationDefinition } from "../../capabilities/normal-invocation/definition-projection.js";
 import type { RegisteredToolNormalInvocation } from "../../capabilities/tool-types.js";
 import { ABOT_RUNTIME_EXTENSION } from "../../plugin-contract/manifest.js";
@@ -51,9 +57,10 @@ function workerProvider() {
     actionSkills: projection.capabilitySkills,
   });
   return createRegisteredToolWorkerCapabilityProvider({
-    getRequestToolRegistry: () => ({
-      listNormalInvocations: registrations,
-    }) as unknown as ToolRegistry,
+    getRequestToolRegistry: () =>
+      ({
+        listNormalInvocations: registrations,
+      }) as unknown as ToolRegistry,
     requestId: "web-guidance-projection",
     sessionId: "web-guidance-session",
     abortSignal: new AbortController().signal,
@@ -76,64 +83,189 @@ describe("Web plugin guidance projection", () => {
     expect(catalog).not.toContain("fetch_one");
   });
 
-  test("exposes operation summaries at selection while preserving fetch controls", () => {
+  test.each(["source", "bundle"])(
+    "limits Studio and standalone discovery to independent operations (%s)",
+    async (kind) => {
+      const create =
+        kind === "source"
+          ? sourceEntrypoint
+          : loadBundledPluginEntrypoint<
+              Parameters<RuntimePluginEntrypointFactory>[0],
+              ReturnType<RuntimePluginEntrypointFactory>
+            >("web");
+      const entry = create({ ...fixtureContext(undefined), pluginRoot });
+      const modules = project().capabilities.map((capability) => ({
+        ...capability,
+        implementation: entry.handlers[capability.definition.name]!,
+        adapter: entry.adapters?.[capability.definition.name],
+        prepareRequest: entry.prepareRequest,
+      }));
+      const registry = createConfiguredToolRegistry(undefined, modules);
+      const standalone = ["web_fetch", "web_search"];
+      const names = (tools: ToolRegistry) =>
+        tools
+          .listDefinitions()
+          .map(({ name }) => name)
+          .sort();
+      expect(
+        (await registry.discoverOperations!())
+          .map(({ toolName }) => toolName)
+          .sort(),
+      ).toEqual(standalone);
+      expect(names(await registry.prepareRequest!())).toEqual(standalone);
+      expect(
+        names(await registry.prepareRequest!({ requestId: "unbound" })),
+      ).toEqual(standalone);
+      const state = new RequestToolState();
+      try {
+        const context = {
+          requestId: "agent-request",
+          requestState: state.port,
+        };
+        expect(names(await registry.prepareRequest!(context))).toEqual(
+          Object.keys(capabilities).sort(),
+        );
+        const restricted = createConfiguredToolRegistry(
+          undefined,
+          modules.filter((m) => m.definition.name !== "web_open"),
+        );
+        const denied = createConfiguredToolRegistry(
+          undefined,
+          modules.filter((m) => m.definition.name !== "web_fetch"),
+        );
+        expect(names(await denied.prepareRequest!(context))).toEqual([
+          "web_search",
+        ]);
+        expect(names(await restricted.prepareRequest!(context))).toEqual(
+          standalone,
+        );
+      } finally {
+        await state.dispose();
+      }
+    },
+  );
+
+  test("offers every operation summary for selection without controls or skills", () => {
     const descriptors = workerProvider().getDescriptors();
     const selection = JSON.stringify(
       projectWorkerCapabilitySelectionCatalog(descriptors).promptPayload,
     );
-    expect(descriptors).toHaveLength(4);
-    const url = { type: "string", minLength: 1, maxLength: 4096 };
-    for (const [operationId, key, value] of [
-      ["fetch_one", "url", url],
-      ["fetch_many", "urls", {
-        type: "array", minItems: 1, maxItems: 3, items: url,
-      }],
-    ] as const) {
-      const declared = capabilities.web_fetch!.operations[operationId]!;
-      const descriptor = descriptors.find(
-        (entry) => entry.capabilityId === operationId,
-      )!;
-      expect(descriptor.summary).toBe(declared.summary);
-      expect(selection).toContain(JSON.stringify(declared.summary));
-      expect(descriptor.catalogGroups).toEqual(["web"]);
-      expect(descriptor).not.toHaveProperty("effect");
-      expect(declared.approval).toBe("request_policy");
-      expect(descriptor.controls).toEqual({
-        type: "object",
-        additionalProperties: false,
-        properties: { [key]: value },
-        required: [key],
-      });
+    expect(descriptors).toHaveLength(10);
+    for (const capability of Object.values(capabilities)) {
+      for (const [id, declared] of Object.entries(capability.operations)) {
+        const descriptor = descriptors.find(
+          (entry) => entry.capabilityId === id,
+        )!;
+        expect(descriptor.summary).toBe(declared.summary);
+        expect(selection).toContain(JSON.stringify(declared.summary));
+        expect(descriptor.catalogGroups).toEqual(["web"]);
+        expect(descriptor).not.toHaveProperty("effect");
+        expect(declared.approval).toBe("request_policy");
+        expect(descriptor.controls).toEqual(declared.input);
+      }
+      for (const skill of capability.skills)
+        expect(selection).not.toContain(skill);
     }
     expect(selection).not.toContain('"controls"');
-    expect(selection).not.toContain("web_fetch_skill");
   });
 
-  test("loads fetch guidance only for the selected capability", () => {
-    const fetch = project(["web_fetch"]);
-    expect(fetch.capabilities).toHaveLength(1);
-    expect(fetch.capabilities[0]!.definition.description).toBe(
-      capabilities.web_fetch!.description,
-    );
-    expect(fetch.capabilitySkills).toEqual({ web_fetch: ["web_fetch_skill"] });
-    expect(Object.keys(fetch.skills)).toEqual(["web_fetch_skill"]);
-    expect(fetch.skills.web_fetch_skill?.trim()).toBe(
-      readFileSync(join(pluginRoot, "skills/web_fetch_skill/SKILL.md"), "utf8").trim(),
-    );
-    const search = project(["web_search"]);
-    expect(search.skills).not.toHaveProperty("web_fetch_skill");
-    expect(search.capabilitySkills).toEqual({ web_search: ["web_search_skill"] });
-  });
-
-  test("passes the full fetch skill into execution guidance for either fetch operation", async () => {
-    const provider = workerProvider();
-    const expected = readFileSync(
-      join(pluginRoot, "skills/web_fetch_skill/SKILL.md"),
-      "utf8",
-    ).trim();
-    for (const operationId of ["fetch_one", "fetch_many"]) {
-      await expect(provider.getExecutionGuidance!(operationId)).resolves.toContain(expected);
+  test("preserves legacy search and fetch inputs and bounds the new controls", () => {
+    const descriptors = workerProvider().getDescriptors();
+    const query = { type: "string", minLength: 1, maxLength: 400 };
+    const url = { type: "string", minLength: 1, maxLength: 4096 };
+    const source = { type: "string", minLength: 1, maxLength: 64 };
+    const line = { type: "integer", minimum: 1, maximum: 150000 };
+    const date = { type: "string", minLength: 10, maxLength: 10 };
+    const list = (items: object, maxItems: number) => ({
+      type: "array",
+      minItems: 1,
+      maxItems,
+      items,
+    });
+    const domains = list({ type: "string", minLength: 3, maxLength: 253 }, 5);
+    for (const [id, required, properties] of [
+      ["search_one", ["query"], { query }],
+      ["search_many", ["queries"], { queries: list(query, 5) }],
+      [
+        "search_linked",
+        ["topic", "startUrls"],
+        { topic: query, startUrls: list({ ...url, maxLength: 500 }, 3) },
+      ],
+      ["fetch_one", ["url"], { url }],
+      ["fetch_many", ["urls"], { urls: list(url, 3) }],
+      [
+        "search_filtered",
+        ["terms"],
+        {
+          terms: list(query, 5),
+          language: { type: "string", minLength: 2, maxLength: 8 },
+          country: { type: "string", minLength: 2, maxLength: 3 },
+          from: date,
+          to: date,
+          includeDomains: domains,
+          excludeDomains: domains,
+          page: { type: "integer", minimum: 0, maximum: 9 },
+        },
+      ],
+      ["open_web_page", ["target"], { target: url }],
+      ["open_web_pages", ["targets"], { targets: list(url, 3) }],
+      [
+        "find_in_web_page",
+        ["sources", "text"],
+        {
+          sources: list(source, 3),
+          text: { type: "string", minLength: 1, maxLength: 256 },
+          start: line,
+        },
+      ],
+      [
+        "read_web_page",
+        ["source"],
+        {
+          source,
+          start: line,
+          end: line,
+          linkStart: { type: "integer", minimum: 1, maximum: 128 },
+        },
+      ],
+    ] as const) {
+      expect(
+        descriptors.find((entry) => entry.capabilityId === id)?.controls,
+        id,
+      ).toEqual({
+        type: "object",
+        additionalProperties: false,
+        properties,
+        required,
+      });
     }
-    await expect(provider.getExecutionGuidance!("search_one")).resolves.not.toContain(expected);
   });
+
+  test.each(Object.keys(capabilities))(
+    "loads only the selected skill for %s and its operations",
+    async (tool) => {
+      const selected = project([tool]);
+      const name = tool + "_skill";
+      const expected = readFileSync(
+        join(pluginRoot, "skills", name, "SKILL.md"),
+        "utf8",
+      ).trim();
+      expect(selected.capabilities).toHaveLength(1);
+      expect(selected.capabilities[0]!.definition.description).toBe(
+        capabilities[tool]!.description,
+      );
+      expect(selected.capabilitySkills).toEqual({ [tool]: [name] });
+      expect(Object.keys(selected.skills)).toEqual([name]);
+      expect(selected.skills[name]?.trim()).toBe(expected);
+      const provider = workerProvider();
+      for (const { capabilityId } of provider.getDescriptors()) {
+        const guidance = await provider.getExecutionGuidance!(capabilityId);
+        if (Object.hasOwn(capabilities[tool]!.operations, capabilityId)) {
+          expect(guidance).toContain(expected);
+        } else {
+          expect(guidance).not.toContain(expected);
+        }
+      }
+    },
+  );
 });

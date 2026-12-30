@@ -6,14 +6,25 @@ The manual connection never installs or controls an external server.
 
 ## Managed engine
 
-The managed installer pins llama.cpp **b12608**, verifies the download's size and
-SHA256, and extracts it into private `.abot-managed-llama` storage. Supported
+The managed installer pins llama.cpp [b13805](https://github.com/ggml-org/llama.cpp/releases/tag/b13805)
+on Apple silicon, Ubuntu x64 and Windows x64. Intel Macs stay on **b12608**
+because b13805 has no Intel Mac archive. The installer verifies the archive size
+and SHA-256 before extracting it into private `.abot-managed-llama` storage. Supported
 targets are macOS arm64/x64 and CPU-only x64 on Ubuntu 22.04+ and Windows 10/11.
 Other Linux distributions must provide compatible glibc/system libraries; musl
 distributions and Linux/Windows arm64 are not covered by these binaries.
 Windows requires local NTFS managed storage and Windows PowerShell 5.1 for ACL
 validation. The helper does not change execution policy or request elevation;
 blocked helpers or unsafe existing permissions fail explicitly.
+
+An existing b12608 installation with a valid receipt continues to work, including
+**Start with ABot**. ABot checks local receipts without downloading an update.
+When **Update engine** is offered, wait for requests to finish, choose **Stop
+server**, then **Update engine** and **Start server**. Stopping also pauses
+managed embeddings. The update installs the pinned engine alongside the previous
+one and preserves the model files, settings and credentials. If downloading or
+verifying the archive fails, you can start the previous engine again. A damaged
+installation receipt requires attention before that installation can be used.
 
 Use the **Local llama.cpp server** card on Home, or **Set up / manage local
 server** when adding a llama.cpp provider. Install the engine, add local models,
@@ -150,6 +161,27 @@ The **This model supports thinking** checkbox is available for all providers.
 It declares a model capability; enable it only when the selected model supports
 reasoning. Newly created llama.cpp profiles start with text input only and
 thinking support disabled. No capability is inferred from the model name.
+
+### Reasoning choices in Models
+
+ABot checks the effective template for each llama.cpp model and calibration
+target. When configuring or starting a managed server, ABot reads the embedded
+GGUF template or the selected external template without executing it. Opening
+the model editor can also read the saved connection's `/props` metadata. For a
+router, ABot checks `/models` and asks only about loaded or sleeping children
+with `autoload=false`. Draft addresses and credentials are never used to probe.
+
+Templates with a thinking switch show **On** and **Off**. Saved positive
+efforts still mean On and the request uses `enable_thinking` without a named
+effort. Graded templates offer the levels shared by the template, model
+profile and ABot. If detection is inconclusive, the editor identifies
+profile-based choices or marks support as unverified. Opening Models preserves
+existing settings. Thinking budgets remain separate.
+
+Results stay in memory for the connection and model, including while unloaded.
+Reconfiguring or starting the managed server replaces its template information.
+External results expire after 30 minutes and can refresh when reopening Models.
+Other providers keep their own parameter controls.
 
 ## Thinking budget
 

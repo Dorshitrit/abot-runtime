@@ -2,7 +2,7 @@ import { createAgentCoordinationPort } from "../agents/coordination-port.js";
 import type { AgentApplicationService } from "../agents/application-contracts.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { afterEach, expect, test, vi } from "vitest";
-import { agentApplicationFixture, returnedWorkDecision, applicationPlan, completedAgentWork, trackAgentApplication, disposeAgentApplicationFixtures } from "./support/agents-application-fixture.js";
+import { scriptedDecision, agentApplicationFixture, returnedWorkDecision, applicationPlan, completedAgentWork, trackAgentApplication, disposeAgentApplicationFixtures } from "./support/agents-application-fixture.js";
 import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 import { createAgentApplication } from "../agents/application-service.js";
 import { projectAgentContext } from "../agents/context-projection.js";
@@ -22,7 +22,7 @@ for(const policy of ["execution-agent-v1","supervisor-worker-v1"] as const) test
   const detail=await f.app.detail("agent-a"),state=await f.store.read();
   expect(detail.mission?.status).toBe("completed");expect(f.run).toHaveBeenCalledTimes(1);
   expect(state.attempts[0]?.request).toMatchObject({modelProfileId:"fixture-super",toolPermissionMode:"ask"});
-  expect(state.invocations.map((entry)=>entry.stage)).toEqual(policy==="execution-agent-v1"?["assessment_and_selection","authoring","assessment_and_selection","authoring"]:["assessment","selection","authoring","assessment","selection","authoring"]);
+  expect(state.invocations.map((entry)=>entry.stage)).toEqual(policy==="execution-agent-v1"?["assessment_and_selection","authoring","assessment_and_selection","authoring"]:["selection","authoring","selection","authoring"]);
   expect(detail.mission?.usage).toMatchObject({attempts:1,modelCalls:state.invocations.length+2,totalTokens:state.invocations.length*10+20});
   expect(state.responsibility.every((entry)=>entry.accepted)).toBe(true);
   const first=f.invoke.mock.calls[0]![0];expect(first.modelPreference).toEqual({profileId:"fixture-super",scope:"all"});expect(first.modelStep).toBeUndefined();
@@ -34,7 +34,7 @@ for(const policy of ["execution-agent-v1","supervisor-worker-v1"] as const) test
 test("continues only an owned session and ends after deterministic no-progress, even when prose changes", {timeout:20_000}, async()=>{
   let count=0;
   const f=await agentApplicationFixture({choose:(state)=>state.attempts.length?returnedWorkDecision("continue_session"):applicationPlan("start_session"),run:async()=>({...completedAgentWork,receiptId:`r-${++count}`,output:`Different prose ${count}; same source https://example.test/source`})});
-  await f.app.send("agent-a",{messageId:"u",text:"Research thoroughly",intent:"task"});await f.app.whenIdle();
+  await f.app.send("agent-a",{messageId:"u",text:"Research thoroughly",intent:"task",limits:agentMissionLimits()});await f.app.whenIdle();
   const detail=await f.app.detail("agent-a");expect(detail.mission?.status).toBe("exhausted");expect(detail.attempts).toHaveLength(3);expect(f.createSession).toHaveBeenCalledTimes(1);
   expect(detail.mission?.usage.consecutiveNoProgress).toBe(2);
 });
@@ -51,12 +51,11 @@ test("a measured failed result can be answered without asserting that criteria w
   expect(f.run).toHaveBeenCalledOnce();
 });
 
-test("unknown usage belongs to the user and never resets the old allowance", {timeout:20_000}, async()=>{
+test("unknown usage requires fresh user input and never resets the old ledger", {timeout:20_000}, async()=>{
   const f=await agentApplicationFixture({result:{...completedAgentWork,usage:null}});
   await f.app.send("agent-a",{messageId:"u",text:"Do the work",intent:"task"});await f.app.whenIdle();
   const before=await f.app.detail("agent-a");expect(before.recovery.requiresNewBudget).toBe(true);
-  await expect(f.app.resolve("agent-a",{action:"continue",text:"I acknowledge the unknown outcome"})).rejects.toMatchObject({code:"agents_unknown_resolution_requires_limits"});
-  await f.app.resolve("agent-a",{action:"continue",text:"Check the previous result independently",limits:agentMissionLimits()});await f.app.whenIdle();
+  await f.app.resolve("agent-a",{action:"continue",text:"Check the previous result independently"});await f.app.whenIdle();
   const state=await f.store.read();expect(state.missions).toHaveLength(2);expect(state.missions[0]?.status).toBe("cancelled");expect(state.missions[0]?.usage).toEqual(before.mission?.usage);expect(state.attempts[0]?.result?.usage).toBeNull();
 });
 
@@ -140,7 +139,7 @@ for(const policy of ["execution-agent-v1","supervisor-worker-v1"] as const) test
     const mission = state.missions.at(-1)!;
     const attempts = state.attempts.filter(entry => entry.missionId === mission.id);
     if (!attempts.length) {
-      if (state.missions.length === 3) return applicationPlan("continue_session", { sessionId: state.sessions[0]!.sessionId });
+      if (state.missions.length === 3) return JSON.stringify({decision:{action:"continue_work_2",publicUpdate:"Checking the first item."}});
       return applicationPlan("start_session");
     }
     if (state.missions.length === 1 && attempts.length === 1) return returnedWorkDecision("continue_session");
@@ -190,7 +189,7 @@ test("explicit pause and steering preserve known accounting, cancel ordinary wor
   await f.app.send("agent-a",{messageId:"task",text:"Original task",intent:"task"});await vi.waitFor(()=>expect(f.run).toHaveBeenCalledOnce(),{timeout:5000});
   const cancelled={...completedAgentWork,status:"cancelled" as const};f.cancel.mockImplementation(async()=>{release(cancelled);return cancelled;});
   const before=await f.app.detail("agent-a");const paused=await f.app.pause("agent-a");expect(paused.status).toBe("awaiting_user_decision");expect(f.cancel).toHaveBeenCalledOnce();
-  f.invoke.mockImplementation(async()=>({text:JSON.stringify({decision:applicationPlan("wait")}),meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}}));
+  f.invoke.mockImplementation(async(input)=>({text:scriptedDecision(input,applicationPlan("wait")),meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}}));
   await f.app.resolve("agent-a",{action:"continue",text:"Narrow the comparison to 144 Hz"});await f.app.whenIdle();const after=await f.app.detail("agent-a");
   expect(after.mission?.id).toBe(before.mission?.id);expect(after.mission?.revision).toBeGreaterThan(before.mission!.revision);expect(after.mission?.limits).toEqual(before.mission?.limits);expect(after.mission?.usage.attempts).toBe(1);
 });
@@ -204,12 +203,12 @@ test("ABot delegates to a real Agent and retains its reply in one bounded budget
   let app!:AgentApplicationService;const coordination=createAgentCoordinationPort({store:f.store,application:()=>app});
   app=trackAgentApplication(createAgentApplication({...f.dependencies,...coordination}));
   f.invoke.mockImplementation(async(input)=>{
-    const messages=input.messages as ChatMessage[],capsule=JSON.parse(messages[1]!.content),state=await f.store.read(),mission=state.missions.find((entry)=>entry.id===capsule.mission.id)!;
+    const messages=input.messages as ChatMessage[],state=await f.store.read(),mission=state.missions.find((entry)=>entry.id===state.invocations.find(c=>c.id===input.debugRequestId)?.missionId)!;
     let text="A bounded public assignment or verified result.";
     if(input.format) {
       const attempts=state.attempts.filter((entry)=>entry.missionId===mission.id),exchange=state.mailbox.find((entry)=>entry.missionId===mission.id);
       const plan=mission.agentId==="abot"?(exchange?applicationPlan("complete",{evidenceIds:[exchange.id],metCriteriaIds:["request"]}):applicationPlan("delegate_agent",{recipientAgentId:"agent-a"})):(attempts.length?returnedWorkDecision():applicationPlan("start_session"));
-      text=JSON.stringify({decision:plan});
+      text=scriptedDecision(input,plan);
     }
     if(mission.agentId==="abot")expect(JSON.stringify(messages)).not.toContain("PRIVATE_CHILD_CONVERSATION_MARKER");
     return {text,meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};

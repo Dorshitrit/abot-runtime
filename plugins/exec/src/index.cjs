@@ -674,10 +674,14 @@ function summarizeExecFilesystemObservation(delta, logicalRoot) {
 }
 
 // plugins/exec/source/errors.ts
+var ExecStdinError = class extends Error {
+};
 function terminalExecError(reason, exitCode, execution) {
   switch (reason) {
     case "aborted":
       return { errorCode: "exec_aborted", message: "The exec request was aborted." };
+    case "stdin_failed":
+      return { errorCode: "exec_stdin_failed", message: "Standard input delivery failed. Check the command's effects before retrying." };
     case "spawn_failed":
       return { errorCode: "exec_spawn_failed", message: "The runtime could not start the configured non-interactive shell." };
     case "sandbox_failed":
@@ -711,6 +715,20 @@ function execFailureFromError(error, operation) {
     fallbackMessage: `${operation} failed without a safe diagnostic.`,
     operation
   });
+}
+
+// src/plugin-sdk/work-folder-writeback.ts
+var messages = {
+  sandbox_sync_original_changed: "A file changed while the command ran. No changes were applied to the work folder.",
+  sandbox_sync_checkpoint_limit: "The restore point exceeds the limit of 1 MiB per file or 16 MiB per command. No changes were applied to the work folder.",
+  sandbox_sync_checkpoint_unavailable: "ABot could not save a complete restore point. No changes were applied to the work folder.",
+  sandbox_sync_publication_changed: "A file changed during sync. Check the work folder for earlier changes that may already have been applied."
+};
+function isWorkFolderFailure(reason) {
+  return typeof reason === "string" && Object.hasOwn(messages, reason);
+}
+function workFolderFailureMessage(reason) {
+  return isWorkFolderFailure(reason) ? messages[reason] : void 0;
 }
 
 // plugins/exec/source/sandbox-diagnostics.ts
@@ -761,8 +779,11 @@ function isSandboxExclusionList(value, inputs, outputs) {
   }
   return true;
 }
-function isWithheldSandboxWriteback(error) {
-  return error instanceof Error && error.message === "sandbox_sync_destination_omitted";
+function sandboxFailureDiagnostics(error) {
+  if (!(error instanceof Error)) return {};
+  if (error.message === "sandbox_sync_destination_omitted")
+    return { sandboxWritebackWithheld: true, workspace: withheldWorkspaceReceipt(error) };
+  return isWorkFolderFailure(error.message) ? { sandboxWritebackWithheld: error.message } : {};
 }
 function completedWorkspaceReceipt({ directoriesChanged, exclusions, ...receipt }, sandboxed) {
   const hostChangedDirectories = sandboxed && directoriesChanged === true && !receipt.temporary;
@@ -805,8 +826,9 @@ function sandboxFileLimitMessage({ exclusion }) {
   return `The command did not start. The sandbox could not copy ${excludedEntries(exclusion)}.`;
 }
 function sandboxResultDiagnostics(snapshot) {
-  const withheld = snapshot.terminationReason === "sandbox_failed" && snapshot.sandboxWritebackWithheld;
-  const message = withheld ? "The sandbox withheld automatic writeback to prevent data loss. A file was removed in the sandbox and some output could not be exported. No changes were applied." : void 0;
+  const reason = snapshot.terminationReason === "sandbox_failed" && snapshot.sandboxWritebackWithheld;
+  const withheld = reason === true;
+  const message = withheld ? "The sandbox withheld automatic writeback to prevent data loss. A file was removed in the sandbox and some output could not be exported. No changes were applied." : workFolderFailureMessage(reason);
   const groups = snapshot.workspace?.exclusions ?? [];
   const stage = withheld ? "export" : "input";
   const relevant = groups.filter((item) => item.stage === stage);
@@ -844,14 +866,15 @@ function outputBoundsData(snapshot, rendered) {
     rendered
   });
 }
-function runningResult(snapshot, execution, resultBudget) {
+function runningResult(operation, snapshot, execution, resultBudget) {
   const nextCursor = snapshot.nextCursor ?? 1;
+  const phase = snapshot.queued ? "queued" : "running";
   const waitSearchHint = "If wait_for_process is not currently selectable, search for it by its exact name.";
   const rendered = renderedOutput(
     [
       `Command: ${execution.commandPreview}`,
       `CWD: ${execution.cwd.logicalPath}`,
-      "Process status: running",
+      `Process status: ${phase}`,
       `Process ID: ${snapshot.processId}`,
       `Next cursor: ${nextCursor}`,
       "STDOUT since the previous observation:",
@@ -866,13 +889,15 @@ function runningResult(snapshot, execution, resultBudget) {
   return deliverPluginTextResult({
     ok: false,
     errorCode: "exec_process_running",
-    error: `The command is still running. Continue it with the wait_for_process operation, using the returned process ID and cursor, not with execute_command. ${waitSearchHint}`,
+    error: `The command is still ${phase}. Continue it with wait_for_process (process_id=${snapshot.processId}, cursor=${nextCursor}). Do not restart it. ${waitSearchHint}`,
     content: rendered.content,
     stdout: snapshot.stdout.text,
     stderr: snapshot.stderr.text,
     data: {
+      // Reusing the launch starts another command. A wait just advances the cursor.
+      ...operation === "exec" ? { controlRepair: "unavailable" } : {},
       processId: snapshot.processId,
-      processStatus: "running",
+      processStatus: phase,
       nextCursor,
       outputBounds: outputBoundsData(snapshot, rendered.metadata)
     }
@@ -922,6 +947,14 @@ function execSandboxWriteReceipt(snapshot) {
   const change = directoriesChanged ? { content: [writes.change?.content, "The host applied directory changes to the source folder."].filter(Boolean).join(" ") } : writes.change;
   return { data: writes.data, change, directoriesChanged };
 }
+function canRepairFailedCommand(snapshot, execution, filesystemDelta) {
+  if (snapshot.terminationReason !== "completed" || (snapshot.exitCode ?? -1) <= 0) return false;
+  if (!execution.sandboxed) {
+    return filesystemDelta?.observation.complete === true && !filesystemDelta.observedStateChange;
+  }
+  const workspace = snapshot.workspace;
+  return !!workspace && !workspace.temporary && !workspace.directoriesChanged && !workspace.fileReceiptId && !workspace.remainingChanges && workspace.excludedOutputs === 0 && !snapshot.appliedFiles && !snapshot.changeSetId && !snapshot.sandboxWritebackWithheld;
+}
 async function finalizeExecResult(params) {
   const { snapshot, execution } = params;
   const exitCode = snapshot.exitCode ?? -1;
@@ -938,15 +971,17 @@ async function finalizeExecResult(params) {
   const commandHasData = snapshot.stdout.sawOutput || snapshot.stderr.sawOutput;
   const ok = exitCode === 0 || cancellationIsSuccess;
   const inconclusiveSuccess = exitCode === 0 && !commandHasData && !observedStateChange && !writes?.data.changeSetId;
+  const succeeded = ok && (!inconclusiveSuccess || cancellationIsSuccess);
   const actions = filesystemDelta?.actions ?? [];
-  const resultSummary = cancellationIsSuccess ? "Result summary: the running command was cancelled." : inconclusiveSuccess ? execution.sandboxed ? "Result summary: the sandbox command completed without output or a file receipt." : "Result summary: the command completed without observable output or filesystem change. Inspect a concrete target or use a dedicated creation capability." : "";
+  const processStatus = snapshot.terminationReason ?? "completed";
+  const effectSummary = "Effect unverified. No output or filesystem change was confirmed. Check the target before reporting or repeating a change.";
   const rendered = renderedOutput(
     [
+      ...inconclusiveSuccess ? [effectSummary] : [],
       `Command: ${execution.commandPreview}`,
       `CWD: ${execution.cwd.logicalPath}`,
       `Process ID: ${snapshot.processId}`,
-      `Process status: ${snapshot.terminationReason ?? "completed"}`,
-      `Exit code: ${exitCode}`,
+      ...inconclusiveSuccess ? [] : [`Process status: ${processStatus}`, `Exit code: ${exitCode}`],
       filesystemSummary,
       ...execution.sandboxed && snapshot.workspace ? [
         `The isolated copy contained ${snapshot.workspace.includedFiles} files. Excluded entries: ${snapshot.workspace.excludedInputs} at input and ${snapshot.workspace.excludedOutputs} at export.`
@@ -956,11 +991,12 @@ async function finalizeExecResult(params) {
       streamReceipt(snapshot.stdout, "stdout"),
       "STDERR:",
       streamReceipt(snapshot.stderr, "stderr"),
-      ...resultSummary ? [resultSummary] : []
+      ...cancellationIsSuccess ? ["Result summary: the running command was cancelled."] : []
     ]
   );
-  const processStatus = snapshot.terminationReason ?? "completed";
+  const withholdRepair = succeeded ? observedStateChange || !!writes?.data.changeSetId : !canRepairFailedCommand(snapshot, execution, filesystemDelta);
   const data = {
+    ...withholdRepair ? { controlRepair: "unavailable" } : {},
     ...commandHasData ? { hasData: true } : {},
     processId: snapshot.processId,
     processStatus,
@@ -976,10 +1012,10 @@ async function finalizeExecResult(params) {
     stderr: snapshot.stderr.text,
     data
   };
-  if (ok && (!inconclusiveSuccess || cancellationIsSuccess)) {
+  if (succeeded) {
     return deliverPluginTextResult({ ok: true, ...common }, EXEC_CONTEXT_TEXT_FIELDS, params.resultBudget);
   }
-  const failure = inconclusiveSuccess ? { errorCode: "no_observable_result", message: resultSummary } : terminalExecError(snapshot.terminationReason, exitCode, execution);
+  const failure = inconclusiveSuccess ? { errorCode: "no_observable_result", message: effectSummary } : terminalExecError(snapshot.terminationReason, exitCode, execution);
   const failureSummary = [diagnostics?.message ?? failure.message, filesystemSummary, diagnostics?.failureDetail].filter(Boolean).join(" ");
   return deliverPluginTextResult({
     ok: false,
@@ -1000,6 +1036,7 @@ function retainedOutputFailure(snapshot, context) {
       message,
       ...writes.change ? { change: writes.change } : {},
       data: {
+        controlRepair: "unavailable",
         processId: snapshot.processId,
         processStatus: snapshot.status,
         ...snapshot.workspace?.temporary || writes.directoriesChanged ? { workspace: snapshot.workspace } : {},
@@ -1313,7 +1350,7 @@ function isSavedExecution(value) {
   const receipt = value.snapshot.workspace;
   if (receipt !== void 0 && (!value.execution.sandboxed || !isRecord(receipt) || ![receipt.includedFiles, receipt.excludedInputs, receipt.excludedOutputs].every(isSandboxEntryCount))) return false;
   if (receipt?.exclusions !== void 0 && !isSandboxExclusionList(receipt.exclusions, receipt.excludedInputs, receipt.excludedOutputs)) return false;
-  if (value.snapshot.sandboxWritebackWithheld !== void 0 && (value.snapshot.sandboxWritebackWithheld !== true || !value.execution.sandboxed || value.snapshot.appliedFiles !== void 0 || value.snapshot.changeSetId !== void 0 || receipt?.temporary || receipt?.fileReceiptId || receipt?.directoriesChanged)) return false;
+  if (value.snapshot.sandboxWritebackWithheld !== void 0 && (value.snapshot.sandboxWritebackWithheld !== true && !isWorkFolderFailure(value.snapshot.sandboxWritebackWithheld) || !value.execution.sandboxed || value.snapshot.appliedFiles !== void 0 || value.snapshot.changeSetId !== void 0 || receipt?.temporary || receipt?.fileReceiptId || receipt?.directoriesChanged)) return false;
   if (receipt?.fileReceiptId !== void 0 && (typeof receipt.fileReceiptId !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.fileReceiptId))) return false;
   if (receipt?.temporary !== void 0 && (receipt.temporary !== true || value.snapshot.appliedFiles !== void 0)) return false;
   if (receipt?.directoriesChanged !== void 0 && (receipt.directoriesChanged !== true || receipt.temporary)) return false;
@@ -1467,27 +1504,6 @@ async function assertSupportedShell(platform = process.platform) {
   }
 }
 
-// plugins/exec/source/windows-shell-bootstrap.ts
-var WINDOWS_EXEC_BOOTSTRAP = [
-  "$ErrorActionPreference='Stop'",
-  "$ProgressPreference='SilentlyContinue'",
-  "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Error 'Windows policy blocks the EXEC helper. No command ran. Do not retry or bypass this restriction; ask the user to contact their administrator.' -ErrorAction Continue; exit 126 }",
-  "$abotExecOriginalPSModulePath=$env:PSModulePath",
-  "try {",
-  "$env:PSModulePath=[IO.Path]::Combine($PSHOME,'Modules')",
-  "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)",
-  "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",
-  "$OutputEncoding=[Text.UTF8Encoding]::new($false)",
-  "$abotExecEnvelope=[Console]::In.ReadToEnd() | ConvertFrom-Json",
-  "Add-Type -TypeDefinition $abotExecEnvelope.source",
-  "[AbotExecJob]::Attach()",
-  "} catch { [Console]::Error.WriteLine('The Windows EXEC helper is unavailable or blocked. No command ran. Do not retry or bypass the restriction; the user must resolve helper availability first.'); exit 126 }",
-  "$env:PSModulePath=$abotExecOriginalPSModulePath",
-  "$global:LASTEXITCODE=0",
-  ". ([ScriptBlock]::Create($abotExecEnvelope.command))",
-  "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
-].join(";\n");
-
 // src/shared/windows-job-object.ts
 var WINDOWS_EXEC_JOB_SOURCE = String.raw`
 using System;
@@ -1555,14 +1571,65 @@ public static class AbotExecJob {
 }
 `;
 
+// plugins/exec/source/windows-shell-bootstrap.ts
+function windowsExecBootstrap(readEnvelope) {
+  return [
+    "$ErrorActionPreference='Stop'",
+    "$ProgressPreference='SilentlyContinue'",
+    "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Error 'Windows policy blocks the EXEC helper. No command ran. Do not retry or bypass this restriction; ask the user to contact their administrator.' -ErrorAction Continue; exit 126 }",
+    "$abotExecOriginalPSModulePath=$env:PSModulePath",
+    "try {",
+    "$env:PSModulePath=[IO.Path]::Combine($PSHOME,'Modules')",
+    "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)",
+    "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",
+    "$OutputEncoding=[Text.UTF8Encoding]::new($false)",
+    ...readEnvelope,
+    "Add-Type -TypeDefinition $abotExecEnvelope.source",
+    "[AbotExecJob]::Attach()",
+    "} catch { [Console]::Error.WriteLine('The Windows EXEC helper is unavailable or blocked. No command ran. Do not retry or bypass the restriction; the user must resolve helper availability first.'); exit 126 }",
+    "$env:PSModulePath=$abotExecOriginalPSModulePath",
+    "$global:LASTEXITCODE=0",
+    ". ([ScriptBlock]::Create($abotExecEnvelope.command))",
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+  ].join(";\n");
+}
+var WINDOWS_EXEC_BOOTSTRAP = windowsExecBootstrap([
+  "$abotExecEnvelope=[Console]::In.ReadToEnd() | ConvertFrom-Json"
+]);
+function windowsExecLaunch(command, stdin) {
+  const envelope = Buffer.from(JSON.stringify({ source: WINDOWS_EXEC_JOB_SOURCE, command }), "utf8");
+  if (stdin === void 0) return { bootstrap: WINDOWS_EXEC_BOOTSTRAP, input: envelope };
+  const bootstrap = windowsExecBootstrap([
+    "$abotExecReader=[IO.BinaryReader]::new([Console]::OpenStandardInput())",
+    `$abotExecBytes=$abotExecReader.ReadBytes(${envelope.length})`,
+    `if ($abotExecBytes.Length -ne ${envelope.length}) { throw 'Incomplete EXEC setup' }`,
+    "$abotExecEnvelope=[Text.Encoding]::UTF8.GetString($abotExecBytes) | ConvertFrom-Json"
+  ]);
+  return { bootstrap, input: Buffer.concat([envelope, Buffer.from(stdin, "utf8")]) };
+}
+
 // plugins/exec/source/shell-process.ts
-function spawnExecShell(command, cwd) {
-  if (process.platform !== "win32")
-    return (0, import_node_child_process.spawn)(execShell(), ["-lc", command], {
-      cwd,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"]
-    });
+function spawnExecShell(command, cwd, stdin) {
+  if (process.platform === "win32") return spawnWindowsShell(command, cwd, stdin);
+  const options = { cwd, detached: true };
+  if (stdin === void 0)
+    return (0, import_node_child_process.spawn)(execShell(), ["-lc", command], { ...options, stdio: ["ignore", "pipe", "pipe"] });
+  const child = (0, import_node_child_process.spawn)(execShell(), ["-lc", command], { ...options, stdio: "pipe" });
+  sendExecInput(child, stdin);
+  return child;
+}
+function execInputFailed(error) {
+  return Boolean(error && error.code !== "EPIPE" && error.code !== "ECONNRESET");
+}
+function sendExecInput(child, input) {
+  child.stdin.on("error", (error) => {
+    if (execInputFailed(error) && child.exitCode === null && child.signalCode === null)
+      killExecProcessTree(child);
+  });
+  child.stdin.end(input);
+}
+function spawnWindowsShell(command, cwd, stdin) {
+  const { bootstrap, input } = windowsExecLaunch(command, stdin);
   const child = (0, import_node_child_process.spawn)(
     execShell(),
     [
@@ -1570,16 +1637,11 @@ function spawnExecShell(command, cwd) {
       "-NoProfile",
       "-NonInteractive",
       "-EncodedCommand",
-      Buffer.from(WINDOWS_EXEC_BOOTSTRAP, "utf16le").toString("base64")
+      Buffer.from(bootstrap, "utf16le").toString("base64")
     ],
     { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }
   );
-  child.stdin.on("error", () => {
-  });
-  child.stdin.end(
-    JSON.stringify({ source: WINDOWS_EXEC_JOB_SOURCE, command }),
-    "utf8"
-  );
+  sendExecInput(child, input);
   return child;
 }
 function killExecProcessTree(child) {
@@ -1629,10 +1691,14 @@ async function startCommandProcess(request, sandbox, pathResolver) {
     }
   }
   try {
-    const child = spawnExecShell(request.command, request.cwd);
+    const child = spawnExecShell(request.command, request.cwd, request.stdin);
     const completion = new Promise((resolve3, reject) => {
       child.once("error", reject);
-      child.once("close", (exitCode) => resolve3({ exitCode }));
+      child.once("close", (exitCode) => {
+        if (request.stdin !== void 0 && execInputFailed(child.stdin?.errored))
+          return reject(new ExecStdinError());
+        resolve3({ exitCode });
+      });
     });
     return {
       stdout: child.stdout,
@@ -2370,7 +2436,7 @@ function createExecProcessManager(store = createExecOutputStore({
     }
   };
   const scheduleIdleTimeout = (managed, idleTimeoutMs) => {
-    if (managed.settling || managed.settled) return;
+    if (managed.awaitingDispatch || managed.settling || managed.settled) return;
     if (managed.idleTimeout) clearTimeout(managed.idleTimeout);
     managed.idleTimeout = setTimeout(
       () => requestTermination(managed, "idle_timeout"),
@@ -2415,12 +2481,13 @@ function createExecProcessManager(store = createExecOutputStore({
       Object.freeze({
         processId: managed.processId,
         status,
+        ...status === "running" && managed.awaitingDispatch ? { queued: true } : {},
         nextCursor: managed.cursor,
         ...managed.exitCode === void 0 ? {} : { exitCode: managed.exitCode },
         ...managed.changeSetId ? { changeSetId: managed.changeSetId } : {},
         ...managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {},
         ...managed.workspace ? { workspace: managed.workspace } : {},
-        ...managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: true } : {},
+        ...managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: managed.sandboxWritebackWithheld } : {},
         ...output,
         ...managed.terminationReason ? { terminationReason: managed.terminationReason } : {},
         elapsedMs: Date.now() - managed.startedAt
@@ -2487,6 +2554,7 @@ function createExecProcessManager(store = createExecOutputStore({
           if (!timeoutMs) throw new ExecPluginError("exec_hard_timeout", "The exec deadline expired before startup.");
           child = await startCommandProcess({
             command: params.shellCommand,
+            ...params.stdin !== void 0 ? { stdin: params.stdin } : {},
             cwd: params.cwd,
             timeoutMs,
             ...slot.signal ? { signal: slot.signal } : {}
@@ -2509,6 +2577,7 @@ function createExecProcessManager(store = createExecOutputStore({
         scope: params.scope,
         child,
         startedAt: Date.now(),
+        awaitingDispatch: Boolean(child.dispatchReady),
         cursor: 1,
         output,
         settling: false,
@@ -2540,10 +2609,8 @@ function createExecProcessManager(store = createExecOutputStore({
           return settle(managed, result.exitCode ?? -1, result.timedOut ? "hard_timeout" : "completed");
         },
         (error) => {
-          if (sandbox && isWithheldSandboxWriteback(error)) {
-            managed.sandboxWritebackWithheld = true;
-            managed.workspace = withheldWorkspaceReceipt(error);
-          }
+          if (sandbox) Object.assign(managed, sandboxFailureDiagnostics(error));
+          if (error instanceof ExecStdinError) return settle(managed, -1, "stdin_failed");
           return settle(managed, -1, sandbox ? "sandbox_failed" : "spawn_failed");
         }
       );
@@ -2552,7 +2619,15 @@ function createExecProcessManager(store = createExecOutputStore({
         slot.remainingMs(params.hardTimeoutMs)
       );
       managed.hardTimeout.unref?.();
-      scheduleIdleTimeout(managed, params.idleTimeoutMs);
+      if (child.dispatchReady) {
+        void child.dispatchReady.then((started) => {
+          if (!started || managed.terminationReason) return;
+          managed.awaitingDispatch = false;
+          scheduleIdleTimeout(managed, params.idleTimeoutMs);
+        });
+      } else {
+        scheduleIdleTimeout(managed, params.idleTimeoutMs);
+      }
       if (params.abortSignal) {
         managed.abortListener = () => requestTermination(managed, "aborted");
         if (params.abortSignal.aborted) managed.abortListener();
@@ -2628,7 +2703,7 @@ function createExecProcessManager(store = createExecOutputStore({
           ...managed.changeSetId ? { changeSetId: managed.changeSetId } : {},
           ...managed.appliedFiles ? { appliedFiles: managed.appliedFiles } : {},
           ...managed.workspace ? { workspace: managed.workspace } : {},
-          ...managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: true } : {},
+          ...managed.sandboxWritebackWithheld ? { sandboxWritebackWithheld: managed.sandboxWritebackWithheld } : {},
           ...managed.output.checkpoint(),
           ...managed.terminationReason ? { terminationReason: managed.terminationReason } : {},
           elapsedMs: Date.now() - managed.startedAt
@@ -2677,6 +2752,7 @@ var DEFAULT_EXEC_HARD_TIMEOUT_MS = 6e5;
 var DEFAULT_EXEC_YIELD_AFTER_MS = 15e3;
 var DEFAULT_EXEC_IDLE_TIMEOUT_MS = 12e4;
 var EXEC_COMMAND_MAX_CHARS = 24576;
+var EXEC_STDIN_MAX_CHARS = 24576;
 function readExecSettings(config) {
   return Object.freeze({
     outputRetentionMs: readBoundedInteger(config?.outputRetentionMs, {
@@ -2725,6 +2801,16 @@ function readExecCommand(value) {
   }
   return command;
 }
+function isExecStdin(value) {
+  if (typeof value !== "string" || value.length > EXEC_STDIN_MAX_CHARS) return false;
+  return !/[\uD800-\uDFFF]/u.test(value);
+}
+function readExecStdin(value) {
+  if (value == null) return void 0;
+  if (isExecStdin(value)) return value;
+  throw new ExecPluginError("exec_stdin_invalid", stdinHint);
+}
+var stdinHint = `Use up to ${EXEC_STDIN_MAX_CHARS} characters of Unicode text for stdin, or omit it.`;
 function isInvalidExecParameter(name, value) {
   if (typeof value !== "string") return true;
   if (value.length === 0) return true;
@@ -2747,6 +2833,9 @@ function createExecAdapter(sandboxed = false) {
     },
     validateCall(input) {
       const params = withExecDefaults(input.params);
+      if (params.stdin != null && !isExecStdin(params.stdin)) {
+        return { error: "invalid params for exec: invalid stdin", repairHint: stdinHint };
+      }
       const invalid2 = ["command", "cwd"].filter(
         (name) => isInvalidExecParameter(name, params[name])
       );
@@ -2819,9 +2908,9 @@ function createExecHandlers(pluginContext, settings, preparation) {
       await processManager.reject(params.snapshot, params.scope);
     }
   };
-  const deliverRunning = async (snapshot, execution, scope, context) => {
+  const deliverRunning = async (operation, snapshot, execution, scope, context) => {
     if (snapshot.outputFailure) return retainedOutputFailure(snapshot, context);
-    const result = runningResult(snapshot, execution, context?.resultBudget);
+    const result = runningResult(operation, snapshot, execution, context?.resultBudget);
     if (result.errorCode === "plugin_result_too_large") {
       return retainedOutputFailure(snapshot, context);
     }
@@ -2831,6 +2920,7 @@ function createExecHandlers(pluginContext, settings, preparation) {
   const exec = async (params, context) => {
     try {
       const command = readExecCommand(params.command);
+      const stdin = readExecStdin(params.stdin);
       const pathResolver = (sandbox ? preparation?.sandboxPathResolver : void 0) ?? preparation?.runtimePathResolver ?? context?.runtimePathResolver;
       const requestedCwd = withExecDefaults(params).cwd;
       const cwd = await resolveExecWorkingDirectory(
@@ -2855,9 +2945,11 @@ function createExecHandlers(pluginContext, settings, preparation) {
       const snapshot = await processManager.start({
         scope,
         shellCommand: command,
+        ...stdin !== void 0 ? { stdin } : {},
         // Host normalization can add a Windows drive or erase traversal before sandbox validation.
         cwd: sandbox && pathResolver && typeof requestedCwd === "string" ? requestedCwd : cwd.absolutePath,
-        yieldAfterMs: Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
+        // Full+ keeps the admitted command in one invocation. Other callers retain exact-action waits.
+        yieldAfterMs: context?.executionAuthority?.toolPermissionMode === "full_plus" ? null : Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
         idleTimeoutMs,
         hardTimeoutMs: settings.hardTimeoutMs,
         ...sandbox ? {} : { beforeStart },
@@ -2880,7 +2972,7 @@ function createExecHandlers(pluginContext, settings, preparation) {
       });
       if (snapshot.status === "running") {
         pendingExecutions.set(snapshot.processId, execution);
-        return deliverRunning(snapshot, execution, scope, context);
+        return deliverRunning("exec", snapshot, execution, scope, context);
       }
       return finalizeAndRelease({ snapshot, execution, scope, context });
     } catch (error) {
@@ -2913,7 +3005,7 @@ function createExecHandlers(pluginContext, settings, preparation) {
         cursor,
         waitMs: settings.yieldAfterMs
       });
-      return snapshot.status === "running" ? deliverRunning(snapshot, execution, scope, context) : finalizeAndRelease({ snapshot, execution, scope, context });
+      return snapshot.status === "running" ? deliverRunning("exec_wait", snapshot, execution, scope, context) : finalizeAndRelease({ snapshot, execution, scope, context });
     } catch (error) {
       return execFailureFromError(error, "exec_wait");
     }
@@ -2949,18 +3041,11 @@ function createExecHandlers(pluginContext, settings, preparation) {
 }
 
 // plugins/exec/source/index.ts
-var bashExample = `If unsure where you are, use pwd && ls -la. Use > to replace or >> to append. For literal text, quote the opening EOF and close with EOF alone. This starts at cwd='.'.
-mkdir -p dir && cat > dir/file <<'EOF'
-Literal "$x"
-EOF`;
-var powerShellExample = `If unsure where you are, use Get-Location and Get-ChildItem -Force. Follow script policy. Child processes end with the shell. For literal text use a single-quoted here-string.
-$text = @'
-Literal "$x"
-'@
-Set-Content -LiteralPath file -Value $text -Encoding UTF8`;
+var bashExample = "Use pwd && ls -la to locate files. With text in stdin, use cat >> file to append or cat > file to replace.";
+var powerShellExample = "Use Get-Location and Get-ChildItem -Force to locate files. Follow script policy. Child processes end with the shell. Read stdin with [Console]::In.ReadToEnd().";
 function commandGuidance(sandboxed) {
   if (sandboxed) {
-    return `Use offline Linux Bash. The sandbox copies the work folder. /tmp and $HOME last one call. ${bashExample}`;
+    return `Use offline Linux Bash, node and npm. Check other tools with command -v. The sandbox copies the work folder. /tmp and $HOME last one call. ${bashExample}`;
   }
   return execShell() === EXEC_SHELL ? `Run in Bash as the host user. ${bashExample}` : `Run in Windows PowerShell as the host user. ${powerShellExample}`;
 }

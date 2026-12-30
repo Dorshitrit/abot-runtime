@@ -1,3 +1,4 @@
+import { runnerTimeoutForProvider } from "../../model-gateway/policy/provider-step-timeouts.js";
 import type {
   ModelGatewayPolicyConfig,
   ModelGatewayProfileConfig,
@@ -24,6 +25,7 @@ function resolveConfiguredProfile(
 export function resolveModelStepTimeout(params: {
   modelStep: ModelStep;
   fallbackTimeoutMs: number;
+  providerTimeoutsMs?: Readonly<Record<string, number>>;
   modelPreference?: ModelPreference;
   modelPolicy?: ModelGatewayPolicyConfig;
 }): ResolvedModelStepTimeout {
@@ -53,8 +55,12 @@ export function resolveModelStepTimeout(params: {
     };
   }
 
+  const writerId = calibration?.profileId?.trim();
+  const writer = writerId ? params.modelPolicy?.profiles?.[writerId] : selected?.profile;
+  const providerId = writer?.provider?.trim();
+  const provider = providerId && params.modelPolicy?.providers?.[providerId]?.type;
   return {
-    timeoutMs: params.fallbackTimeoutMs,
+    timeoutMs: runnerTimeoutForProvider(params.fallbackTimeoutMs, params.providerTimeoutsMs, provider),
     source: "runner",
     ...(selectedProfileId ? { selectedProfileId } : {}),
   };

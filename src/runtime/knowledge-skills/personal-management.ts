@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isKnowledgeSkillId, type KnowledgeSkillStore } from "./store.js";
 import { isPersonalSkillRevision, validatePersonalSkillInput } from "./personal-documents.js";
-import type { createPersonalSkillRepository } from "./personal-repository.js";
+import type { createSkillRepository } from "./skill-repository.js";
 import {
   KnowledgeSkillError, PERSONAL_SKILL_LIMITS,
   type PersonalSkillChanges, type PersonalSkillInput,
@@ -10,7 +10,7 @@ import {
 
 /** Personal writes share one locked revision boundary across model and management callers. */
 export function createPersonalSkillManagement(
-  repository: ReturnType<typeof createPersonalSkillRepository>,
+  repository: ReturnType<typeof createSkillRepository<PersonalSkillRecord>>,
   system: KnowledgeSkillStore,
 ) {
   function assertPersonalTarget(skillId: string): void {

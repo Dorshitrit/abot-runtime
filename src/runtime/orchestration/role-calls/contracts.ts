@@ -170,6 +170,7 @@ export type RoleCallResult = Readonly<{
   summary: string;
   receipt?: RoleCallResultReceipt;
   workerReportBinding?: WorkerReportBinding;
+  toolChangeRequested?: true;
 }>;
 
 export type RoleCallPlanItemStatus =
@@ -191,9 +192,9 @@ export type RoleCallPlanProposedItems = readonly Readonly<{
   workerCapabilityScope?: RoleCallWorkerCapabilityScope | null;
 }>[];
 
-export type RoleCallPlanExtensionProposal = Readonly<{
-  items: RoleCallPlanProposedItems;
-}>;
+export type RoleCallPlanExtensionProposal = Readonly<
+  Pick<RoleCallPlanProposal, "items"> & { summary?: string }
+>;
 
 export type RoleCallPlanBinding =
   | Readonly<{
@@ -224,6 +225,7 @@ export type RoleCallPlanItemState = Readonly<{
   status: RoleCallPlanItemStatus;
   childCallId: string | null;
   retiredBySteeringVersion?: number;
+  retiredByToolChangeCallId?: string;
 }>;
 
 export type RoleCallPlanState = Readonly<{
@@ -327,6 +329,7 @@ export type ReturnChildRoleCallCommand = Readonly<{
   summary: string;
   receipt?: RoleCallResultReceipt;
   workerReportBinding?: WorkerReportBinding;
+  toolChangeRequested?: true;
 }>;
 
 export type BeginRoleCapabilityExecutionCommand = Readonly<{

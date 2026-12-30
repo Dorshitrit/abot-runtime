@@ -13,6 +13,7 @@ import type { RequestContextProjection } from "../../context/request-context-con
 import { projectRequestContext } from "../../context/request-context.js";
 import { projectSupervisorDecisionSessionMemory } from "../../context/supervisor-executed-turn-history.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
+import { chatAttachmentReferences } from "../../context/chat-attachment-reference.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
 import {
   buildRequestToolResultsMessage,
@@ -23,7 +24,8 @@ import type { WorkerCapabilityCatalogGroup } from "../../orchestration/worker-ca
 import type { RequestExecutionSeed } from "../../request/contracts.js";
 import {
   SUPERVISOR_DECISION_MODEL_STEP,
-  SUPERVISOR_DELEGATE_ROLE_IDS,
+  selectSupervisorDecisionRoles,
+  supervisorPlanCapacity,
   type SupervisorDecisionDiagnosticContext,
   type SupervisorDelegateRoleId,
   type SupervisorResumeContext,
@@ -44,8 +46,11 @@ import {
 import {
   buildSupervisorContinuationPart,
   hasSupervisorWorkerSteeringHandoff,
+  projectSupervisorRetiredPlanMessages,
   projectCompletedSupervisorChildHistory,
 } from "./resume.js";
+import { projectSupervisorPlanProgress } from "./plan-progress.js";
+import { projectSupervisorToolChange, TOOL_CHANGE_GUIDANCE } from "./tool-change.js";
 import { buildSupervisorMemoryRecallContinuationParts } from "./memory-recall-continuation.js";
 import { canRecommendDirectSupervisorResponse } from "./response-recommendation.js";
 
@@ -57,6 +62,7 @@ export type SupervisorDecisionInputRequest = Pick<
   | "sessionKind"
   | "runnerConfig"
   | "attachments"
+  | "attachmentContext"
   | "agentMode"
   | "modelPreference"
   | "modelPolicy"
@@ -86,6 +92,7 @@ export function buildSupervisorDecisionInput(
     allowSkillAuthoring?: boolean;
     memoryRecallMessage?: ChatMessage;
     initialMemoryMessage?: ChatMessage;
+    remainingRoleCalls?: number;
     allowedRoleIds?: readonly SupervisorDelegateRoleId[];
     diagnostic?: SupervisorDecisionDiagnosticContext;
     resume?: SupervisorResumeContext;
@@ -101,8 +108,10 @@ export function buildSupervisorDecisionInput(
   includeTitle: boolean;
   includeResponseRecommendation: boolean;
   delegationOnly?: boolean;
+  minimumDelegationBrief?: ChatMessage;
   allowMemoryRecall: boolean;
   allowSkillAuthoring: boolean;
+  remainingRoleCalls?: number;
   allowedRoleIds: readonly SupervisorDelegateRoleId[];
   availableWorkerCapabilityCatalog: readonly WorkerCapabilityCatalogGroup[];
   artifactPathsProjection?: SupervisorArtifactPathsProjection;
@@ -121,9 +130,8 @@ export function buildSupervisorDecisionInput(
     : (options.includeTitle ?? request.shouldGenerateSessionTitle ?? false);
   const includeResponseRecommendation =
     canRecommendDirectSupervisorResponse(options);
-  const allowedRoleIds = [
-    ...new Set(options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS),
-  ];
+  const { remainingRoleCalls } = options;
+  const allowedRoleIds = selectSupervisorDecisionRoles(options.allowedRoleIds);
   const availableWorkerCapabilityCatalog = allowedRoleIds.includes("worker")
     ? (options.availableWorkerCapabilityCatalog ??
       EMPTY_WORKER_CAPABILITY_CATALOG)
@@ -134,6 +142,7 @@ export function buildSupervisorDecisionInput(
     includeAcknowledgement,
     includeTitle,
     includeResponseRecommendation,
+    remainingRoleCalls,
     allowedRoleIds,
     availableWorkerCapabilityCatalog,
   });
@@ -144,9 +153,12 @@ export function buildSupervisorDecisionInput(
       modelStep: SUPERVISOR_DECISION_MODEL_STEP,
     } satisfies SupervisorDecisionDiagnosticContext);
   const history = options.resume ?? projectCompletedSupervisorChildHistory(options.skillReadHead);
+  const progress = projectSupervisorPlanProgress(options.skillReadHead, history);
+  const toolChange = projectSupervisorToolChange(request.requestId, options.skillReadHead, history);
   const continuation = history
     ? {
         resume: history,
+        plannedChildren: progress?.plannedChildren,
         currentCallId: requireSupervisorCallId(diagnostic),
         currentInvocationAttempt:
           requireSupervisorInvocationAttempt(diagnostic),
@@ -159,8 +171,14 @@ export function buildSupervisorDecisionInput(
     ? undefined
     : options.initialMemoryMessage;
   const skillReadContext = projectSupervisorSkillReadContext(options.skillReadHead);
+  const hasWorkerSteeringHandoff = options.resume !== undefined && continuation !== undefined &&
+    hasSupervisorWorkerSteeringHandoff(continuation);
   const referenceMessages = [
+    ...(progress ? [progress.message] : []),
+    ...(toolChange ? [toolChange] : []),
+    ...projectSupervisorRetiredPlanMessages(options.skillReadHead, hasWorkerSteeringHandoff ? options.resume : undefined),
     ...skillReadContext.referenceMessages,
+    ...chatAttachmentReferences(request.attachmentContext, "decision"),
     ...(initialMemoryMessage ? [initialMemoryMessage] : []),
     ...(request.temporalContext
       ? [buildRequestTemporalContextMessage(request.temporalContext)]
@@ -195,11 +213,12 @@ export function buildSupervisorDecisionInput(
       includeResponseRecommendation,
       allowedRoleIds,
       hasCompletedChildResult: history !== undefined,
-      hasWorkerSteeringHandoff: options.resume !== undefined && continuation !== undefined &&
-        hasSupervisorWorkerSteeringHandoff(continuation),
+      remainingRoleCalls,
+      hasWorkerSteeringHandoff,
       hasRequestToolResults: options.toolResults.results.length > 0,
       availableWorkerCapabilityCatalog,
     }),
+    ...(toolChange ? [TOOL_CHANGE_GUIDANCE] : []),
     ...buildSupervisorMemoryAvailabilityInstructions(request.longTermMemory),
     ...buildSparkConversationInstructions(request.sessionKind),
   ].join("\n");
@@ -221,6 +240,7 @@ export function buildSupervisorDecisionInput(
       ...(options.memoryRecallMessage
         ? buildSupervisorMemoryRecallContinuationParts({
             memoryRecallMessage: options.memoryRecallMessage,
+            plannedChildren: progress?.plannedChildren,
             ...(history ? { resume: history } : {}),
             currentCallId: requireSupervisorCallId(diagnostic),
             currentInvocationAttempt: requireSupervisorInvocationAttempt(diagnostic),
@@ -235,6 +255,7 @@ export function buildSupervisorDecisionInput(
   };
   const capabilityBrief = projectCapabilityBrief({
     groups: availableWorkerCapabilityCatalog,
+    retainBindings: supervisorPlanCapacity(allowedRoleIds, remainingRoleCalls) > 0,
     context: contextInput,
     ...(options.capabilityBriefEntries === undefined
       ? {}
@@ -276,6 +297,7 @@ export function buildSupervisorDecisionInput(
         0,
       ) ?? 0,
     allowedRoleIds,
+    remainingRoleCalls,
     availableWorkerCapabilityCatalog,
     capabilityBrief,
     configuredInstructionBlockCount: configuredInstructionMetadata.blockCount,
@@ -302,6 +324,7 @@ export function buildSupervisorDecisionInput(
     includeResponseRecommendation,
     allowMemoryRecall: options.allowMemoryRecall === true,
     allowSkillAuthoring: options.allowSkillAuthoring === true,
+    remainingRoleCalls,
     allowedRoleIds,
     availableWorkerCapabilityCatalog,
     ...(artifactPaths ? { artifactPathsProjection: artifactPaths } : {}),

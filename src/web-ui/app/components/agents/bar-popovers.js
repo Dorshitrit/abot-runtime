@@ -38,6 +38,7 @@ export function createAgentBarPopovers({ root, documentRoot, viewport, populate 
   const tooltip = root.querySelector(".agents-hover");
   const close = popup.querySelector("[data-bar-close]");
   const scrollArea = root.closest(".home-workspace-content");
+  const rail = documentRoot.querySelector?.(".rail-actions");
   tooltip.id = `agents-preview-${++previewId}`;
   let model, opener, kind, hovered;
 
@@ -56,12 +57,23 @@ export function createAgentBarPopovers({ root, documentRoot, viewport, populate 
     kind = "";
     return true;
   }
+  function positionBesideRail(element) {
+    const anchor = (opener || hovered).getBoundingClientRect();
+    const bounds = rail.getBoundingClientRect();
+    if (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) { dismiss(); return; }
+    const maxHeight = viewport.innerHeight - 24;
+    const height = Math.min(element.scrollHeight + 2, maxHeight);
+    element.style.maxHeight = maxHeight + "px";
+    element.style.top = Math.max(12, Math.min(anchor.top, viewport.innerHeight - height - 12)) + "px";
+    element.style.left = "";
+  }
   function reposition() {
     if (!opener && !hovered) return;
+    const element = opener ? popup : tooltip;
+    if (rail?.contains(root)) return positionBesideRail(element);
     const row = root.getBoundingClientRect();
     const bounds = scrollArea?.getBoundingClientRect() || { top: 0, bottom: viewport.innerHeight, height: viewport.innerHeight };
     if (row.bottom <= bounds.top || row.top >= bounds.bottom) { dismiss(); return; }
-    const element = opener ? popup : tooltip;
     const position = agentPopupPosition(bounds, row, element.scrollHeight + 2);
     element.style.maxHeight = `${position.maxHeight}px`;
     element.style.top = `${position.top}px`;
@@ -109,7 +121,7 @@ export function createAgentBarPopovers({ root, documentRoot, viewport, populate 
     dismiss();
   }
   function onKey(event) {
-    if (!opener || event.key !== "Escape") return;
+    if (event.key !== "Escape" || (!opener && !hovered)) return;
     event.stopPropagation();
     restoreFocus();
   }
@@ -125,21 +137,35 @@ export function createAgentBarPopovers({ root, documentRoot, viewport, populate 
     populate(kind);
     reposition();
   }
+  function previewAgent(event) {
+    const button = event.target.closest("[data-agent-id]");
+    if (button) hover(button.dataset.agentId, button);
+  }
+  root.addEventListener("pointerover", previewAgent);
+  root.addEventListener("focusin", previewAgent);
+  root.addEventListener("pointerout", hideHover);
+  root.addEventListener("focusout", hideHover);
   root.addEventListener("click", onClick);
   root.addEventListener("keydown", onKey);
   documentRoot.addEventListener("pointerdown", onOutside);
   documentRoot.addEventListener("focusin", onOutside);
   scrollArea?.addEventListener("scroll", reposition);
+  rail?.addEventListener("scroll", reposition);
   viewport.addEventListener("resize", reposition);
   return {
     hover, hideHover, dismiss, isOpen: () => !!(opener || hovered), refresh, reposition,
     dispose() {
       dismiss();
+      root.removeEventListener("pointerover", previewAgent);
+      root.removeEventListener("focusin", previewAgent);
+      root.removeEventListener("pointerout", hideHover);
+      root.removeEventListener("focusout", hideHover);
       root.removeEventListener("click", onClick);
       root.removeEventListener("keydown", onKey);
       documentRoot.removeEventListener("pointerdown", onOutside);
       documentRoot.removeEventListener("focusin", onOutside);
       scrollArea?.removeEventListener("scroll", reposition);
+      rail?.removeEventListener("scroll", reposition);
       viewport.removeEventListener("resize", reposition);
     },
   };

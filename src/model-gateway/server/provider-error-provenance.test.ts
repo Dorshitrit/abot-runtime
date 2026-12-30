@@ -112,12 +112,15 @@ test.each(["ollama", "llamacpp"] as const)(
         });
         expect(response.status).toBe(404);
         expect(await response.text()).toBe(LOOKALIKE);
-        expect(response.headers.has(PROVIDER_USER_ERROR_HEADER)).toBe(false);
+        expect(response.headers.get(PROVIDER_USER_ERROR_HEADER)).toBe(
+          encodeProviderUserError({ code: "provider_http", provider, status: 404 }),
+        );
         const error = await clientError(f, endpoint);
         expect((error as Error).message).toContain(`:404:${LOOKALIKE}`);
-        expect(readModelGatewayUserMessage(error)).toBe(
-          "The model service could not complete the request (HTTP 404). Check the model connection and configuration.",
-        );
+        const message = readModelGatewayUserMessage(error);
+        expect(message).toContain(provider === "ollama" ? "Ollama" : "llama.cpp");
+        expect(message).toContain("HTTP 404");
+        expect(message).not.toMatch(/untrusted|ollama pull|install|reach Ollama/iu);
       }
       expect(f.fetchImpl).toHaveBeenCalledTimes(4);
     } finally {

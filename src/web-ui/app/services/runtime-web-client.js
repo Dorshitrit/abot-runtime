@@ -413,7 +413,7 @@ export function createRuntimeWebClient({
     ...createScheduleRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createAgentRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createAutomationRequests({ requestApi, getEnvironmentId, getConfig }),
-    ...createProjectRestoreRequests({ requestApi }),
+    ...createProjectRestoreRequests({ requestApi, getConfig }),
     ...createProjectChangesRequests({ requestApi, getConfig }),
     ...createProjectRequests({ requestApi, getEnvironmentId, getConfig }),
     ...createToolApprovalRequests({ requestApi, getEnvironmentId, getConfig }),

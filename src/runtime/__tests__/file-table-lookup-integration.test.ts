@@ -283,8 +283,10 @@ it("keeps the joint action and internal operations out of SUPER when both tools 
     { step: "worker.decision", output: input => workerFusedReply(input, { action: "return_result" }, "Done.").text },
     { step: "worker.result", output: "No records inspected." },
     { step: "supervisor.decision", output: decision({ action: "respond" }) },
+    { step: "supervisor.decision", output: decision({ action: "respond" }) },
     { step: "supervisor.response", output: "Done." },
   ]);
+  expect(calls.filter(call => call.modelStep === "supervisor.decision")).toHaveLength(4);
   const worker = calls.find(call => call.modelStep === "worker.decision")!;
   const format = JSON.stringify(worker.format);
   expect(format).toContain("search_local_files");

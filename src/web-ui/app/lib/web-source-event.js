@@ -3,15 +3,13 @@ import {
   normalizeWebSources,
 } from "./web-sources.js";
 
-function isCompletedWebTool(message) {
+function isSuccessfulToolCompletion(message) {
   const name = message.name || message.rawType || message.type;
-  if (name !== "tool.completed") return false;
-  if (message.ok !== true) return false;
-  return message.tool === "web_search" || message.tool === "web_fetch";
+  return name === "tool.completed" && message.ok === true;
 }
 
 export function projectWebSourceEvent(message) {
-  if (!isCompletedWebTool(message)) return null;
+  if (!isSuccessfulToolCompletion(message)) return null;
   const meta = message.meta;
   if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
   if (Object.hasOwn(meta, "webSources")) {

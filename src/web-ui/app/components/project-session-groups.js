@@ -1,3 +1,4 @@
+import { appendOrdinarySessions, appendSessionSection } from "./session-section.js";
 import { projectSessionDisplayGroups } from "../lib/session-project-groups.js";
 import { escapeHtml } from "../lib/text-format.js";
 import { matchesSessionQuery } from "../ui-behavior.js";
@@ -10,7 +11,7 @@ function shouldExpandProjectGroup(projectId, query, collapsedProjectIds) {
 }
 
 function createProjectGroup({
-  group, query, collapsedProjectIds, busyProjectId,
+  group, query, collapsedProjectIds, busyProjectId, results,
   onToggleGroup, onNewConversation, onDeleteProject, documentRoot,
 }) {
   const section = documentRoot.createElement("section");
@@ -21,21 +22,23 @@ function createProjectGroup({
   content.className = "project-group-content";
   content.id = "project-sessions-" + encodeURIComponent(group.id);
   content.hidden = !shouldExpandProjectGroup(group.id, query, collapsedProjectIds);
-  const toggle = documentRoot.createElement("button");
-  toggle.type = "button";
+  const toggle = documentRoot.createElement(results ? "span" : "button");
   toggle.className = "project-group-toggle";
-  toggle.setAttribute("aria-expanded", String(!content.hidden));
-  toggle.setAttribute("aria-controls", content.id);
   const title = documentRoot.createElement("span");
   title.className = "project-group-title";
   title.dir = "auto";
   title.textContent = group.name;
   toggle.appendChild(title);
-  toggle.addEventListener("click", () => {
-    content.hidden = !content.hidden;
+  if (!results) {
+    toggle.type = "button";
     toggle.setAttribute("aria-expanded", String(!content.hidden));
-    onToggleGroup(group.id, content.hidden);
-  });
+    toggle.setAttribute("aria-controls", content.id);
+    toggle.addEventListener("click", () => {
+      content.hidden = !content.hidden;
+      toggle.setAttribute("aria-expanded", String(!content.hidden));
+      onToggleGroup(group.id, content.hidden);
+    });
+  }
   header.appendChild(toggle);
   const create = documentRoot.createElement("button");
   create.type = "button";
@@ -52,7 +55,8 @@ function createProjectGroup({
     group, disabled: Boolean(busyProjectId), onDeleteProject, documentRoot,
   }));
   header.appendChild(controls);
-  section.append(header, content);
+  section.appendChild(header);
+  if (!results) section.appendChild(content);
   return { section, content };
 }
 
@@ -65,6 +69,8 @@ export function renderProjectSessionGroups({
   pageInfo,
   onLoadProject,
   newProjectButton,
+  collapsed = new Set(),
+  results = false,
   query,
   loading,
   error,
@@ -81,8 +87,9 @@ export function renderProjectSessionGroups({
   const catalog = [...new Map([...(pageInfo?.projects ?? []), ...projects].map((project) => [project.id, project])).values()];
   const deleted = [...new Set([...(pageInfo?.deletedProjectIds ?? []), ...deletedProjectIds])];
   const { groups, ordinary } = projectSessionDisplayGroups(catalog, sessions, deleted);
+  const projectRows = [];
   let index = 0;
-  if (newProjectButton) root.appendChild(newProjectButton);
+  if (results && !query?.trim()) return;
   for (const group of groups) {
     const matchesProject = matchesSessionQuery(
       [group.name, group.directory],
@@ -90,9 +97,11 @@ export function renderProjectSessionGroups({
     );
     if (!matchesProject && group.sessions.length === 0) continue;
     const { section, content } = createProjectGroup({
-      group, query, collapsedProjectIds, busyProjectId,
+      group, query, collapsedProjectIds, busyProjectId, results,
       onToggleGroup, onNewConversation, onDeleteProject, documentRoot,
     });
+    projectRows.push(section);
+    if (results) continue;
     renderProjectSessionPreview({
       content, group, query, documentRoot,
       page: pageInfo?.projectPages?.find((page) => page.projectId === group.id),
@@ -109,8 +118,14 @@ export function renderProjectSessionGroups({
         : "No conversations yet";
       content.appendChild(empty);
     }
-    root.appendChild(section);
   }
+  if (projectRows.length || (newProjectButton && !results)) {
+    appendSessionSection({
+      root, key: results ? "matching-projects" : "projects", label: "Projects", rows: projectRows,
+      className: "projects-heading", action: newProjectButton, collapsed, documentRoot,
+    });
+  }
+  if (results) return;
   if (loading) {
     const status = documentRoot.createElement("p");
     status.className = "project-empty-copy";
@@ -126,14 +141,10 @@ export function renderProjectSessionGroups({
     status.querySelector("button").addEventListener("click", onRetry);
     root.appendChild(status);
   }
-  const regularHeading = documentRoot.createElement("div");
-  regularHeading.className =
-    "project-section-heading ordinary-conversations-heading";
-  regularHeading.textContent = pageInfo?.ordinaryTotal === undefined
-    ? "Conversations" : `Conversations (${pageInfo.ordinaryTotal})`;
-  root.appendChild(regularHeading);
-  for (const session of ordinary)
-    root.appendChild(createSessionItem(session, index++));
+  appendOrdinarySessions({
+    root, sessions: ordinary, collapsed, documentRoot,
+    createSessionItem: (session) => createSessionItem(session, index++),
+  });
   if (ordinary.length === 0) {
     const empty = documentRoot.createElement("p");
     empty.className = "project-empty-copy";

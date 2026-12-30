@@ -45,7 +45,8 @@ async function inspectDocument(directory: string, parent: FileHandle, parentIden
 }
 
 /** Inspection never stages a file. The review UI additionally checks the parent, declared encoding, and document tracking. */
-export async function inspectReviewMetadata(root: string, file: ReviewedFile, signal?: AbortSignal,
+export async function inspectReviewMetadata(root: string,
+  file: Pick<ReviewedFile, "path" | "parent" | "original" | "after" | "removed" | "renamedFrom">, signal?: AbortSignal,
   purpose: "apply" | "review" = "apply"): Promise<Inspection> {
   signal?.throwIfAborted();
   if (!file.original || process.platform === "win32") return;

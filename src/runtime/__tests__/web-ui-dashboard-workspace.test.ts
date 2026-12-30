@@ -3,6 +3,8 @@ import { describe, expect, test, vi } from "vitest";
 import { createDashboardWorkspace } from "../../web-ui/app/components/dashboard/workspace.js";
 // @ts-expect-error Browser-only module has no declaration surface.
 import { renderDashboardAutomations } from "../../web-ui/app/components/dashboard/automations.js";
+// @ts-expect-error Browser-only module has no declaration surface.
+import { createHomeGuidance } from "../../web-ui/app/components/home-guidance/home-guidance.js";
 import { createHomeWidgetsHarness, type HomeWidgetElement } from "./support/home-widgets-harness.js";
 
 function dashboardHarness(passiveLearning?: { mountHome: ReturnType<typeof vi.fn> }) {
@@ -35,7 +37,7 @@ function dashboardHarness(passiveLearning?: { mountHome: ReturnType<typeof vi.fn
       const button = harness.createElement("button");
       Object.assign(button.dataset, dataset);
       button.disabled = disabled;
-      const panel = dataset.dashboardAction === "conversations" ? refs.conversations : refs.activity;
+      const panel = refs.conversations;
       panel.append(button);
       button.dispatch("click");
       button.remove();
@@ -55,19 +57,107 @@ const loaded = {
 };
 
 describe("dashboard presentation interactions", () => {
-  test("leads with Spark and the agent bar, keeps Tables after connections and puts conversations before activity", () => {
+  test("keeps greeting, Spark, attention and recent work in the scroller above a stable composer and connections", () => {
     const { workspace, refs } = dashboardHarness({ mountHome: vi.fn() });
     workspace.render(loaded);
     const content = refs.content.children.filter((child) => typeof child !== "string");
-    expect(content[0]).toBe(refs.learning);
+    expect(content[0]).toBe(refs.learning.parentElement);
+    expect(content[0].querySelector("[data-home-greeting]")).toBeTruthy();
     expect(content[1]).toBe(refs.content.querySelector("[data-home-agents]"));
-    expect(content[2]).toBe(refs.content.querySelector(".home-connections"));
-    expect(content[3]).toBe(refs.content.querySelector("[data-dashboard-tables]"));
+    expect(content[0].querySelector("[data-dashboard-tables]")).toBeTruthy();
+    const body = refs.content.parentElement!;
+    const connections = body.querySelector(".home-connections")!;
+    const regions = body.children.filter(child => typeof child !== "string");
+    expect(regions).toEqual([refs.content, refs.accounts, refs.dock, refs.composer.parentElement, connections]);
+    expect(connections.querySelector("[data-home-sandbox]")).toBe(workspace.sandboxHost);
+    expect(connections.querySelector("[data-home-socket]")).toBe(workspace.socketHost);
+    expect(connections.querySelector("[data-home-llama]")).toBe(workspace.llamaHost);
+    expect(connections.querySelector("[data-home-computer]")).toBeTruthy();
     expect(content.indexOf(refs.resources)).toBeLessThan(content.indexOf(refs.overview));
-    expect(content.indexOf(refs.overview)).toBeLessThan(content.indexOf(refs.accounts));
+    expect(content).toContain(refs.overview);
+    expect(content).not.toContain(refs.accounts);
     const panels = refs.overview.children.filter((child) => typeof child !== "string");
     expect(panels[0]).toBe(refs.conversations);
     expect(panels[1]).toBe(refs.activity);
+  });
+
+  test("mounts setup guidance in the timeline even when the Tables control lives inside the hero", () => {
+    const { refs, root, workspace } = dashboardHarness();
+    workspace.render(loaded);
+    const guidance = createHomeGuidance({
+      container: refs.content, homeRegion: root.parentElement, client: {},
+      getEnvironmentId: () => "dev", getLearningSnapshot: () => null,
+      isRuntimeReady: () => false, supportsConnection: () => false,
+      getConnectionState: () => null, storage: { getItem: () => null },
+    });
+    const suggestion = refs.content.querySelector('[aria-label="Setup suggestion"]');
+    expect(suggestion?.parentElement).toBe(refs.content);
+    expect(refs.content.children.indexOf(suggestion!)).toBeLessThan(refs.content.children.indexOf(refs.resources));
+    expect(refs.content.querySelector("[data-dashboard-tables]")?.parentElement).toBe(refs.learning.parentElement);
+    guidance.dispose();
+    workspace.compactWidgets.dispose();
+  });
+
+  test("keeps the same account hosts above the composer while filtering and moves them into compact scrolling", () => {
+    const h = createHomeWidgetsHarness(1555);
+    const workspace = createDashboardWorkspace({ root: h.root, actions: {} });
+    workspace.render(loaded);
+    const body = h.root.querySelector(".home-workspace-body")!;
+    const content = h.root.querySelector(".home-workspace-content")!;
+    const accounts = h.root.querySelector(".home-account-cards")!;
+    const back = h.createElement("button");
+    workspace.calendarHost.append(back);
+    const message = h.createElement("article");
+    workspace.gmailHost.append(message);
+    h.root.querySelector('[data-recent-filter="jobs"]')!.dispatch("click");
+    workspace.render({ ...loaded, sessions: [] });
+    expect(accounts.parentElement).toBe(body);
+    expect(content.contains(accounts)).toBe(false);
+    back.focus();
+    h.resize(795);
+    expect(accounts.parentElement).toBe(content);
+    expect(h.documentRoot.activeElement).toBe(back);
+    h.resize(796);
+    expect(accounts.parentElement).toBe(body);
+    expect(accounts.contains(back)).toBe(true);
+    expect(accounts.contains(message)).toBe(true);
+    expect(h.documentRoot.activeElement).toBe(back);
+    workspace.compactWidgets.dispose();
+  });
+
+  test("short desktop scrolls approvals and accounts while keeping the full Recent list available", () => {
+    const h = createHomeWidgetsHarness(844, true, 420);
+    const workspace = createDashboardWorkspace({ root: h.root, actions: {} });
+    const snapshot = { ...loaded, approvals: [{
+      environmentId: "dev", sessionId: "session-one", requestId: "r1", approvalId: "a1",
+      event: { name: "tool.approval.required", tool: "rss_news", approvalId: "a1" },
+    }] };
+    workspace.render(snapshot);
+    const content = h.root.querySelector(".home-workspace-content")!;
+    const dock = h.root.querySelector(".home-approval-dock")!;
+    const action = h.createElement("button");
+    workspace.gmailHost.append(action);
+    action.focus();
+    expect(content.contains(workspace.calendarHost)).toBe(true);
+    expect(content.contains(action)).toBe(true);
+    expect(content.querySelector('[data-recent-filter="jobs"]')).toBeTruthy();
+    expect(dock.hidden).toBe(false);
+    expect(content.contains(dock)).toBe(true);
+    expect(dock.textContent).toContain("Approve");
+    const approval = dock.querySelector(".home-approval");
+    h.resize(844, 551);
+    expect(content.contains(action)).toBe(false);
+    expect(content.contains(dock)).toBe(false);
+    expect(h.documentRoot.activeElement).toBe(action);
+    const control = dock.querySelector(".approve")!;
+    control.focus();
+    h.resize(844, 550);
+    expect(content.contains(action)).toBe(true);
+    expect(content.contains(dock)).toBe(true);
+    expect(h.documentRoot.activeElement).toBe(control);
+    expect(dock.querySelector(".home-approval")).toBe(approval);
+    workspace.compactWidgets.dispose();
+    expect(h.accountsMedia.listeners.size).toBe(0);
   });
 
   test("shows only active automation runs with a direct Studio link", () => {

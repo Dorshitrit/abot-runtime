@@ -10,6 +10,9 @@ export type SearchHit = Readonly<{
   domain: string;
   snippet: string;
   rank: number;
+  providerDate?: string;
+  publishedAt?: string;
+  fetchedAt?: string;
 }>;
 
 export type QueryResult = Readonly<{
@@ -40,6 +43,7 @@ export type SearchCoverage = Readonly<{
 }>;
 
 export type SearchExecution = Readonly<{
+  filterNotices?: readonly string[];
   webSources: WebSourcesReceipt;
   lightSearch?: LightSearchMetadata;
   queries: readonly string[];
@@ -48,4 +52,21 @@ export type SearchExecution = Readonly<{
   hits: readonly SearchHit[];
   coverage: SearchCoverage;
   content: string;
+}>;
+
+export type SearchOptions = Readonly<{
+  /** Set by the request-bound handler, never accepted as a tool parameter. */
+  fastLookup?: boolean;
+  /** EA may follow an explicit site: operator, never an arbitrary query URL. */
+  siteLookup?: boolean;
+  startUrls?: readonly string[];
+  language?: string;
+  country?: string;
+  from?: string;
+  to?: string;
+  includeDomains?: readonly string[];
+  excludeDomains?: readonly string[];
+  page?: number;
+  discoveryOnly?: boolean;
+  reference?: (url: string) => string;
 }>;

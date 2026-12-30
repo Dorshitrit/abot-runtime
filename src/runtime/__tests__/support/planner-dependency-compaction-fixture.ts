@@ -4,7 +4,7 @@ import type { ModelGatewayClient } from "../../ports.js";
 import { projectRequestToolResults } from "../../context/request-tool-results.js";
 import { createSemanticCompactionSha256Fingerprint as hash } from "../../context/semantic-compaction/index.js";
 import { projectSuperCompactionConfiguration } from "../../context/super-compaction/configuration.js";
-import { createRoleCallLedger, requireRoleCallChildReturnCommit, type RoleCallLedger } from "../../orchestration/role-calls/index.js";
+import { createRoleCallLedger } from "../../orchestration/role-calls/index.js";
 import { createRequestRoleCallPolicy } from "../../request/role-call-policy.js";
 import { runWorkerDecision } from "../../steps/worker-decision/run.js";
 import { CORE_SKILL_DOCUMENT } from "./core-skill-read-context-fixture.js";
@@ -17,11 +17,11 @@ export const SOURCE_BODY = "ORIGINAL_SIBLING_OBSERVATION";
 export const EXCLUDED = "Unselected sibling evidence";
 export const compactFact = (sourceRef: string) => `Verified observations for ${sourceRef}.`;
 
-export function countEnvelope(messages: unknown, format?: unknown) {
+function countEnvelope(messages: unknown, format?: unknown) {
   return Math.ceil((Buffer.byteLength(JSON.stringify(messages)) + Buffer.byteLength(JSON.stringify(format ?? {}))) / 3);
 }
 
-export async function plannerDependencyFixture(settings: { sharedInherited?: boolean } = {}) {
+export async function plannerDependencyFixture(settings: { sharedInherited?: boolean; historicalPlanner?: boolean } = {}) {
   const counts: { step?: string; tokens: number; messages: readonly ChatMessage[] }[] = [];
   const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
     const inputTokens = countEnvelope(input.messages, input.format);
@@ -30,8 +30,6 @@ export async function plannerDependencyFixture(settings: { sharedInherited?: boo
   });
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async input => {
     if (input.modelStep === "worker.decision") return workerFusedReply(input, { action: "return_result" }, "Observed the assigned documents.");
-    if (input.modelStep === "planner.decision")
-      return { text: JSON.stringify({ decision: { action: "return_result", result: "Checked the selected sibling results." } }), meta: {} };
     if (input.modelStep === "super.compact.whole_source") {
       const capsule = JSON.parse((input.messages as readonly ChatMessage[]).at(-1)!.content);
       return { text: JSON.stringify({ digest: compactFact(capsule.sourceSlice.sourceRef), continuation: "Ready to assess the assigned reports." }), meta: {} };
@@ -107,35 +105,15 @@ export async function plannerDependencyFixture(settings: { sharedInherited?: boo
       outcome: "completed", summary: report.result, workerReportBinding: report.workerReportBinding });
   }
   const selected = ledger.current().state.results.slice(firstSelected);
-  await commit({ authority: "active_role", type: "open_child", callerCallId: "call-1", roleId: "planner",
-    objective: "Assess the selected sibling reports.", dependencyResultRefs: selected.map(result => result.resultRef) });
+  await commit({ authority: "active_role", type: "open_child", callerCallId: "call-1",
+    roleId: settings.historicalPlanner ? "planner" : "worker", objective: "Assess the selected sibling reports.", dependencyResultRefs: selected.map(result => result.resultRef) });
   const head = ledger.current();
   const call = head.state.calls.find(frame => frame.callId === head.state.activeCallId)!;
-  const options = { call, dependencyHead: head, availableChildRoleIds: ["worker"] as const,
-    toolResults: projectRequestToolResults({ ledger, head, callId: call.callId, modelStep: "planner.decision" }) };
-  return { request, ledger, head, call, selected, excluded, inherited, options, counts, invoke, scopeId: `role:planner:${call.callId}:continuation` };
-}
-
-/** An approval snapshot is admissible only while a delegated capability is parked. */
-export async function parkPlannerChild(ledger: RoleCallLedger, plannerCallId: string) {
-  const objective = "Check the compacted assessment.";
-  await commitDependencyCommand(ledger, { authority: "active_role", type: "open_child", callerCallId: plannerCallId,
-    roleId: "worker", objective, plannerPlan: { mode: "declare", plan: { summary: objective, items: [{ title: "Verify", objective }] },
-      selectedItemIndexes: [0] } });
-  const childCallId = ledger.current().state.activeCallId!;
-  await commitDependencyCommand(ledger, { authority: "active_role", type: "begin_capability_execution", callId: childCallId,
-    invocationAttempt: 1, capabilityId: "read_document", declaredEffect: "observation", intent: objective, controlsJson: "{}" });
-}
-
-export async function returnParkedPlannerChild(ledger: RoleCallLedger, plannerCallId: string) {
-  const childCallId = ledger.current().state.activeCallId!;
-  const executionId = ledger.current().state.capabilityExecutions.at(-1)!.executionId;
-  await commitDependencyCommand(ledger, { authority: "runtime", type: "settle_capability_execution", callId: childCallId,
-    executionId, outcome: "succeeded", summary: "Checked the assessment.",
-    exactResult: { kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { ok: true, tool: "read_document", content: "Checked the assessment.", producedNewInformation: true } } });
-  const returned = await ledger.apply({ expectedHead: ledger.current(), command: { authority: "runtime", type: "return_child",
-    callerCallId: plannerCallId, childCallId, outcome: "completed", summary: "Checked the assessment." } });
-  if (!returned.ok) throw new Error(returned.code);
-  return requireRoleCallChildReturnCommit(returned);
+  const scopeId = settings.historicalPlanner ? `role:planner:${call.callId}:continuation` : `worker:${call.callId}:request-tool-results`;
+  const runWorker = () => runWorkerDecision(request, {
+    call, requestToolResults: projectRequestToolResults({ ledger, head, callId: call.callId, modelStep: "worker.decision" }),
+    capabilitySource: { ledger, head, binding: Object.freeze({ requestId: request.requestId, ledger,
+      callId: call.callId, invocationAttempt: call.activationCount, capabilities: Object.freeze([]) }) },
+  });
+  return { request, ledger, head, call, selected, excluded, inherited, counts, invoke, scopeId, runWorker };
 }

@@ -12,10 +12,16 @@ export function createSessionListPagination({ state, dom, client, sessions, sele
   let projectPages = new Map();
   let queryKey = "";
   let errorMessage = "";
-  const query = () => ({ ...sessions.paginationQuery?.(), query: state.sessionQuery || "" });
+  let previousPageIds = null;
+  function query() {
+    const input = sessions.paginationQuery?.();
+    return { ...input, query: sessions.isLocalSearch?.() ? "" : state.sessionQuery || "" };
+  }
+  const identity = (input) => JSON.stringify([input, sessions.sidebarFilter?.()]);
 
   function invalidate() {
     state.sessionOverview = undefined;
+    previousPageIds = null;
     revision += 1;
     pending = false;
     refreshing = false;
@@ -30,7 +36,7 @@ export function createSessionListPagination({ state, dom, client, sessions, sele
   function isCurrent(environmentId, version, key) {
     if (version !== revision) return false;
     if (environmentId !== selectedEnvironmentId()) return false;
-    return key === JSON.stringify(query());
+    return key === identity(query());
   }
 
   function canContinueOrdinaryPage(key) {
@@ -93,7 +99,7 @@ export function createSessionListPagination({ state, dom, client, sessions, sele
 
   async function load(more = false, ordinaryOnly = false) {
     const input = query();
-    const key = JSON.stringify(input);
+    const key = identity(input);
     if (more && !canContinueOrdinaryPage(key)) return state.sessions;
     void sessions.refreshActivity?.();
     if (!more && !ordinaryOnly) {
@@ -119,12 +125,25 @@ export function createSessionListPagination({ state, dom, client, sessions, sele
     onSessionListState({ status: "loading", sessions: state.sessions });
     renderSessions();
     try {
-      const payload = await client.listSessions(environmentId, { ...input, ...scope, cursor });
+      // Grouped pages already include every pin. Live unread and activity filters need
+      // the existing summary list across all pages, never a scan on each keystroke.
+      const pinsOnly = sessions.sidebarFilter?.() === "pinned" && input.sidebar;
+      const allSummaries = sessions.isLocalSearch?.() && !pinsOnly;
+      const payload = allSummaries
+        ? await client.listSessions(environmentId)
+        : await client.listSessions(environmentId, { ...input, ...scope, cursor });
       if (!isCurrent(environmentId, version, key)) return [];
       if (request !== pageRequest) return [];
       const ordinaryScopeChanged = receivePageMetadata(payload);
       if (ordinaryScopeChanged && more) return await load(false, true);
+      if (allSummaries) {
+        previousPageIds ??= new Set(state.sessions.map((session) => session.id));
+        state.sessionOverview = undefined;
+      } else {
+        previousPageIds = null;
+      }
       receivePage(payload, more, ordinaryOnly, input);
+      if (pinsOnly) nextCursor = null;
       onSessionListState({ status: "ready", sessions: state.sessions });
       return state.sessions;
     } catch (error) {
@@ -151,7 +170,7 @@ export function createSessionListPagination({ state, dom, client, sessions, sele
 
   async function loadProject(projectId) {
     const input = query();
-    const key = JSON.stringify(input);
+    const key = identity(input);
     const page = projectPages.get(projectId);
     if (!canContinueProjectPage(page, key)) return state.sessions;
     const environmentId = selectedEnvironmentId();
@@ -207,7 +226,14 @@ export function createSessionListPagination({ state, dom, client, sessions, sele
     if (root.scrollHeight - root.scrollTop - root.clientHeight > 100) return;
     if (!errorMessage) void load(true);
   }, { passive: true });
-  const controller = { load, loadProject, invalidate, renderFooter,
+  // While switching back from a local filter, render at most the previously loaded
+  // window until a grouped response arrives, including when that request fails.
+  function visiblePage(rows) {
+    if (!previousPageIds || sessions.isLocalSearch?.()) return rows;
+    return rows.filter((session) => previousPageIds.has(session.id));
+  }
+
+  const controller = { load, loadProject, invalidate, renderFooter, visiblePage,
     info: () => ({ ...pageInfo, projectPages: [...projectPages.values()] }) };
   sessions.setPagination?.(controller);
   return controller;

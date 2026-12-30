@@ -64,6 +64,7 @@ export function prepareWorkerDecisionSession(
   );
   const contract = prepareWorkerDecisionContract({
     options,
+    contextCompactionStore: request.contextCompactionStore,
     projectedCapabilities,
     eligibleSessionArtifactPaths,
     canonicalSource: canonicalState.canonicalSource,

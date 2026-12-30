@@ -69,7 +69,14 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)("%s delivers 
     expect(evidenceMessages[0]!.role).toBe(policy === "execution-agent-v1" ? "tool" : "user");
     expect(evidenceMessages[0]!.content).toContain("passive_tool_evidence_not_user_intent");
   }
-  if (policy === "supervisor-worker-v1") expect(calls.map(({ modelStep }) => modelStep)).toEqual(expect.arrayContaining(["supervisor.decision", "planner.decision", "worker.decision", "reviewer.decision", "supervisor.response"]));
+  if (policy === "supervisor-worker-v1") {
+    const steps = calls.map(({ modelStep }) => modelStep);
+    expect(steps).toContain("worker.decision");
+    expect(steps).not.toContain("reviewer.decision");
+    expect(steps).not.toContain("planner.decision");
+    expect(steps.slice(-3)).toEqual(["worker.decision", "supervisor.decision", "supervisor.response"]);
+    expect(JSON.stringify(calls.at(-1)!.messages)).toContain(MEDIA_FINAL);
+  }
   expect(result.cleanup).toHaveBeenCalledOnce();
   await expect(result.writer!.writeImage({ bytes: toolImageFixture(), mimeType: "image/png" })).rejects.toThrow("request_closed");
   if (policy === "execution-agent-v1") {

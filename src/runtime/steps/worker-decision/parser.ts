@@ -16,6 +16,7 @@ import type {
   WorkerCapabilityDescriptor,
 } from "../../orchestration/worker-capabilities/index.js";
 import { readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
+import { expandWorkerControlRepair, type WorkerControlRepair } from "./control-repair.js";
 import { buildAcceptedWorkerDecision } from "./parser/accepted-decision.js";
 import {
   readWorkerDecisionAction,
@@ -37,6 +38,7 @@ export function parseWorkerDecisionOutput(
     maxBatchCapabilityExecutions?: number;
     decisionPhase?: WorkerDecisionPhase;
     allowedActions?: readonly WorkerDecisionAction[];
+    controlRepair?: WorkerControlRepair;
     pendingCapabilitySelection?: WorkerOperationSelection;
     pendingCapabilityBatchSelection?: readonly WorkerOperationSelection[];
   }> = {},
@@ -70,28 +72,38 @@ export function parseWorkerDecisionOutput(
       diagnostic,
     );
   }
-  const record = readStructuredDecisionEnvelope(decodedRecord);
-  if (!record) {
+  const authored = readStructuredDecisionEnvelope(decodedRecord);
+  if (!authored) {
     return rejectWorkerDecisionEnvelope(
       text.length,
       [createWorkerDecisionIssue("worker_output_envelope_invalid", "decision")],
       diagnostic,
     );
   }
-  traceAcceptedWorkerDecisionEnvelope(record, text.length, diagnostic);
+  traceAcceptedWorkerDecisionEnvelope(authored, text.length, diagnostic);
 
   const issues: WorkerDecisionValidationIssue[] = [];
-  const selectedAction = readWorkerDecisionAction(record.action);
+  // A direct repair reuses the accepted selection. Validate its new controls just like a refinement.
+  const direct = authored.action === "repair_capability" && decisionPhase === "capability_selection"
+    ? options.controlRepair?.direct : undefined;
   const context: DecisionValidationContext = {
-    decisionPhase,
+    decisionPhase: direct ? "capability_execution" : decisionPhase,
     allowedActions: options.allowedActions ?? WORKER_DECISION_ACTIONS,
-    pendingCapabilitySelection,
+    pendingCapabilitySelection: direct?.selection ?? pendingCapabilitySelection,
     pendingCapabilityBatchSelection,
     availableCapabilities: Array.isArray(options.availableCapabilities)
       ? options.availableCapabilities
       : [],
     maxBatchCapabilityExecutions: options.maxBatchCapabilityExecutions ?? 0,
   };
+  const record = authored.action === "repair_capability"
+    ? expandWorkerControlRepair(authored, context, options.controlRepair, issues)
+    : authored;
+  if (!record) {
+    traceRejectedWorkerDecision(undefined, issues, diagnostic);
+    return { ok: false, stage: "domain_parser", issues: Object.freeze(issues) };
+  }
+  const selectedAction = readWorkerDecisionAction(record.action);
   const validation = validateWorkerDecisionAction(
     selectedAction,
     record,
@@ -115,7 +127,12 @@ export function parseWorkerDecisionOutput(
   );
   const accepted = deepFreeze(structuredClone(decision));
   if (diagnostic) {
-    traceWorkerDecisionAccepted({ diagnostic, decision: accepted });
+    traceWorkerDecisionAccepted({
+      diagnostic, decision: accepted,
+      ...(authored.action === "repair_capability" && typeof authored.executionId === "string"
+        ? { repairExecutionId: authored.executionId }
+        : {}),
+    });
   }
   return { ok: true, decision: accepted };
 }

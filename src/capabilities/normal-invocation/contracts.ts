@@ -104,6 +104,8 @@ export type ToolNormalInvocationOperation = Readonly<{
   resultReferences?: readonly ToolOperationResultReference[];
   input: ToolNormalInvocationInput;
   selectionControlIds?: readonly string[];
+  /** Optional allowlist for changes to an already executed operation. */
+  repairControlIds?: readonly string[];
   fixedParams?: Readonly<Record<string, ToolNormalInvocationFixedValue>>;
   payload?: ToolNormalInvocationPayload;
   attachmentInput?: ToolNormalInvocationAttachmentInput;

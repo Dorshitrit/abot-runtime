@@ -52,6 +52,7 @@ export type WorkerDecisionInputRequest = Pick<
     Pick<
       RequestExecutionSeed,
       | "onEvent"
+      | "attachmentContext"
       | "sessionArtifactPaths"
       | "temporalContext"
       | "contextCompactionStore"
@@ -60,7 +61,7 @@ export type WorkerDecisionInputRequest = Pick<
 
 export type WorkerDecisionCapabilityBinding = Pick<
   WorkerCapabilityBinding,
-  "requestId" | "ledger" | "callId" | "invocationAttempt" | "capabilities"
+  "requestId" | "ledger" | "callId" | "invocationAttempt" | "capabilities" | "hasUnassignedCapabilities"
 >;
 
 type WorkerDecisionCanonicalSource = Readonly<{
@@ -93,6 +94,8 @@ export type WorkerPendingCapabilityBatchSelection =
   readonly WorkerPendingCapabilitySelection[];
 
 export type WorkerDecisionInputOptions = Readonly<{
+  /** Lives only until this activation selects an action or returns. */
+  repairWindow?: ReturnType<typeof import("../control-repair.js").createWorkerRepairWindow>;
   call: RoleCallFrame;
   requestToolResults: RequestToolResultsView;
   capabilitySource?: WorkerDecisionCapabilitySource;
@@ -129,6 +132,7 @@ export type PreparedWorkerCanonicalState = Readonly<{
 }>;
 
 export type PreparedWorkerDecisionContract = Readonly<{
+  controlRepair?: import("../control-repair.js").WorkerControlRepair;
   availableCapabilityIds: readonly string[];
   availableCapabilityAffordances: readonly CapabilityAffordance[];
   capabilitiesAvailable: boolean;

@@ -1,9 +1,12 @@
 import { projectProviderEstimateMessages } from "./provider-estimate-messages.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
+import { projectBoundCheckpoints } from "../context/super-checkpoint-references.js";
+import { projectHistoricalHandoffs } from "../context/super-historical-evidence.js";
 import { assessOptionalProviderProjection, assessProviderSupplement } from "./optional-provider-assessment.js";
 import { assessRequestMessagesBudget, resolveRequestBudgetInputTokens, type RequestMessagesBudgetAssessment } from "../context/request-context-budget.js";
 import { resolveReservedInputTarget } from "./context-compaction-budget-measurement.js";
 import { projectBoundExecutionPreviews } from "../context/request-tool-results-message-binding.js";
+import { projectBoundWorkerContent } from "../context/super-worker-content-references.js";
 import { projectToolMediaMessages } from "../context/tool-media-projection.js";
 import type { RequestModelInvocationView } from "../request/contracts.js";
 import { countModelInputTokens } from "./input-token-count.js";
@@ -49,8 +52,13 @@ export function createModelContextAssessment(input: {
     ...(input.invocationTailMessages?.map(projectBoundExecutionPreviews) ?? []),
   ];
   const projectBase = (messages: readonly ChatMessage[]) => controller?.projectProviderMessages?.(messages) ?? messages;
+  const projectCandidate = (messages: ChatMessage[]) => {
+    const rendered = projectBoundWorkerContent(messages, request.requestId, params.modelStep);
+    const shared = projectBoundCheckpoints(rendered, request.requestId);
+    return projectHistoricalHandoffs(shared, request.requestId);
+  };
   const projectEnvelope = (messages: readonly ChatMessage[], assessment: RequestMessagesBudgetAssessment) => {
-    const view = measuredViews.get(assessment) ?? projectWire(projectBase(messages));
+    const view = measuredViews.get(assessment) ?? projectCandidate(projectWire(projectBase(messages)));
     reference?.onDelivery?.(view.includes(reference.message), view);
     const variant = controller?.checkpointVariant;
     variant?.onDelivery(variant.matches(view), view);
@@ -87,6 +95,13 @@ export function createModelContextAssessment(input: {
       ...(measuredInputTokens !== undefined ? { measuredInputTokens } : {}),
     });
   };
+  // Keep the original messages for later offers. Only the selected candidate's counted view is sent.
+  const countCandidate = async (messages: ChatMessage[], signal: AbortSignal) => {
+    const projected = projectCandidate(messages);
+    const assessment = await countWire(projected, signal);
+    measuredViews.set(assessment, projected);
+    return assessment;
+  };
   const assess = async (messages: readonly ChatMessage[], stepSignal?: AbortSignal) => {
     const parent = input.abortSignal ?? request.abortSignal;
     const signal = stepSignal ? AbortSignal.any([parent, stepSignal]) : parent;
@@ -95,7 +110,7 @@ export function createModelContextAssessment(input: {
     const base = projectBase(messages);
     const optional = controller?.projectOptionalProviderContext?.(base);
     // A larger optional input can fail provider counting. Keep cancellation and supersession fatal.
-    const tryCount = (messages: ChatMessage[]) => countWire(messages, signal).catch(() => {
+    const tryCount = (messages: ChatMessage[]) => countCandidate(messages, signal).catch(() => {
       assertCurrent();
       signal.throwIfAborted();
       return undefined;
@@ -120,7 +135,7 @@ export function createModelContextAssessment(input: {
           }
         }
       }
-      return { messages, assessment: await countWire(messages, signal) };
+      return { messages, assessment: await countCandidate(messages, signal) };
     };
     const tryCountOffer = async (candidate: readonly ChatMessage[]) => {
       const messages = projectWire(candidate);
@@ -131,7 +146,6 @@ export function createModelContextAssessment(input: {
       ? await assessOptionalProviderProjection(optional, count, input.targetInputTokens, tryCountOffer)
       : await count(base);
     const admitted = await assessProviderSupplement(selected, optional?.supplement, tryCount, input.targetInputTokens);
-    measuredViews.set(admitted.assessment, admitted.messages);
     return admitted.assessment;
   };
   const hasOptionalProviderProjection = (messages: readonly ChatMessage[]) =>

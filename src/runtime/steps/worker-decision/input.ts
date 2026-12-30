@@ -52,6 +52,7 @@ export function buildWorkerDecisionInput(
   availableCapabilities: readonly WorkerCapabilityDescriptor[];
   availableCapabilityIds: readonly string[];
   maxBatchCapabilityExecutions: number;
+  controlRepair?: import("./control-repair.js").WorkerControlRepair;
   pendingCapabilitySelection?: WorkerPendingCapabilitySelection;
   pendingCapabilityBatchSelection?: WorkerPendingCapabilityBatchSelection;
   dependencyResults: readonly RoleCallDependencyResult[];
@@ -82,6 +83,7 @@ function projectBuiltWorkerDecisionInput(
   } = session.contract;
   return {
     context: assembly.projection.context,
+    ...(session.contract.controlRepair ? { controlRepair: session.contract.controlRepair } : {}),
     ...(pendingCapabilityBatchSelection && pendingCapabilityBatchSelection.length > 1 ? {
       projectForCompaction: createBatchControlsReferenceProjection(assembly.projection.context.messages, assembly.prompt.prompt),
     } : {}),

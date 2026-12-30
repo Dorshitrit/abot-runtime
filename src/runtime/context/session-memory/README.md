@@ -33,7 +33,9 @@ The Supervisor decision reads these summaries as prior conversation and falls
 back to counts for old replies. Entry and initial delegation keep their last
 settled turn limit. Later routing uses the uncovered history and checkpoint.
 The Supervisor chooses which details to pass in the child's `objective`.
-Planner and Worker receive no automatic copy of the observations.
+Workers receive no automatic copy of the prior
+conversation's observations. Verified reports can supply earlier results from
+the current request.
 
 The SUPER compactor reads the same historical receipts as the decision.
 The response author sees plain replies and can use facts retained in the

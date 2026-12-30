@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { DEFAULT_RUNTIME_CONFIG_FILE } from "../../runtime/config/constants.js";
 import { isRecord, resolveRuntimePath } from "../../runtime/config/utils.js";
 import { getConfigDashboardSnapshot } from "../config-dashboard-backend.js";
-import { buildConfigModelParameterPresentations, type ModelParameterPreviewCandidate } from "../model-parameter-presentation.js";
+import { buildConfigModelParameterPresentations, refreshModelParameterEvidence, type ModelParameterPreviewCandidate } from "../model-parameter-presentation.js";
 import { assertConfigMutationRequest, ConfigMutationRequestError } from "./config-mutation-request.js";
 import { readBody, readJsonBody, sendJson } from "./http.js";
 
@@ -36,8 +36,9 @@ export function parseModelParameterPreviewCandidate(value: Record<string, unknow
   if (!isRecord(value.providers) || Object.keys(value.providers).length > 256) throw new Error("Invalid provider candidates.");
   const providers = Object.fromEntries(Object.entries(value.providers).map(([id, provider]) => {
     if (!isRecord(provider) || typeof provider.type !== "string") throw new Error("Invalid provider candidate.");
-    requireCandidateKeys(provider, ["type"]);
-    return [id, { type: provider.type }];
+    requireCandidateKeys(provider, provider.type === "llamacpp" ? ["type", "connectionChanged"] : ["type"]);
+    if (provider.connectionChanged !== undefined && provider.connectionChanged !== true) throw new Error("Invalid connection change marker.");
+    return [id, { type: provider.type, ...(provider.connectionChanged ? { connectionChanged: true as const } : {}) }];
   }));
   const models = value.models.map(readCandidateModel);
   if (new Set(models.map((model) => model.id)).size !== models.length) throw new Error("Duplicate model candidates.");
@@ -63,6 +64,7 @@ export async function handleModelParameterPreviewRoute(params: {
     const mainConfigPath = params.configPath
       ? resolveRuntimePath(params.rootDir, params.configPath)
       : resolve(params.rootDir, DEFAULT_RUNTIME_CONFIG_FILE);
+    await refreshModelParameterEvidence(snapshot, candidate);
     const presentations = buildConfigModelParameterPresentations(snapshot, mainConfigPath, candidate);
     sendJson(params.response, 200, { ok: true, presentation: presentations[candidate.modelId] });
   } catch (error) {

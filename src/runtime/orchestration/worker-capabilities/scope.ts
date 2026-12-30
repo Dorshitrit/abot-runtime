@@ -41,8 +41,8 @@ export class WorkerCapabilityScopeError extends TypeError {
 }
 
 /**
- * Projects the manifest-owned group catalog once for both Planner routing and
- * Worker authorization. A capability contributes at most once to each group.
+ * Projects the manifest-owned groups for Supervisor delegation, resumed Planner
+ * calls and Worker authorization. A capability contributes at most once to each group.
  */
 export function projectWorkerCapabilityCatalogGroups(
   descriptors: readonly WorkerCapabilityDescriptor[],

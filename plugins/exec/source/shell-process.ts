@@ -1,8 +1,7 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 import { execShell } from "./shell-platform.js";
-import { WINDOWS_EXEC_BOOTSTRAP } from "./windows-shell-bootstrap.js";
-import { WINDOWS_EXEC_JOB_SOURCE } from "./windows-job-source.js";
+import { windowsExecLaunch } from "./windows-shell-bootstrap.js";
 
 export type ExecChild = ChildProcessByStdio<
   Writable | null,
@@ -10,13 +9,31 @@ export type ExecChild = ChildProcessByStdio<
   Readable
 >;
 
-export function spawnExecShell(command: string, cwd: string): ExecChild {
-  if (process.platform !== "win32")
-    return spawn(execShell(), ["-lc", command], {
-      cwd,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+export function spawnExecShell(command: string, cwd: string, stdin?: string): ExecChild {
+  if (process.platform === "win32") return spawnWindowsShell(command, cwd, stdin);
+  const options = { cwd, detached: true };
+  if (stdin === undefined)
+    return spawn(execShell(), ["-lc", command], { ...options, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(execShell(), ["-lc", command], { ...options, stdio: "pipe" });
+  sendExecInput(child, stdin);
+  return child;
+}
+
+// A command may exit normally without consuming all of its input.
+export function execInputFailed(error: NodeJS.ErrnoException | null | undefined): boolean {
+  return Boolean(error && error.code !== "EPIPE" && error.code !== "ECONNRESET");
+}
+
+function sendExecInput(child: ChildProcessByStdio<Writable, Readable, Readable>, input: string | Buffer): void {
+  child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+    if (execInputFailed(error) && child.exitCode === null && child.signalCode === null)
+      killExecProcessTree(child);
+  });
+  child.stdin.end(input);
+}
+
+function spawnWindowsShell(command: string, cwd: string, stdin?: string): ExecChild {
+  const { bootstrap, input } = windowsExecLaunch(command, stdin);
   const child = spawn(
     execShell(),
     [
@@ -24,16 +41,11 @@ export function spawnExecShell(command: string, cwd: string): ExecChild {
       "-NoProfile",
       "-NonInteractive",
       "-EncodedCommand",
-      Buffer.from(WINDOWS_EXEC_BOOTSTRAP, "utf16le").toString("base64"),
+      Buffer.from(bootstrap, "utf16le").toString("base64"),
     ],
     { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
   );
-  // Startup denial may close stdin early. The existing error/close path reports it.
-  child.stdin.on("error", () => {});
-  child.stdin.end(
-    JSON.stringify({ source: WINDOWS_EXEC_JOB_SOURCE, command }),
-    "utf8",
-  );
+  sendExecInput(child, input);
   return child;
 }
 

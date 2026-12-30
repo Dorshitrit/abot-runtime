@@ -50,7 +50,7 @@ export function coWorkerAgentState(snapshot) {
     description: hasLearningProcessingFailure(status) ? "Learning could not finish its review. Check learning settings; saved knowledge is still here." : "Your saved knowledge is still here. Check the activity details below." };
   if (isBudgetLimited(status)) return { mode: "quiet", label: "Taking a break", title: "Within your limits.", description: "The current budget is used up. Eligible work can continue after the limit resets." };
   if (isCollecting(status)) return { mode: "collecting", label: "Noticing activity", title: "Getting to know your rhythm.", description: "Collecting changes in your active apps. Only useful patterns should become lasting knowledge." };
-  if (isCompletelyPaused(status)) return { mode: "quiet", label: "Taking a pause", title: "Ready when you are.", description: "Your saved knowledge is here. Each activity has its own controls." };
+  if (isCompletelyPaused(status)) return { mode: "quiet", label: "Taking a pause", shortLabel: "Paused", title: "Ready when you are.", description: "Your saved knowledge is here. Each activity has its own controls." };
   return { mode: "waiting", label: "Ready in the background", title: "Room for the next idea.", description: "Waiting for eligible work. No model runs just to keep this screen alive." };
 }
 

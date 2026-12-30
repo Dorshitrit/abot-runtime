@@ -28,6 +28,65 @@ const metadata = {
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
 
+test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
+  "%s applies an environment toggle to the model catalog and subsequent single and batch tool reads",
+  async policy => {
+    const fixture = await createSchedulerRuntimeFixture(policy);
+    try {
+      const { builtinSkills, tools, knowledgeSkillStore } = fixture.application.services;
+      const skill = knowledgeSkillStore!.read("technical-work")!;
+      await builtinSkills!.setEnabled(skill.skillId, 1, false);
+      await fixture.runOrdinaryRequest("Hello.");
+      const context = fixture.invoke.mock.calls.flatMap(([input]) => scheduledModelMessages(input))
+        .filter(message => message.role === "system").map(message => message.content).join("\n");
+      expect(context).toContain("abot-studio");
+      expect(context).not.toContain(skill.skillId);
+      expect(context).not.toContain(skill.name);
+      const list = await tools.execute({ tool: "abot_skills", params: { action: "list_skills" } });
+      expect(list.content).toContain("abot-studio");
+      expect(list.content).not.toContain(skill.skillId);
+      for (const params of [
+        { action: "read_skill", skillId: skill.skillId },
+        { action: "read_skill", skillId: skill.name },
+        { action: "read_skills", skillIds: ["abot-studio", skill.skillId] },
+      ]) {
+        expect(await tools.execute({ tool: "abot_skills", params }))
+          .toMatchObject({ ok: false, errorCode: "knowledge_skill_not_found" });
+      }
+      expect(knowledgeSkillStore!.matchingDocuments!([skill])).toEqual([]);
+      await builtinSkills!.setEnabled(skill.skillId, 2, true);
+      const read = await tools.execute({ tool: "abot_skills", params: { action: "read_skill", skillId: skill.name } });
+      expect(JSON.parse(read.content)).toMatchObject({ skillId: skill.skillId, content: skill.content });
+      expect(knowledgeSkillStore!.matchingDocuments!([skill])).toEqual([skill]);
+    } finally { await fixture.dispose(); }
+  },
+);
+
+test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
+  "%s keeps general guides available without advertising desktop interaction when plugins are disabled",
+  async policy => {
+    const fixture = await createSchedulerRuntimeFixture(policy);
+    try {
+      const { knowledgeSkillStore } = fixture.application.services;
+      const desktop = knowledgeSkillStore!.read("computer-use")!;
+      await fixture.runOrdinaryRequest("What can you help me with?");
+      const entry = fixture.invoke.mock.calls.find(([input]) =>
+        policy === "execution-agent-v1" ? input.modelStep === "execution.decision"
+          : supervisorFormatName(input) === "supervisor_fused_entry",
+      )![0];
+      const context = scheduledModelMessages(entry)
+        .filter(message => message.role === "system").map(message => message.content).join("\n");
+      for (const id of ["what-can-i-do", "technical-work", "skill-creator", "abot-studio"]) {
+        expect(context).toContain(id);
+        expect(context).not.toContain(knowledgeSkillStore!.read(id)!.content);
+      }
+      expect(context).not.toContain(desktop.skillId);
+      expect(JSON.stringify(entry.format)).not.toContain(policy === "execution-agent-v1" ? desktop.name : desktop.skillId);
+      expect(knowledgeSkillStore!.read(desktop.skillId)).toEqual(desktop);
+    } finally { await fixture.dispose(); }
+  },
+);
+
 test("metadata projection excludes bodies even when a Store returns extra fields", () => {
   const store = { list: vi.fn(() => [document]), read: vi.fn() };
   const registry = createDefaultToolRegistry(undefined, undefined, undefined, store);

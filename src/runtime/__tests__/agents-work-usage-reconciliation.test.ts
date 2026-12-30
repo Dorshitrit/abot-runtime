@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { join } from "node:path";
 import { createAgentApplication } from "../agents/application-service.js";
+import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 import { FileAgentStateStore } from "../agents/file-store.js";
 import { agentApplicationFixture, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
 import type { AgentWorkResult } from "../agents/application-contracts.js";
@@ -51,7 +52,7 @@ test("a persisted budget-stop card survives a late management usage receipt and 
   const f = await agentApplicationFixture({result:running});
   const deps = {...f.dependencies,work:{...f.dependencies.work,inspectUsage:async () => ({modelCalls:24,totalTokens:100})}};
   const app = trackAgentApplication(createAgentApplication(deps));
-  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task"}); await app.whenIdle();
+  await app.send("agent-a",{messageId:"task",text:"Read notes",intent:"task",limits:agentMissionLimits()}); await app.whenIdle();
   const before = await f.store.read(), mission = before.missions[0]!, prior = before.invocations[0]!;
   await f.store.commitApplication({kind:"reserve_invocation",agentId:"agent-a",missionId:mission.id,invocationId:`progress:${mission.id}`,
     agentRevision:prior.agentRevision,missionRevision:mission.revision,configuration:prior.configuration,stage:"progress_report",reservedTokens:10});

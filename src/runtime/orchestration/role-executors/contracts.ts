@@ -25,6 +25,7 @@ export type RoleExecutionResult<TValue = unknown> = Readonly<{
   steeringVersion?: number;
   receipt?: RoleCallResultReceipt;
   workerReportBinding?: WorkerReportBinding;
+  toolChangeRequested?: true;
   value?: TValue;
 }>;
 

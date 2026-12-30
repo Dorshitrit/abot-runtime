@@ -2,6 +2,7 @@ import { recordedPresentationRole } from "./role-presentation.js";
 import { commandActivity } from "./command-activity.js";
 import { getRecord, titleCaseEventValue } from "./event-presentation.js";
 import { projectConversationFileReference } from "./conversation-file-reference.js";
+import { webApprovalFields } from "./tool-web-approval-fields.js";
 import { computerInputFields } from "./tool-computer-activity-fields.js";
 import { automationActivityFields } from "./tool-automation-activity-fields.js";
 import { skillActivityFields } from "./tool-skill-activity-fields.js";
@@ -260,6 +261,7 @@ export function projectToolActivityEvent(message) {
   const command = commandActivity(message);
   const params = getRecord(meta.params);
   const inputMeta = { ...meta, params };
+  const approvalFields = name === "tool.approval.required" ? webApprovalFields(tool, meta) : undefined;
   const fileReference = projectConversationFileReference(message);
   const scheduleCreated = scheduleCreationReceipt(meta, tool, completed, message.ok);
   const skill = skillActivityFields(meta, tool, completed, message.ok);
@@ -294,7 +296,7 @@ export function projectToolActivityEvent(message) {
         meta.id ||
         meta.savedId,
     ),
-    sent: scoped ? scoped.sent : [...inputFields(inputMeta, completed, tool), ...(activity?.sent || [])],
+    sent: approvalFields ?? (scoped ? scoped.sent : [...inputFields(inputMeta, completed, tool), ...(activity?.sent || [])]),
     received: scoped ? scoped.received : terminal ? resultFields(meta, tool, message.ok) : [],
     preview: terminal && !skill && !scoped ? boundedText(meta.outputPreview, 1_200) : "",
     previewTruncated: terminal && !skill && !scoped && hasClippedPreview(meta),

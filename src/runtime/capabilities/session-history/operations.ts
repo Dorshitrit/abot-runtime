@@ -12,6 +12,11 @@ const MAX_INSPECTED = 128;
 type Pointer = { sessionId: string; anchor: MessageAnchor };
 type Owner = { runtimeDir: string; sessionId: string; requestId: string };
 
+function matchTime(createdAt: string): number {
+  const time = Date.parse(createdAt);
+  return Number.isFinite(time) ? time : Number.MIN_SAFE_INTEGER;
+}
+
 function validPointer(value: unknown): value is Pointer {
   if (!value || typeof value !== "object" || !("sessionId" in value) || typeof value.sessionId !== "string" ||
       !("anchor" in value) || !value.anchor || typeof value.anchor !== "object") return false;
@@ -78,6 +83,8 @@ export function sessionOperations(source: SessionHistorySource, owner: Owner, sa
       }
     }
     signal?.throwIfAborted();
+    // Sort only the selected hits. Equal times retain the candidate order.
+    matches.sort((a, b) => matchTime(b.createdAt) - matchTime(a.createdAt));
     return { matches, truncated, ...(truncated ? { hint: "Incomplete search. Try a more specific phrase." } : {}) };
   }
 

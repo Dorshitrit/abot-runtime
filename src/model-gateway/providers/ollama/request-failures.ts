@@ -1,13 +1,10 @@
+import { isProviderConnectionFailure } from "../connection-failure.js";
 import { fetchProviderWithTrace } from "../../model-io-trace.js";
 import type { ProviderUserErrorPresentation } from "../../protocol/provider-user-error.js";
 import type { ModelProviderInvocationError } from "../contracts.js";
 import { isAbortFailure } from "./stream-diagnostics.js";
 
 type TracedProviderResponse = Awaited<ReturnType<typeof fetchProviderWithTrace>>;
-const CONNECTION_ERROR_CODES = new Set([
-  "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH",
-  "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT",
-]);
 
 export async function fetchOllamaProviderResponse(
   params: Parameters<typeof fetchProviderWithTrace>[0] & { abortSignal?: AbortSignal },
@@ -16,7 +13,7 @@ export async function fetchOllamaProviderResponse(
     return await fetchProviderWithTrace(params);
   } catch (error) {
     if (params.abortSignal?.aborted || isAbortFailure(error)) throw error;
-    if (!hasOllamaConnectionFailure(error)) throw error;
+    if (!isProviderConnectionFailure(error)) throw error;
     // fetchProviderWithTrace has already settled its failure trace.
     console.error(error);
     return {
@@ -55,13 +52,4 @@ function isOllamaMissingModelResponse(body: string, model: string): boolean {
   const error = (value as Record<string, unknown>).error;
   return error === `model '${model}' not found` ||
     error === `model '${model}' not found, try pulling it first`;
-}
-
-function hasOllamaConnectionFailure(error: unknown, depth = 0): boolean {
-  if (depth > 4 || !(error instanceof Error)) return false;
-  if ("code" in error && typeof error.code === "string" && CONNECTION_ERROR_CODES.has(error.code))
-    return true;
-  if (hasOllamaConnectionFailure(error.cause, depth + 1)) return true;
-  if (!(error instanceof AggregateError)) return false;
-  return error.errors.some((cause: unknown) => hasOllamaConnectionFailure(cause, depth + 1));
 }

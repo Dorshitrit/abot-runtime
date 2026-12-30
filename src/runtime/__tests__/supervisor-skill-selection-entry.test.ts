@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { createRequestExecutionScope } from "../request/execution-scope.js";
 import { runRequestRunner } from "../request/runner.js";
-import { REVIEWER_AUDIT_CONTEXT_KIND } from "../steps/reviewer-decision/model-context.js";
 import {
   createMemoryRecallHarness, FINAL_RESPONSE, jsonMessages, modelMessages, recallCapsules, RECALL_QUERY,
   type RecallModelInput,
@@ -60,7 +59,7 @@ test.each([false, true])("the returned-entry selection stays closed through reca
     },
   });
   await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
-  expect(routes).toBe(2);
+  expect(routes).toBe(3); // Recall, respond, then reconsider with the same recall receipt.
   expect(selectSkills, JSON.stringify(f.gatewayInvoke.mock.calls.map(([i]) => supervisorFormatName(i) ?? i.modelStep))).toHaveBeenCalledTimes(2);
   expect(f.store.list).toHaveBeenCalledTimes(2);
   expect(f.store.read.mock.calls).toEqual(read ? selected.map(({ skillId }) => [skillId]) : []);
@@ -68,17 +67,17 @@ test.each([false, true])("the returned-entry selection stays closed through reca
   expect(f.gatewayInvoke.mock.calls.filter(([input]) => input.modelStep === "worker.decision")).toHaveLength(1);
 });
 
-test("each direct Worker, Planner and Reviewer return opens one selection, while a nested Worker return does not", async () => {
+test("each direct Worker and complete plan opens one selection, with no selection between items", async () => {
   let selections = 0;
   let routes = 0;
-  let plannerCalls = 0;
+  const workerSelectionCounts: number[] = [];
   const objective = "Explain the requested verification.";
   const f = fixture({
     policy: "supervisor-worker-v1", enabled: false,
     selectSkills(input) {
       if (selections === 2) {
         expect(jsonMessages(input).filter(({ kind }) => kind === "runtime_child_result").at(-1))
-          .toMatchObject({ roleId: "planner", outcome: "completed" });
+          .toMatchObject({ roleId: "worker", childCallId: "call-4", outcome: "completed" });
       }
       const selected = documents[selections++]!;
       const catalog = modelMessages(input)[0]!.content;
@@ -103,46 +102,36 @@ test("each direct Worker, Planner and Reviewer return opens one selection, while
         for (const { content } of documents.slice(0, selections))
           expect(JSON.stringify(input.messages)).toContain(content);
         const returned = jsonMessages(input).filter(({ kind }) => kind === "runtime_child_result");
-        expect(returned.at(-1)).toMatchObject({ roleId: ["worker", "planner", "reviewer"][routes - 2] });
-        if (routes === 2) return { action: "invoke_role", roleId: "planner", objective };
-        if (routes === 3) return { action: "invoke_role", roleId: "reviewer" };
+        expect(returned.at(-1)).toMatchObject({
+          roleId: "worker", childCallId: ["call-2", "call-4", "call-5"][routes - 2], outcome: "completed",
+        });
+        if (routes === 2) return {
+          action: "create_plan", plan: { summary: objective, items: [
+            { title: "Explain verification", objective },
+            { title: "Apply verification", objective: "Apply the verification to the sample." },
+          ] },
+        };
+        expect(returned.slice(1, 3)).toMatchObject([
+          { roleId: "worker", childCallId: "call-3", outcome: "completed" },
+          { roleId: "worker", childCallId: "call-4", outcome: "completed" },
+        ]);
+        expect(JSON.stringify(input.format)).not.toContain('"reviewer"');
+        if (routes === 3) return { action: "invoke_role", roleId: "worker", objective: "Explain the final check." };
         expect(routes).toBe(4);
         return { action: "respond" };
       }
-      if (input.modelStep === "planner.decision") {
-        if (++plannerCalls === 1) return {
-          action: "invoke_role", roleId: "worker",
-          plan: { summary: objective, items: [{ title: "Explain verification", objective }] },
-        };
-        expect(selections).toBe(2);
-        // A Worker with inherited evidence can return an assembled report without a worker.result model call.
-        expect(jsonMessages(input).filter(({ kind }) => kind === "runtime_child_result"))
-          .toMatchObject([{ roleId: "worker", outcome: "completed" }]);
-        return { action: "return_result", result: "The requested verification was explained." };
+      if (input.modelStep === "worker.decision") {
+        workerSelectionCounts.push(selections);
+        return workerFusedDecision(input, { action: "return_result" });
       }
-      if (input.modelStep === "worker.decision") return workerFusedDecision(input, { action: "return_result" });
       if (input.modelStep === "worker.result") return "The requested verification is complete.";
-      expect(input.modelStep).toBe("reviewer.decision");
-      const assignment = jsonMessages(input).find(({ kind }) => kind === REVIEWER_AUDIT_CONTEXT_KIND) as {
-        auditScope: { reviewScopeId: string }; effects: readonly { evidenceRef: string }[];
-      };
-      const evidenceRefs = assignment.effects.map(({ evidenceRef }) => evidenceRef);
-      return {
-        action: "pass", reviewScopeId: assignment.auditScope.reviewScopeId,
-        audit: {
-          evidenceAssessments: evidenceRefs.map((evidenceRef) => ({
-            evidenceRef, status: "supports", finding: "The result establishes the requested explanation.",
-          })),
-          completionAssessment: { status: "satisfied", evidenceRefs, finding: "The requested explanation is complete." },
-        },
-        summary: "The verification explanation is complete.", gaps: [],
-      };
+      throw new Error(`unexpected_model_step:${input.modelStep}`);
     },
   });
   await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
   expect(selections).toBe(4);
   expect(routes).toBe(4);
-  expect(plannerCalls).toBe(2);
+  expect(workerSelectionCounts).toEqual([1, 2, 2, 3]);
   expect(f.store.list).toHaveBeenCalledTimes(4);
   expect(f.store.read.mock.calls).toEqual(documents.slice(0, 4).map(({ skillId }) => [skillId]));
   // Each read re-enters SUPER with the same returned result; it must route without opening another selection.
@@ -170,7 +159,12 @@ test("repairing a rejected delegation cannot reopen selection before the child r
   });
   await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
   expect(delegations).toBe(2);
-  expect(selectSkills, JSON.stringify(f.gatewayInvoke.mock.calls.map(([i]) => supervisorFormatName(i) ?? i.modelStep))).toHaveBeenCalledTimes(2);
+  // The no-tool recheck gets the same fused Skill offer, without opening a new selection window.
+  expect(f.gatewayInvoke.mock.calls.map(([i]) => supervisorFormatName(i) ?? i.modelStep)).toEqual([
+    "supervisor_fused_entry", "supervisor_fused_routing", "supervisor_fused_routing",
+    "worker.decision", "worker.result", "supervisor_resume_skill_routing", "supervisor_resume_skill_routing", "supervisor.response",
+  ]);
+  expect(selectSkills).toHaveBeenCalledTimes(3);
   expect(f.store.list).toHaveBeenCalledTimes(2);
   expect(f.store.read).not.toHaveBeenCalled();
   expect(f.gatewayInvoke.mock.calls.filter(([input]) => input.modelStep === "worker.decision")).toHaveLength(1);
@@ -222,7 +216,7 @@ test("an empty returned-entry catalog stays closed even when metadata becomes av
   });
   f.store.list.mockReturnValue([]);
   await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
-  expect(routes).toBe(2);
+  expect(routes).toBe(3);
   expect(selectSkills).not.toHaveBeenCalled();
   expect(f.store.list).toHaveBeenCalledTimes(3);
   expect(f.gatewayInvoke.mock.calls.filter(([input]) => input.modelStep === "supervisor.decision")

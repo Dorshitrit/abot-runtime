@@ -229,7 +229,8 @@ describe("passive learning Home card", () => {
     } } as never);
     expect(root.hidden).toBe(false);
     expect(root.querySelectorAll("img")).toHaveLength(0);
-    expect(root.querySelectorAll(".spark-orbit")).toHaveLength(1);
+    expect(root.querySelector("[data-learning-details]")?.querySelectorAll(".spark-orbit")).toHaveLength(1);
+    expect(root.querySelector(".home-learning-agent")?.querySelectorAll(".spark-orbit")).toHaveLength(1);
     expect(root.querySelector("[data-learning-memories]")).toBeNull();
     root.querySelector("[data-learning-open]")?.dispatch("click");
     expect(openLearning).toHaveBeenCalledTimes(1);

@@ -1,4 +1,4 @@
-import { escapeAttribute } from "../../lib/text-format.js";
+import { escapeAttribute, escapeHtml } from "../../lib/text-format.js";
 
 function reasoningBudgetTarget(file, dashboard, calibration) {
   const targetId = calibration?.profileId;
@@ -46,7 +46,25 @@ export function reasoningBudgetStatusText(file, dashboard, generationPath) {
   return "Per reasoning segment. Zero disables thinking; a positive budget enables it. Off keeps the saved budget inactive.";
 }
 
-export function renderReasoningEffort(file, generationPath, renderConfigInput) {
+function renderUnverifiedEffort(file, generationPath, target) {
+  const generation = generationPath.reduce((value, key) => value?.[key], file.config);
+  const saved = generation?.reasoningEffort;
+  if (target.config?.supportsThinking !== true && saved === undefined) return "";
+  const path = [...generationPath, "reasoningEffort"];
+  return `<label><span>Reasoning effort</span>
+    <select data-config-action="field" data-kind="model" data-id="${escapeAttribute(file.id)}"
+      data-path="${escapeAttribute(JSON.stringify(path))}" data-value-type="select" data-unverified-effort ${saved === undefined ? "disabled" : ""}>
+      <option value="">Inherit</option>
+      <option value="${escapeAttribute(saved)}" disabled ${saved === undefined ? "hidden" : "selected"}>Saved: ${escapeHtml(saved)}</option>
+    </select><small>Reasoning options are unverified. Refresh Models to check availability.${saved === "none" ? " None disables thinking unless a mode token limit or request setting enables it." : ""}</small></label>`;
+}
+
+export function renderReasoningEffort(file, generationPath, renderConfigInput, dashboard) {
+  const calibration = generationPath[0] === "calibration" ? file.config?.calibration?.[generationPath[1]] : undefined;
+  const target = reasoningBudgetTarget(file, dashboard, calibration);
+  const provider = dashboard?.files?.runtime?.config?.models?.providers?.[target?.config?.provider];
+  if (provider?.type === "llamacpp") return renderUnverifiedEffort(file, generationPath, target);
+  if (dashboard && generationPath[0] !== "calibration") return "";
   return `<label><span>Reasoning effort</span>${renderConfigInput(file, [...generationPath, "reasoningEffort"], {
     type: "select", values: ["", "none", "minimal", "low", "medium", "high", "xhigh"],
   })}<small>Default inherits the profile or request mode. None disables thinking unless a mode token limit or request setting enables it.</small></label>`;

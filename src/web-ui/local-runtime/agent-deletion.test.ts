@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { projectAgentAttention, type AgentAttentionCursor } from "../../runtime/agents/attention.js";
 import { afterEach, expect, test, vi } from "vitest";
@@ -12,6 +12,10 @@ import { dispatchLocalServiceCall } from "../../runtime/local-host/app-service-d
 import type { RuntimeEnvironmentServices } from "../../runtime/composition.js";
 import { readAgentSessionIds } from "../../runtime/agents/session-association.js";
 import { createAgentDeletion } from "../../runtime/agents/deletion.js";
+import { createAgentWorkspaceHost } from "../../runtime/agents/workspace-host.js";
+import { captureAgentWorkSource } from "../../runtime/command-sandbox/agent-work-source.js";
+import { readCheckpointWorktreeFile } from "../../runtime/project-checkpoints/eligibility.js";
+import { listWorkFolderCheckpoints, saveWorkFolderCheckpoint, workFolderTarget } from "../../runtime/project-checkpoints/work-folder.js";
 import { WebAgentRegistry } from "./agents-registry.js";
 import type { RuntimeEnvironment } from "./contracts.js";
 
@@ -78,6 +82,37 @@ test("recovery after physical deletion keeps ownership concealed until every cle
   expect(forgetAgent).toHaveBeenCalledExactlyOnceWith("agent-a");
   await recovered.remove("agent-a", before.revision);
   expect(forgetAgent).toHaveBeenCalledOnce();
+}, 20_000);
+
+test("Agent recovery removes work folder backups even if the transcript was already unlinked", async () => {
+  const {app, store, dependencies: {config}} = await agentApplicationFixture();
+  await app.send("agent-a", {messageId:"request-1", text:"First job", intent:"task"});
+  await app.whenIdle();
+  const state = await store.read();
+  const sessionId = state.sessions[0]!.sessionId;
+  const {runtimeDir, sessionsDir, agentWorkDir, attachmentsDir} = config.paths;
+  await mkdir(agentWorkDir);
+  const source = (await captureAgentWorkSource(await realpath(agentWorkDir)))!;
+  const target = workFolderTarget(runtimeDir, source);
+  const path = "note.txt", text = "saved original";
+  await writeFile(join(agentWorkDir, path), text);
+  const file = await readCheckpointWorktreeFile(target, path);
+  if (file.kind !== "file") throw new Error("Expected a readable original");
+  const originals = new Map([[path, {...file.identity, text, sha256: file.sha256}]]);
+  const save = (id: string) => saveWorkFolderCheckpoint({runtimeDir, source, originals, sessionId: id, requestId: "request-1"});
+  await save(sessionId);
+  const ordinary = await save("ordinary-chat");
+  await store.beginDeletion("agent-a", state.revision);
+  const sessions = createFileSessionStore({sessionsDir});
+  const attachments = createFileAttachmentStore({attachmentsDir});
+  const host = createAgentWorkspaceHost({config, sessions, attachments}, {handle: vi.fn()}, vi.fn());
+  try {
+    expect(await sessions.getSessionById(sessionId)).toBeNull();
+    await host.deletion.recover();
+    expect((await store.read()).deletingAgentIds).toEqual([]);
+    expect(await listWorkFolderCheckpoints(target, sessionId)).toEqual([]);
+    expect(await listWorkFolderCheckpoints(target, "ordinary-chat")).toEqual([ordinary]);
+  } finally { await host.stop(); }
 }, 20_000);
 
 test("deleting drains an in-flight notification without asking the observer to refresh other agents", async () => {

@@ -6,7 +6,6 @@ import {
 } from "../observability/debug-logger.js";
 import { runRequestRunner } from "../request/runner.js";
 import { projectLongTermMemoryMessage } from "../long-term-memory/projection.js";
-import { REVIEWER_AUDIT_CONTEXT_KIND } from "../steps/reviewer-decision/model-context.js";
 import {
   createMemoryRecallHarness,
   FINAL_RESPONSE,
@@ -19,13 +18,13 @@ import {
 } from "./support/memory-recall-runner.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 
-const PLANNER_OBJECTIVE =
+const PLAN_SUMMARY =
   "Coordinate one bounded result from supplied knowledge.";
 const WORKER_OBJECTIVE = "Explain the supplied architectural distinction.";
 const WORKER_RESULT =
   "The owner controls canonical state; the adapter executes effects.";
-const PLANNER_RESULT = "The Worker explained the requested distinction.";
-const REVIEWER_SUMMARY = "The bounded explanation is complete.";
+const FOLLOWUP_OBJECTIVE = "Describe one consequence of the distinction.";
+const FOLLOWUP_RESULT = "Only the owner commits the adapter result.";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => {
@@ -34,7 +33,7 @@ afterEach(() => {
 });
 
 test.each([false, true])(
-  "keeps context on the root across the complete Planner Worker Reviewer return chain (scheduled: %s)",
+  "keeps context on the root across the planned and direct Worker returns (scheduled: %s)",
   async (scheduled) => {
     const scheduledExecution = Object.freeze({
       jobId: "root-only-job",
@@ -44,11 +43,13 @@ test.each([false, true])(
       triggerType: "schedule" as const,
     });
     let supervisorCount = 0;
-    let plannerCount = 0;
     const harness = createMemoryRecallHarness({
       policy: "supervisor-worker-v1",
       classifyProcedure: () => ({ requiresProcedure: true }),
-      delegate: () => ({ action: "invoke_role", roleId: "planner", objective: PLANNER_OBJECTIVE }),
+      delegate: () => ({
+        action: "create_plan",
+        plan: { summary: PLAN_SUMMARY, items: [{ title: "Explain the distinction", objective: WORKER_OBJECTIVE }] },
+      }),
       retrieve: async () => ({ available: true, records: [MEMORY_RECORD],
         message: projectLongTermMemoryMessage([MEMORY_RECORD])! }),
       onInput(input) {
@@ -121,10 +122,8 @@ test.each([false, true])(
           ).toHaveLength(1);
         }
         const delegatedSteps = [
-          "planner.decision",
-          "worker.evidence",
+          "worker.decision",
           "worker.result",
-          "reviewer.decision",
         ];
         if (!delegatedSteps.includes(String(input.modelStep))) return;
         expect(recallCapsules(input)).toEqual([]);
@@ -167,104 +166,39 @@ test.each([false, true])(
             expect(returned).toMatchObject({
               callerCallId: "call-1",
               childCallId: "call-2",
-              resultRef: "result-2",
-              roleId: "planner",
-              summary: PLANNER_RESULT,
+              resultRef: "result-1",
+              roleId: "worker",
+              summary: WORKER_RESULT,
+              workReceipt: { kind: "work_result_v1", producerCallId: "call-2" },
             });
-            return { action: "invoke_role", roleId: "reviewer" };
+            expect(JSON.stringify(input.format)).not.toContain('"reviewer"');
+            return { action: "invoke_role", roleId: "worker", objective: FOLLOWUP_OBJECTIVE };
           }
-          expect(supervisorCount).toBe(3);
           expect(returned).toMatchObject({
             callerCallId: "call-1",
-            childCallId: "call-4",
-            resultRef: "result-3",
-            roleId: "reviewer",
-            summary: REVIEWER_SUMMARY,
-            reviewerVerdict: {
-              kind: "reviewer_verdict_v1",
-              verdict: "pass",
-            },
+            childCallId: "call-3",
+            resultRef: "result-2",
+            roleId: "worker",
+            outcome: "completed",
+            workReceipt: { kind: "work_result_v1", producerCallId: "call-3" },
           });
+          expect(returned?.summary).toContain(FOLLOWUP_RESULT);
           return { action: "respond" };
         }
-        if (input.modelStep === "planner.decision") {
-          plannerCount += 1;
-          if (plannerCount === 1) {
-            const assignment = jsonMessages(input).find(
-              ({ kind }) => kind === "runtime_planner_assignment",
-            );
-            expect(assignment).toMatchObject({
-              objective: PLANNER_OBJECTIVE,
-            });
-            expect(assignment).not.toHaveProperty("workingDirectory");
-            return {
-              action: "invoke_role",
-              roleId: "worker",
-              plan: {
-                summary: PLANNER_OBJECTIVE,
-                items: [
-                  {
-                    title: "Explain the distinction",
-                    objective: WORKER_OBJECTIVE,
-                  },
-                ],
-              },
-            };
-          }
-          expect(
-            jsonMessages(input).find(
-              ({ kind }) => kind === "runtime_child_result",
-            ),
-          ).toMatchObject({
-            callerCallId: "call-2",
-            childCallId: "call-3",
-            resultRef: "result-1",
-            roleId: "worker",
-            delegatedObjective: WORKER_OBJECTIVE,
-            summary: WORKER_RESULT,
-          });
-          return { action: "return_result", result: PLANNER_RESULT };
-        }
         if (input.modelStep === "worker.decision") {
+          if (supervisorCount === 2) {
+            expect(jsonMessages(input).find(({ kind }) => kind === "runtime_worker_assignment"))
+              .toMatchObject({ parentCallId: "call-1", objective: FOLLOWUP_OBJECTIVE });
+            return workerFusedDecision(input, { action: "return_result" }, FOLLOWUP_RESULT);
+          }
+          const assignment = jsonMessages(input).find(({ kind }) => kind === "runtime_worker_assignment");
+          expect(assignment).toMatchObject({ parentCallId: "call-1", objective: WORKER_OBJECTIVE });
+          expect(assignment).not.toHaveProperty("workingDirectory");
+          expect(JSON.stringify(input.messages)).not.toContain(PLAN_SUMMARY);
           return workerFusedDecision(input, { action: "return_result" });
         }
-        if (input.modelStep === "worker.result") return WORKER_RESULT;
-        expect(input.modelStep).toBe("reviewer.decision");
-        const assignment = jsonMessages(input).find(
-          ({ kind }) => kind === REVIEWER_AUDIT_CONTEXT_KIND,
-        ) as {
-          auditScope: { reviewScopeId: string };
-          dependencySubjects: readonly Record<string, unknown>[];
-          effects: readonly { evidenceRef: string }[];
-        };
-        expect(assignment.dependencySubjects).toEqual([
-          expect.objectContaining({
-            roleId: "planner",
-            objective: PLANNER_OBJECTIVE,
-            summary: PLANNER_RESULT,
-            outcome: "completed",
-          }),
-        ]);
-        return {
-          action: "pass",
-          reviewScopeId: assignment.auditScope.reviewScopeId,
-          audit: {
-            evidenceAssessments: assignment.effects.map(({ evidenceRef }) => ({
-              evidenceRef,
-              status: "supports",
-              finding: "The result establishes the bounded explanation.",
-            })),
-            completionAssessment: {
-              status: "satisfied",
-              evidenceRefs: assignment.effects.map(
-                ({ evidenceRef }) => evidenceRef,
-              ),
-              finding: "The supplied result answers the bounded objective.",
-            },
-          },
-          summary: REVIEWER_SUMMARY,
-          gaps: [],
-        };
+        expect(input.modelStep).toBe("worker.result");
+        return WORKER_RESULT;
       },
     });
     const request = scheduled
@@ -275,14 +209,14 @@ test.each([false, true])(
     });
     const modelSteps = harness.invoke.mock.calls
       .map(([input]) => input.modelStep);
+    expect(supervisorCount).toBe(4);
     expect(modelSteps).toEqual([
-      "planner.decision",
       "worker.decision",
       "worker.result",
-      "planner.decision",
       "supervisor.decision",
       "supervisor.decision",
-      "reviewer.decision",
+      "worker.decision",
+      "supervisor.decision",
       "supervisor.decision",
       "supervisor.response",
     ]);

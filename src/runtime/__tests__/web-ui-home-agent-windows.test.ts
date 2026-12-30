@@ -1,9 +1,23 @@
 import { expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only module has no declaration surface.
 import { createConversationWindows } from "../../web-ui/app/components/agents/conversation-windows.js";
+// @ts-expect-error Browser-only module has no declaration surface.
+import { renderAgentButton } from "../../web-ui/app/components/agents/appearance.js";
 import { FakeElement, type FakeDocument } from "./support/fake-element.js";
 
-function fixture() {
+function railPortrait(top: number) {
+  const rail = new FakeElement("section", {} as FakeDocument);
+  rail.className = "rail-agents";
+  rail.setAttribute("data-rail-agents", "");
+  const agent = { id: "two", status: "active", definition: { name: "Researcher" }, workStatus: "idle" };
+  rail.innerHTML = `<div data-agents-bar>${renderAgentButton(agent)}</div>`;
+  return Object.assign(rail.querySelector(".agents-orb")!, {
+    getBoundingClientRect: () => ({ left: 28, right: 60, top, bottom: top + 32, width: 32, height: 32 }),
+  });
+}
+
+function fixture(railTop?: number) {
+  const portrait = railTop === undefined ? null : railPortrait(railTop);
   const observed = new Set<object>();
   let resize!: () => void;
   const viewport = {
@@ -12,22 +26,35 @@ function fixture() {
       observe(node: object) { observed.add(node); }
       disconnect() { observed.clear(); }
     },
-    getComputedStyle: () => ({ rowGap: "12px" }),
+    getComputedStyle: () => portrait
+      ? { rowGap: "12px", paddingLeft: "380px", paddingRight: "380px" }
+      : { rowGap: "12px" },
   };
-  const body = { getBoundingClientRect: () => ({ left: 200, top: 20 }) };
+  const body = portrait ? {
+    clientWidth: 1800, clientHeight: 1000,
+    getBoundingClientRect: () => ({ left: 200, top: 20, right: 2000, bottom: 1020, width: 1800, height: 1000 }),
+  } : {
+    getBoundingClientRect: () => ({ left: 280, top: 60, width: content.clientWidth, height: content.clientHeight }),
+  };
   const content = Object.assign(new EventTarget(), {
-    clientWidth: 1220, clientHeight: 900, scrollTop: 0,
-    getBoundingClientRect: () => ({ left: 280, top: 60 }),
+    clientWidth: portrait ? 1800 : 1220, clientHeight: portrait ? 430 : 900, scrollTop: 0,
+    getBoundingClientRect() {
+      return portrait
+        ? { left: 200, top: 20, width: this.clientWidth, height: this.clientHeight }
+        : { left: 280, top: 60 };
+    },
   });
   const root = {
     previousElementSibling: {},
-    offsetHeight: 68,
+    offsetHeight: portrait ? 0 : 68,
     closest(selector: string) {
       if (selector === ".home-workspace-content") return content;
       if (selector === ".home-workspace-body") return body;
       return null;
     },
     getBoundingClientRect() {
+      // The inline roster no longer has a box after it moves to the navigation rail.
+      if (portrait) return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
       const top = content.getBoundingClientRect().top + 180 - content.scrollTop;
       return { top, bottom: top + this.offsetHeight, height: this.offsetHeight };
     },
@@ -44,6 +71,7 @@ function fixture() {
   const windows = new Map();
   const anchors = new Map([["one", 30], ["two", 1030], ["three", 565]]);
   function anchorFor(id: string) {
+    if (portrait) return portrait.closest("[data-agent-id]")?.dataset.agentId === id ? portrait : null;
     const center = anchors.get(id);
     if (center === undefined) return null;
     return { getBoundingClientRect: () => ({ left: content.getBoundingClientRect().left + center - 17, width: 34 }) };
@@ -53,20 +81,22 @@ function fixture() {
   function open(id: string) {
     const header = Object.assign(new FakeElement("header", {} as FakeDocument), {
       tabIndex: -1, setPointerCapture: vi.fn(),
+      offsetHeight: 56, getBoundingClientRect: () => ({ height: 56 }),
     });
     const button = new FakeElement("button", header.ownerDocument);
     header.append(button);
     const style = { top: "", left: "" };
     const left = () => content.getBoundingClientRect().left + (parseFloat(style.left) || 0);
-    const portrait = { getBoundingClientRect: () => ({ left: left() + 26, width: 28 }) };
+    const chatPortrait = { getBoundingClientRect: () => ({ left: left() + 26, width: 28 }) };
     const node = {
-      style,
+      style, classList: { toggle: vi.fn() },
       getBoundingClientRect: () => ({ left: left() }),
       querySelector(selector: string) {
+        if (selector === "[data-agents-expand]") return button;
         if (selector === ".agents-conversation-head") return header;
-        return selector === "[data-agent-portrait]" ? portrait : null;
+        return selector === "[data-agent-portrait]" ? chatPortrait : null;
       },
-      get offsetWidth() { return Math.min(520, layer.clientWidth); },
+      get offsetWidth() { return Math.min(portrait ? 560 : 520, layer.clientWidth); },
       get offsetHeight() { return parseFloat(properties.get("--agent-window-height") || "0"); },
     };
     const entry = { id, node };
@@ -91,7 +121,7 @@ test("chats align their portraits below the owning agent regardless of opening o
   const third = f.open("three");
   expect(third.style).toEqual({ left: "525px", top: "260px" });
   const first = f.open("one"), second = f.open("two");
-  expect(f.layer.style).toMatchObject({ top: "40px", left: "80px", width: "1220px", height: "900px" });
+  expect(f.layer.style).toMatchObject({ top: "0px", left: "0px", width: "1220px", height: "900px" });
   expect(first.node.offsetHeight).toBe(540);
   expect(first.style).toEqual({ left: "0px", top: "260px" });
   expect(second.style).toEqual({ left: "700px", top: "260px" });
@@ -101,6 +131,50 @@ test("chats align their portraits below the owning agent regardless of opening o
   expect(second.style.left).toBe("700px");
   expect(third.style.left).toBe("525px");
   expect(f.content.scrollTop).toBe(0);
+});
+
+test.each([
+  { railTop: 24, top: "16px" },
+  { railTop: 314, top: "282px" },
+  { railTop: 899, top: "444px" },
+])("a lone chat opens beside the clicked rail portrait at $railTop within Home", ({ railTop, top }) => {
+  const f = fixture(railTop);
+  const chat = f.open("two");
+  expect(f.layer.style).toMatchObject({ left: "0px", top: "0px", width: "1800px", height: "1000px" });
+  expect(chat.node.offsetHeight).toBe(540);
+  expect(chat.style).toEqual({ left: "16px", top });
+  expect(f.content.scrollTop).toBe(0);
+});
+
+test("a rail chat can cross both gutters and the pinned composer without following the scroller", () => {
+  const f = fixture(314);
+  const chat = f.open("two");
+  chat.emit("pointerdown", { button: 0, pointerId: 7, clientX: 256, clientY: 330 });
+  chat.emit("pointermove", { pointerId: 7, clientX: 201, clientY: 20 });
+  expect(chat.style).toEqual({ left: "0px", top: "0px" });
+  chat.emit("pointermove", { pointerId: 7, clientX: 750, clientY: 500 });
+  expect(chat.style).toEqual({ left: "510px", top: "452px" });
+  chat.emit("pointermove", { pointerId: 7, clientX: 1999, clientY: 980 });
+  chat.emit("lostpointercapture", { pointerId: 7 });
+  expect(chat.style).toEqual({ left: "1240px", top: "460px" });
+  f.content.clientHeight = 230;
+  f.resize();
+  f.scroll(370);
+  expect(chat.style).toEqual({ left: "1240px", top: "460px" });
+  expect(chat.node.offsetHeight).toBe(540);
+});
+
+test("rail anchors leave both chats visible and keep dragged positions", () => {
+  const f = fixture();
+  f.anchors.set("one", -75);
+  f.anchors.set("two", -75);
+  const first = f.open("one"), second = f.open("two");
+  expect(first.style.left).toBe("0px");
+  expect(second.style.left).toBe("700px");
+  first.emit("keydown", { key: "ArrowRight" });
+  f.scroll(50);
+  expect(first.style.left).toBe("10px");
+  expect(second.style.left).toBe("700px");
 });
 
 test("chats follow late, reordered and resized anchors until the user moves them", () => {
@@ -202,4 +276,21 @@ test("hidden windows pause layout, resume on Home and release all observers on d
   expect(f.observed.size).toBe(0);
   f.scroll(150);
   expect(chat.style.top).toBe("200px");
+});
+
+test("reading view expands only its chat and restores its dragged position", () => {
+  const f = fixture();
+  const chat = f.open("three"), other = f.open("one");
+  chat.emit("keydown", { key: "ArrowLeft" });
+  const floating = { ...chat.style };
+  const toggle = () => chat.button.listeners.get("click")![0]!({});
+  toggle();
+  expect(chat.node.classList.toggle).toHaveBeenCalledWith("is-expanded", true);
+  expect(chat.style.left).toBe("0px");
+  expect(other.node.classList.toggle).not.toHaveBeenCalled();
+  chat.emit("keydown", { key: "ArrowRight" });
+  f.resize();
+  toggle();
+  expect(chat.node.classList.toggle).toHaveBeenLastCalledWith("is-expanded", false);
+  expect(chat.style).toEqual(floating);
 });

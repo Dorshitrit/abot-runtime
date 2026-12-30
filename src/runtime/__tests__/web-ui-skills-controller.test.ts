@@ -37,6 +37,9 @@ function fixture(overrides = {}) {
   await client.updatePersonalSkill("personal/a", "new", 2);
   await client.archivePersonalSkill("personal/a", 3);
   await client.restorePersonalSkill("personal/a", 4);
+  await client.listBuiltinSkills();
+  await client.readBuiltinSkill("builtin/a", "other env");
+  await client.setBuiltinSkillEnabled("builtin/a", false, 5, "other env");
   expect(requestApi.mock.calls).toEqual([
     ["/runtime/skills?environment=dev%20one", { method: "POST", body: JSON.stringify({ name: "N", description: "D", content: "C" }) }],
     ["/runtime/skills?environment=dev%20one", undefined],
@@ -44,10 +47,14 @@ function fixture(overrides = {}) {
     ["/runtime/skills/personal%2Fa?environment=dev%20one", { method: "PATCH", body: JSON.stringify({ content: "new", expectedRevision: 2 }) }],
     ["/runtime/skills/personal%2Fa/archive?environment=dev%20one", { method: "POST", body: JSON.stringify({ expectedRevision: 3 }) }],
     ["/runtime/skills/personal%2Fa/restore?environment=dev%20one", { method: "POST", body: JSON.stringify({ expectedRevision: 4 }) }],
+    ["/runtime/skills/builtin?environment=dev%20one", undefined],
+    ["/runtime/skills/builtin/builtin%2Fa?environment=other%20env", undefined],
+    ["/runtime/skills/builtin/builtin%2Fa?environment=other%20env", { method: "PATCH", body: JSON.stringify({ expectedRevision: 5, enabled: false }) }],
   ]);
   backend = "bridge";
   expect(() => client.listPersonalSkills()).toThrow("local Runtime");
-  expect(requestApi).toHaveBeenCalledTimes(6);
+  expect(() => client.setBuiltinSkillEnabled("builtin/a", true, 5)).toThrow("local Runtime");
+  expect(requestApi).toHaveBeenCalledTimes(9);
 });
 
 test("save edits content only and adopts the canonical revision", async () => {
@@ -224,4 +231,115 @@ test("creation validates metadata and UTF-8 content bounds before transport", as
   expect(await f.controller.save()).toBe(false);
   expect(f.controller.snapshot().error).toContain("64 KiB");
   expect(f.client.createPersonalSkill).not.toHaveBeenCalled();
+});
+
+const builtin = { skillId: "example", name: "Example", description: "Example instructions",
+  source: "system", enabled: true, revision: 1, content: "# Example" };
+const disabled = { ...builtin, skillId: "other", name: "Other", enabled: false, content: "# Other" };
+function builtinFixture() {
+  const listBuiltinSkills = vi.fn(async () => ({ items: [builtin, disabled, skill] }));
+  const readBuiltinSkill = vi.fn(async (id: string) => ({ skill: id === disabled.skillId ? disabled : builtin }));
+  const setBuiltinSkillEnabled = vi.fn(async (id: string, enabled: boolean) =>
+    ({ skill: { ...(id === disabled.skillId ? disabled : builtin), enabled, revision: 2 } }));
+  return { ...fixture({ listBuiltinSkills, readBuiltinSkill, setBuiltinSkillEnabled }),
+    listBuiltinSkills, readBuiltinSkill, setBuiltinSkillEnabled };
+}
+
+test("the ABot tab is optional, loads on demand and respects a personal creation draft", async () => {
+  const personalOnly = fixture();
+  expect(await personalOnly.controller.setFilter("builtin")).toBe(false);
+  const f = builtinFixture();
+  await fillCreation(f.controller);
+  expect(await f.controller.setFilter("builtin")).toBe(false);
+  expect(f.controller.snapshot()).toMatchObject({ builtin: false, dirty: true, name: "New personal guide" });
+  expect(f.listBuiltinSkills).not.toHaveBeenCalled();
+  f.confirmDiscard.mockReturnValue(true);
+  expect(await f.controller.setFilter("builtin")).toBe(true);
+  expect(f.listBuiltinSkills).toHaveBeenCalledExactlyOnceWith("dev");
+  expect(f.readBuiltinSkill).toHaveBeenCalledExactlyOnceWith(builtin.skillId, "dev");
+  expect(f.controller.snapshot()).toMatchObject({ builtin: true, items: [builtin, disabled], skill: builtin,
+    creating: false, dirty: false, draft: "" });
+  await f.controller.setArchived(true);
+  expect(f.controller.snapshot()).toMatchObject({ builtin: false, archived: true, items: [skill], skill: null });
+});
+
+test("disabled ABot Skills remain readable without authoring, archive or restore actions", async () => {
+  const f = builtinFixture();
+  await f.controller.setFilter("builtin");
+  await f.controller.select(disabled.skillId);
+  f.controller.setDraft("Overwrite");
+  expect(f.controller.snapshot()).toMatchObject({ skill: disabled, draft: "", dirty: false });
+  for (const action of ["beginCreate", "save", "archive", "restore"]) expect(await f.controller[action]()).toBe(false);
+  expect(f.client.updatePersonalSkill).not.toHaveBeenCalled();
+  expect(f.client.archivePersonalSkill).not.toHaveBeenCalled();
+  expect(f.client.restorePersonalSkill).not.toHaveBeenCalled();
+  expect(f.setBuiltinSkillEnabled).not.toHaveBeenCalled();
+});
+
+test("a switch updates its own revision and leaves a different Skill open", async () => {
+  const f = builtinFixture();
+  await f.controller.setFilter("builtin");
+  expect(await f.controller.setBuiltinEnabled(disabled.skillId, true)).toBe(true);
+  expect(f.setBuiltinSkillEnabled).toHaveBeenCalledExactlyOnceWith(disabled.skillId, true, 1, "dev");
+  expect(f.controller.snapshot()).toMatchObject({ skill: builtin, items: [builtin, { enabled: true, revision: 2 }] });
+  expect(await f.controller.setBuiltinEnabled(disabled.skillId, false)).toBe(true);
+  expect(f.setBuiltinSkillEnabled).toHaveBeenLastCalledWith(disabled.skillId, false, 2, "dev");
+  expect(await f.controller.setBuiltinEnabled(builtin.skillId, false)).toBe(true);
+  expect(f.controller.snapshot()).toMatchObject({ dirty: false, skill: { enabled: false, revision: 2 } });
+});
+
+test("revision conflicts keep the last confirmed setting until Refresh reloads the view", async () => {
+  const f = builtinFixture();
+  await f.controller.setFilter("builtin");
+  f.setBuiltinSkillEnabled.mockRejectedValueOnce(Object.assign(new Error("conflict"), { code: "knowledge_skill_revision_conflict" }));
+  expect(await f.controller.setBuiltinEnabled(builtin.skillId, false)).toBe(false);
+  expect(f.controller.snapshot()).toMatchObject({ mutation: "", skill: builtin,
+    items: [builtin, disabled], error: expect.stringContaining("Refresh") });
+  const changed = { ...builtin, enabled: false, revision: 3 };
+  f.listBuiltinSkills.mockResolvedValueOnce({ items: [changed, disabled] });
+  f.readBuiltinSkill.mockResolvedValueOnce({ skill: changed });
+  await f.controller.refresh();
+  expect(f.controller.snapshot()).toMatchObject({ skill: changed, items: [changed, disabled], error: "" });
+});
+
+test("a pending ABot switch blocks overlapping changes and cannot leak across environment changes", async () => {
+  const f = builtinFixture();
+  await f.controller.setFilter("builtin");
+  const pending = deferred<{ skill: typeof builtin }>();
+  f.setBuiltinSkillEnabled.mockReturnValueOnce(pending.promise);
+  const saving = f.controller.setBuiltinEnabled(builtin.skillId, false);
+  expect(await f.controller.prepareLeave()).toBe(false);
+  expect(await f.controller.setFilter("active")).toBe(false);
+  expect(await f.controller.setBuiltinEnabled(disabled.skillId, true)).toBe(false);
+  f.setEnvironment("prod");
+  await f.controller.refresh();
+  expect(f.listBuiltinSkills).toHaveBeenLastCalledWith("prod");
+  expect(f.readBuiltinSkill).toHaveBeenLastCalledWith(builtin.skillId, "prod");
+  f.setEnvironment("dev");
+  await f.controller.refresh();
+  pending.resolve({ skill: { ...builtin, enabled: false, revision: 2 } });
+  expect(await saving).toBe(false);
+  expect(f.controller.snapshot()).toMatchObject({ skill: builtin, message: "", mutation: "" });
+});
+
+test("late ABot lists and details never replace personal Skills after changing tabs", async () => {
+  const f = builtinFixture();
+  const list = deferred<{ items: (typeof builtin)[] }>();
+  f.listBuiltinSkills.mockReturnValueOnce(list.promise);
+  const listing = f.controller.setFilter("builtin");
+  await vi.waitFor(() => expect(f.listBuiltinSkills).toHaveBeenCalledOnce());
+  await f.controller.setFilter("active");
+  list.resolve({ items: [builtin] });
+  await listing;
+  expect(f.controller.snapshot()).toMatchObject({ builtin: false, items: [skill], skill: null });
+  await f.controller.setFilter("builtin");
+  const detail = deferred<{ skill: typeof builtin }>();
+  f.readBuiltinSkill.mockReturnValueOnce(detail.promise);
+  const reading = f.controller.select(disabled.skillId);
+  await vi.waitFor(() => expect(f.readBuiltinSkill).toHaveBeenLastCalledWith(disabled.skillId, "dev"));
+  await f.controller.setFilter("active");
+  await f.controller.select(skill.skillId);
+  detail.resolve({ skill: disabled });
+  expect(await reading).toBe(false);
+  expect(f.controller.snapshot()).toMatchObject({ builtin: false, skill, draft: skill.content });
 });

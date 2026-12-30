@@ -10,7 +10,6 @@ import { buildSupervisorDecisionInput } from "../../steps/supervisor-decision/in
 import type { SupervisorResumeContext } from "../../steps/supervisor-decision/contracts.js";
 import { projectRoleChildReturnContext } from "../../orchestration/role-calls/child-return.js";
 import { projectRootMemoryRecallMessage } from "../../long-term-memory/recall-context.js";
-import { buildPlannerDecisionInput } from "../../steps/planner-decision/input.js";
 import { buildWorkerDecisionInput } from "../../steps/worker-decision/input.js";
 import { deriveTestRequestExecutionScope } from "./request-execution-scope.js";
 import { COMPACTION_FACT, semanticContractFixture } from "./semantic-compaction-contract-fixture.js";
@@ -115,10 +114,10 @@ export async function createCoreSkillContextFixture() {
   }
   function toolResults() {
     const call = activeCoreSkillCall(ledger);
+    if (call.roleId !== "supervisor" && call.roleId !== "worker") throw new Error("expected_active_supervisor_or_worker");
     return projectRequestToolResults({
       ledger, head: ledger.current(), callId: call.callId,
-      modelStep: call.roleId === "supervisor" ? "supervisor.decision" :
-        call.roleId === "planner" ? "planner.decision" : "worker.decision",
+      modelStep: call.roleId === "supervisor" ? "supervisor.decision" : "worker.decision",
     });
   }
   function workerInput(controls = false) {
@@ -143,13 +142,10 @@ export async function createCoreSkillContextFixture() {
   function input(options: { resume?: SupervisorResumeContext; memoryRecallMessage?: ChatMessage } = {}) {
     const call = activeCoreSkillCall(ledger);
     if (call.roleId === "worker") return workerInput();
-    if (call.roleId === "planner") return buildPlannerDecisionInput(request, {
-      call, availableChildRoleIds: ["worker"], toolResults: toolResults(), dependencyHead: ledger.current(),
-    });
     return buildSupervisorDecisionInput(request, {
       toolResults: toolResults(), skillReadHead: ledger.current(),
       ...options,
-      allowedRoleIds: ["worker", "planner"], includeAcknowledgement: false, includeTitle: false,
+      allowedRoleIds: ["worker"], includeAcknowledgement: false, includeTitle: false,
       diagnostic: {
         requestId: request.requestId, modelStep: "supervisor.decision", decisionPhase: "routing",
         callId: call.callId, parentCallId: null, depth: 0, invocationAttempt: call.activationCount,

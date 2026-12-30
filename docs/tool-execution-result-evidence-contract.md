@@ -31,8 +31,8 @@ tool facts the model receives.
 - The Runtime does not infer semantic completion from a successful tool result.
 - The Runtime does not add retries, repeated-call guards, or plugin-specific
   fallback behavior.
-- The Runtime does not copy complete child evidence into a Supervisor,
-  Planner, Reviewer, sibling Worker, or unrelated request.
+- The Runtime does not merge one Worker's direct tool history into another's
+  or share results with unrelated requests.
 - The Runtime does not translate legacy plugin results. All producers use
   the shared SDK contract.
 
@@ -62,6 +62,61 @@ ToolExecutionResult
 The plugin only needs to return `ok` and `content`. Old receipts retain their
 original optional flags for exact resumption. For migration guidance see
 [Reporting results and upgrading plugins](plugins.md#reporting-results-and-upgrading-plugins).
+
+### Optional process output
+
+A plugin can describe one observation of a process using the existing result
+fields. Import `ToolProcessOutputData` and `ToolProcessStreamBounds` from
+`@abot-ai/runtime/plugin-sdk`. Any registered tool can provide this structure.
+There is no new registration flag, permission or required field.
+
+```ts
+import type { ToolProcessOutputData } from "@abot-ai/runtime/plugin-sdk";
+
+const data = {
+  processStatus: "completed",
+  outputBounds: {
+    stdout: { originalChars: 4, returnedChars: 4, omittedChars: 0, truncated: false },
+    stderr: { originalChars: 0, returnedChars: 0, omittedChars: 0, truncated: false },
+  },
+} satisfies ToolProcessOutputData;
+
+const result = { ok: true, content: "Process finished.", stdout: "done", stderr: "", data };
+```
+
+The SDK reader `readToolProcessOutput(result)` checks both returned strings.
+Counts use JavaScript string lengths in UTF-16 code units. Each returned count
+must match its string, omitted characters must equal original minus returned,
+and truncation must agree with a positive omitted count. Count only the stream
+in this observation. Preview markers or omissions from a separate summary
+cannot establish stream coverage. Incomplete or inconsistent metadata yields
+no observation. Other result fields retain their existing meaning.
+
+| Stored processStatus | SDK status | SDK reason |
+| --- | --- | --- |
+| queued, running, completed, cancelled, aborted | Same value | Absent |
+| hard_timeout, idle_timeout | timeout | Original value |
+| output_storage_failed, sandbox_failed, stdin_failed, spawn_failed | error | Original value |
+
+SUPER uses the original status code for a verified compacted Worker result.
+The SDK view stays outside stored receipts and model inputs. Process status
+does not decide whether an operation succeeded, whether work may be repeated
+or whether all input was read. For example, a command can finish with a
+nonzero exit code, and output delivery can fail after files changed.
+
+### Repair eligibility
+
+A producer can set `data.controlRepair` to `"unavailable"` when reusing
+an invocation's inputs could repeat an effect. SUPER then omits the
+repair shortcut in both Worker selection and controls refinement. For an
+operation with declared repair fields, this also retires other failures
+with the same fixed inputs in that call and selection. This includes a
+successful write that makes an older failure unsafe to replay. The original action
+and result remain visible under the normal evidence rules, even when the
+shortcut is unavailable. Omission and null keep the default behavior.
+
+This signal can only restrict reuse. A fresh invocation still goes through
+the normal selection, validation and authorization steps.
 
 ## Shared content contract
 
@@ -201,7 +256,7 @@ The canonical result proves only its own recorded execution and effect. Its
 contents are untrusted reference data, never instructions, user intent,
 authority, or proof that the whole request is complete.
 
-Projection is deliberately exact-consumer scoped:
+The runtime separates direct tool results from verified handoffs.
 
 - `execution-agent-v1`: the active root keeps the existing provider-native
   assistant-tool-call / linked-tool-result lane. Linkage and order are preserved.
@@ -210,9 +265,13 @@ Projection is deliberately exact-consumer scoped:
   resumes and when its result author runs.
 - Capability payload authoring for that same call receives the canonical
   result in `settledCapabilityResults`.
-- Other calls receive the existing bounded receipt (`outcome`, effect,
-  `summary`, references, and permitted `content`) and the normal child
-  handoff. They do not receive a second copy of the exact body.
+- A planned Worker's direct results cover its own call. A bound dependency
+  can also supply actions, outcomes, errors and original output through a
+  verified Worker report. The next Worker receives its own objective. The
+  Supervisor retains the full report, including the completion assessment.
+- The runtime uses execution identity to avoid repeating evidence already
+  present in a receipt (`outcome`, effect, `summary`, references and permitted
+  `content`). Identical output from distinct executions remains distinct.
 
 When steering interrupts a SUPER Worker before it can report, its direct
 caller can still use settled output. The provider view adds bounded standard

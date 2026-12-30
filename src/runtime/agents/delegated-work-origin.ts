@@ -1,6 +1,20 @@
 import type { AgentMission, AgentRecord, AgentState } from "./agent-records.js";
 import type { AgentConversationMessage, AgentMailboxRecord } from "./workspace-records.js";
 
+/** A direct aside shares the mission ID, but neither speaker's words belong to the assignment. */
+export function delegatedMissionMessages(messages: readonly AgentConversationMessage[], agentId: string, missionId: string) {
+  const scoped = messages.filter(message => message.agentId === agentId && message.missionId === missionId);
+  const replies = new Set(scoped.filter(message => message.role === "user" && message.purpose === "conversation")
+    .map(message => "reply:" + message.id));
+  return scoped.filter(message => message.purpose !== "conversation" &&
+    !(message.role === "assistant" && replies.has(message.id)));
+}
+
+export function delegatedMissionReply(state: AgentState, agentId: string, missionId: string) {
+  return delegatedMissionMessages(state.messages, agentId, missionId).reverse().find(message =>
+    message.role === "assistant" && message.purpose === "reply" && !message.source);
+}
+
 export type BoundAgentDelegation = Readonly<{
   exchange: AgentMailboxRecord;
   message: AgentConversationMessage;

@@ -5,7 +5,6 @@ import { CompactionSourceInvariantError } from "../compaction-source-invariant.j
 import { hasSuperContextContract } from "../super-context-policy.js";
 import { isBoundDependencyProducer } from "../../orchestration/role-calls/dependency-scope.js";
 import type { SuperWorkerCompactionSidecar } from "../super-worker-compaction-sidecar.js";
-import { bindProjectedPlannerDependencyAssignment, readPlannerDependencyCarrier, type PlannerDependencySelection } from "../super-planner-dependency-binding.js";
 import { createSemanticCompactionSha256Fingerprint as hash, type SemanticCompactionCheckpoint, type SemanticCompactionSource } from "./contracts.js";
 
 const SOURCE_PREFIX = "dependency-result:";
@@ -19,7 +18,6 @@ const CARRIER_KINDS = new Set([
 const INHERITED_FIELDS = new Set(["resultRef", "producerCallId", "roleId", "outcome", "summary", "summaryProjection"]);
 type JsonRecord = Record<string, unknown>;
 type Carrier = Readonly<{ prefix: string; record: JsonRecord; dependencies: readonly JsonRecord[] }>;
-type DependencySelection = SuperWorkerCompactionSidecar | PlannerDependencySelection;
 
 export function dependencyResultSourceRef(resultRef: string, inherited = false): string {
   return (inherited ? INHERITED_PREFIX : SOURCE_PREFIX) + resultRef;
@@ -58,18 +56,6 @@ export function projectSelectedDependencyResultSources(head: RoleCallLedgerHead,
     ...roots.map(createDependencyResultSource),
     ...[...inherited.values()].flatMap((rows) => rows.map(createInheritedReportSource)),
   ]);
-}
-
-/** Only the frozen, active Planner invocation may project direct sibling summaries. */
-export function createPlannerDependencySelection(head: RoleCallLedgerHead, call: RoleCallFrame): PlannerDependencySelection {
-  let sources: ReadonlyMap<string, SemanticCompactionSource> | undefined;
-  return Object.freeze({
-    role: "planner", head, call,
-    sourceMap() {
-      sources ??= new Map(projectSelectedDependencyResultSources(head, call).map(source => [source.sourceRef, source]));
-      return sources;
-    },
-  });
 }
 
 export function assertDependencyResultSource(params: Readonly<{
@@ -116,23 +102,21 @@ function requireSelectedDependencyResult(head: RoleCallLedgerHead, call: RoleCal
 
 /** Only the active role's bound SUPER projection may select dependency sources. */
 export function scanDependencyResultSources(
-  message: ChatMessage, overrides: ReadonlyMap<string, SemanticCompactionSource>, selection: DependencySelection,
+  message: ChatMessage, overrides: ReadonlyMap<string, SemanticCompactionSource>, selection: SuperWorkerCompactionSidecar,
 ): readonly SemanticCompactionSource[] {
-  const isPlanner = "role" in selection;
-  const carrier = isPlanner ? readPlannerDependencyCarrier(message, selection) : readWorkerDependencyCarrier(message);
+  const carrier = readWorkerDependencyCarrier(message);
   if (!carrier) return [];
-  const canonical = isPlanner ? selection.sourceMap() : overrides;
   const sources = new Map<string, SemanticCompactionSource>();
   function scan(dependency: JsonRecord, inherited: boolean) {
-    const source = requireVisibleDependencySource(dependency, canonical, inherited);
-    if (!isPlanner && !selection.sources.some((candidate) => candidate.sourceRef === source.sourceRef && candidate.content === source.content))
+    const source = requireVisibleDependencySource(dependency, overrides, inherited);
+    if (!selection.sources.some((candidate) => candidate.sourceRef === source.sourceRef && candidate.content === source.content))
       throw new CompactionSourceInvariantError("context_compaction_dependency_source_unselected", source.sourceRef);
     if (dependency.summaryProjection === undefined) sources.set(source.sourceRef, source);
   }
   for (const dependency of carrier.dependencies) {
     if (typeof dependency.resultRef !== "string") continue;
     scan(dependency, false);
-    if (!isPlanner) for (const row of inheritedRows(dependency, selection)) scan(row, true);
+    for (const row of inheritedRows(dependency, selection)) scan(row, true);
   }
   return [...sources.values()];
 }
@@ -140,18 +124,14 @@ export function scanDependencyResultSources(
 /** The digest stays in its existing checkpoint lane; the assignment retains a reference. */
 export function projectDependencyResultCheckpointMessage(
   message: ChatMessage, checkpoint: SemanticCompactionCheckpoint, overrides: ReadonlyMap<string, SemanticCompactionSource>,
-  selection: DependencySelection,
+  selection: SuperWorkerCompactionSidecar,
 ): ChatMessage | undefined {
-  const isPlanner = "role" in selection;
-  const carrier = isPlanner ? readPlannerDependencyCarrier(message, selection) : readWorkerDependencyCarrier(message);
+  const carrier = readWorkerDependencyCarrier(message);
   if (!carrier || message.role !== "user") return undefined;
-  const canonical = isPlanner ? selection.sourceMap() : overrides;
   const covered = new Map(checkpoint.sourceDigests.map((digest) => [digest.sourceRef, digest.sourceFingerprint]));
   let changed = false;
   function project(dependency: JsonRecord, inherited: boolean): JsonRecord {
-    const source = requireVisibleDependencySource(dependency, canonical, inherited);
-    if (isPlanner && dependency.summaryProjection !== undefined && asRecord(dependency.summaryProjection)?.scopeId !== checkpoint.scopeId)
-      throw new CompactionSourceInvariantError("context_compaction_dependency_projection_invalid", source.sourceRef);
+    const source = requireVisibleDependencySource(dependency, overrides, inherited);
     const fingerprint = covered.get(source.sourceRef);
     if (fingerprint === undefined && dependency.summaryProjection !== undefined)
       throw new CompactionSourceInvariantError("context_compaction_dependency_checkpoint_missing", source.sourceRef);
@@ -168,15 +148,12 @@ export function projectDependencyResultCheckpointMessage(
   const dependencyResults = carrier.dependencies.map((dependency) => {
     if (typeof dependency.resultRef !== "string") return dependency;
     const projected = project(dependency, false);
-    if (isPlanner) return projected;
     const inherited = inheritedRows(dependency, selection);
     if (!inherited.length) return projected;
     return { ...projected, inheritedReportEvidence: inherited.map((row) => project(row, true)) };
   });
   if (!changed) return undefined;
-  const updated = Object.freeze({ ...message, content: carrier.prefix + JSON.stringify({ ...carrier.record, dependencyResults }) });
-  if (isPlanner) bindProjectedPlannerDependencyAssignment(updated, selection);
-  return updated;
+  return Object.freeze({ ...message, content: carrier.prefix + JSON.stringify({ ...carrier.record, dependencyResults }) });
 }
 
 function inheritedRows(dependency: JsonRecord, sidecar: SuperWorkerCompactionSidecar): readonly JsonRecord[] {

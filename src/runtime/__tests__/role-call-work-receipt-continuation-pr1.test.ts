@@ -1,11 +1,11 @@
+import { createRoleCallReviewerVerdictReceipt } from "./support/legacy-reviewer-receipt.js";
 import { describe, expect, test } from "vitest";
 
 import {
-  createRoleCallReviewerVerdictReceipt,
   type CompletedRoleChildResult,
   type RoleChildReturnContext,
 } from "../orchestration/role-calls/index.js";
-import { buildPlannerChildContinuationPart } from "../steps/planner-decision/resume.js";
+import { buildPlannerCompletedChildMessages } from "../context/semantic-compaction/historical-planner-child.js";
 import { buildSupervisorContinuationPart } from "../steps/supervisor-decision/resume.js";
 
 const WORK_RECEIPT = Object.freeze({
@@ -117,15 +117,9 @@ describe("PR1 work-receipt continuations", () => {
     }
   });
 
-  test("keeps planner full and compact work receipts in the dedicated field", () => {
-    const part = buildPlannerChildContinuationPart({
-      resume: resumeWith([workerChild()]),
-      currentCallId: "call-root",
-      currentInvocationAttempt: 3,
-    });
-    if (!part.compactMessages) throw new Error("compact_messages_missing");
-
-    for (const messages of [part.messages, part.compactMessages]) {
+  test("historical Planner records retain dedicated work receipts in both formats", () => {
+    for (const compact of [false, true]) {
+      const messages = buildPlannerCompletedChildMessages(workerChild(), "call-root", compact);
       const workResult = resultFor(messages, "call-worker");
       expect(workResult.workReceipt).toEqual(WORK_RECEIPT);
       expect(workResult.workLineage).toEqual(WORK_LINEAGE);

@@ -10,6 +10,8 @@ import {
   readAgentSuccessCriteria,
   rejectAgentRecord,
   requireAgentFields,
+  requireAgentInteger,
+  requireSetupGreetingText,
   requireAgentText,
 } from "./record-validation.js";
 import { readAgentInvocationCommand } from "./invocation-validation.js";
@@ -20,6 +22,8 @@ const COMMAND_FIELDS: Readonly<
 > = {
   register_agent: ["kind", "agentId", "definition"],
   update_definition: ["kind", "agentId", "definition"],
+  record_setup_greeting: ["kind", "agentId", "agentRevision", "text"],
+  skip_agent_setup: ["kind", "agentId"],
   begin_agent_deletion: ["kind", "agentId"],
   finish_agent_deletion: ["kind", "agentId"],
   archive_agent: ["kind", "agentId"],
@@ -62,6 +66,10 @@ export function readAgentStateCommand(value: unknown): AgentStateCommand {
     requireAgentText(command.missionId, "command.missionId");
   if (Object.hasOwn(command, "reason"))
     requireAgentText(command.reason, "command.reason");
+  if (kind === "record_setup_greeting") {
+    requireAgentInteger(command.agentRevision, 1, "command.agentRevision");
+    requireSetupGreetingText(command.text);
+  }
   if (kind === "bind_session") {
     requireAgentText(command.sessionId, "command.sessionId");
     requireAgentText(command.purpose, "command.purpose");

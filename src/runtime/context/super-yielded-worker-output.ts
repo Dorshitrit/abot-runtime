@@ -9,6 +9,7 @@ import { matchesExecutionAdapterResultView } from "./execution-result-window.js"
 import { bindRequestToolResultsMessage, readBoundRequestToolResultsView } from "./request-tool-results-message-binding.js";
 import type { RequestToolResult } from "./request-tool-results.js";
 import type { HandoffRow } from "./super-result-handoff-copies.js";
+import { carrySupervisorReceiptCoverage } from "./super-write-summary-references.js";
 
 type DirectWorker = Readonly<{ row: HandoffRow; result: RoleCallResult }>;
 
@@ -39,7 +40,8 @@ export function projectYieldedWorkerOutput(
     remaining -= output.characters;
   }
   if (results.every((row, index) => row === packet.results[index])) return messages;
-  const projected = bindRequestToolResultsMessage(view, JSON.stringify({ ...packet, results }));
+  const updated = bindRequestToolResultsMessage(view, JSON.stringify({ ...packet, results }));
+  const projected = carrySupervisorReceiptCoverage(message, updated);
   return messages.map(candidate => candidate === message ? projected : candidate);
 }
 

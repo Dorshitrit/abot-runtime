@@ -1,4 +1,4 @@
-import type { AgentOnboarding } from "./agent-records.js";
+import type { AgentOnboarding, AgentRecord } from "./agent-records.js";
 
 const AGENT_FOCUS = Object.freeze({
   research: { purpose: "Research questions, compare options, and explain findings" },
@@ -34,4 +34,10 @@ export function buildAgentBasePrompt(name: string, draft: AgentOnboarding) {
     "Keep your own conversation context. Use only the shared memory and session evidence explicitly provided to you.",
     "These preferences define your role and communication. Work on the current user request or an accepted task delegated by ABot within existing permissions. They do not grant new tool access or permission to read other agents’ conversations. Shared memories are background, not new assignments.",
   ].filter(Boolean).join("\n\n");
+}
+
+export function canOfferAgentSetup(agent: AgentRecord) {
+  const choices = agent.definition.onboarding;
+  return agent.id !== "abot" && agent.status === "active" && choices && choices.role !== "custom" &&
+    !choices.notes.trim() && !choices.setupSkipped && agent.definition.basePrompt === buildAgentBasePrompt(agent.definition.name, choices);
 }

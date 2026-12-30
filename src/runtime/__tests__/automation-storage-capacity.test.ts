@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { CAPABILITY_RESULT_ENVELOPE_MAX_BYTES } from "../../capabilities/result-budget.js";
 import {
   commitInputObservation,
   MAX_INPUT_SNAPSHOT_BYTES,
   sourceBaselineMarker,
 } from "../automations/input-ledger.js";
 import {
+  automationStreamBudget,
   MAX_AUTOMATION_RESULT_BYTES,
   requireAutomationResultCapacity,
 } from "../automations/result-capacity.js";
@@ -103,6 +105,23 @@ describe("automation retained storage bounds", () => {
     expect(() => commitInputObservation({
       state, newFiles: [record("second", 1)],
     })).toThrow("automation_source_capacity_exceeded");
+  });
+
+  it("reserves receipts across concurrent steps and runs without counting finished work", () => {
+    const state = emptyAutomationJournalState();
+    const current = {
+      id: "one", automationId: "studio", definitionRevision: 1, revision: 1, inputIds: [],
+      nodes: [{ nodeId: "a", status: "running" }, { nodeId: "b", status: "pending" }],
+    } as const;
+    state.executions.push(current);
+    const envelope = CAPABILITY_RESULT_ENVELOPE_MAX_BYTES;
+    const limit = MAX_AUTOMATION_RESULT_BYTES;
+    expect(automationStreamBudget(state, "one", envelope, limit)).toBe(0);
+    expect(automationStreamBudget(state, "one", limit, 4 * envelope)).toBe(envelope);
+    state.executions.push({ ...current, id: "two" });
+    expect(automationStreamBudget(state, "one", limit, 3 * envelope)).toBe(0);
+    state.executions[1] = { ...current, id: "two", reportRef: "report" };
+    expect(automationStreamBudget(state, "one", limit, 4 * envelope)).toBe(envelope);
   });
 
   it("bounds total retained result bytes across separate runs", () => {

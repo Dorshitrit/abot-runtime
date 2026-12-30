@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 async function fixture(
-  plugins: RuntimePluginConfig = { allow: ["web", "system-probe"] },
+  plugins: RuntimePluginConfig = { allow: ["web", "local-search"] },
 ) {
   const rootDir = await mkdtemp(join(tmpdir(), "plugin-capability-controls-"));
   roots.push(rootDir);
@@ -87,6 +87,24 @@ function compiledCapabilityIds(
 }
 
 describe("individual plugin capability controls", () => {
+  test.each(["system-probe", "system_probe", "system-probe.system_probe"])(
+    "keeps a retired selector %s restrictive across an explicit tool selection",
+    async (selector) => {
+      const options = await fixture({ allow: [selector] });
+      const before = getRuntimePluginSnapshot(options);
+      expect(before.plugins.map((plugin) => plugin.id)).not.toContain("system-probe");
+      expect(before.selection.allow).toEqual([selector]);
+      expect(compiledCapabilityIds(options.rootDir, options.config.plugins)).toEqual([]);
+
+      await setRuntimePluginEnabled(options, {
+        pluginId: "local-search", capabilityId: "local_search", enabled: true,
+      });
+      const saved = JSON.parse(await readFile(options.configPath, "utf8"));
+      expect(saved.plugins.allow.sort()).toEqual(["local-search.local_search", selector]);
+      expect(compiledCapabilityIds(options.rootDir, saved.plugins)).toEqual(["local-search.local_search"]);
+    },
+  );
+
   test("disabling web_fetch preserves every sibling and other plugin, with canonical loader parity", async () => {
     const options = await fixture();
     const before = getRuntimePluginSnapshot(options);
@@ -183,7 +201,7 @@ describe("individual plugin capability controls", () => {
 
   test("restrictive allow is expanded by exactly one qualified capability", async () => {
     const options = await fixture({
-      allow: ["system-probe"],
+      allow: ["local-search"],
       deny: ["unrelated_rule"],
     });
     const before = getRuntimePluginSnapshot(options);
@@ -201,13 +219,13 @@ describe("individual plugin capability controls", () => {
       "web.web_fetch": true,
     });
     expect(result.selection.allow).toEqual([
-      "system-probe",
+      "local-search",
       "web.web_fetch",
     ]);
     expect(result.selection.deny).toEqual(["unrelated_rule"]);
     const saved = JSON.parse(await readFile(options.configPath, "utf8"));
     expect(compiledCapabilityIds(options.rootDir, saved.plugins)).toEqual([
-      "system-probe.system_probe",
+      "local-search.local_search",
       "web.web_fetch",
     ]);
   });
@@ -285,7 +303,7 @@ describe("individual plugin capability controls", () => {
     },
   );
 
-  test.each(["system_probe", "*", "__proto__"])(
+  test.each(["local_search", "*", "__proto__"])(
     "rejects capability outside exact manifest membership: %s",
     async (capabilityId) => {
       const options = await fixture();
@@ -308,7 +326,7 @@ describe("individual plugin capability controls", () => {
     });
     const manifest = JSON.parse(
       await readFile(
-        join(process.cwd(), "plugins", "system-probe", "plugin.json"),
+        join(process.cwd(), "plugins", "local-search", "plugin.json"),
         "utf8",
       ),
     );
@@ -341,7 +359,7 @@ describe("individual plugin capability controls", () => {
     const options = await fixture({ allow: ["*"] });
     const manifest = JSON.parse(
       await readFile(
-        join(process.cwd(), "plugins", "system-probe", "plugin.json"),
+        join(process.cwd(), "plugins", "local-search", "plugin.json"),
         "utf8",
       ),
     );

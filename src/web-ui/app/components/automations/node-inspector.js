@@ -5,7 +5,7 @@ import { readBindingFields, renderBindingFields } from "./binding-fields.js";
 import { hasConnectedAutomationResultInput } from "../../lib/automation-binding-producers.js";
 import { renderAutomationNodeDetails } from "./timeline.js";
 import { requiresFullPlus, standaloneAutomationOperations } from "./permission-selection.js";
-import { toolDisplayName } from "./tool-identity.js";
+import { toolDisplayName, unavailableAgentTools } from "./tool-identity.js";
 
 function sameOperation(left, right) {
   return left?.toolName === right?.toolName &&
@@ -68,17 +68,28 @@ function renderAgentToolOperation(item, configured, granted) {
   </div>`;
 }
 
+function renderUnavailableAgentTools(tools) {
+  if (!tools.length) return "";
+  return `<p class="automation-node-error">Restore these unavailable operations or mark them for removal and save this step before publishing.</p>
+    ${tools.map(({ operation, usage, index }) => {
+      const identity = `${operation.toolName} · ${operation.operationId} · v${operation.contractVersion}`;
+      return `<label class="automation-agent-operation-choice"><input type="checkbox" data-remove-unavailable="${index}">
+        <strong>Remove ${escapeHtml(identity)} · ${usage === "required" ? "Required" : "Optional"}</strong></label>`;
+    }).join("")}`;
+}
+
 function renderAgentTools(node, catalog) {
   const operations = Array.isArray(catalog?.grantableOperations)
     ? catalog.grantableOperations : catalog?.operations || [];
   const granted = new Set((catalog?.operations || []).map(operationIdentity));
   const configured = Array.isArray(node.tools) ? node.tools : [];
-  const unavailable = configured.filter((tool) => !operations.some((item) => sameOperation(item, tool.operation)));
+  const unavailable = unavailableAgentTools(node, catalog);
   const selectedCount = configured.length - unavailable.length;
   const groups = [...groupAgentTools(operations).entries()];
-  return `<fieldset class="automation-agent-tools" data-agent-tools data-unavailable-count="${unavailable.length}"${unavailable.length ? " data-unavailable=true" : ""}><legend>Agent tools</legend>
+  return `<fieldset class="automation-agent-tools" data-agent-tools><legend>Agent tools</legend>
+    ${renderUnavailableAgentTools(unavailable)}
     <p class="automation-muted">Choose the operations this agent may use. Access is confirmed when publishing.</p>
-    ${operations.length ? `<details class="automation-agent-tool-picker"><summary><span>Choose tool operations</span><strong data-agent-tool-count>${selectedCount} selected${unavailable.length ? ` · ${unavailable.length} unavailable` : ""}</strong></summary>
+    ${operations.length ? `<details class="automation-agent-tool-picker"><summary><span>Choose tool operations</span><strong data-agent-tool-count>${selectedCount} selected</strong></summary>
       <div class="automation-agent-tool-picker-body"><label class="automation-agent-tool-search">Search tools or operations<input type="search" data-agent-tool-search placeholder="Search by name" autocomplete="off"></label>
         <p class="automation-agent-tool-usage-help">Available: the agent may choose it. Required: it must complete successfully, or the step fails.</p>
         <div class="automation-agent-tool-groups">${groups.map(([pluginName, tools]) => `<section class="automation-agent-plugin" data-agent-plugin data-agent-search-name="${escapeHtml(`${catalogDisplayName(pluginName)} ${pluginName}`.toLocaleLowerCase())}"><h5>${escapeHtml(catalogDisplayName(pluginName))}</h5>
@@ -92,7 +103,6 @@ function renderAgentTools(node, catalog) {
           }).join("")}</section>`).join("")}</div>
         <p class="automation-muted" data-agent-tool-no-results hidden>No matching tools or operations.</p>
       </div></details>` : `<p class="automation-muted">No tools are configured for this automation.</p>`}
-    ${unavailable.length ? `<p class="automation-node-error">${unavailable.length} configured operation${unavailable.length === 1 ? " is" : "s are"} unavailable. Existing selections are preserved until you resolve them.</p>` : ""}
   </fieldset>`;
 }
 
@@ -100,7 +110,6 @@ export function updateAgentToolPicker(form) {
   const picker = form?.querySelector("[data-agent-tools]");
   if (!picker) return;
   const query = picker.querySelector("[data-agent-tool-search]")?.value.trim().toLocaleLowerCase() || "";
-  const unavailable = Number(picker.dataset.unavailableCount || 0);
   let totalSelected = 0;
   let visiblePlugins = 0;
   for (const plugin of picker.querySelectorAll("[data-agent-plugin]")) {
@@ -126,7 +135,7 @@ export function updateAgentToolPicker(form) {
     plugin.hidden = visibleTools === 0;
     if (!plugin.hidden) visiblePlugins += 1;
   }
-  picker.querySelector("[data-agent-tool-count]").textContent = `${totalSelected} selected${unavailable ? ` · ${unavailable} unavailable` : ""}`;
+  picker.querySelector("[data-agent-tool-count]").textContent = `${totalSelected} selected`;
   picker.querySelector("[data-agent-tool-no-results]").hidden = visiblePlugins > 0;
 }
 
@@ -196,18 +205,31 @@ export function renderAutomationNodeInspector(node, catalog, run = null, produce
   </form>`;
 }
 
-function selectedAgentTools(form, catalog) {
+function selectedAgentTools(form, node, catalog) {
   const available = Array.isArray(catalog?.grantableOperations)
     ? catalog.grantableOperations : catalog?.operations || [];
-  const result = [];
-  for (const checkbox of form.querySelectorAll("[data-agent-tool]:checked")) {
-    const operation = available.find((item) => operationIdentity(item) === checkbox.dataset.agentTool);
+  const operations = new Map(available.map((item) => [operationIdentity(item), item]));
+  const removed = new Set([...form.querySelectorAll("[data-remove-unavailable]")]
+    .filter((item) => item.checked).map((item) => item.dataset.removeUnavailable));
+  const selected = (node.tools || []).filter((tool, index) =>
+    !removed.has(String(index)) || operations.has(operationIdentity(tool.operation)));
+  const usages = new Map([...form.querySelectorAll("[data-tool-usage]")]
+    .map((item) => [item.dataset.toolUsage, item.value]));
+  for (const checkbox of form.querySelectorAll("[data-agent-tool]")) {
+    const key = checkbox.dataset.agentTool;
+    const operation = operations.get(key);
     if (!operation) continue;
-    const usage = [...form.querySelectorAll("[data-tool-usage]")]
-      .find((item) => item.dataset.toolUsage === checkbox.dataset.agentTool)?.value || "available";
-    result.push({ operation: { toolName: operation.toolName, operationId: operation.operationId, contractVersion: operation.contractVersion }, usage });
+    const index = selected.findIndex((tool) => sameOperation(tool.operation, operation));
+    if (!checkbox.checked) {
+      if (index >= 0) selected.splice(index, 1);
+      continue;
+    }
+    const { toolName, operationId, contractVersion } = operation;
+    const choice = { operation: { toolName, operationId, contractVersion }, usage: usages.get(key) || "available" };
+    if (index >= 0) selected[index] = choice;
+    else selected.push(choice);
   }
-  return result;
+  return selected;
 }
 
 export function readAutomationNodePatch(form, node, catalog) {
@@ -238,8 +260,7 @@ export function readAutomationNodePatch(form, node, catalog) {
       catch { throw new Error("Enter valid JSON acceptance checks."); }
       if (!Array.isArray(patch.acceptance)) throw new Error("Acceptance checks must be a JSON array.");
     } else if (node.acceptance?.length) patch.acceptance = [];
-    if (!form.querySelector("[data-agent-tools][data-unavailable]"))
-      patch.tools = selectedAgentTools(form, catalog);
+    patch.tools = selectedAgentTools(form, node, catalog);
   }
   if (node.kind === "tool") {
     const identity = String(fields.get("toolOperation") || "");

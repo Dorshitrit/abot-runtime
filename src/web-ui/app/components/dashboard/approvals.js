@@ -29,6 +29,54 @@ function approvalConversationTitle(approval, sessions = []) {
   return textOf(session?.displayName || session?.title || approval.sessionId);
 }
 
+function isolatedText(documentRoot, text) {
+  const label = documentRoot.createElement("bdi");
+  label.setAttribute("dir", "auto");
+  label.textContent = text;
+  return label;
+}
+
+// Keep the request and its origin visible even when the user folds the
+// recorded inputs. The shared card still owns all evidence and decisions.
+function groupApprovalContext(card, conversation, documentRoot) {
+  const header = card.querySelector(".approval-message-header");
+  const tool = header.querySelector(".approval-message-title");
+  const details = card.querySelector(".approval-message-explanation");
+  const intent = details.querySelector(".approval-message-detail");
+  intent.remove();
+  intent.removeAttribute("dir");
+  intent.className = "home-approval-intent";
+  intent.replaceChildren(isolatedText(documentRoot, intent.textContent));
+  tool.replaceChildren(isolatedText(documentRoot, tool.textContent));
+  const label = documentRoot.createElement("span");
+  label.className = "home-approval-label";
+  label.innerHTML = dashboardIcon("shield");
+  const caption = documentRoot.createElement("span");
+  caption.textContent = "Approval required";
+  label.appendChild(caption);
+  const origin = documentRoot.createElement("div");
+  origin.className = "home-approval-origin";
+  origin.append(tool, conversation);
+  header.replaceChildren(label, intent, origin);
+
+  // Use the live controls in keyboard order, with the primary action last.
+  const actions = card.querySelector(".tool-approval-actions");
+  const [approve, reject, withMessage] = actions.children;
+  actions.replaceChildren(withMessage, reject, approve);
+  const evidence = card.querySelector(".conversation-tool-panels");
+  if (!evidence) {
+    // The missing-input notice is already the entire contents of the section.
+    const notice = details.querySelector(".approval-message-detail");
+    notice.remove();
+    notice.textContent = "Input details not recorded";
+    origin.appendChild(notice);
+    details.remove();
+    return;
+  }
+  evidence.remove();
+  details.appendChild(evidence);
+}
+
 function createHomeApproval(view, approval, title) {
   const { root, documentRoot } = view;
   const section = documentRoot.createElement("section");
@@ -39,8 +87,7 @@ function createHomeApproval(view, approval, title) {
   conversation.dataset.dashboardAction = "conversation";
   conversation.dataset.sessionId = approval.sessionId;
   conversation.dataset.requestId = approval.requestId;
-  conversation.dir = "auto";
-  conversation.textContent = title;
+  conversation.appendChild(isolatedText(documentRoot, title));
   const event = {
     ...approval.event,
     summary: formatEventDetail(approval.event),
@@ -58,7 +105,7 @@ function createHomeApproval(view, approval, title) {
       return view.onDecision(approval, approved, reason);
     },
   });
-  card.querySelector(".approval-message-header").appendChild(conversation);
+  groupApprovalContext(card, conversation, documentRoot);
   section.appendChild(card);
   return section;
 }
@@ -127,6 +174,7 @@ function selectedCard(view, approval) {
 function showSelection(view) {
   const { index, approvals, root, position } = view;
   const count = approvals.length;
+  view.header.hidden = count === 1;
   view.pager.hidden = count < 2;
   view.previous.disabled = index === 0;
   view.next.disabled = index >= count - 1;

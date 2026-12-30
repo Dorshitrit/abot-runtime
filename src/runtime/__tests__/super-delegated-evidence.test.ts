@@ -1,14 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import type { ModelGatewayClient } from "../ports.js";
-import { projectRequestToolResults } from "../context/request-tool-results.js";
-import { dependencyResultSourceRef } from "../context/semantic-compaction/super-dependency-result-source.js";
 import { captureRoleCallLedgerCheckpoint, restoreRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import { projectRoleCallDependencyResults } from "../orchestration/role-calls/index.js";
 import { runRequestRunner } from "../request/runner.js";
-import { runPlannerDecision } from "../steps/planner-decision/run.js";
-import { runWorkerDecision } from "../steps/worker-decision/run.js";
-import { compactFact, EXCLUDED, plannerDependencyFixture, SOURCE_BODY } from "./support/planner-dependency-compaction-fixture.js";
+import { plannerDependencyFixture } from "./support/planner-dependency-compaction-fixture.js";
 import { commitDependencyCommand } from "./support/super-dependency-observation-fixture.js";
 import { createInvalidOutputRequest, readInvalidOutputCapsules, type InvalidOutputModelInput } from "./support/invalid-output-request.js";
 import { createTestRequestExecutionScope } from "./support/request-execution-scope.js";
@@ -26,9 +22,8 @@ const facts = ["Instrument reading 3175-K.", "Reference sample 6042-Y."];
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
-test("Planner Workers receive assigned upstream evidence once, alongside preceding plan items", async () => {
+test("Planned Workers receive assigned upstream evidence once, alongside preceding plan items", async () => {
   const workers: InvalidOutputModelInput[] = [];
-  const planners: InvalidOutputModelInput[] = [];
   const supervisors: InvalidOutputModelInput[] = [];
   let next = 0;
   const execute = vi.fn(async () => ({
@@ -44,19 +39,12 @@ test("Planner Workers receive assigned upstream evidence once, alongside precedi
         ...(supervisors.length === 1 ? { acknowledgement: "I will check the measurements." } : {}),
       });
       if (supervisors.length === 3) return reply({
-        action: "invoke_role", roleId: "planner", objective: "Compare both measurements.",
-      });
-      return reply({ action: "respond" });
-    }
-    if (input.modelStep === "planner.decision") {
-      planners.push(input);
-      if (planners.length === 1) return reply({
-        action: "invoke_role", roleId: "worker", plan: { summary: "Compare and verify.", items: [
+        action: "create_plan", plan: { summary: "Compare and verify.", items: [
           { workerCapabilityScope, title: "Compare", objective: "Compare the two readings." },
           { workerCapabilityScope, title: "Verify", objective: "Verify the comparison." },
         ] },
       });
-      return reply({ action: "return_result", result: "Comparison complete." });
+      return reply({ action: "respond" });
     }
     if (input.modelStep === "worker.decision") {
       workers.push(input);
@@ -77,10 +65,13 @@ test("Planner Workers receive assigned upstream evidence once, alongside precedi
   const result = await runRequestRunner(request);
   expect(result.output).toBe("Done.");
   expect(execute).toHaveBeenCalledTimes(2);
-  expect(planners).toHaveLength(2);
+  expect(supervisors).toHaveLength(4);
+  expect(invoke.mock.calls.some(([input]) => input.modelStep === "planner.decision")).toBe(false);
   expect(workers).toHaveLength(6);
   const children = readInvalidOutputCapsules(supervisors[2]!, "runtime_child_result");
-  const assigned = readInvalidOutputCapsules(planners[0]!, "runtime_planner_assignment")[0]!.dependencyResults;
+  const returned = readInvalidOutputCapsules(supervisors[3]!, "runtime_child_result");
+  expect(returned.map(child => child.resultRef)).toEqual(["result-1", "result-2", "result-3", "result-4"]);
+  const assigned = returned.slice(0, 2);
   for (const rows of [children, assigned]) {
     expect(rows).toHaveLength(2);
     for (const [i, row] of rows.entries()) {
@@ -97,24 +88,40 @@ test("Planner Workers receive assigned upstream evidence once, alongside precedi
       .filter(packet => packet.source === "previous_worker");
     expect(previous.length).toBeGreaterThanOrEqual(2);
     const dependencies = [...previous.flatMap(packet => packet.dependencyResults), ...(assignment.dependencyResults ?? [])];
+    expect(dependencies.every(row => !("producerObjective" in row))).toBe(true);
+    expect(assignment.objective).toBe(index === 0 ? "Compare the two readings." : "Verify the comparison.");
+    if (index === 1) {
+      const comparison = JSON.parse(dependencies[2].summary);
+      expect(comparison).not.toHaveProperty("assessment");
+      expect(comparison.modelFindings).toMatchObject({ authority: "reference_data", text: "Assessment 5 complete." });
+      expect(comparison.ownExecution.settledExecutionCount).toBe(0);
+    }
     expect(dependencies.map(row => row.resultRef))
       .toEqual(index === 0 ? ["result-1", "result-2"] : ["result-1", "result-2", "result-3"]);
     for (const [i, fact] of facts.entries()) {
       const packet = previous[i]!;
       const [producer] = packet.dependencyResults;
-      expect(producer.producerCallId).toBe(assigned[i].producerCallId);
-      expect(producer.summary).toEqual(assigned[i].summary);
+      expect(producer.producerCallId).toBe(assigned[i]!.childCallId);
+      // The Supervisor places the execution counts and their meaning after the report.
+      const child = assigned[i]!;
+      const report = JSON.parse(child.summary);
+      const { presenceEffect, ...counts } = child.childOwnExecution;
+      expect(presenceEffect).toEqual(expect.any(String));
+      expect(report.ownExecution).toEqual(counts);
+      const { assessment, presenceEffect: _explanation, ...execution } = report;
+      const prior = JSON.parse(producer.summary);
+      expect(prior).toEqual({ ...execution, presenceEffect: expect.any(String) });
+      expect(JSON.stringify(input.messages)).not.toContain(assessment.established);
       expect(producer.evidence).not.toHaveProperty("requestToolResults");
-      expect(packet.results).toEqual(assigned[i].evidence.requestToolResults.results);
+      expect(packet.results).toEqual(assigned[i]!.evidence.requestToolResults.results);
       expect(assignment.objective).not.toContain(fact);
       expect(JSON.stringify(input.messages).split(fact)).toHaveLength(2);
     }
   }
 });
 
-test("a Planner delegates its compacted inputs without reopening raw reports or importing another sibling", async () => {
-  const f = await plannerDependencyFixture();
-  await runPlannerDecision(f.request, f.options);
+test("a historical Planner's nested Worker remains bound to its selected inputs on ledger restore", async () => {
+  const f = await plannerDependencyFixture({ historicalPlanner: true });
   const objective = "Verify the observations.";
   const open = { authority: "active_role", type: "open_child", callerCallId: f.call.callId, roleId: "worker", objective,
     plannerPlan: { mode: "declare", plan: { summary: objective, items: [{ title: "Verify", objective }] }, selectedItemIndexes: [0] },
@@ -125,20 +132,11 @@ test("a Planner delegates its compacted inputs without reopening raw reports or 
   await commitDependencyCommand(ledger, { ...open, dependencyResultRefs: f.call.dependencyResultRefs });
   const head = ledger.current();
   const call = head.state.calls.at(-1)!;
-  const before = f.invoke.mock.calls.length;
-  await runWorkerDecision(f.request, {
-    call, requestToolResults: projectRequestToolResults({ ledger, head, callId: call.callId, modelStep: "worker.decision" }),
-    capabilitySource: { ledger, head, binding: Object.freeze({ requestId: f.request.requestId, ledger,
-      callId: call.callId, invocationAttempt: call.activationCount, capabilities: Object.freeze([]) }) },
-  });
-  const calls = f.invoke.mock.calls.slice(before);
-  expect(calls.map(([input]) => input.modelStep)).toEqual(["worker.decision"]);
-  const messages = JSON.stringify(calls[0]![0].messages);
-  expect(messages).not.toContain(EXCLUDED);
-  expect(messages).not.toContain(SOURCE_BODY);
-  for (const selected of f.selected.filter(item => item.outcome === "completed"))
-    expect(messages.split(compactFact(dependencyResultSourceRef(selected.resultRef)))).toHaveLength(2);
-
+  const dependencies = projectRoleCallDependencyResults(head, call);
+  expect(dependencies.map(row => row.resultRef)).toEqual(f.call.dependencyResultRefs);
+  expect(dependencies.map(row => row.summary)).toEqual(f.selected.map(row => row.summary));
+  expect(dependencies.map(row => row.producerCallId)).toEqual(f.selected.map(row => row.producerCallId));
+  expect(dependencies.map(row => row.resultRef)).not.toContain(f.excluded.resultRef);
   await commitDependencyCommand(ledger, { authority: "active_role", type: "begin_capability_execution", callId: call.callId,
     invocationAttempt: 1, capabilityId: "verify", declaredEffect: "observation", intent: objective, controlsJson: "{}" });
   const checkpoint = JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(ledger)));

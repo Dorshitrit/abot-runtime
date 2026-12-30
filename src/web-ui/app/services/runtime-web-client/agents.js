@@ -9,6 +9,8 @@ export function createAgentRequests({ requestApi, getEnvironmentId, getConfig })
   return {
     supportsAgents,
     previewAgentAuthoring: (input, environmentId) => post(path("authoring", "/preview", environmentId), input),
+    suggestAgentSetup: (id, input, environmentId) => post(path(id, "/setup/suggest", environmentId), input),
+    finishAgentSetup: (id, input, environmentId) => post(path(id, "/setup/finish", environmentId), input),
     listAgents: (environmentId) => request(path("", "", environmentId)),
     getAgent: (id, environmentId) => request(path(id, "", environmentId)),
     readAgentReplies: (id, through, environmentId) => post(path(id, "/read", environmentId), { through }),

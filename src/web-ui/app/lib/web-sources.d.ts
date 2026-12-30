@@ -20,6 +20,7 @@ export type WebSourcesReceipt = {
   omittedSourceCount?: number;
 };
 export type ConversationSourcesGroup = WebSourcesReceipt & {
+  tool?: string;
   id: string;
   callId: string;
 };

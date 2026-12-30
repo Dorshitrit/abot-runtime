@@ -2,6 +2,7 @@ import type {
   RoleCallFrame,
   RoleCallLedgerHead,
 } from "../role-calls/contracts.js";
+import { isSupervisorPlanOwner } from "../role-calls/supervisor-plan.js";
 import { projectRoleCallDependencyResults } from "../role-calls/dependency-results.js";
 import type { WorkerCapabilityAssignmentProvenance } from "./contracts.js";
 
@@ -40,7 +41,7 @@ export type WorkerCapabilityPlannerItemBinding = Readonly<{
   workerCallId: string;
 }>;
 
-/** Resolves one direct Planner-item binding from the canonical ledger head. */
+/** Resolves one direct plan-item binding from the canonical ledger head. */
 export function projectWorkerCapabilityPlannerItemBinding(
   head: RoleCallLedgerHead,
   call: RoleCallFrame,
@@ -59,7 +60,8 @@ export function projectWorkerCapabilityPlannerItemBinding(
   if (!parent || parent.depth !== call.depth - 1) {
     throw new Error("worker_assignment_provenance_parent_invalid");
   }
-  if (parent.roleId !== "planner") return undefined;
+  const rootOwner = isSupervisorPlanOwner(head.state, parent, head.policy);
+  if (parent.roleId !== "planner" && !rootOwner) return undefined;
 
   const plan = head.state.plans.find(
     ({ definition }) => definition.plannerCallId === parent.callId,
@@ -67,10 +69,9 @@ export function projectWorkerCapabilityPlannerItemBinding(
   const boundItems = plan?.itemStates.filter(
     ({ childCallId }) => childCallId === call.callId,
   );
-  if (!plan || !boundItems) {
-    throw new Error("worker_assignment_provenance_plan_binding_invalid");
-  }
-  if (boundItems.length !== 1) {
+  // A Supervisor can also invoke unplanned Workers before and after its plan.
+  if (rootOwner && !boundItems?.length) return undefined;
+  if (!plan || boundItems?.length !== 1) {
     throw new Error("worker_assignment_provenance_plan_binding_invalid");
   }
   return Object.freeze({
@@ -81,7 +82,7 @@ export function projectWorkerCapabilityPlannerItemBinding(
   });
 }
 
-/** Projects the canonical proof that one Worker owns one bound Planner item. */
+/** Projects the canonical proof that one Worker owns one bound plan item. */
 export function projectWorkerCapabilityAssignmentProvenance(
   params: Readonly<{
     head: RoleCallLedgerHead;
@@ -171,7 +172,7 @@ export function projectWorkerRequestSourceProjection(
 
 /**
  * Resolves only successful artifact references produced by the exact direct
- * sibling results canonically attached to one Planner-bound Worker.
+ * sibling results canonically attached to one plan-bound Worker.
  */
 export function projectWorkerCapabilityDependencyArtifactReceipts(
   provenance: WorkerCapabilityAssignmentProvenance | undefined,

@@ -57,7 +57,7 @@ describe("SPARK workspace status without duplicate proposal surfaces", () => {
     expectNoProposalSurface(f);
     for (const view of [f.homeRoot, f.learningRoot]) {
       expect(view.querySelector("[data-agent-proactive]")?.textContent).toContain("Enabled");
-      expect(view.querySelector("[data-agent-collection]")?.textContent).toBe(view === f.homeRoot ? "Collection stopped" : "Stopped");
+      expect(view.querySelector("[data-agent-collection]")?.textContent).toBe("Stopped");
       expect(view.querySelector("[data-coworker-agent]")?.dataset.agentMode).toBe("waiting");
     }
     f.homeRoot.querySelector("[data-learning-open]")!.dispatch("click");

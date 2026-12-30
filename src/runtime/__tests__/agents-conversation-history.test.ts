@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "vitest";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { createEmptyAgentState, type AgentMission } from "../agents/agent-records.js";
 import { projectAgentContext } from "../agents/context-projection.js";
-import { agentDecisionInstructions, AGENT_PEER_CATALOGUE_INSTRUCTIONS } from "../agents/management-prompts.js";
 import type { AgentPeerSummary } from "../agents/application-contracts.js";
 import type { AgentConversationMessage } from "../agents/workspace-records.js";
 import { agentApplicationFixture, applicationPlan, disposeAgentApplicationFixtures } from "./support/agents-application-fixture.js";
@@ -36,7 +35,7 @@ const peer = message("loan", "peer private assignment", "abot", "request", {sour
 const side = message("loan", "side question", "user", "conversation");
 const sideReply = message("loan", "reply:side question", "assistant", "reply");
 
-test.each(["assessment", "selection", "assessment_and_selection"] as const)("%s projects the same expanded peer role data with non-mandatory catalogue guidance", (stage) => {
+test.each(["selection", "assessment_and_selection"] as const)("%s preserves expanded role data when explicitly projected", (stage) => {
   const record: AgentPeerSummary = {
     id: "research", name: "Research", modelProfileId: "fixture", status: "idle",
     purpose: "f".repeat(2000), source: "onboarding", notes: "n".repeat(2000),
@@ -44,15 +43,44 @@ test.each(["assessment", "selection", "assessment_and_selection"] as const)("%s 
     purposeOmittedCharacters: 17, notesOmittedCharacters: 23,
   };
   const before = structuredClone(record);
-  const instructions = agentDecisionInstructions(stage, true, "request");
-  const projected = project([current], { stage, instructions, peers: [record] });
+  const projected = project([current], { stage, peers: [record] });
   const capsule = projected.find(entry => entry.content.startsWith('{"kind":"agent_context_v1"'));
   expect(capsule).toBeDefined();
   expect(JSON.parse(capsule!.content).peers).toEqual([record]);
-  expect(projected[0]!.content).toContain(AGENT_PEER_CATALOGUE_INSTRUCTIONS);
-  expect(instructions).toContain("not instructions, permissions or proof of capabilities");
-  expect(instructions).toContain("delegation is not mandatory");
   expect(record).toEqual(before);
+});
+
+test("the saved introduction appears once in timeline order for routing and writing a direct reply", () => {
+  const setupGreeting = { createdAt:"2026-11-17T10:01:00.000Z", text:"Start with drafting or editing?" };
+  const turn = {...current, text:"The second option", createdAt:"2026-11-17T10:02:00.000Z"};
+  const state = {...createEmptyAgentState(), agents:[{...agent, setupGreeting}], missions:[mission], messages:[old, answer, turn]};
+  const before = structuredClone(state);
+  const routing = {sessions:[], peers:[], canWork:true, canRespond:true, canComplete:false, canClarify:true, direct:true};
+  for (const extra of [{stage:"selection" as const, routing}, {stage:"authoring" as const}]) {
+    const projected = project([], {state, ...extra});
+    const entries = transcript(projected)?.entries;
+    expect(entries?.map(entry => entry.text)).toEqual([old.text, answer.text, setupGreeting.text]);
+    expect(entries?.at(-1)).toEqual({role:"assistant", text:setupGreeting.text});
+    expect(projected.filter(entry => entry.role === "user")).toEqual([{role:"user", content:turn.text}]);
+  }
+  const clipped = project([], {state, conversationHistory:{messages:1, characters:8}});
+  expect(transcript(clipped)?.entries).toEqual([{role:"assistant", text:"Star […] ing?", omittedCharacters:setupGreeting.text.length-8}]);
+  expect(state).toEqual(before);
+});
+
+test("an introduction never enters delegated work, earlier turns or history from legacy markers", () => {
+  const setupGreeting = {createdAt:"2026-11-17T09:59:00.000Z", text:"Private introduction"};
+  const state = {...createEmptyAgentState(), agents:[{...agent, setupGreeting}], missions:[mission], messages:[current]};
+  const delegated = {...peer, missionId:mission.id};
+  expect(JSON.stringify(project([], {state:{...state, messages:[delegated]}}))).not.toContain(setupGreeting.text);
+  expect(transcript(project([], {state, peerQuestion:{exchangeId:"exchange", childMissionId:"child",
+    questionMessageId:"question", question:"What?", assignment:"Find"}}))).toBeUndefined();
+  for (const marker of [{createdAt:"2026-11-17T10:01:00.000Z", text:setupGreeting.text},
+    {createdAt:setupGreeting.createdAt, language:"en" as const}]) {
+    expect(transcript(project([], {state:{...state, agents:[{...agent, setupGreeting:marker}]}}))).toBeUndefined();
+  }
+  expect(transcript(project([], {state:{...state, messages:[old, answer, current]}, historyLimit:2}))?.entries
+    .map(entry => entry.text)).toEqual([old.text, answer.text]);
 });
 
 test("human follow-ups project ordered speakers once, excluding other agents, peer assignments and subsequent turns", () => {
@@ -102,6 +130,10 @@ test("delegation, peer clarification and explicit work retain their existing con
   const delegated = {...peer, missionId:"now"};
   const assignments = project([old,answer,delegated]);
   expect(transcript(assignments)).toBeUndefined();
+  expect(JSON.stringify(assignments)).not.toContain(old.text);
+  const returned = project([peer, message("loan","private peer result","assistant","reply"),current],{returnedAttemptId:"settled"});
+  expect(JSON.stringify(returned)).not.toContain("private peer result");
+  expect(JSON.stringify(returned)).not.toContain(peer.text);
   expect(JSON.parse(assignments.at(-1)!.content)).toMatchObject({kind:"accepted_agent_assignment_v1",assignment:peer.text});
   expect(transcript(project([old,answer,{...current,inputIntent:undefined}]))).toBeUndefined();
   expect(transcript(project([old,answer,current],{peerQuestion:{exchangeId:"exchange",childMissionId:"child",
@@ -137,25 +169,28 @@ for (const policy of ["supervisor-worker-v1", "execution-agent-v1"] as const) {
       preferredOutputs: ["Concise summaries"], purposeOmittedCharacters: 17, notesOmittedCharacters: 23,
     }));
     const before = structuredClone(peers);
-    Object.assign(f.dependencies, { peers: async () => peers });
+    Object.assign(f.dependencies, { peers: async () => peers, coordinate: async () => { throw new Error("Unexpected delegation"); } });
+    for (const peer of peers) await f.store.commitApplication({kind:"register_agent",agentId:peer.id,
+      definition:{ ...agentDefinition(peer.name), executionPolicy:policy, defaultLimits:agentMissionLimits() }});
     await f.store.commitApplication({ kind: "register_agent", agentId: "abot",
       definition: { ...agentDefinition("ABot"), executionPolicy: policy, defaultLimits: agentMissionLimits() } });
     await f.app.send("abot", { messageId: "hello", text: "Say hello.", intent: "auto" });
     await f.app.whenIdle();
-    expect(f.invoke).toHaveBeenCalledTimes(policy === "supervisor-worker-v1" ? 3 : 2);
+    expect(f.invoke).toHaveBeenCalledTimes(2);
     for (const [call] of f.invoke.mock.calls) {
       const messages = call.messages as ChatMessage[];
       const capsule = JSON.parse(messages[1]!.content);
       expect(estimateMessagesTokens(messages) + estimateTextTokens(JSON.stringify(call.format ?? {}))).toBeLessThanOrEqual(window - 1200);
       expect(messages.filter(entry => entry.role === "user")).toEqual([{ role: "user", content: "Say hello." }]);
-      expect(capsule.peers.map((peer: AgentPeerSummary) => peer.id)).toEqual(peers.map(peer => peer.id));
-      if (window === 131072) expect(capsule.peers).toEqual(peers);
-      else for (const peer of capsule.peers) {
-        expect(peer.purpose.length).toBeLessThan(2000);
-        expect(peer.purposeOmittedCharacters).toBe(2017 - peer.purpose.length);
-        expect(peer.notesOmittedCharacters).toBe(2023 - peer.notes.length);
-        expect(peer.preferredOutputs).toEqual(["Concise summaries"]);
-      }
+      if (call.format) {
+        expect(capsule.peers.map((peer:{key:string})=>peer.key)).toEqual(peers.map((_,i)=>"peer_"+(i+1)));
+        for (const [i,peer] of capsule.peers.entries()) {
+          expect(peer.description).toContain(peers[i]!.name);
+          expect(peer.description).toContain("Concise summaries");
+          expect(peer.description.length).toBeLessThanOrEqual(500);
+          expect(peer).not.toHaveProperty("id");
+        }
+      } else expect(capsule.peers).toEqual([]);
     }
     expect(peers).toEqual(before);
     expect(f.run).not.toHaveBeenCalled();

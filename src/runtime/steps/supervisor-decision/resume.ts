@@ -1,3 +1,5 @@
+import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
+import { projectRetiredWorkerPlanItems } from "../worker-plan/retired-work.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { projectChildOwnExecutionClosing } from "../../context/child-own-execution-closing.js";
 import type { RequestContextPinnedPart } from "../../context/request-context-contracts.js";
@@ -18,6 +20,7 @@ import {
 
 type SupervisorContinuationParams = Readonly<{
   resume: SupervisorResumeContext;
+  plannedChildren?: ReadonlySet<string>;
   currentCallId: string;
   currentInvocationAttempt: number;
 }>;
@@ -29,6 +32,21 @@ export function hasSupervisorWorkerSteeringHandoff(
   const child = validateSupervisorContinuation(params);
   validateCompletedChild(child, params.currentCallId);
   return child.roleId === "worker" && child.outcome === "yielded";
+}
+
+/** A later direct Worker may also yield. Never reuse a previous plan's remainder for it. */
+export function projectSupervisorRetiredPlanMessages(
+  head?: RoleCallLedgerHead,
+  resume?: SupervisorResumeContext,
+): readonly ChatMessage[] {
+  if (!head || !resume || head.state.rootCallId !== resume.callerCallId) return [];
+  const root = head.state.calls.find(call => call.callId === resume.callerCallId);
+  if (!root || root.childCallIds.at(-1) !== resume.returnedChildCallId) return [];
+  const returned = resume.completedChildren.find(child => child.childCallId === resume.returnedChildCallId);
+  if (returned?.outcome !== "yielded") return [];
+  const retired = projectRetiredWorkerPlanItems(head, root);
+  if (!retired || retired.steeringVersion !== returned.steeringVersion) return [];
+  return [markInvocationContextMessage({ role: "system", content: JSON.stringify(retired) })];
 }
 
 /** Rebuild root-owned source returns after reads or capability continuations. */
@@ -61,17 +79,6 @@ export function projectCompletedSupervisorChildHistory(
   };
 }
 
-export function buildSupervisorContinuationMessages(
-  params: SupervisorContinuationParams,
-): readonly ChatMessage[] {
-  validateSupervisorContinuation(params);
-  return Object.freeze(
-    params.resume.completedChildren.flatMap((child) =>
-      buildCompletedChildMessages(child, params.currentCallId),
-    ),
-  );
-}
-
 export function buildSupervisorContinuationPart(
   params: SupervisorContinuationParams,
 ): RequestContextPinnedPart {
@@ -87,7 +94,7 @@ export function buildSupervisorContinuationPart(
     retention: "compactable",
     messages: Object.freeze(
       params.resume.completedChildren.flatMap((child) =>
-        buildCompletedChildMessages(child, params.currentCallId),
+        buildCompletedChildMessages(child, params.currentCallId, params.plannedChildren),
       ),
     ),
     compactMessages: Object.freeze(
@@ -109,7 +116,7 @@ export function buildSupervisorChildContinuationParts(
         sourceRef: `supervisor-child:${params.currentCallId}:${child.resultRef}`,
         category: "role_continuation" as const,
         retention: "compactable" as const,
-        messages: buildCompletedChildMessages(child, params.currentCallId),
+        messages: buildCompletedChildMessages(child, params.currentCallId, params.plannedChildren),
         compactMessages: Object.freeze([
           buildCompactCompletedChildMessage(child, params.currentCallId),
         ]),
@@ -145,7 +152,13 @@ function validateSupervisorContinuation(
 function buildCompletedChildMessages(
   child: CompletedRoleChildResult,
   currentCallId: string,
+  plannedChildren?: ReadonlySet<string>,
 ): readonly ChatMessage[] {
+  // Runtime dispatched these items. Preserve the objective with its receipt
+  // instead of inventing an assistant delegation for each Worker.
+  if (child.roleId === "worker" && plannedChildren?.has(child.childCallId)) {
+    return Object.freeze([buildCompactCompletedChildMessage(child, currentCallId)]);
+  }
   validateCompletedChild(child, currentCallId);
   return Object.freeze([
     Object.freeze({

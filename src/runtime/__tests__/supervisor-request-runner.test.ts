@@ -11,6 +11,7 @@ import { createKnowledgeSkillsToolModule } from "../capabilities/knowledge-skill
 import { fixtureFileWriter } from "./support/file-output-handler-fixture.js";
 import { directRespondText } from "./support/supervisor-direct-respond.js";
 import { expectDirectDelegation } from "./support/supervisor-delegation-events.js";
+import { plannedTask } from "./support/supervisor-planned-task.js";
 import { modelPolicy, runnerConfig } from "./support/supervisor-runner-model-phases.js";
 import type {
   ModelGatewayClient,
@@ -54,17 +55,14 @@ import {
   createRequestSteeringInbox,
   REQUEST_STEERING_MESSAGE_KIND,
 } from "../request/request-steering.js";
-import {
-  runSupervisorRootExecution,
-  SUPERVISOR_ROOT_CONTRACT,
-} from "../request/supervisor-root-execution.js";
+import { runRootExecutionKernel } from "../request/root-execution-kernel.js";
+import { SUPERVISOR_ROOT_CONTRACT } from "../request/supervisor-root-execution.js";
 import { createRequestWorkerCapabilityProvider } from "../request/worker-capability-composition.js";
 import {
   CAPABILITY_CONTROLS_MODEL_STEP,
   WORKER_CAPABILITY_RAW_PAYLOAD_MODEL_STEP,
 } from "../orchestration/worker-capabilities/index.js";
-import { PLANNER_DECISION_MODEL_STEP } from "../steps/planner-decision/index.js";
-import { REVIEWER_DECISION_MODEL_STEP } from "../steps/reviewer-decision/index.js";
+import { readInvalidOutputCapsules } from "./support/invalid-output-request.js";
 import { SUPERVISOR_DECISION_MODEL_STEP } from "../steps/supervisor-decision/index.js";
 import { SUPERVISOR_RESPONSE_MODEL_STEP } from "../steps/supervisor-response/index.js";
 import {
@@ -366,7 +364,7 @@ describe("Supervisor-root request runner slice", () => {
     ).toEqual({ ok: false, reason: "request_not_active" });
   });
 
-  test("preserves the exact project objective without a directory selection in Planner routing", async () => {
+  test("preserves the exact project objective without a directory selection in Supervisor plan routing", async () => {
     const plannerObjective = `Complete the existing project in ${PROJECT_PATH}, including its implementation, connectivity, data, and functionality.`;
     const plannerResult = "The exact project outcome is complete.";
     let invocationIndex = 0;
@@ -376,41 +374,27 @@ describe("Supervisor-root request runner slice", () => {
         case 1: {
           expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
           const routing = {
-            action: "invoke_role" as const,
-            roleId: "planner" as const,
-            objective: plannerObjective,
+            ...plannedTask(plannerObjective),
             acknowledgement: REQUEST_ACKNOWLEDGEMENT,
           };
           expect(routing).not.toHaveProperty("workingDirectory");
           return { text: encodeDecision(routing), meta: {} };
         }
         case 2: {
-          expect(input.modelStep).toBe(PLANNER_DECISION_MODEL_STEP);
-          const assignment = JSON.parse(
-            (
-              input.messages as readonly Readonly<{
-                role: string;
-                content: string;
-              }>[]
-            ).at(-1)!.content,
-          ) as Record<string, unknown>;
-          expect(assignment).toMatchObject({
-            kind: "runtime_planner_assignment",
-            objective: plannerObjective,
-          });
+          expect(input.modelStep).toBe(WORKER_DECISION_MODEL_STEP);
+          const [assignment] = readInvalidOutputCapsules(input, "runtime_worker_assignment");
+          expect(assignment).toMatchObject({ objective: plannerObjective });
           expect(assignment).not.toHaveProperty("workingDirectory");
-          return {
-            text: encodeDecision({
-              action: "return_result",
-              result: plannerResult,
-            }),
-            meta: {},
-          };
+          return workerFusedReply(input, { action: "return_result" });
         }
         case 3:
+          expect(input.modelStep).toBe(WORKER_RESULT_MODEL_STEP);
+          return { text: plannerResult, meta: {} };
+        case 4:
+        case 5:
           expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
           return { text: encodeDecision({ action: "respond" }), meta: {} };
-        case 4:
+        case 6:
           expect(input.modelStep).toBe(SUPERVISOR_RESPONSE_MODEL_STEP);
           return { text: "The exact project outcome is complete.", meta: {} };
         default:
@@ -428,24 +412,25 @@ describe("Supervisor-root request runner slice", () => {
 
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
       SUPERVISOR_DECISION_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
+      WORKER_DECISION_MODEL_STEP, WORKER_RESULT_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_RESPONSE_MODEL_STEP,
     ]);
     expect(gatewayInvoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
+      WORKER_DECISION_MODEL_STEP, WORKER_RESULT_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_RESPONSE_MODEL_STEP,
     ]);
 
     const routingFormat = gatewayInvoke.mock.calls[1]![0].format;
     expect(routingFormat).toMatchObject({ name: "supervisor_fused_routing", strict: true });
-    const schema = (routingFormat as { schema: { properties: { decision: { anyOf: Array<{ properties: { roleId?: { enum: string[] } }; required: string[] }> } } } }).schema;
-    const plannerVariant = schema.properties.decision.anyOf.find(variant => variant.properties.roleId?.enum.includes("planner"));
-    expect(plannerVariant?.required).toEqual(expect.arrayContaining(["action", "roleId", "objective"]));
-    expect(plannerVariant?.properties).not.toHaveProperty("workingDirectory");
+    expect(JSON.stringify(routingFormat)).not.toContain('"planner"');
+    expect(JSON.stringify(routingFormat)).toContain('"create_plan"');
+    expect(JSON.stringify(routingFormat)).not.toContain('"workingDirectory"');
     expect(gatewayInvoke.mock.calls.map(([input]) => supervisorFormatName(input))).not.toContain("supervisor_working_directory");
 
   });
@@ -467,9 +452,7 @@ describe("Supervisor-root request runner slice", () => {
         if (supervisorDecisionCount === 1) {
           return {
             text: encodeDecision({
-              action: "invoke_role",
-              roleId: "planner",
-              objective: staleObjective,
+              ...plannedTask(staleObjective),
               acknowledgement: REQUEST_ACKNOWLEDGEMENT,
               title: "Stale project route",
             }),
@@ -549,7 +532,7 @@ describe("Supervisor-root request runner slice", () => {
     );
   });
 
-  test("runs generic Planner -> Worker -> same Planner before returning to Supervisor", async () => {
+  test("a Supervisor plan dispatches a Worker and preserves progress and the direct result", async () => {
     configureDebugLogger({ enabled: true });
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const plannerObjective =
@@ -557,8 +540,6 @@ describe("Supervisor-root request runner slice", () => {
     const workerObjective =
       "Produce the bounded implementation outcome and report exact evidence.";
     const workerResult = "The bounded implementation outcome is complete.";
-    const plannerResult =
-      "The requested outcome is complete with the reported evidence.";
     const onEvent = vi.fn(
       (_name: string, _payload?: Record<string, unknown>) => undefined,
     );
@@ -570,80 +551,20 @@ describe("Supervisor-root request runner slice", () => {
         case 1:
           return {
             text: encodeDecision({
-              action: "invoke_role",
-              roleId: "planner",
-              objective: plannerObjective,
+              ...plannedTask(plannerObjective, workerObjective),
               acknowledgement: REQUEST_ACKNOWLEDGEMENT,
             }),
             meta: {},
           };
         case 2:
-          expect(input.modelStep).toBe(PLANNER_DECISION_MODEL_STEP);
-          expect(
-            JSON.parse(
-              (input.messages as readonly Readonly<{
-                role: string;
-                content: string;
-              }>[])!.at(-1)!.content,
-            ),
-          ).toMatchObject({
-            kind: "runtime_planner_assignment",
-            objective: plannerObjective,
-          });
-          return {
-            text: encodeDecision({
-              action: "invoke_role",
-              roleId: "worker",
-              plan: {
-                summary: plannerObjective,
-                items: [
-                  {
-                    title: "Produce bounded outcome",
-                    objective: workerObjective,
-                  },
-                ],
-              },
-            }),
-            meta: {},
-          };
-        case 3:
           expect(input.modelStep).toBe(WORKER_RESULT_MODEL_STEP);
           return { text: workerResult, meta: {} };
-        case 4: {
-          expect(input.modelStep).toBe(PLANNER_DECISION_MODEL_STEP);
-          const messages = input.messages as readonly Readonly<{
-            role: string;
-            content: string;
-          }>[];
-          expect(JSON.parse(messages.at(-1)!.content)).toMatchObject({
-            kind: "runtime_child_result",
-            callerCallId: "call-2",
-            childCallId: "call-3",
-            resultRef: "result-1",
-            roleId: "worker",
-            delegatedObjective: workerObjective,
-            dependencyResultRefs: [],
-            outcome: "completed",
-            summary: workerResult,
-          });
-          return {
-            text: encodeDecision({
-              action: "return_result",
-              result: plannerResult,
-            }),
-            meta: {},
-          };
-        }
+        case 3:
+        case 4:
+          expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
+          return { text: encodeDecision({ action: "respond" }), meta: {} };
         case 5:
-          return {
-            text: encodeDecision({ action: "respond" }),
-            meta: {},
-          };
-        case 6:
-          return {
-            text: "The delegated work is complete.",
-            meta: {},
-          };
+          return { text: "The delegated work is complete.", meta: {} };
         default:
           throw new Error(`unexpected model invocation ${invocationIndex}`);
       }
@@ -656,10 +577,9 @@ describe("Supervisor-root request runner slice", () => {
 
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
       SUPERVISOR_DECISION_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
       WORKER_DECISION_MODEL_STEP,
       WORKER_RESULT_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_RESPONSE_MODEL_STEP,
     ]);
@@ -670,16 +590,8 @@ describe("Supervisor-root request runner slice", () => {
       REQUEST_ACKNOWLEDGEMENT,
     );
     expect(
-      expectDirectDelegation(onEvent.mock.calls, "planner", plannerObjective, plannerResult),
+      onEvent.mock.calls.filter(([name]) => name !== "context.window.snapshot"),
     ).toEqual([
-      [
-        "runtime.state",
-        {
-          stage: "planner",
-          phase: "planning",
-          message: "Planning the delegated work...",
-        },
-      ],
       [
         "planner.plan.created",
         {
@@ -694,7 +606,7 @@ describe("Supervisor-root request runner slice", () => {
             inProgress: 1,
             items: [
               {
-                id: "plan-call-2-item-1",
+                id: "plan-call-1-item-1",
                 title: "Produce bounded outcome",
                 status: "in_progress",
                 order: 1,
@@ -710,7 +622,7 @@ describe("Supervisor-root request runner slice", () => {
           stage: "development_plan",
           phase: "created",
           item: {
-            id: "plan-call-2-item-1",
+            id: "plan-call-1-item-1",
             title: "Produce bounded outcome",
             status: "in_progress",
             order: 1,
@@ -723,6 +635,10 @@ describe("Supervisor-root request runner slice", () => {
           planCompleted: 0,
         },
       ],
+      ["role.delegated", {
+        callerCallId: "call-1", callerRole: "supervisor",
+        childCallId: "call-2", childRole: "worker", objective: workerObjective,
+      }],
       [
         "runtime.state",
         {
@@ -745,7 +661,7 @@ describe("Supervisor-root request runner slice", () => {
             inProgress: 0,
             items: [
               {
-                id: "plan-call-2-item-1",
+                id: "plan-call-1-item-1",
                 title: "Produce bounded outcome",
                 status: "done",
                 order: 1,
@@ -761,7 +677,7 @@ describe("Supervisor-root request runner slice", () => {
           stage: "development_plan",
           phase: "updated",
           item: {
-            id: "plan-call-2-item-1",
+            id: "plan-call-1-item-1",
             title: "Produce bounded outcome",
             status: "done",
             order: 1,
@@ -777,14 +693,6 @@ describe("Supervisor-root request runner slice", () => {
       [
         "runtime.state",
         {
-          stage: "planner",
-          phase: "planning",
-          message: "Planning the delegated work...",
-        },
-      ],
-      [
-        "runtime.state",
-        {
           stage: "supervisor",
           phase: "resuming",
           message: "Processing the delegated result...",
@@ -792,7 +700,7 @@ describe("Supervisor-root request runner slice", () => {
       ],
     ]);
 
-    const resumedSupervisorInvocation = invoke.mock.calls[5]![0];
+    const resumedSupervisorInvocation = invoke.mock.calls[3]![0];
     const resumedSupervisorMessages =
       resumedSupervisorInvocation.messages as Array<{
         role: string;
@@ -802,10 +710,10 @@ describe("Supervisor-root request runner slice", () => {
       kind: "runtime_child_result",
       callerCallId: "call-1",
       childCallId: "call-2",
-      resultRef: "result-2",
-      roleId: "planner",
+      resultRef: "result-1",
+      roleId: "worker",
       outcome: "completed",
-      summary: plannerResult,
+      summary: workerResult, dependencyResultRefs: [],
     });
 
     const logs = consoleLog.mock.calls.map(
@@ -818,31 +726,20 @@ describe("Supervisor-root request runner slice", () => {
           event: "delegation.context.projected",
           decisionPhase: "delegation",
           callId: "call-1",
-          allowedRoleIds: expect.arrayContaining(["planner"]),
+          allowedRoleIds: ["worker"], canCreatePlan: true,
         }),
         expect.objectContaining({
           scope: "runtime.role_executors",
           event: "child.requested",
-          roleId: "planner",
+          roleId: "supervisor",
           childRoleId: "worker",
           fromActivation: 1,
         }),
         expect.objectContaining({
-          scope: "runtime.role_executors",
-          event: "executor.continued",
-          continuationKind: "role_child",
-          roleId: "planner",
-          childCallId: "call-3",
-          resultRef: "result-1",
-          fromActivation: 1,
-          toActivation: 2,
-        }),
-        expect.objectContaining({
-          scope: "runtime.planner",
-          event: "child_results.projected",
-          callId: "call-2",
-          returnedChildCallId: "call-3",
-          returnedResultRef: "result-1",
+          scope: "runtime.supervisor",
+          event: "child_result.projected",
+          callId: "call-1",
+          childCallId: "call-2",
         }),
       ]),
     );
@@ -850,7 +747,6 @@ describe("Supervisor-root request runner slice", () => {
     expect(serializedEvidence).not.toContain(plannerObjective);
     expect(serializedEvidence).not.toContain(workerObjective);
     expect(serializedEvidence).not.toContain(workerResult);
-    expect(serializedEvidence).not.toContain(plannerResult);
     expect(serializedEvidence).not.toContain(PROJECT_PATH);
     expect(serializedEvidence).not.toContain("development_loop");
     expect(serializedEvidence).not.toContain("tool_loop");
@@ -878,19 +774,15 @@ describe("Supervisor-root request runner slice", () => {
         text: "They localize the first failing change for faster debugging.",
         meta: {},
       })
-      .mockResolvedValueOnce({
-        text: encodeDecision({
-          action: "respond",
-        }),
-        meta: {},
-      })
+      .mockResolvedValueOnce({ text: encodeDecision({ action: "respond" }), meta: {} })
+      .mockResolvedValueOnce({ text: encodeDecision({ action: "respond" }), meta: {} })
       .mockResolvedValueOnce({
         text: "Small checkpoints make failures easier to localize.",
         meta: {},
       });
     const workerDescriptors = Object.freeze([
       Object.freeze({
-        capabilityId: "inspect_system_state",
+        capabilityId: "inspect_fixture_state",
         summary: "Inspect current system state.",
         effect: "observation" as const,
         catalogGroups: Object.freeze(["observe"]),
@@ -940,11 +832,12 @@ describe("Supervisor-root request runner slice", () => {
       output: "Small checkpoints make failures easier to localize.",
     });
 
-    expect(invoke).toHaveBeenCalledTimes(5);
+    expect(invoke).toHaveBeenCalledTimes(6);
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
       SUPERVISOR_DECISION_MODEL_STEP,
       WORKER_DECISION_MODEL_STEP,
       WORKER_RESULT_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_RESPONSE_MODEL_STEP,
     ]);
@@ -953,7 +846,7 @@ describe("Supervisor-root request runner slice", () => {
       content: string;
     }>;
     expect(supervisorMessages[0]!.content).not.toContain(
-      "inspect_system_state",
+      "inspect_fixture_state",
     );
     expect(supervisorMessages[0]!.content).not.toContain("mutate_system_state");
     const workerInvocation = invoke.mock.calls[1]![0];
@@ -992,7 +885,7 @@ describe("Supervisor-root request runner slice", () => {
       capabilitiesAvailable: true,
       availableCapabilities: [
         {
-          capabilityId: "inspect_system_state",
+          capabilityId: "inspect_fixture_state",
         },
       ],
       availableChildRoleIds: [],
@@ -1003,7 +896,7 @@ describe("Supervisor-root request runner slice", () => {
           capabilityId: string;
         }>
       ).map(({ capabilityId }) => capabilityId),
-    ).toEqual(["inspect_system_state"]);
+    ).toEqual(["inspect_fixture_state"]);
 
     const resumedInvocation = invoke.mock.calls[3]![0];
     const resumedMessages = resumedInvocation.messages as Array<{
@@ -1060,7 +953,7 @@ describe("Supervisor-root request runner slice", () => {
     ]);
   });
 
-  test("lets one Supervisor invoke two direct roles before responding with both results", async () => {
+  test("lets one Supervisor invoke a direct Worker and a planned Worker before responding with both results", async () => {
     configureDebugLogger({ enabled: true });
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
     const workerObjective =
@@ -1072,7 +965,8 @@ describe("Supervisor-root request runner slice", () => {
       "The recommendation incorporates the reported actionable signal.";
     let invocationIndex = 0;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
-      if (input.modelStep === WORKER_DECISION_MODEL_STEP) return workerFusedReply(input, { action: "return_result" });
+      if (input.modelStep === WORKER_DECISION_MODEL_STEP && invocationIndex === 1)
+        return workerFusedReply(input, { action: "return_result" });
       invocationIndex += 1;
       const messages = input.messages as readonly Readonly<{
         role: string;
@@ -1106,47 +1000,26 @@ describe("Supervisor-root request runner slice", () => {
               summary: workerResult,
             },
           ]);
-          expect(JSON.stringify(input.format)).toContain('"planner"');
+          expect(JSON.stringify(input.format)).toContain('"create_plan"');
           expect(JSON.stringify(input.format)).toContain('"worker"');
           return {
             text: encodeDecision({
-              action: "invoke_role",
-              roleId: "planner",
-              objective: plannerObjective,
+              ...plannedTask(plannerObjective),
             }),
             meta: {},
           };
         case 4:
-          expect(input.modelStep).toBe(PLANNER_DECISION_MODEL_STEP);
-          expect(JSON.parse(messages[1]!.content)).toEqual({
-            kind: "runtime_request_source_v1",
-            authority: "reference_data",
-            sourceRef: "request:supervisor-runner-request",
-            currentRequest: "What do you think?",
-          });
-          expect(JSON.parse(messages[2]!.content)).toMatchObject({
-            kind: "runtime_planner_assignment",
+          expect(input.modelStep).toBe(WORKER_DECISION_MODEL_STEP);
+          expect(readInvalidOutputCapsules(input, "runtime_request_source_v1")).toEqual([]);
+          expect(readInvalidOutputCapsules(input, "runtime_worker_assignment")[0]).toMatchObject({
             callId: "call-3",
             parentCallId: "call-1",
             objective: plannerObjective,
-            dependencyResults: [
-              {
-                resultRef: "result-1",
-                producerCallId: "call-2",
-                roleId: "worker",
-                outcome: "completed",
-                summary: workerResult,
-              },
-            ],
           });
-          return {
-            text: encodeDecision({
-              action: "return_result",
-              result: plannerResult,
-            }),
-            meta: {},
-          };
+          expect(JSON.stringify(messages)).toContain(workerResult);
+          return workerFusedReply(input, { action: "return_result" }, plannerResult);
         case 5:
+        case 6:
           expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
           expect(readRuntimeChildResults(messages)).toMatchObject([
             {
@@ -1163,16 +1036,13 @@ describe("Supervisor-root request runner slice", () => {
               callerCallId: "call-1",
               childCallId: "call-3",
               resultRef: "result-2",
-              roleId: "planner",
+              roleId: "worker",
               outcome: "completed",
-              summary: plannerResult,
+              summary: expect.stringContaining(plannerResult), dependencyResultRefs: ["result-1"],
             },
           ]);
-          return {
-            text: encodeDecision({ action: "respond" }),
-            meta: {},
-          };
-        case 6:
+          return { text: encodeDecision({ action: "respond" }), meta: {} };
+        case 7:
           expect(input.modelStep).toBe(SUPERVISOR_RESPONSE_MODEL_STEP);
           expect(readRuntimeChildResults(messages)).toHaveLength(2);
           return {
@@ -1197,7 +1067,8 @@ describe("Supervisor-root request runner slice", () => {
       WORKER_DECISION_MODEL_STEP,
       WORKER_RESULT_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
+      WORKER_DECISION_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_RESPONSE_MODEL_STEP,
     ]);
@@ -1208,7 +1079,7 @@ describe("Supervisor-root request runner slice", () => {
     ).toEqual([
       ["worker", "working"],
       ["supervisor", "resuming"],
-      ["planner", "planning"],
+      ["worker", "working"],
       ["supervisor", "resuming"],
     ]);
     const logs = consoleLog.mock.calls.map(
@@ -1232,19 +1103,19 @@ describe("Supervisor-root request runner slice", () => {
         invocationAttempt: 1,
         completedDirectChildCount: 0,
         remainingCallSlots: 47,
-        allowedRoleIds: ["planner", "worker", "reviewer"],
+        allowedRoleIds: ["worker"],
       },
       {
         invocationAttempt: 2,
         completedDirectChildCount: 1,
         remainingCallSlots: 46,
-        allowedRoleIds: ["planner", "worker", "reviewer"],
+        allowedRoleIds: ["worker"],
       },
       {
         invocationAttempt: 3,
         completedDirectChildCount: 2,
         remainingCallSlots: 45,
-        allowedRoleIds: ["planner", "worker", "reviewer"],
+        allowedRoleIds: ["worker"],
       },
     ]);
     const serializedLogs = JSON.stringify(logs);
@@ -1296,37 +1167,21 @@ describe("Supervisor-root request runner slice", () => {
           ]);
           return {
             text: encodeDecision({
-              action: "invoke_role",
-              roleId: "planner",
-              objective: recoveryObjective,
+              ...plannedTask(recoveryObjective),
             }),
             meta: {},
           };
         case 4:
-          expect(input.modelStep).toBe(PLANNER_DECISION_MODEL_STEP);
-          expect(JSON.parse(messages[2]!.content)).toMatchObject({
-            kind: "runtime_planner_assignment",
+          expect(input.modelStep).toBe(WORKER_DECISION_MODEL_STEP);
+          expect(readInvalidOutputCapsules(input, "runtime_worker_assignment")[0]).toMatchObject({
             callId: "call-3",
             parentCallId: "call-1",
             objective: recoveryObjective,
-            dependencyResults: [
-              {
-                resultRef: "result-1",
-                producerCallId: "call-2",
-                roleId: "worker",
-                outcome: "failed",
-                summary: failure,
-              },
-            ],
           });
-          return {
-            text: encodeDecision({
-              action: "return_result",
-              result: recovered,
-            }),
-            meta: {},
-          };
+          expect(JSON.stringify(messages)).toContain(failure);
+          return workerFusedReply(input, { action: "return_result" }, recovered);
         case 5:
+        case 6:
           expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
           expect(
             readRuntimeChildResults(messages).map((result) => ({
@@ -1345,15 +1200,12 @@ describe("Supervisor-root request runner slice", () => {
             {
               childCallId: "call-3",
               resultRef: "result-2",
-              roleId: "planner",
+              roleId: "worker",
               outcome: "completed",
             },
           ]);
-          return {
-            text: encodeDecision({ action: "respond" }),
-            meta: {},
-          };
-        case 6:
+          return { text: encodeDecision({ action: "respond" }), meta: {} };
+        case 7:
           expect(input.modelStep).toBe(SUPERVISOR_RESPONSE_MODEL_STEP);
           expect(
             readRuntimeChildResults(messages).map((result) => result.outcome),
@@ -1376,7 +1228,8 @@ describe("Supervisor-root request runner slice", () => {
       SUPERVISOR_DECISION_MODEL_STEP,
       WORKER_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
+      WORKER_DECISION_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_RESPONSE_MODEL_STEP,
     ]);
@@ -1525,7 +1378,7 @@ describe("Supervisor-root request runner slice", () => {
           };
         case 2:
           return workerFusedReply(input, {
-            action: "invoke_capability", capabilityId: "inspect_system_state",
+            action: "invoke_capability", capabilityId: "inspect_fixture_state",
             intent: "Inspect the current system state.",
           });
         case 3:
@@ -1550,7 +1403,7 @@ describe("Supervisor-root request runner slice", () => {
             results: [
               {
                 executionId: "capability-execution-1",
-                capabilityId: "inspect_system_state",
+                capabilityId: "inspect_fixture_state",
                 outcome: "succeeded",
                 adapterResult: { result: { content: observation } },
               },
@@ -1576,8 +1429,8 @@ describe("Supervisor-root request runner slice", () => {
     const listNormalInvocations = vi.fn(() => [systemStateRegistration()]);
     const expectedAvailableTools = [
       {
-        toolName: "system_probe",
-        operationId: "inspect_system_state",
+        toolName: "fixture_reader",
+        operationId: "inspect_fixture_state",
         summary: "Inspect current system state.",
         catalogGroups: ["other"],
         effect: "read_only",
@@ -1634,7 +1487,7 @@ describe("Supervisor-root request runner slice", () => {
       },
     });
     expect(executeTool).toHaveBeenCalledExactlyOnceWith(
-      { tool: "system_probe", params: {} },
+      { tool: "fixture_reader", params: {} },
       expect.objectContaining({
         abortSignal: request.abortSignal,
         sharedState: {
@@ -1696,7 +1549,7 @@ describe("Supervisor-root request runner slice", () => {
         executionId: "capability-execution-1",
         callId: "call-2",
         invocationAttempt: 1,
-        capabilityId: "inspect_system_state",
+        capabilityId: "inspect_fixture_state",
       }),
     ]);
     expect(settled).toEqual([
@@ -2052,15 +1905,15 @@ describe("Supervisor-root request runner slice", () => {
     expect(request.onAnswerToken).not.toHaveBeenCalled();
   });
 
-  test("characterizes that Supervisor can respond immediately after Reviewer gaps", async () => {
+  test.each([
+    { action: "invoke_role", roleId: "reviewer" },
+    { action: "invoke_role", roleId: "reviewer", objective: "Check the returned work." },
+  ])("rejects a stale Reviewer selection %j after a planned Worker return without repeating completed work", async (selection) => {
     const plannerObjective =
       "Coordinate one bounded result through Worker execution.";
     const workerObjective = "Produce the bounded result.";
     const workerResult = "The bounded result was produced.";
-    const plannerResult = "The Worker produced the bounded result.";
-    const reviewerSummary = "One high-level gap remains.";
     let invocationIndex = 0;
-    let reviewerDecision: Record<string, unknown> | undefined;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
       if (input.modelStep === WORKER_DECISION_MODEL_STEP) return workerFusedReply(input, { action: "return_result" });
       invocationIndex += 1;
@@ -2069,134 +1922,34 @@ describe("Supervisor-root request runner slice", () => {
           expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
           return {
             text: encodeDecision({
-              action: "invoke_role",
-              roleId: "planner",
-              objective: plannerObjective,
+              ...plannedTask(plannerObjective, workerObjective),
               acknowledgement: REQUEST_ACKNOWLEDGEMENT,
             }),
             meta: {},
           };
         case 2:
-          expect(input.modelStep).toBe(PLANNER_DECISION_MODEL_STEP);
-          return {
-            text: encodeDecision({
-              action: "invoke_role",
-              roleId: "worker",
-              plan: {
-                summary: plannerObjective,
-                items: [
-                  {
-                    title: "Produce bounded result",
-                    objective: workerObjective,
-                  },
-                ],
-              },
-            }),
-            meta: {},
-          };
-        case 3:
           expect(input.modelStep).toBe(WORKER_RESULT_MODEL_STEP);
           return { text: workerResult, meta: {} };
+        case 3:
         case 4:
-          expect(input.modelStep).toBe(PLANNER_DECISION_MODEL_STEP);
-          return {
-            text: encodeDecision({
-              action: "return_result",
-              result: plannerResult,
-            }),
-            meta: {},
-          };
-        case 5:
+        case 5: {
           expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
-          return {
-            text: encodeDecision({
-              action: "invoke_role",
-              roleId: "reviewer",
-            }),
-            meta: {},
-          };
-        case 6: {
-          expect(input.modelStep).toBe(REVIEWER_DECISION_MODEL_STEP);
-          const assignment = JSON.parse(
-            (input.messages as readonly { content: string }[]).at(-1)!.content,
-          ) as {
-            auditScope: {
-              reviewScopeId: string;
-            };
-            dependencySubjects: readonly {
-              roleId: string;
-              objective: string;
-              outcome: string;
-            }[];
-            effects: readonly { evidenceRef: string }[];
-          };
-          expect(assignment.dependencySubjects).toEqual([
-            expect.objectContaining({
-              roleId: "planner",
-              objective: plannerObjective,
-              outcome: "completed",
-              summary: "The Worker produced the bounded result.",
-            }),
-          ]);
-          reviewerDecision = {
-            action: "report_gaps",
-            reviewScopeId: assignment.auditScope.reviewScopeId,
-            audit: {
-              evidenceAssessments: assignment.effects.map(({ evidenceRef }) => ({
-                evidenceRef,
-                status: "does_not_establish",
-                finding: "This evidence does not establish the bounded result.",
-              })),
-              completionAssessment: {
-                status: "gap",
-                evidenceRefs: [],
-                finding: "The supplied evidence leaves a completion gap.",
-              },
-            },
-            summary: reviewerSummary,
-            gaps: [
-              {
-                kind: "missing_evidence",
-                subjectRefs: [],
-                factRefs: [],
-                evidenceRefs: [],
-                summary: "Independent evidence is not represented.",
-              },
-            ],
-          };
-          return { text: encodeDecision(reviewerDecision), meta: {} };
-        }
-        case 7: {
-          expect(input.modelStep).toBe(SUPERVISOR_DECISION_MODEL_STEP);
-          const returned = JSON.parse(
-            (input.messages as readonly { content: string }[]).at(-1)!.content,
-          ) as {
-            roleId: string;
-            outcome: string;
-            summary: string;
-            reviewerVerdict: Record<string, unknown>;
-          };
-          expect(returned).toMatchObject({
-            roleId: "reviewer",
+          expect(JSON.stringify(input.format)).not.toContain('"reviewer"');
+          expect(readRuntimeChildResults(input.messages as readonly { role: string; content: string }[])).toMatchObject([{
+            roleId: "worker",
             outcome: "completed",
-            summary: reviewerSummary,
-            reviewerVerdict: {
-              kind: "reviewer_verdict_v1",
-              verdict: "report_gaps",
-              gaps: reviewerDecision?.gaps,
-            },
-          });
+            summary: workerResult,
+            workReceipt: { kind: "work_result_v1", producerCallId: "call-2" },
+            workLineage: { kind: "work_result_lineage_v1", capabilityExecutionIds: [] },
+          }]);
           return {
-            text: encodeDecision({ action: "respond" }),
+            text: encodeDecision(invocationIndex === 3 ? selection : { action: "respond" }),
             meta: {},
           };
         }
-        case 8:
+        case 6:
           expect(input.modelStep).toBe(SUPERVISOR_RESPONSE_MODEL_STEP);
-          return {
-            text: "The reviewed result has returned to the Supervisor.",
-            meta: {},
-          };
+          return { text: "The Worker returned the bounded result.", meta: {} };
         default:
           throw new Error(`unexpected model invocation ${invocationIndex}`);
       }
@@ -2204,16 +1957,14 @@ describe("Supervisor-root request runner slice", () => {
     const request = createRequest(invoke);
 
     await expect(runRequestRunner(request)).resolves.toEqual({
-      output: "The reviewed result has returned to the Supervisor.",
+      output: "The Worker returned the bounded result.",
     });
     expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
       SUPERVISOR_DECISION_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
       WORKER_DECISION_MODEL_STEP,
       WORKER_RESULT_MODEL_STEP,
-      PLANNER_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
-      REVIEWER_DECISION_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_DECISION_MODEL_STEP,
       SUPERVISOR_RESPONSE_MODEL_STEP,
     ]);
@@ -2228,7 +1979,7 @@ describe("Supervisor-root request runner slice", () => {
 async function runObservationHandoffScenario(
   plannerObservation?: RequestObservation,
 ): Promise<{
-  result: Awaited<ReturnType<typeof runSupervisorRootExecution>>;
+  result: Awaited<ReturnType<typeof runRootExecutionKernel>>;
   logs: Record<string, unknown>[];
   workerObservation: RequestObservation;
 }> {
@@ -2248,16 +1999,12 @@ async function runObservationHandoffScenario(
     })
     .mockResolvedValueOnce({
       text: encodeDecision({
-        action: "invoke_role",
-        roleId: "planner",
-        objective: "Return the second bounded result.",
+        ...plannedTask("Return the second bounded result."),
       }),
       meta: {},
     })
-    .mockResolvedValueOnce({
-      text: encodeDecision({ action: "respond" }),
-      meta: {},
-    })
+    .mockResolvedValueOnce({ text: encodeDecision({ action: "respond" }), meta: {} })
+    .mockResolvedValueOnce({ text: encodeDecision({ action: "respond" }), meta: {} })
     .mockResolvedValueOnce({
       text: "The exact delegated results were incorporated.",
       meta: {},
@@ -2268,16 +2015,14 @@ async function runObservationHandoffScenario(
     RequestExecutionScope,
     RequestRoleExecutionHandoff
   >([
-    createObservationRoleExecutor(
-      "worker",
-      "The first bounded result is complete.",
-      workerObservation,
-    ),
-    createObservationRoleExecutor(
-      "planner",
-      "The second bounded result is complete.",
-      plannerObservation,
-    ),
+    {
+      roleId: "worker",
+      execute: (input) => (input.call.callId === "call-2"
+        ? createObservationRoleExecutor("worker", "The first bounded result is complete.", workerObservation)
+        : createObservationRoleExecutor("worker", "The second bounded result is complete.", plannerObservation)
+      ).execute(input),
+    },
+    createObservationRoleExecutor("planner", "Legacy delegation must not run."),
   ]);
   const scopedRequest = rebindTestRequestExecutionPolicy(
     request,
@@ -2288,10 +2033,15 @@ async function runObservationHandoffScenario(
     }),
   );
   try {
-    const result = await runSupervisorRootExecution({
+    const result = await runRootExecutionKernel({
       request: scopedRequest,
       ledger,
     });
+    expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
+      SUPERVISOR_DECISION_MODEL_STEP, SUPERVISOR_DECISION_MODEL_STEP,
+      SUPERVISOR_DECISION_MODEL_STEP, SUPERVISOR_DECISION_MODEL_STEP,
+      SUPERVISOR_RESPONSE_MODEL_STEP,
+    ]);
     const logs = consoleLog.mock.calls.map(
       ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
     );
@@ -2392,7 +2142,7 @@ function createToolRegistry(
 
 function systemStateRegistration(): RegisteredToolNormalInvocation {
   const operation: ToolNormalInvocationOperation = {
-    operationId: "inspect_system_state",
+    operationId: "inspect_fixture_state",
     summary: "Inspect current system state.",
     input: {
       type: "object",
@@ -2404,9 +2154,9 @@ function systemStateRegistration(): RegisteredToolNormalInvocation {
     approval: "request_policy",
   };
   return {
-    toolName: "system_probe",
+    toolName: "fixture_reader",
     definition: {
-      name: "system_probe",
+      name: "fixture_reader",
       routingCapability: "filesystem_inspection",
       executionEffect: "read_only",
       params: {},
@@ -2421,7 +2171,7 @@ function systemStateRegistration(): RegisteredToolNormalInvocation {
 function systemStateExecutionResult(output: string): ToolExecutionResult {
   return {
     ok: true,
-    tool: "system_probe",
+    tool: "fixture_reader",
     content: output,
     producedNewInformation: true,
     data: { currentStateEvidence: true },

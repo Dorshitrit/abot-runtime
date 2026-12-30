@@ -17,7 +17,6 @@ import {
 } from "./super-compaction-failure-owner.js";
 import { resolveSuperWorkerCompactionProjection } from "./super-worker-compaction-projection.js";
 import type { SuperWorkerCompactionSidecar } from "./super-worker-compaction-sidecar.js";
-import type { PlannerDependencySelection } from "./super-planner-dependency-binding.js";
 import { CompactionSourceInvariantError } from "./compaction-source-invariant.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { ModelStep } from "../../shared/model-steps.js";
@@ -52,7 +51,6 @@ type ModelStepCompactionOptions = Readonly<{
   resultSourceOverrides?: readonly SemanticCompactionSource[];
   inheritedCheckpoint?: SemanticCompactionCheckpoint;
   superWorkerCompaction?: SuperWorkerCompactionSidecar;
-  superPlannerDependencies?: PlannerDependencySelection;
   supervisorToolEvidence?: SupervisorToolEvidence;
   requireSuperWorkerSources?: boolean;
   consumer?: ModelStep;
@@ -143,7 +141,7 @@ export function createModelStepCompactionController(
       ) ?? options.superFailureOwner;
     withSuperCompactionFailure(failureOwner, () => reconcileEvidence(messages));
     const projection: ReturnType<typeof resolveSuperDependencyObservationCompaction> =
-      options.supervisorToolEvidence?.compaction ?? resolveSuperDependencyObservationCompaction(options.superPlannerDependencies ?? sidecar);
+      options.supervisorToolEvidence?.compaction ?? resolveSuperDependencyObservationCompaction(sidecar);
     return {
       sidecar,
       failureOwner,

@@ -1,16 +1,15 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { ChatMessage } from "../../model-gateway/types.js";
 import type { AgentApplicationService, AgentWorkResult } from "../agents/application-contracts.js";
 import { createAgentApplication } from "../agents/application-service.js";
 import { createAgentCoordinationPort } from "../agents/coordination-port.js";
 import { readAgentState } from "../agents/state-validation.js";
-import { agentApplicationFixture, applicationPlan, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
+import { scriptedDecision, agentApplicationFixture, applicationPlan, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
 import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 
 afterEach(disposeAgentApplicationFixtures, 20_000);
 const running: AgentWorkResult = {...completedAgentWork,status:"running",output:null,usage:null};
 const cancelled: AgentWorkResult = {...completedAgentWork,status:"cancelled",output:null,error:"request_cancelled"};
-async function delegatedWork() {
+async function delegatedWork(budgeted = true) {
   const f = await agentApplicationFixture({result:running});
   const definition = (await f.store.read()).agents[0]!.definition;
   await f.store.commitApplication({kind:"register_agent",agentId:"abot",definition:{...definition,name:"ABot"}});
@@ -19,12 +18,11 @@ async function delegatedWork() {
   const deps = {...f.dependencies,...coordination};
   app = trackAgentApplication(createAgentApplication(deps));
   f.invoke.mockImplementation(async input => {
-    const capsule = JSON.parse((input.messages as ChatMessage[])[1]!.content);
-    const agentId = capsule.mission.agentId ?? (await f.store.read()).missions.find(m => m.id === capsule.mission.id)!.agentId;
+    const { agentId } = (await f.store.read()).invocations.find(record => record.id === input.debugRequestId)!;
     const plan = agentId === "abot" ? applicationPlan("delegate_agent",{recipientAgentId:"agent-a"}) : applicationPlan("start_session");
-    return {text:input.format ? JSON.stringify({decision:plan}) : "Read the supplied notes.",meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};
+    return {text:input.format ? scriptedDecision(input, plan) : "Read the supplied notes.",meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}}};
   });
-  await app.send("abot",{messageId:"task",text:"Delegate reading the notes",intent:"task",limits:agentMissionLimits()});
+  await app.send("abot",{messageId:"task",text:"Delegate reading the notes",intent:"task",...(budgeted ? {limits:agentMissionLimits()} : {})});
   await vi.waitFor(() => expect(f.run).toHaveBeenCalledOnce(), {timeout:5000});
   f.cancel.mockResolvedValue(running);
   await app.cancel("abot"); await app.whenIdle();
@@ -32,11 +30,14 @@ async function delegatedWork() {
   return {...f,app,deps};
 }
 
-test("late measured cancellation charges only the exact original parent once and preserves a later child conversation", {timeout:20_000}, async () => {
-  const f = await delegatedWork();
+test.each([true, false])("late cancellation charges only the exact original parent once and preserves a later conversation (budgeted=%s)", {timeout:20_000}, async (budgeted) => {
+  const f = await delegatedWork(budgeted);
   const before = await f.store.read();
   const child = before.missions.find(mission => mission.agentId === "agent-a")!;
   const parent = before.missions.find(mission => mission.agentId === "abot")!;
+  expect(Boolean(parent.limits)).toBe(budgeted);
+  expect(Boolean(child.limits)).toBe(budgeted);
+  expect(Boolean(before.mailbox[0]!.limits)).toBe(budgeted);
   await f.app.send("agent-a",{messageId:"new-chat",text:"Hello",intent:"message"}); await f.app.whenIdle("agent-a");
   const newer = (await f.app.detail("agent-a")).mission!;
   f.inspect.mockResolvedValue(cancelled);

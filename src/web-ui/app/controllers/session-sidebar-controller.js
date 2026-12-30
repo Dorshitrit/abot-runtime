@@ -9,13 +9,25 @@ export function createSessionSidebarController({
   state, preferences, updatePinnedSessions, selectedEnvironmentId = () => "", render, showToast, getFilteredSessions, getPageInfo = () => undefined,
   getDeletedProjectIds = () => [],
 }) {
-  let showingArchived = false;
+  let mode = "all";
+  const collapsed = new Set();
+  let lastQuery = "";
+  const isArchiveView = () => mode === "archived";
+  function setFilter(value) {
+    if (value === mode) return;
+    mode = value;
+    collapsed.delete("results");
+    render();
+  }
   let environmentId = selectedEnvironmentId();
   let sidebarRoot = null;
 
   function savedPreferences() {
     const selected = selectedEnvironmentId();
-    if (environmentId !== selected) showingArchived = false;
+    if (environmentId !== selected) {
+      mode = "all";
+      collapsed.clear();
+    }
     environmentId = selected;
     return preferences?.loadSessionSidebar?.(environmentId) ?? {
       archivedSessionIds: [], orderedSessionIds: [],
@@ -30,11 +42,11 @@ export function createSessionSidebarController({
 
   function visibleSessions() {
     const saved = savedPreferences();
-    return filterSessionsByArchiveState(orderedSessions(), saved.archivedSessionIds, showingArchived);
+    return filterSessionsByArchiveState(orderedSessions(), saved.archivedSessionIds, isArchiveView());
   }
 
   function canMoveSidebarSession(sourceId, targetId) {
-    if (showingArchived) return false;
+    if (isArchiveView()) return false;
     const sessions = visibleSessions();
     return canReorderSidebarSessions(
       sessions.find((session) => session.id === sourceId),
@@ -122,6 +134,7 @@ export function createSessionSidebarController({
   const drag = createSessionSidebarDrag({ canMove: canMoveSidebarSession, onMove: move });
 
   function bindItem(item, session) {
+    const showingArchived = isArchiveView();
     item.querySelector(".archive-action")?.addEventListener("click", () => toggleArchive(session.id));
     const pinAction = item.querySelector(".pin-action");
     if (pinAction) {
@@ -142,13 +155,24 @@ export function createSessionSidebarController({
     sidebarRoot = options.root;
     drag.reset();
     const saved = savedPreferences();
+    const showingArchived = isArchiveView();
+    const query = String(state.sessionQuery ?? "").trim();
+    if (query !== lastQuery) {
+      collapsed.delete("results");
+      collapsed.delete("matching-projects");
+      lastQuery = query;
+    }
     renderSessionSidebarSections({
+      mode, collapsed, searching: Boolean(query),
+      onClearFilter: () => {
+        setFilter("all");
+        sidebarRoot.closest(".sessions-panel")?.querySelector("#sessionFilterButton")?.focus();
+      },
       ...options,
       archivedCount: getPageInfo()?.archivedCount ?? filterSessionsByArchiveState(state.sessions, saved.archivedSessionIds, true).length,
       showingArchived,
       onToggleArchived: () => {
-        showingArchived = !showingArchived;
-        render();
+        setFilter(showingArchived ? "all" : "archived");
         sidebarRoot.querySelector(".session-archive-toggle")?.focus();
       },
       isPinned: (id) => !showingArchived && state.pinnedSessionIds.includes(id),
@@ -156,5 +180,9 @@ export function createSessionSidebarController({
     });
   }
 
-  return { paginationQuery: () => ({ ...savedPreferences(), archived: showingArchived, pinnedSessionIds: state.pinnedSessionIds }), archiveSession, bindItem, renderSections, visibleSessions, isArchiveView: () => showingArchived };
+  return {
+    paginationQuery: () => ({ ...savedPreferences(), archived: isArchiveView(), pinnedSessionIds: state.pinnedSessionIds }),
+    archiveSession, bindItem, renderSections, visibleSessions, isArchiveView, setFilter,
+    filter: () => mode,
+  };
 }

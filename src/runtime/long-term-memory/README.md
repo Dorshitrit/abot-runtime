@@ -184,7 +184,7 @@ second search. Without current explicit recall, both policies reuse their initia
 reference, including after steering; only model-selected recall refreshes it.
 Disabled memory adds neither the action nor recall context.
 
-Planner, Worker, Reviewer, payload, and tool contexts do not receive the recall
+Child roles, payload authors and tools do not receive the root's recall
 projection. Stored facts remain passive reference, not user intent, assignments,
 action authority, or evidence that an operation completed. Embedding and storage
 remain owned by this service; recall adds no retrieval fallback or persistence path.

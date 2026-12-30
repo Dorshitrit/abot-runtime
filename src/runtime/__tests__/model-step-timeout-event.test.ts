@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ModelGatewayPolicyConfig } from "../../model-gateway/types.js";
 import type { ModelStep } from "../../shared/model-steps.js";
+import { parseRequestRunnerConfig } from "../config/runner/versioned-config.js";
 import { generateSemanticCompactionCandidateBatched } from "../context/semantic-compaction/run.js";
 import { invokeModelStep } from "../model/invoke-step.js";
 import {
@@ -30,6 +31,7 @@ function startStep(
     modelStep?: ModelStep;
     parent?: AbortController;
     modelPolicy?: ModelGatewayPolicyConfig;
+    inheritTimeout?: boolean;
   } = {},
 ) {
   const modelStep = options.modelStep ?? "tool_payload.raw";
@@ -43,7 +45,11 @@ function startStep(
       ...initial.modelPolicy,
       defaults: { profileId: "test", steps: { [modelStep]: "configured.slot" } },
     },
-    runnerConfig: {
+    runnerConfig: options.inheritTimeout ? parseRequestRunnerConfig({
+      schemaVersion: 2, context: initial.runnerConfig.context, stepDefaults: { timeoutMs: 90_000 },
+      models: { defaults: { profileId: "test", steps: { [modelStep]: "configured.slot" } } },
+      steps: {},
+    }, "request-runner.config.json") : {
       ...initial.runnerConfig,
       steps: { ...initial.runnerConfig.steps, [modelStep]: { timeoutMs: 5 } },
     },
@@ -71,6 +77,39 @@ function abortingProvider(settlement: "reject" | "late_response" = "reject") {
 }
 
 describe("model step timeout lifecycle event", () => {
+  test.each([
+    ["openai", "llamacpp", 360_000],
+    ["llamacpp", "openai", 180_000],
+    ["openai", "ollama", 360_000],
+  ] as const)("uses the actual controls writer's clock when routing from %s to %s",
+    async (source, target, deadline) => {
+      const invoke = abortingProvider();
+      const run = startStep(invoke, {
+        modelStep: "capability.controls", inheritTimeout: true,
+        modelPolicy: {
+          providers: { origin: { type: source }, alternate: { type: target } },
+          profiles: {
+            test: {
+              provider: "origin", model: "test", contextWindowTokens: 64_000,
+              calibration: { "configured.slot": { profileId: "writer" } },
+            },
+            writer: { provider: "alternate", model: "writer-model", contextWindowTokens: 64_000 },
+          },
+          defaults: { profileId: "test", steps: { "capability.controls": "configured.slot" } },
+        },
+      });
+      const expected = expect(run.result).rejects.toBeInstanceOf(ModelStepTimeoutError);
+      await vi.advanceTimersByTimeAsync(deadline - 1);
+      expect(invoke.mock.calls[0][0].abortSignal.aborted).toBe(false);
+      expect(run.events()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await expected;
+      expect(run.events()).toEqual([expect.objectContaining({
+        timeoutMs: deadline, configuredTimeoutMs: 180_000, timeoutSource: "runner",
+        configurationProfileId: "test", profileId: "writer", provider: target,
+      })]);
+    });
+
   test.each([
     ["tool_payload.raw", "reject"], ["tool_payload.raw", "late_response"],
     ["execution.decision", "reject"], ["supervisor.decision", "late_response"],

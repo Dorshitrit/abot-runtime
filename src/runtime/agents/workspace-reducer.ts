@@ -8,6 +8,7 @@ import type { AgentWorkspaceCommand } from "./workspace-commands.js";
 import type { AgentStateTransition } from "./state-transition.js";
 import { AgentStateError } from "./state-error.js";
 import { isAgentMissionOpen, replaceWorkspaceMission, requireWorkspaceMission, workspaceTransition } from "./workspace-state.js";
+import { DIRECT_WORK_DELIVERY } from "./direct-work-reply.js";
 import { recordedWorkReplyCommand } from "./workspace-evidence.js";
 import { reduceWorkspaceWork } from "./workspace-work-reducer.js";
 import { reduceWorkspacePlan } from "./workspace-plan-reducer.js";
@@ -39,18 +40,22 @@ function openTurn(state:AgentState,command:Extract<AgentWorkspaceCommand,{kind:"
     return workspaceTransition({...next,messages:[...next.messages,message]},open.id,question?"The user answered the pending clarification.":"User conversation retained.");
   }
   if (command.questionId) throw new AgentStateError("agents_question_already_answered");
-  if (!command.limits) throw new AgentStateError("agents_limits_required");
   if(state.missions.some((entry)=>entry.id===command.missionId)) throw new AgentStateError("agents_mission_exists");
   if(command.source) {
     const exchange=state.mailbox.find((entry)=>entry.id===command.source!.correlationId);
     if(!exchange||exchange.agentId!==command.source.agentId||exchange.missionId!==command.source.missionId||exchange.recipientAgentId!==agent.id||exchange.assignment!==command.text||exchange.status!=="pending") throw new AgentStateError("agents_peer_assignment_invalid");
+    const allowance = exchange.limits;
+    const child = command.limits;
+    if ((allowance === null) !== (child === null) || (allowance && child &&
+        (Object.keys(allowance) as (keyof typeof allowance)[]).some(key=>child[key]>allowance[key])))
+      throw new AgentStateError("agents_exchange_budget_escalation");
     const parent = state.missions.find((entry) => entry.id === exchange.missionId && entry.agentId === exchange.agentId);
     if (parent?.status !== "active" || parent.revision !== exchange.missionRevision) throw new AgentStateError("agents_peer_assignment_invalid");
   }
   const mission:AgentMission={id:command.missionId,agentId:agent.id,revision:1,objective:command.text,
     successCriteria:[{id:"request",description:"Satisfy the accepted request, with the work result as evidence when work is needed."}],status:"active",waitingReason:null,limits:command.limits,
     usage:{attempts:0,modelCalls:0,totalTokens:0,consecutiveNoProgress:0,clarificationRounds:0},createdAt:at,updatedAt:at};
-  return workspaceTransition({...state,missions:[...state.missions,mission],messages:[...state.messages,{id:command.messageId,agentId:agent.id,missionId:mission.id,role:command.source?"abot":"user",purpose:command.intent==="message"?"conversation":"request",...(command.intent==="auto"?{inputIntent:"auto" as const}:{}),source:command.source,text:command.text,createdAt:at}]},mission.id,"Accepted a bounded Agent request.");
+  return workspaceTransition({...state,missions:[...state.missions,mission],messages:[...state.messages,{id:command.messageId,agentId:agent.id,missionId:mission.id,role:command.source?"abot":"user",purpose:command.intent==="message"?"conversation":"request",...(command.intent==="auto"?{inputIntent:"auto" as const}:{}),source:command.source,text:command.text,createdAt:at}]},mission.id,"Accepted an Agent request.");
 }
 export function reduceAgentWorkspace(state:AgentState,command:AgentWorkspaceCommand,at:string):AgentStateTransition {
   if(command.kind==="reconcile_cancelled_exchange") return reconcileCancelledExchange(state,command,at);
@@ -66,8 +71,8 @@ export function reduceAgentWorkspace(state:AgentState,command:AgentWorkspaceComm
     if (!bound || bound.missionRevision !== command.missionRevision || bound.attemptId !== command.attemptId)
       return workspaceTransition(state, mission.id, "Stale recorded work delivery ignored.", true);
     const output = state.attempts.find(entry => entry.id === bound.attemptId)!.result!.output;
-    const legacy = mission.status === "awaiting_user_decision";
-    const next = replaceWorkspaceMission(state, {...mission, status:legacy ? "completed" : "exhausted", waitingReason:null, revision:mission.revision+1, updatedAt:at});
+    const completed = mission.status === "awaiting_user_decision" || bound.reason === DIRECT_WORK_DELIVERY;
+    const next = replaceWorkspaceMission(state, {...mission, status:completed ? "completed" : "exhausted", waitingReason:null, revision:mission.revision+1, updatedAt:at});
     if (!output?.trim()) return workspaceTransition(next, mission.id, "agent_work_result_empty:" + command.reason);
     let id = "work-result:" + bound.attemptId;
     while (state.messages.some(entry => entry.id === id)) id = "#" + id;
@@ -85,10 +90,10 @@ export function reduceAgentWorkspace(state:AgentState,command:AgentWorkspaceComm
   if(command.kind==="ask_agent_user") {
     const trace=state.responsibility.find((entry)=>entry.id===command.traceId);
     if(!trace?.accepted||trace.missionId!==mission.id||trace.missionRevision!==mission.revision||trace.plan.action!=="ask_user"||mission.status!=="active") throw new AgentStateError("agents_clarification_plan_invalid");
-    if(mission.usage.clarificationRounds>=mission.limits.maxClarificationRounds) throw new AgentStateError("agents_clarification_limit_reached");
+    if(mission.limits && mission.usage.clarificationRounds>=mission.limits.maxClarificationRounds) throw new AgentStateError("agents_clarification_limit_reached");
     if(state.messages.some((entry)=>entry.id===command.messageId)) throw new AgentStateError("agents_message_identity_conflict");
     const next=replaceWorkspaceMission(state,{...mission,status:"awaiting_user_decision",waitingReason:"Clarification requested.",revision:mission.revision+1,updatedAt:at,usage:{...mission.usage,clarificationRounds:mission.usage.clarificationRounds+1}});
-    return workspaceTransition({...next,messages:[...next.messages,{id:command.messageId,agentId:command.agentId,missionId:mission.id,role:"assistant",purpose:"question",traceId:command.traceId,source:null,text:command.text,createdAt:at}]},mission.id,"Clarification charged to the existing mission budget.");
+    return workspaceTransition({...next,messages:[...next.messages,{id:command.messageId,agentId:command.agentId,missionId:mission.id,role:"assistant",purpose:"question",traceId:command.traceId,source:null,text:command.text,createdAt:at}]},mission.id,"Clarification recorded for the current mission.");
   }
   if(command.kind==="resume_agent_turn") {
     if(state.mailbox.some((entry)=>entry.clarifications?.some((item)=>item.childMissionId===mission.id&&(item.status==="reserved"||item.status==="unknown"))))throw new AgentStateError("agents_peer_clarification_pending");

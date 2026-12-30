@@ -1,3 +1,4 @@
+import type { RouteProjection } from "./route-decision.js";
 import { progressContext, sameProgressCheckpoint, type ProgressObservation } from "./progress-report.js";
 import { conversationInvocationId } from "./conversation-intent.js";
 import { randomUUID } from "node:crypto";
@@ -27,12 +28,14 @@ function boundPeerDescriptions(peers: readonly AgentPeerSummary[], characters: n
 /** Only management calls are metered here. The ordinary session's gateway is never wrapped. */
 export function createAgentManagementModel(dependencies:AgentApplicationDependencies) {
   const invoke=async (input:Readonly<{agentId:string;missionId:string;stage:AgentInvocationStage;instructions:string;
-    signal:AbortSignal;format?:Record<string,unknown>;assessment?:string;plan?:AgentActionPlan;readSessionId?:string;returnedExchangeId?:string;returnedAttemptId?:string;
+    signal:AbortSignal;format?:Record<string,unknown>;routing?:RouteProjection;expectedAgentRevision?:number;expectedMissionRevision?:number;plan?:AgentActionPlan;readSessionId?:string;selectedWork?:string;returnedExchangeId?:string;returnedAttemptId?:string;
     progress?:ProgressObservation;conversationMessageId?:string;inflightAttemptId?:string;peerClarification?:Readonly<{exchangeId:string;childMissionId:string;questionMessageId:string;clarificationId:string}>}>) => {
     const state=await dependencies.store.read();
     const agent=state.agents.find((entry)=>entry.id===input.agentId)!;
     const mission=state.missions.find((entry)=>entry.id===input.missionId)!;
     if(!agent||!mission) throw new AgentStateError("agents_model_owner_missing");
+    if (input.expectedAgentRevision !== undefined && input.expectedAgentRevision !== agent.revision) throw new AgentStateError("agents_agent_revision_conflict");
+    if (input.expectedMissionRevision !== undefined && input.expectedMissionRevision !== mission.revision) throw new AgentStateError("agents_mission_revision_conflict");
     if(!input.peerClarification&&state.mailbox.some((entry)=>entry.missionId===mission.id&&(entry.status!=="answered"||entry.outcome===null))) throw new AgentStateError("agents_exchange_allowance_reserved");
     if(state.mailbox.some((entry)=>entry.clarifications?.some((item)=>item.childMissionId===mission.id&&(item.status==="reserved"||item.status==="unknown"))))throw new AgentStateError("agents_peer_clarification_pending");
     const configuration=captureAgentDecisionConfiguration(agent.definition,dependencies.config);
@@ -40,7 +43,9 @@ export function createAgentManagementModel(dependencies:AgentApplicationDependen
     const resolved=resolveModelInvocation({agentMode:"reasoning",modelPreference:{profileId:agent.definition.modelProfileId,scope:"all"},modelPolicy:dependencies.config.models});
     const runner=loadRequestRunnerConfig(dependencies.config.requestRunner);
     const capacity=resolved.profile.contextWindowTokens-runner.context.outputReserveTokens-runner.context.safetyReserveTokens;
-    const peers=!input.progress && !input.returnedAttemptId && dependencies.peers?await dependencies.peers(agent.id):[];
+    const needsPeers = !input.routing && !input.progress && !input.returnedAttemptId && (!input.plan || input.plan.action==="delegate_agent");
+    const catalogue = needsPeers && dependencies.peers ? await dependencies.peers(agent.id) : [];
+    const peers = input.plan ? catalogue.filter(peer=>peer.id===input.plan?.recipientAgentId) : catalogue;
     const exchange=input.peerClarification?state.mailbox.find((entry)=>entry.id===input.peerClarification!.exchangeId):undefined;
     const question=input.peerClarification?state.messages.find((entry)=>entry.id===input.peerClarification!.questionMessageId):undefined;
     const child=input.peerClarification?state.missions.find((entry)=>entry.id===input.peerClarification!.childMissionId):undefined;
@@ -60,23 +65,26 @@ export function createAgentManagementModel(dependencies:AgentApplicationDependen
       }
       // Keep every visible peer identity; shorten only optional routing descriptions.
       for (const characters of [1000, 500, 250, 100, 0]) {
-        if (!peers.length || estimate() <= capacity) break;
-        messages = projectAgentContext({...context, peers:boundPeerDescriptions(peers, characters),
+        if ((!peers.length && !input.routing) || estimate() <= capacity) break;
+        messages = projectAgentContext({...context, peers:boundPeerDescriptions(peers, characters),routeDescriptionLimit:Math.max(80,characters),
           historyLimit:0, evidenceCharacters:500, conversationHistory:{messages:2, characters:500}});
       }
     }
     if(estimate()>capacity) throw new AgentStateError("agents_context_capacity_exceeded");
     input.signal.throwIfAborted();
-    let remaining=mission.limits.maxTotalTokens-mission.usage.totalTokens;
+    // A ledger reservation represents this invocation. It grants no authority to execute work.
+    let remaining=mission.limits ? mission.limits.maxTotalTokens-mission.usage.totalTokens : undefined;
     if (input.progress) {
       const live = await input.progress.current();
       if (!sameProgressCheckpoint(input.progress.source, live)) throw new AgentStateError("agents_progress_outdated");
-      remaining -= live?.workUsage?.totalTokens ?? 0;
+      if (remaining !== undefined) remaining -= live?.workUsage?.totalTokens ?? 0;
       const usedCalls = mission.usage.modelCalls + (live?.workUsage?.modelCalls ?? 0);
-      if (usedCalls >= mission.limits.maxModelCalls || estimate() + runner.context.outputReserveTokens > remaining)
+      if (mission.limits && remaining !== undefined && (usedCalls >= mission.limits.maxModelCalls || estimate() + runner.context.outputReserveTokens > remaining))
         throw new AgentStateError("agents_progress_allowance_unavailable");
     }
-    const reservedTokens=Math.min(dependencies.managementTokenReservation??remaining,remaining,child?child.limits.maxTotalTokens-child.usage.totalTokens:remaining);
+    const available = remaining ?? resolved.profile.contextWindowTokens;
+    const reservedTokens=Math.min(dependencies.managementTokenReservation??available,available,
+      child?.limits ? child.limits.maxTotalTokens-child.usage.totalTokens : available);
     if(reservedTokens<1) throw new AgentStateError("agents_token_limit_reached");
     const invocationId=input.progress ? `progress:${mission.id}` : input.conversationMessageId?conversationInvocationId(mission.id,input.conversationMessageId,agent.revision,mission.revision):randomUUID();
     const reservation={agentId:agent.id,missionId:mission.id,invocationId,agentRevision:agent.revision,missionRevision:mission.revision,configuration,reservedTokens};

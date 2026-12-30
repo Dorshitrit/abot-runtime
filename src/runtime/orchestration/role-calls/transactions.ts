@@ -81,6 +81,7 @@ export function createRoleCallTransactions(
             outcome: input.outcome,
             summary: input.summary,
             ...(input.workerReportBinding ? { workerReportBinding: input.workerReportBinding } : {}),
+            ...(input.toolChangeRequested !== undefined ? { toolChangeRequested: input.toolChangeRequested } : {}),
             ...(input.steeringVersion !== undefined ? { steeringVersion: input.steeringVersion } : {}),
             ...(input.receipt ? { receipt: input.receipt } : {}),
           },

@@ -41,6 +41,7 @@ test.each(["ask", "full_access", "full_plus"] as const)("bundled EXEC saves to t
       const operation = registrations.find(item => item.toolName === name)?.contract.operations[0];
       expect(operation?.approval).toBe("always");
       expect(operation?.summary).toContain(name === "exec" ? "offline" : "Sandbox");
+      if (name === "exec") expect(operation?.summary).toContain("node and npm");
     }
     const file = join(directory, "result.txt");
     const requestToolApproval = vi.fn(async () => {
@@ -69,6 +70,11 @@ test.each(["ask", "full_access", "full_plus"] as const)("bundled EXEC saves to t
     const explicit = await executor.prepare({handle, controls: {command, cwd: "."}});
     const nested = await executor.prepare({handle, controls: {command, cwd: "sub"}});
     if (explicit.status !== "prepared" || nested.status !== "prepared") throw new Error("explicit cwd rejected");
+    const first = await executor.prepare({handle, controls: {command: "cat", stdin: "saved"}});
+    const second = await executor.prepare({handle, controls: {command: "cat", stdin: "saved\n"}});
+    if (first.status !== "prepared" || second.status !== "prepared") throw new Error("stdin rejected");
+    expect(first.actionFingerprint).not.toBe(second.actionFingerprint);
+    if (mode !== "full_plus") expect(first.approvalRequest?.call.params).toEqual({command: "cat", stdin: "saved", cwd: "."});
     expect(action.actionFingerprint).toBe(explicit.actionFingerprint);
     expect(action.actionFingerprint).not.toBe(nested.actionFingerprint);
     expect(Boolean(action.approvalRequest)).toBe(mode !== "full_plus");

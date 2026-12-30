@@ -1,10 +1,12 @@
 import { join } from "node:path";
 import { deliverPluginTextResult, failureResult, projectSandboxWriteReceipt, readBoundedInteger, type RuntimePluginLoadContext, type SandboxCommandRequest,
-  type ToolExecutionContext, type ToolImplementationOutput } from "../../../src/plugin-sdk/index.js";
+  type PluginCommandSandbox, type ToolExecutionContext, type ToolImplementationOutput } from "../../../src/plugin-sdk/index.js";
+import { workFolderFailureMessage } from "../../../src/plugin-sdk/work-folder-writeback.js";
 import { buildSystemProcessResult, runSandboxSystemCommand, runSystemProcess, type SystemCommandOutputFactory, type SystemProcessCapture,
   type SystemProcessResult, type SystemTarget } from "../../../src/plugin-sdk/computer-access.js";
 import { createSystemOutputCapture, type SystemOutputReceipt } from "../../../src/plugin-sdk/computer-access.js";
 import { DEFAULT_SYSTEM_OUTPUT_RETENTION_MS } from "../../../src/plugin-sdk/computer-access.js";
+import { localCommandSummary, withCommandStreams } from "./command-output-presentation.js";
 import { redactSecretText } from "./security/secret-text.js";
 import { ensureWindowsOutputDirectory } from "./security/windows-output-directory.js";
 import { scheduleLocalSystemOutputCleanup } from "./local-command-output-retention.js";
@@ -29,7 +31,16 @@ export function createLocalSystemCommandOutput(plugin: RuntimePluginLoadContext)
       return { ...captured.processResult!, stdout: streams.stdout, stderr: streams.stderr,
         outputTruncated: Boolean(captured.failure) };
     }
-    const sandbox = plugin.commandSandbox;
+    const provider = plugin.commandSandbox;
+    let failure: string | undefined;
+    // Preserve a safe reason before the generic process adapter converts the rejection to output_failed.
+    const sandbox: PluginCommandSandbox | undefined = provider && {
+      async start(request, paths) {
+        const child = await provider.start(request, paths);
+        void child.completion.catch(error => { if (error instanceof Error) failure = workFolderFailureMessage(error.message); });
+        return child;
+      },
+    };
     return {
       run: (input) => input.abortSignal?.aborted ? runSystemProcess(input) : capture((sink) => runSystemProcess(input, sink)),
       ...(sandbox ? { runSandbox: (request: SandboxCommandRequest) =>
@@ -37,8 +48,14 @@ export function createLocalSystemCommandOutput(plugin: RuntimePluginLoadContext)
       async present(target, result) {
         if (captured?.failure) return outputFailure(target, result, context, captured.receipt, captured.failure, captured.failureKind);
         const receipt = buildSystemProcessResult(target, result, "command_process_completion");
-        const delivered = deliverPluginTextResult({ ...receipt,
-          data: { ...receipt.data, ...(captured?.receipt ? { outputCapture: captured.receipt } : {}) } }, CONTEXT_STREAMS, context?.resultBudget);
+        const error = result.status === "output_failed" && failure ? failure : receipt.error;
+        const output = withCommandStreams({
+          ...receipt,
+          ...(error ? {error} : {}),
+          content: localCommandSummary(target, result, error),
+          data: { ...receipt.data, ...(captured?.receipt ? { outputCapture: captured.receipt } : {}) },
+        }, result.stdout, result.stderr);
+        const delivered = deliverPluginTextResult(output, CONTEXT_STREAMS, context?.resultBudget);
         if (delivered.errorCode === "plugin_result_too_large")
           return outputFailure(target, result, context, captured?.receipt);
         return delivered;

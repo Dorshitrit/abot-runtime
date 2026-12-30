@@ -3,6 +3,7 @@ import { issueWorkerReportBinding, type WorkerReportBinding } from "../../orches
 import { readSuperWorkerCompactionSidecar } from "../../context/super-worker-compaction-sidecar.js";
 import { projectUnsharedWorkerObjective } from "../../context/super-dependency-observations.js";
 import { projectRequestContext } from "../../context/request-context.js";
+import { withoutWorkerAttachmentReferences } from "../../context/chat-attachment-reference.js";
 import { createPolicyModelStepCompactionController } from "../../context/super-compaction/routing.js";
 import { isRequestToolResultsMessageBoundToView } from "../../context/request-tool-results-message-binding.js";
 import { isRequestToolResultsViewValidForCallScope } from "../../context/request-tool-results-scope.js";
@@ -117,7 +118,7 @@ export async function runWorkerResultAuthor(
           });
     const referenceMessages = options.evidenceAssessment
       ? Object.freeze([
-          ...options.evidenceAssessment.contextMessages,
+          ...withoutWorkerAttachmentReferences(options.evidenceAssessment.contextMessages),
           buildWorkerEvidenceAssessmentMessage(options.evidenceAssessment),
         ])
       : Object.freeze([

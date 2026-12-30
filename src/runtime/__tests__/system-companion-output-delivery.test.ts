@@ -36,6 +36,36 @@ function fixture(stdout = "a".repeat(SYSTEM_OUTPUT_CHUNK_BYTES - 1) + "שלום 
   return { stdout, stderr, receipt, transfer, dispatch, route, native, create, execute };
 }
 
+test.each([true, false])("Companion keeps verification data private even on a bad digest (valid: %s)", async valid => {
+  const f = fixture("observed 🚀", "warning");
+  const { kind: _kind, ...capture } = f.transfer;
+  f.receipt.data!.outputCapture = { ...capture, complete: true, retentionMs: 900_000 };
+  if (!valid) f.transfer.stderrSha256 = "0".repeat(64);
+  const original = structuredClone(f.receipt);
+  const result = await f.execute();
+  expect(f.receipt).toEqual(original);
+  expect(result.data).toMatchObject({ outputCapture: {
+    id: capture.id, stdoutBytes: capture.stdoutBytes, stderrBytes: capture.stderrBytes, complete: true, retentionMs: 900_000,
+  } });
+  expect(result.data).not.toHaveProperty("outputTransfer");
+  expect(JSON.stringify(result)).not.toMatch(/stdoutSha256|stderrSha256/);
+  expect(f.dispatch.mock.calls.filter(([, call]) => call.operation === "system_command_capture")).toHaveLength(1);
+  if (!valid) {
+    expect(result).toMatchObject({ ok: false, errorCode: "system_output_delivery_pending", data: { outputDelivery: "pending" } });
+    expect(result.stdout).toBeUndefined();
+    expect(result.stderr).toBeUndefined();
+    return;
+  }
+  expect(result).toMatchObject({ stdout: f.stdout, stderr: f.stderr, data: {
+    outputDelivery: "complete", summaryOmittedChars: { stdout: f.stdout.length, stderr: f.stderr.length },
+  } });
+  expect(result.content).toContain(f.receipt.content);
+  expect(result.content).not.toContain(f.stdout);
+  expect(result.content).not.toContain(f.stderr);
+  expect(result.content).toMatch(/stdout[^0-9]*11\b/i);
+  expect(result.content).toMatch(/stderr[^0-9]*7\b/i);
+});
+
 test("delivers exact multibyte streams through context text with one command and bounded wire chunks", async () => {
   const f = fixture();
   const result = await f.execute();
@@ -120,6 +150,30 @@ test.each(["small", ""])("ordinary output '%s' needs no context-text marker", as
   const result = await f.execute();
   expect(result).toMatchObject({ ok: true, stdout: text, stderr: "" });
   expect(result.contextTextFields).toBeUndefined();
+});
+
+test("empty verified streams have explicit fields even without capture placeholders", async () => {
+  const f = fixture("", "");
+  delete f.receipt.stdout;
+  delete f.receipt.stderr;
+  const result = await f.execute();
+  expect(result).toMatchObject({ ok: true, stdout: "", stderr: "",
+    data: { outputDelivery: "complete", summaryOmittedChars: { stdout: 0, stderr: 0 } } });
+  expect(result.content).toMatch(/stdout[^0-9]*0\b/i);
+  expect(result.content).toMatch(/stderr[^0-9]*0\b/i);
+});
+
+test("a capture failure retains its safe metadata without reporting delivered streams", async () => {
+  const f = fixture();
+  delete f.receipt.data!.outputTransfer;
+  Object.assign(f.receipt, { ok: false, errorCode: "system_output_storage_failed" });
+  f.receipt.data!.outputCapture = { ...f.transfer, complete: false };
+  const result = await f.execute();
+  expect(result).toMatchObject({ ok: false, errorCode: "system_output_storage_failed",
+    content: f.receipt.content, data: { outputCapture: { id: f.transfer.id, complete: false } } });
+  expect(result.data).not.toHaveProperty("outputDelivery");
+  expect(JSON.stringify(result)).not.toMatch(/stdoutSha256|stderrSha256/);
+  expect(f.dispatch).toHaveBeenCalledOnce();
 });
 
 test("a failed command's exit status survives successful stream transfer", async () => {

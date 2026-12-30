@@ -13,7 +13,7 @@ import { dependencyResultCompactionFixture } from "./support/dependency-result-c
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
-async function recordedDependency(recipient: "planner" | "worker", selectPriorOwner = true) {
+async function recordedDependency(selectPriorOwner = true) {
   const f = await dependencyResultCompactionFixture();
   await f.compact();
   await f.commit({ authority: "runtime", type: "return_child", callerCallId: "call-1",
@@ -21,15 +21,15 @@ async function recordedDependency(recipient: "planner" | "worker", selectPriorOw
   const prior = f.ledger.current().state.results.at(-1)!;
   const refs = selectPriorOwner ? [f.selected.resultRef, prior.resultRef] : [f.selected.resultRef];
   await f.commit({ authority: "active_role", type: "open_child", callerCallId: "call-1",
-    roleId: recipient, objective: "Check the selected prior result.", dependencyResultRefs: refs });
+    roleId: "worker", objective: "Check the selected prior result.", dependencyResultRefs: refs });
   const head = f.ledger.current();
   const receiver = head.state.calls.at(-1)!;
   const selected = head.state.results.find(result => result.resultRef === f.selected.resultRef)!;
   return { f, head, receiver, selected };
 }
 
-test.each(["planner", "worker"] as const)("only the selected canonical result's digest may reach a sibling %s", async recipient => {
-  const { f, head, receiver, selected } = await recordedDependency(recipient);
+test("only the selected canonical result's digest may reach a sibling Worker", async () => {
+  const { f, head, receiver, selected } = await recordedDependency();
   const store = { ...f.store, findByCallIds: vi.fn(f.store.findByCallIds), materializeSource: vi.fn(f.store.materializeSource) };
   const lookup = createSuperResultHandoffDigestLookup(head, receiver, store, f.prompt);
   expect(store.findByCallIds).not.toHaveBeenCalled();
@@ -46,7 +46,7 @@ test.each(["planner", "worker"] as const)("only the selected canonical result's 
 });
 
 test("a short source retained verbatim stays in its original result field", async () => {
-  const { f, head, receiver, selected } = await recordedDependency("worker");
+  const { f, head, receiver, selected } = await recordedDependency();
   const checkpoint = f.store.get(f.scopeId)!;
   f.store.commit({ ...checkpoint, sourceDigests: checkpoint.sourceDigests.map(row => {
     const source = f.store.materializeSource(row.sourceRef, row.sourceFingerprint)!;
@@ -56,12 +56,12 @@ test("a short source retained verbatim stays in its original result field", asyn
 });
 
 test("an otherwise identical report compressed by an unselected sibling cannot supply a digest", async () => {
-  const { f, head, receiver, selected } = await recordedDependency("worker", false);
+  const { f, head, receiver, selected } = await recordedDependency(false);
   expect(createSuperResultHandoffDigestLookup(head, receiver, f.store, f.prompt)(selected)).toBeUndefined();
 });
 
 test("a matching source reference cannot replace materialization, request binding, or an earlier revision", async () => {
-  const { f, head, receiver, selected } = await recordedDependency("planner");
+  const { f, head, receiver, selected } = await recordedDependency();
   const lookup = (store: typeof f.store, prompt = f.prompt) => createSuperResultHandoffDigestLookup(head, receiver, store, prompt)(selected);
   const checkpoint = f.store.get(f.scopeId)!;
   expect(() => lookup(f.store, "another request")).toThrow("context_compaction_checkpoint_request_invalid");

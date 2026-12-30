@@ -25,6 +25,7 @@ export function createOpenAIProviderAdapter(): ModelProviderAdapter {
         return {
           kind: "error" as const,
           statusCode: 500,
+          presentation: { provider: "openai", code: "missing_api_key" } as const,
           message: `missing OpenAI API key env: ${settings.apiKeyEnv}`,
         };
       }

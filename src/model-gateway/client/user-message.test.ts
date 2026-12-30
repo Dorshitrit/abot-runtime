@@ -78,6 +78,35 @@ test("gateway presentation metadata is ASCII and bounds encoded as well as decod
   expect(readModelGatewayUserMessage(bounded)).not.toContain("Ollama");
 });
 
+test.each([
+  { provider: "PRIVATE_PROVIDER" }, { provider: "toString" }, { provider: "openai", reason: "invalid_x_api_key" },
+  { reason: "PRIVATE_DIAGNOSTIC" }, { status: "401" }, { status: 401.5 }, { status: 200 },
+  { reason: "model_not_found" }, { code: "provider_stream", reason: "PRIVATE" },
+])("discards untrusted or inconsistent provider facts %j", (override) => {
+  const header = encodeURIComponent(JSON.stringify({
+    kind: "model_provider_user_error_v1", code: "provider_http", provider: "anthropic", status: 401, ...override,
+  }));
+  const error = attachModelGatewayHttpUserMessage(new Error("private"), 401, header, true);
+  const message = readModelGatewayUserMessage(error);
+  expect(message).toContain("HTTP 401");
+  expect(message).not.toMatch(/PRIVATE|Anthropic|OpenAI|x-api-key|toString/iu);
+});
+
+test("private tool media suppresses stream presentation even when an error arrives after output", async () => {
+  const frames = [
+    { type: "content", text: "Partial" },
+    { type: "error", error: "PRIVATE", providerRejection: { provider: "openai", code: "provider_stream", reason: "quota" } },
+  ];
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(frames.map(frame => JSON.stringify(frame)).join("\n"))));
+  const error = await invokeModelGatewayWithOptions({
+    agentMode: "reasoning", modelStep: "worker.evidence", abortSignal: new AbortController().signal,
+    messages: [{ role: "user", content: '{"kind":"tool_image_v1","id":"PRIVATE_EVIDENCE"}' }],
+  }, { baseUrl: "http://gateway.test" }).catch((value: unknown) => value);
+  expect(error).toBeInstanceOf(ModelGatewayInvocationError);
+  expect(readModelGatewayUserMessage(error)).toMatch(/stopped/iu);
+  expect(readModelGatewayUserMessage(error)).not.toMatch(/quota|OpenAI|PRIVATE/iu);
+});
+
 test("raw network errors retain their original identity and receive a generic gateway explanation", async () => {
   const failure = new TypeError("PRIVATE_FETCH_DETAIL");
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(failure));

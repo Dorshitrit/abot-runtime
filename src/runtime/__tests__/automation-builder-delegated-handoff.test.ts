@@ -6,6 +6,7 @@ import { compileAutomationGraph } from "../automations/graph-validation.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createAutomationBuilderToolModule } from "../capabilities/automation-builder/tool-module.js";
 import { AUTOMATION_BUILDER_PAYLOAD_FORMAT } from "../capabilities/automation-builder/payload-schema.js";
+import { restorePlannerWorkerReceipts as restoreWorkerReceipts } from "./support/planner-worker-receipts.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import { readInvalidOutputCapsules } from "./support/invalid-output-request.js";
 import { createSchedulerRuntimeFixture, type ScheduledModelInput } from "./support/scheduler-runtime-fixture.js";
@@ -59,13 +60,11 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
   service = fixture.application.services.automations!;
   const execute = vi.spyOn(registry, "execute");
   let created: Receipt | undefined;
+  let workerEvidence: unknown;
   const workReport = () => `Saved inactive draft ${created!.automationId}, revision ${created!.revision}, with two connected steps. No workflow was executed.`;
   const script: ScriptEntry[] = [
-    { step: "supervisor.decision", output: decision({ action: "invoke_role", roleId: "planner",
-      objective: "Coordinate creation and review of the requested inactive draft.",
-      acknowledgement: "I will build and review the connected draft.",
-    }) },
-    { step: "planner.decision", output: decision({ action: "invoke_role", roleId: "worker",
+    { step: "supervisor.decision", output: decision({ action: "create_plan",
+      acknowledgement: "I will build the connected draft.",
       plan: { summary: "Create the complete draft in one transaction.", items: [
         { workerCapabilityScope: { catalogGroupIds: ["automations"] }, title: "Save connected draft", objective: workerObjective },
       ] },
@@ -85,7 +84,7 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
       expect(contextMessage).toBeDefined();
       const context = JSON.parse(contextMessage!.content.slice(prefix.length));
       expect(context).toMatchObject({
-        worker: { callId: "call-3", parentCallId: "call-2", objective: workerObjective },
+        worker: { callId: "call-2", parentCallId: "call-1", objective: workerObjective },
         acceptedCapability: { capabilityId: "create_automation_draft", authoringObjective,
           controls: { title: "Delegated draft" } },
         payloadStage: { index: 1, count: 1, outputParam: "planJson" },
@@ -96,9 +95,11 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
       return JSON.stringify(recipe);
     } },
     { step: "worker.decision", output: async (input) => {
-      const results = capsule(input, "runtime_request_tool_results_v1").results;
+      const packet = capsule(input, "runtime_request_tool_results_v1");
+      workerEvidence = packet;
+      const results = packet.results;
       expect(results).toHaveLength(1);
-      expect(results[0], JSON.stringify(results[0])).toMatchObject({ executionId: "capability-execution-1", callId: "call-3",
+      expect(results[0], JSON.stringify(results[0])).toMatchObject({ executionId: "capability-execution-1", callId: "call-2",
         capabilityId: "create_automation_draft", outcome: "succeeded",
         adapterResult: { kind: "registered_tool_execution_result_v1", result: { ok: true } },
       });
@@ -108,44 +109,25 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
       expect((await service!.getDraft(created.automationId))?.revision).toBe(created.revision);
       return workerFusedReply(input, { action: "return_result" }, workReport()).text;
     } },
-    { step: "planner.decision", output: (input) => {
+    { step: "supervisor.decision", output: (input) => {
       const child = capsule(input, "runtime_child_result");
-      expect(child).toMatchObject({ callerCallId: "call-2", childCallId: "call-3",
+      expect(child).toMatchObject({ callerCallId: "call-1", childCallId: "call-2",
         roleId: "worker", outcome: "completed",
-        workReceipt: { kind: "work_result_v1", producerCallId: "call-3" },
+        workLineage: { capabilityExecutionIds: ["capability-execution-1"] },
+        workReceipt: { kind: "work_result_v1", producerCallId: "call-2" },
       });
       const report = JSON.parse(child.summary);
       expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
         assessment: { established: workReport(), requiresExecution: false } });
-      expect(JSON.parse(child.evidence.requestToolResults.results[0].adapterResult.result.content)).toEqual(created);
-      return decision({ action: "return_result", result: workReport() });
-    } },
-    { step: "supervisor.decision", output: (input) => {
-      expect(capsule(input, "runtime_child_result")).toMatchObject({ callerCallId: "call-1", childCallId: "call-2",
-        roleId: "planner", outcome: "completed", summary: workReport(),
-        workLineage: { planner: { items: [{ itemId: "plan-call-2-item-1", status: "done" }] } },
-      });
-      return decision({ action: "invoke_role", roleId: "reviewer" });
-    } },
-    { step: "reviewer.decision", output: (input) => {
-      const audit = capsule(input, "runtime_reviewer_audit_v4");
-      expect(audit.dependencySubjects).toEqual([expect.objectContaining({ roleId: "planner",
-        outcome: "completed", summary: workReport() })]);
-      expect(audit.effects).toHaveLength(1);
-      expect(audit.effects[0]).toMatchObject({ evidenceRef: "capability-execution-1", outcome: "succeeded",
-        subjectRefs: ["call:call-2"] });
-      expect(JSON.stringify(audit)).toContain(created!.automationId);
-      return decision({ action: "pass", reviewScopeId: audit.auditScope.reviewScopeId,
-        summary: "The requested inactive draft was saved and no future workflow was executed.",
-        audit: { evidenceAssessments: [{ evidenceRef: "capability-execution-1", status: "supports",
-          finding: "The exact draft creation receipt confirms the single saved revision." }],
-        completionAssessment: { status: "satisfied", evidenceRefs: ["capability-execution-1"],
-          finding: "The connected draft receipt satisfies the requested authoring outcome." } }, gaps: [],
-      });
-    } },
-    { step: "supervisor.decision", output: (input) => {
-      expect(capsule(input, "runtime_child_result")).toMatchObject({ callerCallId: "call-1", childCallId: "call-4",
-        roleId: "reviewer", reviewerVerdict: { verdict: "pass" } });
+      const restored = restoreWorkerReceipts(input, ["create_automation_draft"]);
+      expect(restored).toEqual(workerEvidence);
+      expect(JSON.parse(restored.results[0].adapterResult.result.content)).toEqual(created);
+      const results = capsule(input, "runtime_request_tool_results_v1").results;
+      expect(results).toMatchObject([{ executionId: "capability-execution-1", callId: "call-2",
+        capabilityId: "create_automation_draft", outcome: "succeeded" }]);
+      expect(results[0]).not.toHaveProperty("adapterResult");
+      expect(results[0].summary).toContain(created!.automationId);
+      expect(JSON.stringify(input.format)).not.toContain('"reviewer"');
       return decision({ action: "respond" });
     } },
     { step: "supervisor.response", output: finalAnswer },
@@ -169,11 +151,14 @@ it("preserves the complete delegated role chain around one schema-bound draft cr
   if (modelAssertion) throw modelAssertion;
   expect(events.filter(({ type }) => type === "failed")).toEqual([]);
   expect(events).toContainEqual(expect.objectContaining({ type: "completed", output: finalAnswer }));
+  expect(events).toContainEqual(expect.objectContaining({
+    stage: "development_plan", item: expect.objectContaining({ id: "plan-call-1-item-1", status: "done" }),
+  }));
   expect(next).toBe(script.length);
   expect(fixture.invoke.mock.calls.map(([input]) => supervisorFormatName(input) ?? input.modelStep)).toEqual([
     "supervisor_fused_entry", "supervisor_fused_routing",
-    "planner.decision", "worker.decision", "tool_payload.raw", "worker.decision",
-    "planner.decision", "supervisor_decision", "reviewer.decision", "supervisor_decision", "supervisor.response",
+    "worker.decision", "tool_payload.raw", "worker.decision",
+    "supervisor_decision", "supervisor.response",
   ]);
   expect(execute).toHaveBeenCalledOnce();
   expect(execute.mock.calls[0]![0]).toMatchObject({ tool: "automation_builder", params: {

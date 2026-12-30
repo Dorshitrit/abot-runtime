@@ -90,6 +90,9 @@ export function formatToolName(rawTool) {
     exec: "terminal",
     web_search: "web search",
     web_fetch: "web fetch",
+    web_open: "page open",
+    web_find: "in-page search",
+    web_read: "open page read",
     memory_search: "memory search",
     memory_get: "memory lookup",
   };

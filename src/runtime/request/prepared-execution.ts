@@ -3,6 +3,7 @@ import { hasExecutionHistoryAuthority } from "../context/execution-history-polic
 import { captureRequestReasoningPreference } from "./reasoning-preference.js";
 import { projectRequestModelSelection } from "./model-selection-presentation.js";
 import { bindRequestWorkingDirectory } from "../capabilities/request-working-directory.js";
+import { prepareChatAttachments } from "../capabilities/chat-attachments/request.js";
 import { prepareSessionHistory } from "../capabilities/session-history/request.js";
 import { createSessionReplyReferences } from "../capabilities/session-history/inline-references.js";
 import { prepareAgentTables } from "../capabilities/agent-tables/request.js";
@@ -314,7 +315,7 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     workingDirectory: requestWorkingDirectory,
     onDispose: resources.onRequestDispose, resume: resume?.snapshot,
   }) : undefined;
-  if (commandPaths?.project && options.runtimeConfig && hasSuperContextContract(executionPolicy.authority, "delegated.reviewer")) {
+  if (commandPaths?.project && options.runtimeConfig && hasSuperContextContract(executionPolicy.authority, "delegated.worker")) {
     resources.readFileWrites = createSandboxFileWriteReader(options.runtimeConfig.paths.runtimeDir, sessionId, requestId);
   }
   const toolRegistry = options.toolRegistry?.prepareRequest
@@ -345,6 +346,9 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
       replyReferences = createSessionReplyReferences(resolve, available);
     },
   });
+  const documents = await prepareChatAttachments({
+    ...binding, sessions: sessionStore, persisted: initialized?.persisted, store: dependencies.attachmentStore,
+  });
   const extension = await prepareAgentTables({
     ...binding,
     resultBudget: () => executionPolicy.authority.rootContractId === "execution_agent"
@@ -357,7 +361,7 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
   lifecycle.signal.throwIfAborted();
   resources.assertRestoredStateClaimed();
   const request = createRequestExecutionScope({
-    seed,
+    seed: documents?.context ? { ...seed, attachmentContext: documents.context } : seed,
     responseGuidance: replyReferences?.guidance,
     ...(options.informationBasket ? { informationBasket: options.informationBasket } : {}),
     ...(options.knowledgeSkillStore ? { knowledgeSkillStore: options.knowledgeSkillStore } : {}),
@@ -369,7 +373,10 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
     createWorkerCapabilities: (view, filesystemScope) =>
       createRequestWorkerCapabilityProvider({
         request: view,
-        extensions: [...(extension ? [extension] : []), ...(history ? [{ module: history }] : [])],
+        extensions: [
+          ...(extension ? [extension] : []), ...(history ? [{ module: history }] : []),
+          ...(documents?.module ? [{ module: documents.module }] : []),
+        ],
         requestWorkingDirectory,
         ...(filesystemScope ? { filesystemScope } : {}),
         executionPolicyAuthority: executionPolicy.authority,

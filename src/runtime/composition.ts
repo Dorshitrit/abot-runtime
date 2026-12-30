@@ -1,5 +1,6 @@
 import type { InformationBasketService } from "./information-basket/contracts.js";
 import type { PersonalSkillManagementService } from "./knowledge-skills/personal-contracts.js";
+import type { BuiltinSkillManagementService } from "./knowledge-skills/builtin-management.js";
 import type { KnowledgeSkillStore } from "./knowledge-skills/store.js";
 import type WebSocket from "ws";
 import type { RuntimeProjectService } from "./projects/contracts.js";
@@ -48,6 +49,7 @@ export type RuntimeEnvironmentServices = SessionMemoryCompactorComposition & Rea
   tools: ToolRegistry;
   knowledgeSkillStore?: KnowledgeSkillStore;
   personalSkills?: PersonalSkillManagementService;
+  builtinSkills?: BuiltinSkillManagementService;
   informationBasket?: InformationBasketService;
   models: ModelGatewayClient;
   events: EventSinkFactory;

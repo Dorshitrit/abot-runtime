@@ -9,7 +9,6 @@ import { SUPER_WHOLE_SOURCE_FORMAT } from "../context/super-compaction/whole-sou
 import { createRootAuthoredResponseFormat } from "../orchestration/final-response/format.js";
 import { createDegradedFinalizationFormat } from "../steps/degraded-finalization/contract.js";
 import { createStableExecutionAgentDecisionFormat } from "../steps/execution-agent/stable-decision-format.js";
-import { createPlannerDecisionFormat } from "../steps/planner-decision/format.js";
 import { createSupervisorDecisionFormat } from "../steps/supervisor-decision/format.js";
 import { createWorkerDecisionFormat } from "../steps/worker-decision/format.js";
 import { loadFullExecutionCatalog } from "./support/execution-full-catalog-fixture.js";
@@ -25,7 +24,7 @@ function executionDecisionFormat(): ModelGatewayJsonSchemaFormat {
 
 const RUNTIME_FORMATS: Readonly<Record<string, () => ModelGatewayJsonSchemaFormat>> = {
   supervisor: () => createSupervisorDecisionFormat({ includeAcknowledgement: true, includeTitle: true, allowMemoryRecall: true, includeResponseRecommendation: true }),
-  planner: () => createPlannerDecisionFormat(),
+  supervisorPlan: () => createSupervisorDecisionFormat({ allowedRoleIds: ["worker"], remainingRoleCalls: 2 }),
   worker: () => createWorkerDecisionFormat(),
   rootResponse: () => createRootAuthoredResponseFormat(4000),
   semanticCompaction: () => createSemanticCompactionFormat([
@@ -56,7 +55,7 @@ describe("runtime schemas on the Anthropic provider", () => {
       return [name, projection.enforcement.strict ? "enforced" : projection.enforcement.reason];
     }));
     expect(outcomes).toEqual({
-      supervisor: "enforced", planner: "enforced", worker: "enforced", semanticCompaction: "enforced",
+      supervisor: "enforced", supervisorPlan: "enforced", worker: "enforced", semanticCompaction: "enforced",
       sessionMemory: "enforced", superWholeSource: "enforced", degradedFinalization: "enforced",
       // Numeric bounds cannot be enforced, and the decision schema is also over the union limit.
       rootResponse: "unenforceable_keyword", executionDecision: "unenforceable_keyword",

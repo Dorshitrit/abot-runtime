@@ -12,7 +12,6 @@ import { createTestRequestExecutionScope } from "./support/request-execution-sco
 import {
   buildSupervisorResponseInput,
   runSupervisorAuthoredResponse,
-  runSupervisorResponse,
   SUPERVISOR_RESPONSE_MODEL_STEP,
 } from "../steps/supervisor-response/index.js";
 
@@ -295,12 +294,12 @@ describe("Supervisor terminal response", () => {
       let logs: Record<string, unknown>[] = [];
       try {
         await expect(
-          runSupervisorResponse(request, {
+          runSupervisorAuthoredResponse(request, {
             call,
             toolResults: EMPTY_REQUEST_TOOL_RESULTS,
             resume,
           }),
-        ).resolves.toBe(secretOutput);
+        ).resolves.toMatchObject({ finalResponse: secretOutput });
         logs = consoleLog.mock.calls.map(
           ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
         );
@@ -495,12 +494,12 @@ describe("Supervisor terminal response", () => {
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
 
     await expect(
-      runSupervisorResponse(request, {
+      runSupervisorAuthoredResponse(request, {
         call,
         toolResults: EMPTY_REQUEST_TOOL_RESULTS,
         resume,
       }),
-    ).resolves.toBe(repairedResponse);
+    ).resolves.toMatchObject({ finalResponse: repairedResponse });
 
     expect(invoke).toHaveBeenCalledTimes(2);
     const firstMessages = readModelMessages(invoke.mock.calls[0]![0].messages);
@@ -555,12 +554,12 @@ describe("Supervisor terminal response", () => {
       const request = createRequest(invoke);
 
       await expect(
-        runSupervisorResponse(request, {
+        runSupervisorAuthoredResponse(request, {
           call,
           toolResults: EMPTY_REQUEST_TOOL_RESULTS,
           resume,
         }),
-      ).resolves.toBe(repairedResponse);
+      ).resolves.toMatchObject({ finalResponse: repairedResponse });
 
       expect(invoke).toHaveBeenCalledTimes(2);
       expect(
@@ -603,7 +602,7 @@ describe("Supervisor terminal response", () => {
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
 
     await expect(
-      runSupervisorResponse(request, {
+      runSupervisorAuthoredResponse(request, {
         call,
         toolResults: EMPTY_REQUEST_TOOL_RESULTS,
         resume,

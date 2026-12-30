@@ -8,7 +8,7 @@ function limitExplanation(mission: AgentMission, code: string): string {
       return `I stopped after ${count} consecutive work ${count === 1 ? "attempt" : "attempts"} with no new source links in the recorded results.`;
     }
     case "agents_attempt_limit_reached":
-      return `I reached the task's limit of ${mission.limits.maxAttempts} work attempts.`;
+      return mission.limits ? `I reached the task's limit of ${mission.limits.maxAttempts} work attempts.` : "The task reached its work attempt limit.";
     case "agents_model_call_limit_reached":
       return "I stopped because the task reached its model-call limit.";
     case "agents_token_limit_reached":

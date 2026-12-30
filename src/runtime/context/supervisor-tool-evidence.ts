@@ -1,5 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ChatMessage } from "../../model-gateway/types.js";
-import type { RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
+import { protectedWorkspaceText } from "../command-sandbox/workspace/policy.js";
+import { OBSERVATION_OUTPUT_PREVIEW_MAX_LENGTH } from "../orchestration/capability-adapters/observation-output.js";
+import type { RoleCallLedgerHead, RoleCallResult } from "../orchestration/role-calls/index.js";
+import { workerReportContainsCheckpointDigest } from "../orchestration/role-calls/worker-report-binding.js";
+import { mapHandoffRows, type HandoffRow } from "./super-result-handoff-copies.js";
+import { isRecord } from "../validation/strict-record.js";
 import { projectCanonicalRequestToolResult } from "./canonical-capability-result.js";
 import { createCapabilityResultCompactionSource } from "./capability-result-compaction-source.js";
 import { CompactionSourceInvariantError } from "./compaction-source-invariant.js";
@@ -8,6 +14,7 @@ import { buildRequestToolResultsMessage, type RequestToolResult, type RequestToo
 import { bindRequestToolResultsMessage } from "./request-tool-results-message-binding.js";
 import { projectRequestToolResultsCheckpointMessage } from "./request-tool-results-checkpoint.js";
 import { buildCheckpointMessage } from "./semantic-compaction/checkpoint-message.js";
+import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./semantic-compaction/evidence-scope.js";
 import type { SemanticCompactionCheckpoint, SemanticCompactionSource } from "./semantic-compaction/contracts.js";
 import type { SemanticCompactionRequest } from "./semantic-compaction/generation-contracts.js";
 import { assertSuperCompactionCheckpointIntegrity } from "./semantic-compaction/super-source-integrity.js";
@@ -17,6 +24,7 @@ import {
   projectSupervisorReceipt,
 } from "./semantic-compaction/supervisor-receipt-source.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
+import { bindCoveredSupervisorReceipts, carrySupervisorReceiptCoverage } from "./super-write-summary-references.js";
 
 type CompactionProjection = Readonly<{
   scanCompactionSources: typeof scanCompactionSources;
@@ -25,6 +33,8 @@ type CompactionProjection = Readonly<{
 export type SupervisorToolEvidence = Readonly<{
   buildMessages(): readonly ChatMessage[];
   compaction: CompactionProjection;
+  projectFailureDiagnostics(head: RoleCallLedgerHead, messages: readonly ChatMessage[]): readonly ChatMessage[];
+  projectChildDigests(head: RoleCallLedgerHead, evidence: HandoffRow, result: RoleCallResult): HandoffRow;
   hasVerifiedCompactedEvidence(messages: readonly ChatMessage[]): boolean;
 }>;
 type EvidenceRequest = Pick<SemanticCompactionRequest, "requestId" | "prompt" | "contextCompactionStore">;
@@ -71,6 +81,7 @@ export function createSupervisorToolEvidence(
   const previous = store.get(`role:supervisor:${input.callId}:continuation`);
   if (previous) assertSuperCompactionCheckpointIntegrity({ ...integrity, checkpoint: previous });
   const reused = resolveReusedDigests(integrity, receipts, previous);
+  const passiveScopes = new Map([...reused.values()].map(({ checkpoint }) => [checkpoint.scopeId, checkpoint]));
   const passiveMessages = buildPassiveMessages(reused);
   const carriers = new WeakMap<ChatMessage, Carrier>();
   const remaining = new Map<string, SemanticCompactionSource>();
@@ -87,21 +98,111 @@ export function createSupervisorToolEvidence(
   const bindCarrier = (carrier: Carrier): ChatMessage => {
     const message = bindRequestToolResultsMessage(toolResults, JSON.stringify(carrier.record));
     carriers.set(message, carrier);
+    // Only verified child receipts enter this set. A reused Worker digest or a
+    // validated parent checkpoint takes its receipt out of the remaining sources.
+    if (carrier.sources.size < receipts.size) {
+      const covered = new Set([...receipts.keys()].filter(id => !carrier.sources.has(id)));
+      bindCoveredSupervisorReceipts(message, head, covered);
+    }
     return message;
   };
   const initial = bindCarrier({ record: { ...record, results }, sources: remaining });
   const messages = Object.freeze([...passiveMessages, initial]);
   const compaction = createParentCompactionProjection(carriers, bindCarrier);
+  const diagnostics = failedWorkerDiagnostics(head, receipts);
 
   return Object.freeze({
     buildMessages: () => messages,
     compaction,
+    projectFailureDiagnostics(current: RoleCallLedgerHead, input: readonly ChatMessage[]) {
+      if (current !== head || toolResults.scope || !diagnostics.size) return input;
+      // Only this projection owns the original receipt and its verified checkpoint alias.
+      return input.map(message => {
+        const carrier = carriers.get(message);
+        if (!carrier) return message;
+        const results = carrier.record.results.map(row => {
+          const stderr = typeof row.executionId === "string" && diagnostics.get(row.executionId);
+          return stderr ? { ...row, stderr } : row;
+        });
+        const projected = bindRequestToolResultsMessage(toolResults, JSON.stringify({ ...carrier.record, results }));
+        return carrySupervisorReceiptCoverage(message, projected);
+      });
+    },
+    projectChildDigests(current: RoleCallLedgerHead, evidence: HandoffRow, result: RoleCallResult) {
+      if (current !== head) return evidence;
+      const dependencies = projectDependencyDigests(evidence, result, passiveScopes, reused);
+      const tools = evidence.requestToolResults;
+      if (!isRecord(tools) || !isRecord(tools.semanticCheckpoint)) return dependencies;
+      const { evidenceScope } = tools.semanticCheckpoint;
+      const checkpoint = mapHandoffRows(tools.semanticCheckpoint, "coveredSources", entry => {
+        const passive = typeof entry.sourceRef === "string" && reused.get(entry.sourceRef);
+        if (!passive || !workerReportContainsCheckpointDigest(result, { ...passive.checkpoint, evidenceScope }, entry)) return entry;
+        return referenceVisibleDigest(entry, passive);
+      });
+      return checkpoint === tools.semanticCheckpoint ? dependencies : { ...dependencies, requestToolResults: { ...tools, semanticCheckpoint: checkpoint } };
+    },
     hasVerifiedCompactedEvidence(candidate: readonly ChatMessage[]) {
       if (passiveMessages.length === 0) return false;
       if (!passiveMessages.every((message) => candidate.includes(message))) return false;
       return candidate.some((message) => carriers.has(message));
     },
   });
+}
+
+/** A later Worker can relay an earlier checkpoint. Only replace the rows
+ * independently present in the Supervisor's verified passive message. */
+function projectDependencyDigests(
+  evidence: HandoffRow, result: RoleCallResult, scopes: ReadonlyMap<string, SemanticCompactionCheckpoint>,
+  reused: ReadonlyMap<string, ReusedDigest>,
+): HandoffRow {
+  const bindings = result.workerReportBinding?.dependencies;
+  if (!bindings?.length) return evidence;
+  return mapHandoffRows(evidence, "dependencyResults", dependency => {
+    const bound = bindings.find(ref => ref.resultRef === dependency.resultRef && ref.producerCallId === dependency.producerCallId);
+    if (!bound || !isDeepStrictEqual(dependency.summaryReference, { kind: "worker_result_summary", ...bound })) return dependency;
+    return mapHandoffRows(dependency, "semanticCheckpoints", checkpoint => {
+      if (typeof checkpoint.scopeId !== "string" || checkpoint.callId !== bound.producerCallId) return checkpoint;
+      const original = scopes.get(checkpoint.scopeId);
+      if (!original || !isDeepStrictEqual(checkpoint, { ...original, evidenceScope: SEMANTIC_COMPACTION_EVIDENCE_SCOPE })) return checkpoint;
+      return mapHandoffRows(checkpoint, "sourceDigests", entry => {
+        const passive = typeof entry.sourceRef === "string" ? reused.get(entry.sourceRef) : undefined;
+        return passive?.checkpoint === original ? referenceVisibleDigest(entry, passive) : entry;
+      });
+    });
+  });
+}
+
+function referenceVisibleDigest(entry: HandoffRow, passive: ReusedDigest): HandoffRow {
+  if (!isDeepStrictEqual(passive.digest, entry)) return entry;
+  const { digest: _digest, ...identity } = entry;
+  const reduced = { ...identity, digestReference: { scopeId: passive.checkpoint.scopeId, field: "coveredSources" } };
+  return JSON.stringify(reduced).length < JSON.stringify(entry).length ? reduced : entry;
+}
+
+/** A failed Worker can return without an execution report. Keep only whole,
+ * short diagnostics on the decision wire, newest first within one shared budget. */
+function failedWorkerDiagnostics(head: RoleCallLedgerHead, receipts: ReadonlyMap<string, VisibleReceipt>) {
+  const failed = new Set(head.state.results.filter(result =>
+    result.roleId === "worker" && result.outcome === "failed" && result.receipt?.kind === "work_result_v1" &&
+    result.receipt.callerCallId === head.state.rootCallId,
+  ).map(result => result.producerCallId));
+  const diagnostics = new Map<string, string>();
+  if (!failed.size) return diagnostics;
+  let remaining = OBSERVATION_OUTPUT_PREVIEW_MAX_LENGTH;
+  for (const execution of [...head.state.capabilityExecutions].reverse()) {
+    if (!remaining) break;
+    if (execution.outcome !== "failed" || !failed.has(execution.callId) || execution.receiptSource === "assessment") continue;
+    const summary = receipts.get(execution.executionId)?.receipt.summary;
+    const adapter = execution.exactResult;
+    if (!summary || adapter?.kind !== "registered_tool_execution_result_v1" || adapter.result.ok) continue;
+    const text = adapter.result.stderr;
+    if (!text || text.length > remaining) continue;
+    const stderr = text.trim();
+    if (!stderr || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(stderr) || protectedWorkspaceText(stderr) || summary.includes(stderr)) continue;
+    diagnostics.set(execution.executionId, stderr);
+    remaining -= stderr.length;
+  }
+  return diagnostics;
 }
 
 /** Superseded summaries and other display projections never resurrect canonical bodies. */

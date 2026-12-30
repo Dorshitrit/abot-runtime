@@ -1,3 +1,4 @@
+import { providerFailureMessage, readProviderFailure } from "../protocol/provider-failure-message.js";
 import { readProviderUserErrorMessage } from "../protocol/provider-user-error.js";
 import type { ModelGatewayInvocationFailureKind } from "./invocation-error.js";
 
@@ -27,6 +28,12 @@ export function attachModelGatewayInvocationUserMessage(
   kind: ModelGatewayInvocationFailureKind,
 ): void {
   messages.set(error, INVOCATION_MESSAGES[kind]);
+}
+
+export function attachModelGatewayStreamUserMessage(error: Error, value: unknown): void {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const failure = readProviderFailure(value as Record<string, unknown>);
+  if (failure?.code === "provider_stream") messages.set(error, providerFailureMessage(failure));
 }
 
 export function attachModelGatewayHttpUserMessage<T extends Error>(

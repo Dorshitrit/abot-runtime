@@ -132,7 +132,7 @@ describe("extended onboarding HTTP boundary", () => {
       enabled: true,
       allow: ["*"],
       deny: [],
-      disabledPluginIds: ["memory"],
+      disabledPluginIds: ["system", "memory"],
     });
     expect(await get("runtime/plugins")).toMatchObject({
       ok: true,
@@ -140,9 +140,14 @@ describe("extended onboarding HTTP boundary", () => {
         enabled: true,
         allow: ["*"],
         deny: [],
-        disabledPluginIds: ["memory"],
+        disabledPluginIds: ["memory", "system"],
       },
       plugins: expect.arrayContaining([
+        expect.objectContaining({
+          id: "system",
+          state: "disabled",
+          pluginEnabled: false,
+        }),
         expect.objectContaining({
           id: "memory",
           state: "disabled",

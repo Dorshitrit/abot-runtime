@@ -37,13 +37,12 @@ export type RoleCallWorkResultLineage = Readonly<{
   planner?: RoleCallWorkResultPlanSnapshot;
 }>;
 
-export type RoleCallWorkLineageProjection = RoleCallWorkResultLineage;
-
 export type CanonicalRoleCallWorkResultLineageInput = Readonly<{
   state: RoleCallState;
   producer: RoleCallFrame;
   resultRef: string;
   outcome: RoleCallResult["outcome"];
+  toolChangeRequested?: true;
   steeringVersion?: number;
   sourceRevision: number;
 }>;
@@ -67,6 +66,7 @@ export function createCanonicalRoleCallWorkResultLineage(
     callerCallId,
     roleId: input.producer.roleId,
     outcome: input.outcome,
+    ...(input.toolChangeRequested ? { toolChangeRequested: true } : {}),
     ...(input.steeringVersion !== undefined ? { steeringVersion: input.steeringVersion } : {}),
     ...(input.producer.workerSteeringVersion !== undefined ? { workerSteeringVersion: input.producer.workerSteeringVersion } : {}),
     sourceRevision: input.sourceRevision,
@@ -100,6 +100,7 @@ export function projectRoleCallWorkResultLineage(input: {
     producer,
     resultRef: result.resultRef,
     outcome: result.outcome,
+    ...(result.toolChangeRequested !== undefined ? { toolChangeRequested: result.toolChangeRequested } : {}),
     ...(result.steeringVersion !== undefined ? { steeringVersion: result.steeringVersion } : {}),
     sourceRevision: input.receipt.sourceRevision,
   });
@@ -118,6 +119,13 @@ function hasCanonicalWorkResultIdentity(
     return false;
   }
   if (!input.producer.parentCallId) return false;
+  // A tool change is an explicit request from a scoped Worker to its Supervisor.
+  // Bind this distinction to the receipt even when the same reason could describe a blocker.
+  if (input.toolChangeRequested !== undefined && (
+    input.toolChangeRequested !== true || input.outcome !== "failed" ||
+    input.producer.roleId !== "worker" || !input.producer.workerCapabilityScope ||
+    input.producer.parentCallId !== input.state.rootCallId
+  )) return false;
   if (!input.resultRef.trim()) return false;
   if (!hasValidWorkResultSteeringIdentity(input, input.producer)) return false;
   return Number.isSafeInteger(input.sourceRevision) && input.sourceRevision >= 0;

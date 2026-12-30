@@ -5,6 +5,8 @@ import {
 } from "../../../src/plugin-sdk/index.js";
 import type { ExecTerminationReason, PendingExecExecution } from "./types.js";
 
+export class ExecStdinError extends Error {}
+
 export function terminalExecError(
   reason: ExecTerminationReason | undefined,
   exitCode: number,
@@ -13,6 +15,8 @@ export function terminalExecError(
   switch (reason) {
     case "aborted":
       return { errorCode: "exec_aborted", message: "The exec request was aborted." };
+    case "stdin_failed":
+      return { errorCode: "exec_stdin_failed", message: "Standard input delivery failed. Check the command's effects before retrying." };
     case "spawn_failed":
       return { errorCode: "exec_spawn_failed", message: "The runtime could not start the configured non-interactive shell." };
     case "sandbox_failed":

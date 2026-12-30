@@ -1,3 +1,4 @@
+import { canBatchDelegatedOperation } from "../../capabilities/core-tool-contracts.js";
 import { executionOperationObjectiveSchema } from "../operation-objective.js";
 import { hasValidWorkerObjective, workerObjectiveField } from "./selection-objective.js";
 import { collectDecisionMaxLengthConstraints, projectStrictControlsSchema } from "../../model/decision-schema.js";
@@ -44,6 +45,7 @@ export function createWorkerDecisionFormat(
     capabilities?: readonly WorkerCapabilityDescriptor[];
     maxBatchCapabilityExecutions?: number;
     allowSingleCapabilityInvocation?: boolean;
+    controlRepair?: Pick<import("./control-repair.js").WorkerControlRepair, "capabilityId" | "executionIds">;
     allowReturnResult?: boolean;
     pendingCapabilitySelection?: WorkerOperationSelection;
     pendingCapabilityBatchSelection?: readonly WorkerOperationSelection[];
@@ -95,6 +97,7 @@ export function createWorkerDecisionFormat(
       const controlsPartition = partitionWorkerCapabilityControlsSchema(
         controls.value,
         capability.selectionControlIds,
+        capability.repairControlIds,
       );
       if (!controlsPartition.ok) {
         throw new Error("worker_capabilities_invalid");
@@ -107,6 +110,7 @@ export function createWorkerDecisionFormat(
       });
     }),
   );
+  const batchCapabilities = capabilities.filter(canBatchDelegatedOperation);
   const pendingCapabilitySelection = options.pendingCapabilitySelection;
   const pendingCapabilityBatchSelection =
     options.pendingCapabilityBatchSelection;
@@ -129,7 +133,7 @@ export function createWorkerDecisionFormat(
       pendingCapabilityBatchSelection.length > maxBatchCapabilityExecutions ||
       pendingCapabilityBatchSelection.some(
         (pending) =>
-          !validPendingSelection(pending, capabilities) ||
+          !validPendingSelection(pending, batchCapabilities) ||
           pending.intent.trim().length === 0 ||
           pending.intent.length > WORKER_CAPABILITY_INTENT_MAX_LENGTH,
       ))
@@ -150,8 +154,11 @@ export function createWorkerDecisionFormat(
     pendingCapabilityBatchSelection !== undefined ||
     (decisionPhase === "capability_selection" &&
       maxBatchCapabilityExecutions >= 2 &&
-      canOfferWorkerCapabilityBatchSelection(capabilities));
+      canOfferWorkerCapabilityBatchSelection(batchCapabilities));
   const selectionGroups = groupCapabilitiesBySelectionSchema(capabilities);
+  const batchGroups = batchCapabilities.length === capabilities.length
+    ? selectionGroups
+    : groupCapabilitiesBySelectionSchema(batchCapabilities);
   const singleCapabilityVariants = !allowSingleCapabilityInvocation
     ? []
     : decisionPhase === "capability_selection"
@@ -197,7 +204,7 @@ export function createWorkerDecisionFormat(
         type: "array",
         minItems: 2,
         maxItems: maxBatchCapabilityExecutions,
-        items: projectCapabilitySelectionItemSchema(selectionGroups),
+        items: projectCapabilitySelectionItemSchema(batchGroups),
       };
   const returnResultVariants = allowReturnResult
     ? [
@@ -206,8 +213,18 @@ export function createWorkerDecisionFormat(
         }),
       ]
     : [];
+  const repairIds = options.controlRepair?.executionIds;
+  const repairCapability = capabilities.find(item => item.capabilityId === options.controlRepair?.capabilityId);
+  const repairVariants = allowSingleCapabilityInvocation && repairCapability && repairIds?.length
+    ? [exactObject({
+        action: literal("repair_capability"),
+        executionId: enumeration(repairIds),
+        changes: projectRepairChanges(repairCapability.controlsPartition),
+      })]
+    : [];
   const variants = [
     ...returnResultVariants,
+    ...repairVariants,
     exactObject({
       action: literal("return_failure"),
       reason: { type: "string", minLength: 1 },
@@ -230,6 +247,20 @@ export function createWorkerDecisionFormat(
     postValidatedSchemaConstraints: collectDecisionMaxLengthConstraints(schema),
     schema,
   };
+}
+
+/** The full input schema still applies to fresh calls and to the assembled execution. */
+function projectRepairChanges({ remainingSchema, repairControlIds }: WorkerCapabilityControlsPartition) {
+  const properties = remainingSchema.properties;
+  return projectStrictControlsSchema({
+    type: "object",
+    additionalProperties: false,
+    properties: repairControlIds
+      ? Object.fromEntries(repairControlIds.map(id => [id, properties[id]!]))
+      : properties,
+    // Reusing the sole editable field would leave the failed invocation unchanged.
+    required: repairControlIds?.length === 1 ? repairControlIds : [],
+  });
 }
 
 export function workerCapabilityBatchExecutionSlotId(index: number): string {

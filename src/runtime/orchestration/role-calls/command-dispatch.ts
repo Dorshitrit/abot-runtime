@@ -1,3 +1,5 @@
+import { plannerPlanHasOpenItems } from "./plan-binding.js";
+import { reject } from "./reducer-primitives.js";
 import { beginCapabilityBatch } from "./command-dispatch/capability-batch-transitions.js";
 import {
   beginCapabilityExecution,
@@ -32,6 +34,8 @@ export function dispatchRoleCallCommand(
   policy: RoleCallPolicy,
   admittedHeadRevision?: number,
 ): RoleCallTransitionResult {
+  if (command.type !== "open_child" && hasQueuedRootDispatch(state))
+    return reject(state, "planner_plan_incomplete");
   switch (command.type) {
     case "record_skill_read":
       return recordSkillRead(state, command, policy);
@@ -62,4 +66,9 @@ export function dispatchRoleCallCommand(
     case "reconsider_capability_selection":
       return reconsiderCapabilitySelection(state, command, policy);
   }
+}
+
+function hasQueuedRootDispatch(state: RoleCallState): boolean {
+  if (!state.rootCallId || state.activeCallId !== state.rootCallId) return false;
+  return plannerPlanHasOpenItems(state.plans, state.rootCallId);
 }

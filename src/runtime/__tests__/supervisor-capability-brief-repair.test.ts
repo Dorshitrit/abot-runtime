@@ -224,6 +224,38 @@ test.each([19_000, 33_000])("exact delegation repair with %i mandatory provider 
 });
 
 describe.each([false, true])("Supervisor optional descriptions across structured repairs (initial delegation: %s)", (initialDelegation) => {
+  test("measured pressure strips descriptions but keeps every scoped tool binding on planning attempts", async () => {
+    const harness = createHarness(true, initialDelegation);
+    const countInputTokens = vi.fn<NonNullable<ModelGatewayClient["countInputTokens"]>>(async input => {
+      const invocation = resolveModelInvocation(input);
+      const brief = messages(input).find(isCapabilityBriefMessage);
+      return {
+        inputTokens: brief?.content.includes("Detail: descriptions.") ? 33_000 : 1_000,
+        profileId: invocation.profile.id, provider: invocation.profile.provider,
+        model: invocation.model, contextWindowTokens: invocation.profile.contextWindowTokens,
+        source: "provider_input_token_count",
+      };
+    });
+    await runSupervisorDecision(harness.request(32_000, countInputTokens), {
+      ...harness.options, allowedRoleIds: ["worker"], remainingRoleCalls: 2,
+    });
+    expect(countInputTokens.mock.calls.some(([input]) =>
+      messages(input).find(isCapabilityBriefMessage)?.content.includes("Detail: descriptions."))).toBe(true);
+    const inputs = harness.invoke.mock.calls.map(([input]) => input)
+      .filter(input => formatName(input) !== "supervisor_fused_entry");
+    expect(inputs).toHaveLength(3);
+    for (const input of inputs) {
+      const brief = messages(input).filter(isCapabilityBriefMessage);
+      expect(brief).toHaveLength(1);
+      expect(brief[0]!.content).toContain("Detail: bindings.");
+      for (const entry of entries) {
+        expect(brief[0]!.content).toContain(`${entry.pluginName} [${entry.toolName}]`);
+        expect(brief[0]!.content).not.toContain(entry.pluginDescription!);
+      }
+    }
+    assertRepairIsolation(inputs);
+  });
+
   test("retains the complete optional brief on both fitting repairs near the soft threshold", async () => {
     const harness = createHarness(true, initialDelegation);
     const initial = harness.projected(32000).context.budget;

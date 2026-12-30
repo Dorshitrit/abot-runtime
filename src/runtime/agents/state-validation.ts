@@ -15,6 +15,7 @@ import {
   rejectAgentRecord,
   requireAgentFields,
   requireAgentInteger,
+  requireSetupGreetingText,
   requireAgentText,
   requireAgentTimestamp,
 } from "./record-validation.js";
@@ -28,6 +29,7 @@ const CHANGE_KINDS = [
   "agent_deleted",
   "agent_history_erased",
   "agent_definition_updated",
+  "agent_setup_greeted",
   "agent_archived",
   "agent_restored",
   "session_bound",
@@ -43,13 +45,21 @@ const CHANGE_KINDS = [
 function validateAgentRecord(value: unknown): asserts value is AgentRecord {
   const record = requireAgentFields(
     value,
-    ["id", "revision", "status", "definition", "createdAt", "updatedAt"],
+    ["id", "revision", "status", "definition", "createdAt", "updatedAt",
+      ...(value && typeof value === "object" && Object.hasOwn(value, "setupGreeting") ? ["setupGreeting"] : [])],
     "agent",
   );
   requireAgentText(record.id, "agent.id");
   requireAgentInteger(record.revision, 1, "agent.revision");
   if (!["active", "archived"].includes(record.status as string))
     rejectAgentRecord("agent.status");
+  if (Object.hasOwn(record, "setupGreeting")) {
+    const legacy = record.setupGreeting != null && Object.hasOwn(record.setupGreeting, "language");
+    const greeting = requireAgentFields(record.setupGreeting, ["createdAt", legacy ? "language" : "text"], "agent.setupGreeting");
+    requireAgentTimestamp(greeting.createdAt, "agent.setupGreeting.createdAt");
+    if (!legacy) requireSetupGreetingText(greeting.text);
+    else if (greeting.language !== "he" && greeting.language !== "en") rejectAgentRecord("agent.setupGreeting.language");
+  }
   readAgentDefinition(record.definition);
   validateRecordTimes(record);
 }
@@ -94,7 +104,7 @@ function validateAgentMission(value: unknown): asserts value is AgentMission {
   )
     rejectAgentRecord("mission.waitingReason");
   readAgentSuccessCriteria(record.successCriteria);
-  readAgentMissionLimits(record.limits);
+  if (record.limits !== null) readAgentMissionLimits(record.limits);
   const usageFields = [
     "attempts",
     "modelCalls",
@@ -209,7 +219,7 @@ export function readAgentState(value: unknown): AgentState {
     ["schemaVersion", "revision", "deletingAgentIds", "agents", "missions", "sessions", "changes", "invocations", "decisions", "messages", "attempts", "responsibility", "mailbox"],
     "state",
   );
-  if (record.schemaVersion !== 6) rejectAgentRecord("state.schemaVersion");
+  if (record.schemaVersion !== 7) rejectAgentRecord("state.schemaVersion");
   requireAgentInteger(record.revision, 0, "state.revision");
   for (const key of ["agents", "missions", "sessions", "changes", "invocations", "decisions", "messages", "attempts", "responsibility", "mailbox"]) {
     if (!Array.isArray(record[key])) rejectAgentRecord(`state.${key}`);

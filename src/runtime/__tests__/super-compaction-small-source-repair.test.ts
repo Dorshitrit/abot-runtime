@@ -26,6 +26,9 @@ test("repairing the final retained source carries earlier facts from its shared 
     const message = (input.messages as readonly ChatMessage[]).find(item => item.role === "user")!;
     const envelope = JSON.parse(message.content);
     const capsule = envelope.baseCapsule ?? envelope;
+    expect(capsule.currentRequest).toBe(request.prompt);
+    expect(capsule.assignment.preservationObjectiveRef).toBe("currentRequest");
+    expect(capsule.assignment).not.toHaveProperty("preservationObjective");
     const prior: string = capsule.previousContinuation?.content ?? "";
     const slices: SemanticCompactionSourceSlice[] = capsule.sourceSlices ?? [capsule.sourceSlice];
     const observed: string[] = [prior, ...slices.map(slice => slice.content)].join(" ").match(/lot-\w=\d+/g) ?? [];

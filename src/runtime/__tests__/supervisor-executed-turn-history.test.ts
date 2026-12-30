@@ -12,9 +12,8 @@ import { projectTurnExecutionReceipt } from "../request/turn-execution-receipt.j
 import { snapshotRequestHistory } from "../session/request-history.js";
 import { buildSupervisorProcedureGateInput } from "../steps/supervisor-decision/procedure-gate.js";
 import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
-import { buildPlannerDecisionInput } from "../steps/planner-decision/input.js";
+import { buildWorkerDecisionInput } from "../steps/worker-decision/input.js";
 import { projectRequestSource } from "../context/request-source.js";
-import { PLANNER_BRIEF_CALL } from "./support/planner-capability-brief-fixture.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 import { createProcedureOrchestrationFixture } from "./support/supervisor-procedure-orchestration-fixture.js";
 
@@ -108,15 +107,18 @@ test("the Supervisor receives past evidence once without adding it to the child'
   expect(JSON.stringify(childSource)).not.toContain(historicalResult.summary);
 });
 
-test("Planner receives the selected target in its objective without inheriting the other history", () => {
+test("Worker receives the selected target in its objective without inheriting the other history", () => {
   const { request } = followUp(JSON.stringify({
     kind: "runtime_supervisor_tool_observation_v1", requestId: "prior",
     results: [historicalResult, { ...historicalResult, executionId: "second", summary: "A separate observation." }],
   }));
   const objective = "Update records/archive.txt.";
-  const { context } = buildPlannerDecisionInput(request, {
-    call: { ...PLANNER_BRIEF_CALL, objective, workingDirectory: undefined },
-    availableChildRoleIds: ["worker"], toolResults: { sourceRevision: 0, results: [] },
+  const { context } = buildWorkerDecisionInput(request, {
+    call: {
+      callId: "call-2", parentCallId: "call-1", roleId: "worker", depth: 1, objective,
+      dependencyResultRefs: [], status: "active", childCallIds: [], activationCount: 1, resultRef: null,
+    },
+    requestToolResults: { sourceRevision: 0, results: [] },
   });
   const input = JSON.stringify(context.messages);
   expect(input).toContain(objective);

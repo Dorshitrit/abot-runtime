@@ -17,15 +17,18 @@ export function parseRoleCallPlanBinding(
     exactKeys(binding, ["mode", "extension", "selectedItemIndexes"])
   ) {
     const extension = asRecord(binding.extension);
-    const items =
-      extension && exactKeys(extension, ["items"])
-        ? parseProposedItems(extension.items)
-        : undefined;
+    if (!extension) return undefined;
+    const hasSummary = Object.hasOwn(extension, "summary");
+    if (!exactKeys(extension, hasSummary ? ["items", "summary"] : ["items"])) return undefined;
+    if (hasSummary && typeof extension.summary !== "string") return undefined;
+    const items = parseProposedItems(extension.items);
     const selectedItemIndexes = parseUniqueIndexes(binding.selectedItemIndexes);
     return items && selectedItemIndexes
       ? Object.freeze({
           mode: "extend",
-          extension: Object.freeze({ items }),
+          extension: Object.freeze({
+            items, ...(typeof extension.summary === "string" ? { summary: extension.summary } : {}),
+          }),
           selectedItemIndexes,
         })
       : undefined;

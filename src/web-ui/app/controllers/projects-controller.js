@@ -14,6 +14,7 @@ export function createProjectsController({
   loadSessions,
   onChange,
   notify,
+  onProjectCreated,
   onSessionCreated = () => {},
   confirmAction = (message) => confirmDialog(message, { title: "Delete project", confirmLabel: "Delete project", tone: "danger" }),
 }) {
@@ -208,27 +209,35 @@ export function createProjectsController({
     draft.saving = true;
     draft.error = "";
     publish();
+    let result;
     try {
-      const result = await client.createProject(
+      result = await client.createProject(
         { name: draft.name.trim(), directory: draft.directory.trim() },
         environmentId,
       );
-      if (!hasCurrentDraft(environmentId, token, draft)) return;
-      const project = result.project;
-      listRevision += 1;
-      state.loading = false;
-      state.projects = [
-        ...state.projects.filter((entry) => entry.id !== project.id),
-        project,
-      ];
-      draft.saving = false;
-      closeCreate();
-      await newConversation(project.id);
     } catch (error) {
       if (!hasCurrentDraft(environmentId, token, draft)) return;
       draft.saving = false;
       draft.error = errorMessage(error);
       publish();
+      return;
+    }
+    if (!hasCurrentDraft(environmentId, token, draft)) return;
+    const project = result.project;
+    listRevision += 1;
+    state.loading = false;
+    state.projects = [
+      ...state.projects.filter((entry) => entry.id !== project.id),
+      project,
+    ];
+    draft.saving = false;
+    closeCreate();
+    try {
+      if (onProjectCreated) await onProjectCreated(project);
+      else await newConversation(project.id);
+    } catch (error) {
+      if (isCurrentEnvironment(environmentId, token))
+        notify(errorMessage(error), "failed");
     }
   }
 

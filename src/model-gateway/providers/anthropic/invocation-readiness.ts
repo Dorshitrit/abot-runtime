@@ -18,12 +18,16 @@ export function resolveAnthropicInvocationReadiness(invocation: ResolvedModelInv
     return {
       kind: "error",
       statusCode: 400,
+      presentation: { provider: "anthropic", code: "unsupported_model" },
       message: `anthropic_model_unsupported: ${invocation.model}. Supported models: ${SUPPORTED_ANTHROPIC_MODELS.join(", ")}`,
     };
   }
   const settings = resolveAnthropicProviderSettings(invocation.profile.providerConfig);
   if (!settings.apiKey) {
-    return { kind: "error", statusCode: 500, message: `missing Anthropic API key env: ${settings.apiKeyEnv}` };
+    return {
+      kind: "error", statusCode: 500, message: `missing Anthropic API key env: ${settings.apiKeyEnv}`,
+      presentation: { provider: "anthropic", code: "missing_api_key" },
+    };
   }
   return { kind: "ready", settings: { ...settings, apiKey: settings.apiKey } };
 }

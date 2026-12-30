@@ -17,6 +17,7 @@ import {
   bindRoleCallPlanChild,
   plannerPlanHasOpenItems,
   settleRoleCallPlanChild,
+  type RoleCallPlanSettlementResult,
 } from "../plan.js";
 import {
   areOwnedDependencyResults,
@@ -42,7 +43,6 @@ export function openChild(
     workerSteeringVersion,
     workingDirectory,
     dependencyResultRefs = [],
-    plannerPlan,
   } = command;
   const roleId: string = command.roleId;
   if (state.phase === "empty") {
@@ -89,8 +89,7 @@ export function openChild(
     state,
     caller,
     childCallId,
-    childObjective: objective,
-    ...(plannerPlan ? { binding: plannerPlan } : {}),
+    command,
     policy,
   });
   if (!planBinding.ok) {
@@ -172,6 +171,7 @@ export function returnChild(
     child,
     resultRef,
     outcome,
+    ...(command.toolChangeRequested ? { toolChangeRequested: true } : {}),
     ...(command.steeringVersion !== undefined ? { steeringVersion: command.steeringVersion } : {}),
     policy,
     admittedHeadRevision,
@@ -184,6 +184,7 @@ export function returnChild(
     roleId: child.roleId,
     outcome,
     summary: summary.trim(),
+    ...(command.toolChangeRequested ? { toolChangeRequested: true } : {}),
     ...(command.workerReportBinding ? { workerReportBinding: command.workerReportBinding } : {}),
     ...(command.steeringVersion !== undefined ? { steeringVersion: command.steeringVersion } : {}),
     ...(receiptResolution.receipt
@@ -194,14 +195,7 @@ export function returnChild(
   if (hasIncompleteCompletedPlannerPlan(state, child, outcome)) {
     return reject(state, "planner_plan_incomplete");
   }
-  const planSettlement = outcome === "yielded"
-    ? retireRoleCallPlanForSteering({ state, caller, childCallId, steeringVersion: command.steeringVersion! })
-    : settleRoleCallPlanChild({
-    state,
-    caller,
-    childCallId,
-    outcome,
-  });
+  const planSettlement = settleChildPlan(state, caller, command);
   if (!planSettlement.ok) {
     return reject(state, planSettlement.code);
   }
@@ -237,6 +231,23 @@ export function returnChild(
         : {}),
     },
   );
+}
+
+function settleChildPlan(
+  state: RoleCallState,
+  caller: RoleCallFrame,
+  command: ReturnChildRoleCallCommand,
+): RoleCallPlanSettlementResult {
+  // Direct Supervisor children have no binding, even after a completed batch.
+  if (caller.callId === state.rootCallId && !plannerPlanHasOpenItems(state.plans, caller.callId))
+    return { ok: true, plans: state.plans };
+  const { outcome, childCallId } = command;
+  if (outcome === "yielded")
+    return retireRoleCallPlanForSteering({ state, caller, childCallId, steeringVersion: command.steeringVersion! });
+  return settleRoleCallPlanChild({
+    state, caller, childCallId, outcome,
+    ...(command.toolChangeRequested ? { toolChangeRequested: true } : {}),
+  });
 }
 
 function nextResultRef(state: RoleCallState): string {

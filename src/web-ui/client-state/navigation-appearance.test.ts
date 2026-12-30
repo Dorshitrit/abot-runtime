@@ -65,7 +65,7 @@ test("legacy preferences keep labels and startup ignores unconfirmed optimistic 
 });
 
 test("palette and navigation preview together, cancel without writing, and apply survives reopening", async () => {
-  const { controller, storage, applyPalette, applyNavigationMode } = setup();
+  const { controller, storage, applyPalette, applyNavigationMode } = setup({ [PALETTE_PREFERENCE_KEY]: "harbor" });
   controller.open(); controller.select("onyx"); controller.selectNavigationMode("icons");
   expect(applyPalette).toHaveBeenLastCalledWith("onyx");
   expect(applyNavigationMode).toHaveBeenLastCalledWith("icons");
@@ -83,6 +83,35 @@ test("palette and navigation preview together, cancel without writing, and apply
   controller.destroy(); reopened.destroy();
 });
 
+test("the quick sidebar toggle saves only navigation and leaves open previews untouched", async () => {
+  const { controller, storage, applyNavigationMode } = setup({ [PALETTE_PREFERENCE_KEY]: "onyx" });
+  await controller.toggleNavigationMode();
+  expect(applyNavigationMode).toHaveBeenLastCalledWith("icons");
+  expect(controller.state()).toMatchObject({ savedNavigationMode: "icons", open: false });
+  controller.open();
+  controller.select("midnight");
+  await controller.toggleNavigationMode();
+  expect(controller.state()).toMatchObject({ selectedId: "midnight", selectedNavigationMode: "icons" });
+  controller.close();
+  await controller.toggleNavigationMode();
+  expect(storage.setItem.mock.calls).toEqual([[NAVIGATION_PREFERENCE_KEY, "icons"], [NAVIGATION_PREFERENCE_KEY, "labels"]]);
+});
+
+test("a pending or failed quick toggle cannot overwrite a preview or leave an unsaved layout", async () => {
+  const { controller, storage, applyNavigationMode } = setup();
+  let reject!: (reason: Error) => void;
+  storage.setItem.mockImplementationOnce(() => new Promise<void>((_resolve, fail) => { reject = fail; }));
+  const saving = controller.toggleNavigationMode();
+  controller.open();
+  await controller.toggleNavigationMode();
+  expect(controller.state()).toMatchObject({ pending: true, open: false });
+  expect(storage.setItem).toHaveBeenCalledOnce();
+  reject(new Error("Storage unavailable"));
+  await saving;
+  expect(controller.state()).toMatchObject({ pending: false, open: true, error: "Storage unavailable" });
+  expect(applyNavigationMode).toHaveBeenLastCalledWith("labels");
+});
+
 test("changing navigation alone does not rewrite an unchanged palette", async () => {
   const { controller, storage } = setup({ [PALETTE_PREFERENCE_KEY]: "onyx" });
   controller.open(); controller.selectNavigationMode("icons"); await controller.save();
@@ -92,7 +121,7 @@ test("changing navigation alone does not rewrite an unchanged palette", async ()
 });
 
 test("pending apply captures both choices and blocks another apply, edits, or dismissal", async () => {
-  const { controller, storage, acknowledge } = setup();
+  const { controller, storage, acknowledge } = setup({ [PALETTE_PREFERENCE_KEY]: "harbor" });
   let release!: () => void;
   storage.setItem.mockImplementationOnce((key: string, value: string) => new Promise<void>((resolve) => {
     release = () => { acknowledge(key, value); resolve(); };
@@ -110,7 +139,7 @@ test("pending apply captures both choices and blocks another apply, edits, or di
 });
 
 test("partial save failure displays actual acknowledged settings and retries only the unsaved choice", async () => {
-  const { controller, storage, acknowledge, applyPalette, applyNavigationMode } = setup();
+  const { controller, storage, acknowledge, applyPalette, applyNavigationMode } = setup({ [PALETTE_PREFERENCE_KEY]: "harbor" });
   storage.setItem.mockImplementationOnce(async (key: string, value: string) => { acknowledge(key, value); });
   storage.setItem.mockRejectedValueOnce(new Error("Navigation settings could not be saved"));
   controller.open(); controller.select("onyx"); controller.selectNavigationMode("icons"); await controller.save();
@@ -128,7 +157,7 @@ test("partial save failure displays actual acknowledged settings and retries onl
 });
 
 test("external updates preserve a different preview independently for each field", () => {
-  const { controller, preferences, notify, applyPalette, applyNavigationMode } = setup();
+  const { controller, preferences, notify, applyPalette, applyNavigationMode } = setup({ [PALETTE_PREFERENCE_KEY]: "harbor" });
   controller.open(); controller.select("midnight");
   preferences[PALETTE_PREFERENCE_KEY] = "onyx"; preferences[NAVIGATION_PREFERENCE_KEY] = "icons"; notify();
   expect(controller.state()).toMatchObject({ savedId: "onyx", selectedId: "midnight", savedNavigationMode: "icons", selectedNavigationMode: "icons" });

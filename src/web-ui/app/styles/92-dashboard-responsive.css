@@ -8,7 +8,7 @@
 
   .home-workspace-body {
     gap: 12px;
-    padding: 16px var(--workspace-page-gutter) 20px;
+    padding-block: 16px 20px;
   }
 
   .home-workspace-content {

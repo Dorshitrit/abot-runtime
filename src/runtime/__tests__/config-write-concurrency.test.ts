@@ -47,7 +47,7 @@ const addition = () =>
 const plugin = (configPath = fixture.configPath) =>
   setRuntimePluginEnabled(
     { rootDir: fixture.rootDir, configPath },
-    { pluginId: "system-probe", enabled: false },
+    { pluginId: "local-search", enabled: false },
   );
 const repository = () =>
   createFileLongTermMemoryOnboardingConfigRepository({
@@ -83,7 +83,7 @@ describe("shared config writer transactions", () => {
       "fixture-added",
     );
     expect(current.plugins).toMatchObject({
-      disabledPluginIds: ["system-probe"],
+      disabledPluginIds: ["system", "local-search"],
     });
   });
 
@@ -107,7 +107,7 @@ describe("shared config writer transactions", () => {
       "fixture-added",
     );
     expect(current.plugins).toMatchObject({
-      disabledPluginIds: ["system-probe"],
+      disabledPluginIds: ["system", "local-search"],
     });
   });
 
@@ -182,7 +182,7 @@ describe("shared config writer transactions", () => {
       ).rejects.toBeInstanceOf(ConfigFileConflictError);
     }
     expect((await fixture.readConfig()).plugins).toMatchObject({
-      disabledPluginIds: ["system-probe"],
+      disabledPluginIds: ["system", "local-search"],
     });
     const fresh = await dashboard.getConfigDashboardSnapshot(options);
     const model = fresh.files.models.find((entry) => entry.id === "added")!;
@@ -195,7 +195,7 @@ describe("shared config writer transactions", () => {
     });
     expect(saved.file.revision).not.toBe(model.revision);
     expect((await fixture.readConfig()).plugins).toMatchObject({
-      disabledPluginIds: ["system-probe"],
+      disabledPluginIds: ["system", "local-search"],
     });
   });
 

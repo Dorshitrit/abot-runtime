@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { automationToolOutput } from "../automations/tool-step-output.js";
 import { DEFAULT_AUTOMATION_LIMITS } from "../automations/limits.js";
 import { createAutomationStepEvidenceReader } from "../automations/step-evidence.js";
 import { readAutomationRunEffectSummary } from "../automations/step-evidence-effects.js";
@@ -104,6 +105,55 @@ describe("ABot Studio saved step evidence", () => {
       state, results, runId: run.id, definition,
     });
     expect(summary).toMatchObject({ total: 1, verifiedExecutions: 1, unresolvedAttempts: 0 });
+  });
+
+  it("keeps streams out of downstream bindings and never shadows a tool's own data", async () => {
+    const { reader, saved } = fixture();
+    const data = { stdout: "tool-specific field" };
+    const source = automationToolOutput({
+      kind: "settled", ok: true, completionActions: [],
+      result: { ok: true, tool: "fixture", content: "bound text", data,
+        stdout: "first line\nsecond line", stderr: "[redacted]" },
+    }, 4096);
+    expect(source).toMatchObject({ text: "bound text", data });
+    saved.set("source-result", source);
+    const report = await reader.get(run.id, "source", true);
+    expect(JSON.parse(report.output!.data!.value)).toEqual({
+      data, stdout: "first line\nsecond line", stderr: "[redacted]",
+    });
+    expect((await reader.get(run.id, "store")).inputs[1]?.preview?.value).toBe("bound text");
+  });
+
+  it("accounts for escaped UTF-8 bytes and retains the receipt when streams do not fit", async () => {
+    const { reader, saved } = fixture();
+    const stdout = 'שלום"\n'.repeat(80);
+    const settled = { kind: "settled", ok: true, completionActions: [],
+      result: { ok: true, tool: "fixture", content: "done", stdout } } as const;
+    const complete = automationToolOutput(settled, 4096);
+    const bytes = Buffer.byteLength(JSON.stringify(complete));
+    expect(automationToolOutput(settled, bytes)).toMatchObject({ streams: { stdout } });
+    const limited = automationToolOutput(settled, bytes - 1);
+    expect(JSON.stringify(limited)).not.toContain("שלום");
+    saved.set("store-result", limited);
+    const evidence = await reader.get(run.id, "store", true);
+    expect(evidence.output?.text?.value).toBe("done");
+    expect(JSON.parse(evidence.output!.data!.value)).toHaveProperty("outputOmitted");
+    expect(evidence.effects[0]?.outcome).toBe("succeeded");
+  });
+
+  it("never spends receipt bytes on a marker or drops an actual completion action", () => {
+    const settled = { kind: "settled", ok: true, completionActions: [],
+      result: { ok: true, tool: "fixture", content: "done", stdout: "report" } } as const;
+    const withoutStreams = automationToolOutput({
+      ...settled, result: { ok: true, tool: "fixture", content: "done" },
+    }, 0);
+    const compact = automationToolOutput(settled, 0);
+    expect(compact).toMatchObject({ streams: null });
+    expect(Buffer.byteLength(JSON.stringify(compact)))
+      .toBeLessThanOrEqual(Buffer.byteLength(JSON.stringify(withoutStreams)));
+    const completionActions = [{ type: "created", target: "report.txt" }];
+    const withAction = automationToolOutput({ ...settled, completionActions }, 0);
+    expect(withAction).toEqual({ text: "done", receipt: { ok: true, completionActions } });
   });
 
   it("does not accept a result record from another run", async () => {

@@ -24,6 +24,8 @@ function isTextInputField(field) {
     "Instruction",
     "Command",
     "Command excerpt",
+    "Standard input",
+    "Standard input excerpt",
     "Typed text",
     "Typed text excerpt",
   ].includes(field.label);
@@ -39,6 +41,12 @@ function inputBlockLabel(field, executed) {
     return executed ? "Sent command" : "Prepared command";
   if (field.label === "Command excerpt")
     return executed ? "Sent command excerpt" : "Prepared command excerpt";
+  if (field.label === "Standard input")
+    return executed ? "Sent standard input" : "Prepared standard input";
+  if (field.label === "Standard input excerpt")
+    return executed
+      ? "Sent standard input excerpt"
+      : "Prepared standard input excerpt";
   if (executed) return "Sent content excerpt";
   return "Prepared content excerpt";
 }

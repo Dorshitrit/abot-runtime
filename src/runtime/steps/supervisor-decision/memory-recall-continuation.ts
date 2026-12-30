@@ -11,6 +11,7 @@ import { buildSupervisorChildContinuationParts } from "./resume.js";
 export function buildSupervisorMemoryRecallContinuationParts(params: {
   memoryRecallMessage: ChatMessage;
   resume?: SupervisorResumeContext;
+  plannedChildren?: ReadonlySet<string>;
   currentCallId: string;
   currentInvocationAttempt: number;
 }): readonly RequestContextPinnedPart[] {

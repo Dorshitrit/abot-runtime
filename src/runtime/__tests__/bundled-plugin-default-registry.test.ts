@@ -6,13 +6,13 @@ describe("bundled plugin default registry", () => {
   test("discovers manifest-owned capabilities without explicit runtime config", () => {
     const registry = createDefaultToolRegistry();
 
-    expect(registry.getDefinition("system_probe")?.name).toBe("system_probe");
-    expect(registry.getImplementations().system_probe).toBeTypeOf("function");
+    expect(registry.getDefinition("local_search")?.name).toBe("local_search");
+    expect(registry.getImplementations().local_search).toBeTypeOf("function");
     expect(
       registry
         .listNormalInvocations?.()
-        .find(({ toolName }) => toolName === "system_probe")
+        .find(({ toolName }) => toolName === "local_search")
         ?.contract.operations.map(({ operationId }) => operationId),
-    ).toEqual(["inspect_system_state", "inspect_disk_state_for_path"]);
+    ).toEqual(["search_local_files", "search_file_names"]);
   });
 });

@@ -45,17 +45,6 @@ export type RoleCallResultReceipt =
   | RoleCallReviewerVerdictReceipt
   | RoleCallWorkResultReceipt;
 
-export function createRoleCallReviewerVerdictReceipt(
-  input: Omit<RoleCallReviewerVerdictReceipt, "kind">,
-): RoleCallReviewerVerdictReceipt {
-  const receipt = normalizeRoleCallReviewerVerdictReceipt({
-    kind: ROLE_CALL_REVIEWER_VERDICT_RECEIPT_KIND,
-    ...input,
-  });
-  if (!receipt) throw new Error("reviewer_verdict_receipt_invalid");
-  return receipt;
-}
-
 export function normalizeRoleCallResultReceipt(
   input: unknown,
 ): RoleCallResultReceipt | undefined | null {
@@ -149,6 +138,8 @@ export function isRoleCallResultReceiptValidForStoredResult(params: {
   policy: RoleCallPolicy;
   state?: RoleCallState;
 }): boolean {
+  if (params.result.toolChangeRequested !== undefined &&
+      params.receipt?.kind !== ROLE_CALL_WORK_RESULT_RECEIPT_KIND) return false;
   if (params.receipt === undefined) {
     return !mustIssueSupervisorWorkResultReceipt({
       child: params.producer,

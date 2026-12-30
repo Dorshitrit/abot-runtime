@@ -1,3 +1,4 @@
+import { providerHttpFailure } from "../http-failure.js";
 import { fetchProviderWithTrace } from "../../model-io-trace.js";
 import { observeParameterOmissions } from "../parameter-issues.js";
 import { toolMediaSafeError, toolMediaSafeEvent, toolMediaSafeMessage } from "../../observability/tool-media-privacy.js";
@@ -8,7 +9,7 @@ import { embedWithLlamaCpp } from "./embeddings.js";
 import { countLlamaCppInputTokens } from "./input-token-count.js";
 import { prepareLlamaCppSystemMessages } from "./system-message-packing.js";
 import { bindLlamaCppResponseLifetime } from "./response-lifetime.js";
-import { resolveLlamaCppProviderSettings } from "./settings.js";
+import { llamaCppSettingsFailure, resolveLlamaCppProviderSettings } from "./settings.js";
 import { collectLlamaCppChatStream, forwardLlamaCppChatStream } from "./stream.js";
 
 export function createLlamaCppProviderAdapter(renderFetch?: typeof fetch): ModelProviderAdapter {
@@ -22,7 +23,7 @@ export function createLlamaCppProviderAdapter(renderFetch?: typeof fetch): Model
       let settings: ReturnType<typeof resolveLlamaCppProviderSettings>;
       try { settings = resolveLlamaCppProviderSettings(params.invocation.profile.providerConfig); }
       catch (error) {
-        return { kind: "error" as const, statusCode: 500, message: toolMediaSafeMessage(
+        return { kind: "error" as const, statusCode: 500, presentation: llamaCppSettingsFailure(error), message: toolMediaSafeMessage(
           error instanceof Error ? error.message : "llamacpp_configuration_invalid", params.requestBody,
         ) };
       }
@@ -40,6 +41,7 @@ export function createLlamaCppProviderAdapter(renderFetch?: typeof fetch): Model
         const message = await response.text();
         await responseTrace;
         return { kind: "error" as const, statusCode: response.ok ? 502 : response.status,
+          presentation: providerHttpFailure("llamacpp", response.status, message),
           message: toolMediaSafeMessage(message || "llamacpp error", params.requestBody) };
       }
       const startedAt = Date.now();

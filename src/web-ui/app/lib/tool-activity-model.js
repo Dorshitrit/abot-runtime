@@ -23,6 +23,9 @@ const TITLES = Object.freeze({
   memory_delete: "Delete memory",
   web_search: "Search the web",
   web_fetch: "Read web page",
+  web_open: "Open web page",
+  web_find: "Find in open page",
+  web_read: "Read open page",
 });
 
 const PHASES = Object.freeze({
@@ -277,6 +280,9 @@ const CATEGORIES = Object.freeze({
   memory_delete: "memory deletion",
   web_search: "web search",
   web_fetch: "web read",
+  web_open: "page open",
+  web_find: "in-page search",
+  web_read: "open page read",
 });
 
 export function summarizeConversationTools(actions) {

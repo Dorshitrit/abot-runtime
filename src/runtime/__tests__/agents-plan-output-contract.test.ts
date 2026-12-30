@@ -2,32 +2,44 @@ import { afterEach, expect, test } from "vitest";
 import { projectOllamaFormat } from "../../model-gateway/structured-output/ollama-format.js";
 import { projectOpenAIResponsesFormat } from "../../model-gateway/structured-output/openai-format.js";
 import { validateJsonSchemaValue } from "../model/json-schema-value.js";
-import { AGENT_PLAN_FORMAT, AGENT_WORK_RESULT_FORMAT, readAgentPlanOutput } from "../agents/plan-output-contract.js";
+import { routeFormat, readRouteChoice } from "../agents/route-decision.js";
+import { AGENT_WORK_RESULT_FORMAT } from "../agents/plan-output-contract.js";
 import { createAgentApplication } from "../agents/application-service.js";
 import { agentApplicationFixture, applicationPlan, returnedWorkDecision, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
 
 afterEach(disposeAgentApplicationFixtures, 20_000);
 
 const completed = applicationPlan("complete", { evidenceIds: ["attempt-with-result"], metCriteriaIds: ["request"] });
-const wrongTarget = { ...completed, sessionId: "same-session-that-produced-the-result" };
-test("provider schema rejects the observed completion with an execution target and remains native on OpenAI and Ollama", () => {
-  const provider = projectOpenAIResponsesFormat(AGENT_PLAN_FORMAT);
-  expect(provider.format).toMatchObject({ type: "json_schema", name: "persistent_agent_plan_v3" });
+const blank = {sessions:[], peers:[], canWork:true, canRespond:true, canComplete:false, canClarify:true, direct:true};
+test("the route schema is closed on all providers, including the first empty Agent workspace", () => {
+  const format = routeFormat(blank);
+  const provider = projectOpenAIResponsesFormat(format);
+  expect(provider.format).toMatchObject({type:"json_schema",name:"persistent_agent_route_v1"});
   expect(provider.instructions).toEqual([]);
-  const ollama = projectOllamaFormat(AGENT_PLAN_FORMAT);
-  for (const schema of [AGENT_PLAN_FORMAT.schema, provider.format!.schema as Record<string, unknown>, ollama.format as Record<string, unknown>]) {
-    expect(validateJsonSchemaValue(schema, { decision: completed })).toBeUndefined();
-    expect(validateJsonSchemaValue(schema, { decision: wrongTarget })).toBeDefined();
-    expect(validateJsonSchemaValue(schema, { decision: applicationPlan("continue_session", { sessionId: "owned" }) })).toBeUndefined();
-    expect(validateJsonSchemaValue(schema, { decision: applicationPlan("delegate_agent", { recipientAgentId: "peer" }) })).toBeUndefined();
-    expect(validateJsonSchemaValue(schema, { decision: applicationPlan("answer_user", { recipientAgentId: "peer" }) })).toBeDefined();
+  const ollama = projectOllamaFormat(format);
+  const work = {action:"new_session",needsContext:false,publicUpdate:"Checking now."};
+  for (const schema of [format.schema,provider.format!.schema as Record<string,unknown>,ollama.format as Record<string,unknown>]) {
+    for (const decision of [work,{action:"respond",clarify:false}]) expect(validateJsonSchemaValue(schema,{decision})).toBeUndefined();
+    for (const decision of [completed, {...work,sessionId:"mission-id"}, {...work,action:"continue_work_1"},
+      {action:"recall_work_1"}, {action:"delegate_peer_1",publicUpdate:"for you"}, {...work,recipientAgentId:"peer"}])
+      expect(validateJsonSchemaValue(schema,{decision})).toBeDefined();
   }
-  const work = applicationPlan("start_session", { publicUpdate: "אבדוק את המקורות שביקשת." });
-  expect(readAgentPlanOutput(JSON.stringify({ decision: work })).publicUpdate).toBe(work.publicUpdate);
-  expect(() => readAgentPlanOutput(JSON.stringify({ decision: { ...completed, publicUpdate: work.publicUpdate } }))).toThrow();
-  expect(() => readAgentPlanOutput(JSON.stringify({ decision: wrongTarget }))).toThrow();
-  expect(() => readAgentPlanOutput(JSON.stringify({ decision: completed, permission: "full_plus" }))).toThrow();
-  expect(() => readAgentPlanOutput(JSON.stringify({ decision: { ...completed, reason: "x".repeat(1001) } }))).toThrow();
+  expect(readRouteChoice(JSON.stringify({decision:work}),format)).toEqual(work);
+  expect(()=>readRouteChoice(JSON.stringify({decision:work,permission:"full_plus"}),format)).toThrow();
+  expect(()=>readRouteChoice(JSON.stringify({decision:{...work,publicUpdate:"x".repeat(361)}}),format)).toThrow();
+});
+
+test("only offered targets may be used and completion cannot supply unverified agent-controlled IDs",()=>{
+  const format = routeFormat({...blank, sessions:[{key:"work_2",description:"Example"}],
+    peers:[{key:"peer_1",description:"Another Agent"}],canRespond:false,canComplete:true,direct:false});
+  const checked = (decision:unknown)=>readRouteChoice(JSON.stringify({decision}),format);
+  const decision = {action:"complete",reason:"The delegated work is accounted for."};
+  expect(checked(decision)).toEqual(decision);
+  expect(()=>checked({...decision,reason:"x".repeat(1001)})).toThrow();
+  expect(()=>checked({...decision,sessionId:"other"})).toThrow();
+  expect(()=>checked({...decision,publicUpdate:"Checking."})).toThrow();
+  for (const action of ["continue_work_2","delegate_peer_1"]) expect(checked({action,publicUpdate:"Checking."}).action).toBe(action);
+  expect(()=>checked({action:"continue_work_1",publicUpdate:"Checking."})).toThrow();
 });
 
 test("returned work has the same two target-free choices in both provider projections", () => {
@@ -52,7 +64,7 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
       return JSON.stringify({ decision: { action: "continue_session", reason: "Try another session.",
         publicUpdate: "I’ll try again.", sessionId: "other-session" } });
     } });
-    await f.app.send("agent-a", { messageId: "work", text: "Check the supplied information.", intent: "auto" });
+    await f.app.send("agent-a", { messageId: "work", text: "Check the supplied information.", intent: "task" });
     await f.app.whenIdle();
     const detail = await f.app.detail("agent-a");
     expect(detail.mission?.status).not.toBe("awaiting_user_decision");

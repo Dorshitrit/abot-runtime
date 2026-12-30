@@ -45,7 +45,6 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
               ...(policy === "supervisor-worker-v1" ? { acknowledgement: "I will recall the relevant preference." } : {}),
             };
           }
-          expect(decisionCount).toBe(2);
           const messages = modelMessages(input);
           expect(() => validateModelGatewayMessages(messages)).not.toThrow();
           expect(messages.slice(-2)).toMatchObject([
@@ -79,6 +78,7 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
       await expect(runRequestRunner(harness.request)).resolves.toMatchObject({
         output: FINAL_RESPONSE,
       });
+      expect(decisionCount).toBe(policy === "supervisor-worker-v1" ? 3 : 2);
       expect(harness.memory.retrieve).toHaveBeenLastCalledWith({
         query: RECALL_QUERY,
         context: expect.objectContaining({
@@ -121,7 +121,8 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
               role === "user" && content === REQUEST_PROMPT,
           ),
         ).toHaveLength(1);
-        const isPostRecallDecision = input === inputs[1];
+        const isPostRecallDecision = input !== inputs[0] &&
+          (input.modelStep === "supervisor.decision" || input.modelStep === "execution.decision");
         const isSupervisorResponse = input.modelStep === "supervisor.response";
         expect(messages.some(({ role }) => role === "tool")).toBe(isPostRecallDecision || isSupervisorResponse);
       }
@@ -181,7 +182,7 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
         await expect(runRequestRunner(harness.request)).resolves.toMatchObject({
           output: FINAL_RESPONSE,
         });
-        expect(decisionCount).toBe(2);
+        expect(decisionCount).toBe(policy === "supervisor-worker-v1" ? 3 : 2);
         expect(harness.memory.retrieve).toHaveBeenCalledTimes(2);
         expect(harness.getAdapters).toHaveBeenCalledTimes(policy === "supervisor-worker-v1" ? 1 : 0);
       },

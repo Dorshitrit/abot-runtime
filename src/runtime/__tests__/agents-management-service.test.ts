@@ -165,7 +165,32 @@ test("propagates unknown publication without retry and reconciles only on explic
   expect(reconcile).toHaveBeenCalledTimes(1);
 });
 
-test("authoring previews are read-only and commit exactly the model-specific prompt and allowance across restart", async () => {
+test.each(["fixture-super", "fixture-ea"])("onboarding %s without a budget stays unbudgeted after reload", async (modelProfileId) => {
+  const f = await fixture();
+  const onboarding = { role: "coding", outputs: ["code"], style: "concise", asks: ["unclear"],
+    updates: "needed", custom: "", notes: "", color: "blue" } as const;
+  const authoring = { name: "Developer", icon: "pebbles-blue", modelProfileId, toolPermissionMode: "ask", onboarding } as const;
+  const preview = await f.service.previewAuthoring(authoring);
+  expect(preview.limits).toBeNull();
+  await f.service.register({ authoring }, 0);
+  const reloaded = createAgentManagementService(new FileAgentStateStore(f.filename), f.config);
+  const [agent] = (await reloaded.read()).agents;
+  expect(agent!.definition.basePrompt).toBe(preview.basePrompt);
+  expect(agent!.definition.onboarding).toStrictEqual(onboarding);
+  expect(agent!.definition).not.toHaveProperty("defaultLimits");
+
+  const invalid = [
+    { ...authoring, onboarding: { ...onboarding, budget: "unknown" } },
+    { ...authoring, onboarding: { ...onboarding, budget: "custom" } },
+    { ...authoring, limits: preview.presets.short },
+    { ...authoring, onboarding: { ...onboarding, outputs: [] } },
+    { ...authoring, onboarding: { ...onboarding, extra: true } },
+  ];
+  for (const value of invalid) await expect(reloaded.update(agent!.id, { authoring: value as typeof authoring }, 1)).rejects.toThrow();
+  expect((await reloaded.read()).revision).toBe(1);
+});
+
+test("legacy authoring previews are read-only and commit exactly the model-specific prompt and allowance across restart", async () => {
   const f = await fixture();
   const onboarding = { role: "research", outputs: ["recommendations"], style: "concise", asks: ["unclear"],
     updates: "needed", custom: "", notes: 'A user preference: "quoted".', color: "blue", budget: "short" } as const;

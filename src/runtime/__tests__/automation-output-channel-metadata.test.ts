@@ -67,7 +67,7 @@ describe("automation plugin output-channel metadata", () => {
   });
 
   it("does not expand discovery or legacy catalog responses with authoring-only channel metadata", async () => {
-    const { registry } = webRegistries();
+    const { registry, source } = webRegistries();
     const fixture = await createSchedulerRuntimeFixture("execution-agent-v1", undefined, registry);
     try {
       const service = fixture.application.services.automations!;
@@ -80,7 +80,9 @@ describe("automation plugin output-channel metadata", () => {
       const result = await module.implementation({ action: "catalog", automationId: draft.automationId });
       expect(result.ok).toBe(true);
       const catalog = JSON.parse(result.content);
-      expect(catalog.operations).toHaveLength(2);
+      // This fixture projects the manifest directly, before request-specific filtering.
+      const operationIds = catalog.operations.map(({ operationId }: { operationId: string }) => operationId);
+      expect(operationIds.sort()).toEqual(Object.keys(source.operations).sort());
       for (const operation of catalog.operations) expect(operation).not.toHaveProperty("outputChannels");
     } finally {
       await fixture.dispose();

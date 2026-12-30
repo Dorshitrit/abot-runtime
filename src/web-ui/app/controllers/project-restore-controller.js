@@ -1,6 +1,6 @@
 function scopeKey(scope) {
   if (!scope?.environmentId || !scope.sessionId) return "";
-  return JSON.stringify([scope.environmentId, scope.sessionId]);
+  return JSON.stringify([scope.environmentId, scope.agentId, scope.sessionId]);
 }
 
 function initialState() {
@@ -27,8 +27,8 @@ export function createProjectRestoreController({ client, getScope, render, getCa
     return version === versionAtStart && state.open && owner === scopeKey(getScope());
   }
   function scopeInput() {
-    const { environmentId, sessionId } = getScope();
-    return { environmentId, sessionId };
+    const { environmentId, sessionId, agentId } = getScope();
+    return { environmentId, sessionId, ...(agentId === undefined ? {} : { agentId }) };
   }
   function start(busy, change = {}) {
     abort?.abort();
@@ -91,6 +91,8 @@ export function createProjectRestoreController({ client, getScope, render, getCa
       if (result.applied.length) onApplied?.();
     } catch (error) {
       if (!current(id)) return;
+      if (error?.code === "restore_folder_busy")
+        return reportFailure(error, "Wait for the command to finish and preview again.");
       if (error?.status === 409) {
         update({ busy: "" });
         await preview(true);

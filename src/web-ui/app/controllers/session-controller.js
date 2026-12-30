@@ -9,10 +9,17 @@ import {
   mergeSessionReadStateUpdate,
 } from "../lib/session-read-state.js";
 import { matchesSessionQuery } from "../ui-behavior.js";
-import { escapeAttribute, escapeHtml, textOf } from "../lib/text-format.js";
+import { bindSessionFilters, sessionFilterIcon } from "../components/session-filters.js";
+import { sessionTimeLabel } from "../lib/session-date-groups.js";
+import { escapeAttribute, escapeHtml, formatTime, textOf } from "../lib/text-format.js";
 import { getNumber } from "../lib/event-presentation.js";
 import { createSessionSidebarController } from "./session-sidebar-controller.js";
 import { captureSessionListViewport, restoreSessionListViewport } from "../components/session-list-viewport.js";
+
+function hasUnreadMessages(session) {
+  if (isSessionReadStateUnavailable(session)) return false;
+  return session.hasUnread === true || getNumber(session.unreadCount, 0) > 0;
+}
 
 export function createSessionController({
   state,
@@ -38,8 +45,6 @@ export function createSessionController({
   copyText = (value) => navigator.clipboard.writeText(value),
 }) {
   let pagination;
-  const activity = createSessionActivityController({ client, getEnvironmentId: selectedEnvironmentId,
-    onChange: () => updateSessionActivity(dom.sessionsList, activity.isWorking), realtime, isConnected: () => state.connected !== false });
   const updatePinnedSessions = createSessionPinUpdates({ state, preferences });
   const titleOf = conversationTitle;
   const byId = (sessionId) =>
@@ -52,30 +57,53 @@ export function createSessionController({
     getDeletedProjectIds: () => [...new Set([...getDeletedProjectIds(), ...(pagination?.info().deletedProjectIds ?? [])])],
   });
 
+  const activity = createSessionActivityController({
+    client, realtime, getEnvironmentId: selectedEnvironmentId, isConnected: () => state.connected !== false,
+    onChange: () => {
+      if (sidebar.filter() === "working") render();
+      else updateSessionActivity(dom.sessionsList, activity.isWorking);
+    },
+  });
+  const updateFilters = bindSessionFilters({ root: dom.sessionsList, onSelect: sidebar.setFilter });
+
+  function isLocalSearch() {
+    return ["working", "unread", "pinned"].includes(sidebar.filter());
+  }
+
   function filtered() {
-    return sidebar.visibleSessions().filter((session) =>
-      matchesSessionQuery(
+    const visible = sidebar.visibleSessions();
+    const sessions = pagination?.visiblePage?.(visible) ?? visible;
+    const mode = sidebar.filter();
+    return sessions.filter((session) => {
+      if (mode === "pinned" && !isPinned(session.id)) return false;
+      if (mode === "unread" && !hasUnreadMessages(session)) return false;
+      if (mode === "working" && !activity.isWorking(session.id)) return false;
+      return matchesSessionQuery(
         [
           titleOf(session),
           textOf(session.lastMessagePreview),
           textOf(session.id),
         ],
         state.sessionQuery,
-      ),
-    );
+      );
+    });
   }
 
   function render() {
-    const viewportScope = JSON.stringify([selectedEnvironmentId(), state.sessionQuery, sidebar.isArchiveView()]);
+    const sessions = filtered();
+    const mode = sidebar.filter();
+    const total = pagination?.info().total;
+    const count = isLocalSearch() ? sessions.length : total ?? sessions.length;
+    updateFilters(mode, count);
+    const viewportScope = JSON.stringify([selectedEnvironmentId(), state.sessionQuery, mode]);
     captureSessionListViewport(dom.sessionsList, viewportScope);
     sessionActionsMenu.reset();
     dom.sessionsList.innerHTML = "";
-    const sessions = filtered();
-    sidebar.renderSections({ root: dom.sessionsList, sessions, createSessionItem,
+    sidebar.renderSections({ root: dom.sessionsList, sessions, createSessionItem, count,
       renderGroups: (options) => renderGroups({ ...options, pageInfo: pagination?.info(), onLoadProject: pagination?.loadProject }),
     });
     pagination?.renderFooter();
-    restoreSessionListViewport(dom.sessionsList);
+    restoreSessionListViewport(dom.sessionsList, { restoreRowFocus: mode === "working" });
   }
 
   function createSessionItem(session, sessionIndex) {
@@ -85,9 +113,8 @@ export function createSessionController({
     const unreadCount = getNumber(session.unreadCount, 0);
     const unreadLabel = `${unreadCount || 1} unread message${unreadCount > 1 ? "s" : ""}`;
     const unreadUnavailable = isSessionReadStateUnavailable(session);
-    const hasUnread = unreadUnavailable
-      ? false
-      : session.hasUnread === true || unreadCount > 0;
+    const hasUnread = hasUnreadMessages(session);
+    const time = sessionTimeLabel(session);
     const item = document.createElement("div");
     item.className = `session-item ${
       session.id === state.currentSessionId ? "active" : ""
@@ -95,7 +122,8 @@ export function createSessionController({
       hasUnread ? "unread" : ""
     }`;
     item.innerHTML = `
-      <button id="session-open-${escapeAttribute(encodeURIComponent(sessionId))}" class="session-open-button" type="button" title="${escapeAttribute(titleOf(session))}">
+      <button id="session-open-${escapeAttribute(encodeURIComponent(sessionId))}" class="session-open-button" type="button" ${session.id === state.currentSessionId ? 'aria-current="true"' : ""} title="${escapeAttribute(titleOf(session))}">
+        ${pinned ? sessionFilterIcon("pinned") : ""}
         <div class="session-title-row">
           <div class="session-title" dir="auto">${escapeHtml(titleOf(session))}</div>
           ${sessionActivityMarkup(sessionId, activity.isWorking(sessionId))}
@@ -106,9 +134,10 @@ export function createSessionController({
               : ""
           }
         </div>
+        ${time ? `<time title="${escapeAttribute(formatTime(session.updatedAt))}">${escapeHtml(time)}</time>` : ""}
       </button>
       <div class="session-actions" aria-label="Session actions">
-        <button class="session-menu-button" type="button" title="Session actions" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu-${sessionIndex}">•••</button>
+        <button id="session-actions-${escapeAttribute(encodeURIComponent(sessionId))}" class="session-menu-button" type="button" title="Session actions" aria-label="Session actions" aria-haspopup="menu" aria-expanded="false" aria-controls="session-menu-${sessionIndex}">•••</button>
         <div id="session-menu-${sessionIndex}" class="session-menu" role="menu" hidden>
           <button class="session-action pin-action" type="button" role="menuitem" tabindex="-1" title="${pinned ? "Unpin session" : "Pin session"}">${pinned ? "Unpin" : "Pin"}</button>
           <button class="session-action move-up-action" type="button" role="menuitem" tabindex="-1">Move up</button>
@@ -377,7 +406,15 @@ export function createSessionController({
   return {
     refreshActivity: activity.refresh,
     setPagination: (value) => { pagination = value; },
-    paginationQuery: () => ({ ...sidebar.paginationQuery(), ...(client?.supportsProjects?.() ? { sidebar: true } : {}) }),
+    sidebarFilter: sidebar.filter,
+    isLocalSearch,
+    paginationQuery() {
+      const input = sidebar.paginationQuery();
+      // Flat search results use one cursor, including matches beyond project previews.
+      if (!client?.supportsProjects?.()) return input;
+      if (!isLocalSearch() && state.sessionQuery?.trim()) return input;
+      return { ...input, sidebar: true };
+    },
     archiveSession: (sessionId) => sidebar.archiveSession(sessionId),
     applyReadState,
     applyTitle,

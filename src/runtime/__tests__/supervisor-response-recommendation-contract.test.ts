@@ -173,7 +173,7 @@ describe("Supervisor direct-response recommendation contract", () => {
     ).toMatchObject({ ok: false });
   });
 
-  test.each(["worker", "planner"])(
+  test.each(["worker", "researcher"])(
     "keeps %s invocation unchanged and rejects a recommendation on that action",
     (roleId) => {
       const invocation = {

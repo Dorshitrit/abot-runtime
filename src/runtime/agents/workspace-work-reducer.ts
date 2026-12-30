@@ -1,6 +1,7 @@
 import { agentEvidenceKeys } from "./workspace-evidence.js";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentState } from "./agent-records.js";
+import { agentWorkSessions, matchesAgentWorkConfiguration } from "./agent-work-binding.js";
 import type { AgentWorkspaceCommand } from "./workspace-commands.js";
 import type { AgentStateTransition } from "./state-transition.js";
 import { AgentStateError } from "./state-error.js";
@@ -23,14 +24,15 @@ export function reduceWorkspaceWork(state: AgentState, command: WorkCommand, at:
     const mission=requireWorkspaceMission(state,command.agentId,attempt.missionId,true);
     const agent=state.agents.find((entry)=>entry.id===command.agentId)!;
     if(agent.revision!==attempt.agentRevision||mission.revision!==attempt.missionRevision) throw new AgentStateError("agents_work_revision_changed");
-    if(attempt.request.modelProfileId!==agent.definition.modelProfileId||attempt.request.toolPermissionMode!==agent.definition.toolPermissionMode) throw new AgentStateError("agents_work_configuration_mismatch");
+    if (!matchesAgentWorkConfiguration(attempt.request, agent.definition)) throw new AgentStateError("agents_work_configuration_mismatch");
     const trace=state.responsibility.find((entry)=>entry.id===command.traceId);
     if(!trace?.accepted||trace.missionId!==mission.id||trace.missionRevision!==mission.revision) throw new AgentStateError("agents_work_plan_unavailable");
     if(trace.plan.action!==(attempt.mode==="new"?"start_session":"continue_session")) throw new AgentStateError("agents_work_plan_mismatch");
     requireAgentWorkAllowance(state,mission);
     const session=state.sessions.find((entry)=>entry.sessionId===attempt.request.sessionId);
     if(attempt.mode==="new"&&session) throw new AgentStateError("agents_session_already_bound");
-    if(attempt.mode==="continue"&&(!session||session.agentId!==agent.id||trace.plan.sessionId!==session.sessionId)) throw new AgentStateError("agents_session_owner_mismatch");
+    if(attempt.mode==="continue"&&(!session||trace.plan.sessionId!==session.sessionId||
+      !agentWorkSessions(state, agent).some(entry=>entry.sessionId===session.sessionId))) throw new AgentStateError("agents_session_owner_mismatch");
     if(attempt.status!=="prepared"||attempt.claimId!==null||attempt.result!==null||attempt.userResolved) throw new AgentStateError("agents_attempt_initial_state_invalid");
     const next=replaceWorkspaceMission(state,{...mission,updatedAt:at,usage:{...mission.usage,attempts:addWorkspaceUsage(mission.usage.attempts,1)}});
     return workspaceTransition({...next,attempts:[...state.attempts,attempt],sessions:session?state.sessions:[...state.sessions,{sessionId:attempt.request.sessionId,agentId:agent.id,purpose:attempt.request.assignment,createdAt:at}]},mission.id,"Attempt and session association saved before dispatch.");

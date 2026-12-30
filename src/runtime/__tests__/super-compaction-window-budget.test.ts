@@ -70,6 +70,40 @@ test.each(["content", "continuation"] as const)(
   },
 );
 
+test.each(["\n", "\\n"])("a nearby %j ends a window without splitting a record or losing bytes", async separator => {
+  const source = ("א🙂 1234567890" + separator).repeat(1800);
+  const f = fixture(source, { narrowStage: "continuation" });
+  const windows: string[] = [];
+  let startBoundaryIndex = 0;
+  while (startBoundaryIndex < f.params.boundaries.length - 1) {
+    const next = await selectSuperCompactionWindow({ ...f.params, startBoundaryIndex });
+    const slice = readSlice(next.baseMessages);
+    expect(slice.content.endsWith(separator)).toBe(true);
+    expect(next.endBoundaryIndex).toBeGreaterThan(startBoundaryIndex);
+    expect(slice.sliceFingerprint).toBe(hash(slice.content));
+    assertAdmitted(f, slice);
+    windows.push(slice.content);
+    startBoundaryIndex = next.endBoundaryIndex;
+  }
+  expect(windows.length).toBeGreaterThan(1);
+  expect(windows.join("")).toBe(source);
+});
+
+test.each(["\n", "\\n"])("keeps sections together at a %j heading when two measured windows suffice", async separator => {
+  const limit = { narrowStage: "continuation" } as const;
+  const sized = await selectSuperCompactionWindow(fixture("x".repeat(15_000), limit).params);
+  const body = "x".repeat(Math.floor(sized.endBoundaryIndex * 0.8));
+  const left = "# First" + separator + body + separator;
+  const right = "## Second" + separator + body;
+  const f = fixture(left + right, limit);
+  const first = await selectSuperCompactionWindow(f.params);
+  const second = await selectSuperCompactionWindow({ ...f.params, startBoundaryIndex: first.endBoundaryIndex });
+  expect(readSlice(first.baseMessages).content).toBe(left);
+  expect(readSlice(second.baseMessages).content).toBe(right);
+  for (const window of [first, second]) assertAdmitted(f, readSlice(window.baseMessages));
+  expect(f.invoke).not.toHaveBeenCalled();
+});
+
 test("a measured window that fits input alone still reserves pending stage output", async () => {
   const f = fixture("x".repeat(15_000), { narrowStage: "continuation" });
   const selected = await selectSuperCompactionWindow(f.params);

@@ -160,13 +160,14 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
           "outcome",
           "summary",
         ],
-        ["receipt", "steeringVersion", "workerReportBinding"],
+        ["receipt", "steeringVersion", "workerReportBinding", "toolChangeRequested"],
       ) &&
         input.authority === "runtime" &&
         typeof input.callerCallId === "string" &&
         typeof input.childCallId === "string" &&
         (input.outcome === "completed" || input.outcome === "failed" || input.outcome === "yielded") &&
         (input.steeringVersion === undefined || isWorkerSteeringVersion(input.steeringVersion)) &&
+        (input.toolChangeRequested === undefined || (input.toolChangeRequested === true && input.outcome === "failed")) &&
         typeof input.summary === "string" &&
         (input.workerReportBinding === undefined || isIssuedWorkerReportBinding(input.workerReportBinding)) &&
         receipt !== null
@@ -180,6 +181,7 @@ export function decodeRoleCallCommand(input: unknown): DecodedRoleCallCommand {
               outcome: input.outcome,
               summary: input.summary,
               ...(input.workerReportBinding ? { workerReportBinding: input.workerReportBinding } : {}),
+              ...(input.toolChangeRequested ? { toolChangeRequested: true as const } : {}),
               ...(input.steeringVersion !== undefined ? { steeringVersion: input.steeringVersion as number } : {}),
               ...(receipt ? { receipt } : {}),
             },

@@ -112,6 +112,13 @@ export function parseRuntimeAttachmentReferences(
   });
 }
 
+const fileStoreRoots = new WeakMap<RuntimeAttachmentStore, string>();
+
+/** The reader verifies the canonical upload directory even if a nested path is now linked. */
+export function fileStoreRoot(store: RuntimeAttachmentStore) {
+  return fileStoreRoots.get(store);
+}
+
 export function createFileAttachmentStore(
   options: FileAttachmentStoreOptions,
 ): RuntimeAttachmentStore {
@@ -199,7 +206,7 @@ export function createFileAttachmentStore(
     };
   };
 
-  return {
+  const store: RuntimeAttachmentStore = {
     async listSessionAttachmentOwners(): Promise<string[]> {
       try {
         const entries = await readdir(rootDir, { withFileTypes: true });
@@ -282,4 +289,6 @@ export function createFileAttachmentStore(
       await rm(resolveStorageRef(sessionId), { recursive: true, force: true });
     },
   };
+  fileStoreRoots.set(store, rootDir);
+  return store;
 }

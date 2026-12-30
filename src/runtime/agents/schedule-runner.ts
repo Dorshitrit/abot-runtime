@@ -77,7 +77,8 @@ export function createAgentScheduleRunner(store: AgentScheduleStore, deps: Agent
       }
       if (stopped()) { await settle(claim, "skipped", "Scheduler stopped before dispatch."); return; }
       const message: AgentMessageInput & { expectedAgentRevision: number } = {
-        messageId: claim.messageId, text: claim.schedule.text, intent: "task", limits: claim.schedule.limits,
+        messageId: claim.messageId, text: claim.schedule.text, intent: "task",
+        ...(claim.schedule.limits === null ? {} : { limits: claim.schedule.limits }),
         expectedAgentRevision: claim.schedule.binding.agentRevision,
       };
       // Cancellation/update and Agent admission share this fence. No call can start
@@ -91,7 +92,7 @@ export function createAgentScheduleRunner(store: AgentScheduleStore, deps: Agent
         if (latest.status !== "active" || !latest.occurrences.some((entry) => entry.messageId === claim.messageId && entry.status === "claimed")) return;
         const detail = await deps.application.send(claim.schedule.agentId, message);
         const missionId = acceptedScheduleMission(claim.schedule, occurrence, detail);
-        settleState(state, claim, missionId ? "accepted" : "unknown", missionId ? "Agent accepted this bounded scheduled task." : "No matching durable message receipt was returned.", missionId);
+        settleState(state, claim, missionId ? "accepted" : "unknown", missionId ? "Agent accepted this scheduled task." : "No matching durable message receipt was returned.", missionId);
       });
     } catch (error) {
       try {

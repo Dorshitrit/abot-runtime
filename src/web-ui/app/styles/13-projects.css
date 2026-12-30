@@ -212,85 +212,88 @@
   background: var(--accent-strong);
   color: var(--bg);
 }
-.project-section-heading {
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  padding: 8px 4px 5px;
-}
-.project-session-group {
-  margin-bottom: 12px;
-}
 .project-session-group > header {
   display: flex;
   align-items: center;
+  height: 35px;
+  padding-inline: 10px 5px;
   gap: 7px;
-  min-height: 30px;
-  padding: 1px 4px;
+  border-radius: 8px;
 }
-.project-session-group > header::before {
+
+.project-session-group > header:is(:hover, :focus-within) {
+  background: var(--control-bg);
+}
+
+.project-group-toggle {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  letter-spacing: -.007em;
+}
+
+.project-group-toggle:hover { background: transparent; }
+
+.project-group-toggle::before {
   content: "";
   flex: none;
-  width: 14px;
-  height: 14px;
-  background: var(--muted-2);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7V5h6l2 2h10v13H3Z' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  width: 16px;
+  height: 16px;
+  background: var(--muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+
 .project-group-title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-strong);
-  font-size: var(--font-size-sm);
   text-align: left;
 }
-.project-session-group > header > button {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  border-radius: 5px;
-  flex: none;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  display: grid;
-  place-items: center;
-  line-height: 1;
-  padding: 0;
-  font-size: 16px;
+
+.project-session-rows { margin-inline-start: 24px; }
+.project-session-rows .session-open-button { padding-left: 12px; }
+
+.project-session-rows .session-item::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: -4px;
+  height: 21px;
+  width: 11px;
+  border: solid var(--line-strong);
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 6px;
+  pointer-events: none;
 }
-.project-session-group > header > button:hover {
-  background: var(--control-bg-hover);
-  color: var(--text-strong);
+
+.project-session-rows .session-item:not(:first-child)::before {
+  height: 39px;
+  top: -22px;
 }
-.project-session-group > header > .project-group-toggle {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  width: auto;
-  padding: 0;
-  text-align: left;
+
+.sessions-list > :is(.project-session-group, .projects-heading, .project-load-error, .project-empty-copy) + .ordinary-conversations-heading {
+  height: 43px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  box-sizing: border-box;
 }
-.project-session-group .session-item {
-  width: calc(100% - 16px);
-  margin-inline-start: 16px;
-}
+
 .project-empty-copy {
   color: var(--muted);
   padding: 3px 8px;
   margin: 4px 0 10px;
   font-size: var(--font-size-xs);
-}
-.ordinary-conversations-heading {
-  border-top: 1px solid var(--line);
-  margin-top: 8px;
-  padding-top: 10px;
 }
 .project-load-error {
   display: grid;
@@ -373,18 +376,21 @@
 .project-group-controls {
   display: flex;
   align-items: center;
-  gap: 2px;
   flex: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .project-session-group > header:not(:hover, :focus-within) .project-group-controls { opacity: 0; }
 }
 
 .project-group-controls .project-group-new,
 .project-group-actions .session-menu-button {
   display: grid;
   place-items: center;
-  width: 22px;
-  min-width: 22px;
-  height: 22px;
-  min-height: 22px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -411,14 +417,13 @@
   pointer-events: auto;
 }
 
-.project-group-controls .project-group-new > svg,
-.project-group-actions .session-menu-button svg {
+.project-group-controls .project-group-new > svg {
   display: block;
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.4;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }

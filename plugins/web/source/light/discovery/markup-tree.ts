@@ -12,23 +12,19 @@ export type MarkupElement = {
 const MAX_MARKUP_NODES = 32_768;
 const MAX_MARKUP_DEPTH = 64;
 
-function rejectUnsafeDeclarations(markup: string, xmlMode: boolean): void {
-  if (/<!entity\b/iu.test(markup)) {
+function rejectUnsafeDeclaration(data: string, xmlMode: boolean): void {
+  if (/^!entity\b/iu.test(data)) {
     throw new WebPluginError(
       "web_response_invalid",
       "Entity declarations are not supported.",
     );
   }
-  const declarations = markup.match(/<!doctype\b[^>]*>/giu) ?? [];
-  const hasUnsafeDoctype = declarations.some(
-    (declaration) => xmlMode || !/^<!doctype\s+html\s*>$/iu.test(declaration),
+  if (!/^!doctype\b/iu.test(data)) return;
+  if (!xmlMode && /^!doctype\s+html\s*$/iu.test(data)) return;
+  throw new WebPluginError(
+    "web_response_invalid",
+    "Document type declarations are not supported.",
   );
-  if (hasUnsafeDoctype) {
-    throw new WebPluginError(
-      "web_response_invalid",
-      "Document type declarations are not supported.",
-    );
-  }
 }
 
 function assertMarkupCapacity(nodes: number, depth: number): void {
@@ -47,7 +43,6 @@ function assertMarkupCapacity(nodes: number, depth: number): void {
 }
 
 export function parseMarkup(markup: string, xmlMode: boolean): MarkupElement {
-  rejectUnsafeDeclarations(markup, xmlMode);
   const root: MarkupElement = {
     name: "#document",
     attributes: {},
@@ -57,6 +52,11 @@ export function parseMarkup(markup: string, xmlMode: boolean): MarkupElement {
   let nodes = 0;
   const parser = new Parser(
     {
+      // The tokenizer distinguishes real declarations from literal text inside
+      // XML comments and CDATA, including HTML snippets in publisher feeds.
+      onprocessinginstruction(_name, data) {
+        rejectUnsafeDeclaration(data, xmlMode);
+      },
       onopentag(name, attributes) {
         nodes += 1;
         assertMarkupCapacity(nodes, stack.length);

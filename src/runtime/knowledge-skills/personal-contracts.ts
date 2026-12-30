@@ -1,4 +1,5 @@
 import type { KnowledgeSkillDocument, KnowledgeSkillStore } from "./store.js";
+import type { BuiltinSkillManagementService } from "./builtin-management.js";
 
 export const PERSONAL_SKILL_LIMITS = Object.freeze({ name: 160, description: 512, contentBytes: 64 * 1024,
   storeBytes: 16 * 1024 * 1024, revision: 2_147_483_647 });
@@ -21,6 +22,7 @@ export interface WritableKnowledgeSkillStore extends KnowledgeSkillStore {
 }
 export interface ManagedKnowledgeSkillStore extends WritableKnowledgeSkillStore {
   readonly personalSkills: PersonalSkillManagementService;
+  readonly builtinSkills?: BuiltinSkillManagementService;
 }
 
 export function canWriteKnowledgeSkills(store: KnowledgeSkillStore): store is WritableKnowledgeSkillStore {

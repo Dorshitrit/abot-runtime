@@ -34,7 +34,9 @@ never contains drafts, credentials, approval choices, or mutation payloads.
 
 `composer-context-window.js` presents the existing context estimate as one compact composer indicator. It selects the active assistant request, or the newest conversation message only when it is a request-linked assistant message while idle. A pending user turn, an assistant message without a request ID, or missing metrics hides the indicator instead of falling back to an earlier request. Context metric updates refresh it independently of message tokens; session-view resets clear it. Estimated usage, provider-reported usage, and compaction remain distinct, and provider usage stays bound to the matching model invocation.
 
-`composer-plan.js` presents the current user turn's Planner plan in a collapsed-by-default drawer above the composer. `composer-plan-model.js` selects request-linked progress from the current turn, including restored failed requests that have only a persisted user message; a new user turn hides earlier plans. Disclosure identity follows the selected request, so steering preserves expansion and list scroll; session resets clear the drawer. `task-progress.js` reduces structured plan events by request: full snapshots replace the baseline, later item changes are retained across overlapping replay, and completion counters never imply request or Reviewer success. Live events and stored replay use this same projection. Historical per-response progress remains available in Activity.
+`composer-plan.js` shows the current turn's plan in a drawer above the composer, collapsed by default. The same events cover Supervisor plans, plans adopted by the Execution Agent and resumed legacy Planner calls. `composer-plan-model.js` selects progress for the current turn, including restored failed requests with only a persisted user message. A new turn hides earlier plans. Steering preserves expansion and scroll for the selected request. Session resets clear the drawer.
+
+`task-progress.js` applies live and replayed events per request. Snapshots replace the baseline while retaining later item changes across overlapping replay. Completion counters alone cannot establish request success or a review verdict. Activity keeps each past response's progress. The work timeline leaves routine plan and item updates in the composer on all routes. Blocked items and failures remain visible in the timeline even after a later plan replaces them.
 
 Activity counts tool invocations from `tool.started` entries and their recorded multiplicities before timeline display grouping. Completion, payload, and approval events contribute to action details but do not add tool invocations; terminal-only history does not invent missing starts. Failure-event counts retain their existing meaning.
 
@@ -98,7 +100,7 @@ Terminal failures preserve recorded result fields and clipping flags. Old events
 without declared input/output evidence remain unavailable; the UI never guesses
 commands from rationale or opaque parameter summaries.
 
-Web sources appear inside the collapsible work timeline, after the ordered activity entries. `web-source-event.js` projects only successful `web_search` and `web_fetch` completions; `web-sources.js` validates bounded plugin receipts and groups them by recorded call. `conversation-sources.js` renders links and retrieval/presentation states without interpreting answer text. Source-bearing events retain their own identity before display grouping, and stored session events use the same projection as live events. Session switching clears them with the existing Activity state.
+Web sources appear inside the collapsible work timeline, after the ordered activity entries. `web-source-event.js` projects successful completions for `web_search`, `web_fetch`, `web_open`, `web_find` and `web_read`. `web-sources.js` validates bounded plugin receipts and groups them by recorded call. Only `web_search` and `web_fetch` support the legacy URL fallback. The three newer tools use version 1 fetch receipts. The display preserves the recorded tool name so finding and reading within an open page are distinct from opening it. These two operations use local initials for icons and issue no favicon requests. `conversation-sources.js` renders links and retrieval/presentation states without interpreting answer text. Source-bearing events retain their own identity before display grouping, and stored session events use the same projection as live events. Session switching clears them with the existing Activity state.
 
 The optional `meta.webSources` version 1 receipt describes the final bounded **tool output**, not whether a later model invocation consumed or cited it. Older events can show found/fetched URLs with unknown output visibility; absent or unsupported receipts never imply full content. Favicons are best-effort browser requests to the source origin's `/favicon.ico`, loaded lazily with no referrer and a local fallback. No third-party icon service or server proxy is used. Source URL policy rejects unsafe schemes and credentials, and prevents automatic image loads for local/private IP literals; origin DNS, redirects, cookies, and browser image policy remain browser concerns. Icons carry no evidence and never block tool execution.
 
@@ -187,10 +189,10 @@ newline settings participate in revision validation. The exact root marker is
 filtered only from displayed changes/counts, not from identity checks. No model
 context, request event or canonical session data is written.
 
-Operation-details composition loads a file comparison lazily, keeps ownership
-checks across rerenders/scope changes, and displays it in the returned-preview
-area automatically, replacing only its plain excerpt when a diff is available;
-otherwise the original preview stays visible without a Git control. The side
+For eligible `write_file` and `edit_file` actions, the UI loads a file
+comparison when the user expands the action. It checks ownership across
+rerenders and scope changes. An available diff replaces the plain excerpt in
+the returned preview. Otherwise the preview stays visible without a Git control. The side
 panel uses the same diff renderer, with automatic presentation
 only on very wide viewports; it must not steal focus or replace an explicit file
 preview. Initial loading/empty results remain silent. Both surfaces state that

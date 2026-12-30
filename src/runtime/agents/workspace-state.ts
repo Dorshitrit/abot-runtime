@@ -26,6 +26,7 @@ export function requireAgentWorkAllowance(state: AgentState, mission: AgentMissi
   if (hasUnresolvedAgentWork(state, mission.id)) throw new AgentStateError("agents_work_unresolved");
   if (hasUnmeasuredAgentWork(state, mission.id)) throw new AgentStateError("agents_work_usage_unknown");
   if (state.mailbox.some((entry) => entry.missionId === mission.id && (entry.status !== "answered" || entry.outcome === null))) throw new AgentStateError("agents_exchange_unresolved");
+  if (!mission.limits) return;
   if (mission.usage.attempts >= mission.limits.maxAttempts) throw new AgentStateError("agents_attempt_limit_reached");
   if (mission.usage.modelCalls >= mission.limits.maxModelCalls) throw new AgentStateError("agents_model_call_limit_reached");
   if (mission.usage.totalTokens >= mission.limits.maxTotalTokens) throw new AgentStateError("agents_token_limit_reached");

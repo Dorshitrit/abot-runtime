@@ -60,6 +60,24 @@ test("inspect/install/start/stop are distinct explicit requests", async () => {
   expect(s.client.managedLlamaAction.mock.calls.map(x => x[0])).toEqual(["inspect", "install", "start", "stop"]);
   expect(s.binding.state.ready).toBeNull();
 });
+test("the single-model setup offers an explicit update only while stopped and preserves edited fields", async () => {
+  const s = await prepared();
+  const old = { installedRelease: { tag: "b100" } };
+  const capabilities = { release: { tag: "b200", size: 123 } };
+  s.client.getManagedLlamaStatus.mockResolvedValueOnce({ ...response({ ...old, ownsProcess: true, phase: "ready" }), capabilities });
+  await s.binding.action("refresh");
+  expect(renderManagedLlama(s.binding.state)).toContain("b100 → b200");
+  expect(await s.binding.action("install")).toBe(false);
+  expect(s.client.managedLlamaAction).not.toHaveBeenCalled();
+  s.client.getManagedLlamaStatus.mockResolvedValueOnce({ ...response(old), capabilities });
+  await s.binding.action("refresh");
+  expect(renderManagedLlama(s.binding.state)).toContain("Update engine");
+  expect(await s.binding.action("install")).toBe(true);
+  expect(await s.binding.action("install")).toBe(false);
+  expect(s.client.managedLlamaAction).toHaveBeenCalledExactlyOnceWith("install", {}, "one");
+  expect(s.binding.state.alias).toBe("unit");
+  expect(s.binding.state.ready).toBeNull();
+});
 test.each(["start", "install"])("duplicate %s is rejected and cancel fences success", async name => {
   const s = await prepared();
   if (name === "install") { s.client.getManagedLlamaStatus.mockResolvedValueOnce(response({ installation: "missing" })); await s.binding.action("refresh"); }

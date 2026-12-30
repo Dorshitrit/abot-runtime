@@ -8,6 +8,7 @@ import {
   computerActionGuidance,
   wholeNotchScrollTargets,
 } from "../../../plugins/system/source/computer/action-guidance.js";
+import { SYSTEM_SANDBOX_CAPABILITY } from "../../computer-access/companion/command-output-protocol.js";
 import type { SystemTargetSnapshot } from "../../../plugins/system/source/request-target-snapshot.js";
 import type { ToolModuleDeclaration } from "../../plugin-sdk/index.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
@@ -55,6 +56,25 @@ test("command facts follow the captured route and the installed cwd adapter", ()
     expect(rendered).not.toContain(privateValue);
 });
 
+test("the active command mode determines which controls and receipts need guidance", () => {
+  const remote = { ...companionRoute, capabilities: [SYSTEM_SANDBOX_CAPABILITY] };
+  const local = nativeRoutes[0];
+  for (const routes of [[local], [remote], [local, remote]]) {
+    const native = systemRequestTargetGuidance("system_command", routes, true);
+    const sandbox = systemRequestTargetGuidance("system_command", routes, true, true);
+    expect(native).toContain("elevated");
+    expect(sandbox).not.toContain("elevated=true");
+    expect(sandbox).toContain("$HOME");
+    expect(native).not.toContain("$HOME");
+    for (const field of ["appliedFiles", "workspace.temporary", "changeSetId"]) {
+      expect(native).not.toContain(field);
+      expect(sandbox.includes(field)).toBe(routes.includes(local));
+    }
+  }
+  const unavailable = systemRequestTargetGuidance("system_command", [interopRoute, companionRoute], true, true);
+  expect(unavailable).not.toMatch(/appliedFiles|workspace\.temporary|changeSetId/);
+});
+
 test("whole-notch scrolling follows offered platforms, including companion routes", () => {
   expect(wholeNotchScrollTargets([interopRoute, companionRoute])).toEqual([]);
   expect(wholeNotchScrollTargets([...nativeRoutes, nativeRoutes[0]])).toEqual(["linux", "macos"]);
@@ -87,6 +107,26 @@ test("command guidance fits the operation summary budget for every three-target 
   for (const routes of [nativeRoutes, companionRoutes, [...nativeRoutes.slice(0, 2), interopRoute]]) {
     for (const hasResolver of [false, true])
       expect((operation.summary + systemCommandGuidance(routes, hasResolver)).length).toBeLessThanOrEqual(512);
+  }
+});
+
+test("mixed local, interop and Companion routes fit the summary limit in either mode", () => {
+  const operation = selectedSystemModules(["system_command"])[0]!.normalInvocation.operations[0]!;
+  const choices = nativeRoutes.map((local) => {
+    const remote = {
+      ...companionRoute, target: local.target.id,
+      identity: { ...companionRoute.identity, os: local.target.id },
+    };
+    return [local, remote, { ...remote, capabilities: [SYSTEM_SANDBOX_CAPABILITY] }];
+  });
+  const triples = choices[0]!.flatMap(linux => choices[1]!.flatMap(macos =>
+    [...choices[2]!, interopRoute].map(windows => [linux, macos, windows])));
+  for (const routes of triples) {
+    for (const sandboxed of [false, true]) {
+      const suffix = systemRequestTargetGuidance("system_command", routes, true, sandboxed);
+      expect((operation.summary + suffix).length).toBeLessThanOrEqual(512);
+      for (const { target } of nativeRoutes) expect(suffix).toContain(target.id);
+    }
   }
 });
 

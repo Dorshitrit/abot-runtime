@@ -120,11 +120,11 @@ test("initial memory, request time and attachments retain their exact phase-loca
 test("initial delegation permits offered root recall while excluding Skill authoring and presentation", () => {
   const f = fixture();
   const input = buildSupervisorDelegationInput(f.request, {
-    toolResults: EMPTY_RESULTS, allowedRoleIds: ["worker", "reviewer", "planner", "worker"],
+    toolResults: EMPTY_RESULTS, remainingRoleCalls: 2, allowedRoleIds: ["worker", "reviewer", "planner", "worker"],
     allowMemoryRecall: true, allowSkillAuthoring: true, includeAcknowledgement: true, includeTitle: true,
   });
   expect(input).toMatchObject({
-    modelStep: "supervisor.decision", delegationOnly: true, allowedRoleIds: ["worker", "planner"],
+    modelStep: "supervisor.decision", delegationOnly: true, allowedRoleIds: ["worker"],
     allowMemoryRecall: true, allowSkillAuthoring: false,
     includeAcknowledgement: false, includeTitle: false, includeResponseRecommendation: false,
   });
@@ -195,11 +195,12 @@ test("a long latest source stays exact even when its estimate exceeds the provid
 });
 
 
-test("initial Worker catalog and passive brief reach context and parser without changing Planner semantics", () => {
+test("initial Worker catalog and passive brief reach both direct and ordered assignments", () => {
   const f = fixture({ sessionArtifactPaths: ["prior/report.txt"] });
   const catalog = [{ groupId: "read", memberCount: 1, effects: ["observation" as const] }];
   const entries = [{ toolName: "fixture_reader", operationId: "fixture_read", summary: "BRIEF_DISCOVERY_SENTINEL", catalogGroups: ["read"], effect: "read_only" as const }];
   const options = { toolResults: EMPTY_RESULTS, availableWorkerCapabilityCatalog: catalog,
+    allowedRoleIds: ["worker"] as const, remainingRoleCalls: 2,
     capabilityBriefEntries: entries, capabilityBriefBudgetMessages: [{ role: "user" as const, content: "BUDGET_ONLY_SENTINEL" }] };
   const input = buildSupervisorDelegationInput(f.request, options);
   expect(input.availableWorkerCapabilityCatalog).toEqual(catalog);
@@ -221,15 +222,14 @@ test("initial Worker catalog and passive brief reach context and parser without 
     ...decision, controls: { toolName: "fixture_reader" },
   } })).toBeDefined();
   expect(parseSupervisorDelegationOutput(JSON.stringify({ decision }), input)).toEqual({ ok: true, decision });
-  const planner = buildSupervisorDelegationInput(f.request, { ...options, allowedRoleIds: ["planner"] });
-  expect(planner.availableWorkerCapabilityCatalog).toEqual([]);
-  expect(JSON.stringify(planner.format)).not.toContain("workerCapabilityScope");
-  expect(JSON.stringify(planner.context.messages)).not.toContain("fixture_reader");
-  const plannerWithoutCatalog = buildSupervisorDelegationInput(f.request, {
-    toolResults: EMPTY_RESULTS, allowedRoleIds: ["planner"],
+  const item = { title: "Read", objective: worker.objective, workerCapabilityScope: decision.workerCapabilityScope };
+  const planned = { action: "create_plan", plan: { summary: worker.objective, items: [item] } };
+  expect(validateJsonSchemaValue(input.format, { decision: planned })).toBeUndefined();
+  expect(parseSupervisorDelegationOutput(JSON.stringify({ decision: planned }), input)).toMatchObject({
+    ok: true, decision: { ...decision, plannerPlan: { mode: "declare", plan: planned.plan } },
   });
-  expect(planner.context.messages).toEqual(plannerWithoutCatalog.context.messages);
-  expect(planner.format).toEqual(plannerWithoutCatalog.format);
-  const plannerDecision = { ...worker, roleId: "planner" };
-  expect(parseSupervisorDelegationOutput(JSON.stringify({ decision: plannerDecision }), planner)).toEqual({ ok: true, decision: plannerDecision });
+  expect(JSON.stringify(withoutCatalog.format)).not.toContain("workerCapabilityScope");
+  expect(JSON.stringify(withoutCatalog.context.messages)).not.toContain("fixture_reader");
+  expect(() => buildSupervisorDelegationInput(f.request, { ...options, allowedRoleIds: ["planner"] }))
+    .toThrow("supervisor_delegation_actions_unavailable");
 });

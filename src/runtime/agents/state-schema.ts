@@ -1,4 +1,4 @@
-import { requireAgentFields } from "./record-validation.js";
+import { rejectAgentRecord, requireAgentFields } from "./record-validation.js";
 import { migrateAgentCoordinatorIdentity } from "./coordinator-migration.js";
 const FOUNDATION=["schemaVersion","revision","agents","missions","sessions","changes"];
 const CONTROLLER=["invocations","decisions"];
@@ -22,6 +22,15 @@ function projectThroughVersionFive(value:unknown):unknown {
 
 export function projectAgentStateSchema(value: unknown): unknown {
   const previous = projectThroughVersionFive(value);
-  if (!previous || typeof previous !== "object" || (previous as { schemaVersion?: unknown }).schemaVersion !== 5) return previous;
-  return {...requireAgentFields(previous, [...FOUNDATION, ...CONTROLLER, ...WORKSPACE], "state.v5"), schemaVersion: 6, deletingAgentIds: []};
+  if (!previous || typeof previous !== "object") return previous;
+  const { schemaVersion } = previous as { schemaVersion?: unknown };
+  if (schemaVersion !== 5 && schemaVersion !== 6) return previous;
+  const fields = [...FOUNDATION, ...CONTROLLER, ...WORKSPACE];
+  if (schemaVersion === 6) fields.push("deletingAgentIds");
+  const state = requireAgentFields(previous, fields, "state.v" + schemaVersion);
+  // Older versions always carried limits. A corrupt legacy record must not become unlimited.
+  for (const group of [state.missions, state.mailbox]) {
+    if (Array.isArray(group) && group.some(item => item?.limits === null)) rejectAgentRecord("state.legacyLimits");
+  }
+  return { deletingAgentIds: [], ...state, schemaVersion: 7 };
 }

@@ -104,7 +104,7 @@ test("EA reads directly from Available Skills through ordinary capabilities with
   }
 });
 
-test("SUPER supplies captured Skills to Planner and Worker without copying guidance into objectives", async () => {
+test("SUPER supplies captured Skills to Supervisor and its planned Worker without copying guidance into objectives", async () => {
   const fixture = await createFixture("supervisor-worker-v1");
   const objective = "Explain the two supplied reference checks.";
   const answer = studio.content + " " + computer.content;
@@ -134,18 +134,7 @@ test("SUPER supplies captured Skills to Planner and Worker without copying guida
       expect(supervisorFormatName(input)).toBe("supervisor_fused_routing");
       checkGuidance(input);
       return decision({
-        action: "invoke_role", roleId: "planner",
-        objective: "Coordinate an explanation of the two supplied reference checks.",
-      });
-    } },
-    { step: "planner.decision", output: (input) => {
-      checkGuidance(input);
-      const assignment = capsules(input, "runtime_planner_assignment")[0]!;
-      for (const { content } of KNOWLEDGE_FIXTURE_DOCUMENTS) {
-        expect(assignment.objective).not.toContain(content);
-      }
-      return decision({
-        action: "invoke_role", roleId: "worker",
+        action: "create_plan",
         plan: { summary: "Explain the supplied checks.", items: [
           { workerCapabilityScope: { catalogGroupIds: ["knowledge"] }, title: "Explain reference checks", objective },
         ] },
@@ -160,20 +149,11 @@ test("SUPER supplies captured Skills to Planner and Worker without copying guida
       checkGuidance(input);
       return answer;
     } },
-    { step: "planner.decision", output: (input) => {
-      checkGuidance(input);
-      expect(capsules(input, "runtime_child_result")).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          callerCallId: "call-2", childCallId: "call-3", summary: answer,
-        }),
-      ]));
-      return decision({ action: "return_result", result: answer });
-    } },
     { step: "supervisor.decision", output: (input) => {
       expect(supervisorFormatName(input)).toBe("supervisor_decision");
       checkGuidance(input);
       expect(capsules(input, "runtime_child_result")).toEqual(expect.arrayContaining([
-        expect.objectContaining({ childCallId: "call-2", summary: answer }),
+        expect.objectContaining({ callerCallId: "call-1", childCallId: "call-2", roleId: "worker", summary: answer }),
       ]));
       return decision({ action: "respond" });
     } },

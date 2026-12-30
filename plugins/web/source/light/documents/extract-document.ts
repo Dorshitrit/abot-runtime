@@ -1,10 +1,12 @@
 import { extractFetchedPage } from "../../content.js";
+import { readDocumentText } from "../../document/read-text.js";
 import { WebPluginError } from "../../errors.js";
 import { WEB_LIMITS } from "../../limits.js";
 import type { PublicHttpResponse } from "../../public-http.js";
 import { assertCandidateLimit } from "../discovery/candidate-values.js";
 import { parseFeedDocument } from "../discovery/feed-document.js";
 import { discoverHtmlLinks } from "../discovery/html-links.js";
+import { linkedRobots } from "../discovery/linked-robots.js";
 import {
   childElements,
   localName,
@@ -58,9 +60,25 @@ function normalizedPageResponse(
   };
 }
 
+function parseDiscoveryXml(
+  text: string,
+  documentUrl: string,
+  maxCandidates: number,
+): LightDocument | undefined {
+  const root = parseMarkup(text, true);
+  const name = localName(childElements(root)[0] ?? root);
+  if (["rss", "feed", "rdf"].includes(name))
+    return parseFeedDocument(root, documentUrl, maxCandidates);
+  if (["urlset", "sitemapindex"].includes(name))
+    return parseSitemapDocument(root, documentUrl, maxCandidates);
+  return undefined;
+}
+
 export function parseLightDocument(
   response: PublicHttpResponse,
   maxCandidates: number,
+  linkedSearch = false,
+  lookup = false,
 ): LightDocument {
   assertCandidateLimit(maxCandidates);
   if (response.status < 200 || response.status >= 300) {
@@ -76,49 +94,43 @@ export function parseLightDocument(
     );
   }
   const type = mediaType(response);
-  const text = decodeLightDocumentText(response);
-  const xmlMode = isXmlSource(type, text);
   const isMarkupPage = type === "text/html" || type === "application/xhtml+xml";
-  if (xmlMode) {
-    const root = parseMarkup(text, true);
-    const name = localName(childElements(root)[0] ?? root);
-    if (["rss", "feed", "rdf"].includes(name)) {
-      const document = parseFeedDocument(
-        root,
-        response.finalUrl,
-        maxCandidates,
-      );
-      return Object.freeze({
-        ...document,
-        partial: document.partial || response.partialContent,
-      });
-    }
-    if (["urlset", "sitemapindex"].includes(name)) {
-      const document = parseSitemapDocument(
-        root,
-        response.finalUrl,
-        maxCandidates,
-      );
-      return Object.freeze({
-        ...document,
-        partial: document.partial || response.partialContent,
-      });
-    }
-  }
+  const text = isMarkupPage
+    ? readDocumentText(response).text
+    : decodeLightDocumentText(response);
+  const robots =
+    linkedSearch || lookup
+      ? linkedRobots(response.headers["x-robots-tag"])
+      : undefined;
+  const xml = isXmlSource(type, text)
+    ? parseDiscoveryXml(text, response.finalUrl, maxCandidates)
+    : undefined;
+  if (xml)
+    return Object.freeze({
+      ...xml,
+      links: linkedSearch || robots?.noFollow ? Object.freeze([]) : xml.links,
+      partial: xml.partial || response.partialContent,
+      ...(robots?.noIndex ? { noIndex: true } : {}),
+    });
   const page = extractFetchedPage(normalizedPageResponse(response, type, text));
-  const discovery = isMarkupPage
-    ? discoverHtmlLinks(
-        parseMarkup(text, false),
-        response.finalUrl,
-        maxCandidates,
-      )
+  const root = isMarkupPage ? parseMarkup(text, false) : undefined;
+  // Keep catalog discovery (including feeds) unless the header forbids following.
+  const crawlRules = linkedSearch || robots?.noFollow ? robots : undefined;
+  const discovery = root
+    ? discoverHtmlLinks(root, response.finalUrl, maxCandidates, crawlRules)
     : { links: Object.freeze([]), partial: false };
+  const anchors =
+    root && lookup && !linkedSearch
+      ? discoverHtmlLinks(root, response.finalUrl, maxCandidates, robots)
+      : undefined;
   return Object.freeze({
     canonicalUrl: page.finalUrl,
     title: page.title,
     text: page.text,
     kind: "page",
     ...discovery,
-    partial: page.partialContent || discovery.partial,
+    ...(robots?.noIndex ? { noIndex: true } : {}),
+    ...(anchors ? { lookupLinks: anchors.links } : {}),
+    partial: page.partialContent || discovery.partial || !!anchors?.partial,
   });
 }

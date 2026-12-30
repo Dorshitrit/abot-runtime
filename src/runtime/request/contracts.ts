@@ -108,6 +108,8 @@ export type RequestExecutionSeed = Readonly<{
   /** Resolved once by the production request handler before runner entry. */
   executionPolicySelection?: RequestExecutionPolicySelection;
   attachments?: ModelGatewayAttachment[];
+  /** Passive metadata derived from this conversation. Never part of the active prompt. */
+  attachmentContext?: string;
   agentMode: AgentMode;
   modelPreference?: ModelPreference;
   reasoningPreference?: ModelReasoningPreference;

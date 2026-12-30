@@ -87,24 +87,6 @@ export function withSupervisorPreparation(
       const decision = await (options.selectSkills ?? (() => ({ action: "continue" })))(input);
       return { text: typeof decision === "string" ? decision : JSON.stringify({ decision }), meta: {} };
     }
-    if (phase === "supervisor_procedure_gate") {
-      legacyDelegation = undefined;
-      if (options.classifyProcedure) return phaseResponse(await options.classifyProcedure(input));
-      const response = await invoke(input);
-      const decision = readDecision(response);
-      if (decision?.action === "respond") {
-        return phaseResponse({
-          requiresProcedure: false,
-          ...(Object.hasOwn(decision, "responseRecommendation")
-            ? { responseRecommendation: decision.responseRecommendation } : {}),
-        }, response);
-      }
-      if (isLegacyProcedureProposal(decision)) {
-        legacyDelegation = response;
-        return phaseResponse({ requiresProcedure: true }, response);
-      }
-      return response;
-    }
     if (phase === "supervisor_delegation") {
       if (options.delegate) return phaseResponse(await options.delegate(input));
       const response = legacyDelegation ?? await invoke(input);
@@ -146,5 +128,5 @@ function readDecision(response: ModelResponse): Record<string, unknown> | undefi
 }
 
 function isLegacyProcedureProposal(decision: Record<string, unknown> | undefined): boolean {
-  return ["invoke_role", "recall_memory", "author_skill"].includes(String(decision?.action));
+  return ["invoke_role", "create_plan", "recall_memory", "author_skill"].includes(String(decision?.action));
 }

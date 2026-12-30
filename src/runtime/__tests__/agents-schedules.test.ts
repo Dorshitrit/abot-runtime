@@ -34,6 +34,20 @@ test("explicit interval and finite occurrence allowance each produce a fresh bou
   expect((await f.service.list())[0]?.status).toBe("completed");
 });
 
+test("a budgetless schedule reopens and dispatches without an implicit task cap", async () => {
+  const f = await fixture();
+  const { limits: _limits, ...input } = f.input;
+  const created = await f.service.create(input);
+  expect(created.limits).toBeNull();
+  const reopened = f.another();
+  expect(await reopened.create({ ...input, limits: null })).toEqual(created);
+  f.advance(1000); await reopened.tick();
+  expect(f.send).toHaveBeenCalledExactlyOnceWith(input.agentId, {
+    messageId: "agent-schedule:schedule-a:1", text: input.text, intent: "task", expectedAgentRevision: 1,
+  });
+  expect(await reopened.list()).toMatchObject([{ status: "completed", limits: null, occurrences: [{ status: "accepted" }] }]);
+});
+
 test("concurrent service instances cannot claim one occurrence twice", async () => {
   const f = await fixture(); await f.service.create(f.input); const second = f.another();
   f.advance(1000); await Promise.all([f.service.tick(), second.tick(), f.service.tick()]);

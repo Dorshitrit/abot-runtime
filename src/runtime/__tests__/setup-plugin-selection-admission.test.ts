@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { withConfigFileTransaction } from "../adapters/config-file-transaction.js";
+import { loadRuntimeConfig } from "../config.js";
+import { loadConfiguredRuntimePlugins } from "../plugins/loader.js";
+import { getRuntimePluginSnapshot } from "../../web-ui/plugin-management-service.js";
 import { RuntimeEnvironmentRegistry } from "../../web-ui/local-runtime/environment-registry.js";
 import { PluginManagementRoutes } from "../../web-ui/local-runtime/plugin-management-routes.js";
 import { RuntimeSetupService } from "../../web-ui/local-runtime/runtime-setup-service.js";
@@ -56,6 +59,27 @@ async function put(routes: PluginManagementRoutes, revision?: string | string[],
   await routes.handle({ method: "PUT", route, body, response, request: { headers, socket: {} } as IncomingMessage });
   return { status, payload };
 }
+
+test("fresh setup leaves system off and keeps an explicit opt-in across connection edits", async () => {
+  const f = await fixture();
+  const loaded = () => loadConfiguredRuntimePlugins(loadRuntimeConfig({
+    rootDir: f.rootDir, configPath: f.configPath,
+  })).map(plugin => plugin.id);
+  const system = () => getRuntimePluginSnapshot(f).plugins.find(plugin => plugin.id === "system");
+
+  expect(system()).toMatchObject({
+    onboardingAvailable: true, pluginEnabled: false, selectedCapabilityCount: 0, state: "disabled",
+  });
+  const initial = loaded();
+  expect(initial).not.toContain("system");
+  expect(initial).toContain("exec");
+
+  expect((await put(f.routes, f.revision, { pluginId: "system", enabled: true })).status).toBe(200);
+  expect(system()).toMatchObject({ pluginEnabled: true, state: "enabled" });
+  await f.setup.save({ ...f.connection, model: "edited-model", connectionRevision: f.revision });
+  expect(system()).toMatchObject({ pluginEnabled: true, state: "enabled" });
+  expect(loaded().sort()).toEqual([...initial, "system"].sort());
+});
 
 test("the saved setup revision can select a plugin and its capability before Apply and after reopening", async () => {
   const f = await fixture();

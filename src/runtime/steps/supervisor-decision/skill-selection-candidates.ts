@@ -1,3 +1,4 @@
+import { projectDiscoverableSkills } from "../../knowledge-skills/discovery-availability.js";
 import type { KnowledgeSkillMetadata } from "../../knowledge-skills/store.js";
 import { isKnowledgeSkillStorageFailure } from "../../knowledge-skills/personal-contracts.js";
 import type { RoleSkillRead } from "../../orchestration/role-calls/skill-read.js";
@@ -13,7 +14,7 @@ export function snapshotSupervisorSkillCandidates(
   const loadedIds = new Set(successfulReads.map(({ skillId }) => skillId));
   const candidates = readCandidateMetadata(request)
     .filter(({ skillId }) => !loadedIds.has(skillId))
-    .map(({ skillId, name, description }) => Object.freeze({ skillId, name, description }));
+    .map(skill => Object.freeze(skill));
   return Object.freeze({
     candidates: Object.freeze(candidates),
     skillIds: Object.freeze(candidates.map(({ skillId }) => skillId)),
@@ -22,8 +23,13 @@ export function snapshotSupervisorSkillCandidates(
 }
 
 function readCandidateMetadata(request: RequestExecutionScope): readonly KnowledgeSkillMetadata[] {
-  try { return request.knowledgeSkillStore?.list() ?? []; }
-  catch (error) {
+  const store = request.knowledgeSkillStore;
+  if (!store) return [];
+  try {
+    // Only declared dependencies need request tools. Supervisor reads use their own core budget.
+    const tools = store.getDiscoveryRequirements ? request.capabilities.provider.getAvailableTools?.() : undefined;
+    return projectDiscoverableSkills(store, tools);
+  } catch (error) {
     if (isKnowledgeSkillStorageFailure(error)) return [];
     throw error;
   }

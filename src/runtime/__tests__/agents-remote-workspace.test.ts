@@ -14,13 +14,13 @@ import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 import { agentApplicationFixture, disposeAgentApplicationFixtures } from "./support/agents-application-fixture.js";
 
 afterEach(disposeAgentApplicationFixtures);
-async function fixture() {
+async function fixture(now = Date.now) {
   const f = await agentApplicationFixture();
   const snapshot = vi.fn(async (sessionId: string) => ({ sessionId, title: "Work", messages: [] as Record<string, unknown>[], requests: [], nextCursor: null }));
   const sessions = { getSessionById: vi.fn(async () => null), getSessionSnapshot: snapshot } as unknown as SessionStore;
   const workspace = {
     store: f.store, application: f.app, management: createAgentManagementService(f.store, f.dependencies.config),
-    schedules: createAgentScheduleService({ filename: join(f.dependencies.config.paths.runtimeDir, "agents", "schedules.json"), application: f.app }),
+    schedules: createAgentScheduleService({ filename: join(f.dependencies.config.paths.runtimeDir, "agents", "schedules.json"), application: f.app, now }),
     approvals: createAgentWorkspaceApprovals(f.app, {listApprovals: vi.fn(async () => []), decideApproval: vi.fn(async () => ({ accepted: true as const }))}, sessions),
     projection: { attention: async () => ({revision: 0, cursors: [], entries: []}), through: async () => [], pending: async () => [], acknowledge: vi.fn(async () => {}) },
     deletion: { remove: vi.fn(async () => {}) }, isBusy: async () => f.app.isBusy(),
@@ -42,6 +42,7 @@ test("remote admission retains message identity across a lost reply and returns 
   const after = await f.store.read();
   expect(after.messages.filter(message => message.id === "mobile-message")).toHaveLength(1);
   expect(after.attempts).toHaveLength(1);
+  expect(after.missions[0]?.limits).toBeNull();
   expect(f.run).toHaveBeenCalledOnce();
   expect(after.missions).toEqual(before.missions);
   const detail = await f.call("detail");
@@ -49,6 +50,25 @@ test("remote admission retains message identity across a lost reply and returns 
   expect((detail.messages as { role: string }[]).some(message => message.role === "assistant")).toBe(true);
   for (const privateField of ["decisions", "responsibility", "mailbox", "attempts", "invocations"]) expect(detail).not.toHaveProperty(privateField);
 });
+test("a delayed cancel from the Web UI cannot stop the next mission", async () => {
+  const f = await fixture();
+  const agentId = "agent-a";
+  const open = (missionId: string) => f.store.commitApplication({ kind: "open_agent_turn", agentId, missionId,
+    messageId: "request-" + missionId, text: "Check the supplied comparison.", intent: "auto", limits: null, source: null });
+  const request = { type: "agents.action.request", targetAgentId: agentId, action: "cancel", expectedMissionId: "first" };
+  await open("first");
+  await f.workspace.local(request);
+  expect((await f.app.detail(agentId)).mission?.status).toBe("cancelled");
+  await open("next");
+  await f.workspace.local(request);
+  await expect(f.workspace.local({ ...request, expectedMissionId: " " })).rejects.toThrow("agents_input_mission_id");
+  await expect(f.workspace.local({ ...request, expectedMissionId: null })).rejects.toThrow("agents_input_mission_id");
+  await expect(f.workspace.local({ ...request, action: "pause" })).rejects.toThrow("agents_input_fields");
+  expect((await f.app.detail(agentId)).mission).toMatchObject({ id: "next", status: "active" });
+  await f.call("action", { action: "cancel" });
+  expect((await f.app.detail(agentId)).mission).toMatchObject({ id: "next", status: "cancelled" });
+});
+
 test("runtime independently rejects unknown fields, missing grants and authority escalation before model invocation", async () => {
   const f = await fixture();
   const agent = (await f.store.read()).agents[0]!;
@@ -100,14 +120,14 @@ test("private delegation correspondence and model rationale do not enter the pub
   const detail = await f.app.detail(agent.id);
   const base = { agentId: agent.id, missionId: "delegation", createdAt: "2026-11-18T00:00:00.000Z" };
   vi.spyOn(f.app, "detail").mockResolvedValue({
-    ...detail, activity: "PRIVATE_RATIONALE",
+    ...detail, activity: "PRIVATE_RATIONALE", recovery:{...detail.recovery, recordedWorkDelivery:"output"},
     mission: { id: "delegation", agentId: agent.id, revision: 1, status: "active", objective: "PRIVATE_OBJECTIVE",
       successCriteria: [{ id: "criterion", description: "PRIVATE_CRITERION" }], waitingReason: null,
       limits: agentMissionLimits(), usage: { attempts: 0, modelCalls: 0, totalTokens: 0, consecutiveNoProgress: 0, clarificationRounds: 0 },
       createdAt: base.createdAt, updatedAt: base.createdAt },
     messages: [
       { ...base, id: "private-assignment", role: "abot", purpose: "request", source: { agentId: "abot", missionId: "parent", correlationId: "exchange" }, text: "PRIVATE_ASSIGNMENT" },
-      { ...base, id: "private-reply", role: "assistant", source: null, text: "PRIVATE_DELEGATION_REPLY" },
+      { ...base, id: "work-result:private-reply", role: "assistant", purpose:"reply", source: null, text: "PRIVATE_DELEGATION_REPLY" },
       { ...base, id: "user", role: "user", purpose: "conversation", source: null, text: "How is it going?" },
       { ...base, id: "reply:user", role: "assistant", purpose: "reply", source: null, text: "Public update" },
     ],
@@ -117,9 +137,48 @@ test("private delegation correspondence and model rationale do not enter the pub
   expect(JSON.stringify(publicView)).not.toContain("PRIVATE_");
   const webView = await f.workspace.local({ type: "agents.detail.request", targetAgentId: agent.id });
   expect(webView.messages).toMatchObject([{id: "user"}, {id: "reply:user"}]);
+  expect(webView.recovery).not.toHaveProperty("recordedWorkDelivery");
+  expect(publicView.recovery).not.toHaveProperty("recordedWorkDelivery");
+  expect(webView).not.toHaveProperty("receivedDelegations");
   expect(JSON.stringify(webView)).not.toContain("PRIVATE_");
   for (const key of ["responsibility", "attempts", "mailbox"]) expect(webView).not.toHaveProperty(key);
 });
+test("stopping a running unbudgeted task preserves its next scheduled occurrence", async () => {
+  let clock = Date.parse("2026-11-17T10:00:00.000Z");
+  const f = await fixture(() => clock);
+  let entered!: () => void;
+  const running = new Promise<void>((resolve) => { entered = resolve; });
+  f.run.mockImplementationOnce(async (_request, signal) => {
+    entered();
+    await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    throw signal.reason;
+  });
+  const created = await f.call("schedules.create", { scheduleId: "recurring", title: "Follow up",
+    text: "Check the result again", startAt: new Date(clock + 1000).toISOString(), intervalMs: 60_000, maxOccurrences: 2 });
+  expect(created.schedule).toMatchObject({ limits: null, status: "active", maxOccurrences: 2 });
+  clock += 1000;
+  await f.workspace.schedules.tick();
+  await running;
+  const first = (await f.app.detail("agent-a")).mission!;
+  expect(first).toMatchObject({ status: "active", limits: null });
+  await f.call("action", { action: "cancel", expectedMissionId: first.id });
+  await f.app.whenIdle();
+  expect((await f.app.detail("agent-a")).mission?.status).toBe("cancelled");
+  expect(await f.workspace.schedules.list()).toMatchObject([{ status: "active", nextRunAt: new Date(clock + 60_000).toISOString() }]);
+  clock += 60_000;
+  await f.workspace.schedules.tick();
+  await f.app.whenIdle();
+  const second = (await f.app.detail("agent-a")).mission!;
+  expect(second).toMatchObject({ status: "completed", limits: null });
+  expect(second.id).not.toBe(first.id);
+  clock += 60_000;
+  await f.workspace.schedules.tick();
+  expect(f.run).toHaveBeenCalledTimes(2);
+  expect(await f.workspace.schedules.list()).toMatchObject([{ status: "completed", nextRunAt: null, occurrences: [
+    { status: "accepted", missionId: first.id }, { status: "accepted", missionId: second.id },
+  ] }]);
+});
+
 test("schedule edits are scoped to the selected Agent and preserve the revision contract", async () => {
   const f = await fixture();
   const limits = (await f.store.read()).agents[0]!.definition.defaultLimits;
@@ -129,6 +188,29 @@ test("schedule edits are scoped to the selected Agent and preserve the revision 
   await expect(f.call("schedules.cancel", { scheduleId: "mobile-schedule", expectedRevision: 99 })).rejects.toThrow("agents_schedule_revision_conflict");
   expect(await f.call("schedules.cancel", { scheduleId: "mobile-schedule", expectedRevision: 1 })).toMatchObject({ schedule: { status: "cancelled" } });
 });
+test("remote creation and a local edit need no budget and still reject invalid explicit limits", async () => {
+  const f = await fixture();
+  const { agent } = await f.app.detail("agent-a");
+  const { icon, basePrompt, modelProfileId, toolPermissionMode } = agent.definition;
+  const definition = { name: "New agent", icon, basePrompt, modelProfileId, toolPermissionMode };
+  const { revision } = await f.store.read();
+  const request = { type: "agents.create.request", definition, allowedModes: ["ask"], expectedRevision: revision };
+  await expect(f.workspace.remote({ ...request, limits: {} })).rejects.toMatchObject({ code: "agents_record_invalid" });
+  const receipt = await f.workspace.remote(request);
+  const created = (await f.store.read()).agents.find(candidate => candidate.id !== agent.id)!;
+  expect(created.definition).not.toHaveProperty("defaultLimits");
+  const onboarding = { role: "planning", outputs: ["plans"], style: "balanced", asks: ["unclear"],
+    updates: "needed", custom: "", notes: "", color: "mint" };
+  const authoring = { name: definition.name, icon, modelProfileId, toolPermissionMode, onboarding };
+  await f.workspace.local({ type: "agents.update.request", targetAgentId: created.id, expectedRevision: receipt.revision, authoring });
+  const edited = (await f.app.detail(created.id)).agent;
+  expect(edited.definition.onboarding).toStrictEqual(onboarding);
+  expect(edited.definition).not.toHaveProperty("defaultLimits");
+  await f.call("message.send", { targetAgentId: created.id, clientMessageId: "first-message", text: "Check the plan.", limits: null });
+  await f.app.whenIdle();
+  expect((await f.store.read()).missions).toMatchObject([{ agentId: created.id, limits: null, status: "completed" }]);
+});
+
 test("an admitted mutation is acknowledged when fetching its follow-up view fails", async () => {
   const f = await fixture();
   const original = await f.app.detail("agent-a");

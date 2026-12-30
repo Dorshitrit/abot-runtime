@@ -1,8 +1,8 @@
+import { createRoleCallReviewerVerdictReceipt } from "./support/legacy-reviewer-receipt.js";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import {
   createRoleCallLedger,
-  createRoleCallReviewerVerdictReceipt,
   projectRoleCallDependencyResults,
   ROLE_CALL_OBJECTIVE_MAX_LENGTH,
   ROLE_CALL_RESPONSE_MAX_LENGTH,

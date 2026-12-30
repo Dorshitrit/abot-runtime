@@ -1,3 +1,4 @@
+import { CONTROLS_TIMEOUT_BY_PROVIDER_MS } from "../../../model-gateway/policy/provider-step-timeouts.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import {
   REQUEST_INVOKED_STEP_IDS,
@@ -167,16 +168,21 @@ function sparseStepOverrideIsEmpty(
   return !params.requireConfiguredTimeout && !hasTimeout && !hasInstructionRefs;
 }
 
+function inheritedStepTimeout(stepId: string, defaultMs: number): RequestStepConfig {
+  if (stepId !== MODEL_STEPS.CAPABILITY_CONTROLS) return { timeoutMs: defaultMs };
+  return {
+    timeoutMs: Math.max(defaultMs, DEFAULT_CAPABILITY_CONTROLS_TIMEOUT_MS),
+    providerTimeoutsMs: CONTROLS_TIMEOUT_BY_PROVIDER_MS,
+  };
+}
+
 function materializeRequestStep(
   stepId: string,
   params: MaterializeStepParams,
 ): RequestStepConfig {
   const rawStep = params.rawSteps[stepId];
-  const defaultTimeoutMs = stepId === MODEL_STEPS.CAPABILITY_CONTROLS
-    ? Math.max(params.defaultTimeoutMs, DEFAULT_CAPABILITY_CONTROLS_TIMEOUT_MS)
-    : params.defaultTimeoutMs;
   if (rawStep === undefined) {
-    return { timeoutMs: defaultTimeoutMs };
+    return inheritedStepTimeout(stepId, params.defaultTimeoutMs);
   }
   const field = "steps." + stepId;
   const step = requireConfigRecord(rawStep, params.configPath, field);
@@ -196,13 +202,9 @@ function materializeRequestStep(
     );
   }
   return {
-    timeoutMs: hasTimeout
-      ? requirePositiveConfigInteger(
-          step.timeoutMs,
-          params.configPath,
-          field + ".timeoutMs",
-        )
-      : defaultTimeoutMs,
+    ...(hasTimeout
+      ? { timeoutMs: requirePositiveConfigInteger(step.timeoutMs, params.configPath, field + ".timeoutMs") }
+      : inheritedStepTimeout(stepId, params.defaultTimeoutMs)),
     ...(hasInstructionRefs
       ? {
           instructionBlocks: loadRequestStepInstructionBlocks({

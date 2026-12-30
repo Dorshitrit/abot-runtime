@@ -303,6 +303,7 @@ export class ChildInvocationTransaction<TContext, TValue> {
       outcome: execution.outcome,
       summary: execution.summary,
       ...(execution.workerReportBinding ? { workerReportBinding: execution.workerReportBinding } : {}),
+      ...(execution.toolChangeRequested ? { toolChangeRequested: true } : {}),
       ...(execution.steeringVersion !== undefined
         ? { steeringVersion: execution.steeringVersion }
         : {}),

@@ -32,7 +32,8 @@ test("recall after a child with no tool results stays on evidence-aware routing"
   });
   await expect(runRequestRunner(f.request)).resolves.toMatchObject({ output: FINAL_RESPONSE });
   expect(f.gatewayInvoke.mock.calls.filter(([input]) => supervisorFormatName(input) === "supervisor_fused_entry_with_memory_candidates")).toHaveLength(1);
-  expect(routing).toBe(2);
+  expect(routing).toBe(3);
+  expect(f.memory.retrieve.mock.calls.map(([input]) => input.query)).toEqual([REQUEST_PROMPT, RECALL_QUERY]);
   for (const [input] of f.gatewayInvoke.mock.calls.filter(([call]) => call.modelStep === "supervisor.response"))
     expect(JSON.stringify(input.messages)).toContain(childResult);
 });

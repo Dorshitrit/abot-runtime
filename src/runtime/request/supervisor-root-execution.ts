@@ -1,8 +1,9 @@
 import { projectInitialMemoryMessage } from "../long-term-memory/initial-context.js";
+import { bindRootPlanBatch, remainingRootWorkerCalls } from "./root-plan-dispatch.js";
 import { canRootReadSkills } from "./root-skill-read.js";
 import { isSupervisorSkillWriteCapabilityId } from "../orchestration/worker-capabilities/supervisor-skill-authority.js";
 import { isSupervisorSkillWriteSelection } from "../steps/supervisor-skill-authoring/contract.js";
-import type { RoleCallLedger, RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
+import type { RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import {
   projectSupervisorCallIdentity,
   projectSupervisorResumeContext,
@@ -13,12 +14,7 @@ import {
   runSupervisorAuthoredResponse,
   SUPERVISOR_RESPONSE_MODEL_STEP,
 } from "../steps/supervisor-response/index.js";
-import type { RequestExecutionScope } from "./execution-scope.js";
-import type { RequestRunnerResult } from "./result.js";
-import {
-  runRootExecutionKernel,
-  type RequestRootContractAdapter,
-} from "./root-execution-kernel.js";
+import type { RequestRootContractAdapter } from "./root-execution-kernel.js";
 import { projectRequestSteeringSnapshot } from "./request-steering.js";
 
 export const SUPERVISOR_ROOT_CONTRACT: RequestRootContractAdapter =
@@ -37,8 +33,7 @@ export const SUPERVISOR_ROOT_CONTRACT: RequestRootContractAdapter =
         skillReadHead: options.head,
         memoryRecallCount: options.head.state.memoryRecalls.length,
         allowSkillReads: !afterWrite && canRootReadSkills(request, options.head, options.callFrame),
-        remainingRoleCalls: options.head.policy.limits.maxCalls -
-          options.head.state.calls.length,
+        remainingRoleCalls: remainingRootWorkerCalls(options.head, options.callFrame),
         remainingCapabilityExecutions: options.head.policy.limits.maxCapabilityExecutions -
           options.head.state.capabilityExecutions.length,
         toolResults: options.toolResults,
@@ -54,6 +49,12 @@ export const SUPERVISOR_ROOT_CONTRACT: RequestRootContractAdapter =
         ...(options.resume ? { resume: options.resume } : {}),
       });
       const { decision, steeringVersion } = outcome;
+      if (decision.action === "invoke_role" && decision.roleId === "worker" && decision.plannerPlan) {
+        return {
+          ...outcome,
+          decision: { ...decision, plannerPlan: bindRootPlanBatch(options.head, decision.plannerPlan) },
+        };
+      }
       if (decision.action === "no_save") return {
         steeringVersion, decision: {
           action: "respond", responseRecommendation: decision.reason,
@@ -101,16 +102,5 @@ function hasSettledSupervisorSkillWrite(head: RoleCallLedgerHead): boolean {
     if (execution.callId !== head.state.rootCallId) return false;
     if (execution.status !== "settled") return false;
     return isSupervisorSkillWriteCapabilityId(execution.capabilityId);
-  });
-}
-
-/** Executes the Supervisor root contract for an already composed request. */
-export async function runSupervisorRootExecution(params: {
-  request: RequestExecutionScope;
-  ledger: RoleCallLedger;
-}): Promise<RequestRunnerResult> {
-  return runRootExecutionKernel({
-    request: params.request,
-    ledger: params.ledger,
   });
 }

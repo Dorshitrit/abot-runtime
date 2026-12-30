@@ -3,6 +3,8 @@ import { createInformationBasketService } from "./information-basket/service.js"
 import { canManageKnowledgeSkills } from "./knowledge-skills/personal-contracts.js";
 import { createRuntimeKnowledgeSkillStore } from "./knowledge-skills/personal-store.js";
 import { discardSandboxSessionFiles } from "./command-sandbox/workspace/session.js";
+import { workFolderExpiry } from "./project-checkpoints/work-folder-expiry.js";
+import { deleteSessionWorkFolderCheckpoints } from "./project-checkpoints/work-folder.js";
 import { deleteSessionProjectCheckpoints } from "./project-checkpoints/store.js";
 import { createRuntimeProjectService } from "./projects/service.js";
 import { createRuntimeAgentServices } from "./agents/runtime-service.js";
@@ -81,6 +83,7 @@ export function createRuntimeEnvironment(
       await deleteSessionAttachmentsIfSupported(attachments, result.sessionId);
       await discardSandboxSessionFiles(config.paths.runtimeDir, result.sessionId);
       await deleteSessionProjectCheckpoints(config.paths.runtimeDir, result.sessionId);
+      await deleteSessionWorkFolderCheckpoints(config.paths.runtimeDir, result.sessionId);
     },
     undefined,
     createSparkSessionClearBoundary(backingSessions, () => admission, attachments, config.paths.runtimeDir),
@@ -294,7 +297,7 @@ export function createRuntimeEnvironment(
     knowledgeSkillStore,
     informationBasket,
     ...(knowledgeSkillStore && canManageKnowledgeSkills(knowledgeSkillStore)
-      ? { personalSkills: knowledgeSkillStore.personalSkills } : {}),
+      ? { personalSkills: knowledgeSkillStore.personalSkills, builtinSkills: knowledgeSkillStore.builtinSkills } : {}),
     models,
     events: overrides.events ?? createDefaultEventSinkFactory(config),
     sessionMemoryCompactor: sessionMemoryCompactors.legacy,
@@ -325,6 +328,7 @@ export function createRuntimeEnvironment(
       });
     },
   });
+  const expiry = workFolderExpiry(config.paths.runtimeDir);
   let unsubscribeInjectedLearning: (() => void) | undefined;
   return {
     services,
@@ -344,6 +348,7 @@ export function createRuntimeEnvironment(
       }
       try {
         await passiveLearning.start();
+        await expiry.start();
       } catch (error) {
         unsubscribeInjectedLearning?.();
         unsubscribeInjectedLearning = undefined;
@@ -354,6 +359,7 @@ export function createRuntimeEnvironment(
       unsubscribeInjectedLearning?.();
       unsubscribeInjectedLearning = undefined;
       await Promise.all([
+        expiry.stop(),
         informationBasket?.stop(),
         passiveLearning.stop(),
         scheduling.stop(),

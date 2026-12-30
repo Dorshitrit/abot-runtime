@@ -4,20 +4,13 @@ import { readExecSettings } from "./settings.js";
 import { EXEC_SHELL, execShell } from "./shell-platform.js";
 import { createExecAdapter } from "./validation.js";
 
-const bashExample = `If unsure where you are, use pwd && ls -la. Use > to replace or >> to append. For literal text, quote the opening EOF and close with EOF alone. This starts at cwd='.'.
-mkdir -p dir && cat > dir/file <<'EOF'
-Literal "$x"
-EOF`;
+const bashExample = "Use pwd && ls -la to locate files. With text in stdin, use cat >> file to append or cat > file to replace.";
 
-const powerShellExample = `If unsure where you are, use Get-Location and Get-ChildItem -Force. Follow script policy. Child processes end with the shell. For literal text use a single-quoted here-string.
-$text = @'
-Literal "$x"
-'@
-Set-Content -LiteralPath file -Value $text -Encoding UTF8`;
+const powerShellExample = "Use Get-Location and Get-ChildItem -Force to locate files. Follow script policy. Child processes end with the shell. Read stdin with [Console]::In.ReadToEnd().";
 
 function commandGuidance(sandboxed: boolean): string {
   if (sandboxed) {
-    return `Use offline Linux Bash. The sandbox copies the work folder. /tmp and $HOME last one call. ${bashExample}`;
+    return `Use offline Linux Bash, node and npm. Check other tools with command -v. The sandbox copies the work folder. /tmp and $HOME last one call. ${bashExample}`;
   }
   return execShell() === EXEC_SHELL
     ? `Run in Bash as the host user. ${bashExample}`

@@ -70,7 +70,7 @@ macTest("publishes edited text while preserving the original file's extended att
   expect(await metadata(file)).toEqual(before);
 });
 
-macTest.each(["before", "during"])("the command can replace a host edit made %s staging in place", async when => {
+macTest.each(["before", "during"])("the work folder protects concurrent edits (%s staging)", async when => {
   const { file, stateDir, stage } = await fixture();
   const host = original.replace("shared line", "host change");
   const guest = original.replace("shared line", "guest change");
@@ -78,6 +78,13 @@ macTest.each(["before", "during"])("the command can replace a host edit made %s 
   const prepared = await stage();
   if (when === "during") await writeFile(file, host);
   const before = await metadata(file);
+  if (when === "during") {
+    await expect(prepared.save(changes(guest), signal())).rejects.toThrow("sandbox_sync_original_changed");
+    expect(await listSandboxReviews(stateDir)).toEqual([]);
+    expect(await readFile(file, "utf8")).toBe(host);
+    expect(await metadata(file)).toEqual(before);
+    return;
+  }
   const result = await prepared.save(changes(guest), signal());
   expect(result.appliedFiles).toBe(1);
   expect(result.changeSetId).toBeUndefined();
@@ -86,11 +93,20 @@ macTest.each(["before", "during"])("the command can replace a host edit made %s 
   expect(await metadata(file)).toEqual(before);
 });
 
-macTest("automatic writes leave unknown attributes intact without creating a proposal", async () => {
+macTest.each(["before", "during"])("automatic writes preserve unknown attributes set %s staging", async when => {
   const { file, stateDir, stage } = await fixture();
+  const annotate = () => execute("/usr/bin/xattr", ["-w", "org.abot.writeback.test", "fixture", file]);
+  if (when === "before") await annotate();
   const prepared = await stage();
-  await execute("/usr/bin/xattr", ["-w", "org.abot.writeback.test", "fixture", file]);
+  if (when === "during") await annotate();
   const before = await metadata(file);
+  if (when === "during") {
+    await expect(prepared.save(changes(appended), signal())).rejects.toThrow("sandbox_sync_original_changed");
+    expect(await listSandboxReviews(stateDir)).toEqual([]);
+    expect(await readFile(file, "utf8")).toBe(original);
+    expect(await metadata(file)).toEqual(before);
+    return;
+  }
   const result = await prepared.save(changes(appended), signal());
   expect(result.appliedFiles).toBe(1);
   expect(result.changeSetId).toBeUndefined();

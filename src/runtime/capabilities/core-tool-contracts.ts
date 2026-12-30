@@ -1,5 +1,6 @@
+import { chatAttachmentsContract } from "./chat-attachments/tool-contract.js";
 import { sessionHistoryContract, sessionHistorySearch } from "./session-history/tool-contract.js";
-import { agentTablesContract, isRequestOnlyTableResult } from "./agent-tables/tool-contract.js";
+import { agentTablesContract, appendTableRows, isRequestOnlyTableResult } from "./agent-tables/tool-contract.js";
 import { tableHistoryProjection } from "./agent-tables/history-projection.js";
 import { informationBasketToolContract } from "./information-basket/tool-contract.js";
 import type { ToolNormalInvocationContract, ToolNormalInvocationOperation } from "../../capabilities/tool-types.js";
@@ -13,6 +14,7 @@ type CoreToolContract = Readonly<{
   normalInvocation: ToolNormalInvocationContract;
   readApproval: "request_policy" | "automatic";
   delegationDescription?: string;
+  standaloneDelegatedOperationIds?: readonly string[];
   operationSearchTerms?: ReadonlyMap<string, string>;
   localTextSearch?: Readonly<{
     operationId: string;
@@ -35,6 +37,11 @@ function coreToolContract(
 
 /** One source for native definitions and their reserved plugin identities. */
 export const CORE_TOOL_CONTRACTS = Object.freeze({
+  chatAttachments: coreToolContract("chat_attachments", chatAttachmentsContract, {
+    requestOnlyResult: () => true,
+    relatedReads: new Map([["list_chat_attachments", "read_attachment"]]),
+    operationSearchTerms: new Map([["read_attachment", "uploaded file document PDF DOCX PPTX XLSX CSV text"]]),
+  }),
   informationBasket: coreToolContract("information_basket", informationBasketToolContract, { readApproval: "automatic" }),
   skills: coreToolContract("abot_skills", knowledgeSkillsToolContract, {
     readApproval: "automatic",
@@ -42,6 +49,7 @@ export const CORE_TOOL_CONTRACTS = Object.freeze({
   }),
   agentTables: coreToolContract("agent_tables", agentTablesContract, {
     requestOnlyResult: isRequestOnlyTableResult, history: tableHistoryProjection,
+    standaloneDelegatedOperationIds: [appendTableRows.operationId],
   }),
   sessionHistory: coreToolContract("session_history", sessionHistoryContract, {
     requestOnlyResult: () => true,
@@ -93,9 +101,16 @@ export const CORE_TOOL_CONTRACTS = Object.freeze({
 const coreTools = Object.values(CORE_TOOL_CONTRACTS);
 // Retired identities can still occur in saved requests. Never rebind them to a plugin.
 const coreToolNames: ReadonlySet<string> = new Set(["code_mode", ...coreTools.map(({ name }) => name)]);
-const coreByOperation: ReadonlyMap<string, CoreToolContract> = new Map(coreTools.flatMap(
-  core => core.normalInvocation.operations.map(({ operationId }) => [operationId, core] as const),
-));
+const coreByOperation: ReadonlyMap<string, CoreToolContract> = new Map([
+  ...coreTools.flatMap(core => core.normalInvocation.operations.map(({ operationId }) => [operationId, core] as const)),
+  // Reserve delegated-only identities without offering extra operations to EA.
+  ...coreTools.flatMap(core => (core.standaloneDelegatedOperationIds ?? []).map(id => [id, core] as const)),
+]);
+
+/** Operations needing a dedicated Controls reference must be selected individually. */
+export function canBatchDelegatedOperation({ capabilityId }: Readonly<{ capabilityId: string }>): boolean {
+  return !coreByOperation.get(capabilityId)?.standaloneDelegatedOperationIds?.includes(capabilityId);
+}
 
 function coreOperationOwner(toolName: string, operationId: string) {
   const core = coreByOperation.get(operationId);

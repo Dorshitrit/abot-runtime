@@ -166,7 +166,8 @@ export async function requirePrivateStagingParent(directory: string, parent: Fil
   return [held.uid, held.gid, held.mode, await requirePlainMacPermissions(directory, "parent", signal)].join("/");
 }
 
-export async function applyMacDocumentEdit(proposal: Proposal, file: ReviewedFile, original: Original, content: string,
+export async function applyMacDocumentEdit(proposal: Pick<Proposal, "sourceRoot" | "rootIdentity">,
+  file: Pick<ReviewedFile, "path" | "parent">, original: Original, content: string,
   starting: (version?: string) => Promise<void>, signal?: AbortSignal): Promise<void> {
   requirePreservableMetadata(process.platform === "darwin" && file.parent && Buffer.byteLength(content) <= 1_048_576);
   const directory = parentPath(proposal.sourceRoot, file);

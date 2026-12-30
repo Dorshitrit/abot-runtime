@@ -1,40 +1,69 @@
 .home-workspace-panel {
   --home-gap: 18px;
-  --home-bottom: 18px;
+  --home-bottom: clamp(14px, 3.2dvh, 36px);
   --home-inset: 22px;
   --home-radius: 17px;
-  --home-top: clamp(14px, 2.3dvh, 28px);
-  --workspace-content-width: 1200px;
+  --home-top: 0px;
+  --workspace-content-width: 1040px;
   --workspace-page-gutter: clamp(24px, 3.8vw, 74px);
   background: var(--bg);
   color: var(--text-strong);
 }
 .home-workspace-panel { padding-block-start: var(--home-top); }
 .home-setup-active .home-agents { display: none; }
-.home-workspace-panel .home-error-attention {
-  flex: none;
-  margin-block: 0 13px;
-  padding: 6px 17px;
-  border-inline-start-width: 1px;
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--danger) 9%, var(--bg));
-  color: color-mix(in srgb, var(--danger) 75%, var(--text-strong));
+[data-home-errors] { display: contents; }
+.home-error-trigger {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.home-error-attention .home-error-attention-label { font-size: var(--font-size-lg); }
-.home-workspace-panel .home-error-attention button {
-  background: transparent;
-  border: 0;
-  color: inherit;
-  font-size: var(--font-size-md);
+.home-error-trigger strong { font-weight: 530; }
+.home-error-trigger svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.home-workspace-panel .home-error-attention button:hover { text-decoration: underline; }
 .home-workspace-content { scrollbar-width: thin; padding-bottom: 3px; }
-.home-workspace-content:has(.home-resources-panel:not([hidden]), + .home-approval-dock:not([hidden])) {
+.home-workspace-content:has(.home-resources-panel:not([hidden]), ~ .home-approval-dock:not([hidden])) {
   --home-gap: 13px;
 }
 
+/* The panorama scrolls with the greeting. The dock uses the same column
+   width without taking part in this scroll area. */
+@media (min-width: 796px) {
+  .home-workspace:not(.home-setup-active) .home-workspace-content {
+    --sky-height: clamp(216px, 35.75dvh, 400px);
+    --sky-wash: color-mix(in srgb, var(--accent) 32%, transparent);
+    background-image:
+      linear-gradient(transparent calc(var(--sky-height) * .4), var(--bg) var(--sky-height)),
+      linear-gradient(90deg, color-mix(in srgb, var(--bg) 12%, transparent),
+        color-mix(in srgb, var(--bg) 36%, transparent) 34%, transparent 78%),
+      linear-gradient(var(--sky-wash), var(--sky-wash)), url("/home-mountains.jpg");
+    background-blend-mode: normal, normal, color, normal;
+    background-size: 100% 100%, 100% 100%, 100% 100%, max(100%, var(--sky-height) * 3.34) auto;
+    background-position: center top, center top, center top, center calc(var(--sky-height) * .33 - max((100vw - var(--workspace-rail-width)) * .137, var(--sky-height) * .46));
+    background-attachment: local;
+    background-repeat: no-repeat;
+  }
+  .home-workspace-content > .home-hero { margin-bottom: calc(-1 * var(--home-gap)); }
+  /* Keep the previews anchored above the composer, even with a short Recent
+     list. Only the plugin bodies scroll, so account menus can overflow. */
+  .home-workspace-body > .home-account-cards {
+    --home-account-height: clamp(134px, 24dvh, 290px);
+  }
+  .home-workspace-body > .home-account-cards:has(.home-account-expanded:not([hidden])) {
+    --home-account-height: clamp(150px, 42dvh, 560px);
+  }
+  .home-workspace-body > .home-account-cards:has(~ .home-approval-dock:not([hidden])) {
+    --home-account-height: clamp(120px, 20dvh, 215px);
+  }
+}
+
 /* Every section takes a row unless two live, related panels can share it. */
-@media (min-width: 1131px) {
+@media (min-width: 1131px) and (min-height: 551px) {
   .home-workspace-content {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -58,9 +87,6 @@
 @media (max-width: 1130px) {
   .home-workspace-panel { --workspace-page-gutter: 22px; }
 }
-@media (max-width: 985px) {
-  .home-overview { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 795px) {
   .home-workspace-panel { --workspace-page-gutter: 16px; --home-gap: 13px; --home-top: 13px; }
   .home-workspace-panel .home-workspace-body { padding-top: 0; }
@@ -78,13 +104,21 @@
 }
 @media (max-width: 560px) {
   .home-workspace-panel { --workspace-page-gutter: 12px; --home-inset: 14px; }
-  .home-workspace-panel .home-error-attention { gap: 6px; padding: 5px 9px; }
-  .home-workspace-panel .home-error-attention button { margin-inline-start: auto; }
+}
+@media (min-width: 796px) and (max-height: 550px) {
+  .home-workspace-content > .home-account-cards {
+    margin-block-start: auto;
+    flex-wrap: nowrap;
+  }
+  .home-workspace-content > .home-account-cards .home-panel {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 }
 @media (max-height: 720px) {
-  .home-workspace-panel { --home-top: 8px; --home-bottom: 8px; }
+  .home-workspace-panel { --home-bottom: 8px; }
+  .home-workspace-panel.home-widgets-compact { --home-top: 8px; }
   .home-workspace-panel .home-workspace-body { gap: 7px; padding-block: 0 var(--home-bottom); }
-  .home-workspace-panel .home-error-attention { margin-bottom: 6px; }
 }
 
 /* A first launch replaces the dashboard. Leave the wizard as the single form. */
@@ -111,4 +145,46 @@
   color: var(--text);
   text-wrap: balance;
   text-shadow: 0 1px 4px var(--bg);
+}
+
+/* Size the shared form in place. Its draft, buttons and menus travel to Chat. */
+.home-composer-host .composer {
+  --composer-radius: 22px;
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line-strong));
+  --composer-surface: color-mix(in srgb, var(--text-strong) 5%, var(--panel-solid));
+}
+.home-composer-host .composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 70%, var(--line-strong));
+}
+.home-composer-host .composer textarea { caret-color: var(--accent); }
+.home-composer-host .composer-controls { border-top: 0; background: transparent; }
+.home-composer-host .composer-submit-control:not(.split) .send-button { border-radius: 50%; }
+.home-composer-host .send-button:disabled {
+  color: var(--bg);
+  background: color-mix(in srgb, var(--accent) 80%, var(--panel));
+}
+@media (min-width: 796px) and (min-height: 760px) {
+  .home-composer-host .composer { --composer-inset: 19px; }
+  .home-composer-host .composer textarea {
+    min-height: 42px;
+    font-size: 1.1875rem;
+    letter-spacing: -.01em;
+    margin-bottom: clamp(12px, 2.85dvh, 32px);
+  }
+  .home-composer-host .composer-controls { padding: 0 19px 17px 15px; }
+  .home-composer-host .send-button { width: 40px; height: 40px; }
+  .home-composer-host .send-button svg { width: 23px; height: 23px; }
+}
+@container composer (min-width: 780px) {
+  .home-composer-host .composer-controls { gap: 9px; }
+  .home-composer-host :is(.permission-mode-button, .model-select-button, .agent-mode-button) {
+    font-size: .84375rem;
+  }
+  .home-composer-host .permission-mode-control { padding-inline-start: 13px; }
+  .home-composer-host .permission-mode-control::before {
+    content: "";
+    position: absolute;
+    inset: 25% auto 25% 0;
+    border-inline-start: 1px solid var(--line-strong);
+  }
 }

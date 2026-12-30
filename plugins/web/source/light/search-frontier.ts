@@ -1,6 +1,8 @@
 import { parsePublicHttpUrl } from "../network-policy.js";
+import type { SearchOptions } from "../search-types.js";
 import type { LightConfig } from "./config.js";
 import type { DiscoveryCandidate } from "./documents/document-contract.js";
+import { matchesDateWindow } from "./ranking/date-window.js";
 import { countTermMatches } from "./ranking/query-normalization.js";
 import type { LightSource } from "./sources/source-definition.js";
 
@@ -9,6 +11,7 @@ export type LightCrawlCandidate = DiscoveryCandidate &
     source: LightSource;
     depth: number;
     priority: number;
+    dateMatch: boolean;
     sequence: number;
     queryScores: readonly number[];
     entry: boolean;
@@ -32,6 +35,7 @@ function admittedCandidateUrl(
 export function createSearchFrontier(
   queries: readonly string[],
   config: LightConfig,
+  options: SearchOptions,
 ) {
   const seen = new Set<string>();
   const pending: LightCrawlCandidate[] = [];
@@ -91,13 +95,18 @@ export function createSearchFrontier(
       ),
     );
     const relevance = Math.max(0, ...queryScores);
-    const priority = entry ? 1_000 - sequence : relevance * 100 - depth * 10;
+    const dateMatch =
+      !!(options.from || options.to) && matchesDateWindow(candidate, options);
+    const priority = entry
+      ? 1_000 - sequence
+      : relevance * 100 - depth * 10 + Number(dateMatch);
     const incoming = Object.freeze({
       ...candidate,
       url,
       source,
       depth,
       priority,
+      dateMatch,
       sequence: sequence++,
       queryScores: Object.freeze(queryScores),
       entry,
@@ -186,6 +195,7 @@ function compareCandidatesForQuery(
   // After each source has had an entry opportunity, useful discovered content
   // wins a relevance tie with another entry URL from an already-started source.
   if (left.entry !== right.entry) return left.entry ? 1 : -1;
+  if (left.dateMatch !== right.dateMatch) return left.dateMatch ? -1 : 1;
   return left.sequence - right.sequence;
 }
 

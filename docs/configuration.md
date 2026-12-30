@@ -47,16 +47,15 @@ AGENT_BRIDGE_TOKEN=
 LLM_RUNTIME_CONFIG_FILE=local/runtime.config.json
 ```
 
-`BRAVE_SEARCH_API_KEY` is optional. The bundled Web plugin always exposes
-`web_fetch` and `web_search`. A non-empty key selects Brave Search; without one,
-`web_search` uses Light search over a limited catalog of public Hebrew and
-English sources. Light reads those sources directly without an external search
-engine. A failing configured key does not silently switch providers. The key
-never belongs in runtime JSON or a plugin manifest.
+A non-empty `BRAVE_SEARCH_API_KEY` selects Brave for `web_search`. A failing
+key leaves Brave selected. Keep the key out of JSON and plugin manifests.
+Without a key, Light searches a catalog and can discover sites linked from
+public pages. Setting explicit Light sources limits searches to that list. See
+[Known Limitations](known-limitations.md#web-search).
 
-Light uses the Web plugin's defaults and an in-memory cache; no background
-crawler or separate service is installed. See
-[Known Limitations](known-limitations.md#web-search) for its coverage and limits.
+For agent research, allow `web.web_fetch` and `web.web_open` to open pages.
+Allow `web.web_find` and `web.web_read` to navigate them. Restricting direct
+fetch also restricts the reader. Standalone search remains available.
 
 Provider configs should reference env var names:
 
@@ -538,18 +537,18 @@ explicit target is rejected rather than replaced with a default.
 that point to the previous default. Response steps mapped to a different
 profile keep that selection. Omitted mappings and all other steps stay unchanged.
 
-`stepDefaults.timeoutMs` supplies the timeout for every step. The root `steps`
-object is also sparse: add `timeoutMs` only when a step differs from the
-default, and add `instructionRefs` only when that step needs additional
-instructions. A missing step entry therefore uses the default timeout and has
-no additional instruction references.
+`stepDefaults.timeoutMs` supplies the base timeout. For `capability.controls`,
+the inherited minimum is six minutes for llama.cpp and Ollama and three minutes
+for other providers. The provider of the actual writer determines this default
+on new and existing installations. An explicit `steps["capability.controls"].timeoutMs`
+overrides the default. The model's calibration for the step has highest priority.
 
-A request-runner config with no `schemaVersion` is the legacy v1 format
-published with ABot 1.0.0. It remains supported and is normalized in memory;
-the loader does not rewrite it, and adding a runtime model step does not require
-the user to add a new identity mapping. `schemaVersion: 2` is the only explicit
-supported version. Any other explicit value is rejected before the config is
-used or written.
+When an upgrade changes the effective controls timeout of a published automation
+with a tool-using agent, review and republish it to clear `automation_contract_changed`.
+
+A missing `schemaVersion` selects the legacy ABot 1.0.0 format. The loader
+normalizes it in memory and supplies identity mappings for new steps.
+It rejects explicit versions other than `schemaVersion: 2` before use or write.
 
 A fresh `abot init` creates schema version 2. Running init against an existing
 project without `--force` preserves its request-runner config byte for byte,
@@ -591,11 +590,13 @@ authority.
 `worker.result` is a raw-text authoring step. The canonical override selects the
 base `default` profile without changing the step's distinct runtime identity;
 an installation may still configure a more specific explicit target.
-`planner.decision` remains the delegated MAIN Planner contract and keeps its
-configured methodology references. `planner.graph` is the separate structured
-graph proposal/decline contract used by the Execution Agent advisory Planner;
-it receives its own normalized mapping, timeout, output contract, and model
-calibration and does not inherit `planner.decision` instruction references.
+
+Configure SUPER planning under `supervisor.decision`. The runtime accepts
+`planner.decision` and `reviewer.decision` in existing configurations and
+history. SUPER invokes neither step. The Execution Agent uses `planner.graph`
+and `auditor.decision` for advice, each with its own mapping, timeout,
+output contract and calibration.
+
 The request runner has no configurable role hierarchy or fixed sequence. A
 model profile may select one code-owned execution policy; omission uses the
 current Supervisor/Worker behavior:
@@ -612,10 +613,11 @@ current Supervisor/Worker behavior:
 canonical primary model profile, frozen for the request, and never forwarded
 to the model gateway or provider. Registered values are:
 
-- `supervisor-worker-v1`: the behavior-compatible Supervisor root with
-  optional Planner, Worker, and Reviewer calls; this is the default.
-- `execution-agent-v1`: an Execution Agent root that may execute capabilities
-  directly and may use its registered advisory contracts.
+- Under the default `supervisor-worker-v1` policy, the Supervisor can delegate
+  one task or use `create_plan` to assign ordered work. The runtime dispatches the
+  Workers in order. The Supervisor evaluates the returned evidence.
+- Under `execution-agent-v1`, the Execution Agent may execute capabilities
+  directly and consult its advisory Planner and Auditor.
 
 Both policies use the same request kernel, role-call ledger, reducer,
 capability engine, persistence, and finalization. Unknown values fail
@@ -677,8 +679,8 @@ selectors that affect another plugin remain unchanged; review them under
 
 ### Model profiles
 
-The legacy `plugins.codeMode` setting is inert. Existing profiles still load.
-Plugin actions use the standard invocation and approval path.
+ABot 3.0.0 removed Code Mode. Existing profiles still load, but the Runtime
+ignores `plugins.codeMode`. You can remove this setting from model profiles.
 
 For public or multi-model installs, keep each model's detailed calibration in a
 separate model profile file instead of expanding the main runtime config:
@@ -811,7 +813,7 @@ The common slots and their first tuning targets are:
 
 | Step family                     | Slots                                                                                                                                                                 | Tune first                                                                                                                                                                              |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Routing and decisions           | `supervisor.decision`, `worker.decision`, `planner.decision`, `planner.graph`, `reviewer.decision`, `execution.decision`, `auditor.decision`, `degraded.finalization` | Keep the required structured `format`, then verify complete structured output and deterministic sampling. Add short model-specific instructions only when measured behavior needs them. |
+| Routing and decisions           | `supervisor.decision`, `worker.decision`, `planner.graph`, `execution.decision`, `auditor.decision`, `degraded.finalization`                                          | Keep the required structured `format`, then verify complete structured output and deterministic sampling. Add short model-specific instructions only when measured behavior needs them. |
 | Capability control authoring    | `capability.controls`                                                                                                                                                 | Preserve the structured controls contract without applying the short decision-output ceiling.                                                                                           |
 | User-facing or delegated output | `supervisor.response`, `worker.result`, `execution.response`                                                                                                          | Sampling and any intentional provider-native output controls. Do not force JSON unless that step's contract requires it.                                                                |
 | Context compaction              | `context.compact`                                                                                                                                                     | Structured format and preservation of facts that later steps still require; physical capacity remains profile-owned.                                                                    |

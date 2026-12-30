@@ -16,12 +16,12 @@ function hasRecordedRunConversation(run) {
   return Boolean(run.requestId);
 }
 
-function activityRow(run) {
+export function activityRow(run, trail = "") {
   const action = hasRecordedRunConversation(run) ? "conversation" : "jobs";
-  return `<button type="button" class="home-activity-row" data-dashboard-action="${action}" data-session-id="${escapeHtml(run.sessionId)}" data-request-id="${escapeHtml(run.requestId)}">
+  return `<button type="button" class="home-activity-row" data-run-id="${escapeHtml(run.id)}" data-dashboard-action="${action}" data-session-id="${escapeHtml(run.sessionId)}" data-request-id="${escapeHtml(run.requestId)}">
     <span class="home-event-icon" data-tone="${run.tone}">${dashboardIcon(run.tone)}</span>
     <span class="home-row-copy"><span class="home-row-title" dir="auto">${escapeHtml(run.title)}</span><span class="home-row-detail">${escapeHtml(run.statusLabel)}</span></span>
-    ${activityTime(run.timestamp)}
+    ${activityTime(run.timestamp)}${trail}
   </button>`;
 }
 
@@ -43,6 +43,14 @@ function activityState({ loading, error, supported, templates }) {
   return `<p class="home-suggestions-intro">No activity yet. Try a ready-to-use job.</p><div class="home-suggestions">${templates.map(suggestionRow).join("")}</div>`;
 }
 
+export function activityFeedback(options, hasRuns, showEmpty = true) {
+  if (options.supported === false) return activityState(options);
+  const showActivityState = showEmpty || options.loading || options.error;
+  if (!hasRuns && showActivityState) return activityState(options);
+  if (!options.error) return "";
+  return '<p class="home-refresh-feedback" role="status">Activity could not be refreshed. <button type="button" class="home-text-button" data-dashboard-action="refresh">Try again</button></p>';
+}
+
 export function renderDashboardActivity({
   runs = [],
   loading = false,
@@ -52,10 +60,7 @@ export function renderDashboardActivity({
 }) {
   const activity = projectDashboardActivity(runs, 3);
   const header = `<header class="home-panel-header"><h2>${dashboardIcon("collecting")}Recent activity</h2><button type="button" class="home-text-button" data-dashboard-action="jobs" ${supported ? "" : "disabled"}>View jobs${dashboardIcon("arrow")}</button></header>`;
-  if (!activity.length)
-    return header + activityState({ loading, error, supported, templates });
-  const feedback = error
-    ? '<p class="home-refresh-feedback" role="status">Activity could not be refreshed. <button type="button" class="home-text-button" data-dashboard-action="refresh">Try again</button></p>'
-    : "";
-  return `${header}<div class="home-panel-rows" aria-label="Recent job runs">${activity.map(activityRow).join("")}</div>${feedback}`;
+  const feedback = activityFeedback({ loading, error, supported, templates }, activity.length > 0);
+  if (!activity.length || !supported) return header + feedback;
+  return `${header}<div class="home-panel-rows" aria-label="Recent job runs">${activity.map(run => activityRow(run)).join("")}</div>${feedback}`;
 }

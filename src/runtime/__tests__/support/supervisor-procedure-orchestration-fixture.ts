@@ -2,7 +2,10 @@ import { vi } from "vitest";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../../ports.js";
 import type { WorkerCapabilityDescriptor } from "../../orchestration/worker-capabilities/index.js";
-import { createRequestExecutionScope } from "../../request/execution-scope.js";
+import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
+import { projectSupervisorCallIdentity } from "../../steps/supervisor-decision/ledger-projection.js";
+import { runSupervisorDecision } from "../../steps/supervisor-decision/run.js";
+import { createRequestExecutionScope, type RequestExecutionScope } from "../../request/execution-scope.js";
 import { createRequestSteeringInbox } from "../../request/request-steering.js";
 import { createTestRequestExecutionScope } from "./request-execution-scope.js";
 import { defaultSupervisorPresentation, supervisorFormatName } from "./supervisor-model-phases.js";
@@ -33,6 +36,17 @@ export function procedureCapsules(input: ProcedureModelInput): readonly Record<s
       if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
       return [value as Record<string, unknown>];
     } catch { return []; }
+  });
+}
+
+/** Exercise the normal Supervisor entry using an empty execution history. */
+export function runProcedureEntry(request: RequestExecutionScope, skillReadHead?: RoleCallLedgerHead) {
+  return runSupervisorDecision(request, {
+    call: skillReadHead ? projectSupervisorCallIdentity(skillReadHead)
+      : { rootCallId: "root", callId: "root", parentCallId: null, depth: 0, invocationAttempt: 1 },
+    toolResults: { sourceRevision: 0, results: [] },
+    skillReadHead,
+    includeTitle: false,
   });
 }
 

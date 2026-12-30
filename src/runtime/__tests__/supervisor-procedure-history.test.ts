@@ -5,14 +5,12 @@ import type { RequestSessionMemory } from "../context/session-memory/contracts.j
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import type { ModelGatewayClient } from "../ports.js";
 import { runRequestRunner } from "../request/runner.js";
-import {
-  buildSupervisorProcedureGateInput, runSupervisorProcedureGate,
-} from "../steps/supervisor-decision/procedure-gate.js";
+import { buildSupervisorProcedureGateInput } from "../steps/supervisor-decision/procedure-gate.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 import { supervisorFormatName } from "./support/supervisor-model-phases.js";
 import {
   createProcedureOrchestrationFixture, procedureCapsules, procedureMessages,
-  PROCEDURE_OLD_HISTORY,
+  PROCEDURE_OLD_HISTORY, runProcedureEntry,
 } from "./support/supervisor-procedure-orchestration-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -36,7 +34,7 @@ function expectConversation(messages: readonly ChatMessage[], prompt: string, an
 }
 
 function historyFixture(prompt = "אני מאשר", answer = priorAnswer) {
-  const f = createProcedureOrchestrationFixture(() => ({ requiresProcedure: true }));
+  const f = createProcedureOrchestrationFixture(() => ({ requiresProcedure: false, responseRecommendation: recommendation }));
   const historyMessages = f.request.historyMessages.map(message => {
     if (message.id === "prior-user") return { ...message, content: priorRequest };
     if (message.id === "prior-assistant") return { ...message, content: answer };
@@ -117,8 +115,10 @@ test("gate projection retains only the complete preceding turn and leaves sessio
   expect(JSON.stringify(input.context.messages)).not.toContain("UNFINISHED_TURN");
   expect(input.context.budget.parts.selectedHistoryInputTokens).toBeGreaterThan(0);
   expect(input.context.compaction).toEqual({ applied: false, compactedSourceRefs: [] });
-  await runSupervisorProcedureGate(request, { diagnostic: f.diagnostic });
-  expect(f.invoke.mock.calls[0]![0].messages).toEqual(input.context.messages);
+  await runProcedureEntry(request);
+  expect(f.invoke).toHaveBeenCalledOnce();
+  expect(supervisorFormatName(f.invoke.mock.calls[0]![0])).toBe("supervisor_fused_entry");
+  expect(procedureMessages(f.invoke.mock.calls[0]![0]).slice(1)).toEqual(input.context.messages.slice(1));
   expect(project).not.toHaveBeenCalled();
   expect(prepare).not.toHaveBeenCalled();
   expect(snapshot).not.toHaveBeenCalled();
@@ -142,7 +142,7 @@ test("a large preceding turn stays byte-exact and oversized exact retention fail
   expectConversation(input.context.messages, request.prompt, answer);
   expect(input.context.budget.estimatedInputTokens).toBeGreaterThan(input.context.budget.availableInputTokens);
   expect(input.context.compaction.applied).toBe(false);
-  await expect(runSupervisorProcedureGate(request, { diagnostic: f.diagnostic }))
+  await expect(runProcedureEntry(request))
     .rejects.toThrow("request_context_final_envelope_exceeds_window");
   expect(f.invoke).not.toHaveBeenCalled();
   expect(f.request.modelGatewayClient.invokeRaw).not.toHaveBeenCalled();
@@ -164,18 +164,17 @@ test.each([150, 100_000])("provider counting receives the exact gate history and
   const request = deriveTestRequestExecutionScope(f.request, {
     modelGatewayClient: { ...f.request.modelGatewayClient, countInputTokens },
   });
-  const expected = buildSupervisorProcedureGateInput(request, { diagnostic: f.diagnostic });
-  const run = runSupervisorProcedureGate(request, { diagnostic: f.diagnostic });
+  const run = runProcedureEntry(request);
   if (inputTokens === 150) {
-    await expect(run).resolves.toMatchObject({ decision: { requiresProcedure: true } });
+    await expect(run).resolves.toMatchObject({ decision: { action: "respond", responseRecommendation: recommendation } });
     expect(f.invoke).toHaveBeenCalledOnce();
-    expect(f.invoke.mock.calls[0]![0].messages).toEqual(expected.context.messages);
+    expect(f.invoke.mock.calls[0]![0].messages).toEqual(countInputTokens.mock.calls[0]![0].messages);
   } else {
     await expect(run).rejects.toThrow("request_context_final_envelope_exceeds_window");
     expect(f.invoke).not.toHaveBeenCalled();
   }
   expect(countInputTokens).toHaveBeenCalledOnce();
-  expect(countInputTokens.mock.calls[0]![0].messages).toEqual(expected.context.messages);
+  expect(supervisorFormatName(countInputTokens.mock.calls[0]![0])).toBe("supervisor_fused_entry");
   expectConversation(countInputTokens.mock.calls[0]![0].messages as readonly ChatMessage[], request.prompt);
   expect(f.getAdapters).not.toHaveBeenCalled();
 });

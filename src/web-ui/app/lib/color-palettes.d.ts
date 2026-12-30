@@ -1,5 +1,5 @@
 export const PALETTE_PREFERENCE_KEY: "abot-web.colorPalette";
-export const DEFAULT_PALETTE_ID: "harbor";
+export const DEFAULT_PALETTE_ID: "onyx";
 export type ColorPaletteId = "harbor" | "midnight" | "graphite" | "charcoal" | "onyx" | "sand";
 export interface ColorPalette {
   id: ColorPaletteId;

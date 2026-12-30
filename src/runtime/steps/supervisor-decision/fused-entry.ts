@@ -1,6 +1,6 @@
+import { SESSION_TITLE_INSTRUCTION } from "../session-title-instruction.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { optionalExpandedMemory } from "../../long-term-memory/projection.js";
-import { isCapabilityBriefMessage } from "../../context/capability-brief.js";
 import { invokeStructuredModelStep } from "../../model/invoke-structured-step.js";
 import { assertBoundModelStepSteeringCurrent } from "../../model/model-step-steering.js";
 import { traceDebug } from "../../observability/debug-logger.js";
@@ -8,22 +8,21 @@ import type { RequestExecutionScope } from "../../request/execution-scope.js";
 import { resolveRequestSteeringInbox } from "../../request/request-steering.js";
 import type { SupervisorSkillSelectionWindow } from "../../request/supervisor-skill-selection-window.js";
 import { createSupervisorArtifactPathsOptionalProjection } from "./artifact-paths.js";
-import { buildSupervisorCapabilityBriefOptions, prepareSupervisorRoutingGuidance } from "./capability-brief.js";
+import { buildSupervisorCapabilityBriefOptions, prepareSupervisorRoutingGuidance, reduceSupervisorDelegationBrief } from "./capability-brief.js";
 import { SUPERVISOR_DECISION_MODEL_STEP, type SupervisorDecisionDiagnosticContext } from "./contracts.js";
 import { createDecisionOutcome } from "./decision-phases.js";
 import { buildSupervisorDelegationInput } from "./delegation-input.js";
 import { createFusedSupervisorEntryFormat, createFusedSupervisorRoutingFormat, parseFusedSupervisorRouting } from "./fused-contracts.js";
-import { SUPERVISOR_HISTORY_INSTRUCTIONS } from "./history-instructions.js";
 import { isExhaustedDuplicateSkillSelection } from "./preparation.js";
 import type { SupervisorPresentation } from "./presentation.js";
 import { canRecallSupervisorMemory, type projectSupervisorProcedureEntry } from "./procedure-entry.js";
-import { prepareSupervisorProcedureGateInput, SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS } from "./procedure-gate.js";
+import { prepareSupervisorProcedureGateInput } from "./procedure-gate.js";
 import type { runSupervisorDecision } from "./run.js";
 import { snapshotSupervisorSkillCandidates } from "./skill-selection-candidates.js";
 import { buildSupervisorSkillSelectionCatalog } from "./skill-selection-catalog.js";
-import { SUPERVISOR_SKILL_APPLICABILITY_INSTRUCTIONS } from "./skill-selection.js";
 import { invokeSupervisorEntryDecision } from "./entry-memory.js";
 import { createSupervisorEntryHistory } from "./entry-history.js";
+import { recheckProcedure, withProcedureReminder } from "./procedure-recheck.js";
 
 type FusedEntryOptions = Parameters<typeof runSupervisorDecision>[1] & {
   diagnostic: SupervisorDecisionDiagnosticContext;
@@ -31,18 +30,6 @@ type FusedEntryOptions = Parameters<typeof runSupervisorDecision>[1] & {
   procedureState: ReturnType<typeof projectSupervisorProcedureEntry>;
   boundSteeringVersion: number;
 };
-
-const FUSED_ENTRY_INSTRUCTIONS = [
-  ...SUPERVISOR_PROCEDURE_CLASSIFICATION_INSTRUCTIONS,
-  ...SUPERVISOR_HISTORY_INSTRUCTIONS,
-  "Choose one outcome. Read needed Skills, answer directly or require a procedure.",
-  ...SUPERVISOR_SKILL_APPLICABILITY_INSTRUCTIONS,
-  "If needed, choose action=read_skills with 1–8 distinct exact skillIds from the unread options. Wait for the actual result before classifying or answering. Metadata adds no guidance, intent or authority.",
-  "For requiresProcedure=false, include a short responseRecommendation. Leave the answer to a later step.",
-  "Even without a Skill, the request may need a procedure.",
-  "Never plan, claim completion, simulate the task or ask the user to do it. Return only the requested JSON.",
-  "For presentation fields, use the user's language. If requested, write acknowledgement as one short sentence recognizing the goal without methods, plans or execution claims. Use title to describe the request briefly.",
-].join("\n");
 
 /** Initial Supervisor decisions share one contract; actual reads remain kernel actions. */
 export async function runFusedSupervisorEntry(request: RequestExecutionScope, options: FusedEntryOptions) {
@@ -60,7 +47,8 @@ export async function runFusedSupervisorEntry(request: RequestExecutionScope, op
     const snapshot = snapshotSupervisorSkillCandidates(request, options.skillReadHead?.state.skillReads ?? []);
     const eligibleIds = canOfferFusedSkillSelection(request, options) ? snapshot.skillIds : [];
     const format = createFusedSupervisorEntryFormat(eligibleIds, presentationOptions);
-    const instructions = [FUSED_ENTRY_INSTRUCTIONS,
+    const instructions = [
+      ...(presentationOptions.includeTitle ? [SESSION_TITLE_INSTRUCTION] : []),
       ...(eligibleIds.length > 0 ? [buildSupervisorSkillSelectionCatalog(snapshot.candidates)] : []),
       `Exact output JSON Schema: ${JSON.stringify(format.schema)}`,
     ].join("\n");
@@ -77,6 +65,7 @@ export async function runFusedSupervisorEntry(request: RequestExecutionScope, op
       options.skillSelectionWindow.complete();
       presentation = entry.presentation;
       gateRequiresProcedure = entry.gate?.requiresProcedure === true;
+      if (gateRequiresProcedure) request.supervisorProcedureRecheck?.requireProcedure(options.boundSteeringVersion);
       if (entry.selection.action === "read_skills")
         return createDecisionOutcome({ ...entry.selection, ...presentation }, options.boundSteeringVersion);
       if (entry.gate?.requiresProcedure === false)
@@ -95,7 +84,13 @@ export async function runFusedSupervisorEntry(request: RequestExecutionScope, op
   const routingPresentation = presentation === undefined ? presentationOptions : {
     includeAcknowledgement: false, includeTitle: false,
   };
-  const routing = await runFusedSupervisorRouting(request, options, history, gateRequiresProcedure, routingPresentation);
+  const route = async (recheck = false) => ({
+    decision: await runFusedSupervisorRouting(
+      request, options, history, gateRequiresProcedure && !recheck, routingPresentation, recheck,
+    ),
+    steeringVersion: options.boundSteeringVersion,
+  });
+  const { decision: routing } = await recheckProcedure(request, options, await route(), () => route(true));
   assertBoundModelStepSteeringCurrent(steering, options.boundSteeringVersion);
   return createDecisionOutcome({ ...routing, ...presentation }, options.boundSteeringVersion);
 }
@@ -111,6 +106,7 @@ async function runFusedSupervisorRouting(
   history: ReturnType<typeof createSupervisorEntryHistory>,
   gateRequiresProcedure: boolean,
   presentation: { includeAcknowledgement: boolean; includeTitle: boolean },
+  recheck: boolean,
 ) {
   const brief = buildSupervisorCapabilityBriefOptions(request, options);
   const routingGuidance = await prepareSupervisorRoutingGuidance(
@@ -131,6 +127,7 @@ async function runFusedSupervisorRouting(
     ...presentation, includeResponseRecommendation: true,
     allowMemoryRecall: input.allowMemoryRecall, allowSkillAuthoring: false,
     allowedRoleIds: input.allowedRoleIds,
+    remainingRoleCalls: input.remainingRoleCalls,
     availableWorkerCapabilityCatalog: input.availableWorkerCapabilityCatalog,
   };
   const format = createFusedSupervisorRoutingFormat(contract);
@@ -138,14 +135,15 @@ async function runFusedSupervisorRouting(
   if (policy?.role !== "system") throw new Error("supervisor_fused_routing_policy_missing");
   const messages: ChatMessage[] = [{ ...policy, content: [policy.content,
     "For respond, a later step writes the answer. Write requested presentation fields in the user's language without execution claims.",
+    ...(presentation.includeTitle ? [SESSION_TITLE_INSTRUCTION] : []),
     `Exact output JSON Schema: ${JSON.stringify(format.schema)}`,
   ].join("\n") }, ...rest];
   return invokeStructuredModelStep({
-    request, modelStep: SUPERVISOR_DECISION_MODEL_STEP, messages, format,
+    request, modelStep: SUPERVISOR_DECISION_MODEL_STEP, messages: withProcedureReminder(messages, recheck), format,
     boundSteeringVersion: options.boundSteeringVersion, ...history(input.context),
     optionalContextProjection: optionalExpandedMemory(options.initialMemoryMessage, undefined, candidate => {
       const projected = createSupervisorArtifactPathsOptionalProjection({ projection: input.artifactPathsProjection })?.(candidate) ?? candidate;
-      return projected.filter(message => message !== routingGuidance && !isCapabilityBriefMessage(message));
+      return reduceSupervisorDelegationBrief(projected.filter(message => message !== routingGuidance), input.minimumDelegationBrief);
     }),
     timeoutReason: "supervisor_decision_timeout", invalidOutputReason: "invalid_supervisor_decision",
     parse: text => parseFusedSupervisorRouting(text, contract),

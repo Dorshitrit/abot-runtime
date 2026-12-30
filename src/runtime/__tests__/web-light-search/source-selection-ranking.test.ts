@@ -45,6 +45,36 @@ describe("bounded source selection", () => {
     fixtureSource("gardening", "plants"),
   ];
 
+  test("shares one publisher slot across eligible origins without restoring global exclusions", () => {
+    const origins = [
+      "https://east.example",
+      "https://west.example",
+      "https://blocked.example",
+    ];
+    const publisher = {
+      ...fixtureSource("observatory", "telescope"),
+      allowedOrigins: origins,
+      entryUrls: origins.map((origin) => origin + "/news"),
+    };
+    const selected = selectLightSources(
+      ["telescope", "telescope"],
+      [publisher, ...sources],
+      1,
+      { excludeDomains: ["blocked.example"] },
+      [
+        { excludeDomains: ["west.example"] },
+        { excludeDomains: ["east.example"] },
+      ],
+    );
+    expect(selected).toEqual([
+      {
+        ...publisher,
+        allowedOrigins: origins.slice(0, 2),
+        entryUrls: publisher.entryUrls.slice(0, 2),
+      },
+    ]);
+  });
+
   test("stops after positive matches instead of filling the limit with unrelated sources", () => {
     expect(
       selectLightSources(["telescope"], sources, 6).map(({ id }) => id),

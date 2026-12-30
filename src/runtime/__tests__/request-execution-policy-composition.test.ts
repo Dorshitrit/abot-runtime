@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { createSuperWorkerSteeringFixture } from "./support/super-worker-steering-fixture.js";
 
 import {
   EXECUTION_AGENT_V1_EXECUTION_POLICY,
@@ -26,12 +27,25 @@ describe("request execution policy composition", () => {
         capabilityAuthorities: ["root", "worker"],
       },
       rootContract: { contractId: "supervisor" },
-      roleExecutors: { roleIds: ["planner", "worker", "reviewer"] },
+      roleExecutors: { roleIds: ["worker"] },
     });
     expect(SUPERVISOR_WORKER_V1_EXECUTION_POLICY.authority).not.toHaveProperty(
       "modelWorkPlanAuthority",
     );
     expect(Object.isFrozen(SUPERVISOR_WORKER_V1_EXECUTION_POLICY)).toBe(true);
+  });
+
+  test.each(["reviewer", "planner"] as const)("SUPER retains historical %s identity without dispatching it", async roleId => {
+    const invoke = vi.fn();
+    const { request, callerCall, ledger } = await createSuperWorkerSteeringFixture("supervisor", invoke);
+    const head = ledger.current();
+    expect(head.policy.authority.availableSubordinateContractIds).toContain(roleId);
+    await expect(request.executionPolicy.roleExecutors.invokeChild({
+      requestId: request.requestId, context: request, ledger, callerCall, expectedHead: head,
+      roleId, objective: "Inspect completed work.", turnCount: 1,
+    })).rejects.toThrow("child_executor_not_registered");
+    expect(ledger.current()).toBe(head);
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   test("binds execution-agent-v1 to advisory roles with root-only capability authority", () => {

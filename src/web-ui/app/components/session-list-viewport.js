@@ -36,12 +36,18 @@ export function captureSessionListViewport(root, scope) {
   });
 }
 
-export function restoreSessionListViewport(root) {
+export function restoreSessionListViewport(root, { restoreRowFocus = false } = {}) {
   const position = positions.get(root);
   if (!position) return;
-  const focusedElement = position.focusedElement;
+  let focusedElement = position.focusedElement;
   delete position.focusedElement;
   if (!isSessionListVisible(root)) return;
+  // Live rows can move when a peer finishes. Only these two controls have
+  // stable, session-specific IDs. Menu positions and row indices can change.
+  if (restoreRowFocus && focusedElement?.id &&
+      (focusedElement.classList.contains("session-open-button") || focusedElement.classList.contains("session-menu-button"))) {
+    focusedElement = root.ownerDocument.getElementById(focusedElement.id);
+  }
   if (canRestoreSessionListFocus(root, focusedElement)) {
     focusedElement.focus({ preventScroll: true });
   }

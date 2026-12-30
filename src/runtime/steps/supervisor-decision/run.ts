@@ -23,7 +23,6 @@ import { buildSupervisorCapabilityBriefOptions } from "./capability-brief.js";
 import { createSupervisorCapabilityBriefReadmissionController } from "./capability-brief-readmission.js";
 import { createSupervisorArtifactPathsReadmissionController } from "./artifact-paths.js";
 import { SUPERVISOR_RESPONSE_MODEL_STEP } from "../supervisor-response/contracts.js";
-import { resolveCanonicalReviewerCompletionTargetText } from "../reviewer-decision/contracts.js";
 import type { ChatMessage, ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import type { RoleCallLedgerHead } from "../../orchestration/role-calls/index.js";
 
@@ -37,6 +36,7 @@ import { runSupervisorSkillAuthoring } from "../supervisor-skill-authoring/run.j
 import { canRecallSupervisorMemory, projectSupervisorProcedureEntry } from "./procedure-entry.js";
 import { traceDebug } from "../../observability/debug-logger.js";
 import { runFusedSupervisorEntry } from "./fused-entry.js";
+import { recheckProcedure } from "./procedure-recheck.js";
 import { prepareSupervisorMemoryRouting } from "./memory-routing.js";
 import { preserveSupervisorMemoryRoutingContext } from "./memory-compaction.js";
 import { canAdmitSupervisorResumeSkillRouting, extendSupervisorResumeSkillRoutingInput, prepareSupervisorResumeSkillRouting, SupervisorResumeSkillRoutingBudgetFallback } from "./resume-skill-routing.js";
@@ -111,6 +111,7 @@ export async function runSupervisorDecision(
   const activeRequestCompaction = createPolicyModelStepCompactionController(request, {
     consumer: SUPERVISOR_DECISION_MODEL_STEP,
     supervisorReportHead: options.skillReadHead,
+    callerToolResults: options.toolResults,
     ...(supervisorToolEvidence ? { supervisorToolEvidence } : {}),
     superFailureOwner: superCompactionFailureOwner(
       request.executionPolicy.authority,
@@ -162,6 +163,7 @@ export async function runSupervisorDecision(
       return createDecisionOutcome({ ...preparation.selection, ...preparation.presentation }, preparation.steeringVersion);
     }
     let input = buildSupervisorDecisionInput(request, {
+      remainingRoleCalls: options.remainingRoleCalls,
       allowSkillAuthoring: canOfferSupervisorSkillAuthoring(request, options),
       allowMemoryRecall: canRecallSupervisorMemory(procedureState, {
         enabled: request.longTermMemory?.enabled === true,
@@ -208,9 +210,10 @@ export async function runSupervisorDecision(
       });
     let routing: Awaited<ReturnType<typeof runRoutingPhase>>;
     try {
-      routing = await runRoutingPhase({
+      const route = (recheck = false) => runRoutingPhase({
         request,
         requestSteering,
+        recheck,
         toolEvidenceInput,
         initialMemoryMessage: memoryRecallMessage ? undefined : initialMemoryMessage,
         boundSteeringVersion: preparation.steeringVersion,
@@ -231,6 +234,7 @@ export async function runSupervisorDecision(
           ? preserveSupervisorMemoryRoutingContext(createRoutingCompaction(input.format), resumeSkillRouting)
           : createRoutingCompaction(input.format),
       });
+      routing = await recheckProcedure(request, options, await route(), () => route(true));
     } catch (error) {
       request.abortSignal.throwIfAborted();
       if (!resumeSkillRouting) throw error;
@@ -264,22 +268,7 @@ export async function runSupervisorDecision(
     }
     if (
       routing.decision.action === "invoke_role" &&
-      routing.decision.roleId === "reviewer"
-    ) {
-      return createDecisionOutcome(
-        Object.freeze({
-          ...routing.decision,
-          ...preparation.presentation,
-          objective: resolveCanonicalReviewerCompletionTargetText(
-            request.prompt,
-          ),
-        }),
-        routing.steeringVersion,
-      );
-    }
-    if (
-      routing.decision.action === "invoke_role" &&
-      (routing.decision.roleId === "planner" || routing.decision.roleId === "worker") &&
+      routing.decision.roleId === "worker" &&
       !requestSteering.isCurrent(routing.steeringVersion)
     ) {
       traceSupervisorDecisionPhaseSuperseded({

@@ -115,7 +115,7 @@ describe("unified work timeline chronology", () => {
       .toEqual(["planner", "unknown", "unknown", "reviewer"]);
   });
 
-  test.each(["stage", "delegation", "return"])("omits plan reports only with explicit Planner %s evidence", (source) => {
+  test.each(["stage", "delegation", "return"])("omits routine plan reports and retains Planner %s evidence", (source) => {
     const binding = { callerRole: "supervisor", callerCallId: "root-1", childRole: "planner", childCallId: "planner-1", objective: "Plan the work" };
     const evidence: Record<string, Event> = {
       stage: event("runtime.stage", 1, { stage: "planner" }),
@@ -129,6 +129,28 @@ describe("unified work timeline chronology", () => {
     ];
     const events = [evidence[source]!, ...plans, event("Displayed item", 5, { eventName: "planner.plan.item.completed" })];
     expect(build(events)).toEqual(build([evidence[source]!]));
+  });
+
+  test("hides progress before the first SUPER delegation but retains the acknowledgement and plan issues", () => {
+    const acknowledgement = event("thinking.delta", 1, { presentationKind: "acknowledgement", text: "I will check." });
+    const blocked = event("Step blocked", 4, { stage: "development_plan", payload: { item: { status: "blocked" } } });
+    const failure = event("planner.plan.updated", 5, { tone: "failed" });
+    const entries = build([acknowledgement, event("planner.plan.created", 2), event("planner.plan.item.started", 3), blocked, failure]);
+    expect(entries).toEqual(build([acknowledgement, blocked, failure]));
+    expect(entries.slice(1).map(entry => entry.kind === "event" && entry.event)).toEqual([blocked, failure]);
+  });
+
+  test("omits EA progress and keeps issues at the root even with Planner activity in another request", () => {
+    const reports = [event("planner.plan.created", 3), event("planner.plan.item.completed", 4)];
+    const other = { requestId: "another" };
+    const blocked = event("planner.plan.item.blocked", 6);
+    const entries = build([
+      event("thinking.delta", 1, { ...other, presentationKind: "acknowledgement" }),
+      event("role.delegated", 2, { ...other, callerRole: "supervisor", childRole: "planner",
+        callerCallId: "root", childCallId: "child", objective: "Check files" }),
+      ...reports, event("runtime.stage", 5, { stage: "supervisor", presentationRole: "execution_agent" }), blocked,
+    ]);
+    expect(entries).toMatchObject([{ role: "supervisor" }, { kind: "event", role: "root", event: blocked }]);
   });
 
   test("keeps Planner actions, failures, handoffs and unrelated notices in their original order", () => {
@@ -161,7 +183,7 @@ describe("unified work timeline chronology", () => {
     expect(entries.slice(1).map(entry => entry.kind === "event" && entry.event)).toEqual(blocked);
   });
 
-  test("keeps EA plan reports with the root and never infers actual tool ownership from plan display", () => {
+  test("omits EA plan reports without changing tool ownership or hiding unrelated notices", () => {
     const entries = build([
       event("runtime.stage", 1, { requestId: "another", stage: "planner" }),
       event("Plan 1/1", 2, { stage: "development_plan" }),
@@ -170,7 +192,7 @@ describe("unified work timeline chronology", () => {
       tool("tool.completed", 5, { executionId: "", executorRole: "", ok: true }),
       event("custom.notice", 6, { summary: "Planner plan updated" }),
     ]);
-    expect(entries.map((entry) => entry.role)).toEqual(["root", "root", "unknown", "unknown", "unknown"]);
+    expect(entries.map((entry) => entry.role)).toEqual(["unknown", "unknown", "unknown"]);
     expect(entries.filter((entry) => entry.kind === "tool")).toHaveLength(2);
     expect(entries.at(-1)).toMatchObject({ kind: "event", event: { summary: "Planner plan updated" } });
   });

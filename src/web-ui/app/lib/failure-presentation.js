@@ -11,7 +11,7 @@ const TRANSPORT_CODES = new Set([
 export function isTransportFailureText(value) {
   const error = textOf(value).trim();
   if (TRANSPORT_CODES.has(error)) return true;
-  return /^(?:bridge_request_failed|bridge_raw_failed|model_stream_error)(?::|$)/u.test(error);
+  return /^(?:bridge_request_failed|bridge_raw_failed|bridge_input_token_count_failed|model_stream_error)(?::|$)/u.test(error);
 }
 
 export function presentFailureText(value) {

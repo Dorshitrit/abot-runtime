@@ -4,6 +4,7 @@ import { buildLlamaCppChatPayload, type LlamaCppChatPayload } from "./payload.js
 import type { resolveLlamaCppProviderSettings } from "./settings.js";
 import { llamaCppSystemMessageLayouts, readLlamaCppInvocationContextIndices } from "./system-message-layouts.js";
 import { inspectLlamaCppSystemMessageRender } from "./system-message-render.js";
+import { LlamaCppRenderError } from "./system-message-render-response.js";
 
 import { createLlamaCppRenderDiagnostics, reportLlamaCppRenderDiagnostic } from "./system-message-render-diagnostics.js";
 
@@ -50,7 +51,11 @@ export async function prepareLlamaCppSystemMessages(
   } catch (error) {
     params.abortSignal?.throwIfAborted();
     if (error instanceof Error && error.name === "AbortError") throw error;
-    return { kind: "error", statusCode: 502, message: "llamacpp_system_message_render_unavailable" };
+    const presentation = error instanceof LlamaCppRenderError ? error.presentation : undefined;
+    return {
+      kind: "error", statusCode: 502, message: "llamacpp_system_message_render_unavailable",
+      ...(presentation ? { presentation } : {}),
+    };
   }
   return { kind: "error", statusCode: 400, message: "llamacpp_system_message_order_unsupported" };
 }

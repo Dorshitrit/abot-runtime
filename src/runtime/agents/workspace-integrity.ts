@@ -2,6 +2,7 @@ import type { AgentState } from "./agent-records.js";
 import { conversationInvocationId, initialAgentMessage } from "./conversation-intent.js";
 import { rejectAgentRecord } from "./record-validation.js";
 import { agentWorkspaceHash } from "./workspace-validation.js";
+import { matchesAgentWorkConfiguration } from "./agent-work-binding.js";
 /** Cross-record checks apply equally to fresh commits, reload and restored state. */
 export function validateAgentWorkspaceIntegrity(state:AgentState):void {
   const answeredQuestionIds = new Set<string>();
@@ -40,9 +41,15 @@ export function validateAgentWorkspaceIntegrity(state:AgentState):void {
     const trace=state.responsibility.find((entry)=>entry.id===message.traceId);
     if(!trace?.accepted||trace.agentId!==message.agentId||trace.missionId!==message.missionId||trace.plan.action!=="ask_user")rejectAgentRecord("workspace.question_trace");
   }
+  const sessionProjects = new Map<string, string | undefined>();
   for(const attempt of state.attempts) {
     const agent=state.agents.find((entry)=>entry.id===attempt.agentId)!;
-    if(attempt.agentRevision===agent.revision&&(attempt.request.modelProfileId!==agent.definition.modelProfileId||attempt.request.toolPermissionMode!==agent.definition.toolPermissionMode))rejectAgentRecord("workspace.attempt_configuration");
+    const { sessionId, projectId } = attempt.request;
+    if (sessionProjects.has(sessionId) && sessionProjects.get(sessionId) !== projectId)
+      rejectAgentRecord("workspace.session_project");
+    sessionProjects.set(sessionId, projectId);
+    if (attempt.agentRevision === agent.revision && !matchesAgentWorkConfiguration(attempt.request, agent.definition))
+      rejectAgentRecord("workspace.attempt_configuration");
     if(attempt.status==="prepared"&&attempt.result!==null)rejectAgentRecord("workspace.unclaimed_result");
     if(attempt.status==="claimed"&&attempt.result!==null)rejectAgentRecord("workspace.unobserved_result");
     if(attempt.status==="running"&&attempt.result?.status!=="running")rejectAgentRecord("workspace.running_result");

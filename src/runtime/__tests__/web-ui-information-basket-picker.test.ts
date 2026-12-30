@@ -22,6 +22,61 @@ function fixture(initial: BasketFilePage, limit = 200) {
   return { client, register, picker, setEnvironment(value: string) { environment = value; picker.environmentChanged(); } };
 }
 
+test("opening folder keeps a file path typed while the listing is loading", async () => {
+  const initial = page([file("existing.md")]);
+  const f = fixture(initial);
+  const pending = deferred<BasketFilePage>();
+  f.client.browseInformationBasket.mockReturnValueOnce(pending.promise);
+  const opening = f.picker.open();
+  f.picker.setPath("/other/report.pdf");
+  pending.resolve(initial);
+  await opening;
+
+  expect(f.picker.snapshot()).toMatchObject({ loading: false, page: initial, pathDraft: "/other/report.pdf" });
+  expect(await f.picker.addDraft()).toBe(true);
+  expect(f.register).toHaveBeenCalledExactlyOnceWith(["/other/report.pdf"], "");
+});
+
+test("opening folder fills an untouched path and accepts edits after loading", async () => {
+  const initial = page([]);
+  const f = fixture(initial);
+  await f.picker.open();
+  expect(f.picker.snapshot().pathDraft).toBe(initial.directory);
+  f.picker.setPath("/other/report.pdf");
+  expect(await f.picker.addDraft()).toBe(true);
+  expect(f.register).toHaveBeenCalledExactlyOnceWith(["/other/report.pdf"], "");
+});
+
+test("clearing the path during loading keeps it empty until the next navigation", async () => {
+  const f = fixture(page([]));
+  const opening = f.picker.open();
+  f.picker.setPath("/other/report.pdf");
+  f.picker.setPath("");
+  await opening;
+  expect(f.picker.snapshot().pathDraft).toBe("");
+  expect(await f.picker.addDraft()).toBe(false);
+  expect(f.register).not.toHaveBeenCalled();
+
+  f.client.browseInformationBasket.mockResolvedValueOnce({ ...page([]), directory: "/other" });
+  await f.picker.browse("/other");
+  expect(f.picker.snapshot().pathDraft).toBe("/other");
+});
+
+test("loading more entries in the same folder preserves the draft and selection", async () => {
+  const first = file("first.md");
+  const next = file("next.md");
+  const f = fixture(page([first], "next"));
+  await f.picker.open();
+  f.picker.select(first.path);
+  f.picker.setPath("/other/report.pdf");
+  f.client.browseInformationBasket.mockResolvedValueOnce(page([next]));
+  await f.picker.more();
+
+  expect(f.picker.snapshot()).toMatchObject({
+    page: page([first, next]), selectedPaths: [first.path], pathDraft: "/other/report.pdf",
+  });
+});
+
 test("select all reads the entire current folder before applying supported file selection", async () => {
   const first = Array.from({ length: 100 }, (_, index) => file(`${index}.md`));
   const extra = file("last.pdf");

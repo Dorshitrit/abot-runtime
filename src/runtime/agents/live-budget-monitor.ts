@@ -16,6 +16,7 @@ function isMeasuredLowerBound(value: Usage | null): value is Usage {
   return Number.isSafeInteger(value.totalTokens) && value.totalTokens >= 0;
 }
 function reachedBudget(state: AgentState, mission: AgentMission, observed: ReadonlyMap<string, Usage>): AgentBudgetStopReason | null {
+  if (!mission.limits) return null;
   let calls = mission.usage.modelCalls, tokens = mission.usage.totalTokens;
   for (const attempt of state.attempts) {
     if (attempt.agentId !== mission.agentId || attempt.missionId !== mission.id || attempt.status === "settled" || attempt.userResolved) continue;
@@ -62,7 +63,7 @@ export function createAgentLiveBudgetMonitor(deps: AgentApplicationDependencies,
     if (stopped && mission.status === "awaiting_user_decision") {
       await stop(agentId, mission.id, stopped); return true;
     }
-    if (mission.status !== "active") return false;
+    if (mission.status !== "active" || !mission.limits) return false;
     const work = state.attempts.filter(attempt => attempt.agentId === agentId && attempt.missionId === mission.id && attempt.claimId &&
       attempt.status !== "settled" && attempt.status !== "prepared" && !attempt.userResolved);
     if (!work.length) return false;

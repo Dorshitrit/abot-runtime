@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { ModelGatewayClient } from "../../ports.js";
+import type { CanonicalToolExecutionResult } from "../../orchestration/capability-adapters/result.js";
 import type { RequestRunnerConfig } from "../../config/runner/contracts.js";
 import { projectRequestToolResults } from "../../context/request-tool-results.js";
 import { createSemanticCompactionSha256Fingerprint as hash } from "../../context/semantic-compaction/index.js";
@@ -24,7 +25,8 @@ export const LATE_HANDOFF_MARKER = "LATE_CANONICAL_HANDOFF_MARKER";
 
 export async function createWorkerHandoffFixture(
   options: {
-    lateEvidence?: boolean;
+    lateEvidence?: boolean | CanonicalToolExecutionResult;
+    throughPlanner?: boolean;
     pressureStep?: "worker.decision";
     duringCompaction?: (state: {
       ledger: RoleCallLedger;
@@ -33,8 +35,8 @@ export async function createWorkerHandoffFixture(
     }) => void | Promise<void>;
   } = {},
 ) {
-  const base = await mixedWorkerFixture();
-  if (options.lateEvidence) await appendLateHandoffEvidence(base.ledger);
+  const base = await mixedWorkerFixture(options.throughPlanner);
+  if (options.lateEvidence) await appendLateHandoffEvidence(base.ledger, options.lateEvidence);
   const head = base.ledger.current();
   const call = head.state.calls.at(-1)!;
   const view = projectRequestToolResults({
@@ -87,6 +89,10 @@ export async function createWorkerHandoffFixture(
     if (!input.modelStep?.startsWith("super.compact."))
       throw new Error("unexpected_handoff_model_step");
     await options.duringCompaction?.({ ledger: base.ledger, call, abort });
+    if (input.modelStep === "super.compact.whole_source") {
+      const text = JSON.stringify({ digest: "Output summarized.", continuation: "Observation available." });
+      return { text, meta: {} };
+    }
     return { text: LATE_HANDOFF_MARKER, meta: {} };
   });
   const original = createTestRequestExecutionScope({
@@ -191,7 +197,7 @@ function hasUncompactedHandoffResult(message: ChatMessage, executionId: string):
   return record.results?.some((result) => result.executionId === executionId) ?? false;
 }
 
-async function appendLateHandoffEvidence(ledger: RoleCallLedger) {
+async function appendLateHandoffEvidence(ledger: RoleCallLedger, evidence: true | CanonicalToolExecutionResult) {
   const call = ledger.current().state.calls.at(-1)!;
   await commit(ledger, {
     authority: "active_role",
@@ -213,7 +219,12 @@ async function appendLateHandoffEvidence(ledger: RoleCallLedger) {
     outcome: "succeeded",
     summary: "Read later target.",
     content: LATE_HANDOFF_MARKER,
-    exactResult: {
+    exactResult: evidence !== true ? {
+      kind: "registered_tool_execution_result_v1",
+      authority: "registered_plugin",
+      status: "executed",
+      result: evidence,
+    } : {
       kind: "generic_capability_result_v1",
       authority: "capability_adapter",
       status: "executed",

@@ -32,9 +32,11 @@ export async function startLinuxSandbox(input: LinuxSandboxInput): Promise<Sandb
       checkTime();
       const args = linuxSandboxArgs(input, arch, temp, roots, coreutilsAliases, alternativeSelections);
       const child = spawn("/usr/bin/bwrap", args, {
-        cwd: "/", env: {}, shell: false, stdio: ["ignore", "pipe", "pipe", filter.fd, "pipe", "pipe", "pipe"],
+        cwd: "/", env: {}, shell: false, stdio: [
+          input.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe", filter.fd, "pipe", "pipe", "pipe",
+        ],
       });
-      const startup = superviseLinuxChild(child, deadline, input.signal, group, clean);
+      const startup = superviseLinuxChild(child, deadline, input.signal, group, clean, input.stdin);
       supervised = true;
       return startup;
     } finally { await filter.close().catch(() => {}); }

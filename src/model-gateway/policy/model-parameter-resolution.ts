@@ -10,6 +10,8 @@ import { resolveProviderParameterDefault } from "../providers/parameter-defaults
 import { diagnoseModelGenerationAliases, LEGACY_MODEL_PARAMETER_ALIASES } from "./model-generation-merge.js";
 import { applyModelParameterRequirements, resolveConstrainedParameter } from "./model-parameter-constraints.js";
 import { resolveModelParameterRecommendations } from "./model-parameter-recommendations.js";
+import type { LlamaTemplateReasoning } from "../providers/llamacpp/template-reasoning.js";
+import { effortChoices, effortEvidenceNote, templateParameters } from "./template-parameters.js";
 
 export type ModelParameterResolutionInput = Readonly<{
   provider: string;
@@ -18,6 +20,7 @@ export type ModelParameterResolutionInput = Readonly<{
   options?: Readonly<Record<string, unknown>>;
   catalog?: ModelParameterProfileCatalog;
   supportsThinking?: boolean;
+  templateReasoning?: LlamaTemplateReasoning;
   /** Adapter-calculated defaults become concrete only after the complete input envelope exists. */
   computedDefaults?: Partial<Record<ModelParameterKey, ModelParameterValue>>;
   /** Final reasoning policy output, after request and invocation overrides. */
@@ -62,10 +65,10 @@ function supportsDeclaredParameter(key: ModelParameterKey, transport: unknown, p
 }
 
 function isUnverifiedExplicitOff(key: ModelParameterKey, value: ModelParameterValue | undefined,
-  control: ModelParameterControl | undefined, profile: ModelParameterProfile | undefined): boolean {
-  if (!control || control.mode === "omit" || profile?.reasoning?.canDisableThinking === true) return false;
-  if (key === "reasoning_effort") return value === "none" && !profile?.reasoning;
-  return key === "thinking_budget" && value === 0 && !profile?.reasoning;
+  control: ModelParameterControl | undefined, reasoning: ModelParameterProfile["reasoning"]): boolean {
+  if (!control || control.mode === "omit" || reasoning) return false;
+  if (key === "reasoning_effort") return value === "none";
+  return key === "thinking_budget" && value === 0;
 }
 
 function awaitsComputedProviderDefault(source: ResolvedModelParameter["source"], hasComputedDefault: boolean,
@@ -78,6 +81,7 @@ export function resolveModelParameters(input: ModelParameterResolutionInput): Re
   const generation = input.generation ?? {};
   const matched = input.catalog ? matchModelParameterProfile(input.catalog, input.provider, input.model) : { diagnostics: [] };
   const profile = matched.profile;
+  const template = templateParameters(input.provider, input.templateReasoning, profile?.reasoning);
   const capabilities = getProviderParameterCapabilities(input.provider);
   const controls = generation.parameters ?? {};
   const fields: Partial<Record<ModelParameterKey, ResolvedModelParameter>> = {};
@@ -88,7 +92,8 @@ export function resolveModelParameters(input: ModelParameterResolutionInput): Re
     const key = definition.key;
     const control = controls[key];
     const providerConstraint = capabilities.parameters[key];
-    const supported = supportsDeclaredParameter(key, providerConstraint, profile, input.supportsThinking);
+    const mode = key === "reasoning_effort" ? template.mode : undefined;
+    const supported = mode !== "unsupported" && supportsDeclaredParameter(key, providerConstraint, profile, input.supportsThinking);
     const recommended = profile?.defaults?.[key];
     const providerDefault = resolveProviderParameterDefault(capabilities, providerConstraint, input.options);
     const computedDefault = providerConstraint?.computedDefault ? input.computedDefaults?.[key] : undefined;
@@ -100,30 +105,32 @@ export function resolveModelParameters(input: ModelParameterResolutionInput): Re
       requested = reasoning.value;
       if (reasoning.override) source = "manual";
     }
-    const unverifiedOff = isUnverifiedExplicitOff(key, requested, control, profile);
+    const unverifiedOff = isUnverifiedExplicitOff(key, requested, control, template.reasoning);
     if (unverifiedOff) requested = undefined;
-    const constrained = resolveConstrainedParameter({ key, value: supported ? requested : undefined, profile, providerConstraint, nativeSentinel: configured.nativeSentinel });
+    const constrained = resolveConstrainedParameter({ key, value: supported ? requested : undefined, profile,
+      reasoning: template.reasoning, providerConstraint, nativeSentinel: configured.nativeSentinel });
     const fieldWarnings = [...constrained.warnings];
     if (unverifiedOff) fieldWarnings.push({ code: "model_thinking_off_unverified", key, message: "This model does not declare support for disabling thinking; the control is omitted." });
     if (!supported && requested !== undefined) fieldWarnings.push({ code: "model_parameter_unsupported", key, message: `${definition.label} is unsupported by the selected transport or model and is omitted.` });
     if (constrained.value !== undefined) values[key] = constrained.value;
     fields[key] = { key, ...(control ? { control } : {}), ...(constrained.value !== undefined ? { value: constrained.value } : {}),
       ...(recommended !== undefined ? { recommended } : {}), source, supported,
-      modelSupport: modelParameterSupport(supported, !!profile),
+      modelSupport: modelParameterSupport(supported, mode ? mode !== "unknown" : !!profile),
+      ...(mode ? { reasoningMode: mode } : {}),
       omitted: constrained.value === undefined && !awaitsComputedProviderDefault(source, !!providerConstraint?.computedDefault, supported, requested),
       explicit: control?.mode === "value" || control?.mode === "omit", ...(providerConstraint?.computedDefault && source === "provider" ? { note: providerConstraint.computedDefault } : {}), warnings: fieldWarnings };
     warnings.push(...fieldWarnings);
   }
   applyModelParameterRequirements({ values, fields, profile, capabilities, warnings });
-  const recommendations = resolveModelParameterRecommendations({ profile, capabilities, values, fields });
+  const recommendations = resolveModelParameterRecommendations({ profile, reasoning: template.reasoning, capabilities, values, fields });
   warnings.push(...recommendations.warnings);
   for (const { key } of MODEL_PARAMETER_DEFINITIONS) {
     const { recommended: _rawRecommendation, ...field } = fields[key]!;
     const recommended = recommendations.values[key];
     fields[key] = { ...field, ...(recommended !== undefined ? { recommended } : {}) };
   }
-  return { values, controls, fields, ...(profile ? { profileId: profile.id,
-    ...(profile.reasoning ? { canDisableThinking: profile.reasoning.canDisableThinking === true } : {}) } : {}), warnings };
+  return { values, controls, fields, ...(profile ? { profileId: profile.id } : {}),
+    ...(template.reasoning ? { canDisableThinking: template.reasoning.canDisableThinking === true } : {}), warnings };
 }
 
 function modelParameterSupport(supported: boolean, matched: boolean): ResolvedModelParameter["modelSupport"] {
@@ -145,20 +152,32 @@ function parameterPresentationNote(key: ModelParameterKey, field: ResolvedModelP
 export function resolveModelParameterPresentation(input: ModelParameterResolutionInput): ModelParameterPresentation {
   const result = resolveModelParameters(input);
   const profile = input.catalog?.profiles.find((entry) => entry.id === result.profileId);
+  const template = templateParameters(input.provider, input.templateReasoning, profile?.reasoning);
   const capabilities = getProviderParameterCapabilities(input.provider);
   const parameters = MODEL_PARAMETER_DEFINITIONS.map((definition) => {
     const constraint = profile?.constraints?.[definition.key];
     const transport = capabilities.parameters[definition.key];
-    const efforts = definition.key === "reasoning_effort" ? profile?.reasoning?.efforts : undefined;
+    const effort = definition.key === "reasoning_effort";
+    const efforts = effort ? template.reasoning?.efforts : undefined;
     const minBounds = [definition.min, transport?.min, constraint?.min].filter((value): value is number => value !== undefined);
     const maxBounds = [definition.max, transport?.max, constraint?.max].filter((value): value is number => value !== undefined);
     const declaredValues = [definition.values, transport?.values, constraint?.values, efforts].filter((value) => value !== undefined);
     const availableValues = declaredValues[0]?.filter((value) => declaredValues.every((list) => list!.includes(value)));
-    const values = definition.key === "reasoning_effort" ? availableValues?.filter((value) => value !== "none" || profile?.reasoning?.canDisableThinking === true) : availableValues;
+    const values = effort ? effortChoices(template.mode, availableValues, result.canDisableThinking) : availableValues;
+    const note = effort ? effortEvidenceNote(template.mode, !!input.templateReasoning) : undefined;
     const field = result.fields[definition.key]!;
+    const recommendation = effort && template.mode && field.recommended !== undefined
+      ? { recommended: selectableRecommendation(field.recommended, values, template.mode) } : {};
     return { ...definition, ...(minBounds.length ? { min: Math.max(...minBounds) } : {}),
       ...(maxBounds.length ? { max: Math.min(...maxBounds) } : {}), ...(values ? { values } : {}), ...field,
-      ...parameterPresentationNote(definition.key, field, input, !!transport?.compatibility) };
+      ...parameterPresentationNote(definition.key, field, input, !!transport?.compatibility), ...recommendation, ...(note ? { note } : {}) };
   });
   return { parameters, ...(result.profileId ? { profileId: result.profileId } : {}), ...(profile?.notes ? { notes: profile.notes } : {}), warnings: result.warnings };
+}
+
+function selectableRecommendation(value: ModelParameterValue, choices: readonly ModelParameterValue[] | undefined,
+  mode: ResolvedModelParameter["reasoningMode"]) {
+  if (choices?.includes(value)) return value;
+  if (mode === "toggle" && value !== "none") return choices?.find(option => option !== "none");
+  return undefined;
 }

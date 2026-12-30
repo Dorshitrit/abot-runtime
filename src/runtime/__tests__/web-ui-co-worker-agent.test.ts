@@ -127,8 +127,9 @@ describe("Co-worker state and motion", () => {
     const phase = root.querySelector('[data-agent-phase="collection"]')!;
     const caption = phase.querySelector("span")!;
     renderAgent(root, { status: current });
-    expect(caption.hidden).toBe(true);
-    expect(phase.querySelector("p")?.textContent).toBe("Collection stopped");
+    expect(caption.hidden).toBe(false);
+    expect(caption.textContent).toBe("Collection");
+    expect(phase.querySelector("p")?.textContent).toBe("Stopped");
     current.preferences.enabled = true;
     current.state = "collecting";
     renderAgent(root, { status: current });

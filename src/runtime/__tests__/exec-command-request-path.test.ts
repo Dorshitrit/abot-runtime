@@ -141,6 +141,8 @@ test.each(policies)(
       capabilityId: "execute_command",
       summary: expect.stringContaining(process.platform === "win32" ? "Windows PowerShell" : "Bash"),
     }]);
+    expect(JSON.stringify(writer?.format)).toContain('"stdin"');
+    expect(JSON.stringify(assignment?.selectedCapabilityAffordances)).toContain("stdin");
     if (policy === "supervisor-worker-v1") {
       expect(assignment?.pendingCapabilitySelection).toMatchObject({
         operationObjective: "Run the verification command in the selected project.",

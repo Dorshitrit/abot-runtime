@@ -1,8 +1,9 @@
 import { createAgentsWorkspaceView } from "./components/agents/workspace-view.js";
 import { createAgentsWorkspaceController } from "./components/agents/workspace-controller.js";
+import { createAgentRailPlacement } from "./components/agents/rail-placement.js";
 import { workspaceStorage } from "./services/workspace-state.js";
 
-export function createAgentsFeature({ dom, client, shell, getEnvironmentId, onNavigationChange, onAttendanceChange }) {
+export function createAgentsFeature({ dom, client, shell, getEnvironmentId, onProjectCreated, onNavigationChange, onAttendanceChange }) {
   const root = dom.homeDashboardRoot?.querySelector?.("[data-home-agents]");
   const supportsAgents = () => client.supportsAgents?.() === true;
   if (!root) return {
@@ -12,7 +13,13 @@ export function createAgentsFeature({ dom, client, shell, getEnvironmentId, onNa
 
   const view = createAgentsWorkspaceView({ root, onAttendanceChange });
   const controller = createAgentsWorkspaceController({
-    client, view, getEnvironmentId, storage: workspaceStorage(), onNavigationChange, onAttendanceChange,
+    client, view, getEnvironmentId, storage: workspaceStorage(), onProjectCreated, onNavigationChange, onAttendanceChange,
+  });
+  const placement = createAgentRailPlacement({
+    rail: dom.app.querySelector("[data-rail-agents]"), view, onLayoutChange: sync, getEnvironmentId,
+    prepareHome: () => shell.prepareWorkspaceActivation("home", { focus: false }),
+    isHome: () => shell.activeWorkspace() === "home",
+    onAction: controller.handleBarClick,
   });
   let ready = false;
   function available() {
@@ -20,7 +27,8 @@ export function createAgentsFeature({ dom, client, shell, getEnvironmentId, onNa
   }
   function sync() {
     root.hidden = !available();
-    controller.setActive(!root.hidden && shell.activeWorkspace() === "home");
+    const inRail = placement.sync(!root.hidden);
+    controller.setActive(!root.hidden && shell.activeWorkspace() === "home", inRail);
   }
   controller.bind();
   shell.subscribeWorkspaceChange(() => {

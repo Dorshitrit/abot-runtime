@@ -45,6 +45,7 @@ export type WorkerReturnResultDecision = Readonly<{
 export type WorkerReturnFailureDecision = Readonly<{
   action: "return_failure";
   reason: string;
+  toolChangeRequested?: true;
 }>;
 
 export type WorkerInvokeCapabilityDecision = Readonly<{

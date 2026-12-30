@@ -6,13 +6,14 @@ import type { AddressInfo } from "node:net";
 import { afterEach, expect, test } from "vitest";
 import { createRuntimeKnowledgeSkillStore } from "../knowledge-skills/personal-store.js";
 import { PERSONAL_SKILL_LIMITS } from "../knowledge-skills/personal-contracts.js";
-import { PersonalSkillManagementRoutes } from "../../web-ui/local-runtime/skill-management-routes.js";
+import { SkillManagementRoutes } from "../../web-ui/local-runtime/skill-management-routes.js";
 import { pathSegments, readBody, readJsonBody, requestEnvironmentId, sendJson } from "../../web-ui/local-runtime/http.js";
 import { createLocalServiceClients } from "../local-host/client-services.js";
 import { dispatchLocalServiceCall } from "../local-host/app-service-dispatch.js";
 import { createLocalRuntimeConnection } from "../local-host/transport.js";
 import type { RuntimeEnvironmentServices } from "../composition.js";
 import type { PersonalSkillManagementService } from "../knowledge-skills/personal-contracts.js";
+import type { BuiltinSkillManagementService } from "../knowledge-skills/builtin-management.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -29,11 +30,17 @@ async function fixture() {
   const dev = createRuntimeKnowledgeSkillStore(join(root, "dev"));
   const prod = createRuntimeKnowledgeSkillStore(join(root, "prod"));
   const skill = await dev.create({ name: "Daily summary", description: "Summarize today's news.", content: "Read available sources." });
-  const base = await startServer((id) => id === "prod" ? prod.personalSkills : dev.personalSkills);
+  const base = await startServer(
+    id => id === "prod" ? prod.personalSkills : dev.personalSkills,
+    id => id === "prod" ? prod.builtinSkills : dev.builtinSkills,
+  );
   return { root, dev, prod, skill, base, item: `${base}/${skill.skillId}` };
 }
-async function startServer(resolve: (id: string) => PersonalSkillManagementService | undefined) {
-  const routes = new PersonalSkillManagementRoutes(resolve);
+async function startServer(
+  resolve: (id: string) => PersonalSkillManagementService | undefined,
+  builtin?: (id: string) => BuiltinSkillManagementService | undefined,
+) {
+  const routes = new SkillManagementRoutes(resolve, builtin);
   const server = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://localhost");
     const method = request.method ?? "GET";
@@ -62,6 +69,51 @@ test("personal-only metadata and explicit content loads stay environment scoped"
   const systemId = dev.list().find((entry) => entry.source === "system")!.skillId;
   expect((await fetch(`${base}/${systemId}`)).status).toBe(403);
   expect(await prod.personalSkills.list()).toEqual([]);
+});
+
+test("all six packaged documents stay readable in management, with per-environment preferences", async () => {
+  const { root, dev, prod, skill, base } = await fixture();
+  const collection = `${base}/builtin`;
+  const { items } = await (await fetch(collection)).json();
+  expect(items).toHaveLength(6);
+  for (const item of items) {
+    expect(item).toMatchObject({ source: "system", enabled: true, revision: 1 });
+    expect(item).not.toHaveProperty("content");
+    expect(await (await fetch(`${collection}/${item.skillId}`)).json())
+      .toEqual({ ok: true, skill: { ...dev.read(item.skillId), ...item } });
+  }
+  const id = items[0].skillId;
+  const url = `${collection}/${id}`;
+  const original = dev.read(id);
+  const off = { enabled: false, expectedRevision: 1 };
+  const saved = { ok: true, skill: { ...original, enabled: false, revision: 2 } };
+  expect(await (await fetch(`${url}?environment=dev`, json("PATCH", off))).json()).toEqual(saved);
+  expect(await (await fetch(url)).json()).toEqual(saved);
+  expect((await fetch(url, json("PATCH", off))).status).toBe(409);
+  expect(dev.read(id)).toBeUndefined();
+  expect(createRuntimeKnowledgeSkillStore(join(root, "dev")).read(id)).toBeUndefined();
+  expect(prod.read(id)).toEqual(original);
+  expect(await (await fetch(`${url}?environment=prod`)).json()).toMatchObject({ skill: { enabled: true, revision: 1 } });
+  expect(dev.read(skill.skillId)).toEqual(skill);
+  expect(await (await fetch(url, json("PATCH", { enabled: true, expectedRevision: 2 }))).json())
+    .toEqual({ ok: true, skill: { ...original, enabled: true, revision: 3 } });
+  expect(dev.read(id)).toEqual(original);
+});
+
+test("packaged routes accept only same-origin preference changes for a known document", async () => {
+  const { base, dev, skill } = await fixture();
+  const id = (await dev.builtinSkills.list())[0]!.skillId;
+  const path = `${base}/builtin/${id}`;
+  const change = { expectedRevision: 1, enabled: false };
+  for (const extra of [{ enabled: "false" }, { enabled: null }, { content: "replace" }, { name: "new" }, { expectedRevision: 0 }]) {
+    expect((await fetch(path, json("PATCH", { ...change, ...extra }))).status).toBe(400);
+  }
+  expect((await fetch(path, json("PATCH", change, { origin: "https://elsewhere.test" }))).status).toBe(403);
+  expect((await fetch(`${base}/builtin/${skill.skillId}`, json("PATCH", change))).status).toBe(404);
+  expect((await fetch(`${base}/builtin`, json("POST", change))).status).toBe(405);
+  expect((await fetch(path, json("DELETE", {}))).status).toBe(405);
+  expect((await fetch(`${path}/archive`, json("POST", change))).status).toBe(404);
+  expect(await dev.builtinSkills.get(id)).toMatchObject({ enabled: true, revision: 1 });
 });
 
 test("content edits, archive and restore share model state and enforce revisions", async () => {
@@ -149,12 +201,19 @@ test("unavailable and transported failures expose only stable error codes", asyn
 
 test("existing owner RPC serves the same Store, preserves conflicts and denies extra operations", async () => {
   const { root, dev, skill } = await fixture();
-  const services = { personalSkills: dev.personalSkills } as RuntimeEnvironmentServices;
+  const services = { personalSkills: dev.personalSkills, builtinSkills: dev.builtinSkills } as RuntimeEnvironmentServices;
   const connection = await createLocalRuntimeConnection({ directory: join(root, "owner"), identity: "skills-rpc-test",
     createOwner: async () => ({ call: (method, args) => dispatchLocalServiceCall(services, method, args),
       subscribe: () => () => undefined, stop: async () => undefined }) });
   try {
     const client = createLocalServiceClients(connection.call).personalSkills;
+    const builtin = createLocalServiceClients(connection.call).builtinSkills;
+    const [first] = await builtin.list();
+    expect(await builtin.setEnabled(first!.skillId, 1, false)).toMatchObject({ enabled: false, revision: 2 });
+    expect(dev.read(first!.skillId)).toBeUndefined();
+    expect(await builtin.get(first!.skillId)).toMatchObject({ enabled: false, content: expect.any(String) });
+    await expect(builtin.setEnabled(first!.skillId, 1, true)).rejects.toMatchObject({ code: "knowledge_skill_revision_conflict" });
+    await expect(connection.call("builtinSkills.updateContent", [])).rejects.toThrow("local_runtime_method_unknown");
     const added = await client.create({ name: "RPC Skill", description: "Created through the owner.", content: "Keep the same Store." });
     expect(dev.read(added.skillId)).toMatchObject({ name: "RPC Skill", revision: 1 });
     expect(await client.get(skill.skillId)).toMatchObject({ ...skill, archived: false });

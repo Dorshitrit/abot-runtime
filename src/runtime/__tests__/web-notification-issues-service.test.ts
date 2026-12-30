@@ -151,6 +151,30 @@ test("timeout projection binds exact remediation and stores only allowlisted fie
   expect(projectNotificationIssue({ ...timedOut, occurredAt: undefined })).toBeUndefined();
 });
 
+test("a scheduled retry and a final timeout count distinct failed attempts in one actionable group", async () => {
+  const f = await fixture();
+  const timeout = event(0, { name: "model.step.timed_out", modelStep: "capability.controls", timeoutMs: 180_000,
+    configuredTimeoutMs: 180_000, timeoutSource: "runner", calibrationSlotId: "capability.controls" });
+  const first = { ...timeout, retryScheduled: true };
+  f.service.observe(first);
+  f.service.observe(first);
+  await f.service.flush();
+  const initial = (await f.service.list("dev")).items;
+  expect(initial).toMatchObject([{
+    title: "Model attempt timed out", body: expect.stringContaining("scheduled an automatic retry"),
+    issue: { occurrenceCount: 1, outcomeCounts: { failed: 1 }, action: { kind: "step-timeout", reference: { invocationId: "invocation-0" } } },
+  }]);
+  f.service.observe(first);
+  f.service.observe({ ...timeout, issueId: "issue-1", invocationId: "invocation-1", occurredAt: 1100 });
+  await f.service.flush();
+  const final = (await f.service.list("dev")).items;
+  expect(final).toMatchObject([{
+    id: initial[0].id, title: "Model step timed out", body: expect.not.stringContaining("automatic retry"),
+    issue: { occurrenceCount: 2, outcomeCounts: { failed: 2 }, action: { kind: "step-timeout", reference: { invocationId: "invocation-1" } } },
+  }]);
+  expect(f.deliver).not.toHaveBeenCalled();
+});
+
 test("live pending queue is bounded, reports overflow, retains failures and avoids retry loops", async () => {
   let fail = true;
   const persist = vi.fn(async () => { if (fail) throw new Error("disk full"); });

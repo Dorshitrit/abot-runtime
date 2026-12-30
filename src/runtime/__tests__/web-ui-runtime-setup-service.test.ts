@@ -84,6 +84,18 @@ describe("Web runtime setup persistence", () => {
     expect(activate).toHaveBeenCalledOnce();
   });
 
+  test("keeps an existing plugin selection when adding the first model", async () => {
+    configPath = join(rootDir, "runtime.config.json");
+    const plugins = {
+      allow: ["system", "exec"],
+      deny: ["system.system_command"],
+      disabledPluginIds: ["web"],
+    };
+    await writeFile(configPath, JSON.stringify({ plugins }));
+    await service.save({ provider: "ollama", model: "fixture-chat" });
+    expect(JSON.parse(await readFile(configPath, "utf8")).plugins).toEqual(plugins);
+  });
+
   test("extends an empty configuration while preserving unrelated settings and existing credentials", async () => {
     configPath = join(rootDir, "runtime.config.json");
     await writeFile(

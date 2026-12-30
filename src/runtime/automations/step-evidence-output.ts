@@ -25,17 +25,34 @@ function projectPart(value: string, full: boolean): AutomationOutputPart {
   };
 }
 
+function projectReportData(data: unknown, streams: unknown): unknown {
+  if (streams === undefined) return data;
+  if (streams === null) return { data, outputOmitted: "Command output exceeded the saved artifact budget." };
+  if (typeof streams !== "object" || Array.isArray(streams)) throw new Error("automation_result_invalid");
+  const { stdout, stderr } = streams as { stdout?: unknown; stderr?: unknown };
+  if (stdout !== undefined && typeof stdout !== "string") throw new Error("automation_result_invalid");
+  if (stderr !== undefined && typeof stderr !== "string") throw new Error("automation_result_invalid");
+  if (canIncludeStreamsInMetadata(data)) return { ...data, stdout, stderr };
+  return { data, stdout, stderr };
+}
+
+function canIncludeStreamsInMetadata(data: unknown): data is Record<string, unknown> {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  return !("stdout" in data || "stderr" in data);
+}
+
 /** Direct-tool rejections and uncertain results intentionally have no output text. */
 export function projectAutomationSavedOutput(value: unknown, full: boolean): AutomationSavedOutput | null {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("automation_result_invalid");
-  const saved = value as { text?: unknown; data?: unknown };
+  const saved = value as { text?: unknown; data?: unknown; streams?: unknown };
   if (saved.text === undefined && saved.data === undefined) return null;
   if (saved.text !== undefined && typeof saved.text !== "string")
     throw new Error("automation_result_invalid");
+  const data = projectReportData(saved.data, saved.streams);
   let structured: string | undefined;
-  if (saved.data !== undefined) {
-    try { structured = JSON.stringify(saved.data, null, 2); } catch {
+  if (data !== undefined) {
+    try { structured = JSON.stringify(data, null, 2); } catch {
       throw new Error("automation_result_invalid");
     }
     if (typeof structured !== "string") throw new Error("automation_result_invalid");

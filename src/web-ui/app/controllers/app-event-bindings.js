@@ -103,7 +103,11 @@ export function createAppEventBindings({
       state.sessionQuery = dom.sessionSearchInput.value;
       actions.renderSessions();
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => void actions.loadSessions(), 200);
+      if (!actions.isLocalSessionSearch?.()) {
+        searchTimer = setTimeout(() => {
+          if (!actions.isLocalSessionSearch?.()) void actions.loadSessions();
+        }, 200);
+      }
     });
     dom.refreshSessionsButton.addEventListener(
       "click",

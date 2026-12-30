@@ -52,7 +52,7 @@ export async function bootstrapWebApp({
     getEnvironmentId: () => dom.environmentSelect.value,
     onNavigationChange: () => routes?.sync(),
   });
-  const agents = createAgentsFeature({ dom, client, shell, getEnvironmentId: () => dom.environmentSelect.value,
+  const agents = createAgentsFeature({ dom, client, shell, onProjectCreated: () => projects?.load(), getEnvironmentId: () => dom.environmentSelect.value,
     onNavigationChange: () => routes?.sync(),
     onAttendanceChange: () => notifications?.presenceChanged?.() });
   createSpacesFeature({ dom, shell });

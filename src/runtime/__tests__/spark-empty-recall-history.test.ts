@@ -34,7 +34,6 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
             return { action: "recall_memory", query,
               ...(policy === "supervisor-worker-v1" ? { acknowledgement: "Checking saved facts." } : {}) };
           }
-          expect(decisionCount).toBe(2);
           expect(recallCapsules(input)).toEqual([expect.objectContaining({
             requestId: harness.request.requestId, callId: "call-1", steeringVersion: 0,
             recalls: [expect.objectContaining({ query, outcome: "empty", memories: [], omittedRecordCount: 0 })],
@@ -47,7 +46,7 @@ describe.each<RecallPolicy>(["supervisor-worker-v1", "execution-agent-v1"])(
         prompt, historyMessages: [], sessionMemory,
       });
       await runRequestRunner(request);
-      expect(decisionCount).toBe(2);
+      expect(decisionCount).toBe(policy === "supervisor-worker-v1" ? 3 : 2);
       expect(harness.memory.retrieve.mock.calls.map(([input]) => input.query))
         .toEqual([prompt, query]);
       expect(harness.memory.retrieve).toHaveBeenLastCalledWith({

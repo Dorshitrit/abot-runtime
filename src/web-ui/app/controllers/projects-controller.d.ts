@@ -21,20 +21,25 @@ export type ProjectsControllerState = {
   busyProjectId: string;
 };
 
-export declare function createProjectsController(options: {
+type ProjectCreationOptions = {
   client: ProjectRequests;
   getEnvironmentId: () => string;
-  getInitialToolPermissionMode?: () => ToolPermissionMode;
   isRuntimeReady?: () => boolean;
+  onChange: (state: ProjectsControllerState) => void;
+  notify: (message: string, tone: "failed") => void;
+};
+
+type ProjectConversationOptions = {
+  getInitialToolPermissionMode?: () => ToolPermissionMode;
   getConversationRevision: () => string | number;
   prepareConversation: () => boolean | Promise<boolean>;
   openSession: (sessionId: string) => Promise<unknown>;
   loadSessions: () => Promise<unknown>;
-  onChange: (state: ProjectsControllerState) => void;
-  notify: (message: string, tone: "failed") => void;
   onSessionCreated?: (sessionId: string) => void;
   confirmAction?: (message: string) => boolean | Promise<boolean>;
-}): {
+};
+
+type ProjectCreationController = {
   snapshot(): ProjectsControllerState;
   load(): Promise<void>;
   environmentChanged(): Promise<void>;
@@ -47,7 +52,18 @@ export declare function createProjectsController(options: {
   selectFolder(): void;
   browse(directory?: string, cursor?: string): Promise<void>;
   create(): Promise<void>;
+  getDeletedProjectIds(): readonly string[];
+};
+
+type ProjectCreated = (project: RuntimeProject) => void | Promise<void>;
+
+export declare function createProjectsController(options: ProjectCreationOptions & {
+  onProjectCreated: ProjectCreated;
+}): ProjectCreationController;
+
+export declare function createProjectsController(options: ProjectCreationOptions & ProjectConversationOptions & {
+  onProjectCreated?: ProjectCreated;
+}): ProjectCreationController & {
   newConversation(projectId: string): Promise<void>;
   deleteProject(projectId: string, projectName?: string): Promise<boolean>;
-  getDeletedProjectIds(): readonly string[];
 };

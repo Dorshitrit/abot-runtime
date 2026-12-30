@@ -95,7 +95,8 @@ function availabilityHarness(options: {
       };
     },
   });
-  return { ...harness, offered, decisions, limit, policy: options.policy };
+  const expectsRecheck = options.policy === "supervisor-worker-v1" && !options.steerDuringFirstRecall;
+  return { ...harness, offered, decisions, limit, expectsRecheck };
 }
 
 function expectNormalCompletion(
@@ -104,6 +105,7 @@ function expectNormalCompletion(
   expect(harness.offered).toEqual([
     ...Array<boolean>(harness.limit).fill(true),
     false,
+    ...(harness.expectsRecheck ? [false] : []),
   ]);
   expect(harness.memory.retrieve).toHaveBeenCalledTimes(
     harness.limit + 1,
@@ -112,11 +114,14 @@ function expectNormalCompletion(
     FINAL_RESPONSE,
   );
   expect(harness.invokeRaw).not.toHaveBeenCalled();
-  const finalDecision = harness.decisions.at(-1)!;
-  expect(JSON.stringify(finalDecision.format)).toContain('"respond"');
-  expect(nonRecallDecisionVariants(finalDecision)).toEqual(
-    nonRecallDecisionVariants(harness.decisions.at(-2)!),
-  );
+  const lastWithRecall = harness.decisions[harness.limit - 1]!;
+  const exhausted = harness.decisions.slice(harness.limit);
+  for (const decision of exhausted) {
+    expect(JSON.stringify(decision.format)).toContain('"respond"');
+    expect(nonRecallDecisionVariants(decision)).toEqual(nonRecallDecisionVariants(lastWithRecall));
+  }
+  if (harness.expectsRecheck)
+    expect(recallCapsules(exhausted[1]!)).toEqual(recallCapsules(exhausted[0]!));
   for (const [input] of harness.invoke.mock.calls) {
     expect(input.modelStep).not.toBe("degraded.finalization");
     if (input.modelStep === "worker.decision" || input.modelStep === "worker.result") {

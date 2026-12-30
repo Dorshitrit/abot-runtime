@@ -13,6 +13,7 @@ import type { RequestContextBudget } from "./request-context-contracts.js";
 export type CapabilityBriefReadmissionOptions = Readonly<{
   entries?: readonly ToolAvailabilityEntry[];
   groups: readonly ToolAvailabilityOverviewGroup[];
+  retainBindings?: boolean;
   budget: RequestContextBudget;
   format?: Readonly<{ schema: unknown }>;
   additionalBudgetMessages?: readonly ChatMessage[];
@@ -37,6 +38,7 @@ export function createCapabilityBriefReadmissionController(
     const projection = projectCapabilityBriefAtHeadroom({
       entries: options.entries,
       groups: options.groups,
+      retainBindings: options.retainBindings,
       includeDescriptions: mode === "refresh" && descriptions,
       headroom: mode === "reduce" && !descriptions ? 0 : Number.MAX_SAFE_INTEGER,
       tokenEstimation: options.budget.tokenEstimation,

@@ -9,12 +9,11 @@ import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/d
 import type { RoleCallLedgerHead } from "../orchestration/role-calls/index.js";
 import { createRequestExecutionScope, type RequestExecutionScope } from "../request/execution-scope.js";
 import { buildSupervisorDelegationInput } from "../steps/supervisor-decision/delegation-input.js";
-import {
-  buildSupervisorProcedureGateInput, runSupervisorProcedureGate,
-} from "../steps/supervisor-decision/procedure-gate.js";
+import { buildSupervisorProcedureGateInput } from "../steps/supervisor-decision/procedure-gate.js";
 import {
   CORE_SKILL_DOCUMENT, commitSkillFixture, createCoreSkillContextFixture,
 } from "./support/core-skill-read-context-fixture.js";
+import { runProcedureEntry } from "./support/supervisor-procedure-orchestration-fixture.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -181,10 +180,10 @@ test("gate provider counting and dispatch receive the same exact captured skill"
   const f = await fixture();
   await f.read([CAPTURED_SKILL]);
   const head = f.ledger.current();
-  f.invoke.mockResolvedValue({ text: JSON.stringify({ decision: { requiresProcedure: true } }), meta: {} });
-  await expect(runSupervisorProcedureGate(f.request, {
-    diagnostic: diagnostic(f.request), skillReadHead: head, boundSteeringVersion: 0,
-  })).resolves.toEqual({ decision: { requiresProcedure: true }, steeringVersion: 0 });
+  const responseRecommendation = "Explain the current target.";
+  f.invoke.mockResolvedValue({ text: JSON.stringify({ decision: { requiresProcedure: false, responseRecommendation } }), meta: {} });
+  await expect(runProcedureEntry(f.request, head))
+    .resolves.toEqual({ decision: { action: "respond", responseRecommendation }, steeringVersion: 0 });
   expect(f.invoke).toHaveBeenCalledOnce();
   expect(f.countInputTokens).toHaveBeenCalledOnce();
   const dispatched = f.invoke.mock.calls[0]![0].messages as readonly ChatMessage[];
@@ -218,7 +217,7 @@ test.each(PHASES)("%s retains oversized guidance intact and rejects it before mo
     contextWindowTokens: 4_000, source: "provider_input_token_count",
   });
   const invocation = phase === "gate"
-    ? runSupervisorProcedureGate(request, { diagnostic: diagnostic(request), skillReadHead: head })
+    ? runProcedureEntry(request, head)
     : invokeModelStep({
       request, modelStep: input.modelStep, messages: input.context.messages,
       format: input.format, contextRetention: "exact", timeoutReason: "fixture_timeout", accept: () => true,

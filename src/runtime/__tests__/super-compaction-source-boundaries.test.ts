@@ -18,6 +18,43 @@ import { deriveTestRequestExecutionScope } from "./support/request-execution-sco
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
+test.each([
+  ["retained", 4, 90, "super.compact.continuation"],
+  ["whole", 4, 3_250, "super.compact.whole_source"],
+  ["windowed", 1, 16_384, "super.compact.merge"],
+] as const)("an identical objective is linked in every counted and delivered %s source stage", async (_, scale, size, stage) => {
+  const f = fixture(scale);
+  const raw = source("observations", "x".repeat(size));
+  const candidate = await generateSuperCompactionCandidate({ ...f.params, sources: [raw] });
+  expect(f.calls.map(call => call.step)).toContain(stage);
+  const measured = f.countInputTokens.mock.calls.map(([input]) => JSON.stringify(input.messages));
+  for (const [input] of f.invoke.mock.calls) {
+    const messages = input.messages as readonly ChatMessage[];
+    expect(measured).toContain(JSON.stringify(messages));
+    const envelope = JSON.parse(messages.find(message => message.role === "user")!.content);
+    const base = envelope.baseCapsule ?? envelope;
+    expect(base.currentRequest).toBe(f.request.prompt);
+    expect(base.assignment).toEqual({ ...f.params.binding, preservationObjectiveRef: "currentRequest" });
+    expect(JSON.stringify(base).split(f.request.prompt)).toHaveLength(2);
+  }
+  expect(candidate).toMatchObject(f.params.binding);
+  expect(candidate).not.toHaveProperty("preservationObjectiveRef");
+});
+
+test("a distinct role objective stays verbatim even when only the final whitespace differs", async () => {
+  const f = fixture();
+  const preservationObjective = f.request.prompt + " ";
+  const binding = { ...f.params.binding, objectiveFingerprint: hash(preservationObjective) };
+  const candidate = await generateSuperCompactionCandidate({
+    ...f.params, preservationObjective, binding, sources: [source("observation", "Partial evidence.")],
+  });
+  const messages = f.invoke.mock.calls[0]![0].messages as readonly ChatMessage[];
+  const base = JSON.parse(messages.find(message => message.role === "user")!.content).baseCapsule;
+  expect(base.currentRequest).toBe(f.request.prompt);
+  expect(base.assignment).toEqual({ ...binding, preservationObjective });
+  expect(candidate).toMatchObject(binding);
+});
+
 test("an above-target raw source is still model-compressed even when its checkpoint would fit", async () => {
   const f = fixture();
   const raw = source("raw-0", "RAW_EVIDENCE ".repeat(250));
@@ -189,5 +226,5 @@ function fixture(stageBytesPerToken = 4) {
       roleId: "worker", callId: "source-boundaries", objectiveFingerprint: hash(request.prompt),
       contextLane: "role_continuation", allowedConsumers: ["worker.result"] },
   };
-  return { params, request, calls, checkpointMeasurements };
+  return { params, request, calls, checkpointMeasurements, invoke, countInputTokens };
 }

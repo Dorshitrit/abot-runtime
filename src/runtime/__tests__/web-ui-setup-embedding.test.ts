@@ -94,7 +94,7 @@ describe("setup embedding connection and canonical memory save", () => {
     expect(after.models.profiles).toEqual(before.models.profiles);
     expect(after.plugins).toEqual({
       ...before.plugins,
-      disabledPluginIds: ["memory"],
+      disabledPluginIds: ["system", "memory"],
     });
     expect(after.requestRunner).toEqual(before.requestRunner);
     expect(embed).toHaveBeenCalledOnce();

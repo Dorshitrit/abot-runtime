@@ -1,630 +1,76 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { validateJsonSchemaValue } from "../model/json-schema-value.js";
+import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
+import { ROLE_CALL_OBJECTIVE_MAX_LENGTH, ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH } from "../orchestration/role-calls/index.js";
+import { createSupervisorDecisionFormat } from "../steps/supervisor-decision/format.js";
+import { parseSupervisorDecisionOutput } from "../steps/supervisor-decision/parser.js";
 
-import {
-  configureDebugLogger,
-  resetDebugLoggerConfig,
-} from "../observability/debug-logger.js";
-import { ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH } from "../orchestration/role-calls/index.js";
-import {
-  createPlannerDecisionFormat,
-  parsePlannerDecisionOutput,
-  PLANNER_DECISION_MODEL_STEP,
-  PLANNER_OBJECTIVE_MAX_LENGTH,
-  type PlannerDecisionDiagnosticContext,
-  type PlannerDecisionPlanContext,
-} from "../steps/planner-decision/index.js";
+const options = {
+  allowedRoleIds: ["worker"], remainingRoleCalls: 2,
+  availableWorkerCapabilityCatalog: [{ groupId: "documents", memberCount: 1, effects: ["observation"] }],
+} as const;
+const format = createSupervisorDecisionFormat(options);
+const workerCapabilityScope = { catalogGroupIds: ["documents"] };
+const first = { title: "Inspect target", objective: "Inspect the current target state.", workerCapabilityScope };
+const last = { title: "Check status", objective: "Verify the reported status.", workerCapabilityScope };
+const plan = { summary: "Inspect and verify the target.", items: [first, last] };
+const proposal = { action: "create_plan", plan };
 
-const DECLARE_CONTEXT: PlannerDecisionPlanContext = Object.freeze({
-  mode: "declare",
-  maxItems: 3,
+beforeEach(() => configureDebugLogger({ enabled: false }));
+afterEach(() => { resetDebugLoggerConfig(); vi.restoreAllMocks(); });
+
+test("the Supervisor trims the ordered plan and binds only its first Worker", () => {
+  const padded = { ...first, title: "  Inspect target  ", objective: "  Inspect the current target state.  " };
+  const decision = { ...proposal, plan: { summary: "  Inspect and verify the target.  ", items: [padded, last] } };
+  expect(validateJsonSchemaValue(format, { decision })).toBeUndefined();
+  const parsed = parseSupervisorDecisionOutput(JSON.stringify({ decision }), options);
+  expect(parsed).toEqual({
+    ok: true,
+    decision: {
+      action: "invoke_role", roleId: "worker", objective: first.objective, workerCapabilityScope,
+      plannerPlan: { mode: "declare", plan, selectedItemIndexes: [0] },
+    },
+  });
+  if (!parsed.ok || parsed.decision.action !== "invoke_role" || parsed.decision.roleId !== "worker")
+    throw new Error("expected_worker_plan");
+  expect(Object.isFrozen(parsed.decision)).toBe(true);
+  expect(Object.isFrozen(parsed.decision.plannerPlan)).toBe(true);
 });
 
-const SELECT_CONTEXT: PlannerDecisionPlanContext = Object.freeze({
-  mode: "select",
-  planId: "plan-call-2",
-  summary: "Inspect, update, and verify the requested target.",
-  childInvocationAvailable: true,
-  pendingItems: Object.freeze([
-    Object.freeze({
-      itemId: "plan-call-2-item-2",
-      title: "Apply target update",
-      objective: "Apply the requested bounded target update.",
-    }),
-    Object.freeze({
-      itemId: "plan-call-2-item-3",
-      title: "Review completed work",
-      objective: "Audit whether the requested target work is complete.",
-    }),
-  ]),
+test("plan bounds apply to every item and only Runtime chooses the first assignment", () => {
+  const objective = "x".repeat(ROLE_CALL_OBJECTIVE_MAX_LENGTH);
+  const title = "t".repeat(ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH);
+  const bounded = { ...proposal, plan: { summary: objective, items: [first, { ...last, title, objective }] } };
+  expect(validateJsonSchemaValue(format, { decision: bounded })).toBeUndefined();
+  expect(parseSupervisorDecisionOutput(JSON.stringify({ decision: bounded }), options).ok).toBe(true);
+  for (const decision of [
+    { ...proposal, plan: { ...plan, summary: objective + "x" } },
+    { ...proposal, plan: { ...plan, items: [first, { ...last, title: title + "t" }] } },
+    { ...proposal, plan: { ...plan, items: [first, { ...last, objective: objective + "x" }] } },
+    { ...proposal, selectedItemIndexes: [0] },
+    { ...proposal, selectedItemIndexes: [1] },
+    { ...proposal, selectedItemIndexes: [0, 1] },
+    { ...proposal, planItemIds: ["plan-call-1-item-2"] },
+    { ...proposal, plan: { ...plan, items: [first, { ...last, workingDirectory: "." }] } },
+  ]) {
+    expect(validateJsonSchemaValue(format, { decision })).toBeDefined();
+    expect(parseSupervisorDecisionOutput(JSON.stringify({ decision }), options))
+      .toMatchObject({ ok: false, stage: "domain_parser" });
+  }
 });
 
-const EXTEND_CONTEXT: PlannerDecisionPlanContext = Object.freeze({
-  mode: "extend",
-  planId: "plan-call-2",
-  summary: "Inspect, update, and verify the requested target.",
-  existingItemCount: 2,
-  maxItems: 2,
-});
-
-const DIAGNOSTIC: PlannerDecisionDiagnosticContext = Object.freeze({
-  requestId: "planner-plan-contract-request",
-  modelStep: PLANNER_DECISION_MODEL_STEP,
-  callId: "call-2",
-  parentCallId: "call-1",
-  depth: 1,
-  invocationAttempt: 1,
-});
-
-const AVAILABLE_WORKER_CAPABILITY_CATALOG = Object.freeze([
-  Object.freeze({
-    groupId: "documents",
-    memberCount: 2,
-    effects: Object.freeze(["observation", "mutation"] as const),
-  }),
-]);
-const WORKER_CAPABILITY_SCOPE = Object.freeze({
-  catalogGroupIds: Object.freeze(["documents"]),
-});
-
-function decisionText(decision: Record<string, unknown>): string {
-  return JSON.stringify({ decision });
-}
-
-function decisionVariants(
-  schema: Record<string, unknown>,
-): Record<string, unknown>[] {
-  const decision = (
-    schema as {
-      properties: {
-        decision: Record<string, unknown> & {
-          anyOf?: Record<string, unknown>[];
-        };
-      };
-    }
-  ).properties.decision;
-  return decision.anyOf ?? [decision];
-}
-
-beforeEach(() => {
-  configureDebugLogger({ enabled: false });
-});
-
-afterEach(() => {
-  resetDebugLoggerConfig();
-  vi.restoreAllMocks();
-});
-
-describe("Planner-authored canonical plan decision contract", () => {
-  test("publishes a bounded declaration schema and derives the selected child objective", () => {
-    const format = createPlannerDecisionFormat({
-      availableChildRoleIds: ["worker", "reviewer"],
-      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      planContext: DECLARE_CONTEXT,
-    });
-    const invokeVariant = decisionVariants(
-      format.schema as Record<string, unknown>,
-    )[2] as {
-      properties: Record<string, unknown>;
-      required: string[];
-    };
-
-    expect(invokeVariant).toMatchObject({
-      properties: {
-        action: { enum: ["invoke_role"] },
-        roleId: { enum: ["worker"] },
-        workerCapabilityScope: {
-          properties: {
-            catalogGroupIds: {
-              minItems: 1,
-              maxItems: 1,
-              items: { enum: ["documents"] },
-            },
-          },
-        },
-        plan: {
-          properties: {
-            summary: { maxLength: PLANNER_OBJECTIVE_MAX_LENGTH },
-            items: {
-              minItems: 1,
-              maxItems: 3,
-              items: {
-                properties: {
-                  title: {
-                    maxLength: ROLE_CALL_PLAN_ITEM_TITLE_MAX_LENGTH,
-                  },
-                  objective: {
-                    maxLength: PLANNER_OBJECTIVE_MAX_LENGTH,
-                  },
-                },
-              },
-            },
-          },
-        },
-        selectedItemIndexes: {
-          type: "array",
-          minItems: 1,
-          maxItems: 1,
-          items: { type: "integer", minimum: 0, maximum: 2 },
-        },
-      },
-      required: [
-        "action",
-        "roleId",
-        "workerCapabilityScope",
-        "plan",
-        "selectedItemIndexes",
-      ],
-    });
-    expect(invokeVariant.required).not.toContain("objective");
-    expect(invokeVariant.required).not.toContain("selectedItemIndex");
-
-    const parsed = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-        plan: {
-          summary: "  Inspect and update the requested target.  ",
-          items: [
-            {
-              title: "  Inspect target  ",
-              objective: "  Inspect the current target state.  ",
-            },
-            {
-              title: "Apply update",
-              objective: "Apply the requested bounded update.",
-            },
-          ],
-        },
-        selectedItemIndexes: [0],
-      }),
-      {
-        availableChildRoleIds: ["worker", "reviewer"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-        planContext: DECLARE_CONTEXT,
-      },
-    );
-
-    expect(parsed).toEqual({
-      ok: true,
-      decision: {
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Inspect the current target state.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-        plannerPlan: {
-          mode: "declare",
-          plan: {
-            summary: "Inspect and update the requested target.",
-            items: [
-              {
-                title: "Inspect target",
-                objective: "Inspect the current target state.",
-              },
-              {
-                title: "Apply update",
-                objective: "Apply the requested bounded update.",
-              },
-            ],
-          },
-          selectedItemIndexes: [0],
-        },
-      },
-    });
-    if (parsed.ok && parsed.decision.action === "invoke_role") {
-      expect(Object.isFrozen(parsed.decision)).toBe(true);
-      expect(Object.isFrozen(parsed.decision.plannerPlan)).toBe(true);
-    }
-  });
-
-  test("selects one canonical pending item and derives its child objective", () => {
-    const format = createPlannerDecisionFormat({
-      availableChildRoleIds: ["worker"],
-      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      planContext: SELECT_CONTEXT,
-    });
-    const invokeVariant = decisionVariants(
-      format.schema as Record<string, unknown>,
-    )[1] as {
-      properties: Record<string, unknown>;
-      required: string[];
-    };
-
-    expect(invokeVariant).toMatchObject({
-      properties: {
-        planItemIds: {
-          type: "array",
-          minItems: 1,
-          maxItems: 1,
-          items: {
-            enum: ["plan-call-2-item-2", "plan-call-2-item-3"],
-          },
-        },
-      },
-      required: [
-        "action",
-        "roleId",
-        "workerCapabilityScope",
-        "planItemIds",
-      ],
-    });
-    expect(invokeVariant.required).not.toContain("objective");
-
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          action: "invoke_role",
-          roleId: "worker",
-          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-          planItemIds: ["plan-call-2-item-2"],
-        }),
-        {
-          availableChildRoleIds: ["worker"],
-          availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-          planContext: SELECT_CONTEXT,
-        },
-      ),
-    ).toEqual({
-      ok: true,
-      decision: {
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Apply the requested bounded target update.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-        plannerPlan: {
-          mode: "select",
-          itemIds: ["plan-call-2-item-2"],
-        },
-      },
-    });
-  });
-
-  test("keeps select-mode completion runtime-owned and preserves terminal boundaries", () => {
-    const variants = decisionVariants(
-      createPlannerDecisionFormat({
-        availableChildRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-        planContext: SELECT_CONTEXT,
-      }).schema as Record<string, unknown>,
-    ) as Array<{
-      properties: Record<string, unknown>;
-      required: string[];
-    }>;
-
-    expect(variants[0]).toMatchObject({
-      properties: {
-        action: { type: "string", enum: ["return_failure"] },
-      },
-    });
-    expect(variants[1]).toMatchObject({
-      properties: {
-        action: { type: "string", enum: ["invoke_role"] },
-      },
-    });
-    expect(JSON.stringify(variants)).not.toContain("planItems");
-    expect(JSON.stringify(variants)).not.toContain("return_result");
-
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          planItems: [{ id: "plan-call-2-item-2", status: "complete" }],
-        }),
-        { planContext: SELECT_CONTEXT },
-      ),
-    ).toMatchObject({
-      ok: false,
-      issues: [{ code: "planner_action_invalid", path: "decision.action" }],
-    });
-
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          action: "return_result",
-          result: "Pending work still exists.",
-        }),
-        { planContext: SELECT_CONTEXT },
-      ),
-    ).toMatchObject({
-      ok: false,
-      issues: [{ code: "planner_plan_incomplete", path: "decision.action" }],
-    });
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          action: "return_failure",
-          reason: "No completed outcome supports further progress.",
-        }),
-        { planContext: SELECT_CONTEXT },
-      ),
-    ).toEqual({
-      ok: true,
-      decision: {
-        action: "return_failure",
-        reason: "No completed outcome supports further progress.",
-      },
-    });
-  });
-
-  test("rejects empty, multiple, duplicate, and foreign pending-item selections", () => {
-    for (const planItemIds of [
-      [],
-      ["plan-call-2-item-2", "plan-call-2-item-3"],
-      ["plan-call-2-item-2", "plan-call-2-item-2"],
-      ["plan-call-2-item-999"],
-    ]) {
-      expect(
-        parsePlannerDecisionOutput(
-          decisionText({
-            action: "invoke_role",
-            roleId: "worker",
-            workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-            planItemIds,
-          }),
-          {
-            availableChildRoleIds: ["worker"],
-            availableWorkerCapabilityCatalog:
-              AVAILABLE_WORKER_CAPABILITY_CATALOG,
-            planContext: SELECT_CONTEXT,
-          },
-        ),
-      ).toMatchObject({
-        ok: false,
-        issues: [
-          {
-            code: "planner_plan_item_unavailable",
-            path: "decision.planItemIds",
-          },
-        ],
-      });
-    }
-  });
-
-  test("authors only explicit appended work after the canonical plan settles", () => {
-    const format = createPlannerDecisionFormat({
-      availableChildRoleIds: ["worker"],
-      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      planContext: EXTEND_CONTEXT,
-    });
-    const invokeVariant = decisionVariants(
-      format.schema as Record<string, unknown>,
-    )[2] as {
-      properties: Record<string, unknown>;
-      required: string[];
-    };
-    expect(invokeVariant).toMatchObject({
-      properties: {
-        extension: {
-          properties: {
-            items: { minItems: 1, maxItems: 2 },
-          },
-        },
-        selectedItemIndexes: {
-          type: "array",
-          minItems: 1,
-          maxItems: 1,
-          items: { type: "integer", minimum: 0, maximum: 1 },
-        },
-      },
-      required: [
-        "action",
-        "roleId",
-        "workerCapabilityScope",
-        "extension",
-        "selectedItemIndexes",
-      ],
-    });
-    expect(invokeVariant.required).not.toContain("selectedItemIndex");
-
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          action: "invoke_role",
-          roleId: "worker",
-          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-          extension: {
-            items: [
-              {
-                title: "Resolve completion gap",
-                objective: "Resolve only the newly established completion gap.",
-              },
-              {
-                title: "Verify gap closure",
-                objective:
-                  "Verify the same bounded gap is closed in the delivered outcome.",
-              },
-            ],
-          },
-          selectedItemIndexes: [0],
-        }),
-        {
-          availableChildRoleIds: ["worker"],
-          availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-          planContext: EXTEND_CONTEXT,
-        },
-      ),
-    ).toEqual({
-      ok: true,
-      decision: {
-        action: "invoke_role",
-        roleId: "worker",
-        objective: "Resolve only the newly established completion gap.",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-        plannerPlan: {
-          mode: "extend",
-          extension: {
-            items: [
-              {
-                title: "Resolve completion gap",
-                objective: "Resolve only the newly established completion gap.",
-              },
-              {
-                title: "Verify gap closure",
-                objective:
-                  "Verify the same bounded gap is closed in the delivered outcome.",
-              },
-            ],
-          },
-          selectedItemIndexes: [0],
-        },
-      },
-    });
-  });
-
-  test("rejects malformed declarations and unavailable selections", () => {
-    expect(
-      parsePlannerDecisionOutput(
-        JSON.stringify({ action: "return_result", result: "Done." }),
-      ),
-    ).toMatchObject({
-      ok: false,
-      stage: "json_envelope",
-      issues: [{ code: "planner_output_envelope_invalid", path: "decision" }],
-    });
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          action: "invoke_role",
-          roleId: "worker",
-          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-          plan: {
-            summary: "One bounded plan.",
-            items: [],
-          },
-          selectedItemIndexes: [],
-        }),
-        {
-          availableChildRoleIds: ["worker"],
-          availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-          planContext: DECLARE_CONTEXT,
-        },
-      ),
-    ).toMatchObject({
-      ok: false,
-      stage: "domain_parser",
-      issues: [
-        {
-          code: "planner_plan_items_invalid",
-          path: "decision.plan.items",
-        },
-        {
-          code: "planner_plan_item_unavailable",
-          path: "decision.selectedItemIndexes",
-        },
-      ],
-    });
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          action: "invoke_role",
-          roleId: "worker",
-          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-          planItemIds: ["plan-call-2-item-1"],
-        }),
-        {
-          availableChildRoleIds: ["worker"],
-          availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-          planContext: SELECT_CONTEXT,
-        },
-      ),
-    ).toMatchObject({
-      ok: false,
-      stage: "domain_parser",
-      issues: [
-        {
-          code: "planner_plan_item_unavailable",
-          path: "decision.planItemIds",
-        },
-      ],
-    });
-
-    const noPending = createPlannerDecisionFormat({
-      availableChildRoleIds: ["worker"],
-      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      planContext: {
-        ...SELECT_CONTEXT,
-        pendingItems: [],
-      },
-    });
-    expect(
-      decisionVariants(noPending.schema as Record<string, unknown>),
-    ).toHaveLength(1);
-    expect(
-      parsePlannerDecisionOutput(
-        decisionText({
-          action: "invoke_role",
-          roleId: "worker",
-          workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-          planItemIds: ["plan-call-2-item-2"],
-        }),
-        {
-          availableChildRoleIds: ["worker"],
-          availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-          planContext: {
-            ...SELECT_CONTEXT,
-            childInvocationAvailable: false,
-          },
-        },
-      ),
-    ).toMatchObject({
-      ok: false,
-      stage: "domain_parser",
-      issues: [
-        {
-          code: "planner_child_invocation_unavailable",
-          path: "decision.action",
-        },
-      ],
-    });
-  });
-
-  test("logs only bounded plan metadata", () => {
-    configureDebugLogger({ enabled: true });
-    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-    const secret = "PLAN_CONTENT_MUST_NOT_REACH_DIAGNOSTICS";
-    const parsed = parsePlannerDecisionOutput(
-      decisionText({
-        action: "invoke_role",
-        roleId: "worker",
-        workerCapabilityScope: WORKER_CAPABILITY_SCOPE,
-        plan: {
-          summary: secret,
-          items: [
-            {
-              title: secret,
-              objective: secret,
-            },
-          ],
-        },
-        selectedItemIndexes: [0],
-      }),
-      {
-        availableChildRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-        planContext: DECLARE_CONTEXT,
-        diagnostic: DIAGNOSTIC,
-      },
-    );
-    expect(parsed.ok).toBe(true);
-
-    const logs = consoleLog.mock.calls.map(
-      ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
-    );
-    expect(logs).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          scope: "runtime.planner",
-          event: "decision.accepted",
-          planBindingMode: "declare",
-          plannedItemCount: 1,
-          selectedPlanItemIndexes: [0],
-          selectedPlanItemCount: 1,
-          planSummaryLength: secret.length,
-          plannedItemTitleLengths: [secret.length],
-          plannedItemObjectiveLengths: [secret.length],
-        }),
-      ]),
-    );
-    expect(JSON.stringify(logs)).not.toContain(secret);
-    expect(JSON.stringify(logs)).not.toContain("workingDirectory");
-  });
+test("accepted plan diagnostics report the action and item count without plan text", () => {
+  configureDebugLogger({ enabled: true });
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  const secret = "PLAN_CONTENT_MUST_NOT_REACH_DIAGNOSTICS";
+  const decision = { ...proposal, plan: { summary: secret, items: [{ title: secret, objective: secret, workerCapabilityScope }] } };
+  expect(parseSupervisorDecisionOutput(JSON.stringify({ decision }), {
+    ...options, diagnostic: { requestId: "supervisor-plan", modelStep: "supervisor.decision" },
+  }).ok).toBe(true);
+  const logs = output.mock.calls.map(([line]) => JSON.parse(String(line)));
+  expect(logs).toContainEqual(expect.objectContaining({
+    scope: "runtime.supervisor", event: "decision.accepted", selectedAction: "create_plan", planItemCount: 1,
+  }));
+  expect(JSON.stringify(logs)).not.toContain(secret);
+  expect(JSON.stringify(logs)).not.toContain("workingDirectory");
 });

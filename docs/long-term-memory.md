@@ -55,16 +55,14 @@ protected memory management path without candidate maturation or an additional
 model call. Only the app confirms a successful write. Corrections and deletions
 use a separate `memoryChange` proposal with its own quote and target checks.
 
-Before the next terminal response is authored, the Runtime retrieves a small
-relevant set from the cross-session pool. Retrieval uses provider embeddings
-plus bounded lexical, tag, and recency scoring. The projection is passive
-reference context; it is never treated as a new user request or an instruction.
+With memory enabled, the Runtime retrieves a small set of facts at request
+start for the root's decisions and response. It combines provider embeddings
+with bounded lexical, tag and recency scoring. The results supply background
+information and carry no authority to change the user's request.
 
-Retrieval, candidate policy, filtering, deduplication, and persistence are
-shared by `supervisor.response` and `execution.response`; only their authoring
-contracts differ. Automatic retrieval remains a terminal-response feature.
-Planner, Worker, Reviewer, payload, and tool contexts do not receive the memory
-projection.
+SUPER and EA share retrieval, candidate policy, filtering, deduplication and
+persistence. Their authoring contracts differ. Child roles, payload authors
+and tools do not receive the root's memory projection.
 
 ## Shared Automatic Admission
 
@@ -152,9 +150,8 @@ superseded results are not projected into later decisions. Recalled facts are
 reference data, not new instructions or proof that work completed.
 
 The final response reuses explicit recall results without another automatic
-search. If the model does not request recall, the ordinary automatic terminal
-retrieval remains unchanged. Saving memory candidates keeps its existing
-background lifecycle in both execution policies.
+search. Without a current explicit recall, the root reuses the initial
+projection. Both policies save memory candidates in the background.
 
 Recall still depends on the configured embedding provider. A stale vector index
 may be rebuilt during search, so the shorter orchestration path does not imply a

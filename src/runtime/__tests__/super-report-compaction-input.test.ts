@@ -13,7 +13,7 @@ import { dependencyResultCompactionFixture, DEPENDENCY_BODY_MARKER } from "./sup
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
-test("SUPER compacts an observation once while retaining the Worker's independent assessment and both originals", async () => {
+test("SUPER compacts an observation once for a new Worker, keeping the assessment only in the original", async () => {
   const f = await dependencyResultCompactionFixture({ retainWorkerReportBinding: true });
   const configuration = projectSuperCompactionConfiguration({
     runnerConfig: { ...f.request.runnerConfig, steps: {
@@ -45,7 +45,9 @@ test("SUPER compacts an observation once while retaining the Worker's independen
   expect(slices.get(direct.sourceRef)).toContain(DEPENDENCY_BODY_MARKER);
   const projected = JSON.parse(JSON.parse(slices.get(dependency.sourceRef)!).summary);
   const original = JSON.parse(f.selected.summary);
-  expect(projected.assessment).toEqual(original.assessment);
+  expect(original.assessment.established).toBeTruthy();
+  expect(projected).not.toHaveProperty("assessment");
+  expect(projected).not.toHaveProperty("modelFindings");
   expect(projected.executionOutcomes).toEqual(original.executionOutcomes);
   expect([...slices.values()].filter(text => text.includes(DEPENDENCY_BODY_MARKER))).toHaveLength(1);
   expect(projected.evidence.requestToolResults.results).toEqual([{
@@ -62,23 +64,27 @@ test("SUPER compacts an observation once while retaining the Worker's independen
 
 test("the current batch must include the exact observation independently of order or earlier projections", async () => {
   const f = await dependencyResultCompactionFixture({ retainWorkerReportBinding: true });
-  const handoff = createSuperResultHandoffProjection(f.head, f.call, undefined, () => undefined);
+  const handoff = createSuperResultHandoffProjection(f.head, f.call, () => undefined);
   const direct = f.sidecar.sources.find(s => s.sourceRef === "capability-execution-1")!;
   const report = f.sidecar.sources.find(s => s.sourceRef === "dependency-result:" + f.selected.resultRef)!;
   const render = handoff.forCompaction([report, direct]);
   expect(render(report).content).not.toContain(DEPENDENCY_BODY_MARKER);
   expect(render(direct)).toBe(direct);
-  expect(handoff.forCompaction([report])(report)).toBe(report);
+  const standalone = handoff.forCompaction([report])(report);
+  const visible = JSON.parse(JSON.parse(standalone.content).summary);
+  expect(visible).not.toHaveProperty("assessment");
+  expect(visible.evidence).toEqual(JSON.parse(f.selected.summary).evidence);
+  expect(standalone.content).toContain(DEPENDENCY_BODY_MARKER);
   expect(handoff.forCompaction([direct])(report)).toBe(report);
   const content = direct.content.replace(DEPENDENCY_BODY_MARKER, "a different observation");
   const different = { ...direct, content, sourceFingerprint: hash(content) };
-  expect(handoff.forCompaction([different, report])(report)).toBe(report);
-  expect(handoff.forCompaction([{ ...direct, sourceRef: "another-execution" }, report])(report)).toBe(report);
+  expect(handoff.forCompaction([different, report])(report)).toEqual(standalone);
+  expect(handoff.forCompaction([{ ...direct, sourceRef: "another-execution" }, report])(report)).toEqual(standalone);
 });
 
 test("an unbound report is never rewritten, even if its text looks like a Worker report", async () => {
   const f = await dependencyResultCompactionFixture();
-  const handoff = createSuperResultHandoffProjection(f.head, f.call, undefined, () => undefined);
+  const handoff = createSuperResultHandoffProjection(f.head, f.call, () => undefined);
   const report = f.sidecar.sources.find(s => s.sourceRef === "dependency-result:" + f.selected.resultRef)!;
   expect(f.selected.workerReportBinding).toBeUndefined();
   expect(handoff.forCompaction(f.sidecar.sources)(report)).toBe(report);

@@ -7,7 +7,6 @@ test.each([
   "supervisor",
   "delegated.worker",
   "delegated.planner",
-  "delegated.reviewer",
 ])("only the frozen registered SUPER authority enables %s", (contract) => {
   expect(hasSuperContextContract(authority, contract)).toBe(true);
   expect(
@@ -46,6 +45,7 @@ test.each([
   "worker",
   "planner",
   "reviewer",
+  "delegated.reviewer",
   "direct.planner_advisory",
   "direct.auditor_advisory",
   "execution-agent",

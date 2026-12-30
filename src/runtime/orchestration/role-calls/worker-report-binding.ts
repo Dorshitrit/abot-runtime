@@ -29,7 +29,7 @@ type OwnObservationView = Readonly<{
   executionId: string; invocationAttempt: number; capabilityId: string; declaredEffect?: string; fingerprint: string;
   outcome: "succeeded" | "failed";
 }>;
-type OwnCheckpointView = Readonly<{
+type CheckpointView = Readonly<{
   scopeId: string;
   sourceRevision: number;
   digests: ReadonlyMap<string, SemanticCompactionDigest>;
@@ -41,14 +41,17 @@ type Report = Readonly<{
   rows: readonly ReportDependency[];
   references: readonly WorkerReportDependencyReference[];
   ownObservations: readonly OwnObservationView[];
-  ownCheckpoint?: OwnCheckpointView;
+  ownCheckpoint?: CheckpointView;
+  coveredCheckpoint?: CheckpointView;
 }>;
 
 const issued = new WeakMap<WorkerReportBinding, string>();
 const parsed = new WeakMap<WorkerReportBinding, { summary: string; report: Report }>();
 const hashes = new WeakMap<RoleCallResult, string>();
 const verifiedObservations = new WeakMap<RoleCallResult, ReadonlyMap<string, string>>();
-const verifiedCheckpoints = new WeakMap<RoleCallResult, { requestId: string; checkpoint: OwnCheckpointView }>();
+type VerifiedCheckpoint = { requestId: string; checkpoint: CheckpointView };
+const verifiedCheckpoints = new WeakMap<RoleCallResult, VerifiedCheckpoint>();
+const verifiedCoverage = new WeakMap<RoleCallResult, VerifiedCheckpoint>();
 
 export function workerReportSummaryFingerprint(summary: string): string {
   return "sha256:" + createHash("sha256").update(summary).digest("hex");
@@ -121,6 +124,9 @@ export function isWorkerReportBindingValid(
     if (!hasOwnCheckpoint && !report.references.length && !report.ownObservations.length) return false;
     if (report.ownObservations.length && Object.isFrozen(result) && !verifiedObservations.has(result))
       verifiedObservations.set(result, new Map(report.ownObservations.map(view => [view.executionId, view.fingerprint])));
+    // Coverage alone never issues a binding or establishes execution ownership.
+    if (report.coveredCheckpoint && Object.isFrozen(result) && !verifiedCoverage.has(result))
+      verifiedCoverage.set(result, { requestId: state.requestId, checkpoint: report.coveredCheckpoint });
     if (!cached && Object.isFrozen(binding)) parsed.set(binding, { summary: result.summary, report });
     return true;
   } catch {
@@ -140,6 +146,13 @@ export function workerReportResultFingerprint(result: RoleCallResult): string {
   return value;
 }
 
+/** Only the producer's verified observation or checkpoint can establish ownership.
+ * Dependency coverage and result-shaped copies do not qualify. */
+export function workerReportOwnsExecution(result: RoleCallResult, executionId: string): boolean {
+  return verifiedObservations.get(result)?.has(executionId) === true ||
+    verifiedCheckpoints.get(result)?.checkpoint.digests.has(executionId) === true;
+}
+
 /** A marked result must have passed ledger admission or restore. A result-shaped copy has no authority. */
 export function workerReportContainsObservation(result: RoleCallResult, observation: unknown): boolean {
   const index = verifiedObservations.get(result);
@@ -152,7 +165,20 @@ export function workerReportContainsObservation(result: RoleCallResult, observat
 export function workerReportContainsCheckpointDigest(
   result: RoleCallResult, checkpoint: Record<string, unknown>, digest: Record<string, unknown>,
 ): boolean {
-  const verified = verifiedCheckpoints.get(result);
+  return matchesCheckpoint(verifiedCheckpoints.get(result), result, checkpoint, digest);
+}
+
+/** A visible copy only. The consumer must independently prove inherited execution lineage. */
+export function workerReportDisplaysCheckpointDigest(
+  result: RoleCallResult, checkpoint: Record<string, unknown>, digest: Record<string, unknown>,
+): boolean {
+  return matchesCheckpoint(verifiedCoverage.get(result), result, checkpoint, digest);
+}
+
+function matchesCheckpoint(
+  verified: VerifiedCheckpoint | undefined, result: RoleCallResult,
+  checkpoint: Record<string, unknown>, digest: Record<string, unknown>,
+): boolean {
   if (!verified || checkpoint.requestId !== verified.requestId || checkpoint.callId !== result.producerCallId ||
       checkpoint.kind !== "runtime_semantic_compaction_checkpoint_v2" || checkpoint.roleId !== "worker" ||
       checkpoint.scopeId !== verified.checkpoint.scopeId || checkpoint.sourceRevision !== verified.checkpoint.sourceRevision ||
@@ -161,7 +187,7 @@ export function workerReportContainsCheckpointDigest(
   return isDeepStrictEqual(verified.checkpoint.digests.get(digest.sourceRef), digest);
 }
 
-function bindOwnCheckpoint(state: RoleCallState, result: RoleCallResult, checkpoint: OwnCheckpointView): boolean {
+function bindOwnCheckpoint(state: RoleCallState, result: RoleCallResult, checkpoint: CheckpointView): boolean {
   const previous = verifiedCheckpoints.get(result);
   if (previous) return previous.requestId === state.requestId;
   const digests = new Map<string, SemanticCompactionDigest>();
@@ -197,7 +223,7 @@ function readOwnObservations(report: Record<string, unknown>, results: readonly 
   return views;
 }
 
-function readOwnCheckpoint(report: Record<string, unknown>, checkpoint: unknown): OwnCheckpointView | undefined {
+function readCheckpoint(report: Record<string, unknown>, checkpoint: unknown): Pick<Report, "ownCheckpoint" | "coveredCheckpoint"> {
   if (!isRecord(checkpoint) || typeof report.sourceRevision !== "number" || typeof report.callId !== "string" ||
       checkpoint.callId !== report.callId || typeof checkpoint.scopeId !== "string" ||
       checkpoint.kind !== "runtime_semantic_compaction_checkpoint_v2" || checkpoint.roleId !== "worker" ||
@@ -205,19 +231,29 @@ function readOwnCheckpoint(report: Record<string, unknown>, checkpoint: unknown)
       !isDeepStrictEqual(checkpoint.evidenceScope, SEMANTIC_COMPACTION_EVIDENCE_SCOPE) ||
       typeof checkpoint.checkpointSourceRevision !== "number" || !Number.isSafeInteger(checkpoint.checkpointSourceRevision) ||
       checkpoint.checkpointSourceRevision < 0 || checkpoint.checkpointSourceRevision > report.sourceRevision ||
-      !Array.isArray(checkpoint.coveredSources) || !Array.isArray(checkpoint.coveredResults)) return undefined;
+      !Array.isArray(checkpoint.coveredSources) || !Array.isArray(checkpoint.coveredResults)) return {};
   const receipts = new Map(checkpoint.coveredResults.filter((row: unknown) =>
     isRecord(row) && row.callId === report.callId && row.summaryProjection === undefined && row.supersededByExecutionIds === undefined)
     .map((row: Record<string, unknown>) => [row.executionId, row.sourceFingerprint] as const));
   const digests = new Map<string, SemanticCompactionDigest>();
+  const covered = new Map<string, SemanticCompactionDigest>();
+  let unique = true;
   for (const row of checkpoint.coveredSources) {
     if (!isRecord(row) || !exactKeys(row, ["sourceRef", "sourceFingerprint", "digest"]) ||
         typeof row.sourceRef !== "string" || !isSemanticCompactionSha256Fingerprint(row.sourceFingerprint) ||
-        receipts.get(row.sourceRef) !== row.sourceFingerprint || typeof row.digest !== "string" || !row.digest.trim()) continue;
-    if (digests.has(row.sourceRef)) return undefined;
-    digests.set(row.sourceRef, { sourceRef: row.sourceRef, sourceFingerprint: row.sourceFingerprint, digest: row.digest });
+        typeof row.digest !== "string" || !row.digest.trim()) continue;
+    const digest = { sourceRef: row.sourceRef, sourceFingerprint: row.sourceFingerprint, digest: row.digest };
+    if (covered.has(row.sourceRef)) unique = false;
+    covered.set(row.sourceRef, digest);
+    if (receipts.get(row.sourceRef) !== row.sourceFingerprint) continue;
+    if (digests.has(row.sourceRef)) return {};
+    digests.set(row.sourceRef, digest);
   }
-  return digests.size ? { scopeId: checkpoint.scopeId, sourceRevision: checkpoint.checkpointSourceRevision, digests } : undefined;
+  const identity = { scopeId: checkpoint.scopeId, sourceRevision: checkpoint.checkpointSourceRevision };
+  return {
+    ownCheckpoint: digests.size ? { ...identity, digests } : undefined,
+    coveredCheckpoint: unique && covered.size > digests.size ? { ...identity, digests: covered } : undefined,
+  };
 }
 
 function readReport(summary: string): Report {
@@ -260,5 +296,5 @@ function readReport(summary: string): Report {
     ? { results: capsule.results, checkpoint: capsule.semanticCheckpoint } : undefined;
   return { callId: report.callId, parentCallId: report.parentCallId, invocationAttempt: report.invocationAttempt,
     rows, references: Object.freeze([...all.values()]), ownObservations: toolResults ? readOwnObservations(report, toolResults.results) : [],
-    ownCheckpoint: readOwnCheckpoint(report, toolResults?.checkpoint) };
+    ...readCheckpoint(report, toolResults?.checkpoint) };
 }

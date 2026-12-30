@@ -1,5 +1,14 @@
 import { describe, expect, test, vi } from "vitest";
 
+import {
+  captureRoleCallLedgerCheckpoint,
+  restoreRoleCallLedgerCheckpoint,
+} from "../orchestration/role-calls/checkpoint.js";
+import { buildWorkerDecisionInput } from "../steps/worker-decision/input.js";
+import {
+  createWorkerDecisionModelPolicy,
+  createWorkerDecisionRunnerConfig,
+} from "./support/worker-decision-model-fixture.js";
 import { MODEL_STEPS } from "../../shared/model-steps.js";
 import {
   buildCompactedRequestToolResultsMessage,
@@ -22,6 +31,8 @@ import {
 } from "../orchestration/role-calls/index.js";
 import {
   createWorkerCapabilityBinding,
+  projectWorkerCapabilityAssignmentProvenance,
+  projectWorkerPayloadRequestSourceProjection,
   EMPTY_WORKER_CAPABILITY_CONTROLS_SCHEMA,
   workerCapabilityContextCompactionScopeId,
   WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS,
@@ -172,6 +183,110 @@ describe("Planner-owned Worker tool-result scope", () => {
     ).toBe(false);
   });
 });
+
+test("Supervisor plan scope survives a parked capability without narrowing ordinary Workers", async () => {
+  let ledger = createLedger();
+  await commit(ledger, { authority: "runtime", type: "create_root" });
+  const worker = {
+    authority: "active_role", type: "open_child", callerCallId: "call-1",
+    roleId: "worker", workerSteeringVersion: 0,
+    workerCapabilityScope: { catalogGroupIds: ["read"] },
+    objective: "Read the assigned source.",
+  };
+  const returned = {
+    authority: "runtime", type: "return_child", callerCallId: "call-1",
+    outcome: "completed", summary: "The source was read.",
+  };
+  const prompt = "USER_REQUEST_PRIVATE_TO_DIRECT_WORKER";
+  await commit(ledger, worker);
+  expect(JSON.stringify(workerInput(ledger, prompt).context.messages)).toContain(prompt);
+  await settleCapability(ledger, {
+    callId: "call-2", capabilityId: "example.read", effect: "observation", summary: "Prior evidence.",
+  });
+  await commit(ledger, { ...returned, childCallId: "call-2" });
+  await commit(ledger, {
+    ...worker, dependencyResultRefs: ["result-1"],
+    plannerPlan: {
+      mode: "declare", selectedItemIndexes: [0],
+      plan: {
+        summary: "Read another source.",
+        items: [{ title: "Read", objective: worker.objective, workerCapabilityScope: worker.workerCapabilityScope }],
+      },
+    },
+  });
+  const planned = workerInput(ledger, prompt);
+  expect(JSON.stringify(planned.context.messages)).not.toContain(prompt);
+  expect(planned.availableCapabilityIds).toEqual(["example.read"]);
+  expect(planned.dependencyResults.map((row) => row.resultRef)).toEqual(["result-1"]);
+  expect(planned.resultAuthorSource.requestToolResults).toMatchObject({
+    scope: { kind: "call", callId: "call-3" }, results: [],
+  });
+  const assignment = planned.resultAuthorSource.assignmentProvenance;
+  expect(assignment).toMatchObject({
+    plannerCallId: "call-1", workerCallId: "call-3", itemId: "plan-call-1-item-1",
+  });
+  const head = await commit(ledger, {
+    authority: "active_role", type: "begin_capability_execution", callId: "call-3", invocationAttempt: 1,
+    capabilityId: "example.read", declaredEffect: "observation", intent: worker.objective, controlsJson: "{}",
+  });
+  ledger = restoreRoleCallLedgerCheckpoint(
+    JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(ledger))),
+    { requestId: head.state.requestId, policy: head.policy },
+  );
+  const restored = ledger.current();
+  const call = restored.state.calls.find((frame) => frame.callId === "call-3")!;
+  const receipt = projectWorkerCapabilityAssignmentProvenance({ head: restored, call });
+  expect(receipt?.itemId).toBe(assignment?.itemId);
+  expect(projectWorkerPayloadRequestSourceProjection(receipt, call, restored.state.requestId)).toBe("assignment_only");
+  expect(() => projectWorkerPayloadRequestSourceProjection(assignment, call, restored.state.requestId)).toThrow();
+  await commit(ledger, {
+    authority: "runtime", type: "settle_capability_execution", callId: call.callId,
+    executionId: "capability-execution-2", outcome: "succeeded", summary: "Current evidence.",
+    exactResult: {
+      kind: "generic_capability_result_v1", authority: "capability_adapter", status: "executed", ok: true,
+      payload: { summary: "Current evidence." },
+    },
+  });
+  const resumed = workerInput(ledger, prompt);
+  expect(JSON.stringify(resumed.context.messages)).not.toContain(prompt);
+  expect(resumed.resultAuthorSource.requestToolResults.results.map((row) => row.executionId))
+    .toEqual(["capability-execution-2"]);
+  await commit(ledger, { ...returned, childCallId: "call-3" });
+  await commit(ledger, { ...worker, dependencyResultRefs: ["result-1", "result-2"] });
+  const direct = workerInput(ledger, prompt);
+  expect(JSON.stringify(direct.context.messages)).toContain(prompt);
+  expect(direct.resultAuthorSource.assignmentProvenance).toBeUndefined();
+  expect(direct.resultAuthorSource.requestToolResults.scope).toBeUndefined();
+  expect(direct.resultAuthorSource.requestToolResults.results).toHaveLength(2);
+});
+
+function workerInput(ledger: RoleCallLedger, prompt: string) {
+  const head = ledger.current();
+  const requestId = head.state.requestId;
+  const call = head.state.calls.find((frame) => frame.callId === head.state.activeCallId)!;
+  const binding = createWorkerCapabilityBinding({
+    requestId, call, ledger, context: {},
+    adapters: (["read", "write"] as const).map((group) => ({
+      descriptor: {
+        capabilityId: "example." + group,
+        summary: "Perform a bounded operation.",
+        catalogGroups: [group],
+        controls: EMPTY_WORKER_CAPABILITY_CONTROLS_SCHEMA,
+      },
+      execute: async () => { throw new Error("Unexpected execution"); },
+    })),
+  });
+  return buildWorkerDecisionInput({
+    requestId, prompt, historyMessages: [], agentMode: "reasoning",
+    runnerConfig: createWorkerDecisionRunnerConfig(),
+    modelPolicy: createWorkerDecisionModelPolicy(32_000, true),
+  }, {
+    call, capabilitySource: { ledger, head, binding },
+    requestToolResults: projectRequestToolResults({
+      ledger, head, callId: call.callId, modelStep: MODEL_STEPS.WORKER_DECISION,
+    }),
+  });
+}
 
 function compactionCheckpoint(
   visibleResult: Readonly<Record<string, unknown>>,

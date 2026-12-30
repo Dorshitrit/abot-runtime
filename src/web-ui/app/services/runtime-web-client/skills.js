@@ -9,6 +9,10 @@ export function createSkillRequests({ requestApi, getEnvironmentId, getConfig })
   const identity = (id) => `/${encodeURIComponent(id)}`;
   return {
     supportsSkills,
+    listBuiltinSkills: (environmentId = getEnvironmentId()) => request("/builtin", environmentId),
+    readBuiltinSkill: (id, environmentId = getEnvironmentId()) => request(`/builtin${identity(id)}`, environmentId),
+    setBuiltinSkillEnabled: (id, enabled, expectedRevision, environmentId = getEnvironmentId()) =>
+      request(`/builtin${identity(id)}`, environmentId, { method: "PATCH", body: JSON.stringify({ expectedRevision, enabled }) }),
     createPersonalSkill: ({ name, description, content }, environmentId = getEnvironmentId()) =>
       request("", environmentId, { method: "POST", body: JSON.stringify({ name, description, content }) }),
     listPersonalSkills: (environmentId = getEnvironmentId()) => request("", environmentId),

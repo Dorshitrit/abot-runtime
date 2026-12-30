@@ -36,12 +36,32 @@ async function local(start: PluginCommandSandbox["start"]) {
   return { command: handlers.system_command!, nativeTarget, hostRun, paths, stateDir };
 }
 
+test.each([
+  { stdout: "first stdout line\n" + "א".repeat(2_100), stderr: "first stderr line\n🚀", exitCode: 7 },
+  { stdout: "", stderr: "", exitCode: 0 },
+])("local command output is stored once, with field lengths in the receipt (exit $exitCode)", async ({stdout, stderr, exitCode}) => {
+  const f = await local(async () => ({
+    ...resultProcess({ exitCode }), stdout: Readable.from([stdout]), stderr: Readable.from([stderr]),
+  }));
+  const result = await f.command(params);
+  expect(result).toMatchObject({ ok: exitCode === 0, exitCode, stdout, stderr,
+    data: { summaryOmittedChars: { stdout: stdout.length, stderr: stderr.length }, outputTruncated: false,
+      outputCapture: { complete: true, stdoutBytes: Buffer.byteLength(stdout), stderrBytes: Buffer.byteLength(stderr) } } });
+  if (exitCode) expect(result.errorCode).toBe("system_command_failed");
+  expect(result.content).not.toContain("first stdout line");
+  expect(result.content).not.toContain("first stderr line");
+  expect(result.content).toMatch(new RegExp(`stdout[^0-9]*${stdout.length}\\b`, "i"));
+  expect(result.content).toMatch(new RegExp(`stderr[^0-9]*${stderr.length}\\b`, "i"));
+});
+
 test("a local sandboxed command bypasses the host shell, host cwd check and elevation, retains streams and the staged result", async () => {
   const start = vi.fn<PluginCommandSandbox["start"]>(async () => resultProcess({ exitCode: 0, appliedFiles: 1, changeSetId: "stage-1" }));
   const f = await local(start);
   const receipt = await f.command({ ...params, cwd: "project-subdirectory", timeout_ms: 2500 }, { runtimePathResolver: f.paths });
   expect(receipt).toMatchObject({ ok: true, stdout: "command output", stderr: "diagnostics", exitCode: 0,
     data: { appliedFiles: 1, changeSetId: "stage-1", outputCapture: { complete: true, stdoutBytes: 14 } } });
+  expect(receipt.content).not.toContain(receipt.stdout!);
+  expect(receipt.content).not.toContain(receipt.stderr!);
   expect(receipt.change?.content).toContain("ABot wrote 1 file");
   expect(receipt.content).not.toContain("ABot wrote 1 file");
   expect(receipt.data?.eventMeta).toMatchObject({sandboxFiles: {source: "local", changeSetId: "stage-1"}});
@@ -64,6 +84,27 @@ test("SYSTEM reports an untouched original separately from an unconfirmed write 
   expect(receipt.change?.content).toContain('awaiting review and has not been applied to the project ("stale.txt")');
   expect(receipt.change?.content).toContain('could not confirm the write outcome for 1 file change ("maybe.txt")');
   expect(receipt.data).not.toHaveProperty("mutationEvidence");
+});
+
+test.each([
+  ["sandbox_sync_original_changed", "changed while the command ran"],
+  ["sandbox_sync_checkpoint_limit", "1 MiB per file or 16 MiB per command"],
+  ["sandbox_sync_checkpoint_unavailable", "could not save a complete restore point"],
+  ["sandbox_sync_publication_changed", "earlier changes"],
+] as const)("SYSTEM reports the safe work folder failure for %s", async (code, reason) => {
+  const f = await local(async () => {
+    const child = resultProcess();
+    const completion = new Promise<never>((_, reject) => child.stderr.once("end", () =>
+      reject(new Error(code, {cause: "private path"}))));
+    return {...child, completion};
+  });
+  const receipt = await f.command(params);
+  expect(receipt).toMatchObject({ok: false, errorCode: "system_output_failed", stdout: "command output", stderr: "diagnostics",
+    data: {processStatus: "output_failed", outputCapture: {complete: true}}});
+  for (const text of [receipt.content, receipt.error]) expect(text).toContain(reason);
+  expect(receipt.change).toBeUndefined();
+  expect(JSON.stringify(receipt)).not.toMatch(/private path|sandbox_sync_/u);
+  expect(f.hostRun).not.toHaveBeenCalled();
 });
 
 test("SYSTEM keeps the write receipt when the output does not fit delivery", async () => {
@@ -177,6 +218,8 @@ test("Companion admits only the empty workspace, keeps its protected transfer, a
     expect(receipt.data).not.toHaveProperty("appliedFiles");
     expect(receipt.data).not.toHaveProperty("mutationEvidence");
     const transfer = readSystemOutputTransfer(receipt.data!.outputTransfer);
+    const stored = JSON.parse(await readFile(join(root, "command-output", transfer.id, "receipt.json"), "utf8"));
+    expect(stored).toMatchObject({ stdoutSha256: transfer.stdoutSha256, stderrSha256: transfer.stderrSha256 });
     const chunk = await read!({ captureId: transfer.id, stream: "stdout", offset: 0 });
     expect(Buffer.from(chunk.data!.bytes as string, "base64").toString()).toBe("command output");
     expect(start).toHaveBeenCalledOnce();

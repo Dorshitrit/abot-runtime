@@ -332,3 +332,59 @@ test("deleted project conversations use general-list move controls without rewri
   expect(f.ids()).toEqual(["ordinary", "child"]);
   expect(f.state.sessions[0]?.projectId).toBe("project");
 });
+
+test("collapsing a section survives rerender without hiding search matches or changing saved order", () => {
+  const f = fixture([
+    { id: "pin", title: "match" }, { id: "child", title: "match", projectId: "project" },
+    { id: "other", title: "match" },
+  ], ["pin"]);
+  const toggle = (key: string) => f.root.querySelector("#session-section-" + key)!;
+  const pinned = toggle("pinned");
+  pinned.dispatch("click");
+  toggle("projects").dispatch("click");
+  f.controller.render();
+  expect(toggle("pinned")).toBe(pinned);
+  expect(f.ids()).toEqual(["other"]);
+  expect(toggle("pinned").getAttribute("aria-expanded")).toBe("false");
+  f.state.sessionQuery = "match";
+  f.controller.render();
+  expect(f.ids()).toEqual(["pin", "child", "other"]);
+  toggle("results").dispatch("click");
+  f.state.sessionQuery = "mat";
+  f.controller.render();
+  expect(f.ids()).toEqual(["pin", "child", "other"]);
+  f.state.sessionQuery = "";
+  f.controller.render();
+  expect(f.ids()).toEqual(["other"]);
+  f.setEnvironment("dev");
+  expect(f.ids()).toEqual(["pin", "child", "other"]);
+  expect(f.saved.setItem).not.toHaveBeenCalled();
+});
+
+test("a cross-day manual move keeps the requested order and returns to date headings when reversed", async () => {
+  const now = Date.now();
+  const sessions = [{ id: "today", updatedAt: now }, { id: "old", updatedAt: now - 10 * 86400000 }];
+  const f = fixture(sessions);
+  expect(f.root.querySelector("#session-section-today")!.textContent).toBe("Today");
+  expect(f.root.querySelector("#session-section-older")!.textContent).toBe("Older");
+  f.row("old").querySelector(".move-up-action")!.dispatch("click");
+  await settle();
+  expect(f.ids()).toEqual(["old", "today"]);
+  expect(f.root.querySelector("#session-section-conversations")!.textContent).toBe("Conversations");
+  f.row("old").querySelector(".move-down-action")!.dispatch("click");
+  await settle();
+  expect(f.ids()).toEqual(["today", "old"]);
+  expect(f.root.querySelector("#session-section-today")).not.toBeNull();
+});
+
+test("searching a project name keeps creation and project actions without an empty disclosure or duplicate conversations", () => {
+  const f = fixture([{ id: "child", title: "Project tasks", projectId: "project" }]);
+  f.state.sessionQuery = "project";
+  f.controller.render();
+  const header = f.root.querySelector(".project-session-group")!;
+  expect(header.querySelector(".project-group-title")!.textContent).toBe("Project");
+  expect(header.querySelector(".project-group-toggle")!.getAttribute("aria-expanded")).toBeNull();
+  expect(header.querySelector(".project-group-new")).not.toBeNull();
+  expect(header.querySelector(".project-group-actions")).not.toBeNull();
+  expect(f.ids()).toEqual(["child"]);
+});

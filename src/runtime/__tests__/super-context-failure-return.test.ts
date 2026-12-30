@@ -8,7 +8,6 @@ import {
 } from "../orchestration/role-executors/index.js";
 import type { RequestExecutionScope } from "../request/execution-scope.js";
 import { containSuperContextFailures } from "../request/super-context-failure-executor.js";
-import { composeRoleCallPlanChildObjective } from "../orchestration/role-calls/index.js";
 import { projectSuperCompactedRequestToolResults } from "../context/super-request-tool-results-checkpoint.js";
 import {
   buildRequestToolResultsMessage,
@@ -221,47 +220,21 @@ test("cancellation takes precedence over an owned context failure", async () => 
   await expect(running).rejects.toBe(cancelled);
 });
 
-test("H2: nested Planner returns a failed Worker through each canonical parent", async () => {
+test("a planned Worker context failure blocks its item and returns to the Supervisor", async () => {
   const ledger = await createRootInvalidOutputLedger();
   const request = createRootInvalidOutputRequest(
     vi.fn(),
     "supervisor-worker-v1",
     { contextCompactionStore: createRequestContextCompactionStore() },
   );
-  const items = [{ title: "Inspect", objective: "Inspect bounded evidence." }];
+  const item = { title: "Inspect", objective: "Inspect bounded evidence.", workerCapabilityScope: null };
   const worker: RoleExecutor<RequestExecutionScope> = {
     roleId: "worker",
     async execute(input) {
       throw ownedFailure(input);
     },
   };
-  const planner: RoleExecutor<RequestExecutionScope> = {
-    roleId: "planner",
-    async execute(input) {
-      if (input.continuation?.kind === "role_child") {
-        expect(input.ledger.current().state.results.at(-1)?.outcome).toBe(
-          "failed",
-        );
-        return {
-          kind: "terminal",
-          outcome: "failed",
-          summary: "The bounded inspection could not finish.",
-        };
-      }
-      return {
-        kind: "invoke_role",
-        roleId: "worker",
-        objective: composeRoleCallPlanChildObjective(items, 8192)!,
-        plannerPlan: {
-          mode: "declare",
-          plan: { summary: "Inspect evidence.", items },
-          selectedItemIndexes: [0],
-        },
-      };
-    },
-  };
   const registry = createRoleExecutorRegistry([
-    containSuperContextFailures(planner, "delegated.planner"),
     containSuperContextFailures(worker, "delegated.worker"),
   ]);
   const head = ledger.current();
@@ -271,20 +244,21 @@ test("H2: nested Planner returns a failed Worker through each canonical parent",
     ledger,
     expectedHead: head,
     callerCall: head.state.calls[0]!,
-    roleId: "planner",
-    objective: "Inspect evidence.",
+    roleId: "worker",
+    objective: item.objective,
+    workerSteeringVersion: 0,
+    plannerPlan: {
+      mode: "declare", plan: { summary: "Inspect evidence.", items: [item] }, selectedItemIndexes: [0],
+    },
     workingDirectory: ".",
     turnCount: 1,
   });
   expect(returned.execution.outcome).toBe("failed");
-  expect(
-    ledger
-      .current()
-      .state.results.map((result) => [result.producerCallId, result.outcome]),
-  ).toEqual([
-    ["call-3", "failed"],
-    ["call-2", "failed"],
-  ]);
+  expect(ledger.current().state.results).toMatchObject([{ producerCallId: "call-2", outcome: "failed" }]);
+  expect(ledger.current().state.plans).toMatchObject([{
+    definition: { plannerCallId: "call-1" },
+    itemStates: [{ childCallId: "call-2", status: "blocked" }],
+  }]);
   expect(ledger.current().state.activeCallId).toBe("call-1");
   expect(ledger.current().state.capabilityExecutions).toHaveLength(0);
   expect(request.modelGatewayClient.invoke).not.toHaveBeenCalled();

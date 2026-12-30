@@ -5,10 +5,17 @@ import { COLOR_PALETTES } from "./lib/color-palettes.js";
 export function createAppearanceFeature({ mount, storage }) {
   if (!mount) return;
   const doc = mount.ownerDocument;
+  const toggle = doc.querySelector("[data-rail-toggle]");
   let view;
   const controller = createAppearanceController({
     storage,
-    applyNavigationMode(mode) { doc.documentElement.dataset.navigation = mode; },
+    applyNavigationMode(mode) {
+      doc.documentElement.dataset.navigation = mode;
+      if (!toggle) return;
+      toggle.title = mode === "icons" ? "Expand sidebar" : "Collapse sidebar";
+      toggle.setAttribute("aria-label", toggle.title);
+      toggle.setAttribute("aria-expanded", String(mode !== "icons"));
+    },
     applyPalette(id) {
       doc.documentElement.dataset.palette = id;
       const theme = doc.querySelector('meta[name="theme-color"]');
@@ -24,5 +31,12 @@ export function createAppearanceFeature({ mount, storage }) {
     onSave: () => { void controller.save(); },
     onClose: () => controller.close(),
   });
-  return { destroy() { controller.destroy(); view.destroy(); } };
+  toggle?.addEventListener("click", controller.toggleNavigationMode);
+  return {
+    destroy() {
+      toggle?.removeEventListener("click", controller.toggleNavigationMode);
+      controller.destroy();
+      view.destroy();
+    },
+  };
 }

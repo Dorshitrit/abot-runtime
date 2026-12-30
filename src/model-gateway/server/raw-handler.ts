@@ -8,7 +8,7 @@ import type {
 } from "./contracts.js";
 import { respondToGatewayHandlerError } from "./errors.js";
 import { sendJson, sendText } from "./http-response.js";
-import { sendProviderError } from "./provider-error-response.js";
+import { onProviderInvocationFailure, sendProviderError } from "./provider-error-response.js";
 import {
   applyConfiguredModelPolicy,
   emitResolvedModelInvocation,
@@ -75,7 +75,7 @@ export function createRawHandler(options: ModelGatewayHandlerOptions = {}) {
           fetchImpl,
           abortSignal,
         }),
-      });
+      }).catch(onProviderInvocationFailure(response, effectiveRequestBody, providerAdapter.type, abortSignal));
       if (abortSignal.aborted) {
         return;
       }

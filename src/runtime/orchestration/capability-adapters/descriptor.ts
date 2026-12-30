@@ -38,6 +38,7 @@ export function normalizeCapabilityDescriptor(
   const partition = partitionWorkerCapabilityControlsSchema(
     controls.value,
     descriptor.selectionControlIds,
+    descriptor.repairControlIds,
   );
   if (!partition.ok) return failure(`descriptor_${partition.issueCode}`);
   try {
@@ -54,6 +55,7 @@ export function normalizeCapabilityDescriptor(
       ...descriptor,
       summary: descriptor.summary.trim(),
       controls: controls.value,
+      ...(partition.value.repairControlIds ? { repairControlIds: partition.value.repairControlIds } : {}),
       ...(partition.value.selectionControlIds.length > 0
         ? { selectionControlIds: partition.value.selectionControlIds }
         : {}),

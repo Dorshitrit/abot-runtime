@@ -3,12 +3,13 @@ import type { ToolRegistry } from "../ports.js";
 import { WORKER_CAPABILITY_COUNT_MAX } from "../orchestration/worker-capabilities/contracts.js";
 import { createConfiguredToolRegistry } from "./configured-tool-registry.js";
 import { discoverToolOperations } from "./tool-operation-discovery.js";
-import type { ToolContextReference } from "./tool-availability.js";
+import type { ToolAvailabilitySource, ToolContextReference } from "./tool-availability.js";
 
 /** A native addition scoped to this request. Discovery remains subject to the effective catalog. */
 export type RequestToolExtension = Readonly<{
   module: ToolModuleDeclaration;
   automatic?: true;
+  controlsReference?: ToolAvailabilitySource["getControlsReference"];
   reference?(selected?: readonly string[]): Promise<ToolContextReference | undefined>;
 }>;
 

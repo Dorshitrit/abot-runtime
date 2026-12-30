@@ -3,6 +3,8 @@ import {
   projectSandboxWriteReceipt,
   type ResultContent,
   type ToolImplementationOutput,
+  type ToolProcessOutputData,
+  type ToolProcessStreamBounds,
   type ToolResultBudget,
 } from "../../../src/plugin-sdk/index.js";
 import {
@@ -17,7 +19,6 @@ import type {
   ExecFilesystemDelta,
   ExecProcessSnapshot,
   ExecStreamSnapshot,
-  ExecStreamMetadata,
   PendingExecExecution,
 } from "./types.js";
 
@@ -35,7 +36,7 @@ function streamReceipt(
 
 function renderedOutput(lines: readonly string[]): Readonly<{
   content: string;
-  metadata: ExecStreamMetadata;
+  metadata: ToolProcessStreamBounds;
 }> {
   const content = lines.join("\n");
   return Object.freeze({
@@ -51,7 +52,7 @@ function renderedOutput(lines: readonly string[]): Readonly<{
 
 function outputBoundsData(
   snapshot: ExecProcessSnapshot,
-  rendered: ExecStreamMetadata,
+  rendered: ToolProcessStreamBounds,
 ) {
   return Object.freeze({
     maxChars: null,
@@ -62,18 +63,20 @@ function outputBoundsData(
 }
 
 export function runningResult(
+  operation: "exec" | "exec_wait",
   snapshot: ExecProcessSnapshot,
   execution: PendingExecExecution,
   resultBudget?: ToolResultBudget,
 ): ToolImplementationOutput {
   const nextCursor = snapshot.nextCursor ?? 1;
+  const phase = snapshot.queued ? "queued" : "running";
   const waitSearchHint =
     "If wait_for_process is not currently selectable, search for it by its exact name.";
   const rendered = renderedOutput(
     [
       `Command: ${execution.commandPreview}`,
       `CWD: ${execution.cwd.logicalPath}`,
-      "Process status: running",
+      `Process status: ${phase}`,
       `Process ID: ${snapshot.processId}`,
       `Next cursor: ${nextCursor}`,
       "STDOUT since the previous observation:",
@@ -88,16 +91,18 @@ export function runningResult(
   return deliverPluginTextResult({
     ok: false,
     errorCode: "exec_process_running",
-    error: `The command is still running. Continue it with the wait_for_process operation, using the returned process ID and cursor, not with execute_command. ${waitSearchHint}`,
+    error: `The command is still ${phase}. Continue it with wait_for_process (process_id=${snapshot.processId}, cursor=${nextCursor}). Do not restart it. ${waitSearchHint}`,
     content: rendered.content,
     stdout: snapshot.stdout.text,
     stderr: snapshot.stderr.text,
     data: {
+      // Reusing the launch starts another command. A wait just advances the cursor.
+      ...(operation === "exec" ? { controlRepair: "unavailable" } : {}),
       processId: snapshot.processId,
-      processStatus: "running",
+      processStatus: phase,
       nextCursor,
       outputBounds: outputBoundsData(snapshot, rendered.metadata),
-    },
+    } satisfies ToolProcessOutputData,
   }, EXEC_CONTEXT_TEXT_FIELDS, resultBudget);
 }
 
@@ -166,6 +171,23 @@ export function execSandboxWriteReceipt(snapshot: ExecProcessSnapshot) {
   return { data: writes.data, change, directoriesChanged };
 }
 
+// A repair reuses the original command. Only an ordinary failed exit with
+// a complete observation and no changes is a candidate for that shortcut.
+function canRepairFailedCommand(
+  snapshot: ExecProcessSnapshot,
+  execution: PendingExecExecution,
+  filesystemDelta: ExecFilesystemDelta | null,
+): boolean {
+  if (snapshot.terminationReason !== "completed" || (snapshot.exitCode ?? -1) <= 0) return false;
+  if (!execution.sandboxed) {
+    return filesystemDelta?.observation.complete === true && !filesystemDelta.observedStateChange;
+  }
+  const workspace = snapshot.workspace;
+  return !!workspace && !workspace.temporary && !workspace.directoriesChanged &&
+    !workspace.fileReceiptId && !workspace.remainingChanges && workspace.excludedOutputs === 0 &&
+    !snapshot.appliedFiles && !snapshot.changeSetId && !snapshot.sandboxWritebackWithheld;
+}
+
 export async function finalizeExecResult(params: {
   snapshot: ExecProcessSnapshot;
   execution: PendingExecExecution;
@@ -196,21 +218,19 @@ export async function finalizeExecResult(params: {
   const ok = exitCode === 0 || cancellationIsSuccess;
   const inconclusiveSuccess =
     exitCode === 0 && !commandHasData && !observedStateChange && !writes?.data.changeSetId;
+  const succeeded = ok && (!inconclusiveSuccess || cancellationIsSuccess);
   const actions = filesystemDelta?.actions ?? [];
-  const resultSummary = cancellationIsSuccess
-    ? "Result summary: the running command was cancelled."
-    : inconclusiveSuccess
-      ? execution.sandboxed
-        ? "Result summary: the sandbox command completed without output or a file receipt."
-        : "Result summary: the command completed without observable output or filesystem change. Inspect a concrete target or use a dedicated creation capability."
-      : "";
+  const processStatus = snapshot.terminationReason ?? "completed";
+  // Keep the actual exit code for callers checking process status. A silent
+  // exit alone supplies no evidence that an intended change took effect.
+  const effectSummary = "Effect unverified. No output or filesystem change was confirmed. Check the target before reporting or repeating a change.";
   const rendered = renderedOutput(
     [
+      ...(inconclusiveSuccess ? [effectSummary] : []),
       `Command: ${execution.commandPreview}`,
       `CWD: ${execution.cwd.logicalPath}`,
       `Process ID: ${snapshot.processId}`,
-      `Process status: ${snapshot.terminationReason ?? "completed"}`,
-      `Exit code: ${exitCode}`,
+      ...(inconclusiveSuccess ? [] : [`Process status: ${processStatus}`, `Exit code: ${exitCode}`]),
       filesystemSummary,
       ...(execution.sandboxed && snapshot.workspace ? [
         `The isolated copy contained ${snapshot.workspace.includedFiles} files. Excluded entries: ${snapshot.workspace.excludedInputs} at input and ${snapshot.workspace.excludedOutputs} at export.`,
@@ -220,11 +240,14 @@ export async function finalizeExecResult(params: {
       streamReceipt(snapshot.stdout, "stdout"),
       "STDERR:",
       streamReceipt(snapshot.stderr, "stderr"),
-      ...(resultSummary ? [resultSummary] : []),
+      ...(cancellationIsSuccess ? ["Result summary: the running command was cancelled."] : []),
     ],
   );
-  const processStatus = snapshot.terminationReason ?? "completed";
+  const withholdRepair = succeeded
+    ? observedStateChange || !!writes?.data.changeSetId
+    : !canRepairFailedCommand(snapshot, execution, filesystemDelta);
   const data = {
+    ...(withholdRepair ? { controlRepair: "unavailable" } : {}),
     ...(commandHasData ? { hasData: true } : {}),
     processId: snapshot.processId,
     processStatus,
@@ -232,7 +255,7 @@ export async function finalizeExecResult(params: {
     ...(execution.sandboxed
       ? { sandboxed: true, ...(snapshot.workspace ? {workspace: snapshot.workspace} : {}), ...writes?.data }
       : { filesystemObservation: filesystemDelta?.observation ?? { available: false } }),
-  };
+  } satisfies ToolProcessOutputData;
   const common = {
     content: rendered.content,
     ...(change ? { change } : {}),
@@ -242,11 +265,11 @@ export async function finalizeExecResult(params: {
     stderr: snapshot.stderr.text,
     data,
   };
-  if (ok && (!inconclusiveSuccess || cancellationIsSuccess)) {
+  if (succeeded) {
     return deliverPluginTextResult({ ok: true, ...common }, EXEC_CONTEXT_TEXT_FIELDS, params.resultBudget);
   }
   const failure = inconclusiveSuccess
-    ? { errorCode: "no_observable_result", message: resultSummary }
+    ? { errorCode: "no_observable_result", message: effectSummary }
     : terminalExecError(snapshot.terminationReason, exitCode, execution);
   const failureSummary = [diagnostics?.message ?? failure.message, filesystemSummary, diagnostics?.failureDetail]
     .filter(Boolean).join(" ");

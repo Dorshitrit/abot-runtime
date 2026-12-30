@@ -1,6 +1,8 @@
-import { currentReturnedWorkAttempt } from "./work-result-context.js";
+import { isDeepStrictEqual } from "node:util";
+import { automaticResultPlan, currentReturnedWorkAttempt } from "./work-result-context.js";
 import { agentCompletionEvidence } from "./workspace-evidence.js";
 import type { AgentState } from "./agent-records.js";
+import { agentWorkSessions } from "./agent-work-binding.js";
 import type { AgentWorkspaceCommand } from "./workspace-commands.js";
 import { AgentStateError } from "./state-error.js";
 import { hasUnresolvedAgentWork, requireWorkspaceMission, workspaceTransition } from "./workspace-state.js";
@@ -15,13 +17,17 @@ function planRejection(state:AgentState,agentId:string,missionId:string,invocati
   if(invocation.status!=="settled") return "invocation_usage_unknown";
   if(invocation.agentRevision!==agent.revision||invocation.missionRevision!==mission.revision) return "stale_source";
   const stage=agent.definition.executionPolicy==="supervisor-worker-v1"?"selection":"assessment_and_selection";
-  if(invocation.stage!==stage) return "invalid_selection_stage";
+  const receipt = currentReturnedWorkAttempt(state, mission);
+  if (invocation.stage !== stage) {
+    // A plain final writer can only bind the exact automatic reply. It has no dispatch authority.
+    const reply = receipt && automaticResultPlan(state, mission, receipt);
+    if (invocation.stage !== "authoring" || !reply || !isDeepStrictEqual(plan, reply)) return "invalid_selection_stage";
+  }
   if(state.messages.find((entry)=>entry.missionId===missionId)?.purpose==="conversation"&&!["answer_user","ask_user","wait","exhausted"].includes(plan.action)) return "conversation_cannot_dispatch";
   if(mission.status!=="active") return "mission_inactive";
   if(hasUnresolvedAgentWork(state,missionId)) return "work_unresolved";
-  if(plan.sessionId&&!state.sessions.some((entry)=>entry.sessionId===plan.sessionId&&entry.agentId===agentId)) return "foreign_session";
+  if(plan.sessionId&&!agentWorkSessions(state, agent).some((entry)=>entry.sessionId===plan.sessionId)) return "foreign_session";
   if(plan.evidenceIds.some((id)=>!state.attempts.some((entry)=>entry.id===id&&entry.agentId===agentId&&entry.status==="settled")&&!state.mailbox.some((entry)=>entry.id===id&&entry.agentId===agentId&&entry.status==="answered"))) return "evidence_unavailable";
-  const receipt = currentReturnedWorkAttempt(state, mission);
   if (receipt) {
     if (plan.action !== "answer_user" && plan.action !== "continue_session") return "invalid_work_result_action";
     if (plan.evidenceIds.length !== 1 || plan.evidenceIds[0] !== receipt.id || plan.metCriteriaIds.length) return "work_result_binding_mismatch";

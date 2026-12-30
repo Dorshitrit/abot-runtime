@@ -8,7 +8,7 @@ import { createLocalRuntimeOwner } from "../local-host/app-owner.js";
 import { createLocalAgentEvents, createLocalAgentsClient } from "../local-host/client-agents.js";
 import type { LocalRuntimeOwner } from "../local-host/contracts.js";
 import { createAgentOrdinaryOwnerFixture } from "./support/agents-ordinary-owner-fixture.js";
-import { agentApplicationFixture, applicationPlan, disposeAgentApplicationFixtures, returnedWorkDecision } from "./support/agents-application-fixture.js";
+import { scriptedDecision, agentApplicationFixture, applicationPlan, disposeAgentApplicationFixtures, returnedWorkDecision } from "./support/agents-application-fixture.js";
 import { agentMissionLimits, startAgentMission } from "./support/agents-foundation-fixture.js";
 import { createSchedulerTestGate } from "./support/scheduler-runtime-fixture.js";
 import { makeOwnerControlPeer } from "./support/local-runtime-owner-peer.js";
@@ -29,7 +29,7 @@ test("two views share one task and the ordinary owner's durable approval across 
   cleanups.push(f.dispose);
   const manager = vi.fn<ReturnType<typeof gateways.createDefaultModelGatewayClient>["invoke"]>(async input => {
     const returned = typeof input.format === "object" && input.format.name === "persistent_agent_work_result_v1";
-    const text = input.format ? JSON.stringify({ decision: returned ? returnedWorkDecision() : applicationPlan("start_session") })
+    const text = input.format ? scriptedDecision(input,returned ? returnedWorkDecision() : applicationPlan("start_session"))
       : "Perform the fixture task.";
     return { text, meta: { usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 } } };
   });

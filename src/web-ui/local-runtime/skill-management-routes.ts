@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { BuiltinSkillManagementService } from "../../runtime/knowledge-skills/builtin-management.js";
 import {
   KnowledgeSkillError,
   PERSONAL_SKILL_LIMITS,
@@ -18,20 +19,24 @@ type SkillManagementRequest = Readonly<{
   response: ServerResponse;
 }>;
 
-/** Personal records only; the runtime owner shares the model Store's lock. */
-export class PersonalSkillManagementRoutes {
-  constructor(private readonly resolveService: (
-    environmentId: string,
-  ) => PersonalSkillManagementService | undefined) {}
+/** The Runtime owner serves personal records and read-only packaged documents separately. */
+export class SkillManagementRoutes {
+  constructor(
+    private readonly resolveService: (environmentId: string) => PersonalSkillManagementService | undefined,
+    private readonly resolveBuiltin?: (environmentId: string) => BuiltinSkillManagementService | undefined,
+  ) {}
 
   async handle(request: SkillManagementRequest): Promise<boolean> {
     const { segments, method, response } = request;
     if (segments[0] !== "runtime" || segments[1] !== "skills") return false;
-    const isItem = segments.length === 3 && Boolean(segments[2]);
-    const isArchiveAction = segments.length === 4 && Boolean(segments[2]) &&
+    const builtin = segments[2] === "builtin";
+    const collectionLength = builtin ? 3 : 2;
+    const isItem = segments.length === collectionLength + 1 && Boolean(segments[collectionLength]);
+    const isArchiveAction = !builtin && segments.length === 4 && Boolean(segments[2]) &&
       (segments[3] === "archive" || segments[3] === "restore");
-    if (segments.length !== 2 && !isItem && !isArchiveAction) return false;
-    const allow = isArchiveAction ? "POST" : isItem ? "GET, PATCH" : "GET, POST";
+    if (segments.length !== collectionLength && !isItem && !isArchiveAction) return false;
+    const collectionMethods = builtin ? "GET" : "GET, POST";
+    const allow = isArchiveAction ? "POST" : isItem ? "GET, PATCH" : collectionMethods;
     if (!allow.split(", ").includes(method)) {
       response.setHeader("allow", allow);
       sendJson(response, 405, { ok: false, error: "method_not_allowed" });
@@ -39,6 +44,10 @@ export class PersonalSkillManagementRoutes {
     }
     if (method !== "GET" && !acceptConfigMutationRequest(request.request, response)) return true;
     try {
+      if (builtin) {
+        await this.handleBuiltin(request);
+        return true;
+      }
       const service = this.resolveService(request.environmentId);
       if (!service) throw new KnowledgeSkillError("knowledge_skill_management_unavailable");
       if (segments.length === 2) {
@@ -56,7 +65,7 @@ export class PersonalSkillManagementRoutes {
         skill = await service.get(skillId);
         if (!skill) throw new KnowledgeSkillError("knowledge_skill_not_found");
       } else {
-        const expectedRevision = readMutation(request.body, method === "PATCH");
+        const expectedRevision = readMutation(request.body, method === "PATCH" ? "content" : undefined);
         if (method === "PATCH") {
           skill = await service.updateContent(skillId, expectedRevision, request.body!.content as string);
         } else if (segments[3] === "archive") {
@@ -71,6 +80,21 @@ export class PersonalSkillManagementRoutes {
     }
     return true;
   }
+
+  private async handleBuiltin({ environmentId, segments, method, body, response }: SkillManagementRequest) {
+    const service = this.resolveBuiltin?.(environmentId);
+    if (!service) throw new KnowledgeSkillError("knowledge_skill_management_unavailable");
+    const skillId = segments[3];
+    if (!skillId) {
+      sendJson(response, 200, { ok: true, items: await service.list() });
+      return;
+    }
+    const skill = method === "GET"
+      ? await service.get(skillId)
+      : await service.setEnabled(skillId, readMutation(body, "enabled"), body!.enabled as boolean);
+    if (!skill) throw new KnowledgeSkillError("knowledge_skill_not_found");
+    sendJson(response, 200, { ok: true, skill });
+  }
 }
 
 function readCreation(body: JsonObject | null): PersonalSkillInput {
@@ -82,10 +106,11 @@ function readCreation(body: JsonObject | null): PersonalSkillInput {
   return { name: body.name, description: body.description, content: body.content };
 }
 
-function readMutation(body: JsonObject | null, contentRequired: boolean): number {
-  const allowed = ["expectedRevision", "environment", "environmentId", ...(contentRequired ? ["content"] : [])];
+function readMutation(body: JsonObject | null, field?: "content" | "enabled"): number {
+  const allowed = ["expectedRevision", "environment", "environmentId", ...(field ? [field] : [])];
   if (!body || Object.keys(body).some((key) => !allowed.includes(key)) ||
-      (contentRequired && typeof body.content !== "string")) {
+      (field === "content" && typeof body.content !== "string") ||
+      (field === "enabled" && typeof body.enabled !== "boolean")) {
     throw new KnowledgeSkillError("knowledge_skill_input_invalid");
   }
   const revision = body.expectedRevision;

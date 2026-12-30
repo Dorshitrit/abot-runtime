@@ -66,10 +66,11 @@ export function createAgentModelBinding(config: AgentModelConfiguration) {
     resolvePolicy,
     define(input: AgentDefinitionInput): AgentDefinition {
       const definition = requireAgentFields(input,
-        ["name", "icon", "basePrompt", "modelProfileId", "toolPermissionMode", ...["defaultLimits", "onboarding"].filter((field) => Object.hasOwn(input, field))], "definition");
+        ["name", "icon", "basePrompt", "modelProfileId", "toolPermissionMode", ...["defaultLimits", "onboarding", "projectId"].filter((field) => Object.hasOwn(input, field))], "definition");
       requireAgentText(definition.modelProfileId, "definition.modelProfileId");
       const modelProfileId = definition.modelProfileId.trim();
-      return readAgentDefinition({ ...definition, modelProfileId, executionPolicy: resolvePolicy(modelProfileId) });
+      const {projectId, ...rest} = definition;
+      return readAgentDefinition({ ...rest, ...(projectId != null && {projectId}), modelProfileId, executionPolicy: resolvePolicy(modelProfileId) });
     },
     inspect(definition: AgentDefinition): AgentModelBinding {
       const binding = resolveAgentModelBinding(definition.modelProfileId, captured);

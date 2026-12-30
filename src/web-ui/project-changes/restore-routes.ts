@@ -7,11 +7,12 @@ import { readProjectChangesIdentifier } from "./access.js";
 import { ProjectChangesError } from "./contracts.js";
 import type { ProjectRestoreService } from "./restore-service.js";
 
-const prefix = "chat/project-changes/restore-points";
+const chatPrefix = "chat/project-changes/restore-points";
+const agentPrefix = "agents/work-folder-restore-points";
 type RestoreService = Pick<ProjectRestoreService, "list" | "files" | "preview" | "apply">;
 
 function invalidRestoreReference(): ProjectChangesError {
-  return new ProjectChangesError("restore_reference_invalid", "Choose a restore point and files from this project.");
+  return new ProjectChangesError("restore_reference_invalid", "Choose a restore point and files from this conversation.");
 }
 
 function restoreIdentifier(value: unknown): string {
@@ -48,6 +49,7 @@ export class ProjectRestoreRoutes {
   constructor(private readonly service: RestoreService) {}
 
   async handle(route: string, request: IncomingMessage, response: ServerResponse): Promise<boolean> {
+    const prefix = route.startsWith("agents/") ? agentPrefix : chatPrefix;
     if (route !== prefix && !route.startsWith(prefix + "/")) return false;
     const action = route.slice(prefix.length);
     response.setHeader("cache-control", "private, no-store");
@@ -61,6 +63,7 @@ export class ProjectRestoreRoutes {
       assertRestoreAuthority(request, action === "/apply");
       const query = new URL(request.url ?? "/", "http://localhost").searchParams;
       const keys = action === "/files" ? ["environment", "sessionId", "pointId"] : ["environment", "sessionId"];
+      if (prefix === agentPrefix) keys.push("agentId");
       if (query.size !== keys.length || keys.some(key => query.getAll(key).length !== 1)) throw invalidRestoreReference();
       const environmentId = restoreIdentifier(query.get("environment"));
       const sessionId = restoreIdentifier(query.get("sessionId"));
@@ -73,11 +76,12 @@ export class ProjectRestoreRoutes {
   }
 
   private async dispatch(action: string, environment: string, session: string, query: URLSearchParams, request: IncomingMessage) {
-    if (!action) return { points: await this.service.list(environment, session) };
-    if (action === "/files") return { files: await this.service.files(environment, session, restoreIdentifier(query.get("pointId"))) };
+    const agent: [string] | [] = query.has("agentId") ? [restoreIdentifier(query.get("agentId"))] : [];
+    if (!action) return { points: await this.service.list(environment, session, ...agent) };
+    if (action === "/files") return { files: await this.service.files(environment, session, restoreIdentifier(query.get("pointId")), ...agent) };
     const selection = await readSelection(request, action === "/apply");
-    if (action === "/preview") return { preview: await this.service.preview(environment, session, selection.pointId, selection.fileIds) };
-    return { result: await this.service.apply(environment, session, selection.pointId, selection.fileIds, selection.revision) };
+    if (action === "/preview") return { preview: await this.service.preview(environment, session, selection.pointId, selection.fileIds, ...agent) };
+    return { result: await this.service.apply(environment, session, selection.pointId, selection.fileIds, selection.revision, ...agent) };
   }
 
   private sendFailure(response: ServerResponse, error: unknown): void {

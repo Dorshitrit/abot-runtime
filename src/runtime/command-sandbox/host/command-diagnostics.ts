@@ -16,6 +16,8 @@ const commandCodes = new Set([
   "sandbox_sync_destination_omitted", "sandbox_sync_directory_not_empty", "sandbox_sync_parent_changed",
   "sandbox_sync_parent_missing", "sandbox_sync_link", "sandbox_sync_path", "sandbox_sync_rename",
   "sandbox_sync_windows_file", "sandbox_sync_unknown_file", "sandbox_sync_ignored",
+  "sandbox_sync_checkpoint_limit", "sandbox_sync_checkpoint_unavailable", "sandbox_sync_original_changed",
+  "sandbox_sync_publication_changed",
   "sandbox_review_source_changed", "sandbox_review_target_changed", "sandbox_review_omitted_path",
   "sandbox_review_path", "sandbox_review_ignored", "sandbox_review_storage_full",
   "directory_authority_changed", "directory_authority_timeout", "directory_authority_protocol_error",

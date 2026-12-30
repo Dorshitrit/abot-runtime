@@ -18,6 +18,7 @@ export function projectModelStepTimeoutEvent(params: Readonly<{
   requestId: string;
   modelStep: ModelStep;
   identity: ModelStepTimeoutIdentity;
+  retryScheduled?: true;
   parentSignal: AbortSignal;
   attemptSignal: AbortSignal;
   configuredTimeoutMs: number;
@@ -33,6 +34,7 @@ export function projectModelStepTimeoutEvent(params: Readonly<{
   return {
     issueId: reason.issueId,
     occurredAt: reason.occurredAt,
+    ...(params.retryScheduled ? { retryScheduled: true } : {}),
     requestId: params.requestId,
     ...params.identity,
     modelStep: params.modelStep,

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { legacyPlannerApproval } from "./support/legacy-planner-approval.js";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -6,8 +7,7 @@ import {
 import { runRequestRunner } from "../request/runner.js";
 import { actionFingerprint } from "./support/request-approval-runner-fixture.js";
 import {
-  createPlannerReturnApprovalFixture,
-  plannerObjective,
+  createSupervisorPlanApprovalFixture,
   workerObjective,
 } from "./support/planner-return-approval-fixture.js";
 
@@ -17,113 +17,68 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Planner return events across saved approval continuation", () => {
-  test.each([true, false])(
-    "publishes one result after resuming the original Planner with approval=%s",
-    async (approved) => {
-      const fixture = createPlannerReturnApprovalFixture(approved);
-      const waiting = await runRequestRunner(fixture.makeRequest(), {
-        durableApproval: true,
-      });
-      if (waiting.kind !== "awaiting_approval")
-        throw new Error("expected saved approval wait");
-      expect(fixture.events("role.returned")).toEqual([]);
-      const delegations = fixture.events("role.delegated");
-      expect(delegations).toEqual([
-        {
-          callerCallId: "call-1",
-          callerRole: "supervisor",
-          childCallId: "call-2",
-          childRole: "planner",
-          objective: plannerObjective,
-        },
-      ]);
-      const persisted = JSON.parse(JSON.stringify(waiting.continuation));
-      expect(persisted.ledger.state.calls).toHaveLength(3);
-      expect(persisted.ledger.state.calls[1]).toMatchObject({
-        callId: "call-2",
-        parentCallId: "call-1",
-        roleId: "planner",
-        objective: plannerObjective,
-        status: "waiting_for_child",
-      });
-      expect(persisted.ledger.state.calls[2]).toMatchObject({
-        callId: "call-3",
-        parentCallId: "call-2",
-        roleId: "worker",
-        objective: workerObjective,
-      });
-      expect(persisted.ledger.state.results).toEqual([]);
-      expect(persisted.callers).toHaveLength(2);
-      expect(persisted.preparedGroup.callId).toBe("call-3");
-      expect(fixture.prepare).toHaveBeenCalledOnce();
-      expect(fixture.performed).not.toHaveBeenCalled();
-      const beforeResume = fixture.invoke.mock.calls.map(
-        ([input]) => input.modelStep,
-      );
-      expect(beforeResume).toEqual([
-        "supervisor.decision",
-        "supervisor.decision",
-        "planner.decision",
-        "worker.decision",
-        "capability.controls",
-      ]);
+test.each([true, false])(
+  "rejects an archived SUPER Planner return path before restoring the action with approval=%s",
+  async (approved) => {
+    const fixture = createSupervisorPlanApprovalFixture(approved);
+    const continuation = structuredClone(legacyPlannerApproval);
+    const decision = { approvalId: "approval-exact", actionFingerprint, decision: { approved } };
+    await expect(runRequestRunner(fixture.makeRequest(), {
+      durableApproval: true, continuation, decisions: [decision],
+    })).rejects.toThrow("super_planner_approval_incompatible");
+    expect(continuation).toEqual(legacyPlannerApproval);
+    expect(fixture.prepare).not.toHaveBeenCalled();
+    expect(fixture.restore).not.toHaveBeenCalled();
+    expect(fixture.appliedDecisions).not.toHaveBeenCalled();
+    expect(fixture.executed).not.toHaveBeenCalled();
+    expect(fixture.performed).not.toHaveBeenCalled();
+    expect(fixture.invoke).not.toHaveBeenCalled();
+    expect(fixture.invokeRaw).not.toHaveBeenCalled();
+    expect(fixture.events("role.delegated")).toEqual([]);
+    expect(fixture.events("role.returned")).toEqual([]);
+    expect(fixture.onAcknowledgement).not.toHaveBeenCalled();
+    expect(fixture.onAnswerToken).not.toHaveBeenCalled();
+  },
+);
 
-      const resumed = await runRequestRunner(fixture.makeRequest(), {
-        durableApproval: true,
-        continuation: persisted,
-        decisions: [
-          {
-            approvalId: "approval-exact",
-            actionFingerprint,
-            decision: { approved },
-          },
-        ],
-      });
-      expect(resumed).toEqual({
-        kind: "completed",
-        result: {
-          output: "The delegated action settled.", executionReceipt: expect.any(Object),
-          finalObservation: { observationContent: expect.any(String) },
-        },
-      });
-      expect(fixture.events("role.returned")).toEqual([
-        {
-          callerCallId: "call-1",
-          callerRole: "supervisor",
-          childCallId: "call-2",
-          childRole: "planner",
-          outcome: approved ? "completed" : "failed",
-          summary: fixture.summary,
-        },
-      ]);
-      expect(fixture.events("role.delegated")).toEqual(delegations);
-      expect(fixture.prepare).toHaveBeenCalledOnce();
-      expect(fixture.restore).toHaveBeenCalledOnce();
-      expect(fixture.executed).toHaveBeenCalledExactlyOnceWith(
-        "capability-execution-1",
-      );
-      expect(fixture.performed).toHaveBeenCalledTimes(approved ? 1 : 0);
-      expect(fixture.appliedDecisions).toHaveBeenCalledExactlyOnceWith({
-        approvalId: "approval-exact",
-        actionFingerprint,
-        decision: { approved },
-      });
-      expect(
-        fixture.invoke.mock.calls
-          .slice(beforeResume.length)
-          .map(([input]) => input.modelStep),
-      ).toEqual([
-        "worker.decision",
-        "planner.decision",
-        "supervisor.decision",
-        "supervisor.response",
-      ]);
-      expect(fixture.invokeRaw).not.toHaveBeenCalled();
-      expect(fixture.onAcknowledgement).toHaveBeenCalledOnce();
-      expect(fixture.onAnswerToken).toHaveBeenCalledExactlyOnceWith(
-        "The delegated action settled.",
-      );
-    },
-  );
-});
+test.each([true, false])(
+  "resumes the parked Supervisor plan and dispatches the next Worker once with approval=%s",
+  async (approved) => {
+    const fixture = createSupervisorPlanApprovalFixture(approved);
+    const waiting = await runRequestRunner(fixture.makeRequest(), { durableApproval: true });
+    if (waiting.kind !== "awaiting_approval") throw new Error("expected saved approval wait");
+    const continuation = JSON.parse(JSON.stringify(waiting.continuation));
+    expect(continuation.ledger.state.calls).toMatchObject([
+      { callId: "call-1", roleId: "supervisor", status: "waiting_for_child" },
+      { callId: "call-2", roleId: "worker", parentCallId: "call-1", objective: workerObjective },
+    ]);
+    expect(continuation.ledger.state.plans).toMatchObject([{
+      definition: { plannerCallId: "call-1", planId: "plan-call-1" },
+      itemStates: [{ childCallId: "call-2", status: "in_progress" }, { childCallId: null, status: "pending" }],
+    }]);
+    expect(continuation.callers).toHaveLength(1);
+    expect(continuation.preparedGroup.callId).toBe("call-2");
+    expect(fixture.performed).not.toHaveBeenCalled();
+    const decision = { approvalId: "approval-exact", actionFingerprint, decision: { approved } };
+    const result = await runRequestRunner(fixture.makeRequest(), {
+      durableApproval: true, continuation, decisions: [decision],
+    });
+    expect(result).toMatchObject({ kind: "completed", result: { output: "The delegated action settled." } });
+    expect(fixture.prepare).toHaveBeenCalledOnce();
+    expect(fixture.restore).toHaveBeenCalledOnce();
+    expect(fixture.appliedDecisions).toHaveBeenCalledExactlyOnceWith(decision);
+    expect(fixture.executed).toHaveBeenCalledExactlyOnceWith("capability-execution-1");
+    expect(fixture.performed).toHaveBeenCalledTimes(approved ? 1 : 0);
+    expect(fixture.events("role.delegated")).toMatchObject([
+      { callerRole: "supervisor", childRole: "worker", childCallId: "call-2", objective: workerObjective },
+      { callerRole: "supervisor", childRole: "worker", childCallId: "call-3", objective: "Interpret the prior observation." },
+    ]);
+    expect(fixture.events("role.returned")).toEqual([]);
+    expect(fixture.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
+      "supervisor.decision", "supervisor.decision", "worker.decision", "capability.controls",
+      "worker.decision", "worker.decision", "supervisor.decision", "supervisor.response",
+    ]);
+    expect(fixture.onAcknowledgement).toHaveBeenCalledOnce();
+    expect(fixture.onAnswerToken).toHaveBeenCalledExactlyOnceWith("The delegated action settled.");
+  },
+);

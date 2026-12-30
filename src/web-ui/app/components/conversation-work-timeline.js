@@ -2,6 +2,8 @@ import { isGenericDelegatedProgressEvent } from "../lib/delegated-progress-prese
 import { isBlockedCompletion } from "../lib/completion-presentation.js";
 import { buildConversationActivityModel } from "./conversation-activity.js";
 import { buildConversationWorkTimeline } from "../lib/conversation-work-timeline-model.js";
+import { groupTimelineCompactions } from "../lib/timeline-compaction.js";
+import { createCompactionDivider } from "./conversation-compaction.js";
 import { summarizeConversationTools } from "../lib/tool-activity-model.js";
 import { eventTone, formatEventDetail, formatEventLabel, titleCaseEventValue } from "../lib/event-presentation.js";
 import { applyTextDirection, renderMarkdown } from "../lib/text-format.js";
@@ -29,7 +31,7 @@ function timelineFacts(model) {
 }
 
 function timelineRoleTitle(entry, model) {
-  if (entry.role === "context") return "Context management";
+  if (entry.kind === "compaction") return "";
   if (entry.role === "memory") return "Memory";
   const role = entry.role === "root" ? "supervisor" : entry.role;
   const card = model.roleCards.find((candidate) => candidate.role === role);
@@ -151,6 +153,13 @@ export function createConversationWorkTimeline({
     return row;
   }
 
+  function groupDisclosure(entry, rows, previous) {
+    if (entry.kind === "compaction")
+      return createCompactionDivider(documentRoot, entry.compaction, previous?.open ?? false);
+    if (entry.actions) return tools.createGroup(entry.actions, rows.tool, previous?.open ?? true);
+    return null;
+  }
+
   function renderEntries(requestId, entries, model, state) {
     const list = element("ol", "conversation-work-entries");
     list.setAttribute("aria-label", "Request work timeline");
@@ -159,9 +168,8 @@ export function createConversationWorkTimeline({
     const groups = new Map();
     for (const entry of groupToolEntries(entries)) {
       let row;
-      if (entry.actions) {
-        const expanded = state.groups?.get(entry.id)?.open ?? true;
-        const details = tools.createGroup(entry.actions, rows.tool, expanded);
+      const details = groupDisclosure(entry, rows, state.groups?.get(entry.id));
+      if (details) {
         groups.set(entry.id, details);
         row = element("li", "conversation-work-entry");
         row.appendChild(details);
@@ -170,13 +178,13 @@ export function createConversationWorkTimeline({
       }
       if (!row) continue;
       const title = timelineRoleTitle(entry, model);
-      if (title !== previousRole) {
-        const section = entry.role === "context" || entry.role === "memory" || entry.role === "unknown";
+      if (title && title !== previousRole) {
+        const section = entry.role === "memory" || entry.role === "unknown";
         const label = element("li", section ? "conversation-work-section" : "conversation-work-attribution sr-only", title);
         label.dataset.role = entry.role;
         list.appendChild(label);
-        previousRole = title;
       }
+      previousRole = title;
       row.classList.add("conversation-work-entry");
       row.dataset.entryId = entry.id;
       row.dataset.kind = entry.kind;
@@ -242,7 +250,7 @@ export function createConversationWorkTimeline({
     panel.id = `conversation-work-panel-${++panelSequence}`;
     toggle.setAttribute("aria-controls", panel.id);
     header.appendChild(toggle);
-    panel.appendChild(renderEntries(model.requestId, entries, model, state));
+    panel.appendChild(renderEntries(model.requestId, groupTimelineCompactions(entries, input), model, state));
     const sourceCards = sources.createNode(model.sources);
     if (sourceCards) panel.appendChild(sourceCards);
     section.append(header, panel);

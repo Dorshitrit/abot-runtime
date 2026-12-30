@@ -149,6 +149,6 @@ export function downloadOnlyReason(file: ReviewedFile, proposal?: Proposal): str
     return "File exceeds the direct apply limit";
 }
 
-export function parentPath(root: string, file: ReviewedFile): string {
+export function parentPath(root: string, file: Pick<ReviewedFile, "path">): string {
   return dirname(join(root, file.path));
 }

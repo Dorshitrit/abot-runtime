@@ -28,6 +28,20 @@ test.skipIf(!enabled)("streams a benign offline command and writes a file only i
   } finally { await disposeLinuxPrivateTree(directory); }
 }, 30_000);
 
+test.skipIf(!enabled)("streams literal UTF-8 to Bash separately from the namespace gate", async () => {
+  const parent = "/run/abot-sandbox/" + process.getuid!();
+  await verifyLinuxSandboxScratch(parent);
+  const directory = await mkdtemp(join(parent, "acceptance-stdin-"));
+  const stdin = " \tשלום 🌍\n'\" $(date) $HOME\r\n" + "界".repeat(24_000);
+  try {
+    await writeFile(join(directory, "news.txt"), "original\n");
+    const child = await startLinuxSandbox({directory, relativeCwd: ".", command: "cat >> news.txt", stdin, timeoutMs: 15_000});
+    const [out, err, result] = await Promise.all([text(child.stdout), text(child.stderr), child.completion]);
+    expect({out, err, result}).toEqual({out: "", err: "", result: {exitCode: 0}});
+    expect(await readFile(join(directory, "news.txt"), "utf8")).toBe("original\n" + stdin);
+  } finally { await disposeLinuxPrivateTree(directory); }
+}, 30_000);
+
 test.skipIf(!enabled)("captures child stdio from Node and reads npm project metadata offline", async () => {
   const parent = "/run/abot-sandbox/" + process.getuid!();
   await verifyLinuxSandboxScratch(parent);

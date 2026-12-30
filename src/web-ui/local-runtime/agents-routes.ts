@@ -12,7 +12,7 @@ type AgentRouteRequest = { method: string; segments: readonly string[]; body: Js
 const definitionFields = ["definition", "limits", "onboarding", "expectedRevision", "authoring"];
 const commands: Record<string, { type: string; fields: string[]; status: number }> = {
   messages: { type: "agents.message.send.request", fields: ["text", "clientMessageId", "intent", "limits"], status: 202 },
-  actions: { type: "agents.action.request", fields: ["action", "expectedRevision", "text", "limits"], status: 200 },
+  actions: { type: "agents.action.request", fields: ["action", "expectedRevision", "expectedMissionId", "text", "limits"], status: 200 },
   approval: { type: "agents.approval.decide.request",
     fields: ["approvalId", "approved", "reason", "generation", "waitId", "revision", "commandId"], status: 200 },
 };
@@ -68,6 +68,12 @@ export class WebAgentRoutes {
         reply({});
       } else if (!action && segments.length === 2 && method === "PATCH") {
         reply(await entry.local({ type: "agents.update.request", targetAgentId: id, ...agentInputBody(input.body, definitionFields) }));
+      } else if (action === "setup" && segments.length === 4 && method === "POST") {
+        const operation = segments[3];
+        if (operation !== "suggest" && operation !== "finish") throw new Error("agents_input_route");
+        const fields = operation === "suggest" ? ["preferences", "draft", "projectSelected"] : ["action", "guidance", "projectId"];
+        reply(await entry.local({ type: "agents.setup." + operation + ".request", targetAgentId: id,
+          ...agentInputBody(input.body, ["expectedAgentRevision", ...fields]) }));
       } else if (action === "read" && segments.length === 3 && method === "POST") {
         const body = agentInputBody(input.body, ["through"]);
         const ids = await entry.projection.through(id, agentInputText(body.through, 512, "message_id"));

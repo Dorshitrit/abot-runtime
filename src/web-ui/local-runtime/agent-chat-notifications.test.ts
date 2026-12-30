@@ -6,7 +6,7 @@ import { isWebNotification } from "../notifications/storage-schema.js";
 import { agentReplyId, createAgentReplyObserver } from "./agent-chat-notifications.js";
 import { projectAgentAttention, latestAgentAttentionId, attentionMessageIdsThrough, type AgentAttentionCursor } from "../../runtime/agents/attention.js";
 import type { AgentApplicationDetail } from "../../runtime/agents/application-contracts.js";
-import type { AgentState } from "../../runtime/agents/agent-records.js";
+import type { AgentMissionLimits, AgentState } from "../../runtime/agents/agent-records.js";
 
 function projection(read: () => Promise<AgentState>) {
   return async (cursors: readonly AgentAttentionCursor[], since: number) => projectAgentAttention(await read(), cursors, since);
@@ -29,8 +29,8 @@ async function setup(choice: NonNullable<Parameters<typeof agentApplicationFixtu
   const service = makeService();
   const observe = createAgentReplyObserver("dev", service);
   async function tick() { await observe(projection(() => f.store.read())); await service.flush(); }
-  async function send(id: string, text: string) {
-    await f.app.send("agent-a", { messageId: id, text, intent: "auto" });
+  async function send(id: string, text: string, options: { intent?: "auto" | "task"; limits?: AgentMissionLimits } = {}) {
+    await f.app.send("agent-a", { messageId: id, text, intent: "auto", ...options });
     await f.app.whenIdle("agent-a");
     return f.app.detail("agent-a");
   }
@@ -149,18 +149,35 @@ test("a terminal work outcome reaches the inbox and identifies exhaustion separa
   for (const outcome of ["complete", "exhausted"] as const) {
     const f = await setup(state => state.attempts.length ? returnedWorkDecision() : applicationPlan("start_session"));
     const { definition } = (await f.store.read()).agents[0]!;
-    if (outcome === "exhausted") {
-      await f.store.commitApplication({ kind: "update_definition", agentId: "agent-a", definition: {
-        ...definition, defaultLimits: { ...definition.defaultLimits!, maxModelCalls: 4 },
-      } });
-    }
-    const detail = await f.send("assignment", "Do this task"); await f.tick();
+    const detail = await f.send("assignment", "Do this task", {
+      intent: "task", ...(outcome === "exhausted" && { limits: { ...definition.defaultLimits!, maxModelCalls: 4 } }),
+    });
+    await f.tick();
     const [notice] = await f.service.unreadAgentReplies("dev");
     expect(detail.mission?.status).toBe(outcome === "complete" ? "completed" : "exhausted");
     expect(notice?.kind).toBe(outcome === "complete" ? "reply" : "failure");
     expect(notice?.title).toContain(outcome === "complete" ? "reported the result" : "stopped before finishing");
     expect(f.delivery).toHaveBeenCalledTimes(1);
     expect(f.run).toHaveBeenCalledTimes(1);
+    await f.service.stop();
+  }
+});
+
+test("automatic work delivers its recorded reply once without a post-work decision", async () => {
+  const afterWork = vi.fn(returnedWorkDecision);
+  const direct = JSON.stringify({ decision: { action: "new_session", needsContext: false, publicUpdate: "Checking." } });
+  const f = await setup(state => state.attempts.length ? afterWork() : direct);
+  try {
+    const detail = await f.send("assignment", "Report the available product information.");
+    expect(detail.mission?.status).toBe("completed");
+    expect(detail.messages.at(-1)?.text).toBe(completedAgentWork.output);
+    await f.tick(); await f.tick();
+    const notices = await f.service.unreadAgentReplies("dev");
+    expect(notices).toMatchObject([{ kind: "reply", body: completedAgentWork.output }]);
+    expect(afterWork).not.toHaveBeenCalled();
+    expect(f.delivery).toHaveBeenCalledOnce();
+    expect(f.run).toHaveBeenCalledOnce();
+  } finally {
     await f.service.stop();
   }
 });
@@ -179,7 +196,7 @@ test("a malformed post-work choice delivers only the recorded reply, even when t
     return state;
   });
   try {
-    const detail = await f.send("assignment", "Report the available product information.");
+    const detail = await f.send("assignment", "Report the available product information.", { intent: "task" });
     expect(observedRejection).toBe(true);
     expect(detail.messages.at(-1)?.text).toBe(completedAgentWork.output);
     await f.tick();

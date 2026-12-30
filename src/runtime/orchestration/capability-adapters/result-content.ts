@@ -53,37 +53,6 @@ export function projectResultSummary(source: Source): string {
   return summarizeObservation(receiptText(source));
 }
 
-/** Only these producer and assessment texts belong in a reviewer receipt. */
-export function resultReceiptTexts(source: Source) {
-  const adapter = source.exactResult;
-  const result = adapter?.kind === "registered_tool_execution_result_v1" ? adapter.result : undefined;
-  const text = primaryText(adapter);
-  return {
-    content: text?.content,
-    summary: text?.summary,
-    change: result?.change?.content,
-    changeSummary: result?.change?.summary,
-    assessment: source.assessment?.content,
-    assessmentSummary: source.assessment?.summary,
-    error: result?.ok === false ? result.error : undefined,
-  };
-}
-
-/** The reviewer budgets the distinct receipt texts together in its own context. */
-export function projectResultReceipt(source: Source): Text {
-  const summary = receiptText(source);
-  const seen = new Set([summary]);
-  const parts: Record<string, string> = {};
-  for (const [key, value] of Object.entries(resultReceiptTexts(source))) {
-    if (!value?.trim() || seen.has(value)) continue;
-    seen.add(value);
-    parts[key] = value;
-  }
-  const bodies = Object.values(parts);
-  return !bodies.length ? { content: summary }
-    : { summary, content: bodies.length === 1 ? bodies[0]! : JSON.stringify(parts) };
-}
-
 export function resultTextCounts(row: Readonly<{
   adapterResult?: CapabilityAdapterResult;
   assessment?: Text;

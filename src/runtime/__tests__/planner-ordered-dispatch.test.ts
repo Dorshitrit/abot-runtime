@@ -1,40 +1,40 @@
 import { expect, test } from "vitest";
-import { createRoleCallLedger, requireRoleCallChildReturnCommit } from "../orchestration/role-calls/index.js";
-import { createRequestRoleCallPolicy } from "../request/role-call-policy.js";
-import { resolveRequestExecutionPolicy } from "../request/role-executor-composition.js";
 import { runRequestRunner } from "../request/runner.js";
-import { dispatchNextPlannedWorker } from "../steps/planner-decision/ordered-dispatch.js";
-import { projectPlannerDecisionPlanContext } from "../steps/planner-decision/plan.js";
-import { createInvalidOutputRequest, readInvalidOutputCapsules } from "./support/invalid-output-request.js";
-import { commitDependencyCommand } from "./support/super-dependency-observation-fixture.js";
+import { buildSupervisorPlanGuidance } from "../steps/supervisor-decision/role-guidance.js";
+import { readModelMessages } from "./support/semantic-compaction-model-fixture.js";
+import { createInvalidOutputRequest, readInvalidOutputCapsules, type InvalidOutputModelInput } from "./support/invalid-output-request.js";
+import { plannedTask } from "./support/supervisor-planned-task.js";
 import { withSupervisorPreparation } from "./support/supervisor-model-phases.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 
-test("a blocked item stays in the final report while remaining items and follow-up work run in order", async () => {
+const followUp = "Complete the source notes";
+const respond = { action: "respond" };
+const firstBatch = [
+  { status: "blocked", resultRef: "result-1" },
+  { status: "returned", resultRef: "result-2" },
+];
+const extended = [...firstBatch, { status: "returned", resultRef: "result-3" }];
+
+test.each([
+  { decision: plannedTask("Finish notes.", followUp), batches: 2, progress: extended },
+  { decision: { action: "invoke_role", roleId: "worker", objective: followUp }, batches: 1, progress: firstBatch },
+  { decision: respond, batches: 1, progress: firstBatch },
+])("a blocked item survives ordered dispatch and $decision.action", async ({ decision, batches, progress }) => {
   const turns: string[] = [];
-  const reply = (decision: object) => ({ text: JSON.stringify({ decision }), meta: {} });
+  const routes: InvalidOutputModelInput[] = [];
   const items = ["Inspect the source", "Compare the notes"].map(objective => ({ title: objective, objective }));
-  const followUp = { title: "Complete the source notes", objective: "Complete the source notes" };
+  const initial = { action: "create_plan", plan: { summary: "Prepare notes.", items } };
+  const needsWorker = decision.action !== "respond";
+  const decisions = needsWorker ? [initial, decision, respond, respond] : [initial, respond, respond];
+
   const request = createInvalidOutputRequest(withSupervisorPreparation(async input => {
     if (input.modelStep === "supervisor.decision") {
-      return turns.length ? reply({ action: "respond" }) : reply({
-        action: "invoke_role", roleId: "planner", objective: "Prepare source notes.",
-        acknowledgement: "I will prepare the source notes.",
-      });
-    }
-    if (input.modelStep === "planner.decision") {
       expect(JSON.stringify(input.format)).not.toContain("workingDirectory");
-      const [assignment] = readInvalidOutputCapsules(input, "runtime_planner_assignment");
-      expect(assignment).not.toHaveProperty("workingDirectory");
-      const outcomes = readInvalidOutputCapsules(input, "runtime_child_result").map(child => child.outcome);
-      turns.push("planner");
-      if (outcomes.length === 0) return reply({ action: "invoke_role", roleId: "worker", plan: { summary: "Prepare notes.", items } });
-      if (outcomes.length === 2) {
-        expect(outcomes).toEqual(["failed", "completed"]);
-        return reply({ action: "invoke_role", roleId: "worker", extension: { items: [followUp] } });
-      }
-      expect(outcomes).toEqual(["failed", "completed", "completed"]);
-      return reply({ action: "return_result", result: "The missing notes are complete." });
+      const next = decisions[routes.length];
+      if (!next) throw new Error("Unexpected Supervisor turn");
+      turns.push("supervisor");
+      routes.push(input);
+      return { text: JSON.stringify({ decision: next }), meta: {} };
     }
     if (input.modelStep === "worker.decision") {
       const [assignment] = readInvalidOutputCapsules(input, "runtime_worker_assignment");
@@ -46,37 +46,38 @@ test("a blocked item stays in the final report while remaining items and follow-
     }
     if (input.modelStep === "supervisor.response") return { text: "Notes complete.", meta: {} };
     throw new Error(`Unexpected step: ${input.modelStep}`);
-  }));
+  }, { classifyProcedure: () => ({ requiresProcedure: true }) }));
   await expect(runRequestRunner(request)).resolves.toMatchObject({ output: "Notes complete." });
-  expect(turns).toEqual(["planner", items[0]!.objective, items[1]!.objective, "planner", followUp.objective, "planner"]);
-});
+  expect(turns).toEqual([
+    "supervisor", items[0]!.objective, items[1]!.objective, "supervisor",
+    ...(needsWorker ? [followUp, "supervisor"] : []), "supervisor",
+  ]);
+  const afterBatch = routes[1]!;
+  expect(readInvalidOutputCapsules(afterBatch, "runtime_child_result")).toMatchObject([
+    { resultRef: "result-1", outcome: "failed" }, { resultRef: "result-2", outcome: "completed" },
+  ]);
+  expect(readInvalidOutputCapsules(afterBatch, "runtime_plan_progress_v1")).toMatchObject([
+    { authority: "reference_data", batches: 1, items: firstBatch },
+  ]);
 
-test("the next ordered Worker keeps the directory already bound to a saved dispatch", async () => {
-  const ledger = createRoleCallLedger({
-    requestId: "planner-ordered-resume",
-    policy: createRequestRoleCallPolicy(resolveRequestExecutionPolicy("supervisor-worker-v1")),
-  });
-  await commitDependencyCommand(ledger, { authority: "runtime", type: "create_root" });
-  await commitDependencyCommand(ledger, {
-    authority: "active_role", type: "open_child", callerCallId: "call-1",
-    roleId: "planner", objective: "Prepare source notes.",
-  });
-  const items = ["Inspect the source", "Compare the notes"].map(objective => ({
-    title: objective, objective, workerCapabilityScope: null,
-  }));
-  await commitDependencyCommand(ledger, {
-    authority: "active_role", type: "open_child", callerCallId: "call-2",
-    roleId: "worker", objective: items[0]!.objective, workingDirectory: "notes/active",
-    plannerPlan: { mode: "declare", plan: { summary: "Prepare notes.", items }, selectedItemIndexes: [0] },
-  });
-  const returned = await ledger.apply({
-    expectedHead: ledger.current(),
-    command: { authority: "runtime", type: "return_child", callerCallId: "call-2", childCallId: "call-3",
-      outcome: "completed", summary: "The source was inspected." },
-  });
-  if (!returned.ok) throw new Error(returned.code);
-  const call = returned.head.state.calls.find(frame => frame.callId === "call-2")!;
-  const plan = projectPlannerDecisionPlanContext({ ledger, call });
-  const next = dispatchNextPlannedWorker(returned.head, call, plan, requireRoleCallChildReturnCommit(returned));
-  expect(next).toMatchObject({ roleId: "worker", objective: items[1]!.objective, workingDirectory: "notes/active" });
+  const entryPolicy = readModelMessages(routes[0]!.messages)[0]!;
+  const resumedPolicy = readModelMessages(afterBatch.messages)[0]!;
+  const opening = buildSupervisorPlanGuidance(1).join("\n");
+  const remaining = buildSupervisorPlanGuidance(1, true).join("\n");
+  expect(remaining).toMatch(/\S/);
+  expect(entryPolicy.content).toContain(opening);
+  expect(resumedPolicy.content).toContain(remaining);
+  expect(resumedPolicy.content).not.toContain(opening);
+
+  const final = routes.at(-2)!;
+  const outcomes = readInvalidOutputCapsules(final, "runtime_child_result").map(child => child.outcome);
+  expect(outcomes).toEqual(needsWorker ? ["failed", "completed", "completed"] : ["failed", "completed"]);
+  expect(readInvalidOutputCapsules(final, "runtime_plan_progress_v1")).toMatchObject([
+    { authority: "reference_data", batches, items: progress },
+  ]);
+  const [policy, ...history] = readModelMessages(final.messages);
+  const [reminder, ...recheckedHistory] = readModelMessages(routes.at(-1)!.messages);
+  expect(reminder!.role).toBe("system");
+  expect(reminder!.content.startsWith(policy!.content + "\n")).toBe(true);
+  expect(recheckedHistory).toEqual(history);
 });

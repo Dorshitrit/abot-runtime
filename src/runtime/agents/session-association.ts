@@ -3,14 +3,25 @@ import { join } from "node:path";
 import { readAgentState } from "./state-validation.js";
 
 /** Client presentation uses the Agent-owned index; ordinary session execution is unchanged. */
-export async function readAgentAssociations(runtimeDir: string): Promise<Readonly<{sessionIds: ReadonlySet<string>; requestIds: ReadonlySet<string>}>> {
+async function readSessionOwners(runtimeDir: string) {
   let bytes: string;
   try { bytes = await readFile(join(runtimeDir, "agents", "state.json"), "utf8"); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { sessionIds: new Set(), requestIds: new Set() };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
   }
-  const state = readAgentState(JSON.parse(bytes));
+  return readAgentState(JSON.parse(bytes));
+}
+
+export async function ownsAgentWebSession(runtimeDir: string, agentId: string, sessionId: string): Promise<boolean> {
+  const state = await readSessionOwners(runtimeDir);
+  if (!state || state.deletingAgentIds.includes(agentId)) return false;
+  return state.sessions.some(entry => entry.sessionId === sessionId && entry.agentId === agentId);
+}
+
+export async function readAgentAssociations(runtimeDir: string): Promise<Readonly<{sessionIds: ReadonlySet<string>; requestIds: ReadonlySet<string>}>> {
+  const state = await readSessionOwners(runtimeDir);
+  if (!state) return { sessionIds: new Set(), requestIds: new Set() };
   return { sessionIds: new Set(state.sessions.map((entry) => entry.sessionId)), requestIds: new Set(state.attempts.map((entry) => entry.request.requestId)) };
 }
 

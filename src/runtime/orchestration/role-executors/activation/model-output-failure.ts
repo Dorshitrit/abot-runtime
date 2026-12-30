@@ -76,7 +76,6 @@ function isModelOutputFailureOwnedByRole(
 ): boolean {
   switch (failure.modelStep) {
     case "planner.graph":
-    case "planner.decision":
       return roleId === "planner";
     case "worker.evidence":
     case "worker.decision":
@@ -84,7 +83,6 @@ function isModelOutputFailureOwnedByRole(
     case "capability.controls":
       return roleId === "worker";
     case "auditor.decision":
-    case "reviewer.decision":
       return roleId === "reviewer";
     case "context.compact":
     case "super.compact.coverage":

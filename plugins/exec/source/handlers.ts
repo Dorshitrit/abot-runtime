@@ -20,7 +20,7 @@ import { createExecOutputStore } from "./output-store.js";
 import { materializeExecOutput } from "./output-snapshot.js";
 import type { ExecSettings } from "./settings.js";
 import type { ExecProcessSnapshot, PendingExecExecution } from "./types.js";
-import { readExecCommand, withExecDefaults } from "./validation.js";
+import { readExecCommand, readExecStdin, withExecDefaults } from "./validation.js";
 
 const COMMAND_PREVIEW_MAX_CHARS = 768;
 
@@ -105,13 +105,14 @@ export function createExecHandlers(
   };
 
   const deliverRunning = async (
+    operation: "exec" | "exec_wait",
     snapshot: ExecProcessSnapshot,
     execution: PendingExecExecution,
     scope: string,
     context?: ToolExecutionContext,
   ): Promise<ToolImplementationOutput> => {
     if (snapshot.outputFailure) return retainedOutputFailure(snapshot, context);
-    const result = runningResult(snapshot, execution, context?.resultBudget);
+    const result = runningResult(operation, snapshot, execution, context?.resultBudget);
     if (result.errorCode === "plugin_result_too_large") {
       return retainedOutputFailure(snapshot, context);
     }
@@ -122,6 +123,7 @@ export function createExecHandlers(
   const exec: ToolImplementation = async (params, context) => {
     try {
       const command = readExecCommand(params.command);
+      const stdin = readExecStdin(params.stdin);
       const pathResolver = (sandbox ? preparation?.sandboxPathResolver : undefined) ?? preparation?.runtimePathResolver ?? context?.runtimePathResolver;
       const requestedCwd = withExecDefaults(params).cwd;
       const cwd = await resolveExecWorkingDirectory(
@@ -147,9 +149,13 @@ export function createExecHandlers(
       const snapshot = await processManager.start({
         scope,
         shellCommand: command,
+        ...(stdin !== undefined ? { stdin } : {}),
         // Host normalization can add a Windows drive or erase traversal before sandbox validation.
         cwd: sandbox && pathResolver && typeof requestedCwd === "string" ? requestedCwd : cwd.absolutePath,
-        yieldAfterMs: Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
+        // Full+ keeps the admitted command in one invocation. Other callers retain exact-action waits.
+        yieldAfterMs: context?.executionAuthority?.toolPermissionMode === "full_plus"
+          ? null
+          : Math.min(settings.yieldAfterMs, settings.hardTimeoutMs),
         idleTimeoutMs,
         hardTimeoutMs: settings.hardTimeoutMs,
         ...(sandbox ? {} : { beforeStart }),
@@ -173,7 +179,7 @@ export function createExecHandlers(
       });
       if (snapshot.status === "running") {
         pendingExecutions.set(snapshot.processId, execution);
-        return deliverRunning(snapshot, execution, scope, context);
+        return deliverRunning("exec", snapshot, execution, scope, context);
       }
       return finalizeAndRelease({ snapshot, execution, scope, context });
     } catch (error) {
@@ -210,7 +216,7 @@ export function createExecHandlers(
             waitMs: settings.yieldAfterMs,
           });
       return snapshot.status === "running"
-        ? deliverRunning(snapshot, execution, scope, context)
+        ? deliverRunning("exec_wait", snapshot, execution, scope, context)
         : finalizeAndRelease({ snapshot, execution, scope, context });
     } catch (error) {
       return execFailureFromError(error, "exec_wait");

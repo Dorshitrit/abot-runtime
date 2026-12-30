@@ -74,6 +74,7 @@ function requireInvocationAllowance(state: AgentState, mission: AgentMission, re
   const unsettled = state.invocations.find((record) => record.missionId === mission.id && record.status !== "settled");
   if (unsettled?.status === "usage_unknown") throw new AgentStateError("agents_invocation_usage_unknown");
   if (unsettled) throw new AgentStateError("agents_invocation_pending");
+  if (!mission.limits) return;
   if (mission.usage.modelCalls >= mission.limits.maxModelCalls) throw new AgentStateError("agents_model_call_limit_reached");
   if (mission.usage.consecutiveNoProgress >= mission.limits.maxConsecutiveNoProgress)
     throw new AgentStateError("agents_no_progress_limit_reached");

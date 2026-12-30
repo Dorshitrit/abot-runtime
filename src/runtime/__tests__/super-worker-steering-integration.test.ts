@@ -71,33 +71,26 @@ function createFixture(
   });
 }
 
-test.each(["supervisor", "planner"] as const)(
-  "new steering returns Worker to %s before accepting stale output",
-  async (caller) => {
+test.each(["direct", "planned"] as const)(
+  "new steering returns a %s Worker to Supervisor before accepting stale output",
+  async (route) => {
     const steering = createRequestSteeringInbox({
       requestId: "steering-chain",
     });
     let rootDecisions = 0;
-    let plannerDecisions = 0;
     let workerResults = 0;
     const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
       if (input.modelStep === "supervisor.decision") {
         rootDecisions += 1;
-        if (rootDecisions === 1)
-          return reply({
-            action: "invoke_role",
-            roleId: caller === "supervisor" ? "worker" : "planner",
-            objective: "Complete the assigned project work.",
-          });
-        expect(capsules(input, REQUEST_STEERING_MESSAGE_KIND)).toHaveLength(1);
-        return reply({ action: "respond" });
-      }
-      if (input.modelStep === "planner.decision") {
-        plannerDecisions += 1;
-        if (plannerDecisions === 1)
+        if (rootDecisions === 1 && route === "direct")
           return reply({
             action: "invoke_role",
             roleId: "worker",
+            objective: "Complete the assigned project work.",
+          });
+        if (rootDecisions === 1)
+          return reply({
+            action: "create_plan",
             plan: {
               summary: "Original work.",
               items: [
@@ -122,25 +115,16 @@ test.each(["supervisor", "planner"] as const)(
         expect(capsules(input, "runtime_child_result")).toEqual([
           expect.objectContaining({ outcome: "yielded", steeringVersion: 1 }),
         ]);
-        expect(capsules(input, "runtime_planner_assignment")[0]).toMatchObject({
-          retiredWork: {
-            entries: [
-              {
-                title: "Current task",
-                objective: "Complete the current task.",
-              },
-              {
-                title: "Future task",
-                objective: "Produce the exact remaining artifact.",
-              },
-            ],
-          },
-        });
-        return reply({
-          action: "return_result",
-          result:
-            "Stopped at the user's request; original tasks remain incomplete.",
-        });
+        const retired = capsules(input, "runtime_planner_retired_work_v1");
+        if (route === "direct") expect(retired).toEqual([]);
+        else expect(retired).toMatchObject([{
+          steeringVersion: 1, omittedCount: 0,
+          entries: [
+            { title: "Current task", objective: "Complete the current task." },
+            { title: "Future task", objective: "Produce the exact remaining artifact." },
+          ],
+        }]);
+        return reply({ action: "respond" });
       }
       if (input.modelStep === "worker.decision")
         return workerFusedReply(input, { action: "return_result" });
@@ -166,43 +150,31 @@ test.each(["supervisor", "planner"] as const)(
       output: "Stopped. The unfinished work was not completed.",
     });
     expect(workerResults).toBe(1);
-    expect(plannerDecisions).toBe(caller === "planner" ? 2 : 0);
+    expect(rootDecisions).toBe(2);
   },
 );
 
-test("Planner replaces only remaining work after a yielded child and the same steering does not yield again", async () => {
+test("Supervisor replaces only remaining planned work after a yielded child and the same steering does not yield again", async () => {
   const steering = createRequestSteeringInbox({ requestId: "steering-chain" });
   let rootDecisions = 0;
-  let plannerDecisions = 0;
   let workerResults = 0;
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
-    if (input.modelStep === "supervisor.decision")
-      return reply(
-        ++rootDecisions === 1
-          ? {
-              action: "invoke_role",
-              roleId: "planner",
-              objective: "Complete the project task.",
-            }
-          : { action: "respond" },
-      );
-    if (input.modelStep === "planner.decision") {
-      plannerDecisions += 1;
-      if (plannerDecisions === 1)
+    if (input.modelStep === "supervisor.decision") {
+      rootDecisions += 1;
+      if (rootDecisions === 1)
         return reply({
-          action: "invoke_role",
-          roleId: "worker",
+          action: "create_plan",
           plan: {
             summary: "Initial assignment.",
             items: [{ title: "Original", objective: "Do the original work." }],
           },
         });
       expect(capsules(input, REQUEST_STEERING_MESSAGE_KIND)).toHaveLength(1);
-      if (plannerDecisions === 2)
+      if (rootDecisions === 2)
         return reply({
-          action: "invoke_role",
-          roleId: "worker",
-          extension: {
+          action: "create_plan",
+          plan: {
+            summary: "Replacement assignment.",
             items: [
               {
                 title: "Replacement",
@@ -218,10 +190,7 @@ test("Planner replaces only remaining work after a yielded child and the same st
       expect(JSON.parse(child.summary as string)).toMatchObject({ kind: "runtime_worker_execution_report_v1" });
       expect(child.evidence).toMatchObject({ dependencyResults: [expect.objectContaining({ outcome: "yielded" })] });
       expect(JSON.stringify(child)).not.toContain("STALE");
-      return reply({
-        action: "return_result",
-        result: "The replacement assignment finished.",
-      });
+      return reply({ action: "respond" });
     }
     if (input.modelStep === "worker.decision") {
       if (workerResults === 1) {
@@ -253,7 +222,7 @@ test("Planner replaces only remaining work after a yielded child and the same st
     runRequestRunner(createFixture(invoke, steering)),
   ).resolves.toEqual({ output: "The requested summary." });
   expect(workerResults).toBe(1);
-  expect(plannerDecisions).toBe(3);
+  expect(rootDecisions).toBe(3);
 });
 
 test("Supervisor delegates an added requirement after Worker yield without a user confirmation round", async () => {

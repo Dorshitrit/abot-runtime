@@ -24,8 +24,8 @@ export async function agentsScheduleFixture(intervalMs: number | null = null, ma
   const deps = { filename, application: { detail: get, send }, now: () => clock };
   const service = createAgentScheduleService(deps);
   const services = [service];
-  const input: AgentScheduleInput = { id: "schedule-a", agentId: "agent-a", title: "Fixture check", text: "Inspect the fictional task.",
-    startAt: new Date(clock + 1000).toISOString(), intervalMs, maxOccurrences, limits: agentMissionLimits() };
+  const input = { id: "schedule-a", agentId: "agent-a", title: "Fixture check", text: "Inspect the fictional task.",
+    startAt: new Date(clock + 1000).toISOString(), intervalMs, maxOccurrences, limits: agentMissionLimits() } satisfies AgentScheduleInput;
   return { root, filename, service, input, get, send, now: () => clock, advance(ms: number) { clock += ms; },
     detail: () => detail, setDetail(value: AgentApplicationDetail) { detail = value; },
     another() { const next = createAgentScheduleService(deps); services.push(next); return next; },

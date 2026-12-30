@@ -2,9 +2,10 @@ import { expect, test } from "vitest";
 import type { RegisteredToolNormalInvocation } from "../../capabilities/tool-types.js";
 import { CORE_TOOL_CONTRACTS } from "../capabilities/core-tool-contracts.js";
 import { projectAvailableTools } from "../capabilities/tool-availability.js";
-import { isCapabilityBriefMessage, projectCapabilityBriefAtHeadroom } from "../context/capability-brief.js";
+import { projectCapabilityBriefAtHeadroom } from "../context/capability-brief.js";
 import { buildSupervisorCapabilityBriefOptions } from "../steps/supervisor-decision/capability-brief.js";
-import { createPlannerBriefFixture } from "./support/planner-capability-brief-fixture.js";
+import { createProcedureOrchestrationFixture } from "./support/supervisor-procedure-orchestration-fixture.js";
+import { createTestRequestExecutionScopeWithCapabilities } from "./support/request-execution-scope.js";
 
 const { scheduling } = CORE_TOOL_CONTRACTS;
 const native: RegisteredToolNormalInvocation = {
@@ -16,7 +17,7 @@ const native: RegisteredToolNormalInvocation = {
   },
 };
 
-test("Supervisor and Planner receive one native delegation description without changing direct discovery", () => {
+test("Supervisor receives one native delegation description without changing direct discovery", () => {
   const description = scheduling.delegationDescription;
   if (!description) throw new Error("missing_schedule_delegation_description");
   const entries = projectAvailableTools([native], "delegation")!;
@@ -24,19 +25,25 @@ test("Supervisor and Planner receive one native delegation description without c
   expect(entries.every(entry => entry.description === description)).toBe(true);
   expect(projectAvailableTools([native])).toEqual(entries.map(({ description: _, ...entry }) => entry));
 
-  const { input, request } = createPlannerBriefFixture({ entries });
-  const groups = input.availableWorkerCapabilityCatalog;
+  const base = createProcedureOrchestrationFixture(() => ({ requiresProcedure: true }));
+  const request = createTestRequestExecutionScopeWithCapabilities(base.request, () => ({
+    getAvailableTools: () => entries,
+    getDescriptors: () => entries.map(entry => ({
+      capabilityId: entry.operationId, summary: entry.summary, effect: "observation" as const,
+      catalogGroups: entry.catalogGroups,
+      controls: { type: "object" as const, properties: {}, required: [], additionalProperties: false },
+    })),
+    getAdapters: () => [],
+  }));
+  const groups = [{ groupId: "scheduling", memberCount: entries.length, effects: ["observation"] }] as const;
   const supervisor = buildSupervisorCapabilityBriefOptions(request, {
     allowedRoleIds: ["worker"], availableWorkerCapabilityCatalog: groups,
   });
   const supervisorBrief = projectCapabilityBriefAtHeadroom({
     groups, entries: supervisor.capabilityBriefEntries, headroom: 32_000,
   });
-  const plannerBrief = input.context.messages.find(isCapabilityBriefMessage);
-  for (const brief of [plannerBrief, supervisorBrief.message]) {
-    expect(brief?.content.split(description)).toHaveLength(2);
-    expect(brief?.content).not.toContain(native.definition.description!);
-  }
+  expect(supervisorBrief.message?.content.split(description)).toHaveLength(2);
+  expect(supervisorBrief.message?.content).not.toContain(native.definition.description!);
 });
 
 test("native delegation metadata cannot leak to plugins, unrelated tools or unavailable operations", () => {

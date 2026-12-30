@@ -1,7 +1,7 @@
 import { titleCaseEventValue } from "./event-presentation.js";
 
 const INPUT_TEXT_LIMIT = 8_192;
-const COMMAND_TEXT_LIMIT = 24_576;
+const PROCESS_TEXT_LIMIT = 24_576;
 
 function textField(fields, label, value, limit = 500) {
   if (typeof value !== "string" || value.length === 0) return;
@@ -19,10 +19,14 @@ function booleanField(fields, label, value) {
   fields.push({ label, value: value ? "Yes" : "No" });
 }
 
-function hasCompleteCommandText(meta) {
-  if (meta.commandTruncated !== false) return false;
-  return (
-    typeof meta.command === "string" && meta.command.length <= COMMAND_TEXT_LIMIT
+function processTextField(fields, label, value, truncated) {
+  if (typeof value !== "string" || value.length === 0) return;
+  const complete = truncated === false && value.length <= PROCESS_TEXT_LIMIT;
+  textField(
+    fields,
+    complete ? label : label + " excerpt",
+    value,
+    PROCESS_TEXT_LIMIT,
   );
 }
 
@@ -37,12 +41,8 @@ export function processInputFields(meta) {
   const fields = [];
   textField(fields, "Computer", meta.computerName);
   textField(fields, "Computer ID", meta.hostId);
-  textField(
-    fields,
-    hasCompleteCommandText(meta) ? "Command" : "Command excerpt",
-    meta.command,
-    COMMAND_TEXT_LIMIT,
-  );
+  processTextField(fields, "Command", meta.command, meta.commandTruncated);
+  processTextField(fields, "Standard input", meta.stdin, meta.stdinTruncated);
   if (hasUnrecordedCommandInput(meta)) {
     fields.push({
       label: "Command details",

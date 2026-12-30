@@ -1,3 +1,4 @@
+import { canBatchDelegatedOperation } from "../../../capabilities/core-tool-contracts.js";
 import { hasValidWorkerObjective, workerObjectiveField } from "../selection-objective.js";
 import { WORKER_CAPABILITY_INTENT_MAX_LENGTH } from "../contracts.js";
 import {
@@ -89,7 +90,7 @@ function hasValidPendingCapabilityBatchSelection(
   if (!Number.isInteger(options.maxBatchCapabilityExecutions)) return false;
   if (pendingBatch.length > options.maxBatchCapabilityExecutions) return false;
   return pendingBatch.every((pending) =>
-    isValidPendingSelection(
+    canBatchDelegatedOperation(pending) && isValidPendingSelection(
       pending,
       options.availableCapabilities.find(
         ({ capabilityId }) => capabilityId === pending.capabilityId,

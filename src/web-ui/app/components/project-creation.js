@@ -1,13 +1,13 @@
 import { escapeHtml, escapeAttribute } from "../lib/text-format.js";
 
-function renderFolderPicker(draft) {
+function renderFolderPicker(draft, pickerId, headingId) {
   if (!draft.pickerOpen) return "";
   const listing = draft.listing;
   const entries = listing?.entries ?? [];
   const selectionDisabled = draft.loading || !listing || draft.error;
   return `
-    <section id="project-folder-picker" class="project-folder-browser" role="region" aria-labelledby="project-folder-heading" aria-busy="${draft.loading}" tabindex="-1">
-      <div class="project-folder-heading"><span id="project-folder-heading">Choose a folder</span>${listing?.parent ? '<button type="button" data-parent>Up one folder</button>' : ""}</div>
+    <section id="${pickerId}" class="project-folder-browser" role="region" aria-labelledby="${headingId}" aria-busy="${draft.loading}" tabindex="-1">
+      <div class="project-folder-heading"><span id="${headingId}">Choose a folder</span>${listing?.parent ? '<button type="button" data-parent>Up one folder</button>' : ""}</div>
       <p class="project-folder-location" dir="ltr">${escapeHtml(listing?.directory || draft.directory)}</p>
       <div class="project-folder-roots">${(listing?.roots ?? []).map((entry, index) => `<button type="button" data-root="${index}" title="${escapeAttribute(entry.path)}">${escapeHtml(entry.label)}</button>`).join("")}</div>
       <div class="project-folder-entries">${entries.map((entry, index) => `<button type="button" data-folder="${index}" title="${escapeAttribute(entry.path)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v13H3Z"/></svg><span dir="auto">${escapeHtml(entry.name)}</span><span aria-hidden="true">›</span></button>`).join("")}</div>
@@ -18,7 +18,14 @@ function renderFolderPicker(draft) {
     </section>`;
 }
 
-export function createProjectCreation({ root, actions }) {
+export function createProjectCreation({
+  root,
+  actions,
+  idPrefix = "",
+  description = "Choose a folder for this project's conversations.",
+}) {
+  const pickerId = escapeAttribute(idPrefix + "project-folder-picker");
+  const headingId = escapeAttribute(idPrefix + "project-folder-heading");
   let wasPickerOpen = false;
   function render(draft) {
     root.hidden = !draft;
@@ -41,10 +48,10 @@ export function createProjectCreation({ root, actions }) {
     const entries = listing?.entries ?? [];
     root.innerHTML = `
       <form class="project-create-form">
-        <header><h2>Create a project</h2><p>Choose a folder for this project's conversations.</p></header>
+        <header><h2>Create a project</h2><p>${escapeHtml(description)}</p></header>
         <label>Project name <input name="name" maxlength="120" autocomplete="off" value="${escapeAttribute(draft.name)}" placeholder="Folder name" ${disabled}></label>
-        <label>Working folder <span class="project-path-input"><input name="directory" required autocomplete="off" spellcheck="false" value="${escapeAttribute(draft.directory)}" placeholder="Absolute folder path" ${disabled}><button type="button" data-browse aria-expanded="${draft.pickerOpen}" aria-controls="project-folder-picker" ${disabled}>Browse</button></span></label>
-        ${renderFolderPicker(draft)}
+        <label>Working folder <span class="project-path-input"><input name="directory" required autocomplete="off" spellcheck="false" value="${escapeAttribute(draft.directory)}" placeholder="Absolute folder path" ${disabled}><button type="button" data-browse aria-expanded="${draft.pickerOpen}" aria-controls="${pickerId}" ${disabled}>Browse</button></span></label>
+        ${renderFolderPicker(draft, pickerId, headingId)}
         ${draft.error ? `<p class="error-text" role="alert">${escapeHtml(draft.error)}</p>` : ""}
         <footer><button type="button" data-cancel ${disabled}>Cancel</button><button type="submit" class="project-create-submit" ${draft.saving || draft.loading || draft.pickerOpen ? "disabled" : ""}>${draft.saving ? "Creating…" : "Create project"}</button></footer>
       </form>`;

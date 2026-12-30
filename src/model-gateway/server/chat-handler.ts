@@ -1,3 +1,4 @@
+import { permitsModelContentTrace } from "../observability/content-trace-policy.js";
 import { GatewayModelIssues } from "./model-issues.js";
 import { resolveModelInvocation } from "../policy/invocation-policy.js";
 import type { ModelGatewayRequest } from "../types.js";
@@ -9,7 +10,7 @@ import type {
 import { respondToGatewayHandlerError } from "./errors.js";
 import { writeChatStreamResponse } from "./chat-stream-response.js";
 import { sendText } from "./http-response.js";
-import { sendProviderError } from "./provider-error-response.js";
+import { onProviderInvocationFailure, sendProviderError } from "./provider-error-response.js";
 import type { InputTokenMeasurementStore } from "./input-token-measurements.js";
 import {
   applyConfiguredModelPolicy,
@@ -87,7 +88,7 @@ export function createChatHandler(
           abortSignal,
           ...(inputTokenMeasurement ? { inputTokenMeasurement } : {}),
         }),
-      });
+      }).catch(onProviderInvocationFailure(response, effectiveRequestBody, providerAdapter.type, abortSignal));
       if (abortSignal.aborted) {
         return;
       }
@@ -102,6 +103,8 @@ export function createChatHandler(
       await writeChatStreamResponse({
         issues,
         invocation: result,
+        presentationProvider: () => permitsModelContentTrace(effectiveRequestBody.modelStep, effectiveRequestBody)
+          ? providerAdapter.type : undefined,
         response,
         abortSignal,
       });

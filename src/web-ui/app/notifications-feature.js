@@ -118,6 +118,7 @@ export function createNotificationsFeature({ dom, state, client, shell, getEnvir
       return client.supportsNotifications();
     },
     bind() {
+      homeErrors.mount();
       presence.bind();
       document.addEventListener("visibilitychange", controller.visibilityChanged);
     },

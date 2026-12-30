@@ -16,7 +16,7 @@ const XML_DECLARATION_PREFIX_BYTES = 1_024;
 function unsupportedDocumentEncoding(): never {
   throw new WebPluginError(
     "web_response_unsupported",
-    "The Light source declares an unsupported character encoding.",
+    "The source declares an unsupported character encoding.",
   );
 }
 
@@ -83,7 +83,7 @@ export function decodeLightDocumentText(response: PublicHttpResponse): string {
   } catch {
     throw new WebPluginError(
       "web_response_invalid",
-      "The Light source contains invalid bytes for its character encoding.",
+      "The source contains invalid bytes for its character encoding.",
     );
   }
 }

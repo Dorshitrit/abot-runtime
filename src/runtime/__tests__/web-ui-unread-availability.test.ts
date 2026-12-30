@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { SidebarElement } from "./support/session-sidebar-dom.js";
 import { mergeSessionListReadState } from "../../web-ui/app/lib/session-read-state.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { createSessionController } from "../../web-ui/app/controllers/session-controller.js";
@@ -9,23 +10,8 @@ import { renderDashboardConversations } from "../../web-ui/app/components/dashbo
 type Session = { id: string } & Record<string, unknown>;
 
 function sessionHarness(session: Session) {
-  const rows: Array<{ innerHTML: string }> = [];
-  let openConversation = () => {};
-  vi.stubGlobal("document", {
-    createElement: () => ({
-      className: "",
-      innerHTML: "",
-      addEventListener: vi.fn(),
-      querySelector: (selector: string) =>
-        selector === ".session-open-button"
-          ? {
-              addEventListener: (type: string, listener: () => void) => {
-                if (type === "click") openConversation = listener;
-              },
-            }
-          : null,
-    }),
-  });
+  const root = new SidebarElement("div");
+  vi.stubGlobal("document", { createElement: (tag: string) => new SidebarElement(tag) });
   const state = {
     sessions: [session],
     pinnedSessionIds: [],
@@ -37,20 +23,18 @@ function sessionHarness(session: Session) {
   const controller = createSessionController({
     state,
     selectedEnvironmentId: () => "dev",
-    dom: {
-      sessionsList: {
-        innerHTML: "",
-        appendChild: (row: { innerHTML: string }) => rows.push(row),
-      },
-      sessionsCount: { textContent: "" },
-    },
+    dom: { sessionsList: root },
     sessionActionsMenu: { reset: vi.fn() },
     shell: { setSessionsDrawerOpen: vi.fn() },
     onOpen,
     confirmAction: vi.fn(),
     copyText: vi.fn(),
   });
-  return { state, controller, rows, onOpen, open: () => openConversation() };
+  return {
+    state, controller, onOpen,
+    get rows() { return root.children.filter((child) => child.classList.contains("session-item")) as SidebarElement[]; },
+    open: () => root.querySelector(".session-open-button")!.dispatch("click"),
+  };
 }
 
 const knownReadState = {

@@ -23,7 +23,7 @@ import {
 import { normalizeCompletedAdapterExecution } from "../orchestration/worker-capabilities/execution/adapter-result-normalization.js";
 import { restorePreparationRejection } from "../orchestration/worker-capabilities/execution/preparation-rejection.js";
 import { projectWorkerCapabilityPayloadSourceProvenance } from "../orchestration/worker-capabilities/payload-source-provenance.js";
-import { buildSupervisorContinuationMessages } from "../steps/supervisor-decision/resume.js";
+import { buildSupervisorContinuationPart } from "../steps/supervisor-decision/resume.js";
 import { projectWorkerPayloadDependencyResults } from "../steps/worker-decision/payload-dependency-results.js";
 import {
   configureDebugLogger,
@@ -101,11 +101,11 @@ test.each([
       validateRoleCallCandidate({ state: head.state, policy: head.policy }),
     ).toEqual([]);
     const resume = projectRoleChildReturnContext(ledger, returned.returnCommit);
-    const messages = buildSupervisorContinuationMessages({
+    const messages = buildSupervisorContinuationPart({
       resume,
       currentCallId: "call-1",
       currentInvocationAttempt: head.state.calls[0]!.activationCount,
-    });
+    }).messages;
     expect(JSON.parse(messages[1]!.content!)).toMatchObject({
       kind: "runtime_child_result",
       summary,

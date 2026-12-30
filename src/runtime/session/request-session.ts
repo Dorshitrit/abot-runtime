@@ -10,7 +10,6 @@ import type {
   RuntimeAttachmentStore,
 } from "../attachments/store.js";
 import type { EventSink } from "../ports.js";
-import { appendRequestAttachmentManifest } from "../orchestration/request/request-attachment-prompt.js";
 import {
   resolveModelGatewayAttachments,
   resolveRequestAttachments,
@@ -79,6 +78,7 @@ export async function initializeRequestSession(params: {
 }): Promise<
   Readonly<{
     prompt: string;
+    persisted: SessionRecord;
     modelAttachments: ModelGatewayAttachment[];
     toolAttachments: readonly ToolRequestAttachment[];
   }>
@@ -130,7 +130,8 @@ export async function initializeRequestSession(params: {
     }),
   ]);
   return Object.freeze({
-    prompt: appendRequestAttachmentManifest(params.prompt, toolAttachments),
+    prompt: params.prompt,
+    persisted,
     modelAttachments,
     toolAttachments,
   });

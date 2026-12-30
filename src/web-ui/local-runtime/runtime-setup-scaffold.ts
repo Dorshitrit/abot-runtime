@@ -13,6 +13,7 @@ import { planRuntimeSetupModelFile } from "./runtime-setup-model-file.js";
 import { recoverSetupProviderOwnership } from "./runtime-setup-provider-ownership-recovery.js";
 import { retainSetupConnectionProviders } from "./runtime-setup-provider-retention.js";
 import { shouldInvalidateSetupEmbedding } from "./runtime-setup-embedding-invalidation.js";
+import { updatePluginDisabledIds } from "../plugin-disabled-selection.js";
 import { constants } from "node:fs";
 import { access, copyFile, lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
@@ -259,6 +260,13 @@ async function saveRuntimeSetupScaffold(
     { path: modelFile.path, value: modelConfig },
     ...runnerFiles,
   ];
+  if (!params.recoveringDraft && params.source.config.plugins === undefined) {
+    runtimeTemplate.plugins = updatePluginDisabledIds({
+      current: configMap(runtimeTemplate.plugins),
+      pluginId: "system",
+      enabled: false,
+    });
+  }
   const runtimeConfig = {
     ...runtimeTemplate,
     ...params.source.config,

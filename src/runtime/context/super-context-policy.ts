@@ -35,7 +35,6 @@ export function hasSuperContextContract(
     case "supervisor":
     case "delegated.planner":
     case "delegated.worker":
-    case "delegated.reviewer":
       return true;
     default:
       return false;

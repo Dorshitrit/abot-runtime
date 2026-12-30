@@ -79,6 +79,8 @@ export class BoundCapabilitySession<TContext> {
       callId: this.#boundCall.callId,
       invocationAttempt: this.#boundCall.activationCount,
       capabilities: this.#capabilities,
+      ...(this.#capabilityScope.fullCapabilityIds.length > this.#capabilities.length
+        ? { hasUnassignedCapabilities: true as const } : {}),
       execute: async (input) => this.#execute(input),
       executeBatch: async (input) => this.#executeBatch(input),
     });

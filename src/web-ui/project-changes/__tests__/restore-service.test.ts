@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { FileAgentStateStore } from "../../../runtime/agents/file-store.js";
+import { agentDefinition, commitAgentCommand } from "../../../runtime/__tests__/support/agents-foundation-fixture.js";
 import { runtimeProjectRepository } from "../../../runtime/projects/repository.js";
 import { captureProjectCheckpoint } from "../../../runtime/project-checkpoints/capture.js";
 import type { ProjectChangesEnvironments } from "../access.js";
+import { authorizeRestore } from "../restore-scope.js";
 import { ProjectRestoreService } from "../restore-service.js";
 
 async function setup() {
@@ -33,18 +36,67 @@ async function setup() {
   await write("removed", "baseline");
   await git("add", ".");
   await git("commit", "-qm", "baseline");
-  const capture = async () => {
+  const capture = async (agentId?: string) => {
     const point = await captureProjectCheckpoint({project, runtimeDir, sessionId: session, requestId: "request"});
     expect(point).not.toBeNull();
     const args = [environment, session, point!.id] as const;
-    const files = await service.files(...args);
+    const files = await service.files(...args, agentId);
     const select = (...paths: string[]) => paths.map(path => files.find(file => file.path === path)!.id);
     return {args, select};
   };
-  return { root, project, runtimeDir, base, write, git, capture, service };
+  return { root, project, runtimeDir, base, write, git, capture, service, environments, environment, session };
+}
+
+async function agentProject() {
+  const f = await setup();
+  const store = new FileAgentStateStore(join(f.runtimeDir, "agents", "state.json"));
+  const agentId = "agent-a";
+  await commitAgentCommand(store, {kind: "register_agent", agentId, definition: {...agentDefinition(), projectId: f.project.id}});
+  await commitAgentCommand(store, {kind: "bind_session", sessionId: f.session, agentId, purpose: "Editing"});
+  const {args, select} = await f.capture(agentId);
+  await f.write("target", "changed");
+  const ids = select("target");
+  const preview = await f.service.preview(...args, ids, agentId);
+  return {...f, store, agentId, args, ids, preview};
 }
 
 describe("project restore points", () => {
+  it("restores the owning Agent's project checkpoint only through its own session", async () => {
+    const {service, agentId, environment, session, args, ids, preview, root} = await agentProject();
+    expect(await service.list(environment, session, agentId)).toMatchObject([{id: args[2]}]);
+    expect(preview.files[0]).toMatchObject({action: "replace", path: "target"});
+    await expect(service.list(environment, session)).rejects.toThrow("agent_session_requires_agents_workspace");
+    await expect(service.files(...args, "other-agent")).rejects.toMatchObject({code: "restore_scope_unavailable"});
+    await expect(service.apply(...args, ids, preview.revision, "other-agent")).rejects.toMatchObject({code: "restore_scope_unavailable"});
+    expect(await readFile(join(root, "target"), "utf8")).toBe("changed");
+    expect(await service.apply(...args, ids, preview.revision, agentId)).toEqual({applied: ids, unchanged: [], failed: []});
+    expect(await readFile(join(root, "target"), "utf8")).toBe("baseline");
+  });
+
+  it("keeps an existing session's restore bound to its project after the Agent switches projects", async () => {
+    const {service, agentId, args, ids, preview, base, root, runtimeDir, store} = await agentProject();
+    const directory = join(base, "new-project");
+    await mkdir(directory);
+    await writeFile(join(directory, "target"), "other project");
+    const projectId = "another-project";
+    await runtimeProjectRepository(runtimeDir).create({id: projectId, name: "Next", directory, createdAt: new Date().toISOString()});
+    await commitAgentCommand(store, {kind: "update_definition", agentId, definition: {...agentDefinition(), projectId}});
+    expect(await service.apply(...args, ids, preview.revision, agentId)).toMatchObject({applied: ids});
+    expect(await readFile(join(root, "target"), "utf8")).toBe("baseline");
+    expect(await readFile(join(directory, "target"), "utf8")).toBe("other project");
+  });
+
+  it.each(["owner", "project"])("revokes an Agent's open restore scope and preview when the %s is removed", async removed => {
+    const {service, agentId, args, ids, preview, root, environments, environment, session, store, project, runtimeDir} = await agentProject();
+    const {authority} = await authorizeRestore(environments, environment, environment, session, agentId);
+    if (removed === "owner") await commitAgentCommand(store, {kind: "begin_agent_deletion", agentId});
+    else await runtimeProjectRepository(runtimeDir).delete(project.id);
+    const code = removed === "owner" ? "restore_scope_unavailable" : "project_restore_project_unavailable";
+    await expect(authority.assertCurrent()).rejects.toMatchObject({code});
+    await expect(service.apply(...args, ids, preview.revision, agentId)).rejects.toMatchObject({code});
+    expect(await readFile(join(root, "target"), "utf8")).toBe("changed");
+  });
+
   it.each(["overwrite", "delete"])("restores the unstaged raw bytes after %s, preserving the other edit and exact index", async damage => {
     const f = await setup();
     const original = Buffer.from([0xef, 0xbb, 0xbf, 0xff, 13, 10, 0, 3]);

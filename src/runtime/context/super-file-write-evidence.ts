@@ -2,13 +2,12 @@ import type { ModelStepContextCompactionController } from "../model/model-step-p
 import type { RoleCallFrame, RoleCallLedgerHead, RoleCapabilityExecution } from "../orchestration/role-calls/index.js";
 import type { RequestExecutionScope } from "../request/execution-scope.js";
 import type { RequestToolResult, RequestToolResultsView } from "./request-tool-results.js";
-import { bindRequestToolResultsMessage, isRequestToolResultsMessageBoundToView } from "./request-tool-results-message-binding.js";
+import { isRequestToolResultsMessageBoundToView } from "./request-tool-results-message-binding.js";
 import { isSupervisorReceiptExecutionEligible, projectSupervisorReceipt } from "./semantic-compaction/supervisor-receipt-source.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
 import { readSuperWorkerCompactionSidecar } from "./super-worker-compaction-sidecar.js";
 import { visibleDependencyWrites } from "./super-visible-write-dependencies.js";
-
-type FileWrites = Readonly<{ paths: readonly string[]; omitted: number }>;
+import { coveredSupervisorReceiptIds, enrichFileWriteReceipts, type FileWrites } from "./super-write-summary-references.js";
 
 const WRITE_GUIDANCE = "Each appliedFileWrites entry confirms writes at that step only. Omitted paths are unknown. Check uncertain targets before repeating work.";
 
@@ -32,11 +31,12 @@ function canShowWriteTargets(
   return JSON.stringify(row) === JSON.stringify(projectSupervisorReceipt(receipt));
 }
 
-/** A compacted receipt can retain the ID after its body has been removed. */
-function hasVisibleWriteResult(row: RequestToolResult, call: RoleCallFrame): boolean {
+function hasVisibleWriteResult(
+  row: RequestToolResult, call: RoleCallFrame, covered?: ReadonlySet<string>,
+): boolean {
   if (row.summaryProjection) return false;
-  if (call.roleId === "worker") return !!row.adapterResult;
-  return typeof row.summary === "string";
+  if (call.roleId === "worker") return row.callId === call.callId && !!row.adapterResult;
+  return typeof row.summary === "string" || covered?.has(row.executionId) === true;
 }
 
 /** Host-confirmed targets are optional provider detail, never part of a stored result or checkpoint. */
@@ -75,8 +75,9 @@ export async function withSuperFileWriteEvidence(
     projectOptionalProviderContext(messages) {
       const message = messages.find(candidate => isRequestToolResultsMessageBoundToView(candidate, toolResults));
       const packet: Pick<RequestToolResultsView, "results"> | undefined = message && JSON.parse(message.content);
+      const covered = message && coveredSupervisorReceiptIds(message, head);
       const direct = new Set(packet?.results
-        .filter(row => (call.roleId !== "worker" || row.callId === callId) && hasVisibleWriteResult(row, call))
+        .filter(row => hasVisibleWriteResult(row, call, covered))
         .map(row => row.executionId));
       const dependencies = sidecar && visibleDependencyWrites(messages, sidecar);
       // After compaction only exact, still visible rows can carry optional detail.
@@ -100,9 +101,7 @@ export async function withSuperFileWriteEvidence(
             if (index === 0 && candidate.role === "system")
               return { ...candidate, content: candidate.content + "\n" + WRITE_GUIDANCE };
             if (candidate !== message || !packet) return candidate;
-            const results = packet.results.map(row => direct.has(row.executionId) && retained.has(row.executionId)
-              ? { ...row, appliedFileWrites: retained.get(row.executionId) } : row);
-            return bindRequestToolResultsMessage(toolResults, JSON.stringify({ ...packet, results }));
+            return enrichFileWriteReceipts(candidate, direct, retained, call.roleId === "supervisor" ? head : undefined);
           });
         },
       };

@@ -1,7 +1,7 @@
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { optionalExpandedMemory } from "../../long-term-memory/projection.js";
 import { invokeStructuredModelStep, StructuredModelInvalidOutputError, type StructuredModelParseResult } from "../../model/invoke-structured-step.js";
-import { isCapabilityBriefMessage } from "../../context/capability-brief.js";
+import { reduceSupervisorDelegationBrief } from "./capability-brief.js";
 import { withSuperFileWriteEvidence } from "../../context/super-file-write-evidence.js";
 import type { ModelStepContextCompactionController, ModelStepOptionalContextProjection } from "../../model/model-step-port.js";
 import type { RequestExecutionScope } from "../../request/execution-scope.js";
@@ -10,6 +10,7 @@ import type { SupervisorDecision, SupervisorDecisionOutcome, SupervisorDecisionD
 import { traceSupervisorModelCompleted, traceSupervisorModelFailed, traceSupervisorModelStarted } from "./diagnostics.js";
 import { buildSupervisorDecisionInput } from "./input.js";
 import { parseSupervisorDecisionOutput } from "./parser.js";
+import { withProcedureReminder } from "./procedure-recheck.js";
 import { parseSupervisorDelegationOutput } from "./delegation-contract.js";
 import { createSupervisorArtifactPathsOptionalProjection } from "./artifact-paths.js";
 import type { MemoryCandidate } from "../../long-term-memory/contracts.js";
@@ -36,6 +37,7 @@ export async function runRoutingPhase(params: {
   initialMemoryMessage?: ChatMessage;
   requestSteering: RequestSteeringInbox;
   boundSteeringVersion?: number;
+  recheck?: boolean;
   input: ReturnType<typeof buildSupervisorDecisionInput>;
   diagnostic: SupervisorDecisionDiagnosticContext;
   toolEvidenceInput: Parameters<typeof withSuperFileWriteEvidence>[2];
@@ -59,6 +61,7 @@ export async function runRoutingPhase(params: {
     includeAcknowledgement: params.input.includeAcknowledgement,
     includeTitle: params.input.includeTitle,
     allowedRoleIds: params.input.allowedRoleIds,
+    remainingRoleCalls: params.input.remainingRoleCalls,
     availableWorkerCapabilityCatalog:
       params.input.availableWorkerCapabilityCatalog,
   });
@@ -74,7 +77,7 @@ export async function runRoutingPhase(params: {
       boundSteeringVersion: params.boundSteeringVersion,
       modelStep: params.input.modelStep,
       format: params.memoryRouting?.format ?? params.input.format,
-      messages: params.memoryRouting?.messages ?? params.input.context.messages,
+      messages: withProcedureReminder(params.memoryRouting?.messages ?? params.input.context.messages, params.recheck),
       ...policy,
       ...(contextCompaction ? {
         contextCompaction: await withSuperFileWriteEvidence(contextCompaction, params.request, params.toolEvidenceInput),
@@ -95,6 +98,7 @@ export async function runRoutingPhase(params: {
             allowMemoryRecall: params.input.allowMemoryRecall,
             allowSkillAuthoring: params.input.allowSkillAuthoring,
             allowedRoleIds: params.input.allowedRoleIds,
+            remainingRoleCalls: params.input.remainingRoleCalls,
             availableWorkerCapabilityCatalog:
               params.input.availableWorkerCapabilityCatalog,
             diagnostic: params.diagnostic,
@@ -156,8 +160,7 @@ function resolveSupervisorRoutingContextPolicy(
       const projected = createSupervisorArtifactPathsOptionalProjection({
         projection: params.input.artifactPathsProjection,
       })?.(messages) ?? messages;
-      const brief = params.input.context.messages.find(isCapabilityBriefMessage);
-      return brief ? projected.filter((message) => message !== brief) : projected;
+      return reduceSupervisorDelegationBrief(projected, params.input.minimumDelegationBrief);
     }),
   };
 }

@@ -20,8 +20,6 @@ import {
 type FailureStep =
   | "worker.decision"
   | "worker.result"
-  | "planner.decision"
-  | "reviewer.decision"
   | "none";
 type ScriptEntry = Readonly<{
   step: InvalidOutputModelInput["modelStep"];
@@ -34,7 +32,7 @@ type ScriptEntry = Readonly<{
 const REJECTED_OUTPUT = "INVALID_MODEL_OUTPUT_SENTINEL";
 const FINAL_OUTPUT =
   "The bounded work is reported with its validation outcome.";
-const RESULT = "The requested bounded report is ready for independent review.";
+const RESULT = "The requested bounded report is ready.";
 const PLANNER_OBJECTIVE = "Coordinate the requested bounded report.";
 const WORKER_OBJECTIVE = "Produce the requested bounded report.";
 const decision = (value: unknown) => JSON.stringify({ decision: value });
@@ -71,47 +69,6 @@ function workerOutputFailed(step: FailureStep): boolean {
   return step === "worker.result";
 }
 
-function plannerOutputFailed(step: FailureStep): boolean {
-  if (workerOutputFailed(step)) return true;
-  return step === "planner.decision";
-}
-
-function reviewerGap(input: InvalidOutputModelInput): string {
-  const audit = readInvalidOutputCapsules(
-    input,
-    "runtime_reviewer_audit_v4",
-  ).at(-1)!;
-  return decision({
-    action: "report_gaps",
-    reviewScopeId: audit.auditScope.reviewScopeId,
-    summary:
-      "Independent evidence does not establish the full requested outcome.",
-    audit: {
-      evidenceAssessments: audit.effects.map(
-        (effect: { evidenceRef: string }) => ({
-          evidenceRef: effect.evidenceRef,
-          status: "insufficient",
-          finding: "This evidence does not establish the full outcome.",
-        }),
-      ),
-      completionAssessment: {
-        status: "gap",
-        evidenceRefs: [],
-        finding: "Independent outcome verification is unavailable.",
-      },
-    },
-    gaps: [
-      {
-        kind: "missing_evidence",
-        subjectRefs: [],
-        factRefs: [],
-        evidenceRefs: [],
-        summary: "Independent outcome verification is unavailable.",
-      },
-    ],
-  });
-}
-
 function createScript(
   failureStep: FailureStep,
   providerCompletionReason?: "length",
@@ -119,22 +76,11 @@ function createScript(
   providerFailure = false,
 ): ScriptEntry[] {
   const workerFailed = workerOutputFailed(failureStep);
-  const plannerFailed = plannerOutputFailed(failureStep);
   const script: ScriptEntry[] = [
     {
       step: "supervisor.decision",
       output: decision({
-        action: "invoke_role",
-        roleId: "planner",
-        objective: PLANNER_OBJECTIVE,
-        acknowledgement: "I will produce and review the bounded report.",
-      }),
-    },
-    {
-      step: "planner.decision",
-      output: decision({
-        action: "invoke_role",
-        roleId: "worker",
+        action: "create_plan",
         plan: {
           summary: PLANNER_OBJECTIVE,
           items: [{ title: "Produce report", objective: WORKER_OBJECTIVE }],
@@ -164,222 +110,83 @@ function createScript(
         : [{ step: "worker.result" as const, output: RESULT }]),
     );
   }
-  if (failureStep === "planner.decision") {
-    script.push(
-      ...invalidAttempts(
-        failureStep,
-        providerCompletionReason,
-        timeout,
-        providerFailure,
-      ).map((entry) => ({
-        ...entry,
-        output(input: InvalidOutputModelInput) {
-          expect(readReturnedChild(input)).toMatchObject({
-            callerCallId: "call-2",
-            childCallId: "call-3",
-            roleId: "worker",
-            outcome: "completed",
-            workReceipt: { kind: "work_result_v1", callerCallId: "call-2" },
-          });
-          return REJECTED_OUTPUT;
-        },
-      })),
-    );
-  } else {
-    script.push({
-      step: "planner.decision",
-      output(input) {
-        const returned = readReturnedChild(input);
-        expect(returned).toMatchObject({
-          callerCallId: "call-2",
-          childCallId: "call-3",
-          roleId: "worker",
-          outcome: workerFailed ? "failed" : "completed",
-          workReceipt: { kind: "work_result_v1", callerCallId: "call-2" },
-        });
-        if (providerCompletionReason && workerFailed) {
-          expect(returned.outputLimitExplanation).toMatch(/output tokens.*finish/i);
-          expect(JSON.parse(returned.summary)).toMatchObject({
-            reason: "output_incomplete",
-            modelStep: failureStep,
-            validationStage: "provider_completion",
-            callId: "call-3",
-            parentCallId: "call-2",
-          });
-        } else expect(returned).not.toHaveProperty("outputLimitExplanation");
-        if (timeout && workerFailed) {
-          expect(JSON.parse(returned.summary)).toMatchObject({
-            reason: failureStep.replace(".", "_") + "_timeout",
-            modelStep: failureStep,
-            validationStage: "model_step_timeout",
-          });
-        }
-        if (providerFailure && workerFailed) {
-          expect(JSON.parse(returned.summary)).toMatchObject({
-            reason: "model_provider_failure",
-            modelStep: failureStep,
-            validationStage: "model_provider_stream",
-            callId: "call-3",
-            parentCallId: "call-2",
-          });
-        }
-        return workerFailed
-          ? decision({
-              action: "return_failure",
-              reason: "The Worker output was invalid.",
-            })
-          : decision({ action: "return_result", result: RESULT });
-      },
-    });
-  }
-  script.push({
+  const callerCallId = "call-1";
+  const childCallId = "call-2";
+  const afterWorker: ScriptEntry = {
     step: "supervisor.decision",
     output(input) {
-      expect(readReturnedChild(input)).toMatchObject({
-        callerCallId: "call-1",
-        childCallId: "call-2",
-        roleId: "planner",
-        outcome: plannerFailed ? "failed" : "completed",
-        workReceipt: { kind: "work_result_v1", callerCallId: "call-1" },
-        workLineage: {
-          planner: {
-            items: [
-              {
-                itemId: "plan-call-2-item-1",
-                status: workerFailed ? "blocked" : "done",
-                resultRef: "result-1",
-              },
-            ],
-          },
-        },
+      const returned = readReturnedChild(input);
+      expect(returned).toMatchObject({
+        callerCallId,
+        childCallId,
+        roleId: "worker",
+        outcome: workerFailed ? "failed" : "completed",
+        workReceipt: { kind: "work_result_v1", callerCallId },
       });
-      if (providerCompletionReason && failureStep === "planner.decision") {
-        expect(readReturnedChild(input).outputLimitExplanation).toMatch(/output tokens.*finish/i);
-      } else expect(readReturnedChild(input)).not.toHaveProperty("outputLimitExplanation");
-      if (timeout && failureStep === "planner.decision") {
-        expect(JSON.parse(readReturnedChild(input).summary)).toMatchObject({
-          reason: "planner_decision_timeout",
+      if (providerCompletionReason && workerFailed) {
+        expect(returned.outputLimitExplanation).toMatch(/output tokens.*finish/i);
+        expect(JSON.parse(returned.summary)).toMatchObject({
+          reason: "output_incomplete",
+          modelStep: failureStep,
+          validationStage: "provider_completion",
+          callId: childCallId,
+          parentCallId: callerCallId,
+        });
+      } else expect(returned).not.toHaveProperty("outputLimitExplanation");
+      if (timeout && workerFailed) {
+        expect(JSON.parse(returned.summary)).toMatchObject({
+          reason: failureStep.replace(".", "_") + "_timeout",
           modelStep: failureStep,
           validationStage: "model_step_timeout",
         });
       }
-      if (providerFailure && failureStep === "planner.decision") {
-        expect(JSON.parse(readReturnedChild(input).summary)).toMatchObject({
+      if (providerFailure && workerFailed) {
+        expect(JSON.parse(returned.summary)).toMatchObject({
           reason: "model_provider_failure",
           modelStep: failureStep,
           validationStage: "model_provider_stream",
-          callId: "call-2",
-          parentCallId: "call-1",
+          callId: childCallId,
+          parentCallId: callerCallId,
         });
       }
-      return decision({ action: "invoke_role", roleId: "reviewer" });
+      return decision({ action: "respond" });
+    },
+  };
+  // Both the first decision and the no-tool recheck see the same handoff.
+  script.push(afterWorker, afterWorker, {
+    step: "supervisor.response",
+    output(input) {
+      expect(readReturnedChild(input)).toMatchObject({
+        callerCallId, childCallId, roleId: "worker", outcome: workerFailed ? "failed" : "completed",
+      });
+      return FINAL_OUTPUT;
     },
   });
-  const reviewerEntries =
-    failureStep === "reviewer.decision"
-      ? invalidAttempts(
-          failureStep,
-          providerCompletionReason,
-          timeout,
-          providerFailure,
-        )
-      : [{ step: "reviewer.decision" as const, output: reviewerGap }];
-  script.push(
-    ...reviewerEntries.map((entry) => ({
-      ...entry,
-      output(input: InvalidOutputModelInput) {
-        const audit = readInvalidOutputCapsules(
-          input,
-          "runtime_reviewer_audit_v4",
-        ).at(-1)!;
-        expect(audit.dependencySubjects).toEqual([
-          expect.objectContaining({
-            roleId: "planner",
-            outcome: plannerFailed ? "failed" : "completed",
-          }),
-        ]);
-        if (providerCompletionReason && failureStep === "planner.decision") {
-          expect(audit.dependencySubjects[0].outputLimitExplanation).toMatch(/output tokens.*finish/i);
-        } else expect(audit.dependencySubjects[0]).not.toHaveProperty("outputLimitExplanation");
-        return typeof entry.output === "string"
-          ? entry.output
-          : entry.output(input);
-      },
-    })),
-  );
-  script.push(
-    {
-      step: "supervisor.decision",
-      output(input) {
-        const returned = readReturnedChild(input);
-        expect(returned).toMatchObject({
-          callerCallId: "call-1",
-          childCallId: "call-4",
-          roleId: "reviewer",
-          outcome: failureStep === "reviewer.decision" ? "failed" : "completed",
-        });
-        if (failureStep !== "reviewer.decision") {
-          expect(returned.reviewerVerdict).toMatchObject({
-            verdict: "report_gaps",
-          });
-          return decision({ action: "respond" });
-        }
-        expect(returned).not.toHaveProperty("reviewerVerdict");
-        if (providerCompletionReason) expect(returned.outputLimitExplanation).toMatch(/output tokens.*finish/i);
-        else expect(returned).not.toHaveProperty("outputLimitExplanation");
-        if (timeout) {
-          expect(JSON.parse(returned.summary)).toMatchObject({
-            reason: "reviewer_decision_timeout",
-            modelStep: failureStep,
-            validationStage: "model_step_timeout",
-          });
-        }
-        if (providerFailure) {
-          expect(JSON.parse(returned.summary)).toMatchObject({
-            reason: "model_provider_failure",
-            modelStep: failureStep,
-            validationStage: "model_provider_stream",
-            callId: "call-4",
-            parentCallId: "call-1",
-          });
-        }
-        return decision({ action: "respond" });
-      },
-    },
-    { step: "supervisor.response", output: FINAL_OUTPUT },
-  );
   return script;
 }
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(() => resetDebugLoggerConfig());
 
-describe("invalid output across the complete delegated request", () => {
-  test.each([
-    { failureStep: "worker.decision" },
-    { failureStep: "worker.result" },
-    { failureStep: "planner.decision" },
-    { failureStep: "reviewer.decision" },
-    { failureStep: "none" },
-    { failureStep: "worker.decision", providerCompletionReason: "length" },
-    { failureStep: "worker.result", providerCompletionReason: "length" },
-    { failureStep: "planner.decision", providerCompletionReason: "length" },
-    { failureStep: "reviewer.decision", providerCompletionReason: "length" },
-    { failureStep: "worker.decision", timeout: true },
-    { failureStep: "worker.result", timeout: true },
-    { failureStep: "planner.decision", timeout: true },
-    { failureStep: "reviewer.decision", timeout: true },
-    { failureStep: "worker.decision", providerFailure: true },
-    { failureStep: "worker.result", providerFailure: true },
-    { failureStep: "planner.decision", providerFailure: true },
-    { failureStep: "reviewer.decision", providerFailure: true },
-  ] satisfies {
+describe("invalid output across delegated work", () => {
+  const cases: {
     failureStep: FailureStep;
     providerCompletionReason?: "length";
     timeout?: boolean;
     providerFailure?: boolean;
-  }[])(
-    "$failureStep ($providerCompletionReason, timeout=$timeout, provider=$providerFailure) preserves child return, plan state and independent review",
+  }[] = [
+    { failureStep: "worker.decision" },
+    { failureStep: "worker.result" },
+    { failureStep: "none" },
+    { failureStep: "worker.decision", providerCompletionReason: "length" },
+    { failureStep: "worker.result", providerCompletionReason: "length" },
+    { failureStep: "worker.decision", timeout: true },
+    { failureStep: "worker.result", timeout: true },
+    { failureStep: "worker.decision", providerFailure: true },
+    { failureStep: "worker.result", providerFailure: true },
+  ];
+  test.each(cases)(
+    "$failureStep ($providerCompletionReason, timeout=$timeout, provider=$providerFailure) preserves child return and plan state through final response",
     async ({
       failureStep,
       providerCompletionReason,
@@ -446,21 +253,16 @@ describe("invalid output across the complete delegated request", () => {
       );
       if (failureStep === "none") {
         const inputs = invoke.mock.calls.map(([input]) => input);
-        const routing = inputs.find(input => supervisorFormatName(input) === "supervisor_fused_routing");
-        const planning = inputs.find(input => input.modelStep === "planner.decision");
-        for (const input of [routing, planning]) {
-          expect(input?.messages).toContainEqual({
-            role: "system", content: expect.stringMatching(/MUST split complex work.*Never assign .* to one Worker/),
-          });
-          expect(JSON.stringify(input?.messages)).not.toContain("outputLimitExplanation");
-        }
+        const planning = inputs.find(input => supervisorFormatName(input) === "supervisor_fused_routing");
+        expect(planning).toBeDefined();
+        expect(JSON.stringify(planning?.format)).toContain('"create_plan"');
+        expect(JSON.stringify(planning?.messages)).not.toContain("outputLimitExplanation");
       }
       if (providerCompletionReason) {
         const attempts = invoke.mock.calls
           .map(([input]) => input)
           .filter((input) => input.modelStep === failureStep);
-        // Planner first declares a valid plan. Only its later decision is cut off.
-        expect(attempts).toHaveLength(failureStep === "planner.decision" ? 3 : 2);
+        expect(attempts).toHaveLength(2);
         const [first, retry] = attempts.slice(-2);
         const notice = /cut off.*output token limit.*shorter.*complete/i;
         const messages = retry!.messages as readonly ChatMessage[];

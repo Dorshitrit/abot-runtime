@@ -23,7 +23,7 @@ describe("request failure presentation", () => {
   });
 
   test.each([
-    legacyError, "bridge_raw_failed:404:" + privateBody,
+    legacyError, "bridge_raw_failed:404:" + privateBody, "bridge_input_token_count_failed:401:" + privateBody,
     "model_stream_error: " + privateBody, "model_provider_failure", "no stream", "fetch failed",
   ])("legacy transport failure remains actionable without revealing provider body: %s", (error) => {
     const h = createRealtimeContextHarness();

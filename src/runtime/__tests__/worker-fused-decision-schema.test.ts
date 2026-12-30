@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { projectLlamaCppFormat } from "../../model-gateway/providers/llamacpp/schema-format.js";
 import { projectOllamaFormat } from "../../model-gateway/structured-output.js";
+import { appendTableRows } from "../capabilities/agent-tables/tool-contract.js";
 import { validateJsonSchemaValue } from "../model/json-schema-value.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { createWorkerFusedDecisionFormat, parseWorkerFusedDecision } from "../steps/worker-decision/fused-decision-format.js";
@@ -133,6 +134,60 @@ test("a mixed batch needs no read-only capability and preserves each target and 
     ],
   } });
   expect(parse(controls({ target: "C", mode: "create" })).ok).toBe(false);
+});
+
+test("a standalone selection is offered only as a single operation even beside a batchable peer with identical controls", async () => {
+  const base = await createSuperCompactionSourceFixture("worker-fused-standalone");
+  const text = { type: "string" as const, minLength: 1, maxLength: 64 };
+  const standalone = Object.freeze({
+    capabilityId: appendTableRows.operationId, summary: appendTableRows.summary, effect: appendTableRows.effect,
+    catalogGroups: ["tables"], selectionControlIds: appendTableRows.selectionControlIds,
+    controls: {
+      type: "object" as const, additionalProperties: false as const,
+      properties: { table: text, rowsJson: text }, required: ["table", "rowsJson"],
+    },
+  });
+  const peer = Object.freeze({ ...standalone, capabilityId: "example.import" });
+  function options(operations: readonly (typeof standalone | typeof peer)[]) {
+    return {
+      call: base.call, requestToolResults: base.view,
+      capabilitySource: {
+        ledger: base.ledger, head: base.head,
+        binding: Object.freeze({ requestId: base.request.requestId, ledger: base.ledger,
+          callId: base.call.callId, invocationAttempt: base.call.activationCount, capabilities: Object.freeze(operations) }),
+      },
+    };
+  }
+  const only = buildWorkerDecisionInput(base.request, options([standalone]));
+  expect(only.allowedActions).not.toContain("invoke_capabilities");
+  expect(JSON.stringify(only.format.schema)).not.toContain("invocations");
+  const mixed = options([standalone, peer]);
+  const selection = buildWorkerDecisionInput(base.request, mixed);
+  expect(selection.allowedActions).toContain("invoke_capabilities");
+  const format = createWorkerFusedDecisionFormat(selection.format, refs);
+  const append = {
+    capabilityId: standalone.capabilityId, intent: "Add rows.", selectionControls: { table: "A" },
+    operationObjective: "Add rows to A.",
+  };
+  const other = { ...append, capabilityId: peer.capabilityId };
+  const second = { ...other, selectionControls: { table: "B" }, operationObjective: "Add rows to B." };
+  function check(value: unknown, expected: boolean) {
+    const choice = envelope("Add rows.", value);
+    expect(validateJsonSchemaValue(format.schema, choice) === undefined).toBe(expected);
+    expect(parseWorkerFusedDecision(JSON.stringify(choice), selection, refs).ok).toBe(expected);
+  }
+  check({ action: "continue", ...append }, true);
+  check({ action: "continue", invocations: [other, second] }, true);
+  check({ action: "continue", invocations: [append, append] }, false);
+  const pending = [second, append];
+  check({ action: "continue", invocations: pending }, false);
+  expect(() => buildWorkerDecisionInput(base.request, {
+    ...mixed, selectedCapabilityBatchExecution: { invocations: pending.map(item => ({ ...item, guidance: "" })) },
+  })).toThrow("worker_pending_capability_batch_selection_invalid");
+  expect(() => parseWorkerDecisionOutput("{}", undefined, {
+    decisionPhase: "capability_execution", pendingCapabilityBatchSelection: pending,
+    availableCapabilities: selection.availableCapabilities, maxBatchCapabilityExecutions: 2,
+  })).toThrow("worker_pending_capability_batch_selection_invalid");
 });
 
 test("provider schema and parser reject mismatched progress and assessment", () => {

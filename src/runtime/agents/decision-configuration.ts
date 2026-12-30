@@ -67,7 +67,8 @@ export function captureAgentDecisionConfiguration(
   const digest = fingerprint([
     "agent_decision_configuration_v1",
     [definition.name, definition.icon, definition.basePrompt, definition.modelProfileId,
-      definition.executionPolicy, definition.toolPermissionMode],
+      definition.executionPolicy, definition.toolPermissionMode,
+      ...(definition.projectId ? [definition.projectId] : []), ...(definition.onboarding?.workGuidance ? ["workGuidance", definition.onboarding.notes] : [])],
     [binding.baseProfileId, profile.model, profile.provider ?? null, profile.contextWindowTokens ?? null,
       profile.supportsThinking ?? null, profile.capabilities ?? null, generation(profile.generation),
       context(profile.context), calibration(profile.calibration)],

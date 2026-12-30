@@ -212,6 +212,9 @@ describe("exec plugin process lifecycle", () => {
     await expect(
       handlers.exec_cancel?.({ process_id: processId }, context),
     ).resolves.toMatchObject({ ok: true, exitCode: 130 });
+    expect(running?.data?.controlRepair).toBe("unavailable");
+    const poll = results.find(result => result?.errorCode === "exec_process_running");
+    expect(poll?.data).not.toHaveProperty("controlRepair");
   });
 
   test("lets cancellation claim a process while a wait is in flight", async () => {

@@ -59,18 +59,23 @@ function registration(staged: boolean): RegisteredToolNormalInvocation {
 }
 
 test.each([
-  { caller: "supervisor", staged: false }, { caller: "supervisor", staged: true },
-  { caller: "planner", staged: false }, { caller: "planner", staged: true },
-] as const)("$caller replacement Worker authors and dispatches a payload after a yielded dependency (staged=$staged)", async ({ caller, staged }) => {
-  const requestId = `steering-payload-${caller}-${staged}`;
+  { route: "direct", staged: false }, { route: "direct", staged: true },
+  { route: "planned", staged: false }, { route: "planned", staged: true },
+] as const)("$route replacement Worker authors and dispatches a payload after a yielded dependency (staged=$staged)", async ({ route, staged }) => {
+  const requestId = `steering-payload-${route}-${staged}`;
   const steering = createRequestSteeringInbox({ requestId });
   const originalObjective = "Find technology articles.";
   const updatedObjective = "Find technology articles including GPT articles.";
   const update = "Include GPT articles too.";
   const finalOutput = "Found the requested technology and GPT articles.";
-  const firstWorkerCallId = caller === "supervisor" ? "call-2" : "call-3";
-  const replacementCallId = caller === "supervisor" ? "call-3" : "call-4";
-  const callerCallId = caller === "supervisor" ? "call-1" : "call-2";
+  const firstWorkerCallId = "call-2";
+  const replacementCallId = "call-3";
+  const callerCallId = "call-1";
+  function dispatch(title: string, objective: string) {
+    const workerCapabilityScope = { catalogGroupIds: ["read"] };
+    if (route === "direct") return reply({ action: "invoke_role", roleId: "worker", objective, workerCapabilityScope });
+    return reply({ action: "create_plan", plan: { summary: title, items: [{ title, objective, workerCapabilityScope }] } });
+  }
   const tool = registration(staged);
   const execute = vi.fn<ToolRegistry["execute"]>(async (call) => ({
     ok: true, tool: call.tool, content: finalOutput, progress: true, producedNewInformation: true,
@@ -82,7 +87,6 @@ test.each([
     prepareSharedState: (state = {}) => state, execute,
   };
   let rootDecisions = 0;
-  let plannerDecisions = 0;
   let workerDecisions = 0;
   const payloadContexts: Record<string, unknown>[] = [];
   function assertReturnedEvidence(input: ModelInput) {
@@ -100,44 +104,19 @@ test.each([
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
     if (input.modelStep === "supervisor.decision") {
       rootDecisions += 1;
-      if (rootDecisions === 1) return reply({
-        action: "invoke_role", roleId: caller === "supervisor" ? "worker" : "planner", objective: originalObjective,
-        ...(caller === "supervisor" ? { workerCapabilityScope: { catalogGroupIds: ["read"] } } : {}),
-      });
-      if (caller === "supervisor" && rootDecisions === 2) {
+      if (rootDecisions === 1) return dispatch("Search", originalObjective);
+      if (rootDecisions === 2) {
         expect(capsules(input, "runtime_child_result")).toEqual([
           expect.objectContaining({ childCallId: firstWorkerCallId, outcome: "yielded", steeringVersion: 1 }),
         ]);
         expect(capsules(input, REQUEST_STEERING_MESSAGE_KIND)).toEqual([
           expect.objectContaining({ version: 1, updates: [{ sequence: 1, text: update }] }),
         ]);
-        return reply({ action: "invoke_role", roleId: "worker", objective: updatedObjective,
-          workerCapabilityScope: { catalogGroupIds: ["read"] } });
-      }
-      if (caller === "supervisor") assertReturnedEvidence(input);
-      return reply({ action: "respond" });
-    }
-    if (input.modelStep === "planner.decision") {
-      plannerDecisions += 1;
-      if (plannerDecisions === 1) return reply({
-        action: "invoke_role", roleId: "worker",
-        plan: { summary: "Find articles.", items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Search", objective: originalObjective }] },
-      });
-      if (plannerDecisions === 2) {
-        expect(capsules(input, "runtime_child_result")).toEqual([
-          expect.objectContaining({ childCallId: firstWorkerCallId, outcome: "yielded", steeringVersion: 1 }),
-        ]);
-        expect(capsules(input, REQUEST_STEERING_MESSAGE_KIND)).toEqual([
-          expect.objectContaining({ version: 1, updates: [{ sequence: 1, text: update }] }),
-        ]);
-        return reply({
-          action: "invoke_role", roleId: "worker",
-          extension: { items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Updated search", objective: updatedObjective }] },
-        });
+        return dispatch("Updated search", updatedObjective);
       }
       expect(capsules(input, "runtime_child_result").map((child) => child.outcome)).toEqual(["yielded", "completed"]);
       assertReturnedEvidence(input);
-      return reply({ action: "return_result", result: finalOutput });
+      return reply({ action: "respond" });
     }
     if (input.modelStep === "worker.decision") {
       if (execute.mock.calls.length > 0) return workerFusedReply(input, { action: "return_result" });
@@ -188,8 +167,7 @@ test.each([
   });
   expect(workerDecisions).toBe(2);
   expect(invoke.mock.calls.some(([input]) => input.modelStep === "worker.result")).toBe(false);
-  expect(plannerDecisions).toBe(caller === "planner" ? 3 : 0);
-  expect(rootDecisions).toBe(caller === "supervisor" ? 3 : 2);
+  expect(rootDecisions).toBe(3);
   expect(payloadContexts).toHaveLength(staged ? 2 : 1);
   expect(execute).toHaveBeenCalledOnce();
   expect(execute.mock.calls[0]![0]).toMatchObject({

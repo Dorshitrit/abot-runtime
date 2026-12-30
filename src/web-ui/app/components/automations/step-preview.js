@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../lib/text-format.js";
-import { automationCatalogOperation, renderAutomationToolIdentity } from "./tool-identity.js";
+import { automationCatalogOperation, renderAutomationToolIdentity, unavailableAgentTools } from "./tool-identity.js";
 
 function compact(value, limit = 180) {
   const text = String(value ?? "").replace(/\s+/gu, " ").trim();
@@ -36,13 +36,15 @@ export function renderAutomationStepPreview(node, catalog, producers = []) {
   const description = node.kind === "agent" ? node.prompt || "Add instructions for this agent." : operation?.toolDescription;
   const output = node.kind === "agent" ? node.result?.kind === "json" ? "Structured JSON" : "Text" : "Tool result";
   const checks = node.acceptance?.length || 0;
+  const unavailable = node.kind === "agent" ? unavailableAgentTools(node, catalog).length : 0;
   return `<section class="automation-inspector automation-inline-inspector automation-step-preview" id="automation-step-settings" aria-labelledby="automation-step-preview-title">
     <div class="automation-inline-inspector-heading"><h4 id="automation-step-preview-title">Step preview</h4><button type="button" class="automation-text-button" data-select-node="" aria-label="Close step preview">Close</button></div>
     ${node.kind === "tool" ? renderAutomationToolIdentity(node.operation, catalog, { showPlugin: true }) : ""}
+    ${node.kind === "tool" && node.operation?.operationId && !operation ? `<p class="automation-node-error">Operation unavailable. Edit this step to choose a replacement.</p>` : ""}
     ${description ? `<p class="automation-step-preview-description" dir="auto">${escapeHtml(compact(description))}</p>` : ""}
     <h5>Inputs</h5>${inputPreview(node, producers)}
     <div class="automation-step-preview-output"><strong>Output</strong><span>${escapeHtml(output)}${checks ? ` · ${checks} acceptance check${checks === 1 ? "" : "s"}` : ""}</span></div>
-    ${node.kind === "agent" ? `<p class="automation-muted">${node.tools?.length || 0} tool operations available</p>` : ""}
+    ${node.kind === "agent" ? `<p class="automation-muted">${node.tools?.length || 0} tool operations selected${unavailable ? ` · <strong class="automation-node-error">${unavailable} unavailable</strong>` : ""}</p>` : ""}
     <button type="button" class="automation-primary automation-step-edit-button" data-action="edit-step" aria-haspopup="dialog">Edit step</button>
   </section>`;
 }

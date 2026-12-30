@@ -8,7 +8,6 @@ import {
   createWorkerCapabilityScopeDecisionContract,
   parseWorkerCapabilityScopeDecision,
 } from "../steps/worker-capability-scope-decision.js";
-import { parsePlannerDecisionOutput } from "../steps/planner-decision/parser.js";
 import { parseSupervisorDecisionOutput } from "../steps/supervisor-decision/parser.js";
 import { parseSupervisorDelegationOutput } from "../steps/supervisor-decision/delegation-contract.js";
 
@@ -25,29 +24,22 @@ const contract = createWorkerCapabilityScopeDecisionContract(availableCatalog);
 const repeatedScope = { catalogGroupIds: ["write", "read", "write", "read"] };
 const normalizedScope = { catalogGroupIds: ["write", "read"] };
 
-function parseRoleDecision(
-  role: "planner" | "supervisor",
+function parseWorkerAssignment(
+  route: "planned" | "direct",
   scope: unknown,
   offeredCatalog = availableCatalog,
 ) {
-  const decision = {
-    action: "invoke_role",
-    roleId: "worker",
+  const assignment = {
     objective: "Create the requested artifact.",
     ...(scope === undefined ? {} : { workerCapabilityScope: scope }),
   };
-  return role === "planner"
-    ? parsePlannerDecisionOutput(
-        JSON.stringify({ decision }),
-        {
-          availableChildRoleIds: ["worker"],
-          availableWorkerCapabilityCatalog: offeredCatalog,
-        },
-      )
-    : parseSupervisorDecisionOutput(JSON.stringify({ decision }), {
-        allowedRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: offeredCatalog,
-      });
+  const decision = route === "planned"
+    ? { action: "create_plan", plan: { summary: assignment.objective, items: [{ title: "Create", ...assignment }] } }
+    : { action: "invoke_role", roleId: "worker", ...assignment };
+  return parseSupervisorDecisionOutput(JSON.stringify({ decision }), {
+    allowedRoleIds: ["worker"], remainingRoleCalls: 2,
+    availableWorkerCapabilityCatalog: offeredCatalog,
+  });
 }
 
 describe("Worker scope model-output normalization", () => {
@@ -111,13 +103,13 @@ describe("Worker scope model-output normalization", () => {
   });
 });
 
-describe.each(["planner", "supervisor"] as const)("%s decision scope", (role) => {
+describe.each(["planned", "direct"] as const)("%s decision scope", (route) => {
   test("accepts repeated offered IDs before canonical child admission", () => {
-    expect(parseRoleDecision(role, repeatedScope)).toMatchObject({
+    expect(parseWorkerAssignment(route, repeatedScope)).toMatchObject({
       ok: true,
       decision: { workerCapabilityScope: normalizedScope },
     });
-    expect(parseRoleDecision(role, normalizedScope)).toMatchObject({
+    expect(parseWorkerAssignment(route, normalizedScope)).toMatchObject({
       ok: true,
       decision: { workerCapabilityScope: normalizedScope },
     });
@@ -130,48 +122,51 @@ describe.each(["planner", "supervisor"] as const)("%s decision scope", (role) =>
     { catalogGroupIds: ["write", false, "write"] },
     { catalogGroupIds: ["write", "write"], extra: true },
   ])("preserves domain rejection for invalid scope %j", (scope) => {
-    expect(parseRoleDecision(role, scope)).toMatchObject({
+    expect(parseWorkerAssignment(route, scope)).toMatchObject({
       ok: false,
       stage: "domain_parser",
       issues: expect.arrayContaining([expect.objectContaining({
-        code: `${role}_worker_capability_scope_invalid`,
-        path: "decision.workerCapabilityScope.catalogGroupIds",
+        code: route === "planned" ? "planner_worker_capability_scope_invalid" : "supervisor_worker_capability_scope_invalid",
+        path: route === "planned" ? "decision.plan.items.0.workerCapabilityScope.catalogGroupIds" :
+          "decision.workerCapabilityScope.catalogGroupIds",
       })]),
     });
   });
 
   test("preserves empty-catalog scope admission rules", () => {
-    expect(parseRoleDecision(role, undefined, [])).toMatchObject({ ok: true });
-    expect(parseRoleDecision(role, repeatedScope, [])).toMatchObject({
+    expect(parseWorkerAssignment(route, undefined, [])).toMatchObject({ ok: true });
+    expect(parseWorkerAssignment(route, repeatedScope, [])).toMatchObject({
       ok: false,
       stage: "domain_parser",
     });
   });
 });
 
-test("a Planner plan with repeated group IDs retains its declaration and selected item", () => {
+test("a Supervisor plan normalizes repeated group IDs on every item before dispatch", () => {
   const items = ["index.html", "styles.css", "app.js", "products.json"].map((file) => ({
     title: `Create ${file}`,
     objective: `Create the requested ${file} artifact.`,
   }));
-  const parsed = parsePlannerDecisionOutput(JSON.stringify({
+  const parsed = parseSupervisorDecisionOutput(JSON.stringify({
     decision: {
-      action: "invoke_role",
-      roleId: "worker",
-      workerCapabilityScope: repeatedScope,
-      plan: { summary: "Create the four requested shop artifacts.", items },
-      selectedItemIndexes: [0],
+      action: "create_plan",
+      plan: {
+        summary: "Create the four requested shop artifacts.",
+        items: items.map(item => ({ ...item, workerCapabilityScope: repeatedScope })),
+      },
     },
   }), {
-    availableChildRoleIds: ["worker"],
+    allowedRoleIds: ["worker"], remainingRoleCalls: 8,
     availableWorkerCapabilityCatalog: availableCatalog,
-    planContext: { mode: "declare", maxItems: 8 },
   });
   expect(parsed).toMatchObject({
     ok: true,
     decision: {
       workerCapabilityScope: normalizedScope,
-      plannerPlan: { mode: "declare", plan: { items }, selectedItemIndexes: [0] },
+      plannerPlan: {
+        mode: "declare", selectedItemIndexes: [0],
+        plan: { items: items.map(item => ({ ...item, workerCapabilityScope: normalizedScope })) },
+      },
     },
   });
 });
@@ -232,15 +227,15 @@ describe("complete worker group selection", () => {
       createWorkerCapabilityScopeDecisionContract(catalog(ids)))).toBeUndefined();
   });
 
-  test.each(["planner", "supervisor"] as const)("preserves the full selection through the %s decision parser", (role) => {
-    expect(parseRoleDecision(role, { catalogGroupIds: selected }, offered)).toMatchObject({
+  test.each(["planned", "direct"] as const)("preserves the full selection through the %s decision parser", (route) => {
+    expect(parseWorkerAssignment(route, { catalogGroupIds: selected }, offered)).toMatchObject({
       ok: true, decision: { workerCapabilityScope: complete },
     });
     const partial = { catalogGroupIds: selected.slice(0, 4) };
-    expect(parseRoleDecision(role, partial, offered)).toMatchObject({
+    expect(parseWorkerAssignment(route, partial, offered)).toMatchObject({
       ok: true, decision: { workerCapabilityScope: partial },
     });
-    expect(parseRoleDecision(role, {
+    expect(parseWorkerAssignment(route, {
       catalogGroupIds: [...selected.slice(0, 4), "unknown"],
     }, offered)).toMatchObject({ ok: false, stage: "domain_parser" });
   });

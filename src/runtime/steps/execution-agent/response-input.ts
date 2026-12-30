@@ -5,6 +5,7 @@ import type { ChatMessage } from "../../../model-gateway/types.js";
 import type { RequestContextProjection } from "../../context/request-context-contracts.js";
 import { projectRequestContext } from "../../context/request-context.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
+import { chatAttachmentReferences } from "../../context/chat-attachment-reference.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
 import { projectRootSessionMemory } from "../../context/session-memory/root-projection.js";
 import { CONVERSATION_MEMORY_RESPONSE_GUIDANCE } from "../../long-term-memory/conversation-authoring/prompt.js";
@@ -115,6 +116,7 @@ export function buildExecutionAgentResponseInput(
     referenceMessages: [
       ...(interactionContext ? [interactionContext] : []),
       ...scheduledExecution.referenceMessages,
+      ...chatAttachmentReferences(request.attachmentContext, "answer"),
       ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
       assignment,
       buildExecutionResponseStateMessage(

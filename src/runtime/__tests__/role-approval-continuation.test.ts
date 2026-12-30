@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { legacyPlannerApproval } from "./support/legacy-planner-approval.js";
 import {
   createRoleCallLedger,
   resolveRoleCallTransactions,
@@ -28,7 +29,16 @@ import {
 
 const requestId = "approval-call-chain";
 const fingerprint = `sha256:${"a".repeat(64)}`;
+// This registry implements its own Planner and Reviewer, independently of SUPER.
 const policy = {
+  authority: {
+    id: "approval-call-chain",
+    version: 1,
+    definitionHash: `sha256:${"b".repeat(64)}`,
+    rootContractId: "supervisor",
+    availableSubordinateContractIds: ["planner", "worker", "reviewer"] as const,
+    capabilityAuthorities: ["root", "worker"] as const,
+  },
   limits: {
     maxDepth: 12,
     maxCalls: 48,
@@ -131,7 +141,7 @@ async function parkCapability(
     callers: [],
     group: {
       kind: "prepared_approval_group_v1",
-      requestId,
+      requestId: input.ledger.current().state.requestId,
       callId: input.call.callId,
       invocationAttempt: input.call.activationCount,
       batch: false,
@@ -259,6 +269,51 @@ describe("approval logical continuation", () => {
       expect(restored.current().state.calls[0]?.status).toBe("active");
     },
   );
+
+  test("a completed SUPER Planner in history does not block the next direct Worker approval", async () => {
+    const saved = legacyPlannerApproval;
+    const ledger = restoreRoleCallLedgerCheckpoint(saved.ledger, {
+      requestId: saved.ledger.state.requestId,
+      policy: saved.ledger.policy,
+    });
+    await settle(ledger, saved, true);
+    for (const cursor of [...saved.callers].reverse()) {
+      const returned = await resolveRoleCallTransactions(ledger).returnChild({
+        expectedHead: ledger.current(),
+        callerCallId: cursor.callerCall.callId,
+        childCallId: cursor.childCallId,
+        outcome: "completed",
+        summary: "Observation complete.",
+      });
+      expect(returned.ok).toBe(true);
+    }
+    const head = ledger.current();
+    expect(head.state.calls[1]).toMatchObject({ roleId: "planner", status: "completed" });
+    const pending = await registry().invokeChild({
+      requestId: head.state.requestId,
+      context: { trace: [] },
+      ledger,
+      callerCall: head.state.calls[0]!,
+      expectedHead: head,
+      roleId: "worker",
+      objective: "Observe the next target.",
+      turnCount: 2,
+      allowApprovalWait: true,
+    });
+    if (!isRoleApprovalWait(pending)) throw new Error("expected a new wait");
+    const checkpoint = captureRoleCallLedgerCheckpoint(ledger);
+    const restored = restoreRoleCallLedgerCheckpoint(checkpoint, {
+      requestId: head.state.requestId,
+      policy: saved.ledger.policy,
+    });
+    validateRequestApprovalContinuation({
+      kind: "request_approval_continuation_v1",
+      ledger: checkpoint,
+      root: saved.root,
+      callers: pending.callers,
+      preparedGroup: pending.group,
+    }, restored);
+  });
 
   test("rejects a modified caller frame before continuation", async () => {
     const { continuation } = await waitingFixture();

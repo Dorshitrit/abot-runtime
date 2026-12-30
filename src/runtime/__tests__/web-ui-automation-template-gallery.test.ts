@@ -10,9 +10,9 @@ function gallery(templates: Array<Record<string, unknown>>) {
   return root;
 }
 
-const starter = { id: "health", title: "Machine health", category: "System",
-  description: "Inspect the machine and explain the result.", stepCount: 2,
-  agentCount: 1, toolNames: ["system_probe"] };
+const starter = { id: "local-search-brief", title: "Local evidence finder", category: "Research",
+  description: "Search the workspace and explain the matches.", stepCount: 2,
+  agentCount: 1, toolNames: ["local_search"] };
 const advanced = { id: "research", title: "Research desk", category: "Research",
   level: "advanced", description: "Gather evidence, compare perspectives, and save a brief.",
   stepCount: 8, agentCount: 3, parallelGroupCount: 1,
@@ -45,7 +45,7 @@ describe("automation template gallery", () => {
         toolNames: "not-an-array", agentCount: -1, parallelGroupCount: "many" }]);
     expect(root.querySelectorAll(".automation-template-section")).toHaveLength(1);
     expect(root.querySelector('[id="automation-templates-advanced-title"]')).toBeNull();
-    const legacy = root.querySelector('[data-template-id="health"]')!;
+    const legacy = root.querySelector('[data-template-id="local-search-brief"]')!;
     expect(legacy.querySelector(".automation-template-facts")!.textContent).toBe("2 steps");
     const unknown = root.querySelector('[data-template-id="unknown"]')!;
     expect(unknown.querySelector(".automation-template-facts")!.textContent).toBe("2 steps");

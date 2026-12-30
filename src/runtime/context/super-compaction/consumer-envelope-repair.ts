@@ -7,6 +7,7 @@ import { doesSuperCheckpointFit, type prepareSuperCheckpointBudget, type SuperCo
 import { createSuperContinuation, SUPER_CONTINUATION_MAX_CHARACTERS } from "./continuation.js";
 import { superFoldedDigestHeader } from "./source-fold.js";
 import { trySuperCapacityFold } from "./capacity-fold.js";
+import { projectSuperCompactionTask } from "./capsule.js";
 import { fitSuperCheckpointExcerpts } from "./checkpoint-excerpts.js";
 
 type RepairInput = Readonly<{
@@ -56,8 +57,7 @@ export async function repairSuperConsumerEnvelope(input: RepairInput): Promise<S
     assertCurrent();
     const folded = await trySuperCapacityFold({
       request: params.request,
-      currentRequest: params.request.prompt,
-      assignment: { ...params.binding, preservationObjective: params.preservationObjective },
+      ...projectSuperCompactionTask(params),
       source: sourcePlans[index]!.modelInput, maxCharacters,
       allowIntermediateJoins: true, allowTightDigestTarget: true,
       boundSteeringVersion: params.boundSteeringVersion,

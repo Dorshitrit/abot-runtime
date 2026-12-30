@@ -7,9 +7,11 @@ const widgetOrder = ["learning", "conversations", "approvals", "activity", "auto
 /** Home-only presentation; component owners keep their data, DOM and actions. */
 export function createCompactHomeLayout({
   root, content, homeRegion = root.parentElement,
-  viewport = root.ownerDocument.defaultView,
+  viewport = root.ownerDocument.defaultView, onLayoutChange, onDockLayoutChange,
 }) {
   const media = viewport?.matchMedia?.(HOME_WIDGET_MEDIA_QUERY);
+  const dockMedia = viewport?.matchMedia?.(`${HOME_WIDGET_MEDIA_QUERY}, (max-height: 550px)`);
+  const updateDock = () => onDockLayoutChange?.(dockMedia.matches);
   const entries = new Map();
   let enabled = false;
   let workspace = "home";
@@ -78,6 +80,7 @@ export function createCompactHomeLayout({
     compact = next;
     homeRegion?.classList.toggle("home-widgets-compact", compact);
     if (grid) grid.hidden = !compact;
+    onLayoutChange?.(compact);
     refresh();
     if (!enabled || workspace !== "home") return;
     if (compact && focusedEntry?.isAvailable()) {
@@ -95,17 +98,19 @@ export function createCompactHomeLayout({
 
   function focusDesktopContent(entry) {
     const controls = [...entry.element.querySelectorAll("button, summary, input, textarea")];
+    const replacement = entry.getDesktopControl?.();
+    if (replacement) controls.unshift(replacement);
     const control = controls.find((node) => !node.disabled && !node.closest("[hidden]"));
     const target = control || root.querySelector("textarea");
     target?.focus({ preventScroll: true });
   }
 
   function register({ id, label, icon = "neutral", element, getSummary,
-    isAvailable = () => true, emptyMessage, onOpen, getReturnParent, after }) {
+    isAvailable = () => true, emptyMessage, onOpen, getReturnParent, getDesktopControl, after }) {
     if (!element) return () => {};
     ensureSurface();
     const { button, render } = grid ? createHomeWidgetCard({ documentRoot: root.ownerDocument, id, label, icon }) : {};
-    const entry = { id, label, element, getSummary, isAvailable, emptyMessage, onOpen, getReturnParent, button, render };
+    const entry = { id, label, element, getSummary, isAvailable, emptyMessage, onOpen, getReturnParent, getDesktopControl, button, render };
     entries.set(id, entry);
     if (button) element.classList.add("home-widget-source");
     const position = widgetOrder.indexOf(after || id);
@@ -122,6 +127,8 @@ export function createCompactHomeLayout({
   }
 
   media?.addEventListener("change", reconcileViewport);
+  dockMedia?.addEventListener("change", updateDock);
+  if (dockMedia?.matches) updateDock();
   return {
     register, refresh, open,
     isExpanded: (element) => dialog?.isExpanded(element) === true,
@@ -140,6 +147,7 @@ export function createCompactHomeLayout({
       grid?.remove();
       homeRegion?.classList.remove("home-widgets-compact");
       media?.removeEventListener("change", reconcileViewport);
+      dockMedia?.removeEventListener("change", updateDock);
     },
   };
 }

@@ -7,9 +7,9 @@ import {
 } from "./support/super-staged-compaction-fixture.js";
 
 test.each([false, true])(
-  "S5–S8: SUPER preserves staged rejection, evidence, compaction and review (Planner=%s)",
-  async (throughPlanner) => {
-    const fixture = stagedSuperFixture(throughPlanner);
+  "S5–S8: SUPER preserves staged rejection, evidence, compaction and handoff (planned=%s)",
+  async (planned) => {
+    const fixture = stagedSuperFixture(planned);
     await expect(fixture.run()).resolves.toMatchObject({ output: STAGED_FACT });
     expect(fixture.execute).toHaveBeenCalledTimes(2);
     expect(fixture.execute.mock.calls.map(([input]) => input.controls)).toEqual(
@@ -82,38 +82,26 @@ test.each([false, true])(
     expect(report.kind).toBe("runtime_worker_execution_report_v1");
     expect(JSON.stringify(report)).toContain(STAGED_FACT);
     expect(JSON.stringify(report)).not.toContain(STAGED_RAW_MARKER);
-    const reviewerIndex = fixture.calls.findIndex(
-      ({ step }) => step === "reviewer.decision",
-    );
-    expect(reviewerIndex).toBeGreaterThan(fixture.calls.indexOf(result));
-    expect(JSON.stringify(fixture.calls[reviewerIndex]!.messages)).toContain(
-      "report.txt",
-    );
-    const resumedSupervisor = fixture.calls
-      .slice(reviewerIndex + 1)
-      .find(({ step }) => step === "supervisor.decision")!;
-    expect(JSON.stringify(resumedSupervisor.messages)).toContain(
-      "reviewer_verdict_v1",
-    );
-    const reviewerReceipt = resumedSupervisor.messages
+    expect(fixture.calls.map(({ step }) => step)).not.toContain("reviewer.decision");
+    const resumedSupervisor = fixture.calls.at(-2)!;
+    expect(resumedSupervisor.step).toBe("supervisor.decision");
+    expect(fixture.calls.at(-1)!.step).toBe("supervisor.response");
+    expect(JSON.stringify(fixture.calls.at(-1)!.messages)).toContain(STAGED_FACT);
+    const receipt = resumedSupervisor.messages
       .filter(({ content }) => content.startsWith("{"))
       .map(({ content }) => JSON.parse(content))
-      .find(({ reviewerVerdict }) => reviewerVerdict);
-    expect(reviewerReceipt).toMatchObject({
+      .find(({ kind }) => kind === "runtime_child_result");
+    expect(receipt).toMatchObject({
       kind: "runtime_child_result",
-      roleId: "reviewer",
+      roleId: "worker",
       outcome: "completed",
       resultRef: expect.any(String),
-      reviewerVerdict: { kind: "reviewer_verdict_v1", verdict: "pass" },
+      summary: expect.stringContaining(STAGED_FACT),
     });
-    const plannerCalls = fixture.calls.filter(
-      ({ step }) => step === "planner.decision",
-    );
-    expect(plannerCalls).toHaveLength(throughPlanner ? 2 : 0);
-    if (throughPlanner)
-      expect(JSON.stringify(plannerCalls[1]!.messages)).toContain(
-        "work_result_v1",
-      );
+    expect(receipt).not.toHaveProperty("reviewerVerdict");
+    expect(fixture.calls.map(({ step }) => step)).not.toContain("planner.decision");
+    expect(JSON.stringify(resumedSupervisor.messages)).toContain("work_result_v1");
+    expect(fixture.events.some(event => event.name === "planner.plan.item.completed")).toBe(planned);
     expect(
       fixture.events.filter(
         ({ name }) => name === "context.compaction.completed",
@@ -122,10 +110,8 @@ test.each([false, true])(
   },
 );
 
-test("S8: multiple Workers preserve separate evidence through independent SUPER stages and the full Planner review chain", async () => {
-  const fixture = stagedSuperFixture(true, {
-    twoWorkers: true,
-  });
+test("S8: multiple Workers preserve separate evidence through SUPER stages and handoff", async () => {
+  const fixture = stagedSuperFixture(true, { twoWorkers: true });
   await expect(fixture.run()).resolves.toMatchObject({ output: STAGED_FACT });
   expect(fixture.execute).toHaveBeenCalledTimes(4);
   expect(fixture.execute.mock.calls.map(([input]) => input.controls)).toEqual([
@@ -153,35 +139,27 @@ test("S8: multiple Workers preserve separate evidence through independent SUPER 
     ref.startsWith("operation-supervision-evidence:"),
   );
   expect(supervisionRefs).toHaveLength(0);
-  const plannerCalls = fixture.calls.filter(({ step }) => step === "planner.decision");
-  expect(plannerCalls).toHaveLength(2);
-  const children = plannerCalls[1]!.messages.flatMap(({ content }) => {
+  const supervisors = fixture.calls.filter(({ step }) => step === "supervisor.decision");
+  expect(supervisors).toHaveLength(3);
+  expect(fixture.calls.some(({ step }) => step === "planner.decision")).toBe(false);
+  const resumed = supervisors.at(-1)!;
+  const children = resumed.messages.flatMap(({ content }) => {
     if (!content.startsWith("{")) return [];
     const child = JSON.parse(content);
     return child.kind === "runtime_child_result" && child.roleId === "worker" ? [child] : [];
   });
   expect(children.map(child => child.resultRef)).toEqual(["result-1", "result-2"]);
-  const reports = children.filter(child => !child.summaryProjection).map(child => {
+  const reports = children.map(child => {
+    expect(child.summaryProjection).toBeUndefined();
     const report = JSON.parse(child.summary);
     const covered = child.evidence.requestToolResults.semanticCheckpoint.coveredSources;
     const checkpoint = checkpoints.find(entry => entry.callId === report.callId)!;
-    for (const source of checkpoint.sourceDigests) {
-      if (source.sourceRef !== dependencyResultSourceRef("result-1")) {
-        expect(covered).toContainEqual(source);
-        continue;
-      }
-      const { digest, ...identity } = source;
-      expect(covered).toContainEqual({ ...identity, digestReference: { resultRef: "result-1", field: "summary" } });
-      expect(covered).not.toContainEqual(source);
-      expect(children.filter(entry => entry.resultRef === "result-1")).toMatchObject([{
-        summary: digest, summaryProjection: { kind: "compacted_result_handoff", ...identity },
-      }]);
-    }
+    for (const source of checkpoint.sourceDigests) expect(covered).toContainEqual(source);
     return { ...report, evidence: child.evidence };
   });
-  expect(reports.map(report => report.callId)).toEqual(["call-4"]);
+  expect(reports.map(report => report.callId)).toEqual(["call-2", "call-3"]);
   expect(reports.flatMap((report) => report.executionOutcomes.map(({ executionId }: { executionId: string }) => executionId)))
-    .toEqual(["capability-execution-3", "capability-execution-4"]);
+    .toEqual(["capability-execution-1", "capability-execution-2", "capability-execution-3", "capability-execution-4"]);
   for (const report of reports) {
     expect(JSON.stringify(report)).toContain(STAGED_FACT);
     expect(JSON.stringify(report)).not.toContain(STAGED_RAW_MARKER);
@@ -209,19 +187,16 @@ test("S8: multiple Workers preserve separate evidence through independent SUPER 
       ({ name }) => name === "context.compaction.completed",
     ),
   ).toHaveLength(4);
-  const plannerResult = plannerCalls
-    .at(-1)!
-    .messages.map(({ content }) => content)
-    .join("\n");
-  expect(plannerResult).toContain("result-1");
-  expect(plannerResult).toContain("result-2");
-  const reviewer = fixture.calls.find(
-    ({ step }) => step === "reviewer.decision",
-  )!;
-  expect(JSON.stringify(reviewer.messages)).toContain(STAGED_FACT);
-  const afterReview = fixture.calls.slice(fixture.calls.indexOf(reviewer) + 1);
-  expect(afterReview.map(({ step }) => step)).toEqual([
+  const result = resumed.messages.map(({ content }) => content).join("\n");
+  expect(result).toContain("result-1");
+  expect(result).toContain("result-2");
+  const handoff = fixture.calls.slice(fixture.calls.indexOf(supervisors.at(-1)!));
+  expect(handoff.map(({ step }) => step)).toEqual([
     "supervisor.decision",
     "supervisor.response",
   ]);
+  for (const call of handoff) {
+    expect(JSON.stringify(call.messages)).toContain(STAGED_FACT);
+    expect(JSON.stringify(call.messages)).not.toContain(STAGED_RAW_MARKER);
+  }
 });

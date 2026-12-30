@@ -118,6 +118,11 @@ test.each(["execution-agent-v1", "supervisor-worker-v1"] as const)(
     expect(restored.snapshot!()).toEqual(snapshot);
 
     if (policy === "supervisor-worker-v1") {
+      const { messages } = compactedCalls.find(({ step }) => step === expectedCompactionStep)!;
+      const capsule = JSON.parse(messages.find(({ role }) => role === "user")!.content);
+      expect(capsule.currentRequest).toBe(fixture.request.prompt);
+      expect(capsule.assignment.preservationObjectiveRef).toBe("currentRequest");
+      expect(capsule.assignment).not.toHaveProperty("preservationObjective");
       expect(snapshot.sources.map(({ sourceRef }) => sourceRef))
         .toEqual(["core-skill-read:skill-read-1:abot-studio"]);
       const integrity = {

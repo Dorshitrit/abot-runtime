@@ -416,8 +416,6 @@ jobs:
           src/runtime/__tests__/windows-portable-plugins-lock-observation.test.ts
           src/runtime/__tests__/windows-portable-plugins-lock-claim.test.ts
           src/runtime/__tests__/windows-portable-plugins-web.test.ts
-          src/runtime/__tests__/windows-system-probe-metrics.test.ts
-          src/runtime/__tests__/windows-system-probe-native.test.ts
           src/runtime/__tests__/exec-shell-platform.test.ts
           src/runtime/__tests__/windows-exec-native.test.ts
           src/runtime/__tests__/sandbox-windows-staging-worker.test.ts

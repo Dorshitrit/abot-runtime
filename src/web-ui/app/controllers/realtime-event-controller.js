@@ -4,6 +4,7 @@ import { createCommandEventController } from "./command-event-controller.js";
 import { recordedPresentationRole } from "../lib/role-presentation.js";
 import { failureResponseText } from "../lib/failure-presentation.js";
 import { isAcknowledgementPresentationEvent } from "../lib/conversation-work-timeline-model.js";
+import { compactionReference } from "../lib/timeline-compaction.js";
 import { isUserInteractionEvent } from "../lib/user-interaction-event.js";
 import { acceptsUserInteractionScope, applyUserInteractionEvent } from "../lib/request-interaction-messages.js";
 import { createScheduleRealtimeController } from "./schedule-realtime.js";
@@ -79,6 +80,7 @@ function canMergeUnsequencedActivity(
 ) {
   if (isAcknowledgementPresentationEvent(previous)) return false;
   if (isAcknowledgementPresentationEvent(incoming)) return false;
+  if (previous?.compaction) return false;
   if (eventSequence !== undefined) return false;
   if (webSources || previous?.webSources) return false;
   if (toolActivity || previous?.toolActivity) return false;
@@ -232,6 +234,7 @@ export function createRealtimeEventController({
       message,
       contextEvidenceScope(state, selectedEnvironmentId(), requestId),
     );
+    const compaction = compactionReference(message, contextOrder, state.contextWindowByRequest.get(requestId));
     const lastEvent = state.events[state.events.length - 1];
     if (
       canMergeUnsequencedActivity(
@@ -267,6 +270,7 @@ export function createRealtimeEventController({
         ...(isAcknowledgementPresentationEvent(message)
           ? { presentationKind: "acknowledgement", text: textOf(message.text || message.delta) } : {}),
         ...contextOrder,
+        ...(compaction ? { compaction } : {}),
         updatedAt: Date.now(),
         type: message.type,
         ...(isBlockedCompletion(message) ? { disposition: "blocked" } : {}),

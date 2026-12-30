@@ -1,3 +1,4 @@
+import { effectiveAttachmentContext } from "../attachments/catalog.js";
 import { bindKnowledgeSkillsToRequest } from "../knowledge-skills/request-store.js";
 import type { InformationBasketService } from "../information-basket/contracts.js";
 import { hasInformationBasketReadAccess } from "../information-basket/request-candidates.js";
@@ -42,6 +43,7 @@ import {
 } from "./execution-scope-surfaces.js";
 import type { CompiledExecutionPolicy } from "./root-contract.js";
 import { createSupervisorSkillSelectionWindows, type SupervisorSkillSelectionWindows } from "./supervisor-skill-selection-window.js";
+import { createSupervisorProcedureRecheck } from "./supervisor-procedure-recheck.js";
 
 /** Request fields required while the request-bound capability catalog is built. */
 export type RequestCapabilityCompositionView =
@@ -112,6 +114,7 @@ export type RequestExecutionScope = RequestExecutionSeed &
     knowledgeSkillStore?: KnowledgeSkillStore;
     informationBasket?: InformationBasketService;
     supervisorSkillSelectionWindows: SupervisorSkillSelectionWindows;
+    supervisorProcedureRecheck?: ReturnType<typeof createSupervisorProcedureRecheck>;
   }>;
 
 export type CompiledRequestExecutionPolicy =
@@ -169,13 +172,18 @@ export function createRequestExecutionScope(
     ...(input.responseGuidance ? { responseGuidance: input.responseGuidance } : {}),
     ...(filesystemScope ? { filesystemScope } : {}),
   });
+  const attachmentContext = input.seed.attachmentContext &&
+    effectiveAttachmentContext(input.seed.attachmentContext, provider.getAvailableTools?.());
   return createScopeSurface({
+    ...(attachmentContext ? { attachmentContext } : {}),
     facets,
     policy,
     modelInvocation,
     modelSteps,
     capabilities,
     supervisorSkillSelectionWindows: createSupervisorSkillSelectionWindows(),
+    ...(input.executionPolicy.rootContract.contractId === "supervisor"
+      ? { supervisorProcedureRecheck: createSupervisorProcedureRecheck() } : {}),
     ...(input.informationBasket && hasInformationBasketReadAccess(provider.getAvailableTools?.() ?? [])
       ? { informationBasket: input.informationBasket } : {}),
     ...(input.knowledgeSkillStore && !isSkillStoreDeniedForModel(input.seed)

@@ -52,6 +52,63 @@ function homeHarness(snapshot = readySnapshot()) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Home Co-worker quick action", () => {
+  test("the status disclosure can reveal and hide live controls without starting a saved configuration", () => {
+    const h = homeHarness();
+    const trigger = h.root.querySelector("[data-learning-details]")!;
+    const summary = trigger.querySelector("[data-learning-summary]")!;
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(trigger.getAttribute("aria-controls")).toBe(h.root.querySelector(".home-learning-agent")!.getAttribute("id"));
+    expect(summary.textContent).toBe("Paused");
+    summary.dispatch("click");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    h.home.render({ ...h.snapshot, statusError: "Offline" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(summary.getAttribute("data-tone")).toBe("attention");
+    expect(h.root.querySelector("[data-learning-status]")?.textContent).toBe("Offline");
+    h.home.render(h.snapshot);
+    expect(h.root.querySelector("[data-learning-open]")).toBe(h.button);
+    trigger.dispatch("click");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(h.openLearning).not.toHaveBeenCalled();
+    expect(h.configure).not.toHaveBeenCalled();
+  });
+
+  test("the Home popover closes on Escape, outside interaction and workspace changes without configuring Spark", () => {
+    const h = homeHarness();
+    const trigger = h.root.querySelector("[data-learning-details]")!;
+    const events = new EventTarget();
+    Object.assign(h.root.ownerDocument, { addEventListener: events.addEventListener.bind(events) });
+    trigger.dispatch("click");
+    const escape = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" });
+    events.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(h.root.ownerDocument.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    for (const name of ["pointerdown", "focusin"]) {
+      trigger.dispatch("click");
+      events.dispatchEvent(new Event(name));
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    }
+    trigger.dispatch("click");
+    h.home.render({ ...h.snapshot, homeActive: false });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(h.configure).not.toHaveBeenCalled();
+    expect(h.openLearning).not.toHaveBeenCalled();
+  });
+
+  test("a consent review remains visible before the user expands the Spark controls", () => {
+    const snapshot = readySnapshot();
+    snapshot.status!.preferences.enabled = true;
+    snapshot.status!.reason = "collection_consent_required";
+    const h = homeHarness(snapshot);
+    const summary = h.root.querySelector("[data-learning-summary]")!;
+    expect(summary.textContent).toBe("Review collection access");
+    expect(summary.getAttribute("data-tone")).toBe("attention");
+    summary.dispatch("click");
+    expect(h.configure).not.toHaveBeenCalled();
+    expect(h.button.textContent).toBe("Review collection access");
+  });
+
   test.each([0, 3])("opens idle processing with %i pending observations without enabling collection", (pending) => {
     const snapshot = readySnapshot();
     snapshot.status!.preferences.processingPaused = false;

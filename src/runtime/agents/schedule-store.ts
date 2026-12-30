@@ -33,7 +33,7 @@ export class AgentScheduleStore {
       const stat = await lstat(this.filename);
       if (!stat.isFile() || stat.isSymbolicLink()) throw new AgentStateError("agents_schedule_file_invalid");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 2, revision: 0, schedules: [] };
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { schemaVersion: 3, revision: 0, schedules: [] };
       throw error;
     }
     const file = await open(this.filename, "r");

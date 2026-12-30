@@ -11,6 +11,19 @@ import type {
 import { parseLightDocument } from "./extract-document.js";
 import { decodeLightResponse } from "./response-decoding.js";
 
+// A cached redirect can be read later through either its alias or its final URL.
+function withLookupRequest(
+  record: LightCachedDocument,
+  url: string | undefined,
+): LightCachedDocument {
+  if (!url || !record.page) return record;
+  if (record.page.requestedUrl === url) return record;
+  return Object.freeze({
+    ...record,
+    page: Object.freeze({ ...record.page, requestedUrl: url }),
+  });
+}
+
 function asFetchedPage(
   record: Omit<LightCachedDocument, "page">,
   response: PublicHttpResponse,
@@ -35,10 +48,20 @@ export async function readLightDocument(params: {
   session: LightCrawlSession;
   config: LightConfig;
   cache: LightDocumentCache;
+  linkedSearch?: boolean;
+  lookup?: boolean;
 }): Promise<Readonly<{ record: LightCachedDocument; fromCache: boolean }>> {
   params.session.assertActive();
-  const cached = params.cache.get(params.url);
-  if (cached) return Object.freeze({ record: cached, fromCache: true });
+  const lookupUrl = params.lookup ? params.url : undefined;
+  // Linked searches have distinct anchor rules and request-local scope.
+  const cached = params.linkedSearch
+    ? undefined
+    : params.cache.get(params.url, Date.now(), params.lookup);
+  if (cached)
+    return Object.freeze({
+      record: withLookupRequest(cached, lookupUrl),
+      fromCache: true,
+    });
   const raw = await params.session.get(params.url);
   if (raw.finalUrl.length > 1_024)
     throw new WebPluginError(
@@ -58,7 +81,12 @@ export async function readLightDocument(params: {
     params.session.consumeDecodedBytes,
   );
   params.session.assertActive();
-  const document = parseLightDocument(response, params.config.maxCandidates);
+  const document = parseLightDocument(
+    response,
+    params.config.maxCandidates,
+    params.linkedSearch,
+    params.lookup,
+  );
   const now = Date.now();
   const base = Object.freeze({
     sourceId: params.sourceId,
@@ -66,10 +94,14 @@ export async function readLightDocument(params: {
     fetchedAt: new Date(now).toISOString(),
     expiresAt: documentExpiresAt(response, document.kind, params.config, now),
   });
-  const record = Object.freeze({
-    ...base,
-    page: asFetchedPage(base, response),
-  });
-  params.cache.put(record, params.url, now);
+  const record = withLookupRequest(
+    Object.freeze({
+      ...base,
+      page: asFetchedPage(base, response),
+    }),
+    lookupUrl,
+  );
+  if (!params.linkedSearch)
+    params.cache.put(record, params.url, now, params.lookup);
   return Object.freeze({ record, fromCache: false });
 }

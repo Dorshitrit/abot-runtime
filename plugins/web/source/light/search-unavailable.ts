@@ -9,7 +9,7 @@ export class LightSearchUnavailableError extends WebPluginError {
   constructor(readonly metadata: LightSearchMetadata) {
     super(
       "web_search_sources_unavailable",
-      "None of the selected Light sources could be read.",
+      "None of the selected Light sources yielded a readable page.",
     );
   }
 }

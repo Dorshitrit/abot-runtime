@@ -58,20 +58,20 @@ export function createStepTimeoutController({ client, getScope, render, isReplay
     if (current?.busy || current?.saved) return;
     const replay = contextReplayBinding(message);
     try {
-      await inspect(identity, replay);
+      await inspect(identity, replay, message.retryScheduled === true);
     } catch {
       // A missing/stale receipt must not add a second failure to the conversation.
     }
   }
 
-  async function inspect(identity, replay = null) {
+  async function inspect(identity, replay = null, retryScheduled = false) {
     const captured = { generation: ++generation, scopeKey, replay };
     current = null;
     render(null);
     const result = await client.inspectStepTimeout(identity);
     if (!ownsSuggestion(captured)) return;
     if (!result?.suggestion) throw new Error("This timeout can no longer be reviewed. Open model settings to check the current limit.");
-    current = { identity, replay, suggestion: result.suggestion, busy: false, saved: false, applied: false, message: "" };
+    current = { identity, replay, retryScheduled, suggestion: result.suggestion, busy: false, saved: false, applied: false, message: "" };
     render(current);
   }
 

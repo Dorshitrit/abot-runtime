@@ -50,7 +50,6 @@ function watchSuperCompaction() {
   const resolver = vi.spyOn(superCompaction, "resolveSuperDependencyObservationCompaction");
   const scanner = vi.spyOn(superCompaction, "scanDependencyObservationSources");
   const projector = vi.spyOn(superCompaction, "projectDependencyObservationCheckpointMessage");
-  const carrier = vi.spyOn(superCompaction, "hasDependencyObservationCarrier");
   return () => {
     expect(resolver).toHaveBeenCalled();
     for (const result of resolver.mock.results) {
@@ -60,7 +59,6 @@ function watchSuperCompaction() {
     }
     expect(scanner).not.toHaveBeenCalled();
     expect(projector).not.toHaveBeenCalled();
-    expect(carrier).not.toHaveBeenCalled();
   };
 }
 

@@ -11,7 +11,8 @@ import {
   type RoleCallPolicy,
 } from "../orchestration/role-calls/index.js";
 import { captureRoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
-import { projectPlannerDecisionPlanContext } from "../steps/planner-decision/plan.js";
+import { remainingRootWorkerCalls } from "../request/root-plan-dispatch.js";
+import { requireRootCallFrame } from "../request/root-capability-binding.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -361,59 +362,24 @@ describe("canonical Worker steering yield", () => {
     };
     const ledger = createLedger(boundedPolicy);
     await root(ledger);
+    const scoped = [...items, { title: "Fourth", objective: "Create the fourth artifact." }]
+      .map(item => ({ ...item, workerCapabilityScope: null }));
+    const open = { authority: "active_role", type: "open_child", callerCallId: "call-1", roleId: "worker" };
     await commit(ledger, {
-      authority: "active_role",
-      type: "open_child",
-      callerCallId: "call-1",
-      roleId: "planner",
-      objective: "Complete the requested artifacts.",
+      ...open, objective: scoped[0]!.objective, workerSteeringVersion: 0,
+      plannerPlan: { mode: "declare", plan: { summary: "Original work", items: scoped }, selectedItemIndexes: [0] },
     });
-    const originalItems = [
-      ...items,
-      { title: "Fourth", objective: "Create the fourth artifact." },
-    ];
-    await commit(ledger, {
-      authority: "active_role",
-      type: "open_child",
-      callerCallId: "call-2",
-      roleId: "worker",
-      objective: objective(originalItems[0]!),
-      workerSteeringVersion: 0,
-      plannerPlan: {
-        mode: "declare",
-        plan: { summary: "Original work", items: originalItems },
-        selectedItemIndexes: [0],
-      },
-    });
-    await commit(ledger, returned("call-3", "call-2", 1));
+    await commit(ledger, returned("call-2", "call-1", 1));
     const retired = ledger.current().state.plans[0]!.itemStates;
-    const project = () =>
-      projectPlannerDecisionPlanContext({
-        ledger,
-        call: ledger
-          .current()
-          .state.calls.find((call) => call.callId === "call-2")!,
-      });
-    expect(project()).toMatchObject({
-      mode: "extend",
-      maxItems: 2,
-      existingItemCount: 4,
-    });
+    const capacity = () => {
+      const head = ledger.current();
+      return remainingRootWorkerCalls(head, requireRootCallFrame({ head, callId: "call-1" }));
+    };
+    expect(retired.map(item => item.status)).toEqual(["retired", "retired", "retired", "retired"]);
+    expect(capacity()).toBe(2);
     const extensionCommand = (count: number) => ({
-      authority: "active_role",
-      type: "open_child",
-      callerCallId: "call-2",
-      roleId: "worker",
-      workerSteeringVersion: 1,
-      objective: composeRoleCallPlanChildObjective(
-        items.slice(0, count),
-        8192,
-      )!,
-      plannerPlan: {
-        mode: "extend",
-        extension: { items: items.slice(0, count) },
-        selectedItemIndexes: Array.from({ length: count }, (_, index) => index),
-      },
+      ...open, workerSteeringVersion: 1, objective: scoped[0]!.objective,
+      plannerPlan: { mode: "extend", extension: { items: scoped.slice(0, count) }, selectedItemIndexes: [0] },
     });
     const head = ledger.current();
     const rejected = await ledger.apply({
@@ -426,22 +392,20 @@ describe("canonical Worker steering yield", () => {
     });
     expect(ledger.current()).toBe(head);
     await commit(ledger, extensionCommand(2));
+    const finish = (childCallId: string) => commit(ledger, {
+      authority: "runtime", type: "return_child", callerCallId: "call-1",
+      childCallId, outcome: "completed", summary: "Replacement work complete.",
+    });
+    await finish("call-3");
     await commit(ledger, {
-      authority: "runtime",
-      type: "return_child",
-      callerCallId: "call-2",
-      childCallId: "call-4",
-      outcome: "completed",
-      summary: "Replacement work complete.",
+      ...open, objective: scoped[1]!.objective, workerSteeringVersion: 1,
+      plannerPlan: { mode: "select", itemIds: ["plan-call-1-item-6"] },
     });
-    expect(ledger.current().state.plans[0]!.itemStates.slice(0, 4)).toEqual(
-      retired,
-    );
-    expect(project()).toMatchObject({
-      mode: "extend",
-      maxItems: 0,
-      existingItemCount: 6,
-    });
+    await finish("call-4");
+    const plan = ledger.current().state.plans[0]!;
+    expect(plan.itemStates.slice(0, 4)).toEqual(retired);
+    expect(plan.definition.items).toHaveLength(6);
+    expect(capacity()).toBe(0);
     expect(
       validateRoleCallCandidate({
         state: ledger.current().state,

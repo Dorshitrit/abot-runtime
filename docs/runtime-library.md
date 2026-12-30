@@ -99,9 +99,18 @@ prevents new environment initialization before awaiting pending startup work.
 
 The default host reads `runtime.config.json`, then lets environment variables
 override supported values. The public schema is available as
-`@abot-ai/runtime/runtime.config.schema.json`. The package ships
-`examples/runtime.config.example.json` as a sanitized starting point; it does
-not ship the repository-local `runtime.config.json`.
+`@abot-ai/runtime/runtime.config.schema.json`.
+
+Run `abot init` with your provider and model to configure the templates in
+`examples/`. On a fresh install it sets `LLM_RUNTIME_CONFIG_FILE` in `.env` to
+`local/runtime.config.json`. For manual setup, set the same value in your
+project's `.env` and copy the following files from `@abot-ai/runtime`.
+All destinations are relative to your project root.
+
+- Save the [runtime template](../examples/runtime.config.example.json) as `local/runtime.config.json`.
+- Save the [runner template](../examples/request-runner.config.example.json) as `local/request-runner.config.json`.
+- Copy [response-ux.md](../methodologies/response-ux.md) and [memory-informed-response.md](../methodologies/memory-informed-response.md) into `methodologies/` alongside `local/`. The runner resolves both paths relative to its own file.
+- Copy the [model profile](../examples/models/default.config.json) to `local/models/default.config.json` and replace the model ID placeholder.
 
 ```json
 {
@@ -271,9 +280,15 @@ Model profiles can expose independent calibration slots for
 `supervisor.decision`, `supervisor.response`, `planner.decision`,
 `planner.graph`, `worker.decision`, `worker.result`, `reviewer.decision`,
 `capability.controls`, `execution.decision`, `execution.response`, `auditor.decision`,
-`degraded.finalization`, and utility tool steps. `planner.decision` is the
-delegated Planner contract; `planner.graph` is the distinct passive advisory
-contract for `execution-agent-v1`. A raw step such as `worker.result` may also
+`degraded.finalization`, and utility tool steps.
+
+With Supervisor authority, an available Worker and sufficient call budget,
+`supervisor.decision` offers `create_plan`. The runtime dispatches Workers in
+order. `planner.decision` and `reviewer.decision` remain valid for configuration
+and history only. The Execution Agent uses `planner.graph` and `auditor.decision`
+for advice.
+
+A raw step such as `worker.result` may also
 reuse an existing raw-response calibration slot. The request-runner
 `models.defaults.steps` map selects those semantic slot ids. The selected model
 remains the base, and the slot applies that model's generation, context, and

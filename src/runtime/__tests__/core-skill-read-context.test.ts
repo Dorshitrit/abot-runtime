@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { ModelStep } from "../../shared/model-steps.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { buildCoreSkillReadContextMessages, CORE_SKILL_READ_MESSAGE_KIND, projectSupervisorSkillReadContext } from "../context/core-skill-read-context.js";
@@ -38,8 +37,9 @@ function skillActions(messages: readonly ChatMessage[]) {
 
 function controller(fixture: Fixture) {
   const call = activeCoreSkillCall(fixture.ledger);
-  const role = call.roleId as "supervisor" | "planner" | "worker";
-  const modelStep = `${role}.decision` as ModelStep;
+  const role = call.roleId;
+  if (role !== "supervisor" && role !== "worker") throw new Error("expected_active_supervisor_or_worker");
+  const modelStep = role === "worker" ? "worker.decision" : "supervisor.decision";
   const scopeId = role === "worker" ? `worker:${call.callId}:request-tool-results`
     : `role:${role}:${call.callId}:continuation`;
   return createModelStepCompactionController(fixture.request, {
@@ -54,8 +54,7 @@ function controller(fixture: Fixture) {
       modelStep, phase: "compaction", scopeId,
     }),
     allowedConsumers: role === "worker" ? WORKER_CAPABILITY_CONTEXT_COMPACTION_ALLOWED_CONSUMERS
-      : role === "supervisor" ? ["supervisor.decision", "supervisor.response"]
-        : ["planner.decision", "planner.graph"],
+      : ["supervisor.decision", "supervisor.response"],
   });
 }
 
@@ -208,12 +207,11 @@ test("keeps metadata and failures at the root and excludes Skill bodies from mem
   expect(capsules(buildSupervisorMemoryAuthoringInput(fixture.request, options).context.messages)).toEqual([]);
 });
 
-test("propagates exact read guidance to Planner, Worker decision, controls and result without copying objectives", async () => {
+test("propagates exact read guidance to Worker decision, controls and result without copying objectives", async () => {
   const fixture = await createCoreSkillContextFixture();
   await fixture.read();
   const expected = buildCoreSkillReadContextMessages(fixture.ledger.current(), "delegate");
-  await fixture.open("planner");
-  expect(capsules(fixture.input().context.messages)).toEqual(expected);
+  const root = activeCoreSkillCall(fixture.ledger);
   await fixture.open("worker");
   const decision = fixture.workerInput();
   const controls = fixture.workerInput(true);
@@ -225,8 +223,10 @@ test("propagates exact read guidance to Planner, Worker decision, controls and r
     diagnostic: decision.diagnostic, source: decision.resultAuthorSource,
   });
   expect(capsules(fixture.modelInputs.find((input) => input.step === "worker.result")!.messages)).toEqual(expected);
-  expect(fixture.ledger.current().state.calls.filter((call) => call.roleId !== "supervisor")
-    .map((call) => call.objective)).toEqual([CORE_SKILL_OBJECTIVE, CORE_SKILL_OBJECTIVE]);
+  expect(fixture.ledger.current().state.calls).toMatchObject([
+    { roleId: "supervisor", callId: root.callId },
+    { roleId: "worker", parentCallId: root.callId, objective: CORE_SKILL_OBJECTIVE },
+  ]);
   expect(fixture.ledger.current().state.capabilityExecutions).toEqual([]);
 });
 
@@ -443,7 +443,7 @@ test.each(["standard", "target_only"] as const)(
   },
 );
 
-test.each(["supervisor", "planner", "worker"] as const)(
+test.each(["supervisor", "worker"] as const)(
   "%s compacts captured Skill guidance and validates serialized restore against the ledger",
   async (role) => {
     const fixture = await createCoreSkillContextFixture();

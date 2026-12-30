@@ -2,6 +2,7 @@ import type {
   ModelProviderInputTokenCountParams,
   ModelProviderInputTokenCountResult,
 } from "../contracts.js";
+import { providerHttpFailure } from "../http-failure.js";
 import { observeParameterOmissions } from "../parameter-issues.js";
 import { createProviderEnvelopeFingerprint } from "../envelope-budget.js";
 import { buildOpenAIInputTokenCountPayload } from "./payload.js";
@@ -31,6 +32,7 @@ export async function countOpenAIInputTokens(
     return {
       kind: "error",
       statusCode: 500,
+      presentation: { provider: "openai", code: "missing_api_key" },
       message: `missing OpenAI API key env: ${settings.apiKeyEnv}`,
     };
   }
@@ -63,6 +65,7 @@ export async function countOpenAIInputTokens(
     return {
       kind: "error",
       statusCode: response.status || 502,
+      presentation: providerHttpFailure("openai", response.status, message),
       message: toolMediaSafeMessage(message || "openai input token count error", params.requestBody),
     };
   }
@@ -74,6 +77,7 @@ export async function countOpenAIInputTokens(
     return {
       kind: "error",
       statusCode: 502,
+      presentation: { provider: "openai", code: "invalid_provider_response" },
       message: "openai input token count response invalid",
     };
   }

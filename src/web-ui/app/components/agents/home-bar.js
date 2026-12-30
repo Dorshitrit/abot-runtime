@@ -43,6 +43,7 @@ function barMarkup() {
       <div class="agents-bar-list"></div>
       <button type="button" class="agents-bar-overflow" data-bar-popup="directory" aria-expanded="false" hidden></button>
       <div class="agents-bar-tools">
+        <span class="rail-group-title">Agents</span>
         <button type="button" data-bar-popup="activity" aria-label="Agent activity" aria-expanded="false" title="Agent activity">
           ${dashboardIcon("collecting")}<span>Activity</span>
         </button>
@@ -126,15 +127,17 @@ export function createAgentHomeBar({ root, viewport = window, documentRoot = doc
 
   function renderCatalog(agents) {
     catalog = agents;
-    capacity = barCapacity(root.clientWidth);
-    model = projectAgentBar(agents, root.clientWidth);
+    const docked = Boolean(root.closest("[data-rail-agents]"));
+    const width = docked ? Infinity : root.clientWidth;
+    capacity = barCapacity(width);
+    model = projectAgentBar(agents, width);
     const { shown, available, archived, overflowCount, attention } = model;
-    const single = available.length === 1;
+    const single = !docked && available.length === 1;
     bar.classList.toggle("is-single", single);
     extra.hidden = !overflowCount;
     extra.textContent = "+" + overflowCount;
     extra.setAttribute("aria-label", `Show all agents (${overflowCount} more)`);
-    more.hidden = available.length < 2 && !archived;
+    more.hidden = !archived && (docked || available.length < 2);
     write(list, shown.map(agent => renderAgentButton(agent, { single })).join(""), extra.hidden ? create : extra);
     write(tray, attention, create);
     tray.hidden = !attention;
@@ -143,7 +146,7 @@ export function createAgentHomeBar({ root, viewport = window, documentRoot = doc
   }
 
   const observer = viewport.ResizeObserver && new viewport.ResizeObserver(() => {
-    if (root.clientWidth && capacity !== barCapacity(root.clientWidth)) renderCatalog(catalog);
+    if (!root.closest("[data-rail-agents]") && root.clientWidth && capacity !== barCapacity(root.clientWidth)) renderCatalog(catalog);
     else popovers.reposition();
   });
   // The composer and approval dock can resize Home without a window resize.

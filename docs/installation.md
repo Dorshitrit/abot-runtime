@@ -442,9 +442,9 @@ The passive long-term memory service belongs to the Runtime core and does not
 depend on the bundled `memory` plugin.
 
 The bundled Web plugin supports URL fetching and Light search without a search
-credential. Light searches a limited catalog of public Hebrew and English
-sources directly; it does not query an external search engine or provide
-whole-web coverage. Set `BRAVE_SEARCH_API_KEY` to use Brave Search instead.
+credential. Light searches a catalog or discovers links from public HTTPS
+pages without an external search engine. Coverage depends on the starting
+pages. Set `BRAVE_SEARCH_API_KEY` to use Brave Search instead.
 A configured Brave key that fails remains a Brave error. See
 [Known Limitations](known-limitations.md#web-search) for Light's discovery and
 cache boundaries.

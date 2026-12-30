@@ -30,6 +30,13 @@ describe("SYSTEM action guidance selection", () => {
     expect(Object.values(projected.skills).join("\n").length).toBeLessThan(7_000);
   });
 
+  test("the shared command guide leaves route-specific controls and receipts to request preparation", () => {
+    const projected = projectManifestRuntimeContract(system, ["system_command"]);
+    const guide = projected.skills.system_commands!;
+    expect(guide).not.toMatch(/appliedFiles|workspace\.temporary|changeSetId|elevated|\$HOME/);
+    expect(guide.length).toBeLessThan(1_000);
+  });
+
   test("combining capabilities loads the shared guide once", () => {
     const projected = projectManifestRuntimeContract(system, ["system_command", "system_launch"]);
     expect(Object.keys(projected.skills).sort()).toEqual([

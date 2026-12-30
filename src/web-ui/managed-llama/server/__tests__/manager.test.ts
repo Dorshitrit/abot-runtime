@@ -1,6 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { rm } from "node:fs/promises";
-import { privateRoot, serverSettings } from "./fixtures.js";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { ggufBytes, privateRoot, serverSettings } from "./fixtures.js";
+import { inspectTemplate, validateServerModels } from "../model-validation.js";
+import { cachedLlamaReasoning } from "../../../../model-gateway/providers/llamacpp/reasoning-cache.js";
 import { ManagedLlamaServerManager, type ServerManagerDependencies } from "../manager.js";
 import type { ManagedLlamaService } from "../../service.js";
 import { RELEASES } from "../../release.js";
@@ -44,8 +47,33 @@ async function fixture(startup: "manual" | "with-abot" = "manual", embedding = f
     observe: vi.fn(async () => [{ alias: "chat:one", state: "sleeping" as const }]) };
   const manager = new ManagedLlamaServerManager(root, engine, dependencies);
   cleanups.push(async () => { for (const o of owners) o.close.mockReset().mockImplementation(o.stop); await manager.close(); await rm(root, { recursive: true, force: true }); });
-  return { manager, dependencies, store, engine, engineState, settings, owners };
+  return { manager, dependencies, store, engine, engineState, settings, owners, root };
 }
+test("validation caches the effective template for unloaded models and replaces it only after a successful save", async () => {
+  const { root, settings, manager, dependencies } = await fixture();
+  dependencies.validateModels = validateServerModels;
+  const chat = settings.models[0]!;
+  await writeFile(chat.modelPath, ggufBytes([["general.architecture", "llama"], ["llama.context_length", 4096],
+    ["tokenizer.chat_template", "{% if enable_thinking %}on{% endif %}{{ messages }}"]]));
+  const binding = { baseUrl: "http://127.0.0.1:18080", model: chat.alias, apiKey: "b".repeat(64) };
+  await manager.configure(settings, "a".repeat(32));
+  expect(cachedLlamaReasoning(binding)?.kind).toBe("toggle");
+  expect(dependencies.createLifecycle).not.toHaveBeenCalled();
+  const path = join(root, "custom.jinja");
+  await writeFile(path, "{% set levels = {'low':1, 'high':2} %}{{ levels[reasoning_effort] }}");
+  Object.assign(chat, await inspectTemplate(path));
+  await expect(manager.configure(settings, "a".repeat(32))).rejects.toMatchObject({ code: "server_settings_changed" });
+  expect(cachedLlamaReasoning(binding)?.kind).toBe("toggle");
+  await manager.configure(settings, "c".repeat(32));
+  expect(cachedLlamaReasoning(binding)?.levels).toEqual(["low", "high"]);
+  await manager.start();
+  expect(manager.status().models[0]?.state).toBe("unloaded");
+  await manager.stop();
+  expect(cachedLlamaReasoning(binding)?.kind).toBe("levels");
+  expect(JSON.stringify(manager.status())).not.toContain("levels[reasoning_effort]");
+  await manager.close();
+  expect(cachedLlamaReasoning(binding)).toBeUndefined();
+}, 90_000);
 test("manual restore and status are inert; explicit start/stop preserves startup and credential revision", async () => {
   const f = await fixture(); await f.manager.initialize(); await f.manager.observe();
   expect(f.dependencies.createLifecycle).not.toHaveBeenCalled(); expect(f.store.save).not.toHaveBeenCalled();

@@ -61,6 +61,79 @@
 .conversation-work-event-detail { overflow-wrap: anywhere; }
 .conversation-work-event[data-tone="failed"] { color: var(--red); }
 
+.conversation-compaction {
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+.conversation-compaction > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 24px;
+  text-align: center;
+  cursor: pointer;
+  list-style: none;
+}
+.conversation-compaction > summary::-webkit-details-marker { display: none; }
+.conversation-compaction > summary::before,
+.conversation-compaction > summary::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  margin-inline: 4px;
+  background: var(--line);
+}
+.conversation-compaction > summary:hover { color: var(--text-strong); }
+.conversation-compaction > summary:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: -2px;
+}
+.conversation-compaction-label { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
+.conversation-compaction-change {
+  display: inline-block;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-compaction-icon, .conversation-compaction-chevron {
+  flex: none;
+  width: 13px;
+  line-height: 0;
+}
+.conversation-compaction-chevron { width: 11px; }
+.conversation-compaction svg {
+  width: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.conversation-compaction[open] .conversation-compaction-chevron { transform: rotate(180deg); }
+.conversation-compaction:is([data-status="failed"], [data-status="conflicted"]) > summary { color: var(--amber); }
+.conversation-compaction[data-status="pending"] .conversation-compaction-icon {
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+.conversation-compaction[data-status="pending"] .conversation-compaction-icon svg { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .conversation-compaction[data-status="pending"] .conversation-compaction-icon {
+    animation: compaction-spin 1s linear infinite;
+  }
+}
+@keyframes compaction-spin { to { transform: rotate(360deg); } }
+.conversation-compaction-details {
+  text-align: center;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  padding-block: 2px 4px;
+}
+
 .conversation-work-timeline .conversation-tool-row + .conversation-tool-row { border: 0; }
 .conversation-work-timeline .conversation-tool-summary { padding-inline: 0; }
 .conversation-tool-group > .conversation-tool-summary {

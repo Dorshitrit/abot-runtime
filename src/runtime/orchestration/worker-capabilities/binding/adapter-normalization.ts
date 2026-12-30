@@ -91,6 +91,7 @@ function normalizeCapabilityDescriptor(
   const controlsPartition = partitionWorkerCapabilityControlsSchema(
     controls.value,
     descriptor.selectionControlIds,
+    descriptor.repairControlIds,
   );
   if (!controlsPartition.ok) {
     return {
@@ -133,6 +134,7 @@ function normalizeCapabilityDescriptor(
       ...(runtimePathControlIds.value.length > 0
         ? { runtimePathControlIds: runtimePathControlIds.value }
         : {}),
+      ...(controlsPartition.value.repairControlIds ? { repairControlIds: controlsPartition.value.repairControlIds } : {}),
       ...(controlsPartition.value.selectionControlIds.length > 0
         ? { selectionControlIds: controlsPartition.value.selectionControlIds }
         : {}),

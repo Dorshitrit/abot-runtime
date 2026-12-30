@@ -92,36 +92,25 @@ describe("web plugin entrypoint", () => {
     );
   });
 
-  test("registers both capabilities when no API key exists", () => {
-    expect(Object.keys(webPluginEntrypointModule)).toEqual(["default"]);
-    const plugin = createWebPlugin(context(), {
-      httpClient: { get: vi.fn() },
-    });
+  const webTools = [
+    "web_fetch",
+    "web_find",
+    "web_open",
+    "web_read",
+    "web_search",
+  ];
 
-    expect(Object.keys(plugin.handlers).sort()).toEqual([
-      "web_fetch",
-      "web_search",
-    ]);
-    expect(Object.keys(plugin.adapters ?? {}).sort()).toEqual([
-      "web_fetch",
-      "web_search",
-    ]);
-  });
-
-  test("registers both capabilities when a non-empty API key exists", () => {
-    const plugin = createWebPlugin(context("test-secret"), {
-      httpClient: { get: vi.fn() },
-    });
-
-    expect(Object.keys(plugin.handlers).sort()).toEqual([
-      "web_fetch",
-      "web_search",
-    ]);
-    expect(Object.keys(plugin.adapters ?? {}).sort()).toEqual([
-      "web_fetch",
-      "web_search",
-    ]);
-  });
+  test.each([undefined, "test-secret"])(
+    "registers all web handlers and adapters with or without an API key %#",
+    (key) => {
+      expect(Object.keys(webPluginEntrypointModule)).toEqual(["default"]);
+      const plugin = createWebPlugin(context(key), {
+        httpClient: { get: vi.fn() },
+      });
+      expect(Object.keys(plugin.handlers).sort()).toEqual(webTools);
+      expect(Object.keys(plugin.adapters ?? {}).sort()).toEqual(webTools);
+    },
+  );
 
   test("loads its public manifest, operations, secret, and skills", () => {
     const raw = JSON.parse(
@@ -138,36 +127,38 @@ describe("web plugin entrypoint", () => {
         required: false,
       },
     });
-    expect(Object.keys(extension.capabilities)).toEqual([
-      "web_search",
-      "web_fetch",
-    ]);
-    const searchCapability = extension.capabilities.web_search;
-    const fetchCapability = extension.capabilities.web_fetch;
-    if (!searchCapability || !fetchCapability) {
-      throw new Error("missing Web plugin capabilities");
+    expect(Object.keys(extension.capabilities).sort()).toEqual(webTools);
+    const operations = {
+      web_search: [
+        "search_one",
+        "search_many",
+        "search_filtered",
+        "search_linked",
+      ],
+      web_fetch: ["fetch_one", "fetch_many"],
+      web_open: ["open_web_page", "open_web_pages"],
+      web_find: ["find_in_web_page"],
+      web_read: ["read_web_page"],
+    };
+    for (const [tool, ids] of Object.entries(operations)) {
+      const capability = extension.capabilities[tool]!;
+      expect(Object.keys(capability.operations)).toEqual(ids);
+      expect(capability.skills).toEqual([tool + "_skill"]);
+      for (const id of ids) {
+        expect(capability.operations[id]).toMatchObject({
+          approval: "request_policy",
+          outputChannels: { text: "content", data: "metadata" },
+        });
+      }
     }
-    expect(Object.keys(searchCapability.operations)).toEqual([
-      "search_one",
-      "search_many",
-    ]);
     expect(
-      searchCapability.operations.search_one?.input.properties.query,
+      extension.capabilities.web_search!.operations.search_one!.input.properties
+        .query,
     ).toMatchObject({ maxLength: WEB_LIMITS.queryMaxChars });
-    expect(Object.keys(fetchCapability.operations)).toEqual([
-      "fetch_one",
-      "fetch_many",
-    ]);
-
-    expect(searchCapability.skills).toEqual(["web_search_skill"]);
-    expect(fetchCapability.skills).toEqual(["web_fetch_skill"]);
     const sourceEntrypoint = webPluginEntrypointModule.default(
       context("test-brave-key"),
     );
-    expect(Object.keys(sourceEntrypoint.handlers)).toEqual([
-      "web_fetch",
-      "web_search",
-    ]);
+    expect(Object.keys(sourceEntrypoint.handlers).sort()).toEqual(webTools);
   });
 
   test("fetches bounded readable content with explicit untrusted framing", async () => {
@@ -292,6 +283,7 @@ describe("web plugin entrypoint", () => {
     expect(JSON.stringify(result)).not.toContain(apiKey);
     expect(result.content).toContain("BEGIN UNTRUSTED SEARCH SNIPPET");
     expect(result.content).toContain("BEGIN UNTRUSTED FETCHED SOURCE");
+    expect(result.content).not.toContain("source_id_json:");
   });
 
   test("cannot forge framing or coverage metadata through web content", async () => {

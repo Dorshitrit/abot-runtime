@@ -28,6 +28,7 @@ export function retainedOutputFailure(
       message,
       ...(writes.change ? { change: writes.change } : {}),
       data: {
+        controlRepair: "unavailable",
         processId: snapshot.processId,
         processStatus: snapshot.status,
         ...(snapshot.workspace?.temporary || writes.directoriesChanged ? { workspace: snapshot.workspace } : {}),

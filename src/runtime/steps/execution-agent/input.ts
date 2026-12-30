@@ -33,6 +33,7 @@ import type { ExecutionMemoryProjection } from "../../long-term-memory/initial-c
 import { canOfferMemoryRecall } from "../../long-term-memory/recall-policy.js";
 import { projectMemoryRecallContinuations } from "../../long-term-memory/recall-continuation.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
+import { chatAttachmentReferences } from "../../context/chat-attachment-reference.js";
 import { buildImmediateOperationSupervisionEvidenceMessage } from "../../context/operation-supervision-evidence.js";
 import type {
   RoleCallFrame,
@@ -293,6 +294,7 @@ export function buildExecutionAgentInput(
   ];
   const referenceMessages = useStablePrefix ? [
     ...(automaticMemoryMessage ? [automaticMemoryMessage] : []),
+    ...chatAttachmentReferences(request.attachmentContext, "decision"),
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
     ...activationMessages,
   ] : [
@@ -302,6 +304,7 @@ export function buildExecutionAgentInput(
     ...instructionContext.referenceMessages,
     ...(automaticMemoryMessage ? [automaticMemoryMessage] : []),
     ...(directMemoryMessage ? [directMemoryMessage] : []),
+    ...chatAttachmentReferences(request.attachmentContext, "decision"),
     ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
     stateMessage,
     ...(operationSupervisionEvidenceMessage ? [operationSupervisionEvidenceMessage] : []),

@@ -3,7 +3,7 @@ import type { ChatMessage } from "../../model-gateway/types.js";
 import type { AgentApplicationService } from "../agents/application-contracts.js";
 import { createAgentApplication } from "../agents/application-service.js";
 import { createAgentCoordinationPort } from "../agents/coordination-port.js";
-import { applicationPlan, returnedWorkDecision } from "./support/agents-application-fixture.js";
+import { scriptedDecision, applicationPlan, returnedWorkDecision } from "./support/agents-application-fixture.js";
 import { agentFullStackFixture } from "./support/agents-full-stack-fixture.js";
 import { disposeCompositionFixtures } from "./support/runtime-composition-fixture.js";
 import { resetDebugLoggerConfig } from "../observability/debug-logger.js";
@@ -29,7 +29,7 @@ test.each(["recipient_changed", "parent_cancelled"])("%s after peer eligibility 
   app = createAgentApplication({...f.source.dependencies,work:f.ordinary.port,...coordination});
   releases.push(() => app.shutdown());
   f.source.invoke.mockImplementation(async (call) => ({
-    text:call.format ? JSON.stringify({decision:applicationPlan("delegate_agent",{recipientAgentId:"agent-a"})}) : "Check the fictional source.",
+    text:call.format ? scriptedDecision(call, applicationPlan("delegate_agent", { recipientAgentId:"agent-a" })) : "Check the fictional source.",
     meta:{usage:{inputTokens:6,outputTokens:4,totalTokens:10}},
   }));
   await app.send("abot",{messageId:"delegate",text:"Delegate a source check.",intent:"task"});
@@ -47,9 +47,10 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
   test(`${policy}: child asks ABot, receives one bounded answer, then completes ordinary work`, async () => {
     const f = await agentFullStackFixture(policy); releases.push(() => f.dispose());
     const definition = (await f.source.store.read()).agents[0]!.definition;
+    const limits = { ...definition.defaultLimits!, maxModelCalls: 80, maxTotalTokens: 40_000 };
     await f.source.store.commitApplication({ kind: "register_agent", agentId: "abot", definition: { ...definition,
       name: "ABot", basePrompt: "Coordinate the Agents and answer their clarification questions within the accepted task.",
-      defaultLimits: { ...definition.defaultLimits!, maxModelCalls: 80, maxTotalTokens: 40_000 } } });
+      defaultLimits: limits } });
     let application!: AgentApplicationService;
     const coordination = createAgentCoordinationPort({ store: f.source.store, application: () => application });
     application = createAgentApplication({ ...f.source.dependencies, work: f.ordinary.port, ...coordination });
@@ -58,13 +59,20 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
     const answer = "Use fictional source A for this assignment.";
     const privateFact = "PRIVATE_CHILD_CONVERSATION_FACT";
     const objective = "Ask Research to verify fictional source A and report its result.";
+    const followUp = "What did ABot ask you to do and how did you reply?";
+    const directCalls: ChatMessage[][] = [];
     const clarificationCalls: ChatMessage[][] = [];
     f.source.invoke.mockImplementation(async (input) => {
       const messages = input.messages as ChatMessage[];
-      const capsule = JSON.parse(messages[1]!.content);
       const state = await f.source.store.read();
-      const mission = state.missions.find((entry) => entry.id === capsule.mission.id)!;
+      const invocation = state.invocations.find(entry => entry.id === input.debugRequestId)!;
+      const mission = state.missions.find(entry => entry.id === invocation.missionId)!;
       const parent = mission.agentId === "abot";
+      if (mission.objective === followUp) {
+        directCalls.push(messages);
+        const text = input.format ? scriptedDecision(input, applicationPlan("answer_user")) : "I reported my findings to ABot.";
+        return {text, meta:{usage:{inputTokens:6, outputTokens:4, totalTokens:10}}};
+      }
       const isClarificationReply = input.format && JSON.stringify(input.format).includes('"needs_user"');
       if (isClarificationReply) {
         expect(parent).toBe(true); expect(JSON.stringify(messages)).toContain(question);
@@ -84,11 +92,11 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
       if (plan.action === "ask_user") text = question;
       if (parent && plan.action === "delegate_agent") text = "Inspect the assigned fictional source; ask ABot which source to use.";
       if (plan.action === "complete" || (attempt && plan.action === "answer_user")) text = parent ? "Research verified the assigned fictional task." : "The assigned fictional task is verified.";
-      return { text: input.format ? JSON.stringify({decision:plan}) : text, meta: { usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 } } };
+      return { text: input.format ? scriptedDecision(input, plan) : text, meta: { usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 } } };
     });
     await application.send("agent-a", { messageId: "private-child-context", text: privateFact, intent: "message" });
     await application.whenIdle("agent-a");
-    await application.send("abot", { messageId: "team-task", text: objective, intent: "task" });
+    await application.send("abot", { messageId: "team-task", text: objective, intent: "task", limits });
     await application.whenIdle("abot");
     const state = await f.source.store.read();
     const parent = state.missions.find((entry) => entry.agentId === "abot")!;
@@ -104,9 +112,27 @@ for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
     expect(parent.usage.modelCalls).toBe(parentCalls.length + child.usage.modelCalls);
     expect(parent.usage.totalTokens).toBe(parentCalls.length * 10 + child.usage.totalTokens);
     expect(child.usage.clarificationRounds).toBe(1);
-    expect(parent.usage.clarificationRounds).toBeLessThanOrEqual(parent.limits.maxClarificationRounds);
+    expect(parent.limits).toEqual(limits);
+    expect(parent.usage.clarificationRounds).toBeLessThanOrEqual(limits.maxClarificationRounds);
     expect(state.attempts.filter((entry) => entry.missionId === child.id)).toHaveLength(1);
     expect(f.ordinary.call.mock.calls.filter(([method]) => method === "request.run")).toHaveLength(1);
     expect(f.ordinary.invoke.mock.calls.every(([input]) => input.modelPreference?.profileId === "scheduled-model")).toBe(true);
+
+    await application.send("agent-a", {messageId:"direct-follow-up", intent:"auto", text:followUp});
+    await application.whenIdle("agent-a");
+    expect(directCalls).toHaveLength(2);
+    for (const [i, messages] of directCalls.entries()) {
+      const past = messages.filter(entry => entry.content.includes("agent_received_delegations_v1"));
+      expect(past).toHaveLength(1);
+      const entry = JSON.parse(past[0]!.content).entries[0];
+      expect(entry).toMatchObject({from:"ABot", requested:assignment.text, delivery:"reply_sent"});
+      if (i === 0) expect(entry).not.toHaveProperty("reported");
+      else expect(entry.reported).toBe("The assigned fictional task is verified.");
+      const context = JSON.parse(messages[1]!.content);
+      expect(context.sessions).toEqual([]);
+      expect(context.evidence).toEqual([]);
+      for (const hidden of [objective, question, answer]) expect(JSON.stringify(messages)).not.toContain(hidden);
+    }
+    expect(f.ordinary.call.mock.calls.filter(([method]) => method === "request.run")).toHaveLength(1);
   }, 25_000);
 }

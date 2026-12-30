@@ -46,7 +46,8 @@ async function fixture(inbox?: AgentNotificationInbox) {
   const deletion = { remove: vi.fn(cleanup.remove) };
   const approvals = createAgentWorkspaceApprovals(application, work, sessions);
   const projection = { through: async (id: string, through: string) => attentionMessageIdsThrough(await application.detail(id), through) };
-  const workspace = { store, management, application, schedules, deletion, approvals, work, projection } as unknown as AgentWorkspaceOperations;
+  const setup = vi.fn(async () => ({}));
+  const workspace = { store, setup, management, application, schedules, deletion, approvals, work, projection } as unknown as AgentWorkspaceOperations;
   const entry = { local: (command: Record<string, unknown>) => executeRemoteAgentCommand(workspace, sessions, command, true),
     projection, sync: vi.fn(async () => {}) } as unknown as WebAgentEnvironment;
   const routes = new WebAgentRoutes(() => environment, inbox); vi.spyOn(routes.registry, "get").mockResolvedValue(entry);
@@ -59,8 +60,40 @@ async function fixture(inbox?: AgentNotificationInbox) {
   }
   async function create(name = "Scout") { return call("POST", "agents", { definition: { ...definition, name }, limits, expectedRevision: (await store.read()).revision }); }
   const remote = (command: Record<string, unknown>) => executeRemoteAgentCommand(workspace, sessions, { allowedModes: ["ask"], ...command });
-  return { remote, call, create, store, management, application, work, deletion, getSessionSnapshot, getSessionById };
+  return { remote, call, create, store, setup, management, application, work, deletion, getSessionSnapshot, getSessionById };
 }
+
+test("setup routes accept only explicit preview and confirmation inputs for this agent", async () => {
+  const f = await fixture();
+  const preview = { expectedAgentRevision: 2, draft: "File my notes", projectSelected: true };
+  const save = { expectedAgentRevision: 2, action: "confirm", guidance: "File my notes", projectId: null };
+  for (const [action, body] of [["suggest", preview], ["finish", save]] as const) {
+    expect((await f.call("POST", `agents/notes/setup/${action}`, body)).status).toBe(200);
+    expect(f.setup).toHaveBeenLastCalledWith(expect.objectContaining({
+      ...body, local: true, targetAgentId: "notes", type: `agents.setup.${action}.request`,
+    }));
+  }
+  expect((await f.call("POST", "agents/notes/setup/finish", { ...save, targetAgentId: "other" })).status).toBe(400);
+  expect(f.setup).toHaveBeenCalledTimes(2);
+  expect(f.application.send).not.toHaveBeenCalled();
+});
+
+test("remote edits cannot replace opted-in work guidance or receive local setup controls", async () => {
+  const f = await fixture();
+  const id = (await f.create()).payload.agent.id;
+  const onboarding = { role: "everyday", custom: "", color: "mint", notes: "File my notes", outputs: ["plans"],
+    style: "balanced", asks: ["unclear"], updates: "needed" } as const;
+  const { revision } = await f.management.update(id, { ...definition, toolPermissionMode: "ask",
+    onboarding: { ...onboarding, workGuidance: true } }, (await f.store.read()).revision);
+  const update = { type: "agents.update.request", targetAgentId: id, expectedRevision: revision };
+  const changed = { ...onboarding, notes: "Replace the instructions" };
+  for (const input of [{ definition }, { definition, onboarding: changed }, { authoring: {
+    name: "Notes", icon: "pebbles-mint", modelProfileId: "fixture", toolPermissionMode: "ask", onboarding: changed,
+  } }]) await expect(f.remote({ ...update, ...input })).rejects.toThrow("agents_permission_denied");
+  const response = await f.remote({ ...update, definition, onboarding });
+  expect(response).not.toHaveProperty("agent.definition.onboarding.workGuidance");
+  expect((await f.application.detail(id)).agent.definition.onboarding?.workGuidance).toBe(true);
+});
 
 test("Agent creation persists the selected model, policy and explicit budget; catalogue status stays separate", async () => {
   const f = await fixture(); const created = await f.create();
@@ -113,12 +146,20 @@ test("catalogue previews only this Agent's last message to the user", async () =
   expect(f.application.refresh).not.toHaveBeenCalled();
 });
 
+test("creating an Agent without a budget does not invent a default limit", async () => {
+  const f = await fixture();
+  const result = await f.call("POST", "agents", { definition, expectedRevision: 0 });
+  expect(result.status).toBe(201);
+  expect(result.payload.limits).toBeNull();
+  expect((await f.store.read()).agents[0]?.definition.defaultLimits).toBeUndefined();
+});
+
 test.each([
-  { definition, expectedRevision: 0 },
+  { definition, limits: { ...limits, maxAttempts: -1 }, expectedRevision: 0 },
   { definition: { ...definition, executionPolicy: "execution-agent-v1" }, limits, expectedRevision: 0 },
   { definition: { ...definition, modelProfileId: "missing" }, limits, expectedRevision: 0 },
   { definition: { ...definition, toolPermissionMode: "root" }, limits, expectedRevision: 0 },
-])("rejects missing authority/budget or caller-authored policy before persistence %#", async (body) => {
+])("rejects invalid authority, explicit limits or caller-authored policy before persistence %#", async (body) => {
   const f = await fixture(); const result = await f.call("POST", "agents", body);
   expect(result.status).toBeGreaterThanOrEqual(400); expect((await f.store.read()).agents).toEqual([]);
 });
@@ -206,6 +247,10 @@ test("recovery forwards explicit new allowance; stop remains available without o
   expect(f.application.resolve).toHaveBeenCalledExactlyOnceWith(id, { action: "continue", text: "I checked the previous work. Start fresh.", limits });
   expect((await f.call("POST", `agents/${id}/actions`, { action: "cancel" })).status).toBe(200);
   expect(f.application.cancel).toHaveBeenCalledExactlyOnceWith(id);
+  expect((await f.call("POST", `agents/${id}/actions`, {action:"cancel",expectedMissionId:"displayed-task"})).status).toBe(200);
+  expect(f.application.cancel).toHaveBeenLastCalledWith(id,"displayed-task");
+  expect((await f.call("POST", `agents/${id}/actions`, {action:"cancel",expectedMissionId:""})).status).toBe(400);
+  expect(f.application.cancel).toHaveBeenCalledTimes(2);
 });
 
 test("archive and restore retain the Agent and never silently discard history", async () => {
@@ -429,4 +474,17 @@ test("system approval and decision notices never masquerade as model replies in 
     sourceUrl: `/agents?environment=dev&agent=${id}`,
   });
   expect((await f.call("GET", "agents")).payload.agents[0].latestUnreadReply).toBeNull();
+});
+
+
+test("an Agent schedule needs only a recurrence, with no budget choice", async () => {
+  const f = await fixture();
+  const id = (await f.create()).payload.agent.id;
+  const result = await f.call("POST", `agents/${id}/schedules`, {
+    id:"no-budget",title:"Summary",text:"Summarize the supplied notes.",
+    startAt:"2040-01-01T00:00:00.000Z",intervalMs:86_400_000,maxOccurrences:2,
+  });
+  expect(result.status).toBe(201);
+  expect(result.payload.schedule).toMatchObject({agentId:id,status:"active",maxOccurrences:2});
+  expect(result.payload.schedule.limits ?? null).toBeNull();
 });

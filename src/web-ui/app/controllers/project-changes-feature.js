@@ -1,5 +1,4 @@
-import { createProjectRestoreController } from "./project-restore-controller.js";
-import { createProjectRestoreDialog } from "../components/project-restore-dialog.js";
+import { createSessionRestore } from "./session-restore.js";
 import { createProjectChangesController } from "./project-changes-controller.js";
 import { createProjectFileChangesFeature } from "./project-file-changes-feature.js";
 import { createProjectChangesPreview } from "../components/project-changes-preview.js";
@@ -41,20 +40,21 @@ export function createProjectChangesFeature(options) {
   const host = scrollRoot.parentElement;
   let recovery;
   let restoreEntry;
+  function hasRestoreSession() {
+    const scope = getScope();
+    return Boolean(scope?.sessionId && scope.environmentId && client.supportsProjectChanges());
+  }
   function openRecovery() {
-    if (activeWorkspace && client.supportsProjectChanges()) return recovery?.open();
+    if (activeWorkspace && hasRestoreSession()) return recovery?.open();
   }
   if (options.projectContext && typeof client.loadRestorePoints === "function") {
-    const dialog = createProjectRestoreDialog({ host, documentRoot, actions: {
-      close: () => recovery.close(), choosePoint: id => recovery.choosePoint(id),
-      toggleFile: (id, checked) => recovery.toggleFile(id, checked),
-      preview: () => recovery.preview(), confirm: () => recovery.confirm(),
-    } });
-    recovery = createProjectRestoreController({ client, getScope, render: dialog.render,
-      getCaptureFailure: () => latestTurnCheckpointFailed(lastInput, getScope()), onApplied: () => controller.refresh() });
+    const isWorkFolder = () => options.projectContext.hidden;
+    recovery = createSessionRestore({ host, documentRoot, client, getScope, isWorkFolder,
+      getCaptureFailure: () => latestTurnCheckpointFailed(lastInput, getScope()),
+      onApplied: () => { if (!isWorkFolder()) return controller.refresh(); } });
     restoreEntry = documentRoot.createElement("button");
     restoreEntry.className = "project-restore-entry"; restoreEntry.type = "button"; restoreEntry.textContent = "Restore points";
-    restoreEntry.hidden = !client.supportsProjectChanges();
+    restoreEntry.hidden = !hasRestoreSession();
     restoreEntry.addEventListener("click", openRecovery);
     options.projectContext.parentElement?.appendChild(restoreEntry);
   }
@@ -87,7 +87,7 @@ export function createProjectChangesFeature(options) {
   function sync(input) {
     lastInput = input;
     if (restoreEntry) {
-      restoreEntry.hidden = !client.supportsProjectChanges();
+      restoreEntry.hidden = !hasRestoreSession();
       if (restoreEntry.hidden) recovery.close();
       else recovery.syncScope();
     }

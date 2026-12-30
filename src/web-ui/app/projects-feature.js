@@ -147,7 +147,7 @@ export function createProjectsFeature({
       refreshAvailability();
       return controller.runtimeAvailabilityChanged();
     },
-    renderSessionGroups({ root, sessions, createSessionItem, pageInfo, onLoadProject }) {
+    renderSessionGroups({ root, sessions, createSessionItem, pageInfo, onLoadProject, collapsed, results }) {
       syncProjectGroupEnvironment();
       const project = state.sessions.find(
         (session) => session.id === state.currentSessionId,
@@ -167,6 +167,8 @@ export function createProjectsFeature({
         pageInfo,
         onLoadProject,
         newProjectButton: dom.newProjectButton,
+        collapsed,
+        results,
         ...controller.snapshot(),
         deletedProjectIds: controller.getDeletedProjectIds(),
         query: state.sessionQuery,

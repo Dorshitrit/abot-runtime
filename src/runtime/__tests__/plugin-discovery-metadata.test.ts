@@ -108,7 +108,7 @@ describe("plugin discovery metadata", () => {
       entries, groups: projectCapabilityCatalogGroups(descriptors), headroom: 100_000,
     });
     expect(compact.message?.content.split("\n").slice(-2).join("\n")).toBe(
-      `Tool groups: exec: exec [exec_cancel, exec_wait] | read: exec [exec_wait], local-search [local_search] | write: exec [exec_cancel]\nPlugin descriptions: exec: ${exec.description} | local-search: ${search.description}`,
+      `Tool groups: exec: exec [exec_cancel, exec_wait] | read: exec [exec_wait], local-search [local_search] | write: exec [exec_cancel, exec_wait]\nPlugin descriptions: exec: ${exec.description} | local-search: ${search.description}`,
     );
   });
 

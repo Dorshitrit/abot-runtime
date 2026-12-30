@@ -27,9 +27,9 @@ async function projectRootIdentity(directory: string): Promise<string> {
   return JSON.stringify([canonical, String(info.dev), String(info.ino), String(info.birthtimeNs)]);
 }
 
-export async function authorizeProjectChanges(
+export async function authorizeChangesSession(
   environments: ProjectChangesEnvironments, defaultEnvironment: string, environmentId: string, sessionId: string,
-): Promise<ProjectChangesAuthority | null> {
+) {
   const isAvailable = () => {
     const configured = environments.environmentConfig();
     return (configured ? configured.environments.some((entry) => entry.id === environmentId) : environmentId === defaultEnvironment)
@@ -40,20 +40,34 @@ export async function authorizeProjectChanges(
   const environment = environments.get(environmentId);
   const session = await environment.services.sessions.getSessionById(sessionId);
   if (!session) throw new ProjectChangesError("project_changes_unavailable", "This conversation is unavailable.", 404);
+  return {environment, session, isCurrent: () => isAvailable() && environments.get(environmentId) === environment};
+}
+
+export async function authorizeProjectChanges(
+  environments: ProjectChangesEnvironments, defaultEnvironment: string, environmentId: string, sessionId: string,
+): Promise<ProjectChangesAuthority | null> {
+  const access = await authorizeChangesSession(environments, defaultEnvironment, environmentId, sessionId);
+  return projectChangesForSession(access);
+}
+
+export async function projectChangesForSession(
+  {environment, session, isCurrent}: Awaited<ReturnType<typeof authorizeChangesSession>>,
+): Promise<ProjectChangesAuthority | null> {
+  const sessionId = session.id;
   if (!session.project) return null;
   const project = copySessionProject(session.project);
   const rootIdentity = await projectRootIdentity(project.directory);
   return {
     directory: project.directory, project, rootIdentity,
     async assertCurrent() {
-      if (!isAvailable() || environments.get(environmentId) !== environment)
+      if (!isCurrent())
         throw new ProjectChangesError("project_changes_stale", "The environment changed. Refresh project changes.", 409);
       const current = await environment.services.sessions.getSessionById(sessionId);
       if (current?.project?.id !== project.id || current.project.directory !== project.directory)
         throw new ProjectChangesError("project_changes_stale", "The conversation project changed.", 409);
       if (await projectRootIdentity(project.directory) !== rootIdentity)
         throw new ProjectChangesError("project_changes_stale", "The project directory changed.", 409);
-      if (!isAvailable() || environments.get(environmentId) !== environment)
+      if (!isCurrent())
         throw new ProjectChangesError("project_changes_stale", "The environment changed. Refresh project changes.", 409);
     },
   };

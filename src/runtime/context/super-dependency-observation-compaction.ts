@@ -2,7 +2,6 @@ import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RequestToolResult } from "./request-tool-results.js";
 import type { SemanticCompactionCheckpoint, SemanticCompactionSource } from "./semantic-compaction/contracts.js";
 import type { SuperWorkerCompactionSidecar } from "./super-worker-compaction-sidecar.js";
-import type { PlannerDependencySelection } from "./super-planner-dependency-binding.js";
 import { createCapabilityResultCompactionSource, matchesCapabilityResultSource } from "./capability-result-compaction-source.js";
 import { CompactionSourceInvariantError } from "./compaction-source-invariant.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
@@ -21,18 +20,17 @@ const MAIN_COMPACTION_PROJECTION: CompactionProjection = Object.freeze({
 
 /** Only an existing canonical SUPER binding selects the dependency extension. */
 export function resolveSuperDependencyObservationCompaction(
-  selection?: SuperWorkerCompactionSidecar | PlannerDependencySelection,
+  sidecar?: SuperWorkerCompactionSidecar,
 ): CompactionProjection {
-  if (!selection) return MAIN_COMPACTION_PROJECTION;
-  const sidecar = "role" in selection ? undefined : selection;
-  if (!hasSuperContextContract(selection.head.policy.authority, sidecar ? "delegated.worker" : "delegated.planner"))
+  if (!sidecar) return MAIN_COMPACTION_PROJECTION;
+  if (!hasSuperContextContract(sidecar.head.policy.authority, "delegated.worker"))
     return MAIN_COMPACTION_PROJECTION;
   return Object.freeze({
-    ...(sidecar ? { projectUncompactedMessages: (messages: readonly ChatMessage[]) =>
-      messages.map((message) => projectSingleCopyWorkerReportView(message, sidecar)) } : {}),
+    projectUncompactedMessages: (messages: readonly ChatMessage[]) =>
+      messages.map((message) => projectSingleCopyWorkerReportView(message, sidecar)),
     scanCompactionSources: (messages, scopeId, overrides) =>
-      scanSuperDependencyCompactionSources(messages, scopeId, overrides, selection),
-    projectCheckpointMessages: (...args) => projectSuperDependencyCheckpointMessages(selection, ...args),
+      scanSuperDependencyCompactionSources(messages, scopeId, overrides, sidecar),
+    projectCheckpointMessages: (...args) => projectSuperDependencyCheckpointMessages(sidecar, ...args),
   });
 }
 
@@ -40,15 +38,14 @@ function scanSuperDependencyCompactionSources(
   messages: readonly ChatMessage[],
   scopeId: string,
   overrides: ReadonlyMap<string, SemanticCompactionSource>,
-  selection: SuperWorkerCompactionSidecar | PlannerDependencySelection,
+  sidecar: SuperWorkerCompactionSidecar,
 ): ReturnType<typeof scanCompactionSources> {
-  const sidecar = "role" in selection ? undefined : selection;
   const sources = new Map<string, ReturnType<typeof scanCompactionSources>[number]>();
   for (const [index, message] of messages.entries()) {
     for (const source of [
       ...scanCompactionSources([message], scopeId, overrides, sidecar).map(({ source }) => source),
-      ...(sidecar ? scanDependencyObservationSources(readWorkerReportObservationSource(message, sidecar), overrides, sidecar) : []),
-      ...scanDependencyResultSources(message, overrides, selection),
+      ...scanDependencyObservationSources(readWorkerReportObservationSource(message, sidecar), overrides, sidecar),
+      ...scanDependencyResultSources(message, overrides, sidecar),
     ]) {
       const previous = sources.get(source.sourceRef);
       if (hasSourceConflict(previous?.source, source))
@@ -71,13 +68,12 @@ function hasSourceConflict(
 
 /** MAIN owns ordinary sources; SUPER projects its covered selected dependency evidence. */
 function projectSuperDependencyCheckpointMessages(
-  selection: SuperWorkerCompactionSidecar | PlannerDependencySelection,
+  sidecar: SuperWorkerCompactionSidecar,
   ...[messages, scopeId, checkpoint, overrides, superOwned, recordVerifiedProjection, options]: Parameters<typeof projectCheckpointMessages>
 ): ChatMessage[] {
-  const sidecar = "role" in selection ? undefined : selection;
   const verified: ChatMessage[] = [];
   const projected = projectCheckpointMessages(
-    sidecar ? messages.map((message) => readWorkerReportObservationSource(message, sidecar)) : messages,
+    messages.map((message) => readWorkerReportObservationSource(message, sidecar)),
     scopeId, checkpoint, overrides, superOwned,
     recordVerifiedProjection ? (message) => verified.push(message) : undefined,
     options,
@@ -85,10 +81,10 @@ function projectSuperDependencyCheckpointMessages(
   const replacements = new Map<ChatMessage, ChatMessage>();
   let firstCoveredAssignment: ChatMessage | undefined;
   const result = projected.map((message) => {
-    const observations = sidecar ? projectDependencyObservationCheckpointMessage(message, checkpoint, overrides) : undefined;
-    const summary = projectDependencyResultCheckpointMessage(observations ?? message, checkpoint, overrides, selection);
+    const observations = projectDependencyObservationCheckpointMessage(message, checkpoint, overrides);
+    const summary = projectDependencyResultCheckpointMessage(observations ?? message, checkpoint, overrides, sidecar);
     const updated = summary ?? observations ?? message;
-    const replacement = sidecar ? projectSingleCopyWorkerReportView(updated, sidecar) : updated;
+    const replacement = projectSingleCopyWorkerReportView(updated, sidecar);
     if (replacement === message) return message;
     replacements.set(message, replacement);
     if (summary || observations) {
@@ -132,10 +128,6 @@ const WORKER_DEPENDENCY_KINDS = new Set([
 type Carrier = Readonly<{ prefix: string; record: Record<string, unknown>; dependencies: readonly Record<string, unknown>[] }>;
 
 /** Only known runtime assignment carriers can contribute nested dependency observations. */
-export function hasDependencyObservationCarrier(message: ChatMessage): boolean {
-  return readCarrier(message) !== undefined;
-}
-
 export function scanDependencyObservationSources(
   message: ChatMessage,
   overrides: ReadonlyMap<string, SemanticCompactionSource>,

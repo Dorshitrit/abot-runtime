@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import type { LinuxSandboxArch } from "./seccomp.js";
 
 export type LinuxSandboxInput = Readonly<{
-  directory: string; relativeCwd: string; command: string; timeoutMs: number; signal?: AbortSignal;
+  directory: string; relativeCwd: string; command: string; stdin?: string; timeoutMs: number; signal?: AbortSignal;
 }>;
 
 export function linuxSandboxError(reason: string, cause?: unknown): Error {

@@ -2,25 +2,8 @@
 
 .sessions-panel,
 .workspace-sheet.sessions-sheet {
-  gap: 10px;
-  padding: 16px 12px 14px;
-}
-
-#sessionsHeading {
-  font-size: var(--font-size-2xl);
-}
-
-.sidebar-topline {
-  min-height: 34px;
-}
-
-.session-navigation-tools {
-  order: 1;
-  display: grid;
-  flex-shrink: 0;
-  gap: 8px;
-  padding-block: 0 6px;
-  border-bottom: 1px solid var(--line);
+  gap: 0;
+  padding: 0 9px 14px;
 }
 
 .sessions-section {
@@ -28,79 +11,251 @@
   gap: 0;
 }
 
-.session-search[hidden] {
+.sidebar-topline {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 59px;
+  gap: 3px;
+  margin: 0 1px 6px;
+  padding: 1px 1px 0 2px;
+  border-bottom: 1px solid var(--line);
+  container-type: inline-size;
+}
+
+.sidebar-topline .brand-copy {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  padding-left: 6px;
+}
+
+#sessionsHeading {
+  font: 590 1.0625rem/1.3 var(--font-ui);
+  letter-spacing: -.04em;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+#sessionCount:empty { display: none; }
+
+#sessionCount {
+  padding: 1px 6px;
+  color: var(--muted);
+  background: var(--control-bg);
+  border-radius: 6px;
+  font-size: var(--font-size-xs);
+  font-weight: 530;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-topline .icon-button {
+  width: 31px;
+  min-width: 31px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: 7px;
+}
+
+.sidebar-topline .icon-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.sidebar-topline #newSessionButton { color: var(--text); }
+.sidebar-topline #newSessionButton svg { width: 18px; height: 18px; }
+
+@container (max-width: 286px) {
+  .sidebar-topline:has(#closeSessionsButton:not([hidden])) #sessionCount { display: none; }
+}
+
+@container (max-width: 248px) {
+  #sessionCount { display: none; }
+  .sidebar-topline .icon-button { width: 26px; min-width: 26px; }
+  #sessionsHeading { font-size: var(--font-size-xl); }
+}
+
+@container (max-width: 217px) {
+  .sidebar-topline:has(#closeSessionsButton:not([hidden])) #sessionsHeading { font-size: var(--font-size-sm); }
+  .sidebar-topline .brand-copy { padding-left: 2px; }
+}
+
+.sidebar-topline:has(#sessionSearchToggleButton[aria-expanded="true"]) .brand-copy,
+#sessionSearchToggleButton[aria-expanded="true"] .search-icon,
+#sessionSearchToggleButton[aria-expanded="false"] .close-icon {
   display: none;
 }
 
-.session-search input,
-.session-search input:hover,
-.session-search input:focus,
-.session-search input:focus-visible {
-  min-height: 32px;
-  padding-inline: 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--control-bg);
-  font-size: var(--font-size-sm);
-  outline: none;
-  box-shadow: none;
+.session-search:has([aria-expanded="true"]) {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding-inline: 9px 1px;
+  margin-right: 2px;
+  border-radius: 8px;
+  background: var(--control-fill);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.session-search input:focus-visible {
-  background: var(--control-bg-hover);
+.session-search:focus-within:has([aria-expanded="true"]) {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
-.sessions-new-button,
-.sessions-project-button {
+#sessionSearchField {
   display: flex;
   align-items: center;
+  flex: 1;
+  min-width: 0;
   gap: 7px;
-  width: fit-content;
-  min-height: 26px;
-  padding: 2px 4px;
-  border: 1px solid transparent;
-  border-radius: 6px;
+}
+
+#sessionSearchField svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+
+.session-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
   background: transparent;
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  font-weight: 400;
+  color: var(--text-strong);
+  font-size: var(--font-size-md);
   text-align: start;
 }
 
-.sessions-new-button svg,
-.sessions-project-button svg {
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
+.session-search input::placeholder { color: var(--muted-2); opacity: 1; }
+.session-search input::-webkit-search-cancel-button { display: none; }
+
+.session-search .icon-button[aria-expanded="true"] {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+.session-search .icon-button .close-icon { width: 15px; height: 15px; }
+
+/* Keep the filters attached to the header when the list scrolls. */
+.sidebar-topline .session-actions {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
 }
 
-.sessions-panel #newSessionButton {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text);
-}
-
-.sessions-panel #newSessionButton:hover:not(:disabled) {
-  border-color: transparent;
-  background: transparent;
+.sidebar-topline .session-menu-button { background: transparent; color: var(--muted); }
+.sidebar-topline .session-menu-button:hover,
+.sidebar-topline .session-menu-button:focus-visible,
+.sidebar-topline .session-menu-button[aria-expanded="true"],
+.sidebar-topline .session-menu-button.is-filtered {
+  background: var(--accent-soft);
   color: var(--accent-strong);
 }
 
-.sessions-project-button {
-  margin-block: 2px 6px;
-  font-size: var(--font-size-xs);
+.sidebar-topline .session-menu {
+  top: calc(100% - 5px);
+  width: min(190px, 100%);
+  max-height: calc(100dvh - 80px - var(--mobile-rail-height, 0px));
+  overflow: auto;
+  border-radius: 12px;
+  border-color: var(--line-strong);
+  background: color-mix(in srgb, var(--panel-raised) 46%, var(--panel));
 }
 
-.sessions-project-button:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--control-bg);
+.sidebar-topline .session-actions.open .session-menu { gap: 0; }
+
+.sidebar-topline .session-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  background: transparent;
+  font-size: .78125rem;
+}
+
+.sidebar-topline .session-action:hover,
+.sidebar-topline .session-action:focus-visible { background: var(--accent-soft); }
+.sidebar-topline .session-action svg { width: 16px; height: 16px; color: var(--muted); }
+.sidebar-topline .session-action .filter-check { margin-left: auto; color: var(--green); }
+.sidebar-topline .session-action:not([aria-current="true"]) .filter-check { display: none; }
+.sidebar-topline [role="separator"] { height: 1px; background: var(--line); margin: 4px 6px; }
+
+.sessions-list {
+  padding: 0;
+  margin-right: 0;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+
+.sessions-list::-webkit-scrollbar { display: none; }
+
+.project-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 5px 0 2px;
+  margin-top: 9px;
+}
+
+.project-section-heading:first-child { margin-top: 2px; }
+
+.sessions-project-button,
+.session-clear-filter,
+.session-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.session-section-toggle {
+  width: auto;
+  height: 26px;
+  padding-inline: 8px;
+  gap: 5px;
+  font-size: var(--font-size-sm);
+  font-weight: 560;
+  letter-spacing: .005em;
+}
+
+.session-section-toggle::after,
+button.project-group-toggle::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin: -2px 3px 0;
+  flex: none;
+  color: var(--muted-2);
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+
+.session-section-toggle[aria-expanded="false"]::after,
+.project-group-toggle[aria-expanded="false"]::after {
+  margin-top: 0;
+  transform: rotate(-45deg);
+}
+
+.session-clear-filter svg,
+.sessions-project-button svg { width: 16px; height: 16px; }
+
+.project-section-heading button:hover:not(:disabled) {
   color: var(--text-strong);
+  background: var(--control-bg-hover);
 }
 
-.sessions-new-button:focus-visible,
-.sessions-project-button:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
+.sessions-list button:focus-visible {
+  outline: 1px solid var(--accent-strong);
+  outline-offset: -2px;
 }
 
 .app-shell.sessions-docked {
@@ -129,94 +284,105 @@
 }
 
 .session-item {
-  align-items: center;
-  min-height: 32px;
-  margin-block-end: 0;
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: transparent;
-  box-shadow: none;
+  height: 35px;
+  border-radius: 8px;
 }
 
-.session-item:hover,
-.session-item:focus-within {
-  background: color-mix(in srgb, var(--panel-raised) 30%, var(--panel));
-}
-
-.session-item.active,
-.session-item.active:hover,
-.session-item.active:focus-within {
-  background: color-mix(in srgb, var(--panel-raised) 55%, var(--panel));
-  box-shadow: none;
-}
+.session-item:is(:hover, :focus-within) { background: var(--control-bg); }
+.session-item.active { background: var(--accent-soft); }
 
 .session-open-button {
-  align-content: center;
-  min-height: 24px;
-  gap: 0;
-  padding: 0;
-  padding-inline-end: 26px;
-  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: inherit;
+  font-size: var(--font-size-md);
+  letter-spacing: -.007em;
 }
 
-.session-open-button:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 3px;
+.session-open-button[draggable="true"] { cursor: grab; }
+
+.session-open-button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
 }
 
 .session-title-row {
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  grid-auto-columns: max-content;
-  gap: 6px;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
 }
 
 .session-title {
-  font-size: var(--font-size-sm);
-  line-height: 1.4;
+  flex: 1;
+  font-weight: 415;
+  line-height: 1.6;
   text-align: left;
 }
 
-.session-item.active .session-title,
-.session-item.unread .session-title {
+.session-item:is(.active, .unread) .session-title {
   color: var(--text-strong);
-  font-weight: 400;
+  font-weight: 550;
 }
+
+.session-open-button time {
+  flex: 0 0 34px;
+  color: var(--muted-2);
+  text-align: right;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.session-item.active time { color: var(--muted); }
+.session-item .session-actions { top: 4px; right: 4px; }
 
 .session-unread-dot {
-  display: block;
-  width: 7px;
+  margin-right: -3px;
+  flex: 0 0 7px;
   height: 7px;
-  margin-inline: 4px;
   border-radius: 50%;
   background: var(--green);
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--green) 12%, transparent),
-    0 0 9px color-mix(in srgb, var(--green) 48%, transparent);
 }
 
-.session-actions {
-  top: 3px;
-  right: 3px;
-}
+.session-item .session-menu-button { background: transparent; }
 
-.session-menu-button {
-  background: transparent;
-}
-
-.session-menu-button:hover,
-.session-menu-button:focus-visible {
-  background: transparent;
+.session-item .session-menu-button:is(:hover, :focus-visible) {
+  background: var(--accent-soft);
   color: var(--accent-strong);
 }
 
-.session-open-button[draggable="true"] {
-  cursor: grab;
+/* Reserve the trailing slot so hover never moves a title or unread indicator. */
+.session-item:is(:hover, :focus-within, :has(.session-actions.open)) time { visibility: hidden; }
+
+.session-open-button:not(:has(time)),
+.project-session-group .session-open-button,
+.session-open-button:has(.session-working-indicator:not([hidden])) { padding-right: 36px; }
+
+.project-session-group .session-open-button time,
+.session-open-button:has(.session-working-indicator:not([hidden])) time { display: none; }
+
+.session-item .session-working-indicator {
+  position: absolute;
+  right: 11px;
 }
 
-.pinned-conversations-heading {
-  color: var(--muted);
-  margin-block: 4px 6px;
+.session-item:is(:hover, :focus-within, :has(.session-actions.open)) .session-working-indicator {
+  visibility: hidden;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .session-open-button { padding-right: 36px; }
+  .session-item .session-working-indicator { position: static; visibility: visible; }
+  .session-item:is(:hover, :focus-within, :has(.session-actions.open)) .session-working-indicator,
+  .session-item:is(:hover, :focus-within, :has(.session-actions.open)) time { visibility: visible; }
 }
 
 .session-dragging {

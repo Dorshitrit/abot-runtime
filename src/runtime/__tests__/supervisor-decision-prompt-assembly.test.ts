@@ -11,7 +11,7 @@ import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/d
 import { buildSupervisorDecisionInput } from "../steps/supervisor-decision/input.js";
 import { createSupervisorDecisionFormat } from "../steps/supervisor-decision/format.js";
 import { buildSupervisorDecisionInstructions } from "../steps/supervisor-decision/prompt.js";
-import { buildSupervisorContinuationMessages } from "../steps/supervisor-decision/resume.js";
+import { buildSupervisorContinuationPart } from "../steps/supervisor-decision/resume.js";
 import { createMemoryRecallHarness } from "./support/memory-recall-runner.js";
 import { createInMemoryLongTermMemoryRepository } from "../adapters/long-term-memory/in-memory-repository.js";
 import { createLongTermMemoryService } from "../long-term-memory/service.js";
@@ -67,9 +67,11 @@ test.each(["initial", "completed", "failed"] as const)(
     };
     const configured = buildSupervisorDecisionInput(request, options);
     const instructions = configured.context.messages[0]!.content;
-    if (phase === "initial") expect(instructions).not.toContain("missing_evidence");
+    expect(instructions).not.toMatch(/reviewer|missing_evidence/i);
+    expect(JSON.stringify(configured.format.schema)).not.toContain("reviewer");
+    if (phase === "initial") expect(instructions).not.toContain("When evidence is missing");
     else {
-      expect(instructions).toMatch(/missing_evidence.*reuse existing results.*read-only check/);
+      expect(instructions).toMatch(/When evidence is missing.*reuse existing results.*read-only check/);
       expect(instructions).toMatch(/Repeat or change work only when evidence shows/);
     }
     for (const steps of [request.runnerConfig.steps, installationConfig.steps, {}]) {
@@ -128,7 +130,9 @@ test.each(roleSets.map((allowedRoleIds) => ({ allowedRoleIds })))(
     });
     const identities = [...input.context.messages[0]!.content.matchAll(/"roleId":"([^"]+)"/g)]
       .map((match) => match[1]);
-    expect(identities.sort()).toEqual([...allowedRoleIds].sort());
+    const expected = allowedRoleIds.filter((role) => role !== "reviewer" && role !== "planner");
+    expect(identities.sort()).toEqual([...expected].sort());
+    expect(input.allowedRoleIds).toEqual(expected);
     expect(input.format).toEqual(createSupervisorDecisionFormat({
       allowedRoleIds, includeResponseRecommendation: true,
       availableWorkerCapabilityCatalog: allowedRoleIds.includes("worker") ? catalog : [],
@@ -171,11 +175,11 @@ test.each(["planner", "worker"] as const)("resumes a %s with an absent or previo
   const { workingDirectory, workerCapabilityScope, ...base } = original.completedChildren[0]!;
   const child = { ...base, roleId, ...(roleId === "worker" ? { workerCapabilityScope } : {}) };
   function project(directory?: string) {
-    const messages = buildSupervisorContinuationMessages({
+    const messages = buildSupervisorContinuationPart({
       currentCallId: original.callerCallId,
       currentInvocationAttempt: original.invocationAttempt,
       resume: { ...original, completedChildren: [{ ...child, ...(directory !== undefined ? { workingDirectory: directory } : {}) }] },
-    });
+    }).messages;
     return JSON.parse(messages[0]!.content);
   }
   expect(project()).not.toHaveProperty("workingDirectory");

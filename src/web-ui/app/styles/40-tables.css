@@ -1,7 +1,8 @@
-.home-tables-tip:not([hidden]), .tables-access:not([hidden]) {
+.tables-access:not([hidden]) {
   display: flex;
   gap: 12px;
-  align-items: center;
+  align-items: flex-start;
+  margin-bottom: 22px;
   padding: 12px 16px;
   line-height: 1.5;
   border: 1px solid var(--line);
@@ -10,34 +11,29 @@
   color: var(--muted);
   font-size: var(--font-size-md);
 }
-.home-setup-active .home-tables-tip:not([hidden]) { display: none; }
-.home-tables-tip > svg { flex: none; color: var(--green); }
-.home-tables-copy, .tables-access > div { flex: 1; overflow-wrap: anywhere; }
-.home-tables-copy strong { font-weight: 600; color: var(--text-strong); }
-.home-tables-copy [role="status"]:not(:empty) { margin-inline-start: 6px; color: var(--green); }
-.home-tables-actions { display: flex; align-items: center; gap: 14px; }
+.tables-access > div { flex: 1; overflow-wrap: anywhere; }
 .home-tables-actions .plugin-capability-switch { margin: 0; justify-content: center; }
 .home-tables-actions .plugin-capability-switch > span {
   width: 40px;
   height: 24px;
   border-radius: 12px;
-  border-color: color-mix(in srgb, var(--green) 65%, var(--panel));
-  background: color-mix(in srgb, var(--green) 12%, var(--panel));
+  border-color: var(--line-strong);
+  background: var(--control-bg);
 }
 .home-tables-actions .plugin-capability-switch > span::before {
   width: 16px;
   height: 16px;
-  background: var(--green);
+  background: var(--muted);
 }
 .home-tables-actions .plugin-capability-switch input:checked + span {
-  border-color: var(--green);
-  background: var(--green);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 .home-tables-actions .plugin-capability-switch input:checked + span::before {
   transform: translateX(16px);
   background: var(--panel);
 }
-.home-tables-tip button, .tables-access button {
+.tables-access button {
   flex: none;
   padding: 6px 10px;
   border: none;
@@ -46,24 +42,12 @@
   color: var(--accent);
   font-size: inherit;
 }
-.home-tables-tip button:hover, .tables-access button:hover { color: var(--text-strong); }
-.home-tables-actions button {
-  background: color-mix(in srgb, var(--green) 14%, var(--panel));
-  color: var(--green);
-  font-weight: 550;
-}
-.home-tables-actions button:hover { background: color-mix(in srgb, var(--green) 24%, var(--panel)); }
-.tables-access:not([hidden]) { align-items: flex-start; margin-bottom: 22px; }
+.tables-access button:hover { color: var(--text-strong); }
 .tables-access h3 { margin: 0; color: var(--text-strong); font-size: var(--font-size-lg); font-weight: 550; }
 .tables-access h3 span { color: var(--muted); font-weight: 400; }
 .tables-access p { margin: 3px 0 0; }
 .tables-access-status span:not(:empty) { display: inline-block; margin-top: 6px; color: var(--text-strong); }
 .tables-access-status button { margin-inline-start: 6px; }
-@media (max-width: 520px) {
-  .home-tables-tip:not([hidden]) { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; }
-  .home-tables-tip > svg { align-self: start; margin-top: 2px; }
-  .home-tables-actions { grid-column: 2; justify-self: start; }
-}
 
 .tables-workspace {
   color: var(--text);

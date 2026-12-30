@@ -44,7 +44,6 @@ export function supervisionStagedFixture(
     operationQueries?: readonly string[];
   } = {},
 ) {
-  const throughPlanner = true;
   const abort = new AbortController();
   const prompt =
     "Inspect report.txt, compare observations, and review the evidence.";
@@ -63,7 +62,6 @@ export function supervisionStagedFixture(
   const calls: Array<{ step: string; messages: readonly ChatMessage[] }> = [];
   const events: Array<{ name: string; data?: Record<string, unknown> }> = [];
   let supervisorTurns = 0;
-  let plannerTurns = 0;
   let workerTurns = 0;
   let controlsTurns = 0;
   let compactionTurns = 0;
@@ -134,32 +132,19 @@ export function supervisionStagedFixture(
     const step = input.modelStep!;
     if (step === "supervisor.decision") {
       supervisorTurns += 1;
-      if (supervisorTurns === 1)
-        return decision({
-          action: "invoke_role",
-          roleId: throughPlanner ? "planner" : "worker",
-          objective: prompt,
-          ...(!throughPlanner
-            ? { workerCapabilityScope: { catalogGroupIds: ["other"] } }
-            : {}),
-          acknowledgement: "Inspecting the requested evidence.",
-        });
-      if (supervisorTurns === 2)
-        return decision({ action: "invoke_role", roleId: "reviewer" });
-      return decision({ action: "respond" });
-    }
-    if (step === "planner.decision") {
-      plannerTurns += 1;
-      if (plannerTurns === 1)
-        return decision({
-          action: "invoke_role",
-          roleId: "worker",
-          plan: {
-            summary: prompt,
-            items: [{ workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Inspect target", objective: prompt }],
-          },
-        });
-      return decision({ action: "return_result", result: STAGED_FACT });
+      if (supervisorTurns > 1) return decision({ action: "respond" });
+      const acknowledgement = "Inspecting the requested evidence.";
+      const workerCapabilityScope = { catalogGroupIds: ["other"] };
+      return decision({
+        action: "create_plan",
+        acknowledgement,
+        plan: {
+          summary: prompt,
+          items: [
+            { workerCapabilityScope, title: "Inspect target", objective: prompt },
+          ],
+        },
+      });
     }
     if (step === "worker.decision") {
       if (workerTurns === queries.length) return workerFusedReply(input, { action: "return_result" }, STAGED_FACT);
@@ -237,32 +222,6 @@ export function supervisionStagedFixture(
       };
     }
     if (step === "worker.result") return { text: STAGED_FACT, meta: {} };
-    if (step === "reviewer.decision") {
-      const audit = decodeCapsules(messages).find(
-        ({ kind }) => kind === "runtime_reviewer_audit_v4",
-      )! as {
-        auditScope: { reviewScopeId: string };
-        effects: readonly { evidenceRef: string }[];
-      };
-      return decision({
-        action: "pass",
-        reviewScopeId: audit.auditScope.reviewScopeId,
-        audit: {
-          evidenceAssessments: audit.effects.map(({ evidenceRef }) => ({
-            evidenceRef,
-            status: "supports",
-            finding: STAGED_FACT,
-          })),
-          completionAssessment: {
-            status: "satisfied",
-            evidenceRefs: audit.effects.map(({ evidenceRef }) => evidenceRef),
-            finding: STAGED_FACT,
-          },
-        },
-        summary: STAGED_FACT,
-        gaps: [],
-      });
-    }
     if (step === "supervisor.response") return { text: STAGED_FACT, meta: {} };
     throw new Error(`unexpected_staged_model_step:${step}`);
   });
@@ -355,12 +314,10 @@ export function supervisionStagedFixture(
           "execution.response",
           "supervisor.decision",
           "supervisor.response",
-          "planner.decision",
           "worker.evidence",
           "worker.decision",
           "worker.result",
           "capability.controls",
-          "reviewer.decision",
           ...compactionSteps,
         ].map((step) => [step, { timeoutMs: 20000 }]),
       ),

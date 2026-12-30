@@ -64,10 +64,10 @@ test("loads legacy schema without a rewrite, then publishes the current schema o
   const legacyBytes = JSON.stringify({ ...legacyFields, schemaVersion: 1 });
   await writeFile(f.filename, legacyBytes);
   const loaded = await f.controller.read();
-  expect(loaded).toMatchObject({ schemaVersion: 6, invocations: [], decisions: [] });
+  expect(loaded).toMatchObject({ schemaVersion: 7, invocations: [], decisions: [] });
   expect(await readFile(f.filename, "utf8")).toBe(legacyBytes);
   await f.controller.reserve(f.reservation, loaded.revision);
-  expect(JSON.parse(await readFile(f.filename, "utf8"))).toMatchObject({ schemaVersion: 6, invocations: [{ id: "invoke-a" }] });
+  expect(JSON.parse(await readFile(f.filename, "utf8"))).toMatchObject({ schemaVersion: 7, invocations: [{ id: "invoke-a" }] });
 });
 
 test("loading a schema 4 mission preserves its usage and leaves its original bytes on disk", async () => {

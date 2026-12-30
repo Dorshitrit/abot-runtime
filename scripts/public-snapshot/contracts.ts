@@ -50,7 +50,6 @@ export const PUBLIC_PLUGIN_IDS = Object.freeze([
   "local-search",
   "memory",
   "system",
-  "system-probe",
   "web",
 ] as const);
 
@@ -75,8 +74,10 @@ export const PUBLIC_PLUGIN_CAPABILITY_IDS = Object.freeze([
   "computer_desktops",
   "computer_observe",
   "computer_act",
-  "system_probe",
   "web_fetch",
+  "web_find",
+  "web_open",
+  "web_read",
   "web_search",
 ] as const);
 

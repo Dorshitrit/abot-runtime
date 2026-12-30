@@ -102,6 +102,16 @@ export function projectDashboardActivity(runs = [], limit = 6) {
   return [...unique.values()].slice(0, limit);
 }
 
+export function recentDashboardRows(conversations, activity, filter, limit) {
+  const chats = filter === "jobs" ? [] : conversations.map(session => ({
+    session, time: timestampValue(session.updatedAt),
+  }));
+  const jobs = filter === "chats" ? [] : activity.map(run => ({
+    run, time: timestampValue(run.timestamp),
+  }));
+  return [...chats, ...jobs].sort((left, right) => right.time - left.time).slice(0, limit);
+}
+
 export function dashboardTimePresentation(value, now = Date.now()) {
   const timestamp = timestampValue(value);
   if (!timestamp) return null;

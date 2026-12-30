@@ -9,6 +9,7 @@ import type {
   ModelGatewayInvocationContext,
 } from "./contracts.js";
 import { respondToGatewayHandlerError } from "./errors.js";
+import { onProviderInvocationFailure, sendProviderError } from "./provider-error-response.js";
 import { sendJson, sendText } from "./http-response.js";
 import type { InputTokenMeasurementStore } from "./input-token-measurements.js";
 import {
@@ -90,14 +91,14 @@ export function createInputTokenCountHandler(
         invocation,
         fetchImpl: boundFetch(observedFetch),
         fetchInputTokenCount: boundFetch(countFetch),
-      });
+      }).catch(onProviderInvocationFailure(response, effectiveRequestBody, providerAdapter.type, abortSignal));
       if (abortSignal.aborted) {
         return;
       }
       if (result.kind === "error") {
         issues.writeHeader(response);
         diagnostics.failed({ kind: "provider_result", statusCode: result.statusCode, aborted: false });
-        return sendText(response, result.statusCode, result.message);
+        return sendProviderError(response, result, effectiveRequestBody);
       }
 
       diagnostics.setPhase("measurement_record");

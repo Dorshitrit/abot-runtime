@@ -2,17 +2,21 @@ import { createHash } from "node:crypto";
 import type { ToolModuleDeclaration, ToolNormalInvocationContract } from "../../../capabilities/tool-types.js";
 import { TableError } from "../../../agent-database/index.js";
 import { CORE_TOOL_CONTRACTS } from "../core-tool-contracts.js";
+import { isInsertOnly } from "./changes.js";
 import { delegatedTablesContract, tableArgumentLimit } from "./tool-contract.js";
 import type { createTableOperations } from "./operations.js";
 
-function parseArguments(operation: string, raw: unknown) {
+function parseArguments(operation: string, raw: unknown, append: boolean) {
   if (typeof raw === "string") {
     if (raw.length > tableArgumentLimit(operation)) {
       throw new TableError("invalid_table_arguments", "The encoded arguments are too large for this operation.");
     }
+    // Decode an append only after the table and its current column types have been verified.
+    if (append) return raw;
     try { return JSON.parse(raw) as unknown; }
     catch { /* Return a repairable message without echoing the input. */ }
   }
+  if (append) throw new TableError("invalid_table_arguments", "Supply rowsJson as a JSON array encoded in a string.");
   throw new TableError("invalid_table_arguments", "Supply argumentsJson as a JSON object encoded in a string.");
 }
 
@@ -87,15 +91,20 @@ export function tableModule(
         const operation = params.operation;
         const declared = normalInvocation.operations.find(entry => entry.fixedParams?.mode === params.mode);
         const allowed = declared?.input.properties.operation;
-        if (!id || !declared || !allowed || !("enum" in allowed) ||
-            typeof operation !== "string" || !allowed.enum.includes(operation)) {
+        const append = declared?.fixedParams?.mode === "append" && declared.fixedParams.operation === operation;
+        const selectable = allowed && "enum" in allowed && typeof operation === "string" && allowed.enum.includes(operation);
+        if (!id || !declared || typeof operation !== "string" || (!append && !selectable)) {
           throw new TableError("table_operation_unavailable", "Choose an available operation for the selected tool.");
         }
         // Reads bind to the exact result in this request. Write receipts also bind to the owner.
         const write = declared.effect === "mixed";
         const invocationId = write ? createHash("sha256").update(JSON.stringify([owner, id])).digest("hex") : id;
-        const input = parseArguments(operation, params.argumentsJson);
-        const result = await operations.execute(operation, input, invocationId);
+        const args = parseArguments(operation, append ? params.rowsJson : params.argumentsJson, append);
+        const input = append ? { table: params.table, insert: args } : args;
+        if (policy === "supervisor-worker-v1" && !append && isInsertOnly(operation, input)) {
+          throw new TableError("table_operation_unavailable", "Use append_table_rows to add new rows.");
+        }
+        const result = await operations.execute(append ? "append" : operation, input, invocationId);
         const eventMeta = activityMetadata(operation, input, result);
         const output = JSON.stringify(result);
         const unchanged = write && !!result && typeof result === "object" && "changed" in result && result.changed === 0;

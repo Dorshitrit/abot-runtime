@@ -3,7 +3,8 @@ import { join, resolve } from "node:path";
 import { ManagedLlamaError, type Dependencies, type Release, type LaunchSettings } from "./contracts.js";
 import { LlamaInstaller } from "./install.js";
 import { ManagedLlamaLifecycle, type LifecycleDependencies, type LifecyclePhase, type ReadyLlamaConnection } from "./lifecycle.js";
-import { selectRelease, SUPPORTED_PLATFORMS } from "./release.js";
+import { previousRelease, selectRelease, SUPPORTED_PLATFORMS } from "./release.js";
+import { ManagedEngineSelection } from "./engine-selection.js";
 import { ManagedLlamaPersistence } from "./persistence.js";
 
 type Persistence = Pick<ManagedLlamaPersistence, "readPreferences" | "prepareStart">;
@@ -28,6 +29,8 @@ export interface ManagedLlamaStatus {
   closed: boolean;
   phase: LifecyclePhase | "installing" | "inspecting" | "unsupported";
   installation: "unknown" | "missing" | "installed";
+  /** Present when an older verified installation remains selected. */
+  installedRelease?: Release;
   ownsProcess: boolean;
   preferences: LaunchSettings | null;
   errorCode?: string;
@@ -63,7 +66,7 @@ export class ManagedLlamaService {
   private readonly root: string;
   private readonly release: Release | undefined;
   private readonly dependencies: ManagedLlamaServiceDependencies;
-  private installer: Installer | undefined;
+  private installer: ManagedEngineSelection | undefined;
   private lifecycle: Lifecycle | undefined;
   private storage: string | undefined;
   private persistence: Persistence | undefined;
@@ -104,6 +107,7 @@ export class ManagedLlamaService {
       : this.errorCode ? "error" : process?.phase ?? "idle";
     const code = this.errorCode ?? (process?.errorCode ? safeCode(failure(process.errorCode), "start_failed") : undefined);
     return { supported: Boolean(this.release), closed: this.closed, phase,
+      ...(this.installer?.installedRelease ? { installedRelease: this.installer.installedRelease } : {}),
       installation: this.installation, ownsProcess: process?.ownsProcess === true,
       preferences: this.preferences ? copyPreferences(this.preferences) : null,
       ...(code ? { errorCode: code } : {}) };
@@ -139,7 +143,7 @@ export class ManagedLlamaService {
         control.signal.throwIfAborted();
         await this.prepare(control.signal);
         control.signal.throwIfAborted();
-        const installed = await this.installer!.inspect();
+        const installed = await this.installer!.refresh();
         control.signal.throwIfAborted();
         this.installation = installed ? "installed" : "missing";
         if (!installed) this.preferences = null;
@@ -154,7 +158,7 @@ export class ManagedLlamaService {
         if (kind === "install") {
           // Reservation follows absence check. Installer creates/validates private
           // storage and owns publication/cleanup. Caller excludes ancestor races.
-          this.storageClaimed = true;
+          if (!installed) this.storageClaimed = true;
           await this.installer!.install(control.signal);
           this.installation = "installed";
         } else if (kind === "start") {
@@ -227,8 +231,9 @@ export class ManagedLlamaService {
       if (!(await lstat(root)).isDirectory()) throw failure("storage_unavailable");
       signal.throwIfAborted();
       const storage = join(root, ".abot-managed-llama");
-      const installer = this.dependencies.createInstaller?.(storage, this.release!)
-        ?? new LlamaInstaller(storage, this.release!, this.dependencies.download);
+      const installer = new ManagedEngineSelection(this.release!, previousRelease(this.dependencies.platform),
+        release => this.dependencies.createInstaller?.(storage, release)
+          ?? new LlamaInstaller(storage, release, this.dependencies.download));
       this.storage = storage;
       this.installer = installer;
     } catch { throw failure("storage_unavailable"); }

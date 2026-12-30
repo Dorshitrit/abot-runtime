@@ -9,6 +9,13 @@ import { invokeOpenAIResponses } from "../openai/responses-invocation.js";
 import { buildChatGptResponsesPayload } from "./payload.js";
 import { CHATGPT_RESPONSES_URL, resolveChatGptAccountRef } from "./settings.js";
 
+function chatGptFailureCode(error: ChatGptAuthError) {
+  if (error.statusCode === 401 || error.code === "chatgpt_account_not_found") return "chatgpt_sign_in";
+  if (error.code === "chatgpt_network_error") return "provider_unreachable";
+  if (error.code === "chatgpt_plan_required") return "chatgpt_plan_required";
+  return "provider_configuration";
+}
+
 export function createChatGptProviderAdapter(options: Readonly<{
   getAccessToken?: (accountRef: string, signal?: AbortSignal) => Promise<string>;
 }> = {}): ModelProviderAdapter {
@@ -27,7 +34,10 @@ export function createChatGptProviderAdapter(options: Readonly<{
       } catch (error) {
         params.abortSignal?.throwIfAborted();
         if (!(error instanceof ChatGptAuthError)) throw error;
-        return { kind: "error", statusCode: error.statusCode, message: error.message };
+        return {
+          kind: "error", statusCode: error.statusCode, message: error.message,
+          presentation: { provider: "openai-chatgpt", code: chatGptFailureCode(error) },
+        };
       }
       params.abortSignal?.throwIfAborted();
       const requestId = typeof params.requestBody.debugRequestId === "string"

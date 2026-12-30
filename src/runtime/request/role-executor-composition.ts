@@ -12,9 +12,7 @@ import type {
   RequestExecutionScope,
 } from "./execution-scope.js";
 import type { RequestRoleExecutionHandoff } from "./result.js";
-import { GENERIC_PLANNER_EXECUTOR } from "../steps/planner-decision/index.js";
 import { GENERIC_WORKER_EXECUTOR } from "../steps/worker-decision/index.js";
-import { GENERIC_REVIEWER_EXECUTOR } from "../steps/reviewer-decision/index.js";
 import { EXECUTION_AGENT_PLANNER_EXECUTOR } from "../steps/planner-graph/index.js";
 import { EXECUTION_AGENT_AUDITOR_EXECUTOR } from "../steps/auditor-decision/index.js";
 import {
@@ -33,16 +31,8 @@ type RequestRoleExecutor = RoleExecutor<
 
 const REQUEST_ROLE_EXECUTOR_CATALOG = sealRequestRoleExecutorCatalog([
   {
-    contractId: "delegated.planner",
-    executor: containSuperContextFailures(GENERIC_PLANNER_EXECUTOR, "delegated.planner"),
-  },
-  {
     contractId: "delegated.worker",
     executor: bindSuperWorkerSteeringExecutor(containSuperContextFailures(GENERIC_WORKER_EXECUTOR, "delegated.worker")),
-  },
-  {
-    contractId: "delegated.reviewer",
-    executor: containSuperContextFailures(GENERIC_REVIEWER_EXECUTOR, "delegated.reviewer"),
   },
   {
     contractId: "direct.planner_advisory",
@@ -58,9 +48,7 @@ export const REQUEST_ROLE_EXECUTORS: RoleExecutorRegistry<
   RequestExecutionScope,
   RequestRoleExecutionHandoff
 > = projectRequestRoleExecutorRegistry([
-  "delegated.planner",
   "delegated.worker",
-  "delegated.reviewer",
 ]);
 
 export const EXECUTION_AGENT_ROLE_EXECUTORS: RoleExecutorRegistry<
@@ -76,6 +64,9 @@ const SUPERVISOR_WORKER_V1_POLICY_DEFINITION = Object.freeze({
   version: 3,
   rootContract: SUPERVISOR_ROOT_CONTRACT,
   roleExecutors: REQUEST_ROLE_EXECUTORS,
+  // The v3 ledger retains Planner and Reviewer history in the original order.
+  // Only the live registry can dispatch a new role.
+  ledgerRoleIds: SUPERVISOR_WORKER_V1_AUTHORITY_SNAPSHOT.availableSubordinateContractIds,
   capabilityAuthorities: Object.freeze(["root", "worker"] as const),
 });
 
@@ -123,16 +114,23 @@ function compileExecutionPolicy(
     version: number;
     rootContract: CompiledRequestExecutionPolicy["rootContract"];
     roleExecutors: CompiledRequestExecutionPolicy["roleExecutors"];
+    ledgerRoleIds?: readonly RuntimeDelegateRoleId[];
     capabilityAuthorities: readonly ("root" | RuntimeDelegateRoleId)[];
     terminalTextMode?: "normalized" | "exact";
     modelWorkPlanAuthority?: "root";
   }>,
 ): CompiledRequestExecutionPolicy {
+  const registered = definition.roleExecutors.roleIds;
+  const availableSubordinateContractIds = Object.freeze([...(definition.ledgerRoleIds ?? registered)]);
+  const hasUnrecognizedExecutor = registered.some(role => !availableSubordinateContractIds.includes(role));
+  if (hasUnrecognizedExecutor) {
+    throw new Error("execution_policy_role_outside_authority");
+  }
   const canonicalAuthorityDefinition = JSON.stringify({
     id: definition.id,
     version: definition.version,
     rootContractId: definition.rootContract.contractId,
-    availableSubordinateContractIds: definition.roleExecutors.roleIds,
+    availableSubordinateContractIds,
     capabilityAuthorities: definition.capabilityAuthorities,
     ...(definition.modelWorkPlanAuthority
       ? { modelWorkPlanAuthority: definition.modelWorkPlanAuthority }
@@ -149,9 +147,7 @@ function compileExecutionPolicy(
     version: definition.version,
     definitionHash,
     rootContractId: definition.rootContract.contractId,
-    availableSubordinateContractIds: Object.freeze([
-      ...definition.roleExecutors.roleIds,
-    ]),
+    availableSubordinateContractIds,
     capabilityAuthorities: Object.freeze([...definition.capabilityAuthorities]),
     ...(definition.modelWorkPlanAuthority
       ? { modelWorkPlanAuthority: definition.modelWorkPlanAuthority }

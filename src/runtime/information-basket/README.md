@@ -99,9 +99,9 @@ authority, pending work, or completion evidence. They expire on disposal or inte
 change and are dropped before compaction if mandatory context needs the space.
 
 SUPER has no basket selection phase, search/read actions, retrieval instructions,
-source projections or background discovery. Its Planner and Worker calls receive
-no basket capabilities or Information Basket Skill, including explicit Skill
-LIST/READ. The frozen root contract is passed to existing module preparation;
+source projections or background discovery. Its Workers and resumed legacy
+Planners cannot use basket capabilities or see the Information Basket Skill
+even through explicit Skill LIST/READ. The frozen root contract is passed to existing module preparation;
 the basket module owns its EA-only availability. Shared Skill request views use
 trusted definition metadata for the same restriction. Other Skills are unchanged.
 

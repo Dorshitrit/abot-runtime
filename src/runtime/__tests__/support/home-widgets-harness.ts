@@ -51,6 +51,8 @@ export class HomeWidgetElement extends FakeElement {
   }
 
   insertBefore(node: FakeElement, reference: FakeElement | string | null) {
+    if (reference !== null && !this.children.includes(reference))
+      throw new Error("insertBefore requires a child of this parent");
     if (node === reference) return node;
     node.remove();
     const position = reference ? this.children.indexOf(reference) : -1;
@@ -99,20 +101,27 @@ function upgradeWidgetDescendants(root: FakeElement) {
   }
 }
 
-export function createHomeWidgetsHarness(width = 720, hasMatchMedia = true) {
+export function createHomeWidgetsHarness(width = 720, hasMatchMedia = true, height = 900) {
   type MediaListener = (event: { matches: boolean }) => void;
-  const mediaListeners = new Set<MediaListener>();
-  const media = {
-    get matches() { return width <= 795; },
-    addEventListener: vi.fn((event: string, listener: MediaListener) => {
-      if (event === "change") mediaListeners.add(listener);
-    }),
-    removeEventListener: vi.fn((event: string, listener: MediaListener) => {
-      if (event === "change") mediaListeners.delete(listener);
-    }),
-  };
+  function createMedia(matches: () => boolean) {
+    const listeners = new Set<MediaListener>();
+    return {
+      listeners,
+      get matches() { return matches(); },
+      addEventListener: vi.fn((event: string, listener: MediaListener) => {
+        if (event === "change") listeners.add(listener);
+      }),
+      removeEventListener: vi.fn((event: string, listener: MediaListener) => {
+        if (event === "change") listeners.delete(listener);
+      }),
+    };
+  }
+  const media = createMedia(() => width <= 795);
+  const accountsMedia = createMedia(() => media.matches || height <= 550);
+  const mediaListeners = media.listeners;
   const viewport = Object.assign(new EventTarget(), {
-    ...(hasMatchMedia ? { matchMedia: vi.fn(() => media) } : {}),
+    ...(hasMatchMedia ? { matchMedia: vi.fn((query: string) =>
+      query === "(max-width: 795px), (max-height: 550px)" ? accountsMedia : media) } : {}),
   });
   const documentRoot = {} as FakeElement["ownerDocument"] & {
     defaultView: typeof viewport;
@@ -163,11 +172,16 @@ export function createHomeWidgetsHarness(width = 720, hasMatchMedia = true) {
     documentRoot, viewport, media, mediaListeners, actionListener, createElement,
     button: (id = "computer") => root.querySelector(`[data-home-widget="${id}"]`) as HomeWidgetElement | null,
     dialog: () => root.querySelector("dialog.home-widget-dialog") as HomeWidgetElement | null,
-    resize(nextWidth: number) {
-      const previous = media.matches;
+    accountsMedia,
+    resize(nextWidth: number, nextHeight = height) {
+      const queries = [media, accountsMedia];
+      const previous = queries.map(query => query.matches);
       width = nextWidth;
-      if (previous === media.matches) return;
-      for (const listener of mediaListeners) listener({ matches: media.matches });
+      height = nextHeight;
+      queries.forEach((query, index) => {
+        if (previous[index] === query.matches) return;
+        for (const listener of query.listeners) listener({ matches: query.matches });
+      });
     },
   };
 }

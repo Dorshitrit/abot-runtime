@@ -1,4 +1,5 @@
 import { escapeAttribute, escapeHtml } from "../../lib/text-format.js";
+import { canInstallEngine, engineInstallLabel, renderEngineUpdate } from "../managed-llama-server/engine-update.js";
 
 const fields = ["modelPath", "alias", "port", "contextTokens", "gpuLayers"];
 const pendingPhases = ["installing", "starting", "stopping", "inspecting"];
@@ -47,7 +48,7 @@ function allowed(state, action) {
   if (action === "use") return Boolean(state.ready) && status.phase === "ready" && status.ownsProcess;
   if (status.ownsProcess) return false;
   if (action === "inspect") return true;
-  if (action === "install") return status.installation !== "installed" && Boolean(state.capabilities?.release);
+  if (action === "install") return canInstallEngine(status, state.capabilities?.release);
   if (action === "start") return status.installation === "installed";
   return false;
 }
@@ -173,9 +174,9 @@ export function renderManagedLlama(state, idPrefix = "managedLlama") {
   const release = state.capabilities?.release;
   const metadata = release ? '<details><summary>Release and download size (bytes)</summary><pre>' + escapeHtml(JSON.stringify(release, null, 2)) + '</pre></details>' : '<p class="runtime-setup-feedback">Release size unavailable. Refresh status.</p>';
   const feedback = state.error || (state.busy ? state.busy + '…' : state.status ? 'Engine: ' + state.status.phase + ' · installation: ' + state.status.installation : 'Status not loaded.');
-  return choices + '<p class="runtime-setup-feedback">macOS (Apple silicon / Intel), Ubuntu 22.04+ x64 CPU, and Windows 10/11 x64 CPU (local NTFS storage, PowerShell 5.1). Binary compatibility is unverified. Choose an existing local GGUF; no model download is provided. Install downloads only the engine; Start is a separate action. Inspect can restore saved launch settings into unedited fields; explicit Start remains required.</p>' + lifetime + metadata + inputs +
+  return choices + '<p class="runtime-setup-feedback">macOS (Apple silicon / Intel), Ubuntu 22.04+ x64 CPU, and Windows 10/11 x64 CPU (local NTFS storage, PowerShell 5.1). Binary compatibility is unverified. Choose an existing local GGUF; no model download is provided. Install downloads only the engine; Start is a separate action. Inspect can restore saved launch settings into unedited fields; explicit Start remains required.</p>' + lifetime + renderEngineUpdate(state.status, release) + metadata + inputs +
     '<div class="managed-llama-actions"><div class="managed-llama-action-group" role="group" aria-label="Engine status">' + button('refresh', 'Refresh status') + button('inspect', 'Inspect installation') + '</div>' +
-    '<div class="managed-llama-action-group" role="group" aria-label="Engine controls">' + button('install', 'Download and install engine') + button('start', 'Start engine') + button('stop', 'Stop engine') + button('cancel', 'Cancel operation') + '</div>' +
+    '<div class="managed-llama-action-group" role="group" aria-label="Engine controls">' + button('install', engineInstallLabel(state.status, release, state.busy)) + button('start', 'Start engine') + button('stop', 'Stop engine') + button('cancel', 'Cancel operation') + '</div>' +
     button('use', 'Use this ready engine') + '</div>' +
     '<p class="runtime-setup-feedback' + (state.error ? ' error' : '') + '" role="' + (state.error ? 'alert' : 'status') + '">' + escapeHtml(feedback) + '</p>' +
     (state.retry ? '<button type="button" class="runtime-setup-inline-action" data-managed-llama-action="retry"' + (allowed(state, state.retry) ? '' : ' disabled') + '>Retry ' + escapeHtml(state.retry) + '</button>' : '') +

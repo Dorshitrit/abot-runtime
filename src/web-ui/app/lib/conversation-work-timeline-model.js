@@ -209,12 +209,7 @@ function hasRecordedPlannerRole({ event, update }) {
   return projectRoleReturnEvent(event)?.childRole === "planner";
 }
 
-function planDiagnosticRole(records) {
-  if (records.some(hasRecordedPlannerRole)) return "planner";
-  return "root";
-}
-
-function projectNonToolEntry(record, memoryActivities, memorySeen, planRole) {
+function projectNonToolEntry(record, memoryActivities, memorySeen, planIssueRole) {
   const { id, event } = record;
   const base = { id, role: recordedRole(event) };
   if (isAcknowledgementPresentationEvent(event))
@@ -237,9 +232,8 @@ function projectNonToolEntry(record, memoryActivities, memorySeen, planRole) {
   if (isContextManagementDiagnostic(event)) return { ...base, kind: "event", role: "context", event };
   if (isMemorySaveDiagnostic(event)) return { ...base, kind: "event", role: "memory", event };
   if (!isCanonicalPlanDiagnostic(event)) return { ...base, kind: "event", event };
-  // EA shares these events. Only delegated Planner progress belongs exclusively in the composer.
-  if (planRole === "planner" && !isPlanIssue(event)) return null;
-  return { ...base, kind: "event", role: planRole, event };
+  if (!isPlanIssue(event)) return null;
+  return { ...base, kind: "event", role: planIssueRole, event };
 }
 
 /** Pure UI projection: recorded chronology, existing tool outcomes, no execution decisions. */
@@ -251,7 +245,7 @@ export function buildConversationWorkTimeline({ requestId, events = [], updates 
   const actions = new Map(buildConversationToolActions({ requestId, events: orderedEvents, streaming })
     .map((action) => [action.id, action]));
   const memoryActivities = buildMemoryActivities({ requestId, events: orderedEvents, streaming });
-  const planRole = planDiagnosticRole(records);
+  const planIssueRole = records.some(hasRecordedPlannerRole) ? "planner" : "root";
   const entries = [];
   const toolSeen = new Set();
   const intentSeen = new Set();
@@ -273,7 +267,7 @@ export function buildConversationWorkTimeline({ requestId, events = [], updates 
       appendToolEntries(entries, toolSeen, intentSeen, action, evidence, record);
       continue;
     }
-    const entry = projectNonToolEntry(record, memoryActivities, memorySeen, planRole);
+    const entry = projectNonToolEntry(record, memoryActivities, memorySeen, planIssueRole);
     if (!entry) continue;
     if (entry.kind === "memory") memorySeen = true;
     if (isRepeatedSemanticEntry(entry, semanticSeen)) continue;

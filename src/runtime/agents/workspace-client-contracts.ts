@@ -27,4 +27,7 @@ export type AgentWorkspaceClient = Readonly<{
 }>;
 
 /** Direct owner operations used to admit a remote command without re-entering IPC. */
-export type AgentWorkspaceOperations = Omit<AgentWorkspaceClient, "local" | "remote">;
+export type AgentWorkspaceOperations = Omit<AgentWorkspaceClient, "local" | "remote"> & {
+  setup?: import("./chat-setup.js").AgentSetup;
+  setupGreetingPending?: (id: string, revision: number) => boolean;
+};

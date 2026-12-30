@@ -1,3 +1,5 @@
+import { catalogTerms } from "../sources/catalog-vocabulary.js";
+
 const QUERY_STOP_WORDS = new Set([
   "a",
   "an",
@@ -54,13 +56,23 @@ export function normalizeSearchText(value: string): string {
 }
 
 export function queryTerms(query: string): readonly string[] {
-  const terms = normalizeSearchText(query).split(/\s+/u).filter(Boolean);
+  const terms = textTerms(query);
   const significant = terms.filter((term) => !QUERY_STOP_WORDS.has(term));
   return Object.freeze([...new Set(significant.length ? significant : terms)]);
 }
 
 export function textTerms(text: string): readonly string[] {
-  return normalizeSearchText(text).split(/\s+/u).filter(Boolean);
+  return catalogTerms(normalizeSearchText(text).split(/\s+/u).filter(Boolean));
+}
+
+export function preferredLanguage(
+  query: string,
+  language?: string,
+): string | undefined {
+  if (language) return language.toLowerCase().split("-")[0];
+  if (/\p{Script=Hebrew}/u.test(query)) return "he";
+  if (/\p{Script=Latin}/u.test(query)) return "en";
+  return undefined;
 }
 
 export function countTermMatches(query: string, text: string): number {

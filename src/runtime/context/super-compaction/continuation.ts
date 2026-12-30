@@ -14,7 +14,7 @@ import {
   projectSemanticCompactionUtf8Boundaries,
   type SemanticCompactionSourceSlice,
 } from "../semantic-compaction/chunking.js";
-import { createSuperCompactionCapsule } from "./capsule.js";
+import { createSuperCompactionCapsule, projectSuperCompactionTask } from "./capsule.js";
 import {
   doesSuperCompactionStageFit,
   invokeSuperContinuationText,
@@ -59,8 +59,7 @@ export async function continueSuperRetainedSources(
     boundSteeringVersion,
     maxCharacters: SUPER_CONTINUATION_MAX_CHARACTERS,
     baseMessages: createSuperCompactionCapsule({
-      currentRequest: request.prompt,
-      assignment: { ...params.binding, preservationObjective: params.preservationObjective },
+      ...projectSuperCompactionTask(params),
       previousContinuation: handoff,
       ...(slices.length === 1 ? { sourceSlice: slices[0]! } : { sourceSlices: slices }),
     }),

@@ -25,10 +25,9 @@ The production path is:
    `supervisor.response`), so an answer can state dates relative to the
    request. A Worker result that reuses the Worker's decision context
    includes it as well. No other model call receives it; this includes the
-   Supervisor entry gate, the Supervisor's Skill-selection and
-   Skill-authoring calls, the separate Supervisor memory-authoring call, and
-   payload-authoring, review, audit, compaction, and degraded-finalization
-   steps.
+   Supervisor entry decision with Skill selection, the Supervisor's separate
+   Skill and memory authoring calls, and payload authoring, audit, compaction
+   and degraded finalization.
 2. `request/runner.ts` consumes the frozen compiled policy, creates the
    canonical RoleCall ledger, attaches the client plan-event observer, creates
    the single canonical root, and starts the shared root kernel.
@@ -36,8 +35,8 @@ The production path is:
    `supervisor-worker-v1` exposes the Supervisor contract;
    `execution-agent-v1` exposes the Execution Agent contract and root-owned
    capability actions.
-   After presentation and Skills preparation, a new Supervisor request first
-   classifies whether a procedure is required, using the current request,
+   The Supervisor entry decision combines presentation, eligible Skill selection
+   and procedure classification. The decision uses the current request,
    the latest settled conversation turn, short system policy, captured Skill
    guidance and optional bounded passive memory as readable text. The latest
    turn stays whole whenever the input fits. On overflow SUPER can summarize
@@ -46,9 +45,9 @@ The production path is:
    checkpoint remains separate.
    Configured routing methodology is excluded from this gate and its budget.
    Direct replies proceed to response authoring with the existing full memory.
-   Procedural requests separately choose Worker/Planner and a bounded objective,
-   or an eligible initial root memory lookup, without a tool catalog or Worker
-   capability-group selection. This phase sees the same preceding turn
+   The Supervisor chooses a direct Worker, an ordered `create_plan` batch,
+   or an eligible initial memory lookup. It selects catalog groups for each
+   assignment when available. This phase sees the same preceding turn
    (including an assistant initiative) and existing bounded memory/time/path
    references, together with the same captured Skill guidance. Skills remain
    passive under the current request and are not copied into delegated objectives;
@@ -59,7 +58,7 @@ The production path is:
    to the request-wide recall limit, even if its result is empty or unavailable.
    Both decisions bind to the current steering version. Once a child has been
    invoked, returned work and further memory recalls retain the existing
-   evidence-aware routing, including completion and Reviewer decisions.
+   evidence-aware routing for completion and any remaining work.
    After a child return, compatible Supervisor decision/response model bindings
    combine optional conversation-memory candidate authoring with the routing
    decision. Only `respond` carries candidates; the final answer stays in its
@@ -73,10 +72,10 @@ The production path is:
    Candidates stay ephemeral until the existing response persistence and background-memory finalization path.
 4. The role-executor registry mechanically opens the selected child, runs it,
    commits its result, and returns that result to the exact caller. A
-   Supervisor or Planner that directly invokes a Worker may narrow that child
-   to one or more request-scoped capability catalog groups; it never selects
-   the concrete capability. The Supervisor and Planner pass the requested
-   target in the objective. Workers choose the controls for each operation.
+   Supervisor assigns the required groups to each Worker and includes the
+   exact target in each objective. The Worker chooses the concrete capability
+   and controls. A planned Worker receives its own assignment and earlier
+   results through ledger bindings. It has no raw request or plan summary.
    Runtime-managed paths start at the request root, so a target in a subfolder
    includes the folder name. A tool with its own working directory follows
    its own contract.
@@ -132,14 +131,14 @@ While a request is active, the bridge may append ordered user steering
 messages to its request-scoped inbox. The active root contract receives the
 accumulated messages as user-authority context and decides their effect on the root
 request. Under SUPER, a Worker binds to the steering version of its assignment.
-A newer update yields that Worker to its exact caller (Supervisor or Planner)
+A newer update yields that Worker to the Supervisor
 at the next safe boundary, preserving settled evidence and preventing another
 stale capability execution. Pending live approval wakes on the update; an old
 approval cannot authorize execution. The caller receives the user updates and
 may stop, change the remaining work and tool allocation, or delegate a fresh
-Worker. A Planner retires its old unfinished remainder without marking it done
-or blocked. The Worker never receives the updates as expanded authority.
-Root and resumed Planner decisions made against an older inbox version are
+Worker. The ledger retires the unfinished items of an interrupted batch.
+Completed effects retain their receipts. Updates never grant the Worker new authority.
+Root decisions made against an older inbox version are
 discarded before dispatch and recomputed with current messages. In EA, steering
 also wakes a live approval wait and prevents stale dispatch. Already dispatched
 actions settle before the next decision interprets the updates alongside their results.
@@ -174,25 +173,26 @@ CREATE/UPDATE. An older request already waiting for approval retains its recorde
 approval through resume. Available Skills projects bounded metadata from the same
 Store; document bodies enter context only after an explicit read.
 
-The packaged read-only catalog contains ABot Studio, Desktop GUI Interaction, Skill Creator,
-Coding and Development and What Can I Do? The latter explains supported uses while
-distinguishing them from the tools actually enabled for a request. The documents
-are packaged source content, not tool action-Skills or system instructions.
-They supply procedural reference under the current objective without granting
-capabilities, permissions or completion authority. Tool catalogs and selected
-operation guidance continue to own tool choice and execution contracts.
+The six packaged guides cover ABot Studio, Desktop GUI Interaction, Information
+Basket, Skill Creator, Coding and Development, and What Can I Do? EA and SUPER
+offer Desktop GUI Interaction automatically only when the request offers desktop
+observation. Input access is independent. Information Basket remains EA-only,
+with search and read required for discovery. Discovery requirements filter
+automatic suggestions only. Explicit LIST/READ still respect environment
+switches and role restrictions. Guides grant no permissions or proof of success.
 
 EA invokes the tool directly through ordinary tool evidence and compaction.
 SUPER selects and reads relevant Skills in its existing discovery step against
 the same Store, without a Worker call. Each lookup records its result in the existing role ledger
 and uses the existing activation budget. Captured documents are passive context
-for SUPER and its Planner/Worker calls, including Worker payload authoring; they
-are not copied into objectives or system messages. The existing compactor and
-checkpoint restore validate these references against their captured ledger source.
+for the Supervisor and its Workers. This includes
+Worker payload authoring. The runtime keeps the documents out of objectives
+and system messages. The compactor and checkpoint restore validate these
+references against their captured ledger source.
 No separate cache, active-Skill registry or resume/compaction mechanism is added.
 SUPER reads initial guidance directly; Workers retain LIST/READ and captured
 Skill guidance, but cannot CREATE/UPDATE. The same write-ownership filter applies
-to the Worker catalogs shown to Planner and Supervisor.
+to the Worker catalog shown to the Supervisor.
 Unknown references fail explicitly. EA and Worker Skill operations use ordinary
 `tool.*` events; SUPER lookups use its existing runtime status events. Successful
 reads show canonical Skill names without document bodies.
@@ -213,6 +213,14 @@ Updates require the revision returned by READ, so stale edits cannot overwrite a
 newer document. System documents cannot be changed through these operations.
 An unreadable personal store omits optional discovery and produces an explicit
 tool failure; system reads remain available. Research Skills remain outside this stage.
+
+The Web UI lists and reads all packaged documents through the environment
+owner's `builtinSkills` service. They start enabled. Each toggle writes only
+the ID, enabled flag and per-document revision to `paths.runtimeDir/skills/builtin.json`
+under a separate file lock. A disabled document remains viewable in the UI.
+New model discovery, LIST and READ calls exclude it, including reads by name.
+Re-enabling preserves the request's normal discovery and role restrictions.
+Packaged names stay reserved and captured evidence remains unchanged.
 
 The Web UI manages personal Skills through the environment owner's
 `personalSkills` service and the existing local RPC. It creates personal documents
@@ -274,9 +282,8 @@ isolation boundaries.
 - **Canonical root** is the fixed request authority and the only principal
   that can answer the user. Its model-facing contract is selected once by the
   frozen execution policy.
-- **Supervisor contract** preserves the delegated MAIN behavior: it chooses
-  the next semantic action, consumes returned child results, and may select
-  catalog groups for a directly invoked Worker.
+- **Supervisor contract** chooses the next action, assigns available groups to
+  Workers, evaluates results and handles requested personal Skill writes.
 - **Execution Agent contract** may invoke root-authorized capabilities
   directly. Its initial decision can include source keywords from eligible
   read operations. These hints grant no access. A `search_tools` query offers
@@ -292,18 +299,20 @@ isolation boundaries.
   Approval resume preserves the query and IDs. All calls use regular adapters and permission checks.
   With multiple authorized sources and room for the batch, EA offers `search_local_data` for names and chat excerpts.
   EA can also `search_sessions` directly and page through visible chat messages with `read_session`. Each lookup uses normal approvals and request-scoped references.
-- **Delegated Planner contract** coordinates one bounded delegated objective.
-  It declares every currently known execution outcome before its first child
-  dispatch. Each Worker handles one independently completable item. When
-  the next ordered item already has its scope and dispatch is available,
-  the runtime sends it directly to Worker. Planner invokes only Worker and
-  represents the completed sub-process to Supervisor, which separately owns
-  Reviewer delegation and audit decisions. For a Worker child, Planner selects
-  only the smallest complete set of offered catalog groups; the Worker still
-  owns capability and control selection. Worker and Planner result prose has no
-  fixed character ceiling; model context admission and compaction retain their
-  configured budgets. Result validation still requires non-empty text and exact
-  caller, dependency, and receipt bindings.
+- **SUPER planning** uses `supervisor.decision`. With Supervisor authority,
+  a registered Worker and remaining call budget, the Supervisor can issue
+  `create_plan` with a summary and ordered items. It can also answer or delegate
+  one outcome. Runtime validates the entire batch before opening its first Worker.
+  Success or a blocker advances the batch without a routing call. `change_tools`
+  returns control to the Supervisor. Approval resume continues the same item.
+  Steering retires unfinished work. The Supervisor sees ordered progress,
+  Worker objectives and receipts. It can delegate one missing effect directly
+  or append distinct steps, retaining prior IDs and updating the plan summary.
+  A short tool map and bounded failure details support recovery after compaction.
+  Evidence binding, input budgets and approval checks apply throughout.
+  If a saved approval depends on a legacy Planner in the active caller chain,
+  the host returns `approval_resume_unavailable` before tool execution. Cancel
+  the wait and check prior effects before submitting a fresh request.
 - **Planner Graph advisory contract** may propose or decline one bounded
   dependency graph for the Execution Agent, including sequential steps or
   parallel components converging into one integrated deliverable. It is a
@@ -314,10 +323,9 @@ isolation boundaries.
   capabilities. It can report a blocker while preparing controls, including
   after the one opportunity to reconsider its selection. A pending operation
   cannot be reported as completed.
-- **Reviewer** assesses the evidence against the requested outcome and returns
-  a summary and a revision-bound `reviewer_verdict_v1`. Receipt bodies share
-  the available token budget. The Reviewer decides whether the evidence is
-  sufficient despite any omissions. The caller decides how to act on the verdict.
+- **Historical Reviewer results** retain their revision-bound `reviewer_verdict_v1`
+  receipts. The saved authority still recognizes these records. SUPER has
+  no registered Reviewer executor.
 - **Auditor** receives typed criteria and a complete canonical work inventory
   in the direct policy. It independently selects evidence by execution ID,
   then returns a passive pass/gaps/needs_evidence advisory. A request for more
@@ -357,13 +365,13 @@ A Planner Graph or Auditor structured-output validation failure settles as a
 failed passive child result and returns to the root; it does not write plan
 state, authorize execution, or commit request failure by itself.
 
-Under `supervisor-worker-v1`, every terminal Planner or Worker result receives a
-runtime-owned `work_result_v1` receipt. Supervisor and Planner continuations
-receive that compact receipt together with a verified `work_result_lineage_v1`
-projection; an explicitly dependent Worker receives only the compact receipt.
-These structures prove canonical provenance, not semantic correctness, and do
-not grant response, remediation, or capability authority. Model-supplied work
-receipts are rejected. `execution-agent-v1` does not issue them.
+Under `supervisor-worker-v1`, the runtime issues a `work_result_v1` receipt
+for each terminal Worker result. The Supervisor receives the receipt with a
+verified `work_result_lineage_v1` projection. A dependent Worker can receive
+a compact receipt plus evidence from a verified report, including original
+tool output. Receipts establish
+provenance only and grant no authority. The runtime rejects model-supplied
+receipts. `execution-agent-v1` does not issue them.
 
 Role choice belongs to the active role model. Runtime code validates the strict
 action envelope, exact caller, role availability, current ledger head, and
@@ -377,9 +385,9 @@ and role results. Each call frame records its caller, role, bounded objective,
 depth, status, result reference, and any canonical capability catalog-group
 scope. The Execution Agent can establish an immutable path base on its root
 call through the reducer. Existing delegated calls retain any bound directory
-on resume, including when a resumed Planner dispatches a Worker.
+on resume.
 A result returns only to that exact caller. The ledger mechanically binds each
-Supervisor-policy Planner or Worker result to its producer, caller, admitted
+Supervisor-policy Worker or legacy Planner result to its producer, caller, admitted
 revision, and a lineage fingerprint. Full lineage is derived on demand from the
 same ledger and verified against that fingerprint; it is not a second state
 store and the compact receipt does not copy dependency, execution, or plan-item
@@ -463,8 +471,8 @@ action text for the selected slot. Long input strings use separate references.
 Up to six distinct lookups return passive excerpts outside the execution ledger. If an excerpt is too large,
 Controls can narrow the lookup when its offer and schema fit alongside the retained evidence. Compaction
 keeps the assignment and steering version. Selection ends at refinement, before adapter controls or prepared approvals.
-The delegated Supervisor workflow retains its shared Worker evidence scope and
-staged decision, Controls, payload, result and review contracts.
+In SUPER the runtime builds the Worker report from the accepted assessment and
+execution or dependency evidence. Otherwise the Worker writes its result as text.
 
 An explicit output cutoff permits one replacement per model step, shared across schema repairs and Controls lookups.
 The runtime first seeks a measured reduction where the provider allowance can grow. Otherwise it checks that the
@@ -518,8 +526,8 @@ Events are projections of committed state, never another state store.
 - `steps/planner-graph/` and `steps/auditor-decision/`: policy-specific bounded
   advisory contracts for `execution-agent-v1`; they reuse the same subordinate
   call ledger and settle only passive results.
-- `steps/planner-decision/`, `steps/worker-decision/`, and
-  `steps/reviewer-decision/`: independent generic role contracts.
+- `steps/worker-plan/` owns the shared Worker plan schema and parser.
+  `request/root-plan-dispatch.ts` advances Supervisor plans one Worker at a time.
 - `steps/degraded-finalization/`: bounded failure framing.
 - `capabilities/`: generic capability-registry construction and request binding.
 - `model/` and `context/`: model invocation, structured/raw boundaries,
@@ -602,8 +610,8 @@ Both maps are sparse external configuration. A missing
 `models.defaults.steps` entry resolves to the same id as the model step; only
 the four canonical non-identity overrides shown above need declarations. A
 missing `steps` entry adds no instructions. Timeouts default to `stepDefaults.timeoutMs`,
-with a minimum default of 180 seconds for `capability.controls`. Explicit step
-timeouts and model calibrations take precedence, even when shorter.
+with a minimum for `capability.controls` of 360 seconds for llama.cpp and Ollama
+or 180 seconds otherwise. Explicit step timeouts and calibrations take precedence.
 
 A file with no `schemaVersion` is legacy v1 and remains supported. The loader
 normalizes either external format to the same exhaustive, frozen internal
@@ -643,9 +651,9 @@ Only when scoped history contains tool observations do they add passive tool
 references and the existing summary covering those observations; older ordinary
 conversation is not replayed. Compaction replaces covered references and the
 preceding pair together. Legacy snapshots and ordinary history keep their original
-consumer path. Old results never enter the current execution ledger. Planner,
-Worker, Reviewer and Auditor history contracts are unchanged. Checkpoints retain
-exact message fingerprints and optimistic source revisions.
+consumer path. Old results never enter the current execution ledger. Stored
+Planner and Reviewer history remains readable under the original v3 policy
+fingerprint. Checkpoints retain exact message fingerprints and optimistic source revisions.
 Profiles cannot cap conversation messages independently. Client lifecycle uses
 the existing `context.compaction.*` events, with `session_history` retained as
 diagnostic scope metadata.
@@ -771,10 +779,9 @@ authority, or the shared request loop.
 Environment profiles under `environment.profiles` isolate generated runtime
 data roots. Model profiles under `models.profiles` select providers,
 calibration, and optionally one registered `execution.policy`. Omission uses
-`supervisor-worker-v1`, the behavior-compatible Supervisor root with optional
-Planner, Worker, and Reviewer calls. The policy selects model-facing contracts
-and mechanical authority only; it is not a configurable workflow graph and
-does not decide the next semantic action for the model.
+`supervisor-worker-v1`. Its Supervisor can delegate a Worker or plan several
+Worker assignments in a single decision. The selected policy defines the
+model-facing contracts and execution authority. The model decides what to do.
 
 Model context calibration is provider-neutral.
 `context.formatTokenAccounting.mode` is `estimate` by default and reserves the
@@ -792,16 +799,16 @@ results, calibration, steering, or failure.
 
 ## Model Steps
 
-The shared request kernel registers this union of policy and utility steps:
+The shared model-step registry includes active and compatibility identifiers.
 
 - `supervisor.decision`
 - `supervisor.response`
-- `planner.decision`
+- `planner.decision` for existing configurations and history only
 - `planner.graph`
 - `worker.decision`
 - `worker.result`
 - `capability.controls`
-- `reviewer.decision`
+- `reviewer.decision` for existing configurations and history only
 - `degraded.finalization`
 - `execution.decision`
 - `execution.response`
@@ -817,16 +824,11 @@ mappings or the default timeout. A model profile calibration slot may override
 Call sites use the shared model-step registry rather than inferring behavior
 from step-name prefixes.
 
-`planner.decision` is the delegated Planner contract and retains its existing
-methodology and child-role behavior. Supervisor and delegated Planner model
-outputs normalize repeated Worker catalog group IDs to their first occurrence
-before strict scope validation. This preserves the selected set and order;
-unknown groups, invalid values and extra scope fields still fail validation.
-The canonical role-call scope remains strict, and no prompt instruction,
-repair attempt or model call is added. `planner.graph` is the separate
-Execution-Agent advisory contract: it receives only its bounded objective and
-returns a passive proposal or decline. It does not replace, extend, or mutate
-`planner.decision`.
+SUPER uses the Worker plan parser in `supervisor.decision`. Direct and planned
+assignments preserve the first occurrence of each catalog group ID in order.
+Unknown groups, invalid values and extra scope fields fail validation.
+Canonical scopes stay strictly unique. The Execution Agent uses `planner.graph`
+for a bounded advisory proposal or decline.
 
 ## Client and Persistence Contracts
 
@@ -842,8 +844,8 @@ then deliver `steer_request` for an active `requestId` and receives a correlated
 `steer_ack`. The feature is absent until the runtime supporting it reconnects,
 so older clients and bridge deployments retain their prior queue behavior.
 
-Top-level delegated Planner calls that commit canonical plan state are
-projected as the existing `planner.plan.*` snapshot and item events. Their
+After a Supervisor plan commit, the runtime emits the same `planner.plan.*`
+snapshot and item events found in historical Planner sessions. Their
 payload continues to use `stage=development_plan` for client compatibility.
 That stage is presentation metadata only: events are emitted after role-call
 commits and never select a role or advance canonical state. A `planner.graph`
@@ -864,11 +866,11 @@ Planner delegations are excluded. Existing event persistence supports live and
 replayed display; approval continuation restores the child without reopening it
 or re-emitting its delegation. Existing commit-observer failure semantics apply.
 
-A matching `role.returned` receipt projects a direct Planner's committed
+A matching `role.returned` receipt projects a legacy Planner's committed
 result back to its Supervisor caller. It reads the canonical result identity,
 outcome and complete summary after `child_returned`; failed results remain role
 outcomes, not request-terminal events. Existing event persistence supports
-live and restored Planner-card content, with independent return deduplication.
+restored Planner-card content with independent return deduplication.
 Checkpoint restoration does not re-emit prior results. This observer adds no
 model context or calls and retains the existing observer failure boundary.
 

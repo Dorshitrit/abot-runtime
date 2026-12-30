@@ -1,4 +1,5 @@
 import type { ChatMessage } from "../../model-gateway/types.js";
+import { carryHandoffBinding } from "./super-handoff-binding.js";
 import type { RoleCallFrame, RoleCallResult } from "../orchestration/role-calls/contracts.js";
 import { workerReportContainsObservation } from "../orchestration/role-calls/worker-report-binding.js";
 import { isRecord } from "../validation/strict-record.js";
@@ -126,7 +127,7 @@ export function visibleDependencyWrites(
           return appliedFileWrites ? { ...value, appliedFileWrites } : value;
         });
         projected ??= [...messages];
-        projected[index] = { ...message, content };
+        projected[index] = carryHandoffBinding(message, { ...message, content });
       }
       return projected ?? messages;
     },

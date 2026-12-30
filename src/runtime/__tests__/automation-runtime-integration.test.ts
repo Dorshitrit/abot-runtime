@@ -113,7 +113,7 @@ test("a published Agent refuses a changed model profile before making a call", a
   expect(fixture.invoke).not.toHaveBeenCalled();
 });
 
-test("a manual tool-only automation records one operation and uses no model", async () => {
+async function directToolDraft(ok: boolean, stdout: string, stderr: string) {
   const registration: RegisteredToolNormalInvocation = {
     toolName: "example_read",
     definition: {
@@ -130,7 +130,9 @@ test("a manual tool-only automation records one operation and uses no model", as
     }] },
   };
   const execute = vi.fn(async () => ({
-    ok: true, tool: "example_read", content: "value", producedNewInformation: true,
+    ok, tool: "example_read", content: "Process receipt", stdout, stderr,
+    data: { exit: ok ? 0 : 1 },
+    ...(!ok ? { errorCode: "non_zero_exit" } : {}),
   }));
   const tools: ToolRegistry = {
     listDefinitions: () => [registration.definition],
@@ -156,17 +158,71 @@ test("a manual tool-only automation records one operation and uses no model", as
       controls: { key: { kind: "literal", value: "name" } },
     },
   });
+  return { fixture, studio, draft, created, execute, operation };
+}
+
+test.each(["succeeded", "failed"] as const)("a %s direct tool saves its streams without a model", async (status) => {
+  const ok = status === "succeeded";
+  const stdout = ok ? "report row\n".repeat(450) : "";
+  const stderr = ok ? "" : "missing input\n";
+  const { fixture, studio, draft, created, execute } = await directToolDraft(ok, stdout, stderr);
   await studio.publish(created.automationId, draft.revision);
   const launched = await studio.runNow(created.automationId);
   await fixture.scheduler.tick();
   await expect.poll(async () => (await studio.getRun(launched.id)).status,
-    { timeout: 8_000, interval: 10 }).toBe("succeeded");
+    { timeout: 8_000, interval: 10 }).toBe(status);
   expect(await studio.getRun(launched.id)).toMatchObject({
-    report: { outcome: "succeeded", modelCalls: 0,
-      nodeResults: [{ status: "succeeded", resultRef: expect.any(String) }] },
+    report: { outcome: status, modelCalls: 0,
+      nodeResults: [{ status, resultRef: expect.any(String) }] },
   });
+  const nodeId = draft.definition.body.children[0]!.id;
+  const preview = await studio.getStepEvidence(launched.id, nodeId);
+  expect(preview.output?.data?.truncated).toBe(ok);
+  const reopened = await studio.getStepEvidence(launched.id, nodeId, true);
+  expect(reopened.output?.text?.value).toBe("Process receipt");
+  expect(JSON.parse(reopened.output!.data!.value)).toEqual({ exit: ok ? 0 : 1, stdout, stderr });
+  expect(reopened.effects[0]?.outcome).toBe(status);
   expect(execute).toHaveBeenCalledOnce();
   expect(fixture.invoke).not.toHaveBeenCalled();
+});
+
+test("report streams cannot exhaust the next tool receipt or the final report", async () => {
+  // Either stream fits on its own, but leaves too little for the next receipt.
+  const { fixture, studio, draft, created, execute, operation } =
+    await directToolDraft(true, "x".repeat(1_880), "");
+  const next = await studio.updateDraft(created.automationId, draft.revision, {
+    kind: "add_node", parentSequenceId: draft.definition.body.id, index: 1,
+    nodeWithoutId: {
+      kind: "tool", title: "Next read", onFailure: "stop", operation,
+      controls: { key: { kind: "literal", value: "next" } },
+    },
+  });
+  const limited = await studio.updateDraft(created.automationId, next.revision, {
+    kind: "update_definition",
+    patch: { limits: { ...next.definition.limits, maxStoredArtifactBytes: 2_048 } },
+  });
+  await studio.publish(created.automationId, limited.revision);
+  const run = await studio.runNow(created.automationId);
+  await fixture.scheduler.tick();
+  await expect.poll(async () => (await studio.getRun(run.id)).report,
+    { timeout: 3_000, interval: 10 }).toBeTruthy();
+  expect(execute).toHaveBeenCalledTimes(2);
+  const finished = await studio.getRun(run.id);
+  expect(finished.report).toMatchObject({
+    outcome: "succeeded", toolCalls: 2, uncertainEffects: [],
+    nodeResults: limited.definition.body.children.map((node) => ({
+      nodeId: node.id, status: "succeeded", resultRef: expect.any(String),
+    })),
+  });
+  expect(finished.reportRef).not.toBe(`derived:${run.id}`);
+  const outputs = await Promise.all(limited.definition.body.children.map(async (node) => {
+    const evidence = await studio.getStepEvidence(run.id, node.id, true);
+    expect(evidence.output?.text?.value).toBe("Process receipt");
+    return JSON.parse(evidence.output!.data!.value);
+  }));
+  expect(outputs).toEqual(limited.definition.body.children.map(() => ({
+    data: { exit: 0 }, outputOmitted: expect.any(String),
+  })));
 });
 
 test("Run again creates a separate reported run of the published revision", async () => {

@@ -15,8 +15,9 @@ import { createAutomationAgentModelSelection } from "./agent-model-selection.js"
 import { sameOperation } from "./permission-grants.js";
 import type { RequestExecutionPolicyId } from "../config/model-execution-policy.js";
 
-// Root and delegated contracts in request/role-executor-composition.ts own these paths.
-// The delegated Planner also invokes planner.graph; the direct Planner invokes only that step.
+// These ordered lists are part of existing automation approval fingerprints.
+// Preserve legacy SUPER Planner and Reviewer slots until a fingerprint migration;
+// new SUPER requests plan through supervisor.decision and dispatch Workers directly.
 const POLICY_MODEL_STEPS = {
   "supervisor-worker-v1": [MODEL_STEPS.SUPERVISOR_DECISION, MODEL_STEPS.SUPERVISOR_RESPONSE,
     MODEL_STEPS.PLANNER_DECISION, MODEL_STEPS.PLANNER_GRAPH, MODEL_STEPS.WORKER_DECISION,
@@ -60,6 +61,7 @@ function invocationDependency(input: {
     const timeout = resolveModelStepTimeout({
       modelStep: input.modelStep, modelPreference, modelPolicy: input.modelPolicy,
       fallbackTimeoutMs: input.runnerConfig?.steps[input.modelStep]?.timeoutMs ?? 0,
+      providerTimeoutsMs: input.runnerConfig?.steps[input.modelStep]?.providerTimeoutsMs,
     });
     return { ...dependency, ...invocation, profile, timeoutMs: timeout.timeoutMs };
   } catch (error) {

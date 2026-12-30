@@ -4,6 +4,91 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 3.1.0 - 2026-12-30
+
+ABot can now read documents you attached earlier in the same chat, follow
+links across web sources and restore files replaced or deleted by a sandbox
+sync. You can also set up a specialist in chat and link it to a Project.
+
+### Upgrading from 3.0.0
+
+- **Back up before upgrading.** If you may need to return to 3.0.0, stop
+  ABot and back up each environment's Runtime data directory first. Version
+  3.1.0 reads existing Agent data and schedules, but 3.0.0 cannot read
+  `agents/state.json` or `agents/schedules.json` once saved in the new formats.
+- **System Probe.** ABot no longer bundles `system-probe` or the **Machine
+  health review** starter. Saved rules do not grant access to `system` or
+  `exec`. Keep restrictive allowlists intact while you choose replacements.
+  Clearing the last entry allows all otherwise eligible plugins.
+  [Review affected workflows](docs/troubleshooting.md#upgrading-from-system-probe).
+- **Studio.** A missing operation, the updated Exec input contract or a
+  changed tool input timeout for an Agent can stop a published workflow with
+  `automation_contract_changed` before any step runs. Pause affected schedules,
+  repair the draft, check permissions and publish a new revision. Start a new
+  run. Replaying an old run still checks the original revision.
+- **Pending SUPER approvals.** A Worker waiting under a legacy Planner cannot
+  resume that approval. Cancel the wait, check which actions completed and
+  submit only the remaining work. Completed Planner history can stay in place.
+- **Agent limits.** New tasks and schedules no longer inherit saved per-Agent
+  budget defaults. Explicit limits on existing schedules and resumed work
+  still apply. Review your limits before starting unattended work.
+- **Plugin authors.** The built-in attachment reader reserves the tool name
+  `chat_attachments` and the operations `read_attachment` and
+  `list_chat_attachments`. The loader skips plugins that declare any of them.
+
+### Added
+
+- EA and SUPER can list and read supported attachments from the current
+  message or earlier messages in the same chat. Ask requires approval.
+  Full and Full+ allow reads automatically. Add `chat_attachments` to
+  `plugins.deny` to disable the reader.
+- Web research can open results and public URLs, find passages and read
+  numbered lines or links within a request. With reader access, keyless
+  Light search can discover linked sites beyond its default catalog.
+  A custom source list disables linked discovery.
+- Outside Projects, sandboxed Exec and System commands save originals before
+  syncing replacements or deletions to the work folder. Open **Restore points**
+  in the original chat or Agent work session to preview and restore files.
+  [Storage limits and exclusions](docs/projects-and-full-plus.md#restoring-a-file-outside-a-project)
+  apply. Restore points expire after seven days or when the session is deleted.
+- In the local Web UI, refine a specialist's instructions in chat and link
+  a Project for direct and delegated work. An Agent can recall recent
+  assignments it received from ABot and the replies it sent.
+- Exec accepts literal standard input. Studio run reports retain command
+  output and errors separately within the available storage budget. The
+  Plugin SDK provides an optional contract for process status and output limits.
+
+### Changed
+
+- In SUPER, the Supervisor plans work, dispatches Workers in order and
+  evaluates their results. It can pass verified output to dependent Workers.
+  Existing Planner and Reviewer settings remain readable. EA retains its
+  advisory Planner and Auditor.
+- Home has a pinned composer, movable Agent chats and an unread error count.
+  The conversation sidebar adds inline search, filters and date groups.
+  Context compaction appears as one expandable row.
+- New Web setups start with System off. Existing selections are preserved.
+  You can enable or disable built-in Skills separately in each environment.
+- Supported managed llama.cpp installations offer an optional engine update
+  that preserves models and settings. The model editor adapts thinking
+  controls to the active template. The default minimum timeout for preparing
+  tool inputs is six minutes on llama.cpp and Ollama, and three minutes on
+  other providers. Explicit timeouts and step calibration take precedence.
+
+### Fixed
+
+- Routine plan updates stay in the plan drawer on both routes, including
+  after reopening a chat. The work timeline keeps tool actions, blocked
+  steps and errors.
+- Studio identifies unavailable operations. You can remove individual
+  missing operations from an Agent step without losing the other selections.
+- The Resources picker preserves a path you enter while a folder loads.
+  Chat history searches sort matches by the time of the matching message.
+- SUPER checks table row values against the selected table's schema and
+  retains evidence of completed writes across context compaction.
+- Provider failures show more specific diagnostics. Local tool input
+  preparation now shows the first timeout retry.
+
 ## 3.0.0 - 2026-12-26
 
 ABot 3.0.0 can find a message in an earlier chat, link you back to it

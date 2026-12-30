@@ -2,7 +2,7 @@ import { expect } from "vitest";
 import type { ChatMessage } from "../../../model-gateway/types.js";
 import { createAgentApplication } from "../../agents/application-service.js";
 import { createAgentApplicationObserver } from "../../agents/application-observer.js";
-import { returnedWorkDecision, applicationPlan, agentApplicationFixture } from "./agents-application-fixture.js";
+import { scriptedDecision, returnedWorkDecision, applicationPlan, agentApplicationFixture } from "./agents-application-fixture.js";
 import { createAgentOrdinaryOwnerFixture } from "./agents-ordinary-owner-fixture.js";
 
 export async function agentFullStackFixture(policy: "execution-agent-v1" | "supervisor-worker-v1", approval = false) {
@@ -21,7 +21,7 @@ export async function agentFullStackFixture(policy: "execution-agent-v1" | "supe
     const attempt = state.attempts.at(-1);
     const completed = attempt?.status === "settled" && attempt.result?.status === "completed";
     const plan = completed ? returnedWorkDecision() : applicationPlan("start_session");
-    const text = input.format ? JSON.stringify({decision:plan}) : completed ? `Agent verified the result: ${attempt.result!.output}` : "Perform the exact fictional fixture task.";
+    const text = input.format ? scriptedDecision(input,plan) : completed ? `Agent verified the result: ${attempt.result!.output}` : "Perform the exact fictional fixture task.";
     return { text, meta: { usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 } } };
   });
   const executeModel = ordinary.invoke.getMockImplementation()!;

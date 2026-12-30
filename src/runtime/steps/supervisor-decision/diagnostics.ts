@@ -7,6 +7,8 @@ import type { WorkerCapabilityCatalogGroup } from "../../orchestration/worker-ca
 import { supervisorResponseRecommendationLength } from "./response-recommendation.js";
 import {
   SUPERVISOR_DECISION_ACTIONS,
+  selectSupervisorDecisionRoles,
+  supervisorPlanCapacity,
   SUPERVISOR_ROLE_ID,
   type SupervisorDecision,
   type SupervisorDecisionDiagnosticContext,
@@ -28,6 +30,7 @@ export function traceSupervisorContextProjected(params: {
   completedChildResultCount: number;
   completedChildSummaryLength: number;
   allowedRoleIds: readonly SupervisorDelegateRoleId[];
+  remainingRoleCalls?: number;
   allowMemoryRecall: boolean;
   allowSkillAuthoring?: boolean;
   allowSkillReads?: boolean;
@@ -83,7 +86,7 @@ export function traceSupervisorContextProjected(params: {
     estimatedInputTokens: params.context.budget.estimatedInputTokens,
     availableInputTokens: params.context.budget.availableInputTokens,
     allowedActions: projectSupervisorAllowedActions(params),
-    allowedRoleIds: [...params.allowedRoleIds],
+    allowedRoleIds: selectSupervisorDecisionRoles(params.allowedRoleIds),
   });
 }
 
@@ -174,7 +177,7 @@ export function traceSupervisorDecisionAccepted(params: {
   traceDebug(SUPERVISOR_LOG_SCOPE, "decision.accepted", {
     ...baseFields(params.diagnostic),
     validationStage: "domain_parser",
-    selectedAction: params.decision.action,
+    ...supervisorSelectedAction(params.decision),
     responseRecommendationLength: supervisorResponseRecommendationLength(
       params.decision,
     ),
@@ -222,7 +225,7 @@ export function traceSupervisorAcknowledgementNormalized(params: {
 export function traceSupervisorDecisionRejected(params: {
   diagnostic: SupervisorDecisionDiagnosticContext;
   issues: readonly SupervisorDecisionValidationIssue[];
-  selectedAction?: SupervisorDecision["action"] | SupervisorRoutingDecision["action"];
+  selectedAction?: SupervisorModelAction;
 }): void {
   traceDebug(SUPERVISOR_LOG_SCOPE, "decision.rejected", {
     ...baseFields(params.diagnostic),
@@ -240,6 +243,7 @@ export function traceSupervisorModelStarted(params: {
   includeAcknowledgement: boolean;
   includeTitle: boolean;
   allowedRoleIds: readonly SupervisorDelegateRoleId[];
+  remainingRoleCalls?: number;
   allowMemoryRecall: boolean;
   allowSkillAuthoring?: boolean;
   allowSkillReads?: boolean;
@@ -252,7 +256,7 @@ export function traceSupervisorModelStarted(params: {
     includeAcknowledgement: params.includeAcknowledgement,
     includeTitle: params.includeTitle,
     allowedActions: projectSupervisorAllowedActions(params),
-    allowedRoleIds: [...params.allowedRoleIds],
+    allowedRoleIds: selectSupervisorDecisionRoles(params.allowedRoleIds),
     availableWorkerCapabilityCatalogGroupCount:
       params.availableWorkerCapabilityCatalog.length,
     availableWorkerCapabilityCatalogGroupIds:
@@ -268,7 +272,7 @@ export function traceSupervisorModelCompleted(params: {
   traceDebug(SUPERVISOR_LOG_SCOPE, "model.completed", {
     ...baseFields(params.diagnostic),
     durationMs: params.durationMs,
-    selectedAction: params.decision.action,
+    ...supervisorSelectedAction(params.decision),
     ...(params.decision.action === "invoke_role"
       ? {
           selectedRoleId: params.decision.roleId,
@@ -341,16 +345,27 @@ function boundedIssues(
   return issues.map(({ code, path }) => ({ code, path }));
 }
 
+type SupervisorModelAction = SupervisorDecision["action"] | SupervisorRoutingDecision["action"] | "create_plan";
+
+function supervisorSelectedAction(decision: SupervisorDecision | SupervisorRoutingDecision) {
+  if (decision.action === "invoke_role" && decision.roleId === "worker" && decision.plannerPlan) {
+    return { selectedAction: "create_plan", planItemCount: decision.plannerPlan.plan.items.length };
+  }
+  return { selectedAction: decision.action };
+}
+
 function projectSupervisorAllowedActions(params: {
   allowedRoleIds: readonly SupervisorDelegateRoleId[];
+  remainingRoleCalls?: number;
   allowMemoryRecall: boolean;
   allowSkillReads?: boolean;
   allowSkillAuthoring?: boolean;
-}): Array<SupervisorDecision["action"] | SupervisorRoutingDecision["action"]> {
+}): SupervisorModelAction[] {
   const canInvokeRole = params.allowedRoleIds.length > 0;
-  const actions: Array<SupervisorDecision["action"] | SupervisorRoutingDecision["action"]> = canInvokeRole
+  const actions: SupervisorModelAction[] = canInvokeRole
     ? [...SUPERVISOR_DECISION_ACTIONS]
     : ["respond"];
+  if (supervisorPlanCapacity(params.allowedRoleIds, params.remainingRoleCalls) > 0) actions.push("create_plan");
   if (params.allowMemoryRecall) actions.push("recall_memory");
   if (params.allowSkillReads) actions.push("list_skills", "read_skills");
   if (params.allowSkillAuthoring) actions.push("author_skill");

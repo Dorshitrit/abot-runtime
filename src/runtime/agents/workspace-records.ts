@@ -30,7 +30,7 @@ export type AgentResponsibilityTrace = Readonly<{
 export type AgentPeerUsage = Readonly<{ modelCalls: number; totalTokens: number; attempts: number; clarificationRounds: number }>;
 export type AgentMailboxRecord = Readonly<{
   id: string; agentId: string; missionId: string; missionRevision: number; traceId: string;
-  recipientAgentId: string; assignment: string; limits: import("./agent-records.js").AgentMissionLimits;
+  recipientAgentId: string; assignment: string; limits: import("./agent-records.js").AgentMissionLimits | null;
   clarifications?:readonly AgentPeerClarificationRecord[];
   status: "pending" | "answered" | "unknown"; outcome:"completed"|"exhausted"|"cancelled"|null; output: string | null; usage: AgentPeerUsage | null;
   createdAt: string; updatedAt: string;

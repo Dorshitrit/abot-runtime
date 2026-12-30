@@ -36,7 +36,7 @@ function element(documentRoot, tag, className, text = "") {
   return node;
 }
 
-function sourceIcon(documentRoot, url) {
+function sourceIcon(documentRoot, url, loadIcon) {
   const icon = element(documentRoot, "span", "conversation-source-icon");
   icon.setAttribute("aria-hidden", "true");
   const hostname = parseWebSourceUrl(url)?.hostname || "";
@@ -52,6 +52,7 @@ function sourceIcon(documentRoot, url) {
     initial,
   );
   icon.appendChild(fallback);
+  if (!loadIcon) return icon;
   const iconUrl = webSourceFaviconUrl(url);
   if (!iconUrl) return icon;
   const image = documentRoot.createElement("img");
@@ -74,7 +75,7 @@ function sourceIcon(documentRoot, url) {
   return icon;
 }
 
-function sourceCard(documentRoot, source) {
+function sourceCard(documentRoot, source, loadIcon) {
   const url = parseWebSourceUrl(source.url);
   if (!url) return null;
   const item = element(documentRoot, "li", "conversation-source-card");
@@ -86,7 +87,7 @@ function sourceCard(documentRoot, source) {
   link.rel = "noopener noreferrer";
   link.title = description;
   link.setAttribute("aria-label", description);
-  link.appendChild(sourceIcon(documentRoot, url.href));
+  link.appendChild(sourceIcon(documentRoot, url.href, loadIcon));
   const domain = element(
     documentRoot,
     "span",
@@ -108,6 +109,13 @@ function sourceCard(documentRoot, source) {
   link.appendChild(badge);
   item.appendChild(link);
   return item;
+}
+
+function sourceOperation(group) {
+  if (group.tool === "web_open") return "Open";
+  if (group.tool === "web_find") return "Find in open page";
+  if (group.tool === "web_read") return "Read open page";
+  return group.operation === "fetch" ? "Fetch" : "Search";
 }
 
 export function createConversationSources({ documentRoot = document } = {}) {
@@ -133,7 +141,8 @@ export function createConversationSources({ documentRoot = document } = {}) {
         "div",
         "conversation-sources-group-header",
       );
-      const operation = group.operation === "fetch" ? "Fetch" : "Search";
+      const operation = sourceOperation(group);
+      const loadIcon = group.tool !== "web_find" && group.tool !== "web_read";
       header.appendChild(
         element(
           documentRoot,
@@ -155,7 +164,7 @@ export function createConversationSources({ documentRoot = document } = {}) {
       }
       const list = element(documentRoot, "ol", "conversation-sources-list");
       for (const source of group.sources) {
-        const card = sourceCard(documentRoot, source);
+        const card = sourceCard(documentRoot, source, loadIcon);
         if (card) list.appendChild(card);
       }
       block.append(header, list);

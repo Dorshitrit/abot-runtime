@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { FakeElement, type FakeDocument } from "./support/fake-element.js";
 // @ts-expect-error Browser-only module.
+import { createAgentRailPlacement } from "../../web-ui/app/components/agents/rail-placement.js";
+// @ts-expect-error Browser-only module.
 import { createAgentHomeBar, projectAgentBar } from "../../web-ui/app/components/agents/home-bar.js";
 // @ts-expect-error Browser-only module.
 import { agentPopupPosition } from "../../web-ui/app/components/agents/bar-popovers.js";
@@ -17,6 +19,9 @@ describe("Home agent bar", () => {
     const single = { single: true };
     const fresh = renderAgentButton(coordinator, single);
     expect(fresh).toContain("Start chat");
+    expect(fresh).toContain("is-ready");
+    expect(fresh).toContain("Ready");
+    expect(renderAgentButton({ ...coordinator, workStatus: "working" })).not.toContain("is-ready");
     expect(fresh).not.toContain("agents-latest");
     const previous = { ...coordinator, latestAgentMessage: "הנה העדכון <safe>" };
     expect(renderAgentButton(previous, single)).not.toContain("<time");
@@ -29,6 +34,17 @@ describe("Home agent bar", () => {
     expect(unread).toContain("New reply");
     expect(unread).not.toContain("הנה");
     expect(renderAgentButton(previous)).not.toContain("agents-latest");
+  });
+
+  test("the bar shows plain text, preserves mixed-language content and escapes the result", () => {
+    const latestAgentMessage = "## **כתבות**\n\n1. [ABot שוב כאן](https://example.org/story) עם `קוד` <script>";
+    const preview = renderAgentButton({ ...coordinator, latestAgentMessage }, { single: true });
+    expect(preview).toContain('<bdi dir="auto">כתבות · ABot שוב כאן עם קוד &lt;script&gt;</bdi>');
+    expect(preview).not.toMatch(/example.org|<script>|\*\*/);
+    const running = renderAgentButton({ ...coordinator, latestAgentMessage, hasWork: true, workStatus: "working",
+      mission: { id: "job", objective: "Compare sources", status: "active" } }, { single: true });
+    expect(running).toContain("Compare sources");
+    expect(running).not.toContain("כתבות");
   });
 
   test("review opens the owning conversation and never grants approval on Home", () => {
@@ -178,4 +194,121 @@ describe("Home agent controls", () => {
     expect(top + placement.top).toBeGreaterThanOrEqual(bounds.top);
     expect(top + placement.top + Math.min(placement.maxHeight, 500)).toBeLessThanOrEqual(bottom);
   });
+});
+
+test("moving the roster restores the same agent or its overflow control after buttons are replaced", () => {
+  const { root, bar, documentRoot, find } = mountedBar();
+  const desktop = { matches: true, addEventListener: vi.fn() };
+  Object.assign(documentRoot, {
+    documentElement: new FakeElement("html", documentRoot),
+    defaultView: { matchMedia: () => desktop, MutationObserver: class { observe() {} } },
+  });
+  class Host extends FakeElement {
+    prepend(node: FakeElement) {
+      // A real DOM move blurs the focused descendant before the new layout renders.
+      if (node.contains(documentRoot.activeElement)) documentRoot.activeElement = null;
+      this.append(node);
+    }
+  }
+  const rail = new Host("section", documentRoot);
+  rail.setAttribute("data-rail-agents", "");
+  let agents = [coordinator];
+  const view = {
+    root: new Host("section", documentRoot), barRoot: root, dismissBar: bar.dismiss,
+    refreshBar: () => bar.renderCatalog(agents), focusAgent: bar.focusAgent,
+  };
+  const placement = createAgentRailPlacement({ rail, view, isHome: () => true, onLayoutChange: vi.fn() });
+  placement.sync(true);
+  const original = find('[data-agent-id="abot"]');
+  original.focus();
+  desktop.matches = false;
+  placement.sync(true);
+  expect(find('[data-agent-id="abot"]')).not.toBe(original);
+  expect(documentRoot.activeElement).toBe(find('[data-agent-id="abot"]'));
+  desktop.matches = true;
+  placement.sync(true);
+  expect(documentRoot.activeElement).toBe(find('[data-agent-id="abot"]'));
+
+  agents = [coordinator, agent("one"), agent("two"), agent("three")];
+  view.refreshBar();
+  find('[data-agent-id="three"]').focus();
+  desktop.matches = false;
+  placement.sync(true);
+  expect(documentRoot.activeElement).toBe(find(".agents-bar-overflow"));
+  expect(documentRoot.activeElement?.isBlocked()).toBe(false);
+
+  const outside = new FakeElement("button", documentRoot);
+  outside.setAttribute("data-agent-id", "abot");
+  outside.focus();
+  desktop.matches = true;
+  placement.sync(true);
+  expect(documentRoot.activeElement).toBe(outside);
+});
+
+function railFixture() {
+  const desktop = { matches: true, addEventListener: vi.fn() };
+  const navigation = { navigation: "labels" };
+  const button = { dataset: { agentId: "abot" } };
+  let click!: (event: object) => Promise<void>;
+  let environment = "dev";
+  let home = false;
+  const activate = vi.fn(() => { home = true; return true; });
+  const prepareHome = vi.fn(async (): Promise<null | (() => boolean)> => activate);
+  const onAction = vi.fn();
+  const barRoot = { parentElement: null as object | null, contains: (value: object) => value === button };
+  const host = () => ({ prepend() { barRoot.parentElement = this; } });
+  const rail = {
+    ...host(), hidden: true, addEventListener: (_name: string, callback: typeof click) => { click = callback; },
+    ownerDocument: {
+      documentElement: { dataset: navigation },
+      defaultView: { matchMedia: () => desktop, MutationObserver: class { observe() {} } },
+    },
+  };
+  const view = { root: host(), barRoot, refreshBar: vi.fn(), dismissBar: vi.fn() };
+  const placement = createAgentRailPlacement({
+    rail, view, prepareHome, isHome: () => home, onAction, getEnvironmentId: () => environment, onLayoutChange: vi.fn(),
+  });
+  return {
+    rail, view, activate, prepareHome, onAction, placement, desktop, navigation,
+    press() { return click({ target: { closest: () => button } }); },
+    switchEnvironment() { environment = "prod"; },
+  };
+}
+
+test("only one roster moves between the labeled rail and Home when the layout changes", () => {
+  const { rail, view, placement, desktop, navigation } = railFixture();
+  expect(placement.sync(true)).toBe(true);
+  expect(view.barRoot.parentElement).toBe(rail);
+  expect(rail.hidden).toBe(false);
+  placement.sync(true);
+  expect(view.refreshBar).toHaveBeenCalledOnce();
+  navigation.navigation = "icons";
+  expect(placement.sync(true)).toBe(false);
+  expect(view.barRoot.parentElement).toBe(view.root);
+  expect(rail.hidden).toBe(true);
+  navigation.navigation = "labels";
+  desktop.matches = false;
+  expect(placement.sync(true)).toBe(false);
+  desktop.matches = true;
+  expect(placement.sync(false)).toBe(false);
+  expect(placement.sync(true)).toBe(true);
+});
+
+test("rail actions honor navigation guards and abort stale selections before changing workspace", async () => {
+  const h = railFixture();
+  h.placement.sync(true);
+  h.prepareHome.mockResolvedValueOnce(null);
+  await h.press();
+  expect(h.onAction).not.toHaveBeenCalled();
+  const pending = h.press();
+  h.switchEnvironment();
+  await pending;
+  expect(h.activate).not.toHaveBeenCalled();
+  expect(h.onAction).not.toHaveBeenCalled();
+  await h.press();
+  expect(h.activate).toHaveBeenCalledOnce();
+  expect(h.onAction).toHaveBeenCalledOnce();
+  await h.press();
+  expect(h.onAction).toHaveBeenCalledTimes(2);
+  expect(h.prepareHome).toHaveBeenCalledTimes(3);
 });

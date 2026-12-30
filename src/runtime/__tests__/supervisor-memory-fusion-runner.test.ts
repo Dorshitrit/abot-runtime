@@ -24,21 +24,36 @@ function afterChildCalls(f: ReturnType<typeof createSupervisorMemoryFusionFixtur
   return calls.slice(start);
 }
 
-test("after a real child return, one routing/memory JSON call and one RAW call finish the request", async () => {
-  const f = createSupervisorMemoryFusionFixture();
-  const result = await runRequestRunner(f.request);
-  expect(result.output).toBe(RAW_ANSWER);
+function expectRecheckedRouting(f: ReturnType<typeof createSupervisorMemoryFusionFixture>, format: string, separate = false) {
   const calls = afterChildCalls(f);
   expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
-    "supervisor_decision_with_memory_candidates", "supervisor.response",
+    format, format, ...(separate ? ["supervisor_memory_candidates"] : []), "supervisor.response",
   ]);
-  expect(calls[1]).not.toHaveProperty("format");
-  expect(memoryFusionCapsules(calls[0]!, "runtime_child_result")).toMatchObject([{ summary: CHILD_FACT }]);
-  expect(memoryFusionCapsules(calls[1]!, "runtime_child_result")).toMatchObject([{ summary: CHILD_FACT }]);
+  const [initial, recheck] = calls;
+  expect(recheck!.format).toEqual(initial!.format);
+  expect(memoryFusionCapsules(recheck!, "conversation_memory_authoring_reference_v1"))
+    .toEqual(memoryFusionCapsules(initial!, "conversation_memory_authoring_reference_v1"));
+  for (const input of calls.slice(0, 2))
+    expect(memoryFusionCapsules(input, "runtime_child_result")).toMatchObject([{ summary: CHILD_FACT }]);
+  return calls;
+}
+
+test("after a tool-free child return, the routing recheck supplies the only accepted memory candidates before RAW", async () => {
+  let proposals = 0;
+  const f = createSupervisorMemoryFusionFixture({
+    candidates: () => [++proposals === 1 ? { ...MEMORY_PROPOSAL, content: "Discarded candidate." } : MEMORY_PROPOSAL],
+  });
+  const result = await runRequestRunner(f.request);
+  expect(result.output).toBe(RAW_ANSWER);
+  const calls = expectRecheckedRouting(f, "supervisor_decision_with_memory_candidates");
+  expect(proposals).toBe(2);
+  expect(calls[2]).not.toHaveProperty("format");
+  expect(memoryFusionCapsules(calls[2]!, "runtime_child_result")).toMatchObject([{ summary: CHILD_FACT }]);
+  expect(JSON.stringify(calls.slice(1))).not.toContain("Discarded candidate.");
   expect(f.invoke.mock.calls.filter(([input]) => memoryFusionFormat(input) === "supervisor_memory_candidates")).toEqual([]);
   expect(f.invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
     "supervisor.decision", "supervisor.decision", "worker.decision", "worker.result",
-    "supervisor.decision", "supervisor.response",
+    "supervisor.decision", "supervisor.decision", "supervisor.response",
   ]);
   expect(f.prepare).toHaveBeenCalledTimes(2);
   expect(result.memoryCandidates).toMatchObject([{
@@ -73,9 +88,7 @@ test("different response calibration preserves separate memory authoring without
   } });
   const result = await runRequestRunner(request);
   expect(result.output).toBe(RAW_ANSWER);
-  expect(afterChildCalls(f).map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
-    "supervisor_decision", "supervisor_memory_candidates", "supervisor.response",
-  ]);
+  expectRecheckedRouting(f, "supervisor_decision", true);
   expect(result.memoryCandidates).toHaveLength(1);
   expect(f.prepare).toHaveBeenCalledOnce();
 });
@@ -84,7 +97,7 @@ test("malformed fused candidates neither trigger a routing repair nor a separate
   const f = createSupervisorMemoryFusionFixture({ candidates: "invalid-candidate-channel" });
   const result = await runRequestRunner(f.request);
   expect(result).toEqual({ output: RAW_ANSWER });
-  expect(afterChildCalls(f)).toHaveLength(2);
+  expectRecheckedRouting(f, "supervisor_decision_with_memory_candidates");
   expect(f.prepare).toHaveBeenCalledTimes(2);
   scheduleFinalResponseMemory({ service: f.memory, candidates: result.memoryCandidates,
     requestId: f.request.requestId, sessionId: f.request.sessionId });
@@ -127,9 +140,7 @@ test("unavailable knowledge preparation stays secondary and RAW completes withou
   const f = createSupervisorMemoryFusionFixture();
   f.prepare.mockRejectedValue(new Error("knowledge temporarily unavailable"));
   expect(await runRequestRunner(f.request)).toEqual({ output: RAW_ANSWER });
-  expect(afterChildCalls(f).map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
-    "supervisor_decision", "supervisor.response",
-  ]);
+  expectRecheckedRouting(f, "supervisor_decision");
   expect(f.memory.scheduleCandidates).not.toHaveBeenCalled();
 });
 
@@ -150,9 +161,7 @@ test("a fused envelope above the measured hard limit defers invocation and prese
   expect(result.memoryCandidates).toHaveLength(1);
   expect(countInputTokens.mock.calls.some(([input]) =>
     typeof input.format === "object" && input.format?.name === "supervisor_decision_with_memory_candidates")).toBe(true);
-  expect(afterChildCalls(f).map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
-    "supervisor_decision", "supervisor_memory_candidates", "supervisor.response",
-  ]);
+  expectRecheckedRouting(f, "supervisor_decision", true);
   for (const input of afterChildCalls(f))
     expect(memoryFusionCapsules(input, "runtime_child_result")).toMatchObject([{ summary: CHILD_FACT }]);
   expect(f.invoke.mock.calls.some(([input]) => memoryFusionFormat(input) === "supervisor_decision_with_memory_candidates")).toBe(false);
@@ -237,19 +246,18 @@ test("different configured guidance stays scoped to memory during fusion and rem
     },
   } });
   expect((await runRequestRunner(request)).output).toBe(RAW_ANSWER);
-  const calls = afterChildCalls(f);
-  expect(calls.map(input => memoryFusionFormat(input) ?? input.modelStep)).toEqual([
-    "supervisor_decision_with_memory_candidates", "supervisor.response",
-  ]);
-  const routingText = (calls[0]!.messages as readonly ChatMessage[]).map(message => message.content).join("\n");
-  const responseText = (calls[1]!.messages as readonly ChatMessage[]).map(message => message.content).join("\n");
+  const calls = expectRecheckedRouting(f, "supervisor_decision_with_memory_candidates");
+  const responseText = (calls[2]!.messages as readonly ChatMessage[]).map(message => message.content).join("\n");
   const scopedGuidance = buildSupervisorMemoryConfiguredGuidance(request)!;
-  expect(routingText.split(scopedGuidance)).toHaveLength(2);
-  expect(routingText.split(responseContent)).toHaveLength(2);
-  expect(routingText).toContain(decisionContent);
+  for (const call of calls.slice(0, 2)) {
+    const routingText = (call.messages as readonly ChatMessage[]).map(message => message.content).join("\n");
+    expect(routingText.split(scopedGuidance)).toHaveLength(2);
+    expect(routingText.split(responseContent)).toHaveLength(2);
+    expect(routingText).toContain(decisionContent);
+  }
   expect(responseText.split(responseContent)).toHaveLength(2);
   expect(responseText).not.toContain(scopedGuidance);
   expect(responseText).not.toContain(decisionContent);
   expect(responseText).not.toContain("conversation_memory_authoring_reference_v1");
-  expect(calls[1]).not.toHaveProperty("format");
+  expect(calls[2]).not.toHaveProperty("format");
 });

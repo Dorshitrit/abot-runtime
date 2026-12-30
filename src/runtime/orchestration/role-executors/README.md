@@ -30,12 +30,14 @@ provider/transport failures, output truncation, and local model-step timeouts
 bound to the active child step are contained around the active executor call.
 They return a passive failed result to the exact caller through the existing
 terminal normalization and child-return transaction.
-Planner and Worker failures retain runtime-issued work receipts; an invalid
-Reviewer output does not acquire a review verdict. Existing model repair
-budgets are unchanged. A Worker retries a local `capability.controls` timeout
-once before returning an exhausted timeout to its caller. Advisory `planner.graph` and `auditor.decision` failures bind to
-their canonical Planner and Reviewer calls. Request cancellation and the
-request-wide deadline retain priority over a local step timeout.
+SUPER registers only the Worker executor. Failed Workers retain runtime-issued
+work receipts. The ledger still validates historical Planner and Reviewer
+receipts. A Worker retries a local
+`capability.controls` timeout once before returning an exhausted timeout to
+its caller. EA binds advisory `planner.graph` and `auditor.decision` failures
+to the canonical Planner and Reviewer role IDs. Invalid Auditor output cannot
+establish a review verdict. Request cancellation and the request-wide
+deadline retain priority over a local step timeout.
 Gateway invocation failures are typed at their transport boundary and bound to
 the actual model step, without interpreting error text or accepting partial
 output. Existing step-failure diagnostics retain a bounded, privacy-aware error.

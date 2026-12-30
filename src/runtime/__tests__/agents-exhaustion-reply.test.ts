@@ -14,7 +14,7 @@ async function exhaust() {
     choose: state => state.attempts.length ? returnedWorkDecision("continue_session") : applicationPlan("start_session"),
     run: async () => ({...completedAgentWork, output: "Recorded observation " + (++attempt)}),
   });
-  await f.app.send("agent-a", {messageId: "request", text: "Check the available observations", intent: "task"});
+  await f.app.send("agent-a", {messageId: "request", text: "Check the available observations", intent: "task", limits: agentMissionLimits()});
   await f.app.whenIdle();
   const state = await f.store.read();
   return {f, state, mission: state.missions[0]!, message: state.messages.at(-1)!};
@@ -38,8 +38,8 @@ test("a hard cutoff atomically publishes the cause and same-mission partials wit
 });
 
 for (const policy of ["execution-agent-v1", "supervisor-worker-v1"] as const) {
-  const beforeDecision = policy === "execution-agent-v1" ? 4 : 5;
-  const beforeAuthor = beforeDecision + (policy === "execution-agent-v1" ? 1 : 2);
+  const beforeDecision = 4;
+  const beforeAuthor = beforeDecision + 1;
   test.each([
     { stage: "selection", maxModelCalls: beforeDecision, output: "Worker: I could not verify shipping.\nThe item is out of stock." },
     { stage: "authoring", maxModelCalls: beforeAuthor, output: "Worker: The available evidence is inconclusive." },

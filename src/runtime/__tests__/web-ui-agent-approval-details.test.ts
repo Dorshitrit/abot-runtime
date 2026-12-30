@@ -53,6 +53,22 @@ describe("Agent approval recorded input details", () => {
     expect(h.node.querySelector("button")).toBeNull();
   });
 
+  test("standard input distinguishes complete, clipped and absent values", () => {
+    const h = fixture();
+    const stdin = " \n<unsafe>שלום</unsafe>\t";
+    h.render([approval({ stdin, stdinTruncated: false })]);
+    expect(h.node.querySelector("pre")?.textContent).toBe(stdin);
+    expect(h.node.textContent).toContain("Prepared standard input" + stdin);
+    expect(h.node.querySelector("unsafe")).toBeNull();
+    h.render([approval({ stdin, stdinTruncated: true })]);
+    expect(h.node.textContent).toContain("Prepared standard input excerpt");
+    h.render([approval({ stdin: "x".repeat(24577), stdinTruncated: false })]);
+    expect(h.node.textContent).toContain("Prepared standard input excerpt");
+    expect(h.node.querySelector("pre")?.textContent).toHaveLength(24576);
+    h.render([approval({ stdin: "", stdinTruncated: false })]);
+    expect(h.node.textContent).not.toContain("standard input");
+  });
+
   test("uses the same declared fields for a non-EXEC tool without exposing opaque parameters", () => {
     const h = fixture();
     const item = approval({ path: "/project/<unsafe>.txt", inputPreview: "<script>text</script>", contentLength: 21 });

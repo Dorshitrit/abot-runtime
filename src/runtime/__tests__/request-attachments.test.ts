@@ -9,7 +9,6 @@ import type {
   ModelGatewayProfileConfig,
 } from "../../model-gateway/types.js";
 import type { RuntimeAttachmentReference } from "../attachments/store.js";
-import { appendRequestAttachmentManifest } from "../orchestration/request/request-attachment-prompt.js";
 import {
   MAX_REQUEST_ATTACHMENTS,
   resolveModelGatewayAttachments,
@@ -259,13 +258,5 @@ describe("request attachment resolution", () => {
         absolutePath,
       }),
     ]);
-    expect(appendRequestAttachmentManifest("Summarize this", handles)).toBe(
-      [
-        "Summarize this",
-        "",
-        "Attached files:",
-        '- id="att-brief" name="brief.pdf" mime="application/pdf" bytes=8',
-      ].join("\n"),
-    );
   });
 });

@@ -51,13 +51,13 @@ async function runSupervisor({ tag, size }: typeof cases[number], route: boolean
   const entry = calls[0]!;
   expect(supervisorFormatName(entry)).toMatch(/^supervisor_fused_entry/);
   const routing = calls.filter(input => supervisorFormatName(input) === "supervisor_fused_routing");
-  expect(routing).toHaveLength(route ? 1 : 0);
+  expect(routing).toHaveLength(route ? 2 : 0);
   const response = calls.filter(input => input.modelStep === "supervisor.response" && !input.format);
   expect(response).toHaveLength(1);
   const phases = calls.map(input =>
     typeof input.format === "object" && input.format ? input.format.name : input.modelStep,
   );
-  return { entry, routing: routing[0], response: response[0]!, records, phases };
+  return { entry, routing, response: response[0]!, records, phases };
 }
 
 function expectPassiveFacts(input: RecallModelInput, records: readonly LongTermMemoryRecord[]) {
@@ -87,8 +87,10 @@ test("a one-character tag change alone does not cost another model call for the 
 
 test.each(cases)("SUPER routing offers recall and retains both facts through the answer ($size chars)", async row => {
   const { routing, response, records } = await runSupervisor(row, true);
-  expect(JSON.stringify(routing!.format)).toContain('"recall_memory"');
-  expectPassiveFacts(routing!, records);
+  for (const input of routing) {
+    expect(JSON.stringify(input.format)).toContain('"recall_memory"');
+    expectPassiveFacts(input, records);
+  }
   expectPassiveFacts(response, records);
 });
 

@@ -102,8 +102,6 @@ test.each([
       }
       if (
         [
-          "planner.decision",
-          "reviewer.decision",
           "supervisor.decision",
           "supervisor.response",
         ].includes(call.step)
@@ -116,7 +114,7 @@ test.each([
       "capability.controls:warning",
       "worker.decision:intervention",
     ]);
-    const handoff = f.calls.filter(({ step }) => step === "planner.decision")
+    const handoff = f.calls.filter(({ step }) => step === "supervisor.decision")
       .flatMap(({ messages }) => messages).flatMap(({ content }) => {
         try { const capsule = JSON.parse(content); return capsule.kind === "runtime_child_result" ? [capsule] : []; }
         catch { return []; }
@@ -152,15 +150,11 @@ test.each([
     expect(chain).toEqual([
       "supervisor.decision",
       "supervisor.decision",
-      "planner.decision",
       "worker.decision",
       "worker.decision",
       "worker.decision",
       "worker.decision",
       "worker.decision",
-      "planner.decision",
-      "supervisor.decision",
-      "reviewer.decision",
       "supervisor.decision",
       "supervisor.response",
     ]);
@@ -172,11 +166,8 @@ test.each([
       "supervisor_fused_entry",
       "supervisor_fused_routing",
     ]);
-    expect(
-      f.calls
-        .find(({ step }) => step === "reviewer.decision")!
-        .messages.map(({ content }) => content)
-        .join("\n"),
-    ).toContain("report.txt");
+    for (const call of f.calls.slice(-2)) {
+      expect(JSON.stringify(call.messages)).toContain(STAGED_FACT);
+    }
   },
 );

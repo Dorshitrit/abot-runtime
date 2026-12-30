@@ -122,6 +122,9 @@ export function projectManifestRuntimeContract(
             ...(operation.selectionControlIds
               ? { selectionControlIds: operation.selectionControlIds }
               : {}),
+            ...(operation.repairControlIds
+              ? { repairControlIds: operation.repairControlIds }
+              : {}),
             approval: operation.approval,
             ...(operation.fixedParams
               ? { fixedParams: operation.fixedParams }

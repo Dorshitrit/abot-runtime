@@ -41,7 +41,7 @@ const WORKER_CALL: RoleCallFrame = Object.freeze({
   parentCallId: "call-1",
   roleId: "worker",
   depth: 1,
-  objective: "Inspect current system state.",
+  objective: "Inspect current fixture state.",
   dependencyResultRefs: [],
   status: "active",
   childCallIds: Object.freeze([]),
@@ -232,7 +232,7 @@ describe("registered ordinary tool Worker capability provider", () => {
   test("projects every configured operation and executes one through the selected request registry", async () => {
     const selected = operation();
     const unselected = operation({
-      operationId: "inspect_disk_state_for_path",
+      operationId: "inspect_fixture_path",
       properties: {
         path: { type: "string", minLength: 1, maxLength: 4_096 },
       },
@@ -247,10 +247,10 @@ describe("registered ordinary tool Worker capability provider", () => {
       ...state,
       adapterMarker: "prepared",
     }));
-    const probe = registration("system_probe", [selected, unselected]);
-    probe.definition.developmentRoles = ["inspect", "verify"];
+    const reader = registration("fixture_reader", [selected, unselected]);
+    reader.definition.developmentRoles = ["inspect", "verify"];
     const registry = createRegistry({
-      registrations: [probe],
+      registrations: [reader],
       execute,
       prepareSharedState,
     });
@@ -275,8 +275,8 @@ describe("registered ordinary tool Worker capability provider", () => {
     expect(getRequestToolRegistry).toHaveBeenCalledOnce();
     expect(prepareSharedState).not.toHaveBeenCalled();
     expect(descriptors.map(({ capabilityId }) => capabilityId)).toEqual([
-      "inspect_system_state",
-      "inspect_disk_state_for_path",
+      "inspect_fixture_state",
+      "inspect_fixture_path",
     ]);
     expect(Object.isFrozen(descriptors)).toBe(true);
     const adapters = provider.getAdapters();
@@ -284,14 +284,14 @@ describe("registered ordinary tool Worker capability provider", () => {
     expect(getRequestToolRegistry).toHaveBeenCalledOnce();
     expect(prepareSharedState).toHaveBeenCalledOnce();
     expect(adapters.map(({ descriptor }) => descriptor.capabilityId)).toEqual([
-      "inspect_system_state",
-      "inspect_disk_state_for_path",
+      "inspect_fixture_state",
+      "inspect_fixture_path",
     ]);
     expect(adapters[0]).toEqual(
       expect.objectContaining({
         descriptor: {
-          capabilityId: "inspect_system_state",
-          summary: "Inspect current system state.",
+          capabilityId: "inspect_fixture_state",
+          summary: "Inspect current fixture state.",
           effect: "observation",
           catalogGroups: ["other"],
           controls: {
@@ -325,7 +325,7 @@ describe("registered ordinary tool Worker capability provider", () => {
       ),
     );
     expect(execute).toHaveBeenCalledExactlyOnceWith(
-      { tool: "system_probe", params: {} },
+      { tool: "fixture_reader", params: {} },
       expect.objectContaining({
         abortSignal: expect.any(AbortSignal),
         sharedState: {
@@ -1120,7 +1120,7 @@ describe("registered ordinary tool Worker capability provider", () => {
         executionId: "capability-execution-1",
         callId: resumedCall.callId,
         invocationAttempt: 1,
-        capabilityId: "inspect_system_state",
+        capabilityId: "inspect_fixture_state",
         declaredEffect: "observation" as const,
         outcome: "succeeded" as const,
         summary: "Observed total memory: 31.2 GiB.",
@@ -2748,13 +2748,13 @@ describe("registered ordinary tool Worker capability provider", () => {
 
   test("carries one canonical observation from ledger through binding and adapter into payload author", async () => {
     const observationSummary =
-      "System probe summary:\nmemory_used: 1.4 GiB / 29.4 GiB\ndisk_used: 175.9 GiB / 1006.9 GiB";
+      "Fixture summary:\nitems_processed: 14 / 29\nitems_archived: 7 / 14";
     const author = vi.fn<WorkerCapabilityPayloadAuthor["author"]>(async () => ({
       status: "authored" as const,
       body: "Grounded report body.\n",
     }));
     const observationToolResult = executionResult({
-      tool: "system_probe",
+      tool: "fixture_reader",
       content: observationSummary,
       data: { currentStateEvidence: true },
     });
@@ -2764,13 +2764,13 @@ describe("registered ordinary tool Worker capability provider", () => {
       data: { mutationEvidence: true },
     });
     const execute = vi.fn(async (call: { tool: string }) =>
-      call.tool === "system_probe" ? observationToolResult : writerToolResult,
+      call.tool === "fixture_reader" ? observationToolResult : writerToolResult,
     );
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
           registrations: [
-            registration("system_probe", [operation()]),
+            registration("fixture_reader", [operation()]),
             registration("fake_writer", [
               operation({
                 operationId: "write_test_artifact",
@@ -2847,7 +2847,7 @@ describe("registered ordinary tool Worker capability provider", () => {
       adapters: provider.getAdapters(),
     });
     await firstBinding.execute({
-      capabilityId: "inspect_system_state",
+      capabilityId: "inspect_fixture_state",
       intent: "Inspect the exact current state.",
       controls: {},
     });
@@ -2885,7 +2885,7 @@ describe("registered ordinary tool Worker capability provider", () => {
         executionId: "capability-execution-1",
         callId: firstCall.callId,
         invocationAttempt: 1,
-        capabilityId: "inspect_system_state",
+        capabilityId: "inspect_fixture_state",
         declaredEffect: "observation",
         outcome: "succeeded",
         adapterResult: {
@@ -3077,7 +3077,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => executionResult()),
         }),
       requestId: "request-no-payload",
@@ -3108,7 +3108,7 @@ describe("registered ordinary tool Worker capability provider", () => {
       getRequestToolRegistry: () =>
         createRegistry({
           registrations: [
-            registration("system_probe", [operation({ approval: "always" })]),
+            registration("fixture_reader", [operation({ approval: "always" })]),
           ],
           execute,
         }),
@@ -3156,13 +3156,13 @@ describe("registered ordinary tool Worker capability provider", () => {
       content: "Partial state.",
       producedNewInformation: data !== undefined,
       error: "System inspection failed.",
-      errorCode: "system_probe_failed",
+      errorCode: "fixture_reader_failed",
       ...(data ? { data } : {}),
     });
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => toolResult),
         }),
       requestId: "request-failure",
@@ -3196,7 +3196,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => toolResult),
         }),
       requestId: "request-empty-output",
@@ -3340,15 +3340,15 @@ describe("registered ordinary tool Worker capability provider", () => {
     {
       label: "ambiguous operation",
       registrations: [
-        registration("system_probe_a", [operation()]),
-        registration("system_probe_b", [operation()]),
+        registration("fixture_reader_a", [operation()]),
+        registration("fixture_reader_b", [operation()]),
       ],
       issueCode: "operation_ambiguous",
     },
     {
       label: "raw payload",
       registrations: [
-        registration("system_probe", [
+        registration("fixture_reader", [
           operation({
             payload: {
               kind: "raw_text",
@@ -3469,7 +3469,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => ({
             ...executionResult(),
             ok: "yes",
@@ -3518,7 +3518,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => toolResult),
         }),
       requestId: "request-large-observation",
@@ -3564,7 +3564,7 @@ describe("registered ordinary tool Worker capability provider", () => {
       getRequestToolRegistry: () =>
         createRegistry({
           registrations: [
-            registration("system_probe", [
+            registration("fixture_reader", [
               operation({
                 operationId: "inspect_authored_system_view",
                 payload: {
@@ -3606,7 +3606,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     expect(author).toHaveBeenCalledOnce();
     expect(execute).toHaveBeenCalledExactlyOnceWith(
       {
-        tool: "system_probe",
+        tool: "fixture_reader",
         params: { query: authoredQuery },
       },
       expect.any(Object),
@@ -3624,7 +3624,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => toolResult),
         }),
       requestId: "request-direct-exact-output",
@@ -3658,7 +3658,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => toolResult),
         }),
       requestId: "request-direct-exact-failure",
@@ -3697,7 +3697,7 @@ describe("registered ordinary tool Worker capability provider", () => {
     const provider = createRegisteredToolWorkerCapabilityProvider<TestContext>({
       getRequestToolRegistry: () =>
         createRegistry({
-          registrations: [registration("system_probe", [operation()])],
+          registrations: [registration("fixture_reader", [operation()])],
           execute: vi.fn(async () => toolResult),
         }),
       requestId: "request-oversized-output",
@@ -3752,7 +3752,7 @@ describe("registered ordinary tool Worker capability provider", () => {
       createRegisteredToolWorkerCapabilityProvider<TestContext>({
         getRequestToolRegistry: () =>
           createRegistry({
-            registrations: [registration("system_probe", [operation()])],
+            registrations: [registration("fixture_reader", [operation()])],
             execute: vi.fn(async () =>
               executionResult({ content: outputSecret }),
             ),
@@ -3776,7 +3776,7 @@ describe("registered ordinary tool Worker capability provider", () => {
       createRegisteredToolWorkerCapabilityProvider<TestContext>({
         getRequestToolRegistry: () =>
           createRegistry({
-            registrations: [registration("system_probe", [operation()])],
+            registrations: [registration("fixture_reader", [operation()])],
             execute: vi.fn(async () => {
               throw new Error(errorSecret);
             }),
@@ -3821,7 +3821,7 @@ describe("registered ordinary tool Worker capability provider", () => {
         expect.objectContaining({
           event: "adapter.execution_started",
           requestId: "request-logging",
-          operationId: "inspect_system_state",
+          operationId: "inspect_fixture_state",
           callId: WORKER_CALL.callId,
           invocationAttempt: 1,
           intentLength: intentSecret.length,
@@ -4056,8 +4056,8 @@ function operation(
   } = overrides;
   void _ignoredInput;
   return {
-    operationId: "inspect_system_state",
-    summary: "Inspect current system state.",
+    operationId: "inspect_fixture_state",
+    summary: "Inspect current fixture state.",
     input: {
       type: "object",
       additionalProperties: false,
@@ -4075,8 +4075,8 @@ function executionResult(
 ): ToolExecutionResult {
   return {
     ok: true,
-    tool: "system_probe",
-    content: "Current system state.",
+    tool: "fixture_reader",
+    content: "Current fixture state.",
     producedNewInformation: true,
     ...overrides,
   };

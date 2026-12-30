@@ -9,25 +9,50 @@ import { superviseLinuxChild } from "../command-sandbox/linux/supervise.js";
 vi.mock("../command-sandbox/linux/namespace.js", () => ({ pinNamespace: vi.fn(), waitForNamespaceExit: vi.fn() }));
 beforeEach(() => { vi.resetAllMocks(); });
 
-function fixture() {
+function fixture(input?: string) {
+  const stdin = new PassThrough();
   const status = new PassThrough(), marker = new PassThrough(), gate = new PassThrough();
   const stdout = new PassThrough(), stderr = new PassThrough();
-  const monitor = Object.assign(new EventEmitter(), { pid: 401, stdout, stderr, kill: vi.fn(),
-    stdio: [null, stdout, stderr, null, status, marker, gate] });
+  const monitor = Object.assign(new EventEmitter(), { pid: 401, stdin, stdout, stderr, kill: vi.fn(),
+    stdio: [stdin, stdout, stderr, null, status, marker, gate] });
   const clean = vi.fn(async () => {}), slice = "/abot-sandbox.slice/run-test.scope";
   const pin = { close: vi.fn(async () => {}) } as unknown as FileHandle;
   vi.mocked(pinNamespace).mockResolvedValue(pin);
-  const startup = superviseLinuxChild(monitor as unknown as ChildProcess, Date.now() + 10_000, undefined, slice, clean);
+  const startup = superviseLinuxChild(monitor as unknown as ChildProcess, Date.now() + 10_000, undefined, slice, clean, input);
   const gateReceived = new Promise<string>(resolve => gate.once("data", (data: Buffer) => resolve(data.toString())));
   async function ready() {
     status.write('{"child-pid":402}\n');
     expect(await gateReceived).toBe("run\n");
     expect(pinNamespace).toHaveBeenCalledWith(402, 401, slice);
+    expect(stdin.writableEnded).toBe(false);
+    expect(stdin.readableLength).toBe(0);
     marker.write("R");
     return startup;
   }
   return { monitor, clean, status, marker, ready, startup, pin, stdout, stderr };
 }
+
+test.each(["", " \tשלום 🌍\n$(date)\r\n"])("delivers exact bytes and EOF only after admission", async input => {
+  const f = fixture(input);
+  const child = await f.ready();
+  const {stdin} = f.monitor;
+  expect(stdin.writableEnded).toBe(true);
+  expect(stdin.read() ?? Buffer.alloc(0)).toEqual(Buffer.from(input));
+  stdin.emit("error", Object.assign(new Error("closed"), {code: "EPIPE"}));
+  expect(f.monitor.kill).not.toHaveBeenCalled();
+  f.status.write('{"exit-code":0}\n');
+  f.monitor.emit("close", 0, null);
+  await expect(child.completion).resolves.toEqual({exitCode: 0});
+});
+
+test("fails the command on an unexpected stdin write error", async () => {
+  const f = fixture("input");
+  const child = await f.ready();
+  f.monitor.stdin.emit("error", Object.assign(new Error("write failed"), {code: "EIO"}));
+  expect(f.monitor.kill).toHaveBeenCalledWith("SIGKILL");
+  f.monitor.emit("close", null, "SIGKILL");
+  await expect(child.completion).rejects.toThrow("sandbox_linux_stdin_failed");
+});
 
 test("requires pinned membership before startup and accepts an independently authenticated non-zero exit", async () => {
   const f = fixture();

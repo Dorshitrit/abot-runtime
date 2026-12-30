@@ -18,12 +18,12 @@ function plugin(executionPolicies?: string[]) {
 }
 
 test("catalog exposes declared execution policies without altering global selection", () => {
-  const pluginRoot = join(process.cwd(), "plugins", "system-probe");
+  const pluginRoot = join(process.cwd(), "plugins", "local-search");
   const manifestPath = join(pluginRoot, "plugin.json");
   const source = JSON.parse(readFileSync(manifestPath, "utf8"));
   delete source.extensions[ABOT_RUNTIME_EXTENSION].executionPolicies;
   const manifest = { pluginRoot, manifestPath, manifest: source as AgentPluginManifest };
-  const config = { enabled: true, allow: ["*"], deny: ["system-probe"] };
+  const config = { enabled: true, allow: ["*"], deny: ["local-search"] };
   const original = structuredClone(config);
   const baseline = projectPluginSnapshot([manifest], config);
   source.extensions[ABOT_RUNTIME_EXTENSION].executionPolicies = ["execution-agent-v1"];

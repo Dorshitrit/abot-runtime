@@ -6,7 +6,7 @@ import { createConfirmationDialog } from "../confirmation-dialog.js";
 import { escapeHtml as html, escapeAttribute as attr } from "../../lib/text-format.js";
 import { renderAgentSessionPreview } from "./session-preview.js";
 import { createAgentTimeline } from "./conversation-timeline.js";
-import { agentSessionPage, renderAgentConversation, renderTaskControls, renderAgentApprovals, renderAgentTaskState, renderAgentSessions } from "./conversation.js";
+import { agentSessionPage, renderAgentStop, renderAgentConversation, renderTaskControls, renderAgentApprovals, renderAgentTaskState, renderAgentSessions } from "./conversation.js";
 import { isPausedAgentTask, pausedAgentChatBlock } from "./recovery.js";
 import { renderAgentOnboarding } from "./onboarding.js";
 
@@ -22,11 +22,11 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
     <section class="agents-archive" data-agents-archive hidden role="dialog" aria-modal="true" aria-label="Archived agents"><header><h2>Archived agents</h2><button type="button" class="agents-close" data-agents-action="close-archived" aria-label="Close archived agents">×</button></header><div data-agent-archive-list></div><p class="agents-error" data-agent-delete-status role="status"></p></section>
   `;
   let currentChat = null;
-  const query = (selector) => currentChat?.querySelector(selector) || root.querySelector(selector);
+  const barRoot = root.querySelector("[data-agents-bar]");
+  const query = selector => currentChat?.querySelector(selector) || root.querySelector(selector) || barRoot.querySelector(selector);
   const dashboard = root.closest(".home-workspace-content");
   const windows = new Map();
   let serial = 0;
-  const barRoot = query("[data-agents-bar]");
   const bar = createAgentHomeBar({ root: barRoot, viewport, documentRoot });
   const windowLayer = query(".agents-window-layer");
   const placement = createConversationWindows({ root, layer: windowLayer, windows, viewport, anchorFor: bar.anchorFor });
@@ -177,7 +177,7 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
     const archive = query("[data-agents-archive]");
     const blocked = modalOpen || !archive.hidden;
     if (blocked) bar.dismiss();
-    barRoot.inert = blocked;
+    barRoot.inert = active && blocked;
     windowLayer.inert = blocked;
     const changed = backdrop.hidden === blocked;
     backdrop.hidden = !blocked;
@@ -213,15 +213,25 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
     updateMarkup("[data-agent-portrait]", renderAgentPortrait(agent));
   }
   function renderDetail(value) {
+    const following = timeline.followsLatest();
     updateComposerState(value);
     updateIdentity(value.agent);
+    const stop = renderAgentStop(value);
+    updateMarkup("[data-agents-stop]", stop);
+    query("[data-agents-stop]").hidden = !stop;
+    chat.dataset.workStatus = value.status || "idle";
     query("[data-agents-chat-status]").textContent = value.status === "idle" ? "Ready" : agentStatusLabel({ ...value.agent, workStatus: value.status });
-    timeline.render(value.messages, value.updates);
     updateMarkup("[data-agents-approvals]", renderAgentApprovals(value.approvals));
     renderApprovalDetails(query("[data-agents-approvals]"), value.approvals);
     updateMarkup("[data-agents-task-state]", renderAgentTaskState(value));
     updateMarkup("[data-agents-task-controls]", renderTaskControls(value));
     renderSessionIndex(value);
+    // Let the task and approval panels take their space before scrolling to the latest update.
+    timeline.render(value.messages, value.updates, value.agent.definition.name, following, {
+      greeting: value.agent.setupGreeting,
+      receivedDelegations: value.receivedDelegations,
+      activeMissionId: value.mission?.status === "active" ? value.mission.id : undefined,
+    });
   }
   function isAttended() {
     if (!selected || chat.hidden || windowLayer.inert || manage.open || !inspector.hidden || bar.isOpen()) return false;
@@ -232,7 +242,7 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
   emptyContext = snapshot();
   const api = {
     root, dashboard, query, renderCatalog, renderDetail, turnSessionPage, select: activateWindow, closeManage, isAttended,
-    hover: bar.hover, hideHover: bar.hideHover, dismissBar: bar.dismiss,
+    barRoot, refreshBar() { bar.renderCatalog(catalog); placement.layout(); }, dismissBar: bar.dismiss,
     closeWindow, resetWindows, raiseWindow: raise,
     forWindow(id) {
       const invoke = (name, ...args) => withWindow(id, () => api[name](...args));

@@ -1,5 +1,3 @@
-import { AGENT_BUDGETS, agentDraftLimits, invalidAgentBudget } from "./agent-budgets.js";
-export { AGENT_BUDGETS, AGENT_LIMIT_FIELDS, agentDraftLimits } from "./agent-budgets.js";
 export const AGENT_COLORS = Object.freeze({ blue: "#7aaee7", sand: "#dcb37b", mint: "#7dc1aa", lilac: "#ae98cd", ivory: "#d3d9cd" });
 export const AGENT_FOCUS = Object.freeze({
   research: { label: "Research & explain", hint: "Find, compare, make sense", name: "Scout" },
@@ -14,7 +12,13 @@ export const AGENT_STYLES = Object.freeze({ concise: { label: "Concise" }, balan
 export const AGENT_ASKS = Object.freeze({ unclear: "An unclear goal", tradeoffs: "Meaningful tradeoffs", direction: "A change of direction" });
 export const AGENT_UPDATES = Object.freeze({ needed: { label: "When I’m needed" }, milestones: { label: "Key milestones" }, brief: { label: "Brief progress updates" } });
 export function emptyAgentDraft() {
-  return { role: "", outputs: [], style: "balanced", asks: ["unclear", "tradeoffs"], updates: "needed", custom: "", notes: "", name: "", modelProfileId: "", color: "blue", budget: "", limits: {}, toolPermissionMode: "ask" };
+  return { role: "", outputs: [], style: "balanced", asks: ["unclear", "tradeoffs"], updates: "needed", custom: "", notes: "", name: "", modelProfileId: "", color: "blue", toolPermissionMode: "ask", projectId: "" };
+}
+// Older drafts can contain retired fields. Restore only current authoring choices.
+export function restoreAgentDraft(saved, initial = emptyAgentDraft()) {
+  const draft = structuredClone(initial);
+  for (const key of Object.keys(draft)) if (Object.hasOwn(saved, key)) draft[key] = saved[key];
+  return draft;
 }
 export function validateAgentDraft(draft, step, models = []) {
   if (step === 0 && !AGENT_FOCUS[draft.role]) return "Choose a focus to get started.";
@@ -23,31 +27,24 @@ export function validateAgentDraft(draft, step, models = []) {
   if (step !== 3) return "";
   if (!draft.name.trim()) return "Give your agent a name.";
   if (!models.some((model) => model.id === draft.modelProfileId)) return "Choose an available model.";
-  if (!Object.hasOwn(AGENT_BUDGETS, draft.budget)) return "Choose a task budget. No work starts without your choice.";
-  if (invalidAgentBudget(draft)) return "Enter whole numbers for all five task limits.";
   return "";
 }
-export function agentDraftAuthoring(draft) {
-  const onboarding = Object.fromEntries(["role", "outputs", "style", "asks", "updates", "custom", "notes", "color", "budget"].map(key => [key, draft[key]]));
-  return { name: draft.name, icon: `pebbles-${draft.color}`, modelProfileId: draft.modelProfileId, toolPermissionMode: draft.toolPermissionMode,
-    onboarding, ...(draft.budget === "custom" && !invalidAgentBudget(draft) ? { limits: agentDraftLimits(draft) } : {}) };
+export function agentDraftAuthoring(draft, initial) {
+  const onboarding = Object.fromEntries(["role", "outputs", "style", "asks", "updates", "custom", "notes", "color"].map(key => [key, draft[key]]));
+  const project = (draft.projectId ?? "") === (initial?.projectId ?? "") ? {} : { projectId: draft.projectId || null };
+  return { name: draft.name, icon: `pebbles-${draft.color}`, modelProfileId: draft.modelProfileId, toolPermissionMode: draft.toolPermissionMode, onboarding, ...project };
 }
 export function agentDraftFromDetail(detail) {
   const definition = detail.agent.definition;
-  const draft = { ...emptyAgentDraft(), ...(definition.onboarding || detail.onboarding || detail.settings?.onboarding || {}), name: definition.name, modelProfileId: definition.modelProfileId, toolPermissionMode: definition.toolPermissionMode };
+  const draft = restoreAgentDraft({ ...(definition.onboarding || detail.onboarding || detail.settings?.onboarding || {}), name: definition.name, modelProfileId: definition.modelProfileId, toolPermissionMode: definition.toolPermissionMode });
+  draft.projectId = definition.projectId ?? "";
   draft.color = Object.hasOwn(AGENT_COLORS, String(definition.icon).replace("pebbles-", "")) ? definition.icon.replace("pebbles-", "") : "mint";
   if (!draft.role) { draft.role = "custom"; draft.custom = definition.basePrompt; }
   if (!draft.outputs.length) draft.outputs = ["recommendations"];
-  const limits = detail.limits ?? definition.defaultLimits ?? detail.settings?.limits;
-  if (limits) {
-    draft.budget = draft.budget || "custom";
-    draft.limits = { ...limits };
-    draft.budgetPresetVersion = 2;
-  }
   return draft;
 }
 
-// A saved raw prompt may exceed the onboarding focus field. An identity or budget edit
+// A saved raw prompt may exceed the onboarding focus field. An identity edit
 // can still submit the existing raw definition without storing the prompt as a focus.
 export function unchangedLongManualPrompt(initial, draft, definition) {
   if (!initial || definition?.onboarding || !(definition?.basePrompt.length > 2000)) return null;

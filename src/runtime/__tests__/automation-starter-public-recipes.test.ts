@@ -63,7 +63,6 @@ const EXPECTED_PUBLIC_RECIPE_IDS = [
   "document-comparison",
   "json-review",
   "local-search-brief",
-  "machine-health",
   "project-map",
   "research-studio",
   "source-comparison",
@@ -103,7 +102,7 @@ describe("public Studio starter recipes", () => {
 
   test("the bundled catalog hides recipes missing a compatible operation without substituting exec", () => {
     const visible = listAutomationStarters(bundled).map(({ id }) => id).sort();
-    expect(visible).toEqual(["local-search-brief", "machine-health", "source-comparison"]);
+    expect(visible).toEqual(["local-search-brief", "source-comparison"]);
     for (const id of EXPECTED_PUBLIC_RECIPE_IDS.filter((id) => !visible.includes(id))) {
       expect(() => definition(id, bundled)).toThrow("automation_template_unavailable");
     }
@@ -116,11 +115,11 @@ describe("public Studio starter recipes", () => {
       .toEqual(["code-handoff", "json-review", "project-map"]);
   });
 
-  test("offers seven small and three advanced recipes when compatible file providers are installed", () => {
+  test("offers six small and three advanced recipes when compatible file providers are installed", () => {
     const cards = listAutomationStarters(operations);
     expect(cards.map((card) => card.id).sort()).toEqual(EXPECTED_PUBLIC_RECIPE_IDS);
     expect(cards.length).toBeLessThanOrEqual(10);
-    expect(cards.filter((card) => card.level === "starter")).toHaveLength(7);
+    expect(cards.filter((card) => card.level === "starter")).toHaveLength(6);
     expect(cards.filter((card) => card.level === "advanced").map((card) => card.id).sort())
       .toEqual(["document-comparison", "project-map", "research-studio"]);
     for (const card of cards) {
@@ -199,7 +198,7 @@ describe("public Studio starter recipes", () => {
     expect(ids).not.toContain("project-map");
     expect(ids).not.toContain("research-studio");
     expect(ids).toContain("source-comparison");
-    expect(ids).toContain("machine-health");
+    expect(ids).toContain("local-search-brief");
     expect(() => definition("web-research", filtered)).toThrow("automation_template_unavailable");
   });
 
@@ -214,7 +213,7 @@ describe("public Studio starter recipes", () => {
         return { ...operation, approval: "always" };
       });
       expect(() => definition("web-research", changed)).toThrow("automation_template_unavailable");
-      expect(listAutomationStarters(changed).map((card) => card.id)).toContain("machine-health");
+      expect(listAutomationStarters(changed).map((card) => card.id)).toContain("local-search-brief");
     },
   );
 

@@ -7,7 +7,8 @@ import { createRequestWorkerCapabilityPayloadAuthor } from "../request/worker-ca
 import { buildWorkerDecisionInput } from "../steps/worker-decision/input.js";
 import { projectWorkerPayloadDependencyResults } from "../steps/worker-decision/payload-dependency-results.js";
 import { runWorkerResultAuthor } from "../steps/worker-decision/result-author.js";
-import { runPlannerDecision } from "../steps/planner-decision/run.js";
+import { runWorkerDecision } from "../steps/worker-decision/run.js";
+import { workerFusedReply } from "./support/worker-evidence-script.js";
 import { dependencyResultCompactionFixture, DEPENDENCY_BODY_MARKER, UNSELECTED_RESULT_MARKER } from "./support/dependency-result-compaction-fixture.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
@@ -16,14 +17,15 @@ import { DIGEST, FRESH, RAW_REPORT, resultHandoffFixture } from "./support/super
 beforeEach(() => configureDebugLogger({ enabled: false }));
 afterEach(resetDebugLoggerConfig);
 
-test.each([false, true])("a settled Worker passes earlier compact evidence to the Planner and next Worker (restore=%s)", async restore => {
+test.each([false, true])("the Supervisor retains both Workers' assessments and the next Worker reuses the first digest (restore=%s)", async restore => {
   const run = await resultHandoffFixture({ checkpoint: true, restore });
-  expect(run.calls.map(call => call.modelStep)).toEqual(["planner.decision", "worker.decision"]);
+  expect(run.calls.map(call => call.modelStep)).toEqual(["supervisor.decision", "worker.decision"]);
   for (const input of run.calls) {
     const wire = JSON.stringify(input.messages);
-    expect(wire).not.toContain(RAW_REPORT);
+    expect(wire.includes(RAW_REPORT)).toBe(input.modelStep === "supervisor.decision");
     expect(wire.split(DIGEST)).toHaveLength(2);
     expect(wire).toContain(FRESH);
+    expect(wire.includes("SECOND_WORKER_ASSESSMENT")).toBe(input.modelStep === "supervisor.decision");
     expect(wire).toContain(run.first.resultRef);
     expect(wire).toContain(run.second.resultRef);
     expect(run.counts.mock.calls.filter(([measured]) => measured.modelStep === input.modelStep).some(
@@ -34,8 +36,9 @@ test.each([false, true])("a settled Worker passes earlier compact evidence to th
   expect(run.request.contextCompactionStore!.materializeSource(run.source.sourceRef, run.source.sourceFingerprint)).toEqual(run.source);
 });
 
-test.each(["planner.decision", "worker.decision"] as const)("a fresh %s compaction cannot reopen a previously compacted report", async recipient => {
-  const run = await resultHandoffFixture({ checkpoint: true, pressure: recipient, restore: true });
+test("a fresh Worker compaction cannot reopen a previously compacted report", async () => {
+  const recipient = "worker.decision";
+  const run = await resultHandoffFixture({ checkpoint: true, pressure: true, restore: true });
   const compactCalls = run.calls.filter(input => input.modelStep?.startsWith("super.compact."));
   expect(compactCalls.length).toBeGreaterThan(0);
   const compactionWire = JSON.stringify(compactCalls.map(input => input.messages));
@@ -48,44 +51,46 @@ test.each(["planner.decision", "worker.decision"] as const)("a fresh %s compacti
   expect(run.request.contextCompactionStore!.materializeSource(run.source.sourceRef, run.source.sourceFingerprint)).toEqual(run.source);
 });
 
-test("an earlier Worker report without a matching digest remains available to both recipients", async () => {
+test("both recipients retain original observations when the earlier report lacks a matching digest", async () => {
   const run = await resultHandoffFixture({ checkpoint: false, restore: true });
-  expect(run.calls.map(call => call.modelStep)).toEqual(["planner.decision", "worker.decision"]);
+  expect(run.calls.map(call => call.modelStep)).toEqual(["supervisor.decision", "worker.decision"]);
   for (const input of run.calls) {
     const wire = JSON.stringify(input.messages);
-    expect(wire).toContain(RAW_REPORT);
+    expect(wire.includes(RAW_REPORT)).toBe(input.modelStep === "supervisor.decision");
+    expect(wire).toContain("Observed the selected source.");
     expect(wire).not.toContain(DIGEST);
     expect(wire).toContain(FRESH);
   }
 });
 
-test("a newly assigned Planner admits its compacted direct-sibling result before any child has run", async () => {
+test("a newly assigned Worker admits its compacted direct-sibling result before any tool has run", async () => {
   const f = await dependencyResultCompactionFixture({ retainWorkerReportBinding: true });
   await f.compact();
   await f.commit({ authority: "runtime", type: "return_child", callerCallId: "call-1", childCallId: f.call.callId,
     outcome: "completed", summary: FRESH });
   const sibling = f.ledger.current().state.results.at(-1)!;
-  await f.commit({ authority: "active_role", type: "open_child", callerCallId: "call-1", roleId: "planner",
+  await f.commit({ authority: "active_role", type: "open_child", callerCallId: "call-1", roleId: "worker",
     objective: "Check both selected outcomes.", dependencyResultRefs: [f.selected.resultRef, sibling.resultRef] });
   const head = f.ledger.current();
   const call = head.state.calls.at(-1)!;
-  const invoke = vi.fn<ModelGatewayClient["invoke"]>(async () => ({ text: JSON.stringify({
-    decision: { action: "return_result", result: "Selected outcomes checked." },
-  }), meta: {} }));
+  const invoke = vi.fn<ModelGatewayClient["invoke"]>(async input =>
+    workerFusedReply(input, { action: "return_result" }, "Selected outcomes checked."));
   const request = deriveTestRequestExecutionScope(f.request, {
-    runnerConfig: { ...f.request.runnerConfig, steps: { ...f.request.runnerConfig.steps, "planner.decision": { timeoutMs: 20_000 } } },
     modelGatewayClient: { ...f.request.modelGatewayClient, invoke }, contextCompactionStore: f.store,
   });
-  await runPlannerDecision(request, { call, availableChildRoleIds: ["worker"], dependencyHead: head,
-    toolResults: projectRequestToolResults({ ledger: f.ledger, head, modelStep: "planner.decision", callId: call.callId }) });
-  expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual(["planner.decision"]);
+  await runWorkerDecision(request, {
+    call, requestToolResults: projectRequestToolResults({ ledger: f.ledger, head, modelStep: "worker.decision", callId: call.callId }),
+    capabilitySource: { ledger: f.ledger, head, binding: Object.freeze({ requestId: request.requestId, ledger: f.ledger,
+      callId: call.callId, invocationAttempt: call.activationCount, capabilities: Object.freeze([]) }) },
+  });
+  expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual(["worker.decision"]);
   const wire = JSON.stringify(invoke.mock.calls[0]![0].messages);
   const digest = f.store.get(f.scopeId)!.sourceDigests.find(row => row.sourceRef === "dependency-result:" + f.selected.resultRef)!;
   expect(wire.split(digest.digest)).toHaveLength(2);
   expect(wire).not.toContain(DEPENDENCY_BODY_MARKER);
   expect(wire).not.toContain(UNSELECTED_RESULT_MARKER);
   expect(wire).toContain(FRESH);
-  expect(call.childCallIds).toHaveLength(0);
+  expect(head.state.capabilityExecutions.filter(row => row.callId === call.callId)).toEqual([]);
 });
 
 test("after approval restore, Worker RAW result and payload authors receive compact and fresh evidence", async () => {
@@ -129,6 +134,8 @@ test("after approval restore, Worker RAW result and payload authors receive comp
   for (const [provider] of invoke.mock.calls) {
     const wire = JSON.stringify(provider.messages);
     expect(wire).not.toContain(RAW_REPORT);
+    expect(wire).not.toContain("producerObjective");
+    expect(wire).not.toContain("SECOND_WORKER_ASSESSMENT");
     expect(wire.split(DIGEST)).toHaveLength(2);
     expect(wire).toContain(FRESH);
   }

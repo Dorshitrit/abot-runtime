@@ -8,6 +8,7 @@ import type {
 } from "../../../model-gateway/types.js";
 import { projectRequestContext } from "../../context/request-context.js";
 import { buildRequestTemporalContextMessage } from "../../context/request-temporal-context.js";
+import { chatAttachmentReferences } from "../../context/chat-attachment-reference.js";
 import { projectScheduledExecutionContext } from "../../context/scheduled-execution-context.js";
 import { projectRootSessionMemory } from "../../context/session-memory/root-projection.js";
 import {
@@ -48,6 +49,7 @@ export type SupervisorResponseInputRequest = Pick<
   | "sessionKind"
   | "runnerConfig"
   | "attachments"
+  | "attachmentContext"
   | "agentMode"
   | "modelPreference"
   | "modelPolicy"
@@ -90,6 +92,7 @@ export function buildSupervisorResponseInput(
     purpose: "answer",
     referenceMessages: [
       ...(scheduledExecution.referenceMessages ?? []),
+      ...chatAttachmentReferences(request.attachmentContext, "answer"),
       ...(request.temporalContext ? [buildRequestTemporalContextMessage(request.temporalContext)] : []),
       ...buildCoreSkillReadContextMessages(options.skillReadHead),
     ],

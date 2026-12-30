@@ -4,8 +4,12 @@ import {
   type ToolCallAdapter,
 } from "../../../src/plugin-sdk/index.js";
 
+import { WebPluginError } from "./errors.js";
+import { normalizeStartUrls } from "./light/linked-controls.js";
 import { WEB_LIMITS } from "./limits.js";
 import { parsePublicHttpUrl } from "./network-policy.js";
+import { readSearchOptions } from "./search-options.js";
+import type { SearchOptions } from "./search-types.js";
 
 type ValidationIssue = Readonly<{
   error: string;
@@ -17,7 +21,7 @@ type ValidationResult<T> =
   | Readonly<{ ok: false; issue: ValidationIssue }>;
 
 const SEARCH_REPAIR_HINT =
-  "Do not retry this call unchanged. Provide query for one non-empty web query, or queries for up to five distinct non-empty web queries.";
+  "Do not retry this call unchanged. Provide query for one non-empty web query, or queries for up to five distinct non-empty web queries. For filtered search supply terms as a list, bare domains and YYYY-MM-DD dates.";
 const FETCH_REPAIR_HINT =
   "Do not retry this call unchanged. Provide url for one absolute public http(s) URL, or urls for up to three such URLs.";
 
@@ -46,9 +50,57 @@ function assertBraveQueryBounds(query: string): string {
   return query;
 }
 
-export function parseSearchParams(params: unknown): readonly string[] {
+function usesLinkedSearch(params: Record<string, unknown>): boolean {
+  return Object.hasOwn(params, "topic") || Object.hasOwn(params, "startUrls");
+}
+
+function readLinkedSearch(
+  params: Record<string, unknown>,
+  linkedAllowed: boolean,
+) {
+  if (!linkedAllowed)
+    throw new WebPluginError(
+      "web_search_option_unsupported",
+      "Linked search is unavailable in this request.",
+    );
+  assertAllowedKeys(params, ["topic", "startUrls"]);
+  return {
+    queries: readQueries({ query: params.topic }),
+    options: { startUrls: normalizeStartUrls(params.startUrls) },
+  };
+}
+
+export function parseSearchControls(
+  params: unknown,
+  linkedAllowed: boolean,
+): Readonly<{ queries: readonly string[]; options: SearchOptions }> {
   if (!isRecord(params)) throw new TypeError("params must be an object");
+  if (usesLinkedSearch(params)) return readLinkedSearch(params, linkedAllowed);
+  if (params.terms !== undefined) {
+    assertAllowedKeys(params, [
+      "terms",
+      "includeDomains",
+      "excludeDomains",
+      "from",
+      "to",
+      "language",
+      "country",
+      "page",
+    ]);
+    return {
+      options: readSearchOptions(params),
+      queries: readQueries({ queries: params.terms }),
+    };
+  }
   assertAllowedKeys(params, ["query", "queries"]);
+  return { queries: readQueries(params), options: {} };
+}
+
+export function parseSearchParams(params: unknown): readonly string[] {
+  return parseSearchControls(params, true).queries;
+}
+
+function readQueries(params: Record<string, unknown>): readonly string[] {
   const hasQuery = params.query !== undefined;
   const hasQueries = params.queries !== undefined;
   if (hasQuery === hasQueries) {
@@ -112,10 +164,19 @@ function validate<T>(
 
 export function validateSearchParams(
   params: unknown,
+  linkedAllowed = true,
 ): ValidationResult<readonly string[]> {
+  if (isRecord(params) && usesLinkedSearch(params))
+    return validate(
+      () => parseSearchControls(params, linkedAllowed).queries,
+      "Linked search requires access to the web reader, a topic and one to three public HTTPS start URLs.",
+      linkedAllowed
+        ? "Supply only topic and startUrls. Use absolute HTTPS URLs up to 500 characters on the standard port."
+        : "Use a search operation available in this request.",
+    );
   return validate(
     () => parseSearchParams(params),
-    "web_search requires exactly one valid query or queries value within Brave Search limits.",
+    "web_search requires exactly one valid query or queries value or terms with valid date, domain, language, country and page filters.",
     SEARCH_REPAIR_HINT,
   );
 }
@@ -136,9 +197,14 @@ function adapterValidation(
   return validation.ok ? null : validation.issue;
 }
 
-export const webSearchCallAdapter: ToolCallAdapter = Object.freeze({
-  validateCall: ({ params }) => adapterValidation(validateSearchParams(params)),
-});
+export function createWebSearchCallAdapter(
+  linkedAllowed: boolean,
+): ToolCallAdapter {
+  return {
+    validateCall: ({ params }) =>
+      adapterValidation(validateSearchParams(params, linkedAllowed)),
+  };
+}
 
 export const webFetchCallAdapter: ToolCallAdapter = Object.freeze({
   validateCall: ({ params }) => adapterValidation(validateFetchParams(params)),

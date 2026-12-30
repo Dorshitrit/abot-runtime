@@ -20,6 +20,8 @@ export type AgentStateCommand =
       agentId: string;
       definition: AgentDefinition;
     }>
+  | Readonly<{ kind: "record_setup_greeting"; agentId: string; agentRevision: number; text: string }>
+  | Readonly<{ kind: "skip_agent_setup"; agentId: string }>
   | Readonly<{ kind: "begin_agent_deletion"; agentId: string }>
   | Readonly<{ kind: "finish_agent_deletion"; agentId: string }>
   | Readonly<{ kind: "archive_agent"; agentId: string }>

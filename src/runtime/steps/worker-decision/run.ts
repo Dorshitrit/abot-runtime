@@ -1,3 +1,5 @@
+import { createWorkerRepairWindow } from "./control-repair.js";
+import { executeWithControlsReference } from "./controls-reference.js";
 import { runWorkerDecisionPhase } from "./decision-phase.js";
 import type { WorkerEvidenceAssessmentReceipt } from "./evidence-assessment.js";
 import { bindRoleApprovalWait } from "../../orchestration/role-executors/approval-continuation.js";
@@ -85,6 +87,14 @@ export async function runWorkerDecision(
   request: RequestExecutionScope,
   options: RunWorkerDecisionOptions,
 ): Promise<WorkerDecision> {
+  return continueWorkerDecision(request, { ...options, repairWindow: createWorkerRepairWindow() });
+}
+
+/** Selection, refinement and a reopened selection share one local repair window. */
+async function continueWorkerDecision(
+  request: RequestExecutionScope,
+  options: RunWorkerDecisionOptions & { repairWindow: ReturnType<typeof createWorkerRepairWindow> },
+): Promise<WorkerDecision> {
   const phase = await runWorkerDecisionPhase(request, options);
   const decision = phase.decision;
   if (phase.evidenceAssessment) {
@@ -116,8 +126,9 @@ export async function runWorkerDecision(
       rejection: rejectedSelection.rejection,
       reasonLength: rejectedSelection.reasonLength,
     });
-    return runWorkerDecision(request, {
+    return continueWorkerDecision(request, {
       call: options.call,
+      repairWindow: options.repairWindow,
       requestToolResults: options.requestToolResults,
       ...(options.capabilitySource
         ? { capabilitySource: options.capabilitySource }
@@ -155,6 +166,7 @@ export async function runWorkerDecision(
   }
   if (decision.action === "invoke_capability") {
     assertGuidanceCapabilitiesInScope(options, [decision.capabilityId]);
+    if (hasCapabilityControls(decision)) return decision;
     const guidance = (
       (await resolveRequestWorkerCapabilities(
         request,
@@ -219,7 +231,7 @@ export async function runWorkerDecision(
         }
       }
     }
-    return runWorkerDecision(request, {
+    return continueWorkerDecision(request, {
       ...options,
       selectedCapabilityExecution: {
         ...projectPendingCapabilitySelection(decision),
@@ -246,7 +258,7 @@ export async function runWorkerDecision(
       ),
     ),
   );
-  return runWorkerDecision(request, {
+  return continueWorkerDecision(request, {
     ...options,
     selectedCapabilityBatchExecution: Object.freeze({
       invocations: Object.freeze(
@@ -343,6 +355,7 @@ export const GENERIC_WORKER_EXECUTOR: RoleExecutor<
         kind: "terminal",
         outcome: "failed",
         summary: decision.reason,
+        ...(decision.toolChangeRequested ? { toolChangeRequested: true as const } : {}),
       });
     }
     if (decision.action === "invoke_capabilities") {
@@ -426,14 +439,12 @@ export const GENERIC_WORKER_EXECUTOR: RoleExecutor<
     });
     let execution: Awaited<ReturnType<typeof binding.execute>>;
     try {
-      execution = await binding.execute({
+      execution = await executeWithControlsReference(decision, () => binding.execute({
         capabilityId: decision.capabilityId,
         intent: decision.intent,
-        ...(decision.authoringObjective
-          ? { authoringObjective: decision.authoringObjective }
-          : {}),
+        ...(decision.authoringObjective ? { authoringObjective: decision.authoringObjective } : {}),
         controls: decision.controls,
-      });
+      }));
     } catch (error: unknown) {
       if (!isWorkerCapabilityOperationSupervisionLimitError(error)) throw error;
       return Object.freeze({

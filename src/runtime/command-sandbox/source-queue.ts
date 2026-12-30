@@ -15,12 +15,26 @@ type Release = () => Promise<void>;
 
 // A catalog project and agent_work can identify the very same directory. Neither
 // the logical project ID, request, session nor a command's cwd distinguishes them.
+function folderLock(project: SandboxProjectIdentity) {
+  const digest = createHash("sha256").update(JSON.stringify(["project", project.device, project.inode])).digest("hex");
+  return join(hostHome(), ".command-source-" + digest);
+}
+
+/** A user confirmation may go stale while a command runs. Let the UI ask for a fresh preview instead of queueing it. */
+export async function tryClaimRestoreFolder(source: SandboxProjectIdentity): Promise<Release | undefined> {
+  const path = folderLock(source);
+  if (queues.has(path)) return;
+  await assertHostDirectory(hostHome(), true);
+  return tryClaim(path);
+}
+
 function sourceLock(source: Source) {
   const {project, sessionId, stateDir} = source;
-  if (!project && !sessionId) return;
-  const key = project ? ["project", project.device, project.inode] : ["private", sessionId];
+  if (project) return folderLock(project);
+  if (!sessionId) return;
+  const key = ["private", sessionId];
   const digest = createHash("sha256").update(JSON.stringify(key)).digest("hex");
-  return join(project ? hostHome() : stateDir, ".command-source-" + digest);
+  return join(stateDir, ".command-source-" + digest);
 }
 
 // Keep waiters in admission order within a Runtime. Only the head competes
@@ -79,7 +93,8 @@ function forward(input: Readable, output: PassThrough) {
 function pendingProcess(start: Launch, stop: () => void, timeout: AbortSignal): SandboxCommandProcess {
   const stdout = new PassThrough(), stderr = new PassThrough();
   let child: SandboxCommandProcess | undefined;
-  const completion = start().then(process => {
+  const startup = start();
+  const completion = startup.then(process => {
     child = process;
     forward(process.stdout, stdout);
     forward(process.stderr, stderr);
@@ -90,7 +105,8 @@ function pendingProcess(start: Launch, stop: () => void, timeout: AbortSignal): 
     if (!child && timeout.aborted) return {exitCode: null, timedOut: true as const};
     throw error;
   });
-  return {stdout, stderr, completion, cancel() {stop(); child?.cancel();}};
+  const dispatchReady = startup.then(() => true, () => false);
+  return {stdout, stderr, dispatchReady, completion, cancel() {stop(); child?.cancel();}};
 }
 
 export async function startInSourceQueue(source: Source, signal: AbortSignal, timeout: AbortSignal,

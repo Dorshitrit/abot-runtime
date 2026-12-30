@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { AGENT_WRAP_UP_GUIDANCE } from "./work-guidance.js";
+import type { SessionProject } from "../../sessions/project-binding.js";
+import { AGENT_WRAP_UP_GUIDANCE, workRequestText } from "./work-guidance.js";
 import { ordinarySessionUsageLowerBound } from "./ordinary-session-usage.js";
 import type WebSocket from "ws";
 import type { RuntimeRequestHandler } from "../composition.js";
@@ -7,6 +8,7 @@ import type { LocalPendingToolApproval, LocalToolApprovalDecisionInput, LocalToo
 import type { SessionStore, ToolApprovalController } from "../ports.js";
 import type { AgentWorkPort, AgentWorkRequest, AgentWorkResult } from "./application-contracts.js";
 import { projectOrdinarySessionResult, unknownOrdinarySessionResult } from "./ordinary-session-result.js";
+import { AgentStateError } from "./state-error.js";
 
 type OrdinarySessions = Pick<SessionStore, "getOrCreateSession" | "getSessionById" | "getRequestReplayById">;
 type OrdinaryApprovalDecision = Omit<LocalToolApprovalDecisionInput, "sessionId" | "requestId">;
@@ -31,8 +33,22 @@ const waitingApprovalView: ToolApprovalController = {
 export function createOrdinaryAgentSessionPort(input: Readonly<{
   sessions: OrdinarySessions;
   requests: RuntimeRequestHandler;
+  resolveProject?: (projectId: string) => Promise<SessionProject>;
   onEvent?: (request: AgentWorkRequest, event: Record<string, unknown>) => void;
 }>): OrdinaryAgentSessionPort {
+  async function requireProject(projectId: string) {
+    const project = await input.resolveProject?.(projectId);
+    if (!project || project.id !== projectId) throw new AgentStateError("agents_project_unavailable");
+    return project;
+  }
+  async function requireCurrentWorkspace(request: AgentWorkRequest) {
+    const existing = await input.sessions.getSessionById(request.sessionId);
+    if (!existing || existing.id !== request.sessionId) throw new Error("agents_work_session_missing");
+    if (request.projectId !== existing.project?.id) throw new AgentStateError("agents_project_unavailable");
+    if (request.projectId === undefined) return;
+    const project = await requireProject(request.projectId);
+    if (existing.project?.directory !== project.directory) throw new AgentStateError("agents_project_unavailable");
+  }
   async function inspect(request: AgentWorkRequest): Promise<AgentWorkResult> {
     try {
       const replay = await input.sessions.getRequestReplayById(request.requestId, 0, request.sessionId);
@@ -54,16 +70,26 @@ export function createOrdinaryAgentSessionPort(input: Readonly<{
   return Object.freeze({
     async createSession(request) {
       if (await input.sessions.getSessionById(request.sessionId)) throw new Error("agents_work_session_already_exists");
-      await input.sessions.getOrCreateSession(request.sessionId);
+      if (request.projectId === undefined) {
+        await input.sessions.getOrCreateSession(request.sessionId);
+        return;
+      }
+      const project = await requireProject(request.projectId);
+      await input.sessions.getOrCreateSession(request.sessionId, { project, toolPermissionMode: request.toolPermissionMode });
     },
     async run(request, signal) {
       signal.throwIfAborted();
-      const existing = await input.sessions.getSessionById(request.sessionId);
-      if (!existing || existing.id !== request.sessionId) throw new Error("agents_work_session_missing");
+      try {
+        await requireCurrentWorkspace(request);
+      } catch (error) {
+        if (!(error instanceof AgentStateError) || error.code !== "agents_project_unavailable") throw error;
+        return { status: "failed", error: error.code, output: null, receiptId: null, usage: {modelCalls:0, totalTokens:0} };
+      }
+      signal.throwIfAborted();
       try {
         await input.requests.handle(socket(request), {
           type: "run_request", requestId: request.requestId, sessionId: request.sessionId,
-          text: request.assignment, agentMode: "reasoning",
+          text: workRequestText(request), agentMode: "reasoning",
           modelPreference: { profileId: request.modelProfileId, scope: "all" },
           toolPermissionMode: request.toolPermissionMode,
         }, { abortSignal: signal, durableApprovals: true, toolApprovalController: waitingApprovalView });
@@ -119,6 +145,7 @@ export function createOrdinaryAgentSessionPort(input: Readonly<{
     async decideApproval(request, decision) {
       const controls = input.requests.approvalControls;
       if (!controls) return { accepted: false, reason: "approval_resume_unavailable" };
+      if (decision.approved && request.projectId !== undefined) await requireCurrentWorkspace(request);
       return controls.decide({ ...decision, sessionId: request.sessionId, requestId: request.requestId });
     },
     subscribeEvents(listener) { return input.requests.approvalControls?.subscribeEvents(listener) ?? (() => {}); },

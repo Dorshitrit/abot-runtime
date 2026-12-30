@@ -1,6 +1,5 @@
 import { projectOutputDiagnostics } from "./provider-completion.js";
 import {
-  resolveInvocationSteeringContext,
   modelStepSteeringDisposition,
   isUnboundSteeringDeferred,
 } from "./model-step-steering-context.js";
@@ -95,6 +94,7 @@ export class RequestModelStepInvoker implements RequestModelStepPort {
     const timeout = resolveModelStepTimeout({
       modelStep: params.modelStep,
       fallbackTimeoutMs: config.timeoutMs,
+      providerTimeoutsMs: config.providerTimeoutsMs,
       ...(this.request.modelPreference
         ? { modelPreference: this.request.modelPreference }
         : {}),
@@ -235,14 +235,17 @@ class ModelStepInvocation<T> {
           continue;
         }
         if (isModelStepSteeringSuperseded(error)) throw error;
-        if (attempt.signal.aborted && !this.input.request.abortSignal.aborted &&
-            this.input.params.takeTimeoutRetry?.()) {
-          const { request, params } = this.input;
+        const { request, params } = this.input;
+        const stepTimedOut = attempt.signal.aborted && !request.abortSignal.aborted;
+        if (stepTimedOut && params.takeTimeoutRetry?.()) {
           request.onThinkingTrace({ step: params.modelStep, status: "timeout", text: this.thinkingText });
           this.thinkingText = "";
+          request.abortSignal.throwIfAborted();
+          assertBoundModelStepSteeringCurrent(this.input.requestSteering, params.boundSteeringVersion);
           traceDebug("runtime.model", "step.timeout_retry", {
             requestId: request.requestId, invocationId: attempt.identity.invocationId, modelStep: params.modelStep,
           });
+          this.emitTimeout(attempt, { retryScheduled: true });
           continue;
         }
         this.recordFailure(attempt, error, outputDiagnostics);
@@ -300,9 +303,7 @@ class ModelStepInvocation<T> {
     const projectedMessages = contextCompaction
       ? contextCompaction.project(configuredInstructionProjection.messages)
       : configuredInstructionProjection.messages;
-    const steeringContext = resolveInvocationSteeringContext(
-      params, this.input.ownsRequestSteering, steeringSnapshot,
-    );
+    const steeringContext = this.input.ownsRequestSteering ? steeringSnapshot : undefined;
     let messages = steeringContext
       ? appendRequestSteeringContext(projectedMessages, steeringContext)
       : [...projectedMessages];
@@ -438,7 +439,7 @@ class ModelStepInvocation<T> {
       steeringUpdateCount: steeringSnapshot.updates.length,
       steeringContextIncluded,
       steeringDisposition: modelStepSteeringDisposition(
-        params, this.input.ownsRequestSteering,
+        params.boundSteeringVersion, this.input.ownsRequestSteering,
       ),
       configuredInstructionBlockCount:
         configuredInstructionProjection.blockCount,
@@ -584,10 +585,16 @@ class ModelStepInvocation<T> {
       supersededAttemptCount: this.supersededAttemptCount,
       ...(outputDiagnostics ?? {}),
     });
+    this.emitTimeout(attempt);
+  }
+
+  private emitTimeout(attempt: ModelStepAttempt, retry?: { retryScheduled: true }): void {
+    const { request, params } = this.input;
     const timeoutEvent = projectModelStepTimeoutEvent({
       requestId: request.requestId,
       modelStep: params.modelStep,
       identity: attempt.identity,
+      ...retry,
       parentSignal: request.abortSignal,
       attemptSignal: attempt.signal,
       configuredTimeoutMs: this.input.configuredTimeoutMs,

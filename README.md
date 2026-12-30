@@ -24,8 +24,8 @@ work, and keep visibility into its actions and results.
 
 - **Research and produce something useful.** Compare public sources and save a
   sourced Markdown brief with findings and open questions.
-- **Work with documents and projects.** Summarize a document, explain a code
-  module, inspect configuration, or work with files using the enabled tools.
+- **Work with documents and projects.** Summarize documents attached to this
+  chat, or inspect project files with authorized shell commands.
 - **Automate recurring work.** Save a request as a scheduled Job, or build a
   reusable Studio workflow that processes inputs through several steps.
 - **Build an agent into your product.** Reuse ABot's execution, session, tool,
@@ -42,8 +42,8 @@ routes within the same runtime:
 | | Execution Agent (EA) | Supervisor (SUPER) |
 |---|---|---|
 | Designed for | Capable models that can take broader responsibility for a task | Models that benefit from smaller, focused responsibilities, including local models |
-| How it works | The main agent selects and runs tools directly, with optional planning and audit advice | A Supervisor coordinates the request and delegates to Planner, Worker, and Reviewer roles when needed |
-| Tool execution | Owned by the Execution Agent | Delegated to a Worker |
+| How it works | The main agent selects and runs tools directly, with optional planning and audit advice | The Supervisor assigns one task or plans a sequence of Worker tasks, then checks the returned evidence |
+| Tool execution | Owned by the Execution Agent | Workers run tools. The Supervisor handles personal Skill creation and updates. |
 
 **EA gives capable models room to act. SUPER gives models a more structured
 division of work.**
@@ -55,9 +55,9 @@ Choose according to the model's capabilities and the tasks you want it to perfor
 In the Web UI, select **Execution Agent** or **Supervisor** under a model's
 **Execution route** setting. The choice belongs to the model profile.
 
-Planning and review are available when needed; individual requests do not have
-to pass through every role. Results still depend on the model, context window,
-configuration, and available tools.
+Both routes can answer directly. EA can consult a Planner or Auditor. In SUPER,
+the Supervisor plans and evaluates the work itself. Results depend on the
+model, context window, configuration, and available tools.
 
 See [Configuration](docs/configuration.md#request-runner) for technical policy
 names, defaults, and model calibration.
@@ -125,14 +125,15 @@ The bundled public plugins cover:
 |---|---|
 | Project files | Read, create, and edit text files with authorized shell commands |
 | Development | Inspect project structure, source code, and JSON with authorized shell commands |
-| Local search | Find relevant content in accessible files |
+| Local search | Find files by name, parent folder, or text content without modifying them |
 | Commands and systems | Execute commands, inspect system information, and discover or launch applications where supported |
 | Web research | Fetch public pages and search supported sources |
 | Explicit memory | Save and retrieve records through dedicated memory tools |
 
 Select the plugins and tools available to your agent, then extend the catalog
-with your own plugins through the public Plugin SDK. To extract text from file
-attachments, [install a compatible reader](docs/plugins.md#migrating-file-and-document-tools).
+with your own plugins through the public Plugin SDK. The built-in
+[attachment reader](docs/plugins.md#migrating-file-and-document-tools) can read
+documents from the current message and earlier messages in the same chat.
 
 Sensitive actions follow the selected approval mode. Tool availability also
 depends on platform support, installed dependencies, and OS permissions.
@@ -144,10 +145,12 @@ workspace, files are available to download.
 
 For Web access:
 
+- `web_open` opens public URLs and search results. Use `web_find` and
+  `web_read` to locate text and inspect line ranges or links in the same request.
 - `web_fetch` retrieves a public HTTP(S) page without a search API key.
 - `web_search` uses Brave Search when `BRAVE_SEARCH_API_KEY` is configured.
-- Without a key, Light search discovers pages within a bounded catalog of
-  public sources. Its coverage is more limited than a whole-web search engine.
+- Without a key, Light can search its catalog or [discover linked sites](plugins/web/README.md#linked-discovery)
+  starting from public pages. Coverage depends on the pages inspected.
 
 See [Plugins](docs/plugins.md) and
 [Projects and Permissions](docs/projects-and-full-plus.md).

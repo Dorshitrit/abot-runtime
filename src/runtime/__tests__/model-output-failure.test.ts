@@ -9,11 +9,9 @@ describe("exhausted model output failure classification", () => {
   test.each<[string, ModelStep]>([
     ["invalid_supervisor_decision", "supervisor.decision"],
     ["invalid_execution_agent_decision", "execution.decision"],
-    ["invalid_planner_decision", "planner.decision"],
     ["invalid_worker_evidence_assessment", "worker.evidence"],
     ["invalid_worker_decision", "worker.decision"],
     ["invalid_worker_decision", "capability.controls"],
-    ["invalid_reviewer_decision", "reviewer.decision"],
     ["invalid_execution_agent_authored_response", "execution.response"],
   ])(
     "recognizes %s on %s with bounded validation metadata",

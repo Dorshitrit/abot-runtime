@@ -136,7 +136,6 @@
     "plugins/local-search/",
     "plugins/memory/",
     "plugins/system/",
-    "plugins/system-probe/",
     "plugins/web/"
   ],
   "homepage": "https://abot-ai.com/",
@@ -193,5 +192,5 @@
   },
   "type": "module",
   "types": "./dist/src/runtime/index.d.ts",
-  "version": "3.0.0"
+  "version": "3.1.0"
 }

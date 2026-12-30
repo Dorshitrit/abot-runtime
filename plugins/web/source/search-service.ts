@@ -1,17 +1,23 @@
 import { mapWithConcurrency } from "./concurrency.js";
-import { createBraveClient } from "./brave-client.js";
+import { createBraveClient, resolveBraveFilters } from "./brave-client.js";
 import { WebPluginError } from "./errors.js";
 import type { WebFetchService } from "./fetch-service.js";
 import { WEB_LIMITS } from "./limits.js";
 import type { PublicHttpClient } from "./public-http.js";
-import { fetchSources, coverageFor, uniqueHits } from "./research.js";
+import {
+  fairSearchHits,
+  fetchSources,
+  coverageFor,
+  uniqueHits,
+} from "./research.js";
 import { buildSearchPresentation } from "./search-presentation.js";
-import type { SearchExecution } from "./search-types.js";
+import type { SearchExecution, SearchOptions } from "./search-types.js";
 
 export type BraveSearchService = Readonly<{
   search(
     queries: readonly string[],
     abortSignal?: AbortSignal,
+    options?: SearchOptions,
   ): Promise<SearchExecution>;
 }>;
 
@@ -75,20 +81,21 @@ export function createBraveSearchService(params: {
     httpClient: params.httpClient,
   });
   return Object.freeze({
-    async search(queries, abortSignal) {
+    async search(queries, abortSignal, requested = {}) {
       if (!params.apiKey.trim()) {
         throw new WebPluginError(
           "web_search_api_key_missing",
           "web_search requires BRAVE_SEARCH_API_KEY. Configure the environment variable and restart the runtime.",
         );
       }
+      const { options, notices } = resolveBraveFilters(requested);
       const deadline = createSearchDeadline(abortSignal);
       try {
         const results = await mapWithConcurrency(
           queries,
           WEB_LIMITS.searchQueryConcurrency,
           (query, queryIndex) =>
-            braveClient.searchOne(query, queryIndex, deadline.signal),
+            braveClient.searchOne(query, queryIndex, deadline.signal, options),
         );
         assertSearchActive(deadline);
         const hits = uniqueHits(results);
@@ -99,13 +106,18 @@ export function createBraveSearchService(params: {
             firstError.error ?? "Brave Search could not complete the request.",
           );
         }
-        const sourceFetches = await fetchSources(
-          hits,
-          params.fetchService,
-          deadline.signal,
-        );
+        const sourceFetches = options.discoveryOnly
+          ? []
+          : await fetchSources(
+              fairSearchHits(results),
+              params.fetchService,
+              deadline.signal,
+              options,
+            );
         assertSearchActive(deadline);
         const presentation = buildSearchPresentation({
+          options,
+          filterNotices: notices,
           results,
           sourceFetches,
           coverage: coverageFor({
@@ -117,6 +129,7 @@ export function createBraveSearchService(params: {
         });
         return Object.freeze({
           queries: Object.freeze([...queries]),
+          ...(notices.length ? { filterNotices: notices } : {}),
           results,
           sourceFetches,
           hits,

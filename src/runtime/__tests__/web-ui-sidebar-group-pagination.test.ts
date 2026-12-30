@@ -43,7 +43,14 @@ function deferred() {
 }
 class SessionList extends SidebarElement {
   scrollTop = 0;
-  get ownerDocument() { return { createElement: (tag: string) => new SidebarElement(tag) }; }
+  focused: ContextElement | null = null;
+  get ownerDocument() {
+    return {
+      activeElement: this.contains(this.focused) ? this.focused : null,
+      createElement: (tag: string) => new SidebarElement(tag),
+      getElementById: (id: string) => allSidebarElements(this).find((element) => element.id === id),
+    };
+  }
   getClientRects() { return [{}]; }
 }
 function isVisibleSidebarElement(element: ContextElement): boolean {
@@ -54,7 +61,19 @@ function isVisibleSidebarElement(element: ContextElement): boolean {
 async function fixture() {
   let environment = "dev";
   let currentCatalog = catalog;
-  const root = new SessionList("div");
+  const panel = Object.assign(new SidebarElement("aside"), {
+    ownerDocument: Object.assign(new SidebarElement("document"), {
+      createElement: (tag: string) => new SidebarElement(tag), defaultView: {},
+    }),
+  });
+  const root = Object.assign(new SessionList("div"), { closest: () => panel });
+  const count = Object.assign(new SidebarElement("span"), { id: "sessionCount" });
+  const filters = Object.assign(new SidebarElement("div"), {
+    id: "sessionFilterMenu", prepend: (...buttons: ContextElement[]) => filters.children.unshift(...buttons),
+  });
+  panel.append(count, filters, Object.assign(new SidebarElement("button"), {
+    id: "sessionFilterButton", closest: () => panel,
+  }), root);
   const expanded = new Set<string>();
   const preferences = createClientPreferences(sidebarStorage());
   await preferences.saveSessionSidebar("dev", {
@@ -73,7 +92,12 @@ async function fixture() {
     getElementById: (id: string) => allSidebarElements(root).find((element) => element.id === id),
   };
   vi.stubGlobal("document", documentRoot);
+  let observe: (event: object) => void;
   const controller = createSessionController({
+    realtime: {
+      subscribeMessages: (fn: typeof observe) => { observe = fn; },
+      subscribeConnected: vi.fn(), subscribeConnectionChanged: vi.fn(),
+    },
     state, preferences, client, selectedEnvironmentId: () => environment,
     getDeletedProjectIds: () => [],
     dom: { sessionsList: root, sessionsCount: new SidebarElement("span") },
@@ -105,7 +129,8 @@ async function fixture() {
     .map((item) => item.querySelector(".session-open-button")!.id.replace("session-open-", ""))
     .filter((id) => !state.pinnedSessionIds.includes(id));
   const pageFor = (id: string) => pagination.info().projectPages.find((page: { projectId: string }) => page.projectId === id);
-  return { root, state, client, preferences, pagination, controller, group, visibleIds, ordinaryIds, pageFor,
+  return { root, state, client, preferences, pagination, controller, group, visibleIds, ordinaryIds, pageFor, count, filters,
+    emit: (event: object) => observe(event),
     changeEnvironment: () => { environment = "prod"; pagination.invalidate(); },
     respond: (input: Query) => response(input, currentCatalog),
     deleteProject: (id: string) => {
@@ -134,7 +159,8 @@ test("the first response gives ordinary conversations their own page and display
   expect(f.visibleIds()).not.toContain("first-0");
   expect(f.visibleIds()).not.toContain("ordinary-0");
   expect(new Set(f.visibleIds()).size).toBe(f.visibleIds().length);
-  expect(f.root.querySelector(".ordinary-conversations-heading")!.textContent).toBe("Conversations (29)");
+  expect(f.root.querySelector(".ordinary-conversations-heading")!.textContent).toBe("Older");
+  expect(f.count.textContent).toBe(String(records.length - 2));
 });
 
 test("project expansion and ordinary continuation use independent cursors and preserve other groups", async () => {
@@ -253,7 +279,8 @@ test("a project page observes external project deletion without discarding other
   expect(f.group("first")).toBeNull();
   expect(f.pagination.info().deletedProjectIds).toEqual(["removed", "first"]);
   expect(f.pagination.info().ordinaryTotal).toBe(77);
-  expect(f.root.querySelector(".ordinary-conversations-heading")!.textContent).toBe("Conversations (77)");
+  expect(f.root.querySelector(".ordinary-conversations-heading")!.textContent).toBe("Older");
+  expect(f.count.textContent).toBe(String(records.length - 2));
   for (const id of firstRows) {
     expect(f.visibleIds()).toContain(id);
     expect(f.root.querySelector("#session-open-" + id)!.parentElement!.parentElement).toBe(f.root);
@@ -365,3 +392,130 @@ test("a failed deletion-triggered reset retries the ordinary first page and pres
   const resetCalls = f.client.listSessions.mock.calls.filter(([, input]) => input.scope?.kind === "ordinary" && input.cursor === null);
   expect(resetCalls).toHaveLength(2);
 });
+
+test("the pinned filter does not page through unrelated conversations and returns to grouped pages", async () => {
+  const f = await fixture();
+  f.filters.children[3]!.dispatch("click");
+  await vi.waitFor(() => expect(f.pagination.info().ordinaryTotal).toBe(29));
+  expect(f.client.listSessions).toHaveBeenLastCalledWith("dev", expect.objectContaining({ sidebar: true }));
+  expect(f.visibleIds()).toEqual(["first-49", "ordinary-29"]);
+  expect(f.count.textContent).toBe("2");
+  const calls = f.client.listSessions.mock.calls.length;
+  await f.pagination.load(true);
+  expect(f.client.listSessions).toHaveBeenCalledTimes(calls);
+  f.root.querySelector(".session-clear-filter")!.dispatch("click");
+  await vi.waitFor(() => expect(f.pageFor("first")).toBeDefined());
+  expect(f.visibleIds(f.group("first")!)).toHaveLength(5);
+});
+
+test("unread results include project conversations beyond the preview and exclude archived and unavailable rows", async () => {
+  const f = await fixture();
+  const late = deferred();
+  f.client.listSessions.mockImplementationOnce(() => late.promise);
+  f.filters.children[1]!.dispatch("click");
+  expect(f.client.listSessions).toHaveBeenLastCalledWith("dev");
+  expect(f.controller.isLocalSearch()).toBe(true);
+  f.state.sessionQuery = "first-";
+  const sessions = records.map(({ summary }) => ({
+    ...summary,
+    unreadCount: ["first-1", "first-0", "first-3", "ordinary-2"].includes(summary.id) ? 3 : 0,
+    readStateStatus: summary.id === "first-3" ? "unavailable" : "available",
+  }));
+  late.resolve({ ...response({}), nextCursor: null, sessions });
+  await vi.waitFor(() => expect(f.visibleIds()).toEqual(["first-1"]));
+  expect(f.count.textContent).toBe("1");
+  f.controller.applyReadState("first-1", { unreadCount: 0, lastReadAt: 100 });
+  expect(f.visibleIds()).toEqual([]);
+  f.state.sessionQuery = "";
+  f.controller.render();
+  expect(f.visibleIds()).toEqual(["ordinary-2"]);
+  f.changeEnvironment();
+  f.controller.render();
+  expect(f.controller.sidebarFilter()).toBe("all");
+});
+
+test("switching away from a pending status filter ignores a late response", async () => {
+  const f = await fixture();
+  const request = deferred();
+  f.client.listSessions.mockImplementationOnce(() => request.promise);
+  f.filters.children[2]!.dispatch("click");
+  expect(f.controller.sidebarFilter()).toBe("working");
+  f.filters.children[0]!.dispatch("click");
+  await vi.waitFor(() => expect(f.pageFor("second")).toBeDefined());
+  const visible = f.visibleIds();
+  request.resolve({ ...response({}), sessions: [] });
+  await request.promise;
+  expect(f.controller.sidebarFilter()).toBe("all");
+  expect(f.visibleIds()).toEqual(visible);
+  expect(f.pageFor("second").total).toBe(8);
+});
+
+test("returning to all never renders unpaged history during a slow or failed reload", async () => {
+  const f = await fixture();
+  const firstPage = new Set(f.state.sessions.map((session) => session.id));
+  const pending = deferred();
+  f.client.listSessions.mockImplementationOnce(() => pending.promise);
+  f.filters.children[1]!.dispatch("click");
+  const many = Array.from({ length: 3000 }, (_, index) => ({
+    ...records[0]!.summary, id: "outside-" + index, unreadCount: index === 2999 ? 1 : 0,
+  }));
+  pending.resolve({ ...response({}), nextCursor: null, sessions: [...f.state.sessions, ...many] });
+  await vi.waitFor(() => expect(f.visibleIds()).toEqual(["outside-2999"]));
+  const slow = deferred();
+  f.client.listSessions.mockImplementationOnce(() => slow.promise);
+  f.filters.children[0]!.dispatch("click");
+  expect(f.visibleIds()).not.toHaveLength(0);
+  expect(f.visibleIds().every((id) => firstPage.has(id))).toBe(true);
+  slow.reject(new Error("offline"));
+  await vi.waitFor(() => expect(f.root.children.some((row) => row.textContent.includes("retry"))).toBe(true));
+  expect(f.visibleIds().every((id) => firstPage.has(id))).toBe(true);
+  await f.pagination.load();
+  await f.pagination.load(true);
+  expect(f.ordinaryIds()).toHaveLength(29);
+});
+
+test("the in-progress list tracks live changes without reloading its metadata", async () => {
+  const f = await fixture();
+  f.client.listSessions.mockResolvedValueOnce({
+    ...response({}), nextCursor: null, sessions: records.map((record) => record.summary),
+  });
+  f.filters.children[2]!.dispatch("click");
+  await vi.waitFor(() => expect(f.state.sessions).toHaveLength(records.length));
+  const calls = f.client.listSessions.mock.calls.length;
+  const request = { environment: "dev", sessionId: "first-1", requestId: "request" };
+  f.emit({ ...request, type: "event", name: "request.lifecycle.changed",
+    lifecycle: { ...request, schemaVersion: 1, status: "streaming", generation: 1, revision: 1 } });
+  expect(f.visibleIds()).toEqual(["first-1"]);
+  f.emit({ ...request, type: "completed" });
+  expect(f.visibleIds()).toEqual([]);
+  expect(f.client.listSessions).toHaveBeenCalledTimes(calls);
+});
+
+test.each([".session-open-button", ".session-menu-button"])(
+  "the in-progress filter keeps %s on the same conversation when another finishes", async (selector) => {
+    const f = await fixture();
+    f.client.listSessions.mockResolvedValueOnce({
+      ...response({}), nextCursor: null, sessions: records.map((record) => record.summary),
+    });
+    f.filters.children[2]!.dispatch("click");
+    await vi.waitFor(() => expect(f.state.sessions).toHaveLength(records.length));
+    const request = (sessionId: string) => ({ environment: "dev", sessionId, requestId: "req-" + sessionId });
+    for (const id of ["first-1", "first-2", "first-3"]) {
+      f.emit({ ...request(id), type: "event", name: "request.lifecycle.changed",
+        lifecycle: { ...request(id), schemaVersion: 1, status: "streaming", generation: 1, revision: 1 } });
+    }
+    const control = (id: string) => f.root.querySelector("#session-open-" + id)!
+      .parentElement!.querySelector(selector) as SidebarElement;
+    const [other, selected, last] = f.visibleIds();
+    expect(f.visibleIds()).toHaveLength(3);
+    f.root.focused = control(selected!);
+    f.emit({ ...request(other!), type: "completed" });
+    expect(f.visibleIds()).toEqual([selected, last]);
+    expect(control(selected!).focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(control(last!).focus).not.toHaveBeenCalled();
+    f.root.focused = control(selected!);
+    f.emit({ ...request(selected!), type: "completed" });
+    expect(f.visibleIds()).toEqual([last]);
+    expect(control(last!).focus).not.toHaveBeenCalled();
+  },
+);

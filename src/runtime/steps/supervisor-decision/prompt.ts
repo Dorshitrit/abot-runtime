@@ -1,7 +1,9 @@
+import { SESSION_TITLE_INSTRUCTION } from "../session-title-instruction.js";
 import { SUPER_SKILL_GUIDANCE_INSTRUCTION, SUPER_SKILL_DELEGATION_INSTRUCTION } from "../supervisor-skill-instructions.js";
 import {
   SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH,
-  SUPERVISOR_DELEGATE_ROLE_IDS,
+  selectSupervisorDecisionRoles,
+  supervisorPlanCapacity,
   SUPERVISOR_TITLE_MAX_LENGTH,
   type SupervisorDelegateRoleId,
 } from "./contracts.js";
@@ -13,7 +15,7 @@ import {
   CORE_MEMORY_AVAILABILITY,
 } from "../../long-term-memory/conversation-authoring/prompt.js";
 import { SUPERVISOR_RESPONSE_RECOMMENDATION_MAX_LENGTH } from "./response-recommendation.js";
-import { buildSupervisorRoleGuidance, buildSupervisorDelegationGuidance } from "./role-guidance.js";
+import { buildSupervisorRoleGuidance, buildSupervisorDelegationGuidance, buildSupervisorPlanGuidance } from "./role-guidance.js";
 
 export function buildSupervisorDecisionInstructions(
   params: Readonly<{
@@ -25,18 +27,15 @@ export function buildSupervisorDecisionInstructions(
     hasMemoryRecallContext?: boolean;
     hasInitialMemoryContext?: boolean;
     allowedRoleIds?: readonly SupervisorDelegateRoleId[];
+    remainingRoleCalls?: number;
     hasCompletedChildResult?: boolean;
     hasWorkerSteeringHandoff?: boolean;
     hasRequestToolResults?: boolean;
     availableWorkerCapabilityCatalog?: readonly WorkerCapabilityCatalogGroup[];
   }> = {},
 ): string {
-  const allowedRoleIds = [
-    ...new Set(params.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS),
-  ];
-  const availableRoles = SUPERVISOR_DELEGATE_ROLE_IDS
-    .filter((roleId) => allowedRoleIds.includes(roleId))
-    .map((roleId) => ({ roleId }));
+  const allowedRoleIds = selectSupervisorDecisionRoles(params.allowedRoleIds);
+  const availableRoles = allowedRoleIds.map((roleId) => ({ roleId }));
   const hasWorkerRole = allowedRoleIds.includes("worker");
   const availableWorkerCapabilityCatalog = hasWorkerRole
     ? (params.availableWorkerCapabilityCatalog ?? [])
@@ -58,7 +57,7 @@ export function buildSupervisorDecisionInstructions(
     "Each result proves only the effect it reports.",
     ...(params.hasWorkerSteeringHandoff
       ? [
-          "Your Worker paused for a user update. Apply it to the original request and keep confirmed effects without repeating them. For remaining external work, choose invoke_role with the revised objective and needed capabilities. If canceled or only a supported answer remains, choose respond. This ends the request. Never announce or schedule later work in respond.",
+          "Your Worker paused for a user update. Apply it to the original request and keep confirmed effects without repeating them. Delegate only remaining work under the revised request. Retired work is historical, never pending or complete. If canceled or only a supported answer remains, choose respond. This ends the request. Never announce or schedule later work in respond.",
           "The handoff signals no completion, failure, blocker or pending approval. Ask only for a required missing choice. A clear instruction needs no reconfirmation.",
         ]
       : []),
@@ -72,15 +71,13 @@ export function buildSupervisorDecisionInstructions(
       ? [
           "A child return adds no user intent. Normal completion means the child returned. Its summary is a claim.",
           "In runtime_worker_execution_report_v1, check the runtime's execution facts against the objective separately from the model's assessment. The report alone proves no success. Synthesize sufficient facts yourself.",
-          "Match workLineage.capabilityExecutionIds to executionId in runtime_request_tool_results_v1. Only matching results prove their reported effects. Receipts and Planner snapshots trace the source. They cannot replace missing facts or override contrary evidence.",
+          "Match workLineage.capabilityExecutionIds to executionId in runtime_request_tool_results_v1. Only matching results prove their reported effects. Receipts and plan snapshots trace the source. They cannot replace missing facts or override contrary evidence.",
           "Compare each outcome with current requirements. Before delegating again, identify exactly what is missing and why. Reuse established facts.",
           "Accept a completed summary only if it covers the objective, every required outcome is established and exact results agree. Limited verification alone is no reason to repeat proven work.",
-          "Material for an external effect is only a starting point. Before claiming completion, require an exact successful result. Delegate only the missing effect and target for execution. Reviewer cannot supply it.",
+          "Material for an external effect is only a starting point. Before claiming completion, require an exact successful result. Delegate only the missing effect and target for execution.",
           "Drafts and completion claims never prove external effects.",
-          "For missing outcomes after failure, blockage, partial work or conflicting results, try a different feasible fix supported by evidence or report the blocker. Uncertainty outside the requirements adds no work and cannot prevent an audit.",
-          "Completed delegated work needs independent Reviewer audit for multiple checkable requirements, behaviors, constraints or consistency across lasting effects, even with one child or artifact. Producer checks do not count. Skip audit for one atomic outcome proven by one exact result.",
-          "Before respond, invoke Reviewer if required, offered and no review covers the latest effects. After pass, respond if finished. After gaps, compare each finding with the requirements and available evidence. Missing optional checks need no fix. Review again only after new production.",
-          "For missing_evidence or an unverified claim of absence, reuse existing results first. If a required fact is still unknown, delegate only a read-only check of that fact. Repeat or change work only when evidence shows what is missing or wrong.",
+          "For missing outcomes after failure, blockage, partial work or conflicting results, try a different feasible fix supported by evidence or report the blocker. Uncertainty outside the requirements adds no work.",
+          "When evidence is missing or a claim of absence is unverified, reuse existing results first. If a required fact is still unknown, delegate only a read-only check of that fact. Repeat or change work only when evidence shows what is missing or wrong.",
         ]
       : []),
     ...(params.hasRequestToolResults
@@ -99,7 +96,10 @@ export function buildSupervisorDecisionInstructions(
     "Delegate required work first if an offered role can do it. Instructions, plans and promises cannot complete it. Fresh observations need exact successful results from this request. History, memory, summaries and general knowledge cannot supply them.",
     "Ask only when observation cannot resolve a missing choice of outcome, target or constraint.",
     "Choose respond when the reply itself fulfills the request, reports a supported result or limitation, or asks a necessary question.",
-    ...buildSupervisorRoleGuidance(availableRoles.map(({ roleId }) => roleId)),
+    ...buildSupervisorRoleGuidance(allowedRoleIds),
+    ...buildSupervisorPlanGuidance(
+      supervisorPlanCapacity(params.allowedRoleIds, params.remainingRoleCalls), params.hasCompletedChildResult,
+    ),
     ...(availableRoles.length > 0
       ? [
           `Use invoke_role only with these roles ${JSON.stringify(availableRoles)}.`,
@@ -109,11 +109,11 @@ export function buildSupervisorDecisionInstructions(
     ...(hasWorkerCatalog
       ? [
           "Worker scope",
-          "Set workerCapabilityScope.catalogGroupIds to the fewest offered group IDs that cover the task. Copy exact IDs from the brief, not tool names. Tools can lack descriptions. Worker chooses capabilities and controls. Omit scope for other roles.",
+          "For each Worker, set workerCapabilityScope.catalogGroupIds to the fewest offered group IDs that cover the task. Copy exact IDs from the brief, not tool names. Tools can lack descriptions. Worker chooses capabilities and controls. Omit scope for other roles.",
         ]
       : []),
     ...(availableRoles.length > 0
-      ? buildSupervisorDelegationGuidance()
+      ? buildSupervisorDelegationGuidance(params.hasCompletedChildResult)
       : []),
     "Output",
     "Use only requested fields.",
@@ -124,7 +124,7 @@ export function buildSupervisorDecisionInstructions(
       ? [`Write acknowledgement in 1–2 short sentences in the user's language, up to ${SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH} characters. State the goal and work starting. Skip plans, reasons, roles, tools, implementation details and completion claims.`]
       : []),
     ...(params.includeTitle
-      ? [`Write title in the user's language, up to ${SUPERVISOR_TITLE_MAX_LENGTH} characters.`]
+      ? [`${SESSION_TITLE_INSTRUCTION} Limit the title to ${SUPERVISOR_TITLE_MAX_LENGTH} characters.`]
       : []),
     "Omit unrequested acknowledgement or title.",
   ].join("\n");

@@ -1,13 +1,18 @@
 import { readAgentAuthoringMutation } from "./authoring.js";
 import type { ToolPermissionMode } from "../../capabilities/tool-permission-mode.js";
 import type { AgentDefinitionInput } from "./management-contracts.js";
-import { readAgentMissionLimits } from "./record-validation.js";
+import { isAgentProjectId, readAgentMissionLimits } from "./record-validation.js";
 
 export const AGENTS_REMOTE_FEATURE = "agents_v1";
 export const AGENT_REMOTE_RESPONSE_BYTES = 1024 * 1024;
+export const AGENT_SETUP_SUGGEST = "agents.setup.suggest.request";
 export const AGENT_REMOTE_READS: ReadonlySet<string> = new Set(["agents.list.request", "agents.detail.request",
-  "agents.sessions.request", "agents.session.request", "agents.schedules.list.request", "agents.authoring.preview.request"]);
+  "agents.sessions.request", "agents.session.request", "agents.schedules.list.request", "agents.authoring.preview.request", AGENT_SETUP_SUGGEST]);
 export type RemoteAgentCommand = Record<string, unknown> & { type: string; local?: boolean; allowedModes: ToolPermissionMode[] };
+const LOCAL_SETUP_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  [AGENT_SETUP_SUGGEST]: ["targetAgentId", "expectedAgentRevision", "preferences", "draft", "projectSelected"],
+  "agents.setup.finish.request": ["targetAgentId", "expectedAgentRevision", "action", "guidance", "projectId"],
+};
 const PAGE_FIELDS = ["limit", "cursor"];
 const DEFINITION_FIELDS = ["definition", "limits", "onboarding", "expectedRevision", "authoring"];
 const SCHEDULE_FIELDS = ["scheduleId", "title", "text", "startAt", "intervalMs", "maxOccurrences", "limits"];
@@ -16,7 +21,7 @@ export const AGENT_REMOTE_FIELDS: Readonly<Record<string, readonly string[]>> = 
   "agents.authoring.preview.request": ["authoring", "targetAgentId"],
   "agents.detail.request": ["targetAgentId", "limit", "beforeMessageId"],
   "agents.message.send.request": ["targetAgentId", "clientMessageId", "text", "intent", "limits"],
-  "agents.action.request": ["targetAgentId", "action", "text", "limits", "expectedRevision"],
+  "agents.action.request": ["targetAgentId", "action", "text", "limits", "expectedRevision", "expectedMissionId"],
   "agents.approval.decide.request": ["targetAgentId", "approvalId", "approved", "reason", "generation", "waitId", "revision", "commandId"],
   "agents.create.request": DEFINITION_FIELDS,
   "agents.update.request": ["targetAgentId", ...DEFINITION_FIELDS],
@@ -40,8 +45,9 @@ export function remoteAgentRevision(value: unknown): number {
 }
 export function readRemoteAgentCommand(value: Record<string, unknown>, local = false): RemoteAgentCommand {
   const type = remoteAgentText(value.type, 80, "command");
-  if (!Object.hasOwn(AGENT_REMOTE_FIELDS, type)) throw new Error("agents_input_command");
-  const allowed = ["type", "allowedModes", ...AGENT_REMOTE_FIELDS[type]!];
+  const fields = local && Object.hasOwn(LOCAL_SETUP_FIELDS, type) ? LOCAL_SETUP_FIELDS : AGENT_REMOTE_FIELDS;
+  if (!Object.hasOwn(fields, type)) throw new Error("agents_input_command");
+  const allowed = ["type", "allowedModes", ...fields[type]!];
   if (Object.keys(value).some(key => !allowed.includes(key))) throw new Error("agents_input_fields");
   if (Buffer.byteLength(JSON.stringify(value)) > 128 * 1024) throw new Error("agents_input_too_large");
   if (local && Object.hasOwn(value, "allowedModes")) throw new Error("agents_input_fields");
@@ -63,14 +69,19 @@ export function requireRemoteAgentMode(mode: ToolPermissionMode, allowed: readon
 export function readRemoteAgentDefinition(command: RemoteAgentCommand): AgentDefinitionInput | ReturnType<typeof readAgentAuthoringMutation> {
   if (Object.hasOwn(command, "authoring")) {
     const input = readAgentAuthoringMutation(command);
+    if (!command.local && input.authoring.projectId !== undefined) throw new Error("agents_input_project");
     requireRemoteAgentMode(input.authoring.toolPermissionMode, command.allowedModes);
     return input;
   }
   const value = command.definition;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("agents_input_definition");
   const fields = value as Record<string, unknown>;
-  if (Object.keys(fields).some(key => !["name", "icon", "basePrompt", "modelProfileId", "toolPermissionMode"].includes(key)))
+  if (Object.keys(fields).some(key => !["name", "icon", "basePrompt", "modelProfileId", "toolPermissionMode",
+      ...(command.local ? ["projectId"] : [])].includes(key)))
     throw new Error("agents_input_definition");
+  if (fields.projectId != null && !isAgentProjectId(fields.projectId)) throw new Error("agents_input_project");
+  if (command.onboarding && typeof command.onboarding === "object" &&
+      ("workGuidance" in command.onboarding || "setupSkipped" in command.onboarding)) throw new Error("agents_input_onboarding");
   if (!MODES.includes(fields.toolPermissionMode as ToolPermissionMode)) throw new Error("agents_input_permission");
   requireRemoteAgentMode(fields.toolPermissionMode as ToolPermissionMode, command.allowedModes);
   return {
@@ -78,7 +89,8 @@ export function readRemoteAgentDefinition(command: RemoteAgentCommand): AgentDef
     basePrompt: remoteAgentText(fields.basePrompt, 16_000, "base_prompt"),
     modelProfileId: remoteAgentText(fields.modelProfileId, 256, "model"),
     toolPermissionMode: fields.toolPermissionMode as ToolPermissionMode,
-    defaultLimits: readAgentMissionLimits(command.limits),
+    ...(fields.projectId !== undefined && {projectId:fields.projectId as string | null}),
+    ...(command.limits == null ? {} : { defaultLimits: readAgentMissionLimits(command.limits) }),
     ...(command.onboarding !== undefined ? { onboarding: command.onboarding as AgentDefinitionInput["onboarding"] } : {}),
   };
 }

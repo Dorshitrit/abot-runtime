@@ -17,11 +17,10 @@ export function mapHandoffRows(row: HandoffRow, field: string, project: (row: Ha
 /** Preserve the Worker's judgment and all distinct evidence. The checkpoint
  * already assigns a separate digest to an exact observation in this batch. */
 export function referenceReportObservations(
-  row: HandoffRow, result: RoleCallResult, batch: ReadonlyMap<string, SemanticCompactionSource>,
+  evidence: HandoffRow, result: RoleCallResult, batch: ReadonlyMap<string, SemanticCompactionSource>,
 ): HandoffRow {
-  const report = JSON.parse(result.summary);
-  const tools = report.evidence.requestToolResults;
-  if (!isRecord(tools)) return row;
+  const tools = evidence.requestToolResults;
+  if (!isRecord(tools)) return evidence;
   const projected = mapHandoffRows(tools, "results", entry => {
     if (typeof entry.executionId !== "string") return entry;
     const source = batch.get(entry.executionId);
@@ -29,9 +28,7 @@ export function referenceReportObservations(
     if (projectCompactionSourceInput(source).content !== JSON.stringify(entry)) return entry;
     return { executionId: entry.executionId, callId: entry.callId, sourceFingerprint: source.sourceFingerprint };
   });
-  if (projected === tools) return row;
-  const evidence = { ...report.evidence, requestToolResults: projected };
-  return { ...row, summary: JSON.stringify({ ...report, evidence }) };
+  return projected === tools ? evidence : { ...evidence, requestToolResults: projected };
 }
 
 /** Only elide an exact copy whose text is in a selected summary in this same envelope. */

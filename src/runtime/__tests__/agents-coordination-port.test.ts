@@ -103,12 +103,40 @@ test("delegation binds exact sender/correlation/assignment, clamps to both budge
   expect(reply).toEqual({ outcome: "completed", text: "Research · completed\nVerified result", usage: { modelCalls: 4, totalTokens: 500, attempts: 1, clarificationRounds: 0 } });
 });
 
-test.each(["peer_busy", "permission_escalation", "limits_required"])("rejects %s before recipient admission", async (reason) => {
+test.each(["cancelled","completed"] as const)("a direct aside cannot become the %s reply to ABot", async status => {
   const f = fixture();
-  if (reason === "peer_busy") f.app.detail.mockResolvedValueOnce({ ...f.detail, status: "working" });
-  if (reason === "permission_escalation") f.app.detail.mockResolvedValueOnce({ ...f.detail, agent: { ...f.detail.agent, definition: { ...f.detail.agent.definition, toolPermissionMode: "full_plus" } } });
-  if (reason === "limits_required") f.app.detail.mockResolvedValueOnce({ ...f.detail, agent: { ...f.detail.agent, definition: { ...f.detail.agent.definition, defaultLimits: undefined } } });
+  const [request, result] = f.state.messages;
+  const side = {...result!, id:"aside", role:"user" as const, purpose:"conversation" as const, text:"Private question"};
+  const messages = [request!, ...(status === "completed" ? [result!] : [{...result!,purpose:"question" as const}]),
+    side, {...result!,id:"reply:aside",text:"Private direct reply"}];
+  f.setState({...f.state,messages,missions:f.state.missions.map(m => ({...m,status}))});
+  const reply = await f.port.coordinate(f.request);
+  expect(reply.text).not.toContain("Private");
+  expect(reply.text).toContain(status==="completed" ? "Verified result" : "No final response was recorded.");
+});
+
+test("an explicitly budgeted parent bounds a peer with no defaults", async () => {
+  const f = fixture();
+  f.app.detail.mockResolvedValueOnce({ ...f.detail, agent: { ...f.detail.agent, definition: agentDefinition() } });
+  await f.port.coordinate(f.request);
+  expect(f.app.receive).toHaveBeenCalledExactlyOnceWith("research", expect.objectContaining({ limits: f.request.limits }), expect.anything());
+});
+
+test("a parent without a budget omits limits even for a peer with legacy defaults", async () => {
+  const f = fixture();
+  const result = await f.port.coordinate({ ...f.request, limits: null });
+  expect(f.app.receive).toHaveBeenCalledExactlyOnceWith("research", {
+    messageId: "peer:exchange-1", text: "Check these sources", intent: "task", expectedAgentRevision: 1,
+  }, { agentId: "abot", missionId: "parent-mission", correlationId: "exchange-1" });
+  expect(result.usage).toMatchObject({ modelCalls: 4, totalTokens: 500 });
+});
+
+test.each(["peer_busy", "permission_escalation"])("rejects %s before recipient admission", async (reason) => {
+  const f = fixture();
+  if (reason === "peer_busy") f.app.detail.mockResolvedValue({ ...f.detail, status: "working" });
+  if (reason === "permission_escalation") f.app.detail.mockResolvedValue({ ...f.detail, agent: { ...f.detail.agent, definition: { ...f.detail.agent.definition, toolPermissionMode: "full_plus" } } });
   await expect(f.port.coordinate(f.request)).rejects.toThrow(`agents_peer_${reason === "peer_busy" ? "busy" : reason}`);
+  await expect(f.port.coordinate({ ...f.request, limits: null })).rejects.toThrow(`agents_peer_${reason === "peer_busy" ? "busy" : reason}`);
   expect(f.app.receive).not.toHaveBeenCalled();
 });
 

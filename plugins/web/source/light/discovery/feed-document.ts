@@ -1,3 +1,4 @@
+import { isWebPluginError } from "../../errors.js";
 import type {
   LightDocument,
   DiscoveryCandidate,
@@ -53,7 +54,15 @@ function readableFeedExcerpt(entry: MarkupElement): string {
     "encoded",
   ]).slice(0, 8_000);
   if (!raw.includes("<")) return boundedDiscoveryText(raw);
-  return boundedDiscoveryText(elementText(parseMarkup(raw, false)));
+  try {
+    return boundedDiscoveryText(elementText(parseMarkup(raw, false)));
+  } catch (error) {
+    // HTML descriptions are optional discovery hints. A rejected fragment
+    // supplies no text and cannot invalidate the enclosing XML's article URL.
+    if (isWebPluginError(error) && error.code === "web_response_invalid")
+      return "";
+    throw error;
+  }
 }
 
 function feedCandidate(

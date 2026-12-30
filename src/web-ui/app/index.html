@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="onyx">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#090f17" />
+    <meta name="theme-color" content="#070707" />
     <title>ABot Runtime — Workspace</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <style>
       html {
-        background: #090f17;
+        background: var(--bg, #070707);
       }
       #app[data-startup-pending] {
         visibility: hidden;
@@ -27,7 +27,10 @@
       <nav class="workspace-rail" aria-label="Workspace navigation">
         <div class="workspace-brand">
           <img src="/favicon.svg" width="28" height="28" alt="ABot" />
-          <a class="product-site-link" href="https://abot-ai.com/" target="_blank" rel="noopener noreferrer" aria-label="abot-ai.com — ABot website (opens in a new tab)">abot-ai.com <span aria-hidden="true">↗</span></a>
+          <a class="product-site-link" href="https://abot-ai.com/" target="_blank" rel="noopener noreferrer" aria-label="abot-ai.com — ABot website (opens in a new tab)">ABot <span aria-hidden="true">↗</span></a>
+          <button type="button" data-rail-toggle aria-label="Collapse sidebar" aria-expanded="true" aria-controls="railActions">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M10 3v18"/></svg>
+          </button>
         </div>
         <button
           id="sessionsToggleButton"
@@ -43,7 +46,7 @@
           </svg></span>
           <span class="rail-button-label">Chats</span>
         </button>
-        <div class="rail-actions">
+        <div id="railActions" class="rail-actions">
           <span class="rail-group-title">Workspace</span>
           <button
             id="homeWorkspaceButton"
@@ -84,6 +87,7 @@
             <span class="rail-icon" data-spark-orbit-rail aria-hidden="true"></span>
             <span class="rail-button-label">ABot Spark</span>
           </button>
+          <section class="rail-agents" data-rail-agents aria-label="Agents" hidden></section>
           <span class="rail-group-title">Tools</span>
           <button
             id="automationsWorkspaceButton" class="rail-button" type="button" aria-label="Open ABot Studio" aria-controls="automationsWorkspacePanel" title="ABot Studio"
@@ -149,12 +153,7 @@
         </div>
         <div class="rail-spacer"></div>
         <div class="rail-runtime">
-          <select
-            id="environmentSelect"
-            class="agent-native-select"
-            aria-hidden="true"
-            tabindex="-1"
-          ></select>
+          <select id="environmentSelect" class="agent-native-select" aria-hidden="true" tabindex="-1"></select>
           <div class="agent-picker rail-environment">
             <button
               id="agentPickerButton"
@@ -202,62 +201,43 @@
         <div class="conversation-panel-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize conversations" hidden></div>
         <div class="sidebar-topline">
           <div class="brand-copy">
-            <p class="eyebrow">Workspace</p>
             <h1 id="sessionsHeading">Conversations</h1>
+            <span id="sessionCount" aria-live="polite"></span>
           </div>
-          <div class="sheet-heading-actions">
-            <button id="sessionSearchToggleButton" class="icon-button" type="button"
+          <div class="session-search">
+            <label id="sessionSearchField" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+              <span class="sr-only">Search conversations</span>
+              <input id="sessionSearchInput" type="search" dir="auto" placeholder="Search chats" autocomplete="off" />
+            </label>
+            <button id="sessionSearchToggleButton" class="icon-button" type="button" aria-keyshortcuts="Meta+k Control+k"
               aria-label="Search conversations" title="Search conversations" aria-controls="sessionSearchField" aria-expanded="false">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></svg>
-            </button>
-            <button
-              id="refreshSessionsButton"
-              class="icon-button"
-              type="button"
-              aria-label="Refresh conversations"
-              title="Refresh conversations"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"
-                />
-              </svg>
-            </button>
-            <button
-              id="closeSessionsButton"
-              class="icon-button"
-              type="button"
-              aria-label="Close conversations"
-              title="Close conversations"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m7 7 10 10M17 7 7 17" />
-              </svg>
+              <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg>
+              <svg class="close-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
             </button>
           </div>
-        </div>
-
-        <div class="session-navigation-tools">
-          <label id="sessionSearchField" class="session-search" hidden>
-            <span class="sr-only">Search conversations</span>
-            <input
-              id="sessionSearchInput"
-              type="search"
-              placeholder="Search conversations"
-              autocomplete="off"
-            />
-          </label>
-          <button
-            id="newSessionButton"
-            class="sessions-new-button"
-            type="button"
-            aria-label="New conversation"
-            title="New conversation"
-          >
+          <div class="session-actions">
+            <button id="sessionFilterButton" class="icon-button session-menu-button" type="button" aria-label="Filter conversations"
+              title="Filter conversations" aria-haspopup="menu" aria-expanded="false" aria-controls="sessionFilterMenu">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9m5 0h4M3 17h4m5 0h9"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+            </button>
+            <div id="sessionFilterMenu" class="session-menu" role="menu" aria-label="Filter conversations" hidden>
+              <div role="separator"></div>
+              <button id="refreshSessionsButton" class="session-action" role="menuitem" type="button" tabindex="-1" title="Refresh conversations">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 5v4h4M4 13a8.1 8.1 0 0 0 15.5 2M20 19v-4h-4"/>
+                </svg>
+                Refresh list
+              </button>
+            </div>
+          </div>
+          <button id="newSessionButton" class="icon-button" type="button" aria-label="New conversation" title="New chat">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
+              <path d="M12 4H6a2.5 2.5 0 0 0-2.5 2.5V18A2.5 2.5 0 0 0 6 20.5h11.5A2.5 2.5 0 0 0 20 18v-6M16 5l3 3M10 11l8-8a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3l-8 8-4 1Z"/>
             </svg>
-            <span>New chat</span>
+          </button>
+          <button id="closeSessionsButton" class="icon-button" type="button" aria-label="Close conversations" title="Close conversations">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
           </button>
         </div>
 
@@ -273,9 +253,8 @@
               aria-controls="projectCreationRoot"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 7V5h6l2 2h10v13H3ZM12 10v7M8.5 13.5h7" />
+                <path d="M12 5v14M5 12h14" />
               </svg>
-              <span>New project</span>
             </button>
           </div>
         </section>

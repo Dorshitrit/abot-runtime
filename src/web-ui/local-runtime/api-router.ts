@@ -8,7 +8,7 @@ import { acceptOrdinaryChatSession } from "./agent-session-scope.js";
 import { InformationBasketRoutes } from "./information-basket-routes.js";
 import { handleModelParameterPreviewRoute } from "./model-parameter-routes.js";
 import { handleChatCommandCatalog } from "./chat-command-catalog.js";
-import { PersonalSkillManagementRoutes } from "./skill-management-routes.js";
+import { SkillManagementRoutes } from "./skill-management-routes.js";
 import { StepTimeoutRoutes } from "./step-timeout-routes.js";
 import { StepTimeoutService } from "./step-timeout-service.js";
 import { ProjectRoutes } from "./project-routes.js";
@@ -110,7 +110,7 @@ export class LocalRuntimeApiRouter {
   private readonly memoryConnection: SetupEmbeddingRoutes;
   private readonly plugins: PluginManagementRoutes;
   private readonly informationBasket: InformationBasketRoutes;
-  private readonly skillManagement: PersonalSkillManagementRoutes;
+  private readonly skillManagement: SkillManagementRoutes;
   private readonly memoryManagement: LongTermMemoryManagementRoutes;
   private readonly memoryOnboarding: LongTermMemoryOnboardingRoutes;
   private readonly schedules: ScheduleManagementRoutes;
@@ -254,8 +254,9 @@ export class LocalRuntimeApiRouter {
     this.informationBasket = new InformationBasketRoutes(
       (id) => this.environments.get(id).services.informationBasket,
     );
-    this.skillManagement = new PersonalSkillManagementRoutes(
+    this.skillManagement = new SkillManagementRoutes(
       (id) => this.environments.get(id).services.personalSkills,
+      (id) => this.environments.get(id).services.builtinSkills,
     );
     this.memoryManagement = new LongTermMemoryManagementRoutes(
       (environmentId) =>

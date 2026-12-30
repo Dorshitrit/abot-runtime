@@ -3,6 +3,7 @@ import {
   type ToolRequestPreparationContext,
   type ToolExecutionContext,
 } from "../../../src/plugin-sdk/index.js";
+import { isWorkFolderFailure } from "../../../src/plugin-sdk/work-folder-writeback.js";
 import type { ExecProcessManager } from "./process-manager.js";
 import type {
   ExecProcessSnapshot,
@@ -193,7 +194,7 @@ function isSavedExecution(value: unknown): value is SavedExecution {
   if (receipt?.exclusions !== undefined &&
       !isSandboxExclusionList(receipt.exclusions, receipt.excludedInputs, receipt.excludedOutputs)) return false;
   if (value.snapshot.sandboxWritebackWithheld !== undefined && (
-      value.snapshot.sandboxWritebackWithheld !== true || !value.execution.sandboxed ||
+      (value.snapshot.sandboxWritebackWithheld !== true && !isWorkFolderFailure(value.snapshot.sandboxWritebackWithheld)) || !value.execution.sandboxed ||
       value.snapshot.appliedFiles !== undefined || value.snapshot.changeSetId !== undefined ||
       receipt?.temporary || receipt?.fileReceiptId || receipt?.directoriesChanged)) return false;
   if (receipt?.fileReceiptId !== undefined && (typeof receipt.fileReceiptId !== "string" || !/^[a-f0-9]{64}$/u.test(receipt.fileReceiptId))) return false;

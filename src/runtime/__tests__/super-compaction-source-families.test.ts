@@ -4,9 +4,7 @@ import {
   commit,
 } from "./support/super-mixed-compaction-fixture.js";
 import { projectRoleChildReturnContext } from "../orchestration/role-calls/index.js";
-import { buildPlannerChildContinuationMessages } from "../steps/planner-decision/resume.js";
-import { projectReviewerReviewSnapshot } from "../steps/reviewer-decision/projection.js";
-import { projectReviewerModelContext } from "../steps/reviewer-decision/model-context.js";
+import { buildPlannerCompletedChildMessages } from "../context/semantic-compaction/historical-planner-child.js";
 import { createSemanticCompactionSha256Fingerprint as hash } from "../context/semantic-compaction/index.js";
 import {
   captureRequestContextCompaction,
@@ -87,11 +85,9 @@ test("historical child result keeps canonical objective, dependency and work rec
   const planner = ledger
     .current()
     .state.calls.find((candidate) => candidate.callId === call.parentCallId)!;
-  const message = buildPlannerChildContinuationMessages({
-    resume,
-    currentCallId: planner.callId,
-    currentInvocationAttempt: planner.activationCount,
-  }).find((message) => message.role === "user")!;
+  const message = resume.completedChildren.flatMap(child =>
+    buildPlannerCompletedChildMessages(child, planner.callId, false),
+  ).find((message) => message.role === "user")!;
   const stored = source(`child-result:${resume.returnedResultRef}`, message);
   store.registerSources([stored]);
   await commit(ledger, {
@@ -150,17 +146,16 @@ test("v1.2 preserves bounded historical Reviewer bodies and content-hash refs th
   });
   const head = ledger.current();
   const reviewer = head.state.calls.at(-1)!;
-  const review = projectReviewerReviewSnapshot({
-    requestId: head.state.requestId,
-    requestObjective: prompt,
-    ledger,
-    call: reviewer,
-    contentBudget: { maxTokens: 200 },
-    trace: false,
-  });
-  const message = projectReviewerModelContext(review, reviewer)
-    .referenceMessages[0]!;
-  expect(message.content).toContain("runtime projection omitted");
+  // Stored v1.2 bytes remain readable independently of the retired producer.
+  const message = {
+    role: "user" as const,
+    content: [
+      '{"kind":"runtime_reviewer_evidence_v1","authority":"reference_data","evidenceRef":"capability-execution-1","outcome":"succeeded"}',
+      "BEGIN BOUNDED EVIDENCE CONTENT",
+      "Historical bounded evidence [runtime projection omitted remaining characters]",
+      "END BOUNDED EVIDENCE CONTENT",
+    ].join("\n"),
+  };
   const [headerText, ...body] = message.content.split("\n");
   const header = JSON.parse(headerText!);
   const original = source(`reviewer-evidence:${header.evidenceRef}`, message);

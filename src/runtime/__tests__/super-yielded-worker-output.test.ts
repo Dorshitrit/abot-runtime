@@ -51,7 +51,7 @@ async function fixture(...samples: Sample[]) {
   const view = projectRequestToolResults({ ledger, head, callId: caller.callId, modelStep: "supervisor.decision" });
   const message = buildRequestToolResultsMessage(view);
   const child = buildCompletedSupervisorChildContinuationParts(head).at(-1)!;
-  const render = createSuperResultHandoffProjection(head, caller, undefined, () => undefined).projectProviderMessages;
+  const render = createSuperResultHandoffProjection(head, caller, () => undefined).projectProviderMessages;
   return { head, view, message, child, render };
 }
 

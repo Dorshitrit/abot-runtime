@@ -1,11 +1,10 @@
 import { formDefinition } from "./support/agent-authoring-form-fixture.js";
-import { agentBudgetPresets } from "../agents/authoring-budgets.js";
 import { describe, expect, test, vi } from "vitest";
 import { createAgentRequests } from "../../web-ui/app/services/runtime-web-client/agents.js";
 import { assertAgentDraftPreference } from "../../web-ui/client-state/agent-draft-preference.js";
 import { readWorkspaceRoute, workspaceRouteUrl } from "../../web-ui/app/lib/workspace-route.js";
 // @ts-expect-error Browser-only module.
-import { emptyAgentDraft, validateAgentDraft, agentDraftLimits, agentDraftFromDetail } from "../../web-ui/app/components/agents/onboarding-options.js";
+import { emptyAgentDraft, validateAgentDraft, agentDraftFromDetail } from "../../web-ui/app/components/agents/onboarding-options.js";
 // @ts-expect-error Browser-only module.
 import { renderAgentOnboarding } from "../../web-ui/app/components/agents/onboarding.js";
 // @ts-expect-error Browser-only module.
@@ -13,25 +12,21 @@ import { createAgentDrafts } from "../../web-ui/app/components/agents/drafts.js"
 // @ts-expect-error Browser-only module.
 import { agentHoverWork, renderAgentPortrait, agentColor } from "../../web-ui/app/components/agents/appearance.js";
 // @ts-expect-error Browser-only module.
-import { renderAgentMessages, renderAgentApprovals, renderAgentConversation, renderAgentTaskState, renderTaskControls, renderAgentSessions } from "../../web-ui/app/components/agents/conversation.js";
+import { renderAgentMessages, renderAgentApprovals, renderAgentConversation, renderAgentStop, canStopAgentTask, renderAgentTaskState, renderTaskControls, renderAgentSessions } from "../../web-ui/app/components/agents/conversation.js";
 // @ts-expect-error Browser-only module.
-import { requiresAgentRecoveryBudget } from "../../web-ui/app/components/agents/recovery.js";
-
-// @ts-expect-error Browser-only module.
-import { chooseAgentBudget } from "../../web-ui/app/components/agents/agent-budgets.js";
+import { hasUnknownAgentOutcome } from "../../web-ui/app/components/agents/recovery.js";
 
 function readyDraft() {
   const draft = { ...emptyAgentDraft(), role: "research", outputs: ["comparisons"], name: "Scout", modelProfileId: "local" };
-  chooseAgentBudget(draft, "short", agentBudgetPresets("research", "execution-agent-v1"));
   return draft;
 }
 describe("Agents UI contracts", () => {
-  test("onboarding requires a configured model and an explicit task allowance", () => {
+  test("onboarding requires a configured model and preserves the permission choice", () => {
     const draft = readyDraft();
-    expect(validateAgentDraft({ ...draft, budget: "" }, 3, [{ id: "local" }])).toMatch(/budget/i);
+    expect(draft).not.toHaveProperty("budget");
+    expect(draft).not.toHaveProperty("limits");
     expect(validateAgentDraft(draft, 3, [])).toMatch(/model/i);
     expect(validateAgentDraft(draft, 3, [{ id: "local" }])).toBe("");
-    expect(agentDraftLimits(draft)).toEqual({ maxAttempts: 3, maxModelCalls: 24, maxTotalTokens: 300_000, maxConsecutiveNoProgress: 2, maxClarificationRounds: 2 });
     const definition = formDefinition(draft);
     expect(definition).toMatchObject({ name: "Scout", icon: "pebbles-blue", modelProfileId: "local", toolPermissionMode: "ask" });
     expect(definition.basePrompt).toContain("Scout");
@@ -47,11 +42,11 @@ describe("Agents UI contracts", () => {
     expect(sections[1]?.[2]).toContain("data-agent-prompt-preview");
     expect(markup.indexOf("agents-management-actions")).toBeGreaterThan(markup.lastIndexOf("</details>"));
   });
-  test("canonical onboarding survives a reload with its model, authority, and limits", () => {
-    const draft = readyDraft(), limits = agentDraftLimits(draft);
-    const restored = agentDraftFromDetail({ agent: { definition: { ...formDefinition(draft), onboarding: draft } }, limits });
+  test("canonical onboarding survives a reload with its model and permissions", () => {
+    const draft = readyDraft();
+    const restored = agentDraftFromDetail({ agent: { definition: { ...formDefinition(draft), onboarding: draft } } });
     expect(restored).toMatchObject({ role: "research", outputs: ["comparisons"], modelProfileId: "local", toolPermissionMode: "ask" });
-    expect(agentDraftLimits(restored)).toEqual(limits);
+    expect(restored).not.toHaveProperty("limits");
   });
   test("API identities are encoded and bridge requests never reach a session endpoint", async () => {
     const requestApi = vi.fn(async (_path: string, _options?: RequestInit) => ({}));
@@ -108,7 +103,7 @@ describe("Agents UI contracts", () => {
     expect(state).toContain("The work session returned a result");
     expect(state).toContain("Task paused");
     expect(state).toContain('data-agents-action="resume">Continue task');
-    expect(state).toContain('data-agents-action="cancel">End task');
+    expect(canStopAgentTask(detail)).toBe(true);
     expect(renderTaskControls(detail)).toBe("");
     expect(state).not.toContain("agents_plan_invalid");
   });
@@ -118,7 +113,7 @@ describe("Agents UI contracts", () => {
       messages: [{ missionId: "first", role: "user", purpose: "conversation" }] };
     const state = renderAgentTaskState(detail);
     expect(state).toContain('data-agents-action="resume">Continue conversation');
-    expect(renderTaskControls(detail)).toContain('data-agents-action="cancel">End turn');
+    expect(canStopAgentTask(detail)).toBe(true);
     expect(state).not.toMatch(/agents_plan_rejected|Stop task/);
   });
   test("agent preview adds work detail only when there is something current to show", () => {
@@ -143,26 +138,30 @@ describe("Agents UI contracts", () => {
   test("untrusted messages and approval text stay inert, and recovery uses canonical state", () => {
     expect(renderAgentMessages([{ id: "1", role: "user", text: '<img src=x onerror="x()">' }])).not.toContain("<img");
     expect(renderAgentApprovals([{ request: { description: "<script>alert(1)</script>" } }])).not.toContain("<script>");
-    expect(requiresAgentRecoveryBudget({ recovery: { requiresNewBudget: true }, attempts: [] })).toBe(true);
-    expect(requiresAgentRecoveryBudget({ attempts: [{ status: "unknown", userResolved: false }] })).toBe(true);
-    expect(requiresAgentRecoveryBudget({ attempts: [{ status: "unknown", userResolved: true }] })).toBe(false);
+    expect(hasUnknownAgentOutcome({ recovery: { requiresNewBudget: true }, attempts: [] })).toBe(true);
+    expect(hasUnknownAgentOutcome({ attempts: [{ status: "unknown", userResolved: false }] })).toBe(true);
+    expect(hasUnknownAgentOutcome({ attempts: [{ status: "unknown", userResolved: true }] })).toBe(false);
   });
 });
 
 test("clarifications in the conversation use the regular composer", () => {
-  const detail = { status: "awaiting_user_decision", mission: { status: "awaiting_user_decision" }, pendingUserQuestionId: "asked-in-chat" };
+  const detail = { status: "awaiting_user_decision", mission: { id: "clarification", status: "awaiting_user_decision" }, pendingUserQuestionId: "asked-in-chat" };
   const question = renderAgentTaskState(detail);
   expect(question).not.toContain('data-agents-action="resume"');
-  expect(renderTaskControls(detail)).toContain('data-agents-action="cancel"');
+  expect(canStopAgentTask(detail)).toBe(true);
 });
 
 test("running work keeps the composer clear and exposes controls and sessions through Manage", () => {
-  const detail = { status: "working", hasWork: true, mission: { status: "active", objective: "Very long task" } };
+  const detail = { status: "working", hasWork: true, mission: { id: "task", status: "active", objective: "Very long task" } };
   const chat = renderAgentConversation(), footer = chat.slice(chat.indexOf("data-agents-messages"));
   expect(footer).not.toMatch(/Work sessions|Pause and edit|data-agents-task-controls/);
   expect(chat.indexOf("data-agents-task-controls")).toBeLessThan(chat.indexOf("</header>"));
-  expect(renderAgentTaskState(detail)).toBe("");
-  expect(renderTaskControls(detail)).toMatch(/Pause and edit task.*Pause task.*Stop task/);
+  expect(renderAgentTaskState(detail)).toContain("Very long task");
+  expect(renderTaskControls(detail)).toMatch(/Pause and edit task.*Pause task/);
+  const header = chat.slice(0, chat.indexOf("</header>"));
+  expect(header).toMatch(/<\/details>\s*<span data-agents-stop hidden>/);
+  expect(renderAgentStop(detail)).toMatch(/data-agents-action="cancel" data-mission-id="task"[^>]*>Stop<\/button>/);
+  expect(renderTaskControls(detail)).not.toContain('data-agents-action="cancel"');
   const sessions = renderAgentSessions([{ sessionId: "one", purpose: "<First>" }, { sessionId: "two", purpose: "Second" }], [
     { request: { sessionId: "one" }, status: "settled", result: { status: "completed" } },
     { request: { sessionId: "one" }, status: "running" },
@@ -178,9 +177,38 @@ test("a paused task exposes the specific chat block and the recovery action supp
     recovery: { requiresNewBudget: false, pausedChatBlock: "Model calls used <15/15>" } };
   const exhausted = renderAgentTaskState(detail);
   expect(exhausted).toContain("Model calls used &lt;15/15&gt;");
-  expect(exhausted).toContain('data-agents-action="cancel">End task');
+  expect(canStopAgentTask(detail)).toBe(true);
   expect(exhausted).not.toMatch(/data-agents-action="resume"|agents_model_call_limit_reached/);
   const unknown = renderAgentTaskState({ ...detail, recovery: { requiresNewBudget: true } });
   expect(unknown).toContain("previous outcome or cost is unknown");
-  expect(unknown).toContain('data-agents-action="resume">Review task &amp; budget');
+  expect(unknown).toContain('data-agents-action="resume">Review task');
+  expect(unknown).not.toContain("budget");
+});
+
+test.each(["thinking", "working", "awaiting_approval"])("Stop remains available during %s, even before the first tool", status => {
+  const waiting = { agent: { id: "a" }, mission: { id: "task", status: "active", objective: "<Review my report>" }, status };
+  expect(canStopAgentTask(waiting)).toBe(true);
+  expect(renderAgentTaskState(waiting)).toContain("&lt;Review my report&gt;");
+  expect(renderAgentTaskState(waiting)).not.toContain("<Review my report>");
+  expect(canStopAgentTask({ ...waiting, isDeleting: true })).toBe(false);
+  expect(canStopAgentTask({ ...waiting, recovery: { budgetStopping: true } })).toBe(false);
+  expect(canStopAgentTask({ ...waiting, mission: null })).toBe(false);
+  for (const state of ["completed", "exhausted", "cancelled"]) {
+    const ended = { ...waiting, mission: { ...waiting.mission, status: state } };
+    expect(canStopAgentTask(ended)).toBe(false);
+    expect(renderAgentStop(ended)).toBe("");
+    expect(renderAgentTaskState(ended)).toBe("");
+  }
+});
+
+test("public updates are scoped to the active mission, including delegated work", () => {
+  const detail = { agent: { id: "a" }, status: "working", hasWork: true, mission: { id: "current", status: "active" },
+    updates: [{ missionId: "current", text: "Looking up <sources>" }, { missionId: "prior", text: "Previous task" }] };
+  const state = renderAgentTaskState(detail);
+  expect(state).toContain("Looking up &lt;sources&gt;");
+  expect(state).not.toContain("Previous task");
+  const delegated = { ...detail, status: "awaiting_approval",
+    approvalAttention: { targets: [{ agentId: "child", agentName: "Scout" }] } };
+  expect(renderAgentTaskState(delegated)).toContain('data-agent-id="child"');
+  expect(canStopAgentTask(delegated)).toBe(true);
 });

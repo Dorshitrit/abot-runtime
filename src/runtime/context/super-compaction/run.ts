@@ -1,4 +1,5 @@
 import { projectSuperContinuation } from "./continuation-projection.js";
+import { projectSuperCompactionTask } from "./capsule.js";
 import {
   assertValidSemanticCompactionCheckpoint,
   type SemanticCompactionCandidate,
@@ -71,11 +72,7 @@ export async function generateSuperCompactionCandidate(
       onProgress: (progress) => params.onProgress?.({
         ...progress, unit: "sources", completedUnits: index, totalUnits: sources.length,
       }),
-      currentRequest: params.request.prompt,
-      assignment: {
-        ...params.binding,
-        preservationObjective: params.preservationObjective,
-      },
+      ...projectSuperCompactionTask(params),
       source: modelInput,
       maxCharacters,
       allowIntermediateJoins: true,

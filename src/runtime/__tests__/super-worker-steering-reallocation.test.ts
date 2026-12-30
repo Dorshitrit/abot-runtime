@@ -32,7 +32,7 @@ function capabilityDescriptor(capabilityId: string, group: "read" | "write"): Wo
   };
 }
 
-test("latest steering supersedes a resumed Planner decision and only its fresh Worker receives the new tool allocation", async () => {
+test("latest steering supersedes a resumed Supervisor plan and only its fresh Worker receives the new tool allocation", async () => {
   const steering = createRequestSteeringInbox({ requestId: "steering-reallocation" });
   const executeRead = vi.fn<WorkerCapabilityAdapter<RequestCapabilityExecutionView>["execute"]>(async () => ({
     outcome: "succeeded", summary: "Read the original artifact.",
@@ -47,48 +47,44 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
     { descriptor: capabilityDescriptor("fixture.write", "write"), execute: executeWrite },
   ];
   let rootDecisions = 0;
-  let plannerDecisions = 0;
   let workerDecisions = 0;
   const workerCallIds: unknown[] = [];
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(async (input) => {
-    if (input.modelStep === "supervisor.decision") return reply(++rootDecisions === 1
-      ? { action: "invoke_role", roleId: "planner", objective: "Complete the requested artifact work." }
-      : { action: "respond" });
-    if (input.modelStep === "planner.decision") {
-      plannerDecisions += 1;
-      if (plannerDecisions === 1) return reply({
-        action: "invoke_role", roleId: "worker",
+    if (input.modelStep === "supervisor.decision") {
+      rootDecisions += 1;
+      if (rootDecisions === 1) return reply({
+        action: "create_plan",
         plan: { summary: "Initial work.", items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Original", objective: "Inspect the original artifact." }] },
       });
       const updates = capsules(input, REQUEST_STEERING_MESSAGE_KIND);
       expect(updates).toHaveLength(1);
       expect(updates[0]).toMatchObject({
-        authority: "user", version: plannerDecisions === 2 ? 1 : 2,
-        updates: plannerDecisions === 2
+        authority: "user", version: rootDecisions === 2 ? 1 : 2,
+        updates: rootDecisions === 2
           ? [{ sequence: 1, text: "Replace the read task with writing." }]
           : [{ sequence: 1, text: "Replace the read task with writing." }, { sequence: 2, text: "Create only the newest artifact." }],
       });
-      if (plannerDecisions === 2) {
+      if (rootDecisions === 2) {
         steering.append({ steerId: "newer", text: "Create only the newest artifact." });
         return reply({
-          action: "invoke_role", roleId: "worker",
-          extension: { items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Superseded", objective: "STALE_PLANNER_TARGET" }] },
+          action: "create_plan",
+          plan: { summary: "Replacement work.", items: [{ workerCapabilityScope: { catalogGroupIds: ["read"] }, title: "Superseded", objective: "STALE_PLAN_TARGET" }] },
         });
       }
-      if (plannerDecisions === 3) return reply({
-        action: "invoke_role", roleId: "worker",
-        extension: { items: [{ workerCapabilityScope: { catalogGroupIds: ["write"] }, title: "Newest", objective: "Create only the newest artifact." }] },
+      if (rootDecisions === 3) return reply({
+        action: "create_plan",
+        plan: { summary: "Replacement work.", items: [{ workerCapabilityScope: { catalogGroupIds: ["write"] }, title: "Newest", objective: "Create only the newest artifact." }] },
       });
       expect(capsules(input, "runtime_child_result").map((value) => value.outcome)).toEqual(["yielded", "completed"]);
       const child = capsules(input, "runtime_child_result").at(-1)!;
       const report = JSON.parse(child.summary as string);
-      expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1", callId: "call-4",
+      expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1", callId: "call-3",
         executionOutcomes: [{ capabilityId: "fixture.write", outcome: "succeeded" }] });
       expect(child.evidence).toMatchObject({ requestToolResults: { results: [
         expect.objectContaining({ adapterResult: expect.objectContaining({ payload: { artifact: "newest" } }) }),
       ] } });
-      expect(JSON.stringify(input.messages)).not.toContain("STALE_PLANNER_TARGET");
-      return reply({ action: "return_result", result: "The newest artifact was created." });
+      expect(JSON.stringify(input.messages)).not.toContain("STALE_PLAN_TARGET");
+      return reply({ action: "respond" });
     }
     if (input.modelStep === "worker.decision") {
       if (executeWrite.mock.calls.length > 0) return workerFusedReply(input, { action: "return_result" });
@@ -97,7 +93,7 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
       const assignment = capsules(input, "runtime_worker_assignment")[0]!;
       workerCallIds.push(assignment.callId);
       const encoded = JSON.stringify(assignment);
-      expect(encoded).not.toContain("STALE_PLANNER_TARGET");
+      expect(encoded).not.toContain("STALE_PLAN_TARGET");
       if (workerDecisions === 1) {
         expect(encoded).toContain("fixture.read");
         expect(encoded).not.toContain("fixture.write");
@@ -125,14 +121,21 @@ test("latest steering supersedes a resumed Planner decision and only its fresh W
     output: "The newest artifact was created.", executionReceipt: expect.any(Object),
     finalObservation: { observationContent: expect.any(String) },
   });
-  expect(plannerDecisions).toBe(4);
+  const updates = vi.mocked(request.onEvent).mock.calls.filter(([name]) => name === "planner.plan.updated");
+  expect(updates.at(-1)?.[1]).toMatchObject({
+    plan: { summary: "Replacement work.", total: 2, completed: 1, items: [
+      { id: "plan-call-1-item-1", title: "Original", status: "pending" },
+      { id: "plan-call-1-item-2", title: "Newest", status: "done" },
+    ] },
+  });
+  expect(rootDecisions).toBe(4);
   expect(workerDecisions).toBe(2);
   expect(invoke.mock.calls.some(([input]) => input.modelStep === "worker.result")).toBe(false);
-  expect(workerCallIds).toEqual(["call-3", "call-4"]);
+  expect(workerCallIds).toEqual(["call-2", "call-3"]);
   expect(executeRead).not.toHaveBeenCalled();
   expect(executeWrite).toHaveBeenCalledTimes(1);
   expect(executeWrite.mock.calls[0]![0].call).toMatchObject({
-    callId: "call-4", parentCallId: "call-2", workerSteeringVersion: 2,
+    callId: "call-3", parentCallId: "call-1", workerSteeringVersion: 2,
     workerCapabilityScope: { catalogGroupIds: ["write"] }, objective: "Create only the newest artifact.",
   });
 });

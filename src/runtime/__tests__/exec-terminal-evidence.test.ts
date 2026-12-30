@@ -2,6 +2,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { captureExecFilesystemSnapshot } from "../../../plugins/exec/source/filesystem-observer.js";
+import { retainedOutputFailure } from "../../../plugins/exec/source/retained-output-failure.js";
 import { finalizeExecResult } from "../../../plugins/exec/source/result-presentation.js";
 import type {
   ExecProcessSnapshot,
@@ -66,7 +67,7 @@ test("a nonzero exit preserves files and streams and lists the observed effects 
     errorCode: "non_zero_exit",
     stdout: "retained stdout\n",
     stderr: "retained stderr\n",
-    data: { filesystemObservation: { complete: true } },
+    data: { controlRepair: "unavailable", filesystemObservation: { complete: true } },
   });
   expect(result.data).not.toHaveProperty("mutationEvidence");
   expect(result.contextTextFields).toBeUndefined();
@@ -100,6 +101,7 @@ test("exec_wait reports settled failure and effects without replaying the comman
   };
   let result = await request.handlers.exec(params, request.admittedContext("exec", params));
   expect(result.errorCode).toBe("exec_process_running");
+  expect(result.data?.controlRepair).toBe("unavailable");
   expect(result.content).not.toContain("Filesystem changes observed:");
   const processId = String(result.data!.processId);
   const stdout = [result.stdout ?? ""];
@@ -116,7 +118,7 @@ test("exec_wait reports settled failure and effects without replaying the comman
     ok: false,
     exitCode: 1,
     errorCode: "non_zero_exit",
-    data: { processId, processStatus: "completed" },
+    data: { controlRepair: "unavailable", processId, processStatus: "completed" },
     change: { content: expect.stringContaining("executed-once.txt (created)") },
   });
   expect(result.content).toContain("Filesystem changes observed: 1 under CWD (.)");
@@ -140,7 +142,7 @@ test("an unavailable filesystem observation stays unknown instead of implying no
     exitCode: 1,
     errorCode: "non_zero_exit",
     actions: [],
-    data: { filesystemObservation: { available: false } },
+    data: { controlRepair: "unavailable", filesystemObservation: { available: false } },
   });
   for (const text of [result.content, result.error]) {
     expect(text).toContain("Filesystem observation unavailable under CWD (.)");
@@ -167,7 +169,7 @@ test("an incomplete observation qualifies zero detected changes even when a new 
     exitCode: 1,
     errorCode: "non_zero_exit",
     actions: [],
-    data: { filesystemObservation: { complete: false } },
+    data: { controlRepair: "unavailable", filesystemObservation: { complete: false } },
   });
   for (const text of [result.content, result.error]) {
     expect(text).toContain("No filesystem changes observed under CWD (.)");
@@ -209,7 +211,8 @@ test("successful mutation and requested cancellation retain their successful out
     cancellationIsSuccess: true,
   });
 
-  expect(completed).toMatchObject({ ok: true, exitCode: 0 });
+  expect(completed).toMatchObject({ ok: true, exitCode: 0, data: { controlRepair: "unavailable" } });
+  expect(completed.content).toContain("Exit code: 0");
   expect(cancelled).toMatchObject({ ok: true, exitCode: 130, data: { processStatus: "cancelled" } });
   for (const result of [completed, cancelled]) {
     expect(result.error).toBeUndefined();
@@ -223,7 +226,42 @@ test("an empty successful process retains no_observable_result and its qualified
   const result = await finalizeExecResult({ execution, snapshot: { ...snapshot, exitCode: 0 } });
 
   expect(result).toMatchObject({ ok: false, exitCode: 0, errorCode: "no_observable_result", actions: [] });
+  expect(result.data?.controlRepair).toBe("unavailable");
+  expect(result.content).not.toMatch(/^(Exit code|Process status):/m);
   expect(result.content).toContain("No filesystem changes observed under CWD (.)");
   expect(result.content).toContain("observation complete");
   expect(result.error).toContain("No filesystem changes observed under CWD (.)");
+});
+
+test("only a completed failure with a known exit and an unchanged observation permits control repair", async () => {
+  const { execution, snapshot } = await createTerminalEvidenceFixture();
+  const result = await finalizeExecResult({ execution, snapshot });
+  expect(result.errorCode).toBe("non_zero_exit");
+  expect(result.data).not.toHaveProperty("controlRepair");
+  expect(retainedOutputFailure(snapshot).data?.controlRepair).toBe("unavailable");
+  for (const overrides of [
+    { exitCode: -1 }, { exitCode: undefined }, { exitCode: 124, terminationReason: "hard_timeout" },
+    { exitCode: 130, terminationReason: "cancelled" },
+  ] as const) {
+    const failure = await finalizeExecResult({ execution, snapshot: { ...snapshot, ...overrides } });
+    expect(failure.data?.controlRepair).toBe("unavailable");
+  }
+});
+
+test("sandbox failure needs an unchanged project receipt before reusing the command", async () => {
+  const { execution, snapshot } = await createTerminalEvidenceFixture();
+  const workspace = { includedFiles: 1, excludedInputs: 0, excludedOutputs: 0 };
+  const finish = (overrides: Partial<ExecProcessSnapshot>) => finalizeExecResult({
+    execution: { ...execution, sandboxed: true }, snapshot: { ...snapshot, workspace, ...overrides },
+  });
+  expect((await finish({})).data).not.toHaveProperty("controlRepair");
+  for (const overrides of [
+    { workspace: undefined }, { workspace: { ...workspace, temporary: true } },
+    { workspace: { ...workspace, directoriesChanged: true } }, { workspace: { ...workspace, excludedOutputs: 1 } },
+    { workspace: { ...workspace, fileReceiptId: "saved" } }, { appliedFiles: 1 },
+    { workspace: { ...workspace, remainingChanges: { patchOnly: 1, other: 0 } } },
+    { changeSetId: "pending" }, { sandboxWritebackWithheld: true }, { exitCode: 0 },
+  ] as const) {
+    expect((await finish(overrides)).data?.controlRepair).toBe("unavailable");
+  }
 });

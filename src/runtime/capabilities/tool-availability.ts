@@ -87,8 +87,17 @@ export type DiscoveryTool = ToolAvailabilityEntry & Readonly<Pick<ToolDefinition
 }>;
 type CatalogPurpose = "delegation" | "search";
 
+/** A native reference is visible only to the controls author for one selected operation. */
+export type ToolControlsReference = Readonly<{
+  data: Readonly<Record<string, unknown>>;
+  onDelivery(included: boolean): void;
+}>;
+
 /** Passive request-effective tool facts, independent of execution services. */
 export interface ToolAvailabilitySource {
+  getControlsReference?(
+    capabilityId: string, selection: Readonly<Record<string, unknown>>,
+  ): Promise<ToolControlsReference | undefined>;
   /** Omit selected when the consumer needs context only, without a tool catalog. */
   getDecisionReference?(selected?: readonly string[]): Promise<ToolContextReference | undefined>;
   getAvailableTools(purpose?: CatalogPurpose): readonly DiscoveryTool[] | undefined;

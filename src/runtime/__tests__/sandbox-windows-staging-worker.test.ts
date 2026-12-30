@@ -166,6 +166,19 @@ test("rejects invalid sync targets before starting the Windows helper", async ()
 });
 
 describe.skipIf(process.platform !== "win32")("native Windows sandbox writeback", () => {
+  test("compares the backed-up original on the same handle used to write or remove", {timeout: 60_000}, async () => {
+    const {stage, note} = await fixture();
+    const {sourceRoot, baseline} = await stage();
+    const {text: _text, ...expected} = baseline.files.get("nested/note.txt")!;
+    const sync = (after: string | null) => syncWindowsFile(sourceRoot, baseline.rootIdentity, "nested/note.txt",
+      baseline.directories.get("nested")!, after, true, AbortSignal.timeout(15_000), undefined, expected);
+    await sync("first update");
+    expect(await readFile(note, "utf8")).toBe("first update");
+    await expect(sync("must not overwrite")).rejects.toThrow("sandbox_sync_publication_changed");
+    await expect(sync(null)).rejects.toThrow("sandbox_sync_publication_changed");
+    expect(await readFile(note, "utf8")).toBe("first update");
+  });
+
   test("case-only moves keep the original file and can edit it through the same handle", {timeout: 60_000}, async () => {
     const {stage, scratchParent} = await fixture();
     const {sourceRoot, baseline} = await stage();

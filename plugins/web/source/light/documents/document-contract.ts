@@ -13,6 +13,8 @@ export type LightDocument = Readonly<{
   text: string;
   kind: "page" | "feed" | "sitemap";
   links: readonly DiscoveryCandidate[];
+  /** Visible anchors eligible as leads. Catalog crawler links are never evidence. */
+  lookupLinks?: readonly DiscoveryCandidate[];
   publishedAt?: string;
   updatedAt?: string;
   partial: boolean;

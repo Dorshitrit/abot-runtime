@@ -39,7 +39,7 @@ export function createTableOperations(database: AgentTableAccess, budget: Execut
     if (operation === "trash") return trashPage(database, refs, fields(input, ["offset"]).offset, fits);
     if (operation === "read") return readPage(database, refs, byName, input, fits);
     if (operation === "note_details") return readNoteDetails(database, refs, input, fits, invocationId);
-    if (!TABLE_OPERATIONS.includes(operation as typeof TABLE_OPERATIONS[number])) {
+    if (operation !== "append" && !TABLE_OPERATIONS.includes(operation as typeof TABLE_OPERATIONS[number])) {
       throw new TableError("unknown_table_operation", "Choose an available table operation.");
     }
     // Bind a retry to the original model request even when the change renamed or removed the target.
@@ -51,18 +51,21 @@ export function createTableOperations(database: AgentTableAccess, budget: Execut
     return runTableChange(database, refs, byName, operation, input, invocationId, digest);
   }
 
-  async function insertStructure(target: string | undefined, names: readonly string[]) {
-    if (!target || !names.includes(target)) return;
+  async function insertStructure(target: string) {
     const table = (await catalog(database)).tables.find(item => item.name === target);
     if (!table) return;
     const columns = table.columns.map(({ name, type, options }) => ({ name, type, ...(options ? { options } : {}) }));
     const schema = { table: table.name, columns };
     // Same bound as one read-page schema. A partial set of column names or choices cannot authorize an insert.
     if (JSON.stringify(columns).length > TABLE_SCHEMA_PAGE_CHARS || !fits(schema)) return;
-    return { table, schema };
+    return {
+      schema,
+      onDelivery: (included: boolean) => refs.observeInsertTarget(included ? table : undefined),
+    };
   }
 
   return {
+    insertStructure,
     // Discovery must not consume the next-decision insert schema or Notes references.
     async searchNames(query: string) {
       const terms = localNameSearchTerms(query).map(nameKey);
@@ -77,12 +80,12 @@ export function createTableOperations(database: AgentTableAccess, budget: Execut
       refs.observeNotes(undefined);
       refs.observeInsertTarget(undefined);
       const { names, agentNotes } = await database.context(50);
-      const target = await insertStructure(insertInto, names);
+      const target = insertInto && names.includes(insertInto) ? await insertStructure(insertInto) : undefined;
       return {
         insertSchema: target?.schema,
         names, notes: agentNotes.notes, revision: agentNotes.revision, hasDetails: agentNotes.hasDetails,
         onDelivery: (included: boolean) => refs.observeNotes(included ? agentNotes : undefined),
-        onCatalogDelivery: (included: boolean) => refs.observeInsertTarget(included ? target?.table : undefined),
+        onCatalogDelivery: (included: boolean) => target ? target.onDelivery(included) : refs.observeInsertTarget(undefined),
         onResultsDelivered: refs.confirmDetailPages,
       };
     },

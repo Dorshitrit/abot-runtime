@@ -304,7 +304,8 @@ test.each([
   await h.start();
   expect(h.sandboxStatus().textContent).toBe(status);
   if (status === "On") {
-    expect(h.sandboxStatus().dataset.tone).toBe("success");
+    expect(h.sandboxStatus().dataset.tone).toBe("neutral");
+    expect(h.sandbox.querySelector("button")?.getAttribute("aria-label")).toContain("Not checked");
     expect(h.sandbox.textContent).toContain("hasn’t been checked");
     expect(h.sandbox.querySelector("[data-connection-hint]")?.textContent).toBe("Not checked");
   } else {

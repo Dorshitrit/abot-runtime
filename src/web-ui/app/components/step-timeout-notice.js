@@ -21,7 +21,7 @@ export function createStepTimeoutNotice({ documentRoot = document, onIncrease, o
   root.hidden = true;
   root.setAttribute("aria-label", "Model timeout suggestion");
   root.innerHTML = `<button type="button" class="step-timeout-dismiss" aria-label="Dismiss timeout suggestion">×</button>
-    <p class="step-timeout-heading">Give this step more time?</p>
+    <p class="step-timeout-heading" role="status"></p>
     <p class="step-timeout-target"></p>
     <p class="step-timeout-description"></p>
     <div class="step-timeout-actions">
@@ -29,6 +29,7 @@ export function createStepTimeoutNotice({ documentRoot = document, onIncrease, o
       <button type="button" data-timeout-settings>Model settings</button>
     </div>
     <p class="step-timeout-status" role="status" aria-live="polite"></p>`;
+  const heading = root.querySelector(".step-timeout-heading");
   const target = root.querySelector(".step-timeout-target");
   const description = root.querySelector(".step-timeout-description");
   const status = root.querySelector(".step-timeout-status");
@@ -44,6 +45,10 @@ export function createStepTimeoutNotice({ documentRoot = document, onIncrease, o
       if (!state) return;
       const { suggestion, busy, saved, applied, message } = state;
       const seconds = (value) => `${Math.round(value / 100) / 10}s`;
+      const title = state.retryScheduled
+        ? "This attempt timed out. ABot scheduled an automatic retry."
+        : "Give this step more time?";
+      if (heading.textContent !== title) heading.textContent = title;
       target.textContent = `${suggestion.model} · ${suggestion.modelStep}`;
       description.textContent = suggestion.canIncrease
         ? `${seconds(suggestion.timeoutMs)} → ${seconds(suggestion.proposedTimeoutMs)} for future calls. Restart applies all saved settings when Runtime is idle.`

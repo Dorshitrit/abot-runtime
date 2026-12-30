@@ -60,7 +60,10 @@ test("profile connection overrides are rejected and failed authentication cannot
   } } };
   await expect(invoke(fetchImpl, overridden, "raw", undefined, getAccessToken)).resolves.toMatchObject({ kind: "error", statusCode: 400 });
   expect(getAccessToken).not.toHaveBeenCalled();
-  await expect(invoke(fetchImpl, request, "raw", undefined, getAccessToken)).resolves.toEqual({ kind: "error", statusCode: 401, message: "Sign in again." });
+  await expect(invoke(fetchImpl, request, "raw", undefined, getAccessToken)).resolves.toEqual({
+    kind: "error", statusCode: 401, message: "Sign in again.",
+    presentation: { code: "chatgpt_sign_in", provider: "openai-chatgpt" },
+  });
   expect(fetchImpl).not.toHaveBeenCalled();
 });
 

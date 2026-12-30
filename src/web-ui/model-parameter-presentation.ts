@@ -1,5 +1,6 @@
 import { buildModelGenerationConfig, mergeModelProfileSources } from "../runtime/config/builders.js";
 import { isRecord } from "../runtime/config/utils.js";
+import { llamaBindings } from "./model-parameter-discovery.js";
 import { loadModelParameterProfileCatalog } from "../model-gateway/model-parameter-profiles/loader.js";
 import { LEGACY_MODEL_PARAMETER_ALIASES, mergeModelGenerationConfig } from "../model-gateway/policy/model-generation-merge.js";
 import { resolveModelParameterPresentation } from "../model-gateway/policy/model-parameter-resolution.js";
@@ -11,7 +12,7 @@ import type { ConfigDashboardSnapshot, ConfigModelParameterPresentation, ConfigP
 type RawModel = Record<string, unknown>;
 export type ModelParameterPreviewCandidate = {
   modelId: string;
-  providers: Record<string, { type: string }>;
+  providers: Record<string, { type: string; connectionChanged?: true }>;
   models: Array<RawModel & { id: string }>;
 };
 
@@ -27,12 +28,14 @@ function configuredParameterValue(generation: ModelGenerationConfig, key: string
 function projectGeneration(params: {
   target: RawModel; ownGeneration?: ModelGenerationConfig; generation?: ModelGenerationConfig;
   providers: Record<string, unknown>; catalog: ModelParameterProfileCatalog;
+  bindings: ReturnType<typeof llamaBindings>;
 }): ConfigParameterPresentation {
   const provider = mapOf(params.providers[String(params.target.provider ?? "")]);
   const capabilities = getProviderParameterCapabilities(String(provider.type ?? ""));
   const resolved = resolveModelParameterPresentation({
     provider: String(provider.type ?? ""), model: String(params.target.model ?? ""),
     supportsThinking: params.target.supportsThinking === true,
+    templateReasoning: params.bindings.read(params.target),
     generation: params.generation, catalog: params.catalog,
     options: mapOf(params.target.options),
   });
@@ -59,7 +62,8 @@ function unavailablePresentation(): ConfigParameterPresentation {
   return { parameters: [], warnings: [{ code: "model_parameter_config_invalid", message: "Parameter controls are unavailable until this model configuration is valid." }] };
 }
 
-function projectModel(model: RawModel | undefined, own: RawModel, models: Record<string, RawModel | undefined>, providers: Record<string, unknown>, catalog: ModelParameterProfileCatalog): ConfigModelParameterPresentation {
+function projectModel(model: RawModel | undefined, own: RawModel, models: Record<string, RawModel | undefined>,
+  providers: Record<string, unknown>, catalog: ModelParameterProfileCatalog, bindings: ReturnType<typeof llamaBindings>): ConfigModelParameterPresentation {
   if (!model) return { model: unavailablePresentation(), calibration: {} };
   try {
     const generation = model.generation as ModelGenerationConfig | undefined;
@@ -69,19 +73,18 @@ function projectModel(model: RawModel | undefined, own: RawModel, models: Record
       const target = typeof entry.profileId === "string" ? models[entry.profileId] : model;
       if (!target) return [id, unavailablePresentation()];
       const ownEntry = mapOf(mapOf(own.calibration)[id]);
-      return [id, projectGeneration({ target, providers, catalog,
+      return [id, projectGeneration({ target, providers, catalog, bindings,
         ownGeneration: buildModelGenerationConfig(ownEntry.generation),
         generation: mergeModelGenerationConfig(target.generation as ModelGenerationConfig | undefined, entry.generation as ModelGenerationConfig | undefined),
       })];
     }));
-    return { model: projectGeneration({ target: model, generation, ownGeneration, providers, catalog }), calibration };
+    return { model: projectGeneration({ target: model, generation, ownGeneration, providers, catalog, bindings }), calibration };
   } catch {
     return { model: unavailablePresentation(), calibration: {} };
   }
 }
 
-/** Presentation projects the same config overlays and resolver without materializing defaults. */
-export function buildConfigModelParameterPresentations(snapshot: ConfigDashboardSnapshot, mainConfigPath: string, candidate?: ModelParameterPreviewCandidate): Record<string, ConfigModelParameterPresentation> {
+function projectionInputs(snapshot: ConfigDashboardSnapshot, candidate?: ModelParameterPreviewCandidate) {
   const runtimeModels = mapOf(snapshot.files.runtime.config.models);
   const declarations = mapOf(runtimeModels.profiles);
   const providers = candidate?.providers ?? mapOf(runtimeModels.providers);
@@ -96,7 +99,21 @@ export function buildConfigModelParameterPresentations(snapshot: ConfigDashboard
       return [file.id, undefined];
     }
   }));
+  return { providers, models, ownModels };
+}
+
+/** Only the same-origin editor preview can request metadata. Snapshot reads stay offline. */
+export async function refreshModelParameterEvidence(snapshot: ConfigDashboardSnapshot, candidate: ModelParameterPreviewCandidate) {
+  const { providers, models } = projectionInputs(snapshot, candidate);
+  const saved = projectionInputs(snapshot);
+  await llamaBindings(snapshot, providers).refresh(candidate.modelId, models, saved.models);
+}
+
+/** Presentation projects the same config overlays and resolver without materializing defaults. */
+export function buildConfigModelParameterPresentations(snapshot: ConfigDashboardSnapshot, mainConfigPath: string, candidate?: ModelParameterPreviewCandidate): Record<string, ConfigModelParameterPresentation> {
+  const { providers, models, ownModels } = projectionInputs(snapshot, candidate);
+  const bindings = llamaBindings(snapshot, providers);
   const catalog = loadModelParameterProfileCatalog({ mainConfigPath });
   const selected = candidate ? snapshot.files.models.filter((file) => file.id === candidate.modelId) : snapshot.files.models;
-  return Object.fromEntries(selected.map((file) => [file.id, projectModel(models[file.id], ownModels[file.id], models, providers, catalog)]));
+  return Object.fromEntries(selected.map((file) => [file.id, projectModel(models[file.id], ownModels[file.id], models, providers, catalog, bindings)]));
 }

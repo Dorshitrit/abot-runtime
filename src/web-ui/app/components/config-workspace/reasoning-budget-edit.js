@@ -98,6 +98,13 @@ export function syncActivatedReasoningBudget(
   )) {
     if (!matchesReasoningControl(element, file)) continue;
     if (element.dataset.path !== effortPath) continue;
+    if (element.dataset.unverifiedEffort !== undefined) {
+      element.disabled = false;
+      const saved = element.querySelector("option[disabled]");
+      saved.hidden = false;
+      saved.value = "medium";
+      saved.textContent = "Saved: medium";
+    }
     element.value = "medium";
   }
   for (const element of root.querySelectorAll(

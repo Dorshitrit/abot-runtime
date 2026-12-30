@@ -11,6 +11,12 @@ import { createLlamaCppRenderDiagnostics } from "./system-message-render-diagnos
 vi.mock("../../../runtime/observability/debug-logger.js", () => ({ traceDebug: vi.fn() }));
 
 const diagnosticEvent = "llamacpp.template.inspected";
+const renderUnavailable = {
+  kind: "error", statusCode: 502, message: "llamacpp_system_message_render_unavailable",
+};
+const serverFailure = {
+  ...renderUnavailable, presentation: { code: "provider_http", provider: "llamacpp", status: 500 },
+};
 const serverUrl = "http://private-provider.test";
 const secret = "secret-source-content";
 const action = { callId: "private-call-id", name: "private_tool_name", arguments: '{"path":"private-tool-argument"}' };
@@ -195,13 +201,36 @@ test.each(["count", "invoke"] as const)("records %s server failure without enabl
   const f = fixture("server-failure");
   const result = operation === "count"
     ? await countLlamaCppInputTokens(f.params()) : await createLlamaCppProviderAdapter().invoke(f.params());
-  expect(result).toEqual({ kind: "error", statusCode: 502, message: "llamacpp_system_message_render_unavailable" });
+  expect(result).toEqual(serverFailure);
   expect(f.wire).toHaveLength(1);
   expect(diagnostics()).toEqual([expect.objectContaining({
     operation, layout: "original", layoutIndex: 1, outcome: "error", reason: "render_error", httpStatus: 500,
   })]);
   expect(JSON.stringify(diagnostics())).not.toContain("private-server-error");
 });
+
+test.each(["count", "invoke"] as const)(
+  "keeps %s render failures separate from the gateway status without leaking provider details", async (operation) => {
+    const f = fixture();
+    const run = () => operation === "count"
+      ? countLlamaCppInputTokens(f.params()) : createLlamaCppProviderAdapter().invoke(f.params());
+    f.fetchImpl.mockResolvedValueOnce(new Response("private-server-error", { status: 401 }));
+    await expect(run()).resolves.toEqual({
+      ...renderUnavailable, presentation: { code: "provider_http", provider: "llamacpp", status: 401 },
+    });
+    const cause = Object.assign(new Error("private-network-detail"), { code: "ECONNREFUSED" });
+    f.fetchImpl.mockRejectedValueOnce(new TypeError("fetch failed", { cause }));
+    await expect(run()).resolves.toEqual({
+      ...renderUnavailable, presentation: { code: "provider_unreachable", provider: "llamacpp" },
+    });
+    f.fetchImpl.mockRejectedValueOnce(new Error("llamacpp_system_message_render_http_401"));
+    await expect(run()).resolves.toEqual(renderUnavailable);
+    f.fetchImpl.mockResolvedValueOnce(new Response("private-broken-json", { status: 500 }));
+    await expect(run()).resolves.toEqual(serverFailure);
+    expect(f.fetchImpl.mock.calls.map(([url]) => url)).toEqual(Array(4).fill(serverUrl + "/apply-template"));
+    expect(JSON.stringify(diagnostics())).not.toContain("private-");
+  },
+);
 
 test.each([
   ["count", "strict"], ["invoke", "strict"], ["count", "server-failure"], ["invoke", "server-failure"],
@@ -213,7 +242,7 @@ test.each([
   const result = operation === "count"
     ? await countLlamaCppInputTokens(f.params()) : await createLlamaCppProviderAdapter().invoke(f.params());
   if (mode === "server-failure") {
-    expect(result).toEqual({ kind: "error", statusCode: 502, message: "llamacpp_system_message_render_unavailable" });
+    expect(result).toEqual(serverFailure);
     expect(f.wire).toHaveLength(1);
   } else {
     expect(result.kind).toBe(operation === "count" ? "counted" : "chat");

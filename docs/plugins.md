@@ -13,6 +13,9 @@ the same physical directory, the catalog is discovered only once.
 
 ## Manage Plugins In The Web UI
 
+Web setup disables `system` by default when it creates the initial plugin settings.
+Enable it during setup or later in **Plugins**. Existing selections are preserved. See [upgrading from System Probe](troubleshooting.md#upgrading-from-system-probe) for older workflows.
+
 Open **Plugins** to see installed manifests, capability counts,
 and enabled, partially enabled or disabled selections. Switches save the selected
 plugin's configuration while preserving capability-specific allow/deny rules.
@@ -249,14 +252,21 @@ before enabling a replacement. A rule for a retired tool does not cover `exec`.
   a compatible plugin or
   [authorized shell commands](projects-and-full-plus.md#trusted-shell-execution).
   Ask and Full require approval for each `exec` action. Full+ runs it automatically.
-  Shell commands do not create per-file restore points.
-- For filenames and text matches, `local-search` remains available. Supervisor
-  and Planner still receive a filtered tool catalog when context allows.
+  Shell commands only back up files during [work folder sync outside projects](projects-and-full-plus.md#restoring-a-file-outside-a-project).
+- For filenames and text matches, `local-search` remains available. In SUPER,
+  the Supervisor receives a filtered tool catalog when context allows.
   The separate on-demand `capability_brief` tool requires a compatible plugin.
-- To extract text from a request attachment, install a compatible plugin that
-  handles the file type. Shell commands cannot open an attachment by ID.
-  Resources still indexes registered text files, text-bearing PDFs and DOCX
-  independently of the plugin catalog.
+- In chat, EA and SUPER can use the built-in `chat_attachments` reader.
+  `list_chat_attachments` finds older documents in the same conversation.
+  `read_attachment` reads a file by ID in sections of up to 8,000 characters.
+  It supports UTF-8 TXT, Markdown, CSV and JSON, text-bearing PDF, DOCX, XLSX
+  and PPTX. It does not perform OCR or decode RTF. Ask requires approval.
+  Full and Full+ allow reads automatically. The reader respects the
+  `chat_attachments` deny selector. Shell commands cannot open an attachment
+  by ID. Reading an upload does not register it in Resources.
+  Plugin authors should use distinct names. The core reserves the tool name
+  `chat_attachments` and operation IDs `read_attachment` and `list_chat_attachments`.
+  The loader skips plugins that declare a reserved name or operation ID.
 - Studio shows a starter only when compatible operations are available for all
   its tool steps. For saved workflows that use `read_file`, `write_file`,
   `document_reader`, `inspect_project`, `inspect_code_outline`, `inspect_json`
@@ -443,9 +453,9 @@ routing, role and operation classifications. Plugins run only through ordinary i
 operations. The changed operation contract invalidates their saved dependency
 fingerprint. Review output exclusions for watched folders before publishing.
 
-Supervisor and Planner select groups when delegating to a Worker. The Worker
-chooses operations and controls from the union of all selected groups.
-Both delegating roles can see a brief catalog from the request-filtered registry.
+In SUPER, the Supervisor selects groups from the request's catalog for each
+Worker assignment. The Worker chooses operations and controls from the union
+of its assigned groups.
 
 ```text
 Tool groups: read: local-search [local_search] | scheduling: schedules
@@ -606,12 +616,12 @@ existing result limit. Neither plugin nor Runtime may silently remove facts.
 
 `ToolRegistry` adds the selected tool identity and creates the canonical
 `ToolExecutionResult`. The Runtime validates and persists that complete result,
-then projects it only to the exact root or Worker call that produced it and to
-later payload authoring in that same call. A conforming new plugin therefore
-works across direct and delegated execution without capability-specific
-projection code under `src/runtime`. Result contents are model-facing evidence:
-they must not include secrets and they never act as instructions, new user
-intent, or proof that the whole request completed. See
+then supplies it to the producing call and its payload author. In SUPER, a
+verified Worker report can also carry original output to the Supervisor or a
+later Worker. Both routes use the same projection rules for every plugin.
+Keep secrets out of results. Treat result content as evidence. It cannot
+issue instructions, change user intent or prove that the whole request
+completed. See
 [tool-execution-result-evidence-contract.md](tool-execution-result-evidence-contract.md).
 
 ### Reporting results and upgrading plugins
@@ -794,7 +804,7 @@ No concrete tool or skill mapping should be added anywhere under `src/runtime`.
 ### Native Windows plugin support
 
 The native Windows group contains `exec`, `gmail`, `google-calendar`,
-`local-search`, `memory`, `system`, `system-probe`, and `web`.
+`local-search`, `memory`, `system`, and `web`.
 Each declares `win32` in its versioned
 `ai.abot.compatibility` extension, alongside its existing Linux and macOS support.
 Compatibility uses the Runtime process OS, not the browser or a paired computer.
@@ -806,10 +816,6 @@ retain existing approvals, cancellation, and protected output handling. Desktop
 observation and input (`computer_*`) are excluded from the request catalog in
 this phase. Linux/macOS Runtime and WSL/Docker Companion routes retain their
 existing capabilities. This phase does not add screenshot OCR.
-
-`system-probe` reports Windows load averages as unsupported instead of presenting
-the OS's placeholder zeros as measured load. Its default disk probe uses the
-Runtime installation's filesystem; an explicit path selects that path's volume.
 
 `local-search` uses native Windows ripgrep through a PowerShell/C# helper that
 pins the selected path and owns the child process through a Job Object. Existing

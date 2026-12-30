@@ -70,7 +70,7 @@ async function createFixture() {
     modelGatewayUrl: "http://127.0.0.1:1",
     requestRunner: { configPath: join(root, "request-runner.json") },
     plugins: {
-      allow: ["local_search", "system_probe"],
+      allow: ["local_search"],
     },
     paths: {
       rootDir: root,
@@ -216,40 +216,6 @@ describe("bundled plugins with request-scoped working directories", () => {
       expect(result.content).toContain("workspaceOnly");
       expect(result.content).not.toContain("projectAOnly");
     }));
-  });
-
-  test("disk probes use request-relative paths and preserve the default host root", async () => {
-    const { config, registry, a, b, ordinary } = await createFixture();
-    await mkdir(join(config.paths.agentWorkDir, "project-a", "request-only"));
-    const call = { tool: "system_probe", params: { path: "request-only" } };
-    const [selected, other, configured] = await Promise.all([
-      a.execute(call),
-      b.execute(call),
-      ordinary.execute(call),
-    ]);
-    expect(selected).toMatchObject({
-      ok: true,
-      data: { diskPath: "request-only", diskStatus: "available" },
-    });
-    expect(other).toMatchObject({
-      ok: false,
-      errorCode: "system_probe_path_not_found",
-    });
-    expect(configured).toMatchObject({
-      ok: false,
-      errorCode: "system_probe_path_not_found",
-    });
-    const [requestDefault, directDefault, directRelative] = await Promise.all([
-      a.execute({ tool: "system_probe", params: {} }),
-      registry.getImplementations().system_probe!({}),
-      registry.getImplementations().system_probe!({ path: "src" }),
-    ]);
-    expect(requestDefault).toMatchObject({ ok: true, data: { diskPath: "/" } });
-    expect(directDefault).toMatchObject({ ok: true, data: { diskPath: "/" } });
-    expect(directRelative).toMatchObject({
-      ok: true,
-      data: { diskPath: "src", diskStatus: "available" },
-    });
   });
 
   test("direct plugin calls without execution context keep the configured fallback", async () => {

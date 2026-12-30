@@ -1,3 +1,4 @@
+import { createAgentSetup } from "./chat-setup.js";
 import { readAgentNotificationApprovals } from "./notification-approvals.js";
 import { projectAgentNotifications, type AgentNotificationCursor } from "./notification-attention.js";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { loadRequestRunnerConfig } from "../config/runner/loader.js";
 import { createRequestModelPolicy } from "../config/runner/model-policy.js";
 import type { RuntimeEnvironmentServices, RuntimeRequestHandler } from "../composition.js";
 import type { RuntimeConfig } from "../ports.js";
+import { deleteSessionWorkFolderCheckpoints } from "../project-checkpoints/work-folder.js";
 import { createAgentWorkspaceApprovals } from "./workspace-approvals.js";
 import { attentionMessageIdsThrough, projectAgentAttention, type AgentAttentionCursor } from "./attention.js";
 import { createAgentWebCleanup } from "./workspace-web-cleanup.js";
@@ -20,6 +22,7 @@ import { createAgentCoordinationPort } from "./coordination-port.js";
 import { createAgentDeletion } from "./deletion.js";
 import { createAgentManagementService } from "./management-service.js";
 import { createOrdinaryAgentSessionPort } from "./ordinary-session-port.js";
+import { resolveAgentProject } from "./agent-project.js";
 import { createAgentProgressReporter } from "./progress-reporter.js";
 import { createAgentScheduleService } from "./schedule-service.js";
 
@@ -34,7 +37,7 @@ async function ensureABot(store: FileAgentStateStore, config: RuntimeConfig): Pr
   const profileId = config.models?.defaults?.profileId;
   if (!profileId) throw new Error("agents_model_configuration_required");
   const definition = createAgentModelBinding(config).define({ name: "ABot", icon: "pebbles-mint", modelProfileId: profileId,
-    toolPermissionMode: "ask", basePrompt: "You are ABot, the user's coordinator. Understand the user's request, consult the available Agent catalog, and delegate bounded assignments to an appropriate available Agent. Read their replies and report established results. You may also use your own work sessions. Other Agents' context stays private. Never invent progress, approval, available budget or completion." });
+    toolPermissionMode: "ask", basePrompt: "You are ABot, the user's coordinator. Understand the user's request, consult the available Agent catalog, and delegate bounded assignments to an appropriate available Agent. Read their replies and report established results. You may also use your own work sessions. Other Agents' context stays private. Never invent progress, approval or completion." });
   try { await store.commit({ kind: "register_agent", agentId: "abot", definition }, state.revision); }
   catch (error) {
     // Concurrent first views can establish the same reserved identity, never run work.
@@ -49,7 +52,8 @@ export function createAgentWorkspaceHost(services: WorkspaceServices, requests: 
   const config = effectiveAgentConfiguration(services.config);
   const directory = join(config.paths.runtimeDir, "agents");
   const store = new FileAgentStateStore(join(directory, "state.json"));
-  const work = createOrdinaryAgentSessionPort({ sessions: services.sessions, requests });
+  const work = createOrdinaryAgentSessionPort({ sessions: services.sessions, requests,
+    resolveProject: id => resolveAgentProject(config.paths.runtimeDir, id) });
   const coordination = createAgentCoordinationPort({ store, application: () => application });
   const dependencies = { store, config, models: createDefaultModelGatewayClient(config), work, ...coordination };
   const application: ReturnType<typeof createAgentApplication> = createAgentApplication(dependencies);
@@ -92,7 +96,8 @@ export function createAgentWorkspaceHost(services: WorkspaceServices, requests: 
   };
   const deletion = createAgentDeletion({ directory, store, sessions: services.sessions, attachments: services.attachments,
     removeSchedules: schedules.removeForAgent,
-    forgetSession: async () => {},
+    // Recovery can resume after the transcript was unlinked, bypassing the normal deletion finalizer.
+    forgetSession: sessionId => deleteSessionWorkFolderCheckpoints(config.paths.runtimeDir, sessionId),
     async forgetAgent(id) {
       const { sessions } = await store.read();
       await cleanup.record(id, sessions.filter(binding => binding.agentId === id).map(binding => binding.sessionId));
@@ -101,7 +106,10 @@ export function createAgentWorkspaceHost(services: WorkspaceServices, requests: 
   });
   let stopping: Promise<void> | undefined;
   const approvals = createAgentWorkspaceApprovals(application, work, services.sessions);
-  return { store, approvals, application, schedules, deletion, projection, management: createAgentManagementService(store, config),
+  const management = createAgentManagementService(store, config);
+  const setup = createAgentSetup(dependencies, management);
+  return { store, approvals, application, schedules, deletion, projection, management, setup:setup.run,
+    setupGreetingPending: setup.greetingPending,
     async start() {
       await ensureABot(store, config);
       await deletion.recover();
@@ -109,8 +117,9 @@ export function createAgentWorkspaceHost(services: WorkspaceServices, requests: 
       await schedules.start();
       await observer.start();
     },
-    isBusy: () => application.isBusy() || deletion.isBusy() || progress.isBusy(),
+    isBusy: () => setup.isBusy() || application.isBusy() || deletion.isBusy() || progress.isBusy(),
     stop() {
+      setup.close();
       stopping ??= (async () => {
         await Promise.all([observer.stop(), schedules.stop(), deletion.stop(), progress.stop(), application.shutdown()]);
       })();

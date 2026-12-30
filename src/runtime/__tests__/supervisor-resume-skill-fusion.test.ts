@@ -73,10 +73,12 @@ test("an unread eligible Skill needs no separate selection when returned evidenc
   const f = createResumeFixture();
   const result = await runRequestRunner(f.request);
   expect(result.output).toBe(RAW_ANSWER);
-  expect(f.postChildCalls().map(input => memoryFusionFormat(input) ?? input.modelStep))
-    .toEqual([MEMORY_FORMAT, "supervisor.response"]);
-  expect(offersResumeSkillRead(f.postChildCalls()[0]!)).toBe(true);
-  expect(f.postChildCalls()[1]).not.toHaveProperty("format");
+  const inputs = f.postChildCalls();
+  expect(inputs.map(input => memoryFusionFormat(input) ?? input.modelStep))
+    .toEqual([MEMORY_FORMAT, MEMORY_FORMAT, "supervisor.response"]);
+  expect(offersResumeSkillRead(inputs[0]!)).toBe(true);
+  expect(inputs[1]!.format).toEqual(inputs[0]!.format);
+  expect(inputs[2]).not.toHaveProperty("format");
   expect(f.store.read).not.toHaveBeenCalled();
   expect(f.prepare).toHaveBeenCalledTimes(2);
   expect(result.memoryCandidates).toMatchObject([{
@@ -91,13 +93,14 @@ test("a resume Skill choice performs its canonical read before routing and canno
   expect(result.output).toBe(RAW_ANSWER);
   const inputs = f.postChildCalls();
   expect(inputs.map(input => memoryFusionFormat(input) ?? input.modelStep))
-    .toEqual([MEMORY_FORMAT, MEMORY_FORMAT, "supervisor.response"]);
+    .toEqual([MEMORY_FORMAT, MEMORY_FORMAT, MEMORY_FORMAT, "supervisor.response"]);
   expect(inputs.filter(offersResumeSkillRead)).toHaveLength(1);
   expect(f.store.read).toHaveBeenCalledExactlyOnceWith(GUIDE.skillId);
   expect(memoryFusionCapsules(inputs[1]!, CORE_SKILL_KIND)).toMatchObject([{
     read: { operation: "read_skills", selectors: [GUIDE.skillId], readId: "skill-read-1" }, document: GUIDE,
   }]);
   expect(memoryFusionCapsules(inputs[2]!, CORE_SKILL_KIND)).toMatchObject([{ document: GUIDE }]);
+  expect(memoryFusionCapsules(inputs[3]!, CORE_SKILL_KIND)).toMatchObject([{ document: GUIDE }]);
   expect(result.memoryCandidates).toHaveLength(1);
 });
 
@@ -118,12 +121,12 @@ test("measured union pressure keeps the old selection and routing path before di
   expect(countInputTokens.mock.calls.some(([input]) => offersResumeSkillRead(input))).toBe(true);
   expect(f.calls().some(offersResumeSkillRead)).toBe(false);
   expect(f.postChildCalls().map(input => memoryFusionFormat(input) ?? input.modelStep))
-    .toEqual(["supervisor_skill_selection", MEMORY_FORMAT, "supervisor.response"]);
+    .toEqual(["supervisor_skill_selection", MEMORY_FORMAT, MEMORY_FORMAT, "supervisor.response"]);
   expect(f.store.read).not.toHaveBeenCalled();
 });
 
 test.each([
-  { action: "invoke_role", roleId: "reviewer" },
+  { action: "invoke_role", roleId: "worker", objective: "Read the remaining input." },
   { action: "author_skill" },
   { action: "recall_memory", query: "saved response preference" },
 ])("resume and memory schema composition retains the complete $action routing contract", decision => {

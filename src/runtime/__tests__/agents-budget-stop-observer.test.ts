@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { AgentWorkResult } from "../agents/application-contracts.js";
 import { createAgentApplication } from "../agents/application-service.js";
 import { createAgentApplicationObserver } from "../agents/application-observer.js";
+import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 import { FileAgentStateStore } from "../agents/file-store.js";
 import { readAgentState } from "../agents/state-validation.js";
 import { agentApplicationFixture, completedAgentWork, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
@@ -24,7 +25,7 @@ for (const {reason,usage} of budgetStops) for (const restart of [false,true]) {
     const f = await agentApplicationFixture({result:running});
     const deps = {...f.dependencies,work:{...f.dependencies.work,inspectUsage:async () => usage}};
     const app = trackAgentApplication(createAgentApplication(deps));
-    await app.send("agent-a",{messageId:"task",text:"Read the supplied notes",intent:"task"});
+    await app.send("agent-a",{messageId:"task",text:"Read the supplied notes",intent:"task",limits:agentMissionLimits()});
     await app.whenIdle();
     f.cancel.mockResolvedValue(running);
     const observer = createAgentApplicationObserver({application:app});

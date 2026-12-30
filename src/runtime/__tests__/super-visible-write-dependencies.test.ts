@@ -7,6 +7,7 @@ import { withSuperFileWriteEvidence } from "../context/super-file-write-evidence
 import { createSuperResultHandoffProjection } from "../context/super-result-handoff-projection.js";
 import { visibleDependencyWrites } from "../context/super-visible-write-dependencies.js";
 import { readSuperWorkerCompactionSidecar } from "../context/super-worker-compaction-sidecar.js";
+import { projectBoundWorkerContent } from "../context/super-worker-content-references.js";
 import { projectWorkerDecisionEvidence } from "../context/super-worker-decision-evidence.js";
 import { projectSingleCopyWorkerReportView } from "../context/super-worker-report-observation-view.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
@@ -93,11 +94,18 @@ test("only the active Worker assignment of this request and revision is eligible
   expect(visibleDependencyWrites(unrelated, sidecar).ids.size).toBe(0);
 });
 
-async function handoff(mode: "report" | "failed" | "inherited" = "report") {
+async function handoff(mode: "report" | "failed" | "inherited" = "report", planned = false, content = "Wrote a file.") {
   const { ledger, callerCall, workerInvocation } = await createSuperWorkerSteeringFixture();
   const callerCallId = callerCall.callId;
   const opened = await commit(ledger, {
     authority: "active_role", type: "open_child", callerCallId, roleId: "worker", ...workerInvocation,
+    ...(planned ? { workerSteeringVersion: 0, plannerPlan: {
+      mode: "declare", selectedItemIndexes: [0], plan: {
+        summary: "Make a change.", items: [
+          { title: "Update", objective: workerInvocation.objective, workerCapabilityScope: null },
+        ],
+      },
+    } } : {}),
   });
   const { callId, activationCount } = opened.state.calls.at(-1)!;
   const begun = await commit(ledger, {
@@ -108,9 +116,9 @@ async function handoff(mode: "report" | "failed" | "inherited" = "report") {
   const settled = await commit(ledger, {
     authority: "runtime", type: "settle_capability_execution", callId, executionId,
     outcome: mode === "failed" ? "failed" : "succeeded",
-    summary: "Wrote a file.", exactResult: {
+    summary: content, exactResult: {
       kind: "registered_tool_execution_result_v1", authority: "registered_plugin", status: "executed",
-      result: { tool: "exec", ok: mode !== "failed", producedNewInformation: true, content: "Wrote a file." },
+      result: { tool: "exec", ok: mode !== "failed", producedNewInformation: true, content },
     },
   });
   const producer = settled.state.calls.at(-1)!;
@@ -156,7 +164,7 @@ async function handoff(mode: "report" | "failed" | "inherited" = "report") {
   const sidecar = binding(ledger, call);
   const rows = projectSuperDependencyObservations(current, call, projectRoleCallDependencyResults(current, call));
   const shared = projectSingleCopyWorkerReportView(assignment(call, rows), sidecar);
-  const controls = createSuperResultHandoffProjection(current, call, undefined, () => undefined)
+  const controls = createSuperResultHandoffProjection(current, call, () => undefined)
     .projectProviderMessages([shared]);
   return { ledger, call, sidecar, controls, executionId };
 }
@@ -198,6 +206,27 @@ test("a failed Worker with no report binding still shows its independently visib
   });
 });
 
+test("a failed planned attempt stays separate from the current target and retains exact write evidence", async () => {
+  const { controls, call, sidecar, executionId } = await handoff("failed", true);
+  const original = JSON.parse(controls[0]!.content);
+  const decision = projectWorkerDecisionEvidence(controls, call);
+  expect(decision).toHaveLength(2);
+  const assignment = JSON.parse(decision[0]!.content);
+  expect(assignment.objective).toBe(call.objective);
+  expect(assignment).not.toHaveProperty("dependencyResults");
+  expect(JSON.parse(decision[1]!.content)).toMatchObject({
+    source: "previous_worker", authority: "reference_data", dependencyResults: original.dependencyResults,
+  });
+  const visible = visibleDependencyWrites(decision, sidecar);
+  expect(visible.ids).toEqual(new Set([executionId]));
+  const rendered = visible.render(new Map([[executionId, writes]]));
+  expect(JSON.parse(rendered[1]!.content).dependencyResults[0].observations[0].appliedFileWrites).toEqual(writes);
+  expect(JSON.parse(controls[0]!.content)).toEqual(original);
+  const copy = controls.map(message => ({ ...message }));
+  expect(projectWorkerDecisionEvidence(copy, call)).toBe(copy);
+  expect(projectWorkerDecisionEvidence(decision, call)).toBe(decision);
+});
+
 test("an inherited exact report can carry the name only while its bound observation remains visible", async () => {
   const { controls, sidecar, executionId, call } = await handoff("inherited");
   const visible = visibleDependencyWrites(controls, sidecar);
@@ -236,6 +265,41 @@ test("Controls and decision each annotate the exact report row in place without 
   const wrongParent = assignment(call, JSON.parse(controls[0]!.content).dependencyResults, { parentCallId: "foreign" });
   expect(visibleDependencyWrites(projectWorkerDecisionEvidence([wrongParent], call), sidecar).ids.size).toBe(0);
 });
+
+test.each(["worker.decision", "capability.controls"] as const)(
+  "%s keeps write evidence beside the shared report and requires the original bindings",
+  async step => {
+    const content = "Confirmed output. ".repeat(50).trimEnd();
+    const { ledger, controls, call, sidecar, executionId } = await handoff("report", true, content);
+    const { requestId, head, callId } = sidecar;
+    const view = projectRequestToolResults({ ledger, head, callId, modelStep: step });
+    const receipts = buildRequestToolResultsMessage(view);
+    const messages = step === "worker.decision" ? projectWorkerDecisionEvidence(controls, call) : controls;
+    const visible = visibleDependencyWrites(messages, sidecar).render(new Map([[executionId, writes]]));
+    const original = [receipts, ...visible];
+    const before = JSON.stringify(original);
+    const project = (input: ChatMessage[]) => projectBoundWorkerContent(input, requestId, step);
+    const projected = project(original);
+    expect(before.split(content)).toHaveLength(3);
+    expect(JSON.stringify(projected).split(content)).toHaveLength(2);
+    expect(projected[0]).toBe(receipts);
+    const packet = JSON.parse(projected.at(-1)!.content);
+    const report = step === "worker.decision" ? packet : packet.dependencyResults[0].evidence.requestToolResults;
+    expect(report.results[0]).toMatchObject({
+      executionId, appliedFileWrites: writes, outcome: "succeeded",
+      adapterResult: { result: { contentReference: {
+        kind: "runtime_request_tool_results_v1", executionId, field: "results[].summary",
+      } } },
+    });
+    expect(project(projected)).toBe(projected);
+    expect(project([receipts, ...visible.map(message => ({ ...message }))])).toEqual(original);
+    expect(project([receipts, ...visible, { ...receipts }])).toEqual([...original, { ...receipts }]);
+    expect(projectBoundWorkerContent(original, "other-request", step)).toBe(original);
+    expect(projectBoundWorkerContent(original, requestId, "supervisor.decision")).toBe(original);
+    expect(JSON.stringify(original)).toBe(before);
+    expect(head.state.results[0]!.summary).toContain(content);
+  },
+);
 
 test("an altered, summarized or misattributed producer report cannot supply optional names", async () => {
   const { call, controls, sidecar } = await handoff();

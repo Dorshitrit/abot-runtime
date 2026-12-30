@@ -1,3 +1,4 @@
+import { SESSION_TITLE_INSTRUCTION } from "../session-title-instruction.js";
 import { TOOL_SEARCH_RESULT_LIMIT } from "../../orchestration/capability-adapters/tool-search.js";
 import { knowledgeSkillGuidanceInstruction, KNOWLEDGE_SKILL_HANDOFF_INSTRUCTION } from "../knowledge-skill-instructions.js";
 import { buildExecutionInteractionInstructions } from "./interaction-prompt.js";
@@ -118,9 +119,7 @@ function buildExecutionAgentInstructionBlocks(
     policy.boolean("includeAcknowledgement", [
       "Briefly acknowledge the intended result in the user's language without claiming work already happened.",
     ], ["Do not include a separate acknowledgement."]),
-    policy.boolean("includeTitle", [
-      "Give a short session title in the user's language.",
-    ], ["Omit title."]),
+    policy.boolean("includeTitle", [SESSION_TITLE_INSTRUCTION], ["Omit title."]),
     knowledgeSkillGuidanceInstruction("the runtime's built-in Skill reader"),
     KNOWLEDGE_SKILL_HANDOFF_INSTRUCTION,
     policy.boolean("hasCapabilities", [

@@ -3,7 +3,7 @@ import { collectDecisionMaxLengthConstraints } from "../../model/decision-schema
 import type { StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import { createStructuredDecisionEnvelopeSchema, readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
 import type { WorkerControlDecision } from "./contracts.js";
-import { createAssessmentFormat, parseWorkerEvidenceAssessmentOutput, type WorkerEvidenceAssessmentDecision } from "./evidence-assessment.js";
+import { createWorkerAssessmentSchema, readWorkerEvidenceAssessment, type WorkerEvidenceAssessmentDecision } from "./evidence-assessment.js";
 import { FUSED_ACTION, projectFusedSelectionSchema, readFusedSelection } from "./fused-selection.js";
 import type { buildWorkerDecisionInput } from "./input.js";
 import { parseWorkerDecisionOutput } from "./parser.js";
@@ -21,15 +21,15 @@ type DecisionSchema = Record<string, unknown> & {
 export function createWorkerFusedDecisionFormat(
   selectionFormat: ModelGatewayJsonSchemaFormat,
   evidenceRefs: readonly string[],
+  offerToolChange = false,
 ): ModelGatewayJsonSchemaFormat {
-  const assessment = decisionSchema(createAssessmentFormat(evidenceRefs));
-  const selection = projectFusedSelectionSchema(decisionSchema(selectionFormat));
+  const selection = projectFusedSelectionSchema(decisionSchema(selectionFormat), offerToolChange);
   const selections = selection.anyOf ?? [selection];
   const ready = selections.filter(isResultSelectionSchema);
   const execution = selections.filter((variant) => !isResultSelectionSchema(variant));
   const schema = createStructuredDecisionEnvelopeSchema([
-    ...(ready.length ? [createFusedVariant(assessment, ready, false)] : []),
-    ...(execution.length ? [createFusedVariant(assessment, execution, true)] : []),
+    ...(ready.length ? [createFusedVariant(evidenceRefs, ready, false)] : []),
+    ...(execution.length ? [createFusedVariant(evidenceRefs, execution, true)] : []),
   ]);
   return {
     type: "json_schema", name: "worker_evidence_and_selection", strict: true,
@@ -38,7 +38,7 @@ export function createWorkerFusedDecisionFormat(
 }
 
 function createFusedVariant(
-  assessment: DecisionSchema,
+  evidenceRefs: readonly string[],
   selections: readonly DecisionSchema[],
   requiresExecution: boolean,
 ): Record<string, unknown> {
@@ -46,30 +46,10 @@ function createFusedVariant(
     type: "object",
     properties: {
       selection: selections.length === 1 ? selections[0]! : { anyOf: selections },
-      assessment: authoredAssessmentSchema(assessment, {
-        ...assessment.properties?.remaining,
-        ...(requiresExecution ? { minLength: 1 } : { enum: [""] }),
-      }),
+      assessment: createWorkerAssessmentSchema(evidenceRefs, requiresExecution ? { minLength: 1 } : { enum: [""] }),
     },
     required: ["selection", "assessment"],
     additionalProperties: false,
-  };
-}
-
-/**
- * The model authors the action itself first; no earlier field decides it. Readiness is that
- * action, so it is derived from the selection, and remaining follows the action already chosen.
- */
-export function authoredAssessmentSchema(
-  assessment: DecisionSchema,
-  remaining: Record<string, unknown> | undefined = assessment.properties?.remaining,
-): DecisionSchema {
-  const { requiresExecution: _derived, remaining: _remaining, ...authored } = assessment.properties ?? {};
-  const { established, ...rest } = authored;
-  return {
-    ...assessment,
-    properties: { ...(established ? { established } : {}), ...(remaining ? { remaining } : {}), ...rest },
-    required: (Array.isArray(assessment.required) ? assessment.required : []).filter((key) => key !== "requiresExecution"),
   };
 }
 
@@ -82,29 +62,33 @@ export function parseWorkerFusedDecision(
   text: string,
   input: ReturnType<typeof buildWorkerDecisionInput>,
   evidenceRefs: readonly string[],
+  offers: Readonly<{ directRepairOffered?: boolean; offerToolChange?: boolean }> = {},
 ): StructuredModelParseResult<WorkerFusedDecision> {
   let record: Record<string, unknown> | undefined;
   try { record = readStructuredDecisionEnvelope(JSON.parse(text)); } catch { /* Rejected below. */ }
   if (!record || Object.keys(record).length !== 2 || !("assessment" in record) || !("selection" in record))
     return rejectWorkerFusedDecision("Return exactly decision.assessment and decision.selection.");
-  const choice = readFusedSelection(record.selection);
-  if (!choice) return rejectWorkerFusedDecision("Choose a selection.action from the supplied Worker contract.");
+  const selected = readFusedSelection(record.selection, offers.offerToolChange);
+  if (!selected) return rejectWorkerFusedDecision("Choose a selection.action from the supplied Worker contract.");
+  const { choice, toolChangeRequested } = selected;
   const requiresExecution = choice.action !== "return_result";
   const authored = record.assessment;
   if (!isAuthoredAssessment(authored)) return rejectWorkerFusedDecision(ASSESSMENT_SHAPE_MESSAGE);
   if (authored.requiresExecution !== undefined && authored.requiresExecution !== requiresExecution)
     return rejectWorkerFusedDecision(READINESS_MESSAGE);
-  const assessment = parseWorkerEvidenceAssessmentOutput(
-    JSON.stringify({ decision: { ...authored, requiresExecution } }), evidenceRefs);
-  if (!assessment.ok) return rejectWorkerFusedDecision(ASSESSMENT_SHAPE_MESSAGE);
+  const assessment = readWorkerEvidenceAssessment({ ...authored, requiresExecution }, evidenceRefs);
+  if (!assessment) return rejectWorkerFusedDecision(ASSESSMENT_SHAPE_MESSAGE);
   const selection = parseWorkerDecisionOutput(JSON.stringify({ decision: choice }), input.diagnostic, {
     availableCapabilities: input.availableCapabilities,
     maxBatchCapabilityExecutions: input.maxBatchCapabilityExecutions,
     decisionPhase: "capability_selection",
     allowedActions: input.allowedActions,
+    controlRepair: offers.directRepairOffered ? input.controlRepair : undefined,
   });
   if (!selection.ok) return selection;
-  return { ok: true, decision: Object.freeze({ assessment: assessment.decision, selection: selection.decision }) };
+  const accepted: WorkerControlDecision = toolChangeRequested && selection.decision.action === "return_failure"
+    ? { ...selection.decision, toolChangeRequested } : selection.decision;
+  return { ok: true, decision: Object.freeze({ assessment, selection: accepted }) };
 }
 
 const READINESS_MESSAGE =

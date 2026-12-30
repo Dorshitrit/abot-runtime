@@ -67,7 +67,29 @@ export const agentTablesContract = {
     },
   }],
 } as const satisfies ToolNormalInvocationContract;
-export const delegatedTablesContract = tableContract("delegated");
+// The delegated selection fixes the target. Controls can only supply new row values.
+export const appendTableRows = {
+  operationId: "append_table_rows",
+  summary: "Add new rows to an existing table. Select its exact name. Use a single operation for all new rows.",
+  approval: "request_policy", effect: "mixed", fixedParams: { mode: "append", operation: "rows" },
+  selectionControlIds: ["table"],
+  input: {
+    type: "object", additionalProperties: false, required: ["table", "rowsJson"],
+    properties: {
+      table: { type: "string", minLength: 1, maxLength: 120, description: "Exact existing table name." },
+      rowsJson: {
+        type: "string", minLength: 2, maxLength: TABLE_ARGUMENT_LIMIT,
+        description: "Encode a JSON array of new row objects. Use exact column names from insertSchema or this request's read or creation. " +
+          "Use decimal strings for numbers and listed options for choices. If the structure is missing, return_failure and request a table read.",
+      },
+    },
+  },
+} as const;
+
+export const delegatedTablesContract = {
+  version: 1,
+  operations: [...tableContract("delegated").operations, appendTableRows],
+} as const satisfies ToolNormalInvocationContract;
 
 export function isRequestOnlyTableResult({ operation }: Readonly<Record<string, unknown>>): boolean {
   return isNoteOperation(operation);

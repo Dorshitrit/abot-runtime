@@ -5,7 +5,7 @@ import type { AgentApplicationDependencies, AgentApplicationService } from "../a
 import type { AgentActionPlan } from "../agents/workspace-records.js";
 import { createAgentApplication } from "../agents/application-service.js";
 import { projectAgentContext } from "../agents/context-projection.js";
-import { returnedWorkDecision, applicationPlan, agentApplicationFixture, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
+import { scriptedDecision, returnedWorkDecision, applicationPlan, agentApplicationFixture, disposeAgentApplicationFixtures, trackAgentApplication } from "./support/agents-application-fixture.js";
 import { agentMissionLimits } from "./support/agents-foundation-fixture.js";
 
 afterEach(disposeAgentApplicationFixtures);
@@ -40,7 +40,7 @@ async function fixture(policy: typeof policies[number], options: { followUp?: bo
   const calls: CapturedCall[] = [];
   let app!: AgentApplicationService;
   const coordinate = vi.fn<NonNullable<AgentApplicationDependencies["coordinate"]>>(async (request) => {
-    await app.receive("agent-a", { messageId: `peer:${request.correlationId}`, text: request.assignment, intent: "task", limits: request.limits },
+    await app.receive("agent-a", { messageId: `peer:${request.correlationId}`, text: request.assignment, intent: "task", ...(request.limits ? { limits: request.limits } : {}) },
       { agentId: request.senderAgentId, missionId: request.missionId, correlationId: request.correlationId });
     await app.whenIdle("agent-a");
     const child = await app.detail("agent-a");
@@ -53,12 +53,13 @@ async function fixture(policy: typeof policies[number], options: { followUp?: bo
   f.invoke.mockImplementation(async (input) => {
     const state = await f.store.read();
     const record = state.invocations.find((entry) => entry.id === input.debugRequestId)!;
+    const mission = state.missions.find(entry => entry.id === record.missionId)!;
     const messages = input.messages as ChatMessage[];
     const capsule = JSON.parse(messages[1]!.content);
     const returned = returnedMessages(messages)[0]?.value;
     const call: CapturedCall = { agentId: record.agentId, missionId: record.missionId, stage: record.stage, messages };
     calls.push(call);
-    let text = "Assess the established result against the current request.";
+    let text = "";
     if (input.format) {
       let plan: AgentActionPlan | ReturnType<typeof returnedWorkDecision>;
       if (record.agentId === "agent-a") {
@@ -68,19 +69,20 @@ async function fixture(policy: typeof policies[number], options: { followUp?: bo
           plan = applicationPlan("start_session");
           if (attempt) plan = returnedWorkDecision();
         }
-      } else if (capsule.mission.objective !== requestText) {
+      } else if (mission.objective !== requestText) {
         plan = applicationPlan("answer_user");
       } else if (returned && returned.text !== partialReplyText) {
-        plan = applicationPlan("complete", { evidenceIds: [returned.exchangeId], metCriteriaIds: capsule.mission.criteria.map((criterion: { id: string }) => criterion.id) });
+        plan = applicationPlan("complete", { evidenceIds: [returned.exchangeId], metCriteriaIds: mission.successCriteria.map(criterion => criterion.id) });
       } else {
         plan = applicationPlan("delegate_agent", { recipientAgentId: "agent-a" });
       }
       if ("sessionId" in plan) call.plan = plan;
-      text = JSON.stringify({ decision: plan });
-    } else if (record.stage === "authoring") {
+      text = scriptedDecision(input, plan);
+    } else {
+      expect(record.stage).toBe("authoring");
       if (record.agentId === "agent-a") {
         text = replyText;
-        if (options.followUp && capsule.mission.objective === initialAssignment) text = partialReplyText;
+        if (options.followUp && mission.objective === initialAssignment) text = partialReplyText;
         if (capsule.acceptedPlan?.action === "start_session") text = "Verify the assigned backlog item.";
       } else {
         text = "The list agent confirmed the requested item.";
@@ -125,9 +127,9 @@ test.each(policies)("%s resumes the accepted request from the returned peer evid
   expect(detail.messages.filter((message) => message.role === "assistant")).toHaveLength(1);
   const exchange = detail.mailbox[0]!;
   const resumed = f.calls.filter((call) => call.agentId === "abot" && returnedMessages(call.messages).length);
-  expect(resumed.map((call) => call.stage)).toEqual(policy === "supervisor-worker-v1" ? ["assessment", "selection", "authoring"] : ["assessment_and_selection", "authoring"]);
+  expect(resumed.map((call) => call.stage)).toEqual(policy === "supervisor-worker-v1" ? ["selection", "authoring"] : ["assessment_and_selection", "authoring"]);
   for (const call of resumed) expectContinuation(call, exchange);
-  expect(resumed.find((call) => call.plan)?.plan).toMatchObject({ action: "complete", evidenceIds: [exchange.id], metCriteriaIds: ["request"] });
+  expect(detail.responsibility.at(-1)?.plan).toMatchObject({ action: "complete", evidenceIds: [exchange.id], metCriteriaIds: ["request"] });
   for (const call of f.calls.filter((entry) => entry.agentId === "agent-a")) expect(returnedMessages(call.messages)).toEqual([]);
 }, 20_000);
 
@@ -155,7 +157,7 @@ test("the returned parent evidence stays outside child work assignments, ordinar
   expect(f.ordinaryRun).toHaveBeenCalledOnce();
   expect(state.attempts).toHaveLength(1);
   expect(state.attempts[0]!.agentId).toBe("agent-a");
-  expect(state.attempts[0]!.request.assignment.startsWith("Verify the assigned backlog item.\n\n")).toBe(true);
+  expect(state.attempts[0]!.request.assignment).toBe("Verify the assigned backlog item.");
   expect(JSON.stringify(state.attempts[0]!.request)).not.toContain("agent_delegation_result_v1");
   const childCalls = f.calls.filter((call) => call.agentId === "agent-a");
   expect(childCalls.length).toBeGreaterThan(0);

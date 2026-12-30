@@ -112,18 +112,26 @@ describe("llama.cpp native input token counting", () => {
     { input_tokens: "12" }, { input_tokens: Number.MAX_SAFE_INTEGER + 1 }])("rejects malformed count %j", async (body) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json(body));
     expect(await count(fetchImpl)).toEqual({ kind: "error", statusCode: 502,
+      presentation: { provider: "llamacpp", code: "invalid_provider_response" },
       message: "llamacpp input token count response invalid" });
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   test("rejects malformed JSON without claiming an estimated count", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response("invalid JSON"));
-    expect(await count(fetchImpl)).toMatchObject({ kind: "error", statusCode: 502 });
+    expect(await count(fetchImpl)).toEqual({
+      kind: "error", statusCode: 502, message: "llamacpp input token count response invalid",
+      presentation: { provider: "llamacpp", code: "invalid_provider_response" },
+    });
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   test.each([401, 404, 503])("preserves HTTP %s without another endpoint or inference", async (status) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response("native count unavailable", { status }));
-    expect(await count(fetchImpl)).toEqual({ kind: "error", statusCode: status, message: "native count unavailable" });
+    expect(await count(fetchImpl)).toEqual({
+      kind: "error", statusCode: status, message: "native count unavailable",
+      presentation: { provider: "llamacpp", code: "provider_http", status },
+    });
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 

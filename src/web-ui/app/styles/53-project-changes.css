@@ -25,10 +25,12 @@
 .conversation-operation-changes-status { color: var(--muted); font-size: var(--font-size-xs); margin-block: 6px; }
 .conversation-operation-changes-content { margin-block-start: 10px; }
 
-.chat-heading-copy:has(> .current-project-context:not([hidden])):has(> .project-restore-entry) { grid-template-columns: minmax(0, 1fr) auto; }
+.chat-heading-copy:has(> .project-restore-entry:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; }
 .chat-heading-copy:has(> .project-restore-entry) > .current-project-context { grid-column: 1; }
 .project-restore-entry { grid-column: 2; grid-row: 1 / span 2; align-self: center; padding: 2px 6px; font-size: var(--font-size-xs); white-space: nowrap; }
-.current-project-context[hidden] ~ .project-restore-entry { display: none; }
+.chat-heading-copy > .project-restore-entry { min-height: 24px; margin-inline-start: 6px; }
+.current-project-context[hidden] ~ .project-restore-entry { grid-row: 1; }
+.agents-session-preview .project-restore-entry { flex: none; margin-inline-start: auto; }
 .project-restore-dialog { width: min(680px, calc(100vw - 24px)); }
 .project-restore-field, .project-restore-list label { display: flex; align-items: center; gap: 10px; }
 .project-restore-field { margin-block: 16px 8px; flex-wrap: wrap; }
@@ -37,6 +39,6 @@
 .project-restore-search { width: 100%; margin-block-end: 8px; }
 .project-restore-list { max-height: 30vh; overflow: auto; }
 .project-restore-list label { padding-block: 4px; overflow-wrap: anywhere; }
-.project-restore-status, .project-restore-coverage, .project-restore-change p { color: var(--muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
+.project-restore-status, .project-restore-retention, .project-restore-coverage, .project-restore-change p { color: var(--muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .project-restore-change { border-block-start: 1px solid var(--line); margin-block: 10px; }
 .project-restore-change h4 { overflow-wrap: anywhere; margin-block: 8px; }

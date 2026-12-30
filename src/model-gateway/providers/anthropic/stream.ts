@@ -1,3 +1,4 @@
+import { collectedStreamError } from "../stream-rejection.js";
 import { readSseDataFrames } from "../../protocol/sse-data.js";
 import type { ModelGatewayEvent, ModelTokenUsage } from "../../types.js";
 import type { ModelProviderEventSink } from "../contracts.js";
@@ -38,7 +39,7 @@ export async function collectAnthropicMessagesStream(
     emit(event: ModelGatewayEvent) {
       if (event.type === "content") { collected.text += event.text; return; }
       if (event.type === "thinking") { collected.thinking += event.text; return; }
-      if (event.type === "error") throw new Error(`anthropic_stream_error: ${event.error}`);
+      if (event.type === "error") throw collectedStreamError(event, new Error(`anthropic_stream_error: ${event.error}`));
       if (event.usage) collected.usage = event.usage;
       if (event.doneReason) collected.doneReason = event.doneReason;
     },

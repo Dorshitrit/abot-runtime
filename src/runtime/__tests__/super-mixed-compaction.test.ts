@@ -1,3 +1,4 @@
+import { createRoleCallReviewerVerdictReceipt } from "./support/legacy-reviewer-receipt.js";
 import { workerFusedReply } from "./support/worker-evidence-script.js";
 import {
   captureRequestContextCompaction,
@@ -8,7 +9,6 @@ import type { ModelGatewayClient } from "../ports.js";
 import type { RequestRunnerConfig } from "../config/runner/contracts.js";
 import {
   projectRoleChildReturnContext,
-  createRoleCallReviewerVerdictReceipt,
 } from "../orchestration/role-calls/index.js";
 import { createRequestContextCompactionStore } from "../context/semantic-compaction/index.js";
 import {
@@ -16,8 +16,8 @@ import {
   assertSuperCompactionSourceIntegrity,
 } from "../context/semantic-compaction/super-source-integrity.js";
 import { projectSemanticCompactionDependencyResults } from "../context/semantic-compaction/dependency-results.js";
-import { buildPlannerChildContinuationMessages } from "../steps/planner-decision/resume.js";
-import { buildSupervisorContinuationMessages } from "../steps/supervisor-decision/resume.js";
+import { buildPlannerCompletedChildMessages } from "../context/semantic-compaction/historical-planner-child.js";
+import { buildSupervisorContinuationPart } from "../steps/supervisor-decision/resume.js";
 import { runWorkerDecision } from "../steps/worker-decision/run.js";
 import { createTestRequestExecutionScope } from "./support/request-execution-scope.js";
 
@@ -136,11 +136,9 @@ test("H1: complete role chain preserves mixed evidence only for permitted consum
   const planner = ledger
     .current()
     .state.calls.find((call) => call.callId === worker.parentCallId)!;
-  const plannerMessages = buildPlannerChildContinuationMessages({
-    resume,
-    currentCallId: planner.callId,
-    currentInvocationAttempt: planner.activationCount,
-  });
+  const plannerMessages = resume.completedChildren.flatMap(child =>
+    buildPlannerCompletedChildMessages(child, planner.callId, false),
+  );
   expect(JSON.stringify(plannerMessages)).toContain(resume.returnedResultRef);
   expect(JSON.stringify(plannerMessages)).not.toContain("semanticCheckpoints");
   await commit(ledger, {
@@ -202,11 +200,11 @@ test("H1: complete role chain preserves mixed evidence only for permitted consum
   expect(returnedReview.ok).toBe(true);
   const rootResume = projectRoleChildReturnContext(ledger, returnedReview);
   const root = ledger.current().state.calls[0]!;
-  const rootMessages = buildSupervisorContinuationMessages({
+  const rootMessages = buildSupervisorContinuationPart({
     resume: rootResume,
     currentCallId: root.callId,
     currentInvocationAttempt: root.activationCount,
-  });
+  }).messages;
   expect(JSON.stringify(rootMessages)).toContain(plannerResult.resultRef);
   expect(JSON.stringify(rootMessages)).toContain("reviewer_verdict_v1");
   expect(JSON.stringify(rootMessages)).not.toContain("semanticCheckpoints");

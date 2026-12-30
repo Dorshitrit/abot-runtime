@@ -20,6 +20,7 @@ function parseProposal(json: string): AgentDecisionProposal | null {
 
 function exceedsBudget(mission: AgentMission): boolean {
   const { usage, limits } = mission;
+  if (!limits) return false;
   return usage.attempts > limits.maxAttempts || usage.modelCalls > limits.maxModelCalls
     || usage.totalTokens > limits.maxTotalTokens || usage.consecutiveNoProgress > limits.maxConsecutiveNoProgress
     || usage.clarificationRounds > limits.maxClarificationRounds;
@@ -52,7 +53,7 @@ function rejectionCode(
     && !state.sessions.some((session) => session.sessionId === action.sessionId && session.agentId === agent.id))
     return "session_owner_mismatch";
   if (proposal.action.kind !== "ask_user") return "operation_unavailable";
-  if (mission.usage.clarificationRounds >= mission.limits.maxClarificationRounds) return "clarification_limit_reached";
+  if (mission.limits && mission.usage.clarificationRounds >= mission.limits.maxClarificationRounds) return "clarification_limit_reached";
   return null;
 }
 

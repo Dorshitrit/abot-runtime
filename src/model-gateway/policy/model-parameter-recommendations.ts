@@ -7,6 +7,7 @@ import { applyModelParameterRequirements, resolveConstrainedParameter } from "./
 /** Preview exactly the supported preset that Apply recommended can materialize together. */
 export function resolveModelParameterRecommendations(params: {
   profile?: ModelParameterProfile;
+  reasoning?: ModelParameterProfile["reasoning"];
   capabilities: ProviderParameterCapabilities;
   values: Partial<Record<ModelParameterKey, ModelParameterValue>>;
   fields: Partial<Record<ModelParameterKey, ResolvedModelParameter>>;
@@ -20,7 +21,7 @@ export function resolveModelParameterRecommendations(params: {
     const field = fields[key];
     if (!field?.supported) continue;
     recommendedKeys.push(key);
-    const result = resolveConstrainedParameter({ key, value: requested, profile: params.profile,
+    const result = resolveConstrainedParameter({ key, value: requested, profile: params.profile, reasoning: params.reasoning,
       providerConstraint: params.capabilities.parameters[key] });
     if (result.value === undefined) delete values[key];
     else values[key] = result.value;

@@ -90,7 +90,8 @@ memory result on return. It respects the user's choice of source and leaves
 delegation to the Supervisor. The grant is checked again on each routing pass.
 The reminder can be omitted to preserve space for existing context.
 
-The Supervisor and Planner can assign the standalone `tables` group to a Worker.
+The Supervisor can assign the standalone `tables` group to a Worker.
+A legacy Planner can also assign it when resuming an older approval.
 It provides `read_tables` and `manage_tables` for saved lists and records, including
 Trash and restore. File read and write groups do not include these tools.
 The Worker receives table names and rows through tool results. It can create

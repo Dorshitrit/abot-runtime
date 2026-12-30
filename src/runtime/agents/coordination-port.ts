@@ -1,11 +1,14 @@
+import { delegatedMissionReply } from "./delegated-work-origin.js";
+import { peerDelegationAllowance } from "./routing-targets.js";
 import type { AgentMissionLimits } from "./agent-records.js";
 import { agentRolePurpose, agentOutputLabels } from "./authoring-prompt.js";
 import type { AgentApplicationService, AgentCoordinationRequest, AgentPeerSummary } from "./application-contracts.js";
 import type { FileAgentStateStore } from "./file-store.js";
 import type { AgentPeerUsage } from "./workspace-records.js";
 
-function delegatedLimits(requested: AgentMissionLimits, receiver: AgentMissionLimits | undefined): AgentMissionLimits {
-  if (!receiver) throw new Error("agents_peer_limits_required");
+function delegatedLimits(requested: AgentMissionLimits | null, receiver: AgentMissionLimits | null): AgentMissionLimits | null {
+  // An explicit parent budget can only shrink. Legacy peer defaults never start a budget.
+  if (!requested || !receiver) return requested;
   return Object.fromEntries(Object.entries(requested).map(([key, value]) => [key,
     Math.min(value, receiver[key as keyof AgentMissionLimits])])) as AgentMissionLimits;
 }
@@ -17,7 +20,7 @@ function waitForPeerChange(signal: AbortSignal): Promise<void> {
     signal.addEventListener("abort", aborted, { once: true });
   });
 }
-/** A bounded peer exchange between Agents. It does not call or modify the execution core. */
+/** A peer exchange between Agents. It does not call or modify the execution core. */
 export function createAgentCoordinationPort(input: { store: FileAgentStateStore; application(): AgentApplicationService }) {
   return {
     async peers(agentId: string): Promise<readonly AgentPeerSummary[]> {
@@ -30,7 +33,8 @@ export function createAgentCoordinationPort(input: { store: FileAgentStateStore;
           const fallback = !focus?.trim();
           const purpose = fallback ? definition.basePrompt : focus!;
           const purposeLimit = fallback ? 500 : 2000;
-          const notes = onboarding?.notes ?? "";
+          // The approved work procedure belongs to this agent and its work sessions.
+          const notes = onboarding?.workGuidance ? "" : onboarding?.notes ?? "";
           return { id: entry.agent.id, name: definition.name, modelProfileId: definition.modelProfileId,
             purpose: purpose.slice(0, purposeLimit), status: entry.status,
             source: fallback ? "base_prompt_fallback" as const : "onboarding" as const,
@@ -43,15 +47,14 @@ export function createAgentCoordinationPort(input: { store: FileAgentStateStore;
       if (request.senderAgentId !== "abot" || request.recipientAgentId === "abot") throw new Error("agents_peer_target_invalid");
       const app = input.application();
       const receiver = await app.detail(request.recipientAgentId);
-      if (receiver.agent.status !== "active" || !["idle", "failed"].includes(receiver.status)) throw new Error("agents_peer_busy");
-      const rank = { ask: 0, full_access: 1, full_plus: 2 };
-      if (rank[receiver.agent.definition.toolPermissionMode] > rank[request.toolPermissionMode]) throw new Error("agents_peer_permission_escalation");
-      const limits = delegatedLimits(request.limits, receiver.agent.definition.defaultLimits);
+      const allowance = peerDelegationAllowance(request.toolPermissionMode, receiver);
+      if (typeof allowance === "string") throw new Error(allowance);
+      const limits = delegatedLimits(request.limits, allowance);
       const messageId = `peer:${request.correlationId}`;
       const source = { agentId: request.senderAgentId, missionId: request.missionId, correlationId: request.correlationId };
       request.signal.throwIfAborted();
       const started = await app.receive(receiver.agent.id, { messageId, text: request.assignment, intent: "task",
-        expectedAgentRevision: receiver.agent.revision, limits }, source);
+        expectedAgentRevision: receiver.agent.revision, ...(limits ? { limits } : {}) }, source);
       const assignment = started.messages.find((message) => message.id === messageId && message.agentId === receiver.agent.id &&
         message.source?.agentId === source.agentId && message.source.missionId === source.missionId && message.source.correlationId === source.correlationId);
       if (!assignment) throw new Error("agents_peer_mission_missing");
@@ -73,7 +76,7 @@ export function createAgentCoordinationPort(input: { store: FileAgentStateStore;
           if (["completed", "exhausted", "cancelled"].includes(mission.status)) {
             const unresolved = state.invocations.some((entry) => entry.missionId === missionId && entry.status !== "settled") ||
               state.attempts.some((entry) => entry.missionId === missionId && (!entry.result?.usage || entry.status === "unknown"));
-            const response = [...state.messages].reverse().find((entry) => entry.missionId === missionId && entry.role === "assistant");
+            const response = delegatedMissionReply(state, receiver.agent.id, missionId);
             return { outcome: mission.status as "completed" | "exhausted" | "cancelled", text: `${receiver.agent.definition.name} · ${mission.status}\n${response?.text ?? "No final response was recorded."}`,
               usage: unresolved ? null : { modelCalls: mission.usage.modelCalls, totalTokens: mission.usage.totalTokens,
                 attempts: mission.usage.attempts, clarificationRounds: mission.usage.clarificationRounds } };

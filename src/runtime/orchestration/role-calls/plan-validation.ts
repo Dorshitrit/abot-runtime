@@ -1,3 +1,4 @@
+import { hasOrderedSupervisorProgress, isSupervisorPlanOwner } from "./supervisor-plan.js";
 import {
   hasValidPlanSteeringRetirement,
   isUnboundRetiredPlanItem,
@@ -9,6 +10,7 @@ import {
   type RoleCallPlanBinding,
   type RoleCallPolicy,
   type RoleCallResult,
+  type RoleCallPlanItemState,
   type RoleCallPlanItemStatus,
   type RoleCallState,
   type RoleCallValidationIssue,
@@ -30,8 +32,8 @@ export function validateRoleCallPlanProposal(params: {
   const remainingCallCapacity =
     params.policy.limits.maxCalls - params.state.calls.length;
   if (
-    params.caller.activationCount !== 1 ||
-    params.caller.childCallIds.length !== 0 ||
+    (!isSupervisorPlanOwner(params.state, params.caller, params.policy) &&
+      (params.caller.activationCount !== 1 || params.caller.childCallIds.length !== 0)) ||
     !isBoundedText(
       params.binding.plan.summary,
       params.policy.limits.maxObjectiveChars,
@@ -159,7 +161,7 @@ export function validateRoleCallPlans(
     const itemStates = plan?.itemStates;
     if (
       !planner ||
-      planner.roleId !== "planner" ||
+      (planner.roleId !== "planner" && !isSupervisorPlanOwner(state, planner, policy)) ||
       plan.definition.planId !== `plan-${planner.callId}` ||
       !Number.isSafeInteger(plan.definition.version) ||
       plan.definition.version < 1 ||
@@ -203,7 +205,7 @@ export function validateRoleCallPlans(
         !isBoundedText(definition.objective, policy.limits.maxObjectiveChars) ||
         (definition.workerCapabilityScope != null && !isRoleCallWorkerCapabilityScope(definition.workerCapabilityScope)) ||
         itemState?.itemId !== definition.itemId ||
-        !hasValidPlanSteeringRetirement(state, planner, itemState) ||
+        !hasValidPlanRetirement(state, planner, itemState, policy) ||
         !["pending", "in_progress", "done", "blocked", "retired"].includes(
           itemState.status,
         )
@@ -259,16 +261,27 @@ export function validateRoleCallPlans(
         }
       }
     }
-    if (
-      activeGroupCount > 1 ||
-      planner.childCallIds.some(
-        (childCallId) => !boundChildCallIds.has(childCallId),
-      )
-    ) {
+    const validProgress = planner.roleId === "planner"
+      ? planner.childCallIds.every((id) => boundChildCallIds.has(id))
+      : hasOrderedSupervisorProgress(state, planner, plan, policy);
+    if (activeGroupCount > 1 || !validProgress) {
       issues.push(issue("invalid_role_call_plan_progress", path));
     }
   }
   return issues;
+}
+
+function hasValidPlanRetirement(
+  state: RoleCallState,
+  owner: RoleCallFrame,
+  item: RoleCallPlanItemState,
+  policy: RoleCallPolicy,
+): boolean {
+  if (item.retiredByToolChangeCallId === undefined)
+    return hasValidPlanSteeringRetirement(state, owner, item);
+  // Ordered progress binds the whole unassigned suffix to the preceding failed Worker.
+  return isSupervisorPlanOwner(state, owner, policy) && item.status === "retired" &&
+    item.childCallId === null && item.retiredBySteeringVersion === undefined;
 }
 
 function isValidBoundPlanItemStatus(

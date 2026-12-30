@@ -1,8 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { ChatMessage } from "../../model-gateway/types.js";
 import type { AgentApplicationService } from "../agents/application-contracts.js";
 import { createAgentApplication } from "../agents/application-service.js";
-import { agentApplicationFixture, applicationPlan, completedAgentWork } from "./support/agents-application-fixture.js";
+import { scriptedDecision, agentApplicationFixture, applicationPlan, completedAgentWork } from "./support/agents-application-fixture.js";
 import { agentFullStackFixture } from "./support/agents-full-stack-fixture.js";
 import { disposeCompositionFixtures } from "./support/runtime-composition-fixture.js";
 import { resetDebugLoggerConfig } from "../observability/debug-logger.js";
@@ -14,8 +13,10 @@ async function interruptedDelegationFixture() {
   const definition = (await f.source.store.read()).agents[0]!.definition;
   await f.source.store.commitApplication({ kind: "register_agent", agentId: "abot", definition: { ...definition, name: "ABot" } });
   let application!: AgentApplicationService;
-  application = createAgentApplication({ ...f.source.dependencies, work: f.ordinary.port, async coordinate(request) {
-    await application.receive(request.recipientAgentId, { messageId: `peer:${request.correlationId}`, text: request.assignment, intent: "task", limits: request.limits },
+  application = createAgentApplication({ ...f.source.dependencies, work: f.ordinary.port,
+    peers: async () => [{ id: "agent-a", name: definition.name, purpose: "Research", modelProfileId: definition.modelProfileId, status: "idle" }],
+    async coordinate(request) {
+    await application.receive(request.recipientAgentId, { messageId: `peer:${request.correlationId}`, text: request.assignment, intent: "task", ...(request.limits ? { limits: request.limits } : {}) },
       { agentId: request.senderAgentId, missionId: request.missionId, correlationId: request.correlationId });
     await application.whenIdle(request.recipientAgentId);
     // The child receipt is durable; the parent loses its coordinating return before settlement.
@@ -23,10 +24,9 @@ async function interruptedDelegationFixture() {
   } });
   releases.push(() => application.shutdown());
   f.source.invoke.mockImplementation(async (input) => {
-    const capsule = JSON.parse((input.messages as ChatMessage[])[1]!.content);
-    const state = await f.source.store.read(); const mission = state.missions.find((entry) => entry.id === capsule.mission.id)!;
-    const plan = mission.agentId === "abot" ? applicationPlan("delegate_agent", { recipientAgentId: "agent-a" }) : applicationPlan("start_session");
-    return { text: input.format ? JSON.stringify({decision:plan}) : "Perform the fictional mutation after approval.", meta: { usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 } } };
+    const { agentId } = (await f.source.store.read()).invocations.find(record => record.id === input.debugRequestId)!;
+    const plan = agentId === "abot" ? applicationPlan("delegate_agent", { recipientAgentId: "agent-a" }) : applicationPlan("start_session");
+    return { text: input.format ? scriptedDecision(input, plan) : "Perform the fictional mutation after approval.", meta: { usage: { inputTokens: 6, outputTokens: 4, totalTokens: 10 } } };
   });
   await application.send("abot", { messageId: "parent-task", text: "Delegate this fictional mutation to Research.", intent: "task" });
   await application.whenIdle();

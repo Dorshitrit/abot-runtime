@@ -9,7 +9,9 @@ export type AgentOnboarding = Readonly<{
   outputs:readonly ("recommendations"|"summaries"|"comparisons"|"drafts"|"plans"|"code")[];
   style:"concise"|"balanced"|"detailed"; asks:readonly ("unclear"|"tradeoffs"|"direction")[];
   updates:"needed"|"milestones"|"brief"; custom:string; notes:string;
-  color:"blue"|"sand"|"mint"|"lilac"|"ivory"; budget:"short"|"standard"|"deep"|"custom";
+  /** Optional user choices. Skipping is presentation only. */
+  setupSkipped?:true; workGuidance?:true;
+  color:"blue"|"sand"|"mint"|"lilac"|"ivory"; budget?:"short"|"standard"|"deep"|"custom";
 }>;
 
 /** Stored configuration is not a grant. Execution must recheck live authority. */
@@ -17,6 +19,7 @@ export type AgentDefinition = Readonly<{
   name: string;
   icon: string;
   basePrompt: string;
+  projectId?: string;
   modelProfileId: string;
   executionPolicy: RequestExecutionPolicyId;
   toolPermissionMode: ToolPermissionMode;
@@ -29,6 +32,11 @@ export type AgentRecord = Readonly<{
   revision: number;
   status: "active" | "archived";
   definition: AgentDefinition;
+  /** One local conversation event, independent of missions and subsequent profile edits. */
+  setupGreeting?: Readonly<{ createdAt: string; text: string } | {
+    /** Read-only marker from the initial local setup preview. */
+    createdAt: string; language: "he" | "en";
+  }>;
   createdAt: string;
   updatedAt: string;
 }>;
@@ -71,7 +79,7 @@ export type AgentMission = Readonly<{
   successCriteria: readonly AgentSuccessCriterion[];
   status: AgentMissionStatus;
   waitingReason: string | null;
-  limits: AgentMissionLimits;
+  limits: AgentMissionLimits | null;
   usage: AgentMissionUsage;
   createdAt: string;
   updatedAt: string;
@@ -88,6 +96,7 @@ export type AgentSessionBinding = Readonly<{
 export type AgentStateChangeKind =
   | "agent_registered"
   | "agent_definition_updated"
+  | "agent_setup_greeted"
   | "agent_deletion_started"
   | "agent_history_erased"
   | "agent_deleted"
@@ -114,7 +123,7 @@ export type AgentStateChange = Readonly<{
 }>;
 
 export type AgentState = Readonly<{
-  schemaVersion: 6;
+  schemaVersion: 7;
   deletingAgentIds: readonly string[];
   revision: number;
   agents: readonly AgentRecord[];
@@ -131,7 +140,7 @@ export type AgentState = Readonly<{
 
 export function createEmptyAgentState(): AgentState {
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     deletingAgentIds: [],
     revision: 0,
     agents: [],

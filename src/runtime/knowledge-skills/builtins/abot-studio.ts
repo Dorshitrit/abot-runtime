@@ -3,27 +3,20 @@ import type { KnowledgeSkillDocument } from "../store.js";
 export const ABOT_STUDIO_SKILL: KnowledgeSkillDocument = Object.freeze({
   skillId: "abot-studio",
   name: "ABot Studio",
-  description: "Use for ABot Studio automation drafts and reusable agents: designing, creating, editing, validating or explaining them. General task execution or software development alone does not qualify.",
+  description: "Use to design, create, edit, validate or explain ABot Studio automation drafts and reusable agents.",
   content: `# ABot Studio
 
-Use this reference when the current task concerns an automation draft or a reusable agent in ABot Studio. It is procedural documentation, subordinate to the user's request and your assigned objective. It grants no permission to publish, activate or run an automation. Read the offered tool schemas and operation guidance for current parameters.
+## Design the workflow
+Identify the inputs, requested result, destination and any requested trigger. Clarify missing choices that affect the design. Use tool steps for concrete operations and agent steps for judgment. Preserve the selected models and tools.
 
-## Establish the requested outcome
-Identify the input, desired output, trigger if requested, destination and success criteria. Separate creating a draft from running its future workflow. Resolve a missing material requirement before implementing dependent work; keep choices already made by the user. Inspect the existing draft when editing one, and retain its exact identity and revision.
+Connect each input to its producer explicitly. Choose text, structured fields or file references to match what the next step needs. Define each agent's task and output. Use parallel branches for independent work and connect their results to the joining step.
 
-## Design a connected workflow
-Express each step as one useful outcome. Use a tool step for a concrete operation and an agent step for work requiring model judgment. Connect outputs explicitly to their consumers instead of assuming that later steps share an earlier step's context. Decide whether each edge carries text, structured data, a file reference or another supported result. Use parallel branches only for independent work, then supply the required results to the joining step.
+## Build the draft
+Use browse_catalog to find missing references and prepare_draft for the relevant schemas and authoring rules. Use automation_builder for connected changes. For edits, use the saved draft and revision from the latest receipt or read the current draft if needed. Preserve unrelated steps. Resolve validation errors or stale revisions before retrying.
 
-For each agent, specify a bounded objective, the input it actually needs and the shape of its output. Make structured fields explicit when later steps depend on them. Preserve the user's selected model and tools. Reuse a saved agent when its existing contract fits, checking the exact available revision and bindings.
-
-## Discover and author
-Use the Studio catalog to discover available workflow operations. The catalog describes what a future workflow can use; discovery does not execute those operations. Fetch the exact needed schemas and the current authoring reference through prepare_draft. That reference owns the current grammar, limits, settings and binding syntax.
-
-Use automation_builder to create a connected draft or apply a connected change. Its returned draft identity, revision and step references are the source for later edits. For edits, use the inspected current revision and preserve unrelated steps. A rejected change is not a saved change: inspect the reported issue before proposing another edit. Do not invent node identities or replace the whole draft to conceal an unknown current state.
+Save a reusable agent from an existing draft step. When reusing one, select its exact revision, reconnect its inputs and verify the step in the new draft. Prior permissions do not carry over.
 
 ## Check the result
-Read and validate the saved draft as needed. Check that the requested outputs exist in the definition, references resolve to the intended producer, joins receive their inputs and paths have the intended per-run or shared lifetime. Distinguish graph validity from actual behavior: a valid draft has not thereby executed successfully.
-
-Report what was saved, its identity and revision, what was checked, and any unresolved requirement. Publication, activation and execution remain separate actions governed by the current user request and the tools' existing permission checks.
+Verify bindings, joins, file lifetimes and requested outputs. Report the saved identity, revision and validation status. Validation alone cannot confirm a successful run. The user controls publication, permissions and execution.
 `,
 });

@@ -13,6 +13,10 @@ export type AgentPollRunner = (poll: (beginWork: () => void) => Promise<void>) =
 export type AgentWorkRequest = Readonly<{
   agentId: string; missionId: string; attemptId: string; requestId: string; sessionId: string;
   assignment: string; modelProfileId: string; toolPermissionMode: ToolPermissionMode;
+  /** Immutable work identity. Absent on projectless sessions and all legacy requests. */
+  projectId?: string;
+  /** Approved execution guidance, separate from the user's original assignment. */
+  workGuidance?: string;
 }>;
 export type AgentWorkResult = Readonly<{
   status: "running" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "unknown";
@@ -85,5 +89,5 @@ export type AgentPeerSummary = Readonly<{
 }>;
 export type AgentCoordinationRequest = Readonly<{
   correlationId:string; senderAgentId:string; missionId:string; recipientAgentId:string;
-  assignment:string; limits:AgentMissionLimits; toolPermissionMode:ToolPermissionMode; signal:AbortSignal;
+  assignment:string; limits:AgentMissionLimits|null; toolPermissionMode:ToolPermissionMode; signal:AbortSignal;
 }>;

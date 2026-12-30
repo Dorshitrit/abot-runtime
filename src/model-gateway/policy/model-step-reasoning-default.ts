@@ -2,6 +2,7 @@ import { resolveModelInvocationStep } from "../../shared/model-step-registry.js"
 import { matchModelParameterProfile } from "../model-parameter-profiles/matcher.js";
 import type { ModelGatewayRequest, ModelGenerationConfig, ModelProfile } from "../types.js";
 import { mergeModelGenerationConfig } from "./model-generation-merge.js";
+import { invocationTemplateReasoning } from "../providers/llamacpp/reasoning-cache.js";
 
 type ModelStepDefaultRequest = Pick<ModelGatewayRequest, "modelStep" | "modelPolicy">;
 
@@ -40,6 +41,7 @@ function omitsReasoningEffortControl(profile: ModelProfile): boolean {
 
 /** Asking such a model for no reasoning would only be dropped and reported as an unsupported level. */
 function cannotDisableThinking(profile: ModelProfile, request: ModelStepDefaultRequest): boolean {
+  if (invocationTemplateReasoning(profile)?.canDisableThinking === false) return true;
   const catalog = request.modelPolicy?.parameterProfiles;
   if (!catalog) return false;
   const reasoning = matchModelParameterProfile(catalog, profile.provider, profile.model).profile?.reasoning;

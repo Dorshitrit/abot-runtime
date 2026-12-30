@@ -64,6 +64,7 @@ async function launchIsolatedCommand({request, target, host, writeback, sessionI
       : undefined;
     signal.throwIfAborted();
     const child = runManagedGuest(invocation, workspace, npm, {command: request.command, relativeCwd, timeoutMs: request.timeoutMs, signal,
+      ...(request.stdin !== undefined ? {stdin: request.stdin} : {}),
       // Removals and renames reach every host folder a command may write back to, including agent work.
       ...(target?.projectIdentity ? {trackProjectMutations: true} : {})});
     let stage: "execution" | "writeback" = "execution";

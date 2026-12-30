@@ -1,3 +1,4 @@
+import { providerHttpFailure } from "../http-failure.js";
 import { fetchProviderWithTrace } from "../../model-io-trace.js";
 import { toolMediaSafeError, toolMediaSafeEvent, toolMediaSafeMessage } from "../../observability/tool-media-privacy.js";
 import type { ModelProviderInvocationParams, ModelProviderInvocationResult } from "../contracts.js";
@@ -50,6 +51,7 @@ export async function invokeAnthropicMessages(
     return {
       kind: "error",
       statusCode: response.ok ? 502 : response.status,
+      presentation: providerHttpFailure("anthropic", response.status, message),
       message: toolMediaSafeMessage(message || "anthropic error", params.requestBody),
     };
   }

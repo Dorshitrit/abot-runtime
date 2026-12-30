@@ -51,23 +51,6 @@ import {
 
 const SUPERVISOR_RESPONSE_MAX_REPAIR_ATTEMPTS = 1;
 
-export async function runSupervisorResponse(
-  request: RequestExecutionScope,
-  options: Readonly<{
-    responseRecommendation?: string;
-    responseRecommendationOrigin?: "skill_authoring_no_save";
-    memoryRecallMessage?: ChatMessage;
-    initialMemoryMessage?: ChatMessage;
-    call: SupervisorResponseCallIdentity;
-    toolResults: RequestToolResultsView;
-    skillReadHead?: RoleCallLedgerHead;
-    resume?: SupervisorResponseResumeContext;
-  }>,
-): Promise<string> {
-  const authored = await runSupervisorAuthoredResponse(request, options);
-  return authored.finalResponse;
-}
-
 export async function runSupervisorAuthoredResponse(
   request: RequestExecutionScope,
   options: Readonly<{
@@ -224,6 +207,7 @@ function createSupervisorResponseCompaction(
     createPolicyModelStepCompactionController(request, {
       consumer: SUPERVISOR_RESPONSE_MODEL_STEP,
       supervisorReportHead: options.skillReadHead,
+      callerToolResults: options.toolResults,
       ...(supervisorToolEvidence ? { supervisorToolEvidence } : {}),
       superFailureOwner: superCompactionFailureOwner(
         request.executionPolicy.authority,

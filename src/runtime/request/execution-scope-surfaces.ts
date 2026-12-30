@@ -126,10 +126,12 @@ export function createScopeSurface(
     modelInvocation: RequestModelInvocationView;
     modelSteps: RequestModelStepPort;
     capabilities: RequestWorkerCapabilities;
+    attachmentContext?: string;
     knowledgeSkillStore?: KnowledgeSkillStore;
     informationBasket?: InformationBasketService;
     superFailureFinalization?: SuperFailureFinalization | undefined;
     supervisorSkillSelectionWindows: SupervisorSkillSelectionWindows;
+    supervisorProcedureRecheck?: RequestExecutionScope["supervisorProcedureRecheck"];
   }>,
 ): RequestExecutionScope {
   const { facets, policy, modelInvocation, modelSteps, capabilities } = input;
@@ -137,6 +139,9 @@ export function createScopeSurface(
     ...requestSeedDescriptors(facets, policy.selection, true),
     ...(facets.presentation.userInteractions
       ? { userInteractions: enumerableGetter(() => facets.presentation.userInteractions!) }
+      : {}),
+    ...(input.attachmentContext
+      ? { attachmentContext: enumerableGetter(() => input.attachmentContext!) }
       : {}),
     ...(facets.session.sessionKind
       ? { sessionKind: enumerableGetter(() => facets.session.sessionKind!) }
@@ -186,6 +191,8 @@ export function createScopeSurface(
     modelInvocation: hiddenValue(modelInvocation),
     capabilities: hiddenValue(capabilities),
     supervisorSkillSelectionWindows: hiddenValue(input.supervisorSkillSelectionWindows),
+    ...(input.supervisorProcedureRecheck
+      ? { supervisorProcedureRecheck: hiddenValue(input.supervisorProcedureRecheck) } : {}),
     ...(input.knowledgeSkillStore ? { knowledgeSkillStore: hiddenValue(input.knowledgeSkillStore) } : {}),
     ...(input.informationBasket ? { informationBasket: hiddenValue(input.informationBasket) } : {}),
     ...(input.superFailureFinalization

@@ -6,6 +6,7 @@ export const PLUGIN_DISCOVERY_CATALOG_HEADER = "Tool groups:";
 export function buildPluginDiscoveryCatalogText(
   catalogGroupIds: readonly string[],
   entries: readonly DiscoveryTool[] = [],
+  includeDescriptions = true,
 ): string {
   const offeredGroups = new Set(catalogGroupIds);
   const toolsByGroup = new Map<string, Map<string, Set<string>>>();
@@ -23,6 +24,7 @@ export function buildPluginDiscoveryCatalogText(
       owners.set(owner, toolNames);
       toolsByGroup.set(id, owners);
     }
+    if (!includeDescriptions) continue;
     const target = owner ? descriptions : nativeDescriptions;
     const key = owner || entry.toolName;
     const description = target.get(key) || formatDiscoveryDescription(owner ? entry.pluginDescription : entry.description);

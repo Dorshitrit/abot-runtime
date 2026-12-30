@@ -11,11 +11,11 @@ import {
 } from "./request-execution-scope.js";
 import { withSupervisorPreparation } from "./supervisor-model-phases.js";
 
-export const plannerObjective = "Coordinate the exact original target action.";
+const planSummary = "Coordinate the exact original target action.";
 export const workerObjective = "Observe the original target and report its outcome.";
 const decision = (value: unknown) => JSON.stringify({ decision: value });
 
-export function createPlannerReturnApprovalFixture(approved: boolean) {
+export function createSupervisorPlanApprovalFixture(approved: boolean) {
   const approval = createApprovalRunnerFixture();
   const onEvent = vi.fn();
   const summary = approved
@@ -25,55 +25,48 @@ export function createPlannerReturnApprovalFixture(approved: boolean) {
     throw new Error("unexpected raw gateway call");
   });
   let routeCount = 0;
-  let plannerCount = 0;
   let workerCount = 0;
   const invoke = vi.fn<ModelGatewayClient["invoke"]>(
     withSupervisorPreparation(async (input) => {
       if (input.modelStep === "supervisor.decision") {
         routeCount += 1;
-        return {
-          text: decision(
-            routeCount === 1
-              ? {
-                  action: "invoke_role",
-                  roleId: "planner",
-                  objective: plannerObjective,
-                }
-              : { action: "respond" },
-          ),
+        if (routeCount === 1) return {
+          text: decision({
+            action: "create_plan",
+            plan: {
+              summary: planSummary,
+              items: [
+                { title: "Observe", objective: workerObjective, workerCapabilityScope: { catalogGroupIds: ["other"] } },
+                { title: "Interpret", objective: "Interpret the prior observation.", workerCapabilityScope: { catalogGroupIds: ["other"] } },
+              ],
+            },
+          }),
           meta: {},
         };
-      }
-      if (input.modelStep === "planner.decision") {
-        plannerCount += 1;
-        if (plannerCount === 2) {
-          const child = readInvalidOutputCapsules(input, "runtime_child_result").at(-1)!;
-          expect(child).toMatchObject({ childCallId: "call-3", callerCallId: "call-2" });
-          const report = JSON.parse(child.summary);
-          expect(report).toMatchObject({ kind: "runtime_worker_execution_report_v1",
-            executionOutcomes: [{ capabilityId: "fixture.observe", outcome: approved ? "succeeded" : "failed" }] });
-        }
-        const terminal = approved
-          ? { action: "return_result", result: summary }
-          : { action: "return_failure", reason: summary };
-        return {
-          text: decision(
-            plannerCount === 1
-              ? {
-                  action: "invoke_role",
-                  roleId: "worker",
-                  plan: {
-                    summary: plannerObjective,
-                    items: [{ workerCapabilityScope: { catalogGroupIds: ["other"] }, title: "Observe", objective: workerObjective }],
-                  },
-                }
-              : terminal,
-          ),
-          meta: {},
-        };
+        const children = readInvalidOutputCapsules(input, "runtime_child_result");
+        expect(children).toMatchObject([
+          { childCallId: "call-2", callerCallId: "call-1", resultRef: "result-1" },
+          { childCallId: "call-3", callerCallId: "call-1", resultRef: "result-2", dependencyResultRefs: ["result-1"] },
+        ]);
+        expect(JSON.parse(children[0]!.summary)).toMatchObject({
+          kind: "runtime_worker_execution_report_v1",
+          executionOutcomes: [{ capabilityId: "fixture.observe", outcome: approved ? "succeeded" : "failed" }],
+        });
+        return { text: decision({ action: "respond" }), meta: {} };
       }
       if (input.modelStep === "worker.decision") {
         workerCount += 1;
+        if (workerCount === 3) {
+          const assignment = readInvalidOutputCapsules(input, "runtime_worker_assignment").at(-1)!;
+          expect(assignment).toMatchObject({ callId: "call-3", parentCallId: "call-1" });
+          const previous = readInvalidOutputCapsules(input, "runtime_request_tool_results_v1")
+            .filter((packet) => packet.source === "previous_worker");
+          expect(previous).toMatchObject([{
+            dependencyResults: [{ resultRef: "result-1", producerCallId: "call-2" }],
+            results: [{ executionId: "capability-execution-1", outcome: approved ? "succeeded" : "failed" }],
+          }]);
+          return workerFusedReply(input, { action: "return_result" }, summary);
+        }
         return workerFusedReply(input,
             workerCount === 1
               ? {
@@ -120,7 +113,6 @@ export function createPlannerReturnApprovalFixture(approved: boolean) {
           steps: {
             "supervisor.decision": { timeoutMs: 20_000 },
             "supervisor.response": { timeoutMs: 20_000 },
-            "planner.decision": { timeoutMs: 20_000 },
             "worker.evidence": { timeoutMs: 20_000 },
             "worker.decision": { timeoutMs: 20_000 },
             "worker.result": { timeoutMs: 20_000 },
@@ -147,5 +139,5 @@ export function createPlannerReturnApprovalFixture(approved: boolean) {
     onEvent.mock.calls
       .filter(([name]) => name === eventName)
       .map(([, payload]) => payload);
-  return { ...approval, makeRequest, invoke, invokeRaw, events, summary };
+  return { ...approval, makeRequest, invoke, invokeRaw, events };
 }

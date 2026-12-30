@@ -15,10 +15,16 @@ const CONTROLS_INPUT_REFERENCE = Object.freeze({
   completeness: "All remaining fields are included without truncation. Missing descriptions or examples mean the capability did not declare them.",
 });
 
+const REPAIR_INPUT_REFERENCE = Object.freeze({
+  ...CONTROLS_INPUT_REFERENCE,
+  responseKeys: "In changes, use only the listed fields. Unlisted inputs and allowed nulls keep their original values. In controls, supply all required values and use null for unset optional arguments.",
+});
+
 /** Request-local documentation; never an execution schema or saved evidence. */
 export function projectCapabilityControlsInputReference(
   remainingSchema: WorkerCapabilityControlsSchema,
   documentation: WorkerCapabilityDescriptor["controlDocumentation"],
+  repairAvailable = false,
 ) {
   const properties = Object.freeze(Object.fromEntries(
     Object.entries(remainingSchema.properties).map(([name, schema]) => [
@@ -28,6 +34,6 @@ export function projectCapabilityControlsInputReference(
   ));
   return Object.freeze({
     remainingControls: Object.freeze({ ...remainingSchema, properties }),
-    controlsReference: CONTROLS_INPUT_REFERENCE,
+    controlsReference: repairAvailable ? REPAIR_INPUT_REFERENCE : CONTROLS_INPUT_REFERENCE,
   });
 }

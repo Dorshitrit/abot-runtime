@@ -80,9 +80,12 @@ see the generic selected catalog and execution results.
 ## Web Search
 
 With a configured `BRAVE_SEARCH_API_KEY`, `web_search` uses Brave Search and
-preserves its authentication and rate-limit errors. Without a key, Light search
-discovers and ranks pages within a catalog of public Hebrew and English
-sources. It contacts content sources directly, without another search engine.
+preserves its authentication and rate-limit errors. Without a key, regular Light
+searches use a catalog of Hebrew and English sources. With reader access, an
+agent can also use `search_linked` to discover new sites from up to three
+public HTTPS pages. It ranks up to four external destinations locally.
+Each destination needs a separate open to verify its content. A custom
+Light source list disables this operation.
 
 Light does not maintain a whole-web index. Its source selection, crawl depth,
 candidate count, response sizes, and request deadline are bounded. Results may
@@ -95,8 +98,11 @@ The document cache exists only in the plugin instance's memory, bounded to
 five minutes and page entries within 30 minutes; origin directives can shorten
 these lifetimes. Restarting the runtime clears the cache. There is no background
 crawl, browser rendering, or persistent search database. Content that requires
-JavaScript may therefore be unavailable. Exact public URL fetching remains a
-separate `web_fetch` capability with its existing public-network restrictions.
+JavaScript may therefore be unavailable. Exact public URLs can be opened independently of the catalog.
+The reader extracts bounded text and HTML. It cannot render JavaScript or OCR
+images. A page can be partial, and a match covers only retained text.
+Source IDs expire with their owning request. Follow a URL again to refresh it
+in a later request. See the [Web plugin](../plugins/web/README.md).
 
 ## Passive Long-Term Memory
 

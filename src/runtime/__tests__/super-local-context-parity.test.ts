@@ -118,6 +118,11 @@ test("SUPER keeps existing decisions, Controls and visible context through local
   const counts = local.wire.filter(({ url }) => url.endsWith("/input_tokens"));
   expect(generated).toHaveLength(local.fixture.calls.length);
   expect(counts).toHaveLength(generated.length);
+  const supervisorFormats = generated
+    .filter(({ step }) => step === "supervisor.decision")
+    .map(({ body }) => JSON.stringify(body.response_format));
+  expect(supervisorFormats).toContainEqual(expect.stringContaining('"create_plan"'));
+  for (const format of supervisorFormats) expect(format).not.toMatch(/"planner"|"reviewer"/);
   for (const [index, sent] of generated.entries()) {
     expect(sent.step).toBe(counts[index]!.step);
     expect(sent.body).toEqual(counts[index]!.body);
@@ -140,8 +145,8 @@ test("SUPER keeps existing decisions, Controls and visible context through local
       content.includes('"kind":"runtime_worker_capability_execution_assignment"'))).toBe(true);
   }
   expect(new Set(local.fixture.calls.map(({ step }) => step))).toEqual(new Set([
-    "supervisor.decision", "planner.decision", "worker.decision",
-    "capability.controls", "reviewer.decision", "supervisor.response",
+    "supervisor.decision", "worker.decision",
+    "capability.controls", "supervisor.response",
   ]));
   expect(fetch).not.toHaveBeenCalled();
 });

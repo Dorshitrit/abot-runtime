@@ -1,3 +1,4 @@
+import { createAgentChatSetup } from "./chat-setup-controller.js";
 import { createAgentDeletion } from "./deletion-controller.js";
 import { agentResponseStatus } from "./response-status.js";
 import { createSessionInspector } from "./session-inspector.js";
@@ -8,12 +9,13 @@ import { createAgentRecovery, pausedAgentChatBlock } from "./recovery.js";
 import { createAgentDrafts } from "./drafts.js";
 import { createAgentWizard } from "./wizard-controller.js";
 
-export function createAgentsWorkspaceController({ client, view, storage, getEnvironmentId, onNavigationChange = () => {}, onAttendanceChange = () => {}, viewport = window, documentRoot = document }) {
+export function createAgentsWorkspaceController({ client, view, storage, getEnvironmentId, onProjectCreated, onNavigationChange = () => {}, onAttendanceChange = () => {}, viewport = window, documentRoot = document }) {
   let migration = null;
   const drafts = createAgentDrafts(storage, { onConflict: (error) => migration?.conflict(error) });
   let environment = "", revision = 0, selected = "", detail = null, models = [], active = false, generation = 0, timer = 0, loading = false;
   let selectionVersion = 0, backdropPress = null, catalogEpoch = 0;
   let catalogIds = new Set();
+  let catalogVisible = false;
   const submissions = new Map();
   const chats = new Map();
   let windowSerial = 0;
@@ -39,8 +41,8 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
       if (cleanupFailed) view.error("Agent deleted. Refresh the workspace to reload saved drafts.", false);
     },
   });
-  const inspector = createSessionInspector({ client, view, getScope });
-  const recovery = createAgentRecovery({ client, view, drafts, getScope, act: action });
+  const inspector = createSessionInspector({ client, view, getScope, documentRoot });
+  const recovery = createAgentRecovery({ view, drafts, getScope, act: action });
   const schedules = createAgentSchedules({ client, drafts, view, getScope, viewport });
   migration = createAgentDraftMigration({ drafts, view, getScope, async onResolved() {
     wizard.reset(); schedules.close(); recovery.close();
@@ -50,7 +52,7 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
   } });
   function reschedule() {
     viewport.clearTimeout(timer); timer = 0;
-    if (active && !documentRoot.hidden) timer = viewport.setTimeout(() => void refresh(), 2000);
+    if (catalogVisible && !documentRoot.hidden) timer = viewport.setTimeout(() => void refresh(), 2000);
   }
   async function loadModels() {
     const scope = getScope();
@@ -60,7 +62,7 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
     return true;
   }
   async function refresh(force = false) {
-    if (!active || !client.supportsAgents?.() || !environment) return;
+    if (!catalogVisible || !client.supportsAgents?.() || !environment) return;
     if (loading && !force) return;
     const epoch = ++catalogEpoch;
     const scope = getScope(); loading = true;
@@ -68,8 +70,16 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
     try {
       const result = await client.listAgents(environment);
       if (!current()) return;
-      revision = result.revision;
       const agents = result.agents || [];
+      // The rail can refresh on any workspace without opening a hidden chat,
+      // refreshing its private detail or acknowledging a reply.
+      if (!active) {
+        view.renderCatalog(agents);
+        view.error("", false);
+        return;
+      }
+      revision = result.revision;
+      wizard.observeCatalog(agents);
       const nextIds = new Set(agents.map(agent => agent.id));
       const removedSelection = selected && catalogIds.has(selected) && !nextIds.has(selected);
       catalogIds = nextIds;
@@ -93,7 +103,17 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
   }
   function showDetail(result, scope=getScope()) {
     if(!windowIsCurrent(scope)) return;
-    chats.get(scope.selected).detail=result;
+    const entry = chats.get(scope.selected);
+    entry.detail = result;
+    entry.setup ??= createAgentChatSetup({
+      client, scope, onProjectCreated, root: chatView(scope).query("[data-agents-chat-setup]"), isCurrent: windowIsCurrent,
+      onSaved(saved) {
+        entry.epoch++;
+        if (selectedScopeIsCurrent(saved)) chatView(saved).focusComposer();
+        void refresh(true);
+      },
+    });
+    entry.setup.sync(result);
     if(selected === scope.selected) { detail=result; recovery.sync(result); }
     chatView(scope).renderDetail(result); syncResponseStatus(scope);
   }
@@ -159,13 +179,8 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
   }
   async function send() {
     if (!selected || !detail || recovery.isOpen() || pausedAgentChatBlock(detail)) return;
-    const scope = getScope(), pane = chatView(scope), entry = chats.get(scope.selected), key = submissionKey(scope), limits = detail.limits || detail.settings?.limits;
+    const scope = getScope(), pane = chatView(scope), entry = chats.get(scope.selected), key = submissionKey(scope);
     if (submissions.has(key)) return;
-    if (!limits) {
-      try { if (await loadModels() && active && selectedScopeIsCurrent(scope)) wizard.open(detail); }
-      catch (error) { if (windowIsCurrent(scope)) pane.error(error.message); }
-      return;
-    }
     if (!pane.query('textarea[name="message"]').value.trim()) return;
     submissions.set(key, ""); pane.busy(true); pane.error("");
     syncResponseStatus(scope);
@@ -180,7 +195,7 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
       if (!windowIsCurrent(scope)) return;
       pane.draft(pending); submittedId = pending.pendingId;
       submissions.set(key, submittedId);
-      const accepted = await client.sendAgentMessage(scope.selected, { text: pending.text, clientMessageId: pending.pendingId, intent: pending.intent, limits }, scope.environment);
+      const accepted = await client.sendAgentMessage(scope.selected, { text: pending.text, clientMessageId: pending.pendingId, intent: pending.intent }, scope.environment);
       // An earlier poll can return after this receipt. Keep the admitted message on screen.
       if (windowIsCurrent(scope) && accepted?.agent && !entry.detail.messages.some((message) => message.id === submittedId)) {
         entry.epoch += 1;
@@ -263,7 +278,7 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
     if (!target) return;
     if (target.closest("[data-agents-migration]")) { await migration.click(target); return; }
     if (target.closest("[data-agents-schedules]")) { await schedules.click(target); return; }
-    if (target.dataset.recoveryBudget) { await recovery.choose(target.dataset.recoveryBudget); return; }
+    if (target.dataset.agentSetup) { await chats.get(selected)?.setup?.click(target); return; }
     if (target.dataset.agentSession) { await inspector.show(target.dataset.agentSession, detail); return; }
     if (target.dataset.agentId) { await select(target.dataset.agentId); return; }
     if (target.dataset.agentDelete) {
@@ -283,11 +298,19 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
       case "close-chat": await closeChat(); break;
       case "archived": view.archive(true); break;
       case "close-archived": view.archive(false); break;
-      case "cancel": await action("cancel"); break;
+      case "cancel": {
+        const expectedMissionId = target.dataset.missionId;
+        if (!expectedMissionId || expectedMissionId !== detail?.mission?.id || target.disabled) break;
+        target.disabled = true;
+        try { await action("cancel", selected, { expectedMissionId }); }
+        finally { target.disabled = false; }
+        break;
+      }
       case "pause": await action("pause"); break;
       case "steer": if (await action("pause") && selectedScopeIsCurrent(clickScope) && detail) recovery.open(detail, "steer"); break;
       case "resume": if (detail) recovery.open(detail); break;
       case "close-recovery": recovery.close(); view.focusComposer(); break;
+      case "restore-files": await inspector.restore(); break;
       case "close-session": inspector.close(); view.focusManage(); break;
       case "archive": if (selected !== "abot" && wizard.close()) await action("archive"); break;
     }
@@ -314,13 +337,12 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
     view.root.addEventListener("submit", (event) => { event.preventDefault(); activateTarget(event.target); if (deletion.active()) return; if (event.target.dataset.agentsForm === "onboarding") void wizard.submit(); else if (event.target.dataset.agentsForm === "schedule") void schedules.save(); else if (event.target.dataset.agentsForm === "recovery") void recovery.submit(); else void send(); });
     view.root.addEventListener("input", (event) => {
       activateTarget(event.target);
+      if (event.target.closest("[data-agents-chat-setup]")) { chats.get(selected)?.setup?.change(event.target); return; }
       if (event.target.closest('[data-agents-form="schedule"]')) { void schedules.change(event.target).catch((error) => view.error(error.message)); return; }
       if (event.target.closest('[data-agents-form="recovery"]')) { void recovery.change(event.target).catch((error) => view.error(error.message)); return; }
       const operation = event.target.closest('[data-agents-form="onboarding"]') ? wizard.change(event.target) : persistComposer();
       void operation.catch((error) => view.error(error.message));
     });
-    for (const name of ["pointerover", "focusin"]) view.root.addEventListener(name, (event) => { const node = event.target.closest("[data-agent-id]"); if (node) view.hover(node.dataset.agentId, node); });
-    for (const name of ["pointerout", "focusout"]) view.root.addEventListener(name, () => view.hideHover());
     view.root.addEventListener("keydown", (event) => {
       activateTarget(event.target);
       if (event.key === "Enter" && event.target === view.query('textarea[name="message"]')) {
@@ -332,7 +354,7 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
       }
       const archiveOpen = !view.query("[data-agents-archive]").hidden;
       if (event.key === "Tab" && (migration.active() || wizard.active() || schedules.active() || archiveOpen)) {
-        const controls = [...view.query(migration.active() ? "[data-agents-migration]" : schedules.active() ? "[data-agents-schedules]" : wizard.active() ? "[data-agents-wizard]" : "[data-agents-archive]").querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary')];
+        const controls = [...view.query(migration.active() ? "[data-agents-migration]" : schedules.active() ? "[data-agents-schedules]" : wizard.active() ? "[data-agents-wizard]" : "[data-agents-archive]").querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary')];
         const first = controls[0], last = controls.at(-1);
         if (event.shiftKey && documentRoot.activeElement === first) { event.preventDefault(); last?.focus(); }
         if (!event.shiftKey && documentRoot.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -378,18 +400,21 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
     resetEnvironment(next);
     await refresh();
   }
-  function setActive(value) {
-    if (active === value && environment === getEnvironmentId()) return;
+  function setActive(value, inRail = false) {
+    const visible = value || inRail;
+    if (active === value && catalogVisible === visible && environment === getEnvironmentId()) return;
     active = value;
+    catalogVisible = visible;
+    catalogEpoch++;
+    loading = false;
     view.setActive(active);
     viewport.clearTimeout(timer);
     if (!active) {
       deletion.reset();
-      catalogEpoch++;
-      loading = false;
+      inspector.closeRestore();
     }
     if (environment !== getEnvironmentId()) void environmentChanged();
-    else if (active) void refresh();
+    else if (catalogVisible) void refresh();
   }
   async function openRoute(id) {
     if (!active || !client.supportsAgents?.() || !getEnvironmentId()) return false;
@@ -409,7 +434,7 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
     return active && scopeIsCurrent(scope) && selected === id;
   }
   return {
-    bind, refresh, environmentChanged, openRoute, setActive,
+    bind, refresh, environmentChanged, openRoute, setActive, handleBarClick: handleClick,
     selectedId: () => environment === getEnvironmentId() ? selected : "",
   };
 }

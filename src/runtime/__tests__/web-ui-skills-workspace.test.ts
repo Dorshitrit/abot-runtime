@@ -14,7 +14,8 @@ function createView(confirmArchive = vi.fn(() => false)) {
   document.createElement = (tag) => new FakeElement(tag, document);
   document.documentElement = document.createElement("html"); document.body = document.createElement("body");
   const root = document.createElement("section"); document.body.append(root);
-  const actions = { beginCreate: vi.fn(), cancelCreate: vi.fn(), setCreationField: vi.fn(), select: vi.fn(), setArchived: vi.fn(), setDraft: vi.fn(), save: vi.fn(),
+  const actions = { beginCreate: vi.fn(), cancelCreate: vi.fn(), setCreationField: vi.fn(), select: vi.fn(), setFilter: vi.fn(),
+    setBuiltinEnabled: vi.fn(), setDraft: vi.fn(), save: vi.fn(),
     archive: vi.fn(), restore: vi.fn(), refresh: vi.fn(), reloadSelected: vi.fn() };
   const view = createSkillsWorkspace({ root, actions, confirmArchive }); view.render(snapshot);
   return { root, actions, view, confirmArchive };
@@ -93,4 +94,52 @@ test("creation UI exposes only name, description and content while existing reco
   expect(f.root.querySelector("[data-skills-new-name]")!.disabled).toBe(true);
   expect(f.root.querySelector("[data-skills-new-description]")!.disabled).toBe(true);
   expect(f.root.querySelector("[data-skills-saved-metadata]")!.hidden).toBe(false);
+});
+
+test("ABot shows a separate read-only document with a labeled switch per Skill", async () => {
+  const { root, view, actions } = createView();
+  const tab = root.querySelector('[data-skills-filter="builtin"]')!;
+  expect(tab.hidden).toBe(true);
+  view.render({ ...snapshot, supportsBuiltin: true });
+  tab.dispatch("click");
+  expect(actions.setFilter).toHaveBeenCalledExactlyOnceWith("builtin");
+  const builtin = { ...skill, source: "system", name: "Built-in", skillId: "core", enabled: false,
+    content: "# Instructions\n\n<script>bad()</script>" };
+  const state = { ...snapshot, builtin: true, supportsBuiltin: true, environmentId: "staging", skill: builtin,
+    items: [builtin, { ...builtin, skillId: "other", name: "Second", enabled: true }, skill] };
+  view.render(state);
+  expect(tab.getAttribute("aria-pressed")).toBe("true");
+  expect(root.querySelector("[data-skills-intro]")!.textContent).toContain("staging");
+  expect(root.querySelector("[data-skills-form]")!.hidden).toBe(true);
+  expect(root.querySelector("[data-skills-new]")!.hidden).toBe(true);
+  const reader = root.querySelector("[data-skills-builtin-content]")!;
+  expect(reader.hidden).toBe(false);
+  expect(reader.querySelector("h1")!.textContent).toBe("Instructions");
+  expect(reader.querySelector("script")).toBeNull();
+  expect(reader.querySelector("textarea")).toBeNull();
+  expect(root.querySelectorAll("[data-skill-id]")).toHaveLength(2);
+  const switches = root.querySelectorAll('[role="switch"]') as (FakeElement & { checked: boolean })[];
+  expect(switches.map((toggle) => toggle.checked)).toEqual([false, true]);
+  expect(switches[0].getAttribute("aria-label")).toBe("Enable Built-in");
+  switches[0].checked = true;
+  switches[0].focus();
+  switches[0].dispatch("change");
+  expect(actions.setBuiltinEnabled).toHaveBeenCalledExactlyOnceWith("core", true);
+  expect(actions.select).not.toHaveBeenCalled();
+  view.render({ ...state, mutation: "toggle" });
+  expect(root.querySelector("[data-skills-intro]")!.textContent).toContain("Saving changes in staging");
+  expect(switches.every((toggle) => toggle.disabled)).toBe(true);
+  root.ownerDocument.body.focus();
+  view.render({ ...state, error: "Failed to save" });
+  await Promise.resolve();
+  expect(root.ownerDocument.activeElement).toBe(switches[0]);
+  expect(switches[0].checked).toBe(false);
+  expect(switches[0].disabled).toBe(false);
+  expect(root.querySelector("[data-skills-error]")!.textContent).toBe("Failed to save");
+  root.querySelector('[data-skill-id="other"]')!.dispatch("click");
+  expect(actions.select).toHaveBeenCalledExactlyOnceWith("other");
+  view.render(snapshot);
+  expect(reader.hidden).toBe(true);
+  expect(reader.textContent).toBe("");
+  expect(root.querySelector("[data-skills-form]")!.hidden).toBe(false);
 });

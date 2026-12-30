@@ -3093,7 +3093,7 @@ describe("generic Worker capability decision boundary", () => {
         rejectedInvocationCount: 1,
       },
     });
-    expect(reconsiderationInput.allowedActions).not.toContain("return_result");
+    expect(reconsiderationInput.allowedActions).toEqual(["return_failure", "invoke_capability"]);
     expect(JSON.parse(input.context.messages[2]!.content)).toMatchObject({
       kind: "runtime_worker_assignment",
       callId: currentCall.callId,
@@ -3920,6 +3920,8 @@ describe("generic Worker capability decision boundary", () => {
         expect(format).toContain("example.mutate");
         expect(format).not.toContain("return_result");
         expect(format).toContain("return_failure");
+        expect(format).toContain('"invoke_capability"');
+        expect(format).not.toContain('"invoke_capabilities"');
         expect(messages).toContain("capabilitySelectionRejection");
         expect(messages).not.toContain(secretReason);
         expect(messages).not.toContain(guidanceBlocker);
@@ -4023,21 +4025,16 @@ describe("generic Worker capability decision boundary", () => {
 
   test.each([
     {
-      action: "invoke_capabilities",
-      output: { invocations: { invocation_1: { controls: {} }, invocation_2: { controls: {} } } },
-      expected: {
-        invocations: [
-          { capabilityId: "example.wait", controls: {} },
-          { capabilityId: "example.wait.secondary", controls: {} },
-        ],
-      },
+      action: "invoke_capability",
+      output: { controls: {} },
+      expected: { capabilityId: "example.mutate", controls: {} },
     },
     {
       action: "return_failure",
-      output: { reason: "The required process is unavailable." },
-      expected: { reason: "The required process is unavailable." },
+      output: { reason: "The destination is unavailable." },
+      expected: { reason: "The destination is unavailable." },
     },
-  ])("accepts $action after reselecting a batch", async ({ action, output, expected }) => {
+  ])("accepts $action after replacing a rejected batch with one operation", async ({ action, output, expected }) => {
     const { ledger, call } = await openWorkerLedger();
     const rejectedExecute = vi.fn();
     const selectedExecute = vi.fn();
@@ -4108,7 +4105,16 @@ describe("generic Worker capability decision boundary", () => {
           meta: {},
         };
       }
+      const format = JSON.stringify(input.format);
+      expect(format).toContain('"invoke_capability"');
+      expect(format).not.toContain('"invoke_capabilities"');
+      expect(format).not.toContain("return_result");
+      expect(format).toContain("return_failure");
+      expect(JSON.stringify(input.messages)).not.toContain("The pending observation batch cannot create files.");
       if (invocation === 3) {
+        expect(format).toContain("example.wait");
+        expect(format).toContain("example.wait.secondary");
+        expect(format).toContain("example.mutate");
         expect(
           JSON.parse(asChatMessages(input.messages).at(-1)!.content),
         ).toMatchObject({
@@ -4120,25 +4126,15 @@ describe("generic Worker capability decision boundary", () => {
         });
         return {
           text: workerDecisionText({
-            action: "invoke_capabilities",
-            invocations: [
-              {
-                capabilityId: "example.wait",
-                intent: "Wait for the required process.",
-              },
-              {
-                capabilityId: "example.wait.secondary",
-                intent: "Wait for the other required process.",
-              },
-            ],
+            action: "invoke_capability",
+            capabilityId: "example.mutate",
+            intent: "Create the stylesheet.",
           }),
           meta: {},
         };
       }
-      const format = JSON.stringify(input.format);
-      expect(format).toContain("invoke_capabilities");
-      expect(format).not.toContain("return_result");
-      expect(format).toContain("return_failure");
+      expect(format).toContain('"controls"');
+      expect(JSON.stringify(input.messages)).not.toContain("capabilitySelectionRejection");
       return {
         text: workerDecisionText({ action, ...output }),
         meta: {},

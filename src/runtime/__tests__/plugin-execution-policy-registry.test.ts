@@ -116,8 +116,8 @@ describe("declarative plugin execution policies", () => {
   });
 
   test("names confer no policy: same-named third party tools remain available", async () => {
-    const registry = prepared(EA, [tool("read_file"), tool("edit_file"), tool("system_probe")]);
-    expect(registry.listDefinitions().map(({ name }) => name)).toEqual(["read_file", "edit_file", "system_probe"]);
+    const registry = prepared(EA, [tool("read_file"), tool("edit_file"), tool("local_search")]);
+    expect(registry.listDefinitions().map(({ name }) => name)).toEqual(["read_file", "edit_file", "local_search"]);
     expect((await registry.execute({ tool: "edit_file", params: {} })).ok).toBe(true);
   });
 

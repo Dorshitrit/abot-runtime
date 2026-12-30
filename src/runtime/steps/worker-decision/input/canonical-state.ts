@@ -173,7 +173,7 @@ export function projectCapabilities(
       descriptor === null ||
       !Object.isFrozen(descriptor) ||
       descriptorKeys.length < 4 ||
-      descriptorKeys.length > 10 ||
+      descriptorKeys.length > 11 ||
       descriptorKeys.some(
         (key) =>
           key !== "capabilityId" &&
@@ -182,6 +182,7 @@ export function projectCapabilities(
           key !== "controls" &&
           key !== "controlDocumentation" &&
           key !== "selectionControlIds" &&
+          key !== "repairControlIds" &&
           key !== "runtimePathControlIds" &&
           key !== "controlsRefinement" &&
           key !== "catalogGroups" &&
@@ -224,6 +225,7 @@ export function projectCapabilities(
     const controlsPartition = partitionWorkerCapabilityControlsSchema(
       controls.value,
       descriptor.selectionControlIds,
+      descriptor.repairControlIds,
     );
     if (!controlsPartition.ok) {
       throw new Error("worker_capability_binding_projection_invalid");
@@ -257,6 +259,7 @@ export function projectCapabilities(
       ...(documentation.value
         ? { controlDocumentation: documentation.value }
         : {}),
+      ...(controlsPartition.value.repairControlIds ? { repairControlIds: controlsPartition.value.repairControlIds } : {}),
       ...(effectiveSelectionControlIds.length > 0
         ? {
             selectionControlIds: effectiveSelectionControlIds,

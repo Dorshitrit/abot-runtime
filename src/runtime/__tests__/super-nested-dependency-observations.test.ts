@@ -98,6 +98,9 @@ test.each([false, true])("the Worker and Controls retain one complete search obs
       .find(packet => packet.source === "previous_worker");
     const direct = assignment!.dependencyResults[0];
     const report = input.modelStep === "worker.decision" ? previous!.dependencyResults[0] : assignment!.dependencyResults[1];
+    expect(JSON.stringify(input.messages)).not.toContain("producerObjective");
+    expect(direct.summary).toBe("The second source is unavailable.");
+    expect(JSON.parse(report.summary).modelFindings.text).toBe("The first source has a match.");
     expect(direct).toMatchObject({ resultRef: first.resultRef, producerCallId: first.producerCallId, outcome: "failed" });
     expect(report).toMatchObject({ resultRef: relay.resultRef, producerCallId: relay.producerCallId });
     const nested = report.evidence.dependencyResults[0];

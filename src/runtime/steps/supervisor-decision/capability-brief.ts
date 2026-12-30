@@ -1,5 +1,6 @@
 import { projectSupervisorWorkerCapabilityBriefEntries } from "../../orchestration/worker-capabilities/supervisor-skill-authority.js";
 import type { ChatMessage } from "../../../model-gateway/types.js";
+import { isCapabilityBriefMessage } from "../../context/capability-brief.js";
 import { markInvocationContextMessage } from "../../../model-gateway/protocol/invocation-context.js";
 import type { ToolAvailabilityEntry } from "../../../capabilities/tool-types.js";
 import { resolveModelContextAdmission } from "../../model/model-context-budget.js";
@@ -67,6 +68,16 @@ function canProjectSupervisorCapabilityBrief(options: BriefOptions): boolean {
   const roles = options.allowedRoleIds ?? SUPERVISOR_DELEGATE_ROLE_IDS;
   if (!roles.includes("worker")) return false;
   return (options.availableWorkerCapabilityCatalog?.length ?? 0) > 0;
+}
+
+/** Drop optional descriptions at measured pressure, keeping the scoped routing data in place. */
+export function reduceSupervisorDelegationBrief(
+  messages: readonly ChatMessage[],
+  minimum?: ChatMessage,
+): readonly ChatMessage[] {
+  const index = messages.findIndex(isCapabilityBriefMessage);
+  if (index < 0 || messages[index] === minimum) return messages;
+  return [...messages.slice(0, index), ...(minimum ? [minimum] : []), ...messages.slice(index + 1)];
 }
 
 /** Recheck the grant after each handoff, including a return from memory. */

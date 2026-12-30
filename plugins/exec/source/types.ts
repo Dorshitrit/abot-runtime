@@ -1,4 +1,5 @@
-import type { SandboxWorkspaceReceipt } from "../../../src/plugin-sdk/index.js";
+import type { SandboxWorkspaceReceipt, ToolProcessStreamBounds } from "../../../src/plugin-sdk/index.js";
+import type { WorkFolderFailure } from "../../../src/plugin-sdk/work-folder-writeback.js";
 import type { ExecOutputBody } from "./output-contracts.js";
 
 export type ExecActionSummary = Readonly<{
@@ -15,18 +16,12 @@ export type ExecTerminationReason =
   | "idle_timeout"
   | "output_storage_failed"
   | "sandbox_failed"
+  | "stdin_failed"
   | "spawn_failed";
-
-export type ExecStreamMetadata = Readonly<{
-  truncated: boolean;
-  originalChars: number;
-  returnedChars: number;
-  omittedChars: number;
-}>;
 
 export type ExecStreamSnapshot = Readonly<{
   text: string;
-  metadata: ExecStreamMetadata;
+  metadata: ToolProcessStreamBounds;
   sawOutput: boolean;
   /** Plugin-private disk receipt; never projected as model instructions. */
   body?: ExecOutputBody;
@@ -35,6 +30,8 @@ export type ExecStreamSnapshot = Readonly<{
 export type ExecProcessSnapshot = Readonly<{
   processId: string;
   status: "running" | "settled";
+  /** Live only. The sandbox is waiting to dispatch this command. */
+  queued?: true;
   nextCursor?: number;
   /** Plugin-private terminal presentation reservation; never persisted. */
   deliveryId?: string;
@@ -42,8 +39,8 @@ export type ExecProcessSnapshot = Readonly<{
   changeSetId?: string;
   appliedFiles?: number;
   workspace?: SandboxWorkspaceReceipt;
-  /** The host stopped an ambiguous removal before any automatic writeback. */
-  sandboxWritebackWithheld?: true;
+  /** True for an ambiguous removal, or a specific host-side work folder failure. */
+  sandboxWritebackWithheld?: true | WorkFolderFailure;
   stdout: ExecStreamSnapshot;
   stderr: ExecStreamSnapshot;
   terminationReason?: ExecTerminationReason;

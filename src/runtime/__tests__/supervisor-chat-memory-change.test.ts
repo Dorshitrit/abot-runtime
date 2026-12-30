@@ -63,7 +63,7 @@ async function fixture(phase: keyof typeof phases, toolPermissionMode: "full_plu
   return { ...f, request, repository };
 }
 
-test.each(["entry", "routing", "separate"] as const)("SUPER carries an accepted %s change through RAW without another call", async phase => {
+test.each(["entry", "routing", "separate"] as const)("SUPER carries an accepted %s change through a single RAW call", async phase => {
   const f = await fixture(phase);
   const original = f.invoke.getMockImplementation()!;
   f.invoke.mockImplementation(async input => {
@@ -82,8 +82,16 @@ test.each(["entry", "routing", "separate"] as const)("SUPER carries an accepted 
     sessionId: f.request.sessionId, requestId: f.request.requestId, toolPermissionMode: "full_plus",
   }));
   const calls = f.invoke.mock.calls.map(([input]) => input);
-  expect(calls).toHaveLength({ entry: 2, routing: 6, separate: 3 }[phase]);
+  expect(calls).toHaveLength({ entry: 2, routing: 7, separate: 3 }[phase]);
   const authoring = calls.at(-2)!;
+  if (phase === "routing") {
+    const initial = calls.at(-3)!;
+    expect(memoryFusionFormat(initial)).toBe(phases.routing);
+    expect(initial.format).toEqual(authoring.format);
+    expect(memoryFusionCapsules(initial, "conversation_memory_authoring_reference_v1"))
+      .toEqual(memoryFusionCapsules(authoring, "conversation_memory_authoring_reference_v1"));
+    expect(modelMessages(initial).filter(message => message.role === "user" && message.content === prompt)).toHaveLength(1);
+  }
   expect(memoryFusionFormat(authoring)).toBe(phases[phase]);
   expect(modelMessages(authoring).filter(message => message.role === "user" && message.content === prompt)).toHaveLength(1);
   expect(memoryFusionCapsules(authoring, "conversation_memory_authoring_reference_v1")).toHaveLength(1);

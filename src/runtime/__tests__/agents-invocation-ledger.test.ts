@@ -191,7 +191,7 @@ test("enforces explicit budgets, positive reservations and the no-progress ceili
   const settled = settle(apply(state, reservation(state)), measured(0));
   expect(() => apply(settled, reservation(settled, { invocationId: "call-b" }))).toThrow("agents_model_call_limit_reached");
   const noProgress = { ...state, missions: state.missions.map((mission) => ({ ...mission,
-    usage: { ...mission.usage, consecutiveNoProgress: mission.limits.maxConsecutiveNoProgress } })) };
+    usage: { ...mission.usage, consecutiveNoProgress: mission.limits!.maxConsecutiveNoProgress } })) };
   expect(() => apply(noProgress, reservation(noProgress))).toThrow("agents_no_progress_limit_reached");
 });
 

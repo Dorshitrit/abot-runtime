@@ -7,7 +7,7 @@ import type { PluginRuntimePlatform } from "../../plugin-contract/platform-compa
 import { projectPluginSnapshot } from "../../web-ui/plugin-management-catalog.js";
 
 function catalogManifest(runtimePlatforms?: readonly PluginRuntimePlatform[]) {
-  const pluginRoot = join(process.cwd(), "plugins", "system-probe");
+  const pluginRoot = join(process.cwd(), "plugins", "local-search");
   const manifestPath = join(pluginRoot, "plugin.json");
   const source = JSON.parse(readFileSync(manifestPath, "utf8"));
   delete source.extensions[ABOT_PLUGIN_COMPATIBILITY_EXTENSION];

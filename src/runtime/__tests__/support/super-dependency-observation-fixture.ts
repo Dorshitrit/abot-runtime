@@ -26,7 +26,7 @@ type ObservationOptions = {
   summary?: string;
 };
 
-async function settleFixtureExecution(ledger: RoleCallLedger, stdout: string, options: ObservationOptions = {}) {
+export async function settleFixtureExecution(ledger: RoleCallLedger, stdout: string, options: ObservationOptions = {}) {
   const call = ledger.current().state.calls.find(entry => entry.callId === ledger.current().state.activeCallId)!;
   await commitDependencyCommand(ledger, {
     authority: "active_role", type: "begin_capability_execution",

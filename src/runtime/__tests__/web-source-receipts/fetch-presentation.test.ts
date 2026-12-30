@@ -44,43 +44,59 @@ describe("fetch source receipts", () => {
     });
   });
 
-  test("tracks UTF-8 truncation and excludes later page content", () => {
-    const pages = [
-      page("https://source.example/1", { text: "א".repeat(12_000) }),
-      page("https://source.example/2", { text: "א".repeat(12_000) }),
-      page("https://source.example/3", { text: "א".repeat(12_000) }),
-    ];
+  test("shares the UTF-8 budget across pages without splitting JSON lines", () => {
+    const pages = [1, 2, 3].map((index) =>
+      page(`https://source.example/${index}`, { text: "א".repeat(12_000) }),
+    );
     const result = buildFetchPresentation(pages);
     expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(
       48 * 1024,
     );
-    expect(result.sources[0]).toMatchObject({
-      presentation: "content",
-      contentTruncated: false,
-    });
-    expect(result.sources.at(-1)).toMatchObject({
-      presentation: "content",
-      contentTruncated: true,
-    });
-    expect(
-      result.content.endsWith("[output truncated]\nEND UNTRUSTED WEB CONTENT"),
-    ).toBe(true);
+    expect(result.sources).toHaveLength(3);
+    for (const source of result.sources)
+      expect(source).toMatchObject({
+        presentation: "content",
+        contentTruncated: true,
+      });
+    const contents = result.content
+      .split("\n")
+      .filter((line) => line.startsWith("content_json: "))
+      .map((line) => JSON.parse(line.slice("content_json: ".length)) as string);
+    expect(contents).toHaveLength(3);
+    for (const text of contents)
+      expect(text).toMatch(/^א{7500,8300}\n\[output truncated\]$/u);
+    expect(result.content.endsWith("END UNTRUSTED WEB CONTENT")).toBe(true);
   });
 
-  test("retains a retrieved page omitted entirely by the byte budget", () => {
+  test("keeps short later pages complete when earlier sources require clipping", () => {
     const result = buildFetchPresentation([
       page("https://source.example/1", { text: "字".repeat(12_000) }),
       page("https://source.example/2", { text: "字".repeat(12_000) }),
       page("https://source.example/3"),
     ]);
-    expect(result.sources[1]).toMatchObject({
-      presentation: "content",
-      contentTruncated: true,
-    });
-    expect(result.sources[2]).toMatchObject({
-      retrieval: "retrieved",
-      presentation: "omitted",
-    });
+    expect(Buffer.byteLength(result.content, "utf8")).toBeLessThanOrEqual(
+      48 * 1024,
+    );
+    expect(result.sources).toMatchObject([
+      {
+        retrieval: "retrieved",
+        presentation: "content",
+        contentTruncated: true,
+      },
+      {
+        retrieval: "retrieved",
+        presentation: "content",
+        contentTruncated: true,
+      },
+      {
+        retrieval: "retrieved",
+        presentation: "content",
+        contentTruncated: false,
+      },
+    ]);
+    expect(result.content).toContain(
+      'content_json: "The readable source content."',
+    );
   });
 
   test("merges redirected duplicates with complete content preferred", () => {

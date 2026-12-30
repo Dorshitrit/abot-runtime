@@ -1,3 +1,4 @@
+import { markStreamRejection } from "../stream-rejection.js";
 import { buildModelTokenUsage } from "../../protocol/usage.js";
 import { isPlainObject } from "../../structured-output/format-contract.js";
 import type { ModelGatewayEvent, ModelTokenUsage } from "../../types.js";
@@ -66,7 +67,7 @@ export class AnthropicMessagesStreamNormalizer {
       case "message_stop":
         return this.complete();
       case "error":
-        return this.fail(readStreamError(event));
+        return this.fail(readStreamError(event), event.error);
       default:
         // `ping`, `content_block_stop` and unknown future events carry no output.
         return [];
@@ -165,8 +166,8 @@ export class AnthropicMessagesStreamNormalizer {
     return [this.doneEvent(doneReason)];
   }
 
-  private fail(error: string): NormalizedEvent[] {
+  private fail(error: string, detail?: unknown): NormalizedEvent[] {
     this.terminal = true;
-    return [{ type: "error", error }];
+    return [markStreamRejection({ type: "error" as const, error }, detail)];
   }
 }

@@ -2,10 +2,12 @@ import { initialAgentMessage } from "./conversation-intent.js";
 import { randomUUID } from "node:crypto";
 import type { AgentApplicationDependencies } from "./application-contracts.js";
 import { createAgentManagementModel } from "./management-model.js";
-import { agentAuthorInstructions, agentDecisionInstructions, type AgentDecisionSubject } from "./management-prompts.js";
-import { currentReturnedWorkAttempt } from "./work-result-context.js";
+import { agentAuthorInstructions, agentRouteInstructions, returnedWorkInstructions, type AgentDecisionSubject } from "./management-prompts.js";
+import { automaticResultPlan, currentReturnedWorkAttempt } from "./work-result-context.js";
 import type { AgentState } from "./agent-records.js";
-import { AGENT_PLAN_FORMAT, AGENT_WORK_RESULT_FORMAT, readAgentPlanOutput } from "./plan-output-contract.js";
+import { AGENT_WORK_RESULT_FORMAT, readAgentPlanOutput } from "./plan-output-contract.js";
+import { directWorkReplyCommand } from "./direct-work-reply.js";
+import { offerAgentRoute, type RouteSelection } from "./route-decision.js";
 import { AgentStateError } from "./state-error.js";
 import { AGENT_WORKSPACE_TEXT_LIMIT } from "./workspace-validation.js";
 import { dispatchAgentPeer, dispatchAgentWork } from "./application-dispatch.js";
@@ -20,7 +22,6 @@ function decisionSubject(state: AgentState, missionId: string, returnedExchangeI
 export function createAgentResponsibilityController(deps:AgentApplicationDependencies) {
   const invoke=createAgentManagementModel(deps);
   return async (agentId:string,missionId:string,signal:AbortSignal):Promise<void> => {
-    let readSessionId:string|undefined;
     let returnedExchangeId: string | undefined;
     for(;;) {
       signal.throwIfAborted();
@@ -31,27 +32,47 @@ export function createAgentResponsibilityController(deps:AgentApplicationDepende
       const automatic = origin?.inputIntent === "auto";
       if(state.attempts.some((entry)=>entry.missionId===missionId&&entry.status!=="settled")) return;
       if(state.attempts.some((entry)=>entry.missionId===missionId&&entry.result?.usage===null)) throw new AgentStateError("agents_work_usage_unknown");
-      const common={agentId,missionId,signal,returnedExchangeId,...(readSessionId?{readSessionId}:{})};
+      const common={agentId,missionId,signal,returnedExchangeId};
       returnedExchangeId = undefined;
-      const superPolicy=agent.definition.executionPolicy==="supervisor-worker-v1";
       const receipt = common.returnedExchangeId ? undefined : currentReturnedWorkAttempt(state, mission);
+      const delivery = receipt && directWorkReplyCommand(state,mission,receipt);
+      if (delivery) {
+        const published = await deps.store.commitApplication(delivery);
+        if (published.missions.some(entry => entry.id === missionId && entry.status === "active")) continue;
+        return;
+      }
       const subject = decisionSubject(state, missionId, common.returnedExchangeId, receipt?.id);
-      const decision = {...common, returnedAttemptId:receipt?.id};
-      const assessment = superPolicy ? (await invoke({...decision, stage:"assessment",
-        instructions:agentDecisionInstructions("assessment", automatic, subject)})).text : undefined;
-      const stage = superPolicy ? "selection" : "assessment_and_selection";
-      const choice = await invoke({...decision, stage, instructions:agentDecisionInstructions(stage, automatic, subject),
-        format:receipt ? AGENT_WORK_RESULT_FORMAT : AGENT_PLAN_FORMAT,...(assessment?{assessment}:{})});
+      const decision = {...common, returnedAttemptId:receipt?.id, expectedAgentRevision:agent.revision, expectedMissionRevision:mission.revision};
+      // Preserve the existing invocation ledger tags while both profiles use one routing contract.
+      const stage = agent.definition.executionPolicy==="supervisor-worker-v1" ? "selection" : "assessment_and_selection";
+      const peers = !receipt && deps.peers && deps.coordinate ? await deps.peers(agentId) : [];
+      const direct = automatic && !!origin && !origin.source && mission.revision===1;
+      const finalReply = receipt && automaticResultPlan(state, mission, receipt);
+      const route = receipt ? undefined : offerAgentRoute(state, mission, peers, direct, common.returnedExchangeId);
+      const choice = finalReply
+        ? await invoke({...decision,stage:"authoring",instructions:agentAuthorInstructions("answer_user","returned_work")})
+        : await invoke({...decision, stage, routing:route?.view,
+        instructions:route ? agentRouteInstructions(route.view,subject) : returnedWorkInstructions(),
+        format:route?.format ?? AGENT_WORK_RESULT_FORMAT});
       const traceId=randomUUID();
-      let plan;
-      try {plan=readAgentPlanOutput(choice.text, receipt);} catch(error) {await deps.store.commitApplication({kind:"reject_agent_plan",agentId,missionId,traceId,invocationId:choice.invocationId});throw new AgentStateError("agents_plan_invalid",{cause:error});}
+      let selection: RouteSelection;
+      try {
+        if (finalReply) selection = {plan:finalReply};
+        else if (route) selection = route.resolve(choice.text);
+        else if (receipt) selection = {plan:readAgentPlanOutput(choice.text,receipt)};
+        else throw new AgentStateError("agents_plan_invalid");
+      } catch(error) {
+        await deps.store.commitApplication({kind:"reject_agent_plan",agentId,missionId,traceId,invocationId:choice.invocationId});
+        throw new AgentStateError("agents_plan_invalid",{cause:error});
+      }
+      const {plan,readSessionId,passThrough,selectedWork} = selection;
       const planned=await deps.store.commitApplication({kind:"record_agent_plan",agentId,missionId,traceId,invocationId:choice.invocationId,plan});
       const trace=planned.responsibility.find((entry)=>entry.id===traceId)!;
       if(!trace.accepted) throw new AgentStateError(`agents_plan_rejected_${trace.code}`);
-      if(plan.action==="read_evidence") {readSessionId=plan.sessionId!;continue;}
       const workAssignment = plan.action === "start_session" || plan.action === "continue_session";
       const instructions = agentAuthorInstructions(plan.action, subject);
-      const authored=await invoke({...decision,stage:"authoring",instructions,plan});
+      const authored = finalReply ? choice : passThrough && origin ? {text:origin.text}
+        : await invoke({...decision,stage:"authoring",instructions,plan,readSessionId,selectedWork});
       signal.throwIfAborted();
       if (receipt && authored.text.length > AGENT_WORKSPACE_TEXT_LIMIT) throw new AgentStateError("agents_work_reply_too_long");
       // The reducer rechecks the trace's exact mission revision before any dispatch.

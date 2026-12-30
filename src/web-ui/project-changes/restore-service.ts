@@ -1,12 +1,13 @@
 import type { WorkspaceIdentity } from "../../runtime/command-sandbox/workspace/contracts.js";
 import { verifyDirectory } from "../../runtime/command-sandbox/review/contracts.js";
-import { assertOrdinaryWebSession } from "../../runtime/agents/session-association.js";
+import { tryClaimRestoreFolder } from "../../runtime/command-sandbox/source-queue.js";
 import { createHmac, randomBytes } from "node:crypto";
 import type { CheckpointFile } from "../../runtime/project-checkpoints/contracts.js";
-import { canonicalCheckpointProtectedPaths, checkpointRootIdentity, prepareCheckpointFileReads, requireRegisteredProject } from "../../runtime/project-checkpoints/eligibility.js";
+import { prepareCheckpointFileReads } from "../../runtime/project-checkpoints/eligibility.js";
 import { listProjectCheckpoints, readProjectCheckpoint } from "../../runtime/project-checkpoints/store.js";
-import { projectProtectedRuntimePaths } from "../../runtime/projects/protected-paths.js";
-import { authorizeProjectChanges, type ProjectChangesEnvironments } from "./access.js";
+import { listWorkFolderCheckpoints, readWorkFolderCheckpoint } from "../../runtime/project-checkpoints/work-folder.js";
+import type { ProjectChangesEnvironments } from "./access.js";
+import { authorizeRestore } from "./restore-scope.js";
 import { ProjectChangesError } from "./contracts.js";
 import { projectFileId } from "./file-state.js";
 import { directoryBinding, commitRestoreTarget } from "./restore-file.js";
@@ -37,35 +38,21 @@ export class ProjectRestoreService {
   private readonly previewKey = randomBytes(32);
   constructor(private readonly environments: ProjectChangesEnvironments, private readonly defaultEnvironment: () => string) {}
 
-  private async scope(environment: string, session: string) {
-    const authority = await authorizeProjectChanges(this.environments, this.defaultEnvironment(), environment, session);
-    if (!authority) throw new ProjectChangesError("no_project", "Select a project conversation.", 404);
-    const config = this.environments.get(environment).services.config;
-    const runtimeDir = config.paths.runtimeDir;
-    const protectedPaths = await canonicalCheckpointProtectedPaths(runtimeDir, projectProtectedRuntimePaths(config));
-    const scope = { project: authority.project, runtimeDir, protectedPaths };
-    if (authority.rootIdentity !== await checkpointRootIdentity(scope.project, scope.runtimeDir, scope.protectedPaths)) stalePreview();
-    const assertCurrent = async () => {
-      await authority.assertCurrent();
-      await assertOrdinaryWebSession(scope.runtimeDir, session);
-      await requireRegisteredProject(scope).catch(() => {
-        throw new ProjectChangesError("project_restore_project_unavailable", "This project is no longer available.", 409);
-      });
-    };
-    await assertCurrent();
-    return { authority: { ...authority, assertCurrent }, scope };
-  }
-
-  async list(environment: string, session: string) {
-    const { authority, scope } = await this.scope(environment, session);
-    const points = await listProjectCheckpoints(scope.runtimeDir, scope.project, session);
+  async list(environment: string, session: string, agentId?: string) {
+    const { authority, scope } = await authorizeRestore(this.environments, this.defaultEnvironment(), environment, session, agentId);
+    const points = authority.workFolder
+      ? await listWorkFolderCheckpoints(scope, session)
+      : await listProjectCheckpoints(scope.runtimeDir, scope.project, session);
     await authority.assertCurrent();
     return points;
   }
 
-  private async point(environment: string, session: string, pointId: string) {
-    const { authority, scope } = await this.scope(environment, session);
-    const point = await readProjectCheckpoint(scope.runtimeDir, scope.project, session, pointId).catch((error: unknown) => {
+  private async point(environment: string, session: string, pointId: string, agentId?: string) {
+    const { authority, scope } = await authorizeRestore(this.environments, this.defaultEnvironment(), environment, session, agentId);
+    const read = authority.workFolder
+      ? readWorkFolderCheckpoint(scope, session, pointId)
+      : readProjectCheckpoint(scope.runtimeDir, scope.project, session, pointId);
+    const point = await read.catch((error: unknown) => {
       if (error instanceof Error && error.message === "project_checkpoint_unavailable") return null;
       throw error;
     });
@@ -76,15 +63,15 @@ export class ProjectRestoreService {
     return { authority, scope, byId };
   }
 
-  async files(environment: string, session: string, pointId: string) {
-    const { byId } = await this.point(environment, session, pointId);
+  async files(environment: string, session: string, pointId: string, agentId?: string) {
+    const { byId } = await this.point(environment, session, pointId, agentId);
     return Array.from(byId, ([id, file]) => ({ id, path: file.path }));
   }
 
-  private async selection(environment: string, session: string, pointId: string, ids: string[], showPatch: boolean) {
+  private async selection(environment: string, session: string, pointId: string, ids: string[], showPatch: boolean, agentId?: string) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 32 || new Set(ids).size !== ids.length) invalidSelection();
-    const { authority, scope, byId } = await this.point(environment, session, pointId);
-    const revision = createHmac("sha256", this.previewKey).update(JSON.stringify([environment, session, pointId, authority.rootIdentity]));
+    const { authority, scope, byId } = await this.point(environment, session, pointId, agentId);
+    const revision = createHmac("sha256", this.previewKey).update(JSON.stringify([environment, session, agentId, pointId, authority.rootIdentity]));
     const selected = [...ids].sort().map(id => ({id, saved: byId.get(id) ?? invalidSelection()}));
     const read = await prepareCheckpointFileReads(scope, selected.map(({saved}) => saved.path)).catch(() => undefined);
     const files = [];
@@ -97,14 +84,23 @@ export class ProjectRestoreService {
     return { authority, scope, files, revision: revision.digest("hex") };
   }
 
-  async preview(environment: string, session: string, pointId: string, ids: string[]) {
-    const selection = await this.selection(environment, session, pointId, ids, true);
+  async preview(environment: string, session: string, pointId: string, ids: string[], agentId?: string) {
+    const selection = await this.selection(environment, session, pointId, ids, true, agentId);
     return { revision: selection.revision, files: selection.files.map(file => file.view) };
   }
 
-  async apply(environment: string, session: string, pointId: string, ids: string[], revision: string) {
-    const selection = await this.selection(environment, session, pointId, ids, false);
+  async apply(environment: string, session: string, pointId: string, ids: string[], revision: string, agentId?: string) {
+    const selection = await this.selection(environment, session, pointId, ids, false, agentId);
     if (selection.revision !== revision) stalePreview();
+    const folder = selection.authority.workFolder;
+    if (!folder) return this.commit(selection);
+    const release = await tryClaimRestoreFolder(folder);
+    if (!release) throw new ProjectChangesError("restore_folder_busy", "Wait for the command to finish and preview again.", 409);
+    try { return await this.commit(selection); }
+    finally { await release(); }
+  }
+
+  private async commit(selection: Awaited<ReturnType<ProjectRestoreService["selection"]>>) {
     const applied: string[] = [], unchanged: string[] = [], failed: string[] = [];
     const created = new Map<string, WorkspaceIdentity>();
     for (const file of selection.files) {
@@ -120,7 +116,8 @@ export class ProjectRestoreService {
         if (fresh.view.action === "unchanged") { unchanged.push(id); continue; }
         if (!fresh.target) { failed.push(id); continue; }
         await selection.authority.assertCurrent();
-        await commitRestoreTarget(selection.authority.directory, file.saved, fresh.target, created);
+        await commitRestoreTarget(selection.authority.directory, file.saved, fresh.target, created,
+          selection.authority.workFolder ? selection.authority.assertCurrent : undefined);
         applied.push(id);
       } catch (error) {
         if (!applied.length && error instanceof ProjectChangesError) throw error;

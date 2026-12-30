@@ -47,5 +47,6 @@ export function toolMediaSafeMessage(message: string, input: unknown): string {
 }
 
 export function toolMediaSafeEvent(event: ModelGatewayEvent, input: unknown): ModelGatewayEvent {
-  return event.type === "error" ? { ...event, error: toolMediaSafeMessage(event.error, input) } : event;
+  if (event.type !== "error" || !containsRequestToolMedia(input)) return event;
+  return { ...event, error: "tool_media_provider_error: content omitted" };
 }

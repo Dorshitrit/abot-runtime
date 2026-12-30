@@ -36,9 +36,11 @@ export function normalizeRoleExecutorActivationResult<TValue>(
       !hasExactKeys(
         input,
         ["kind", "outcome", "summary"],
-        ["receipt", "value", "workerReportBinding"],
+        ["receipt", "value", "workerReportBinding", "toolChangeRequested"],
       ) ||
       (input.outcome !== "completed" && input.outcome !== "failed") ||
+      (input.toolChangeRequested !== undefined &&
+        (input.toolChangeRequested !== true || input.outcome !== "failed")) ||
       (input.workerReportBinding !== undefined && !isIssuedWorkerReportBinding(input.workerReportBinding)) ||
       receipt === null
     ) {
@@ -55,6 +57,7 @@ export function normalizeRoleExecutorActivationResult<TValue>(
         summary: input.summary.trim(),
         ...(receipt ? { receipt } : {}),
         ...(input.workerReportBinding ? { workerReportBinding: input.workerReportBinding } : {}),
+        ...(input.toolChangeRequested ? { toolChangeRequested: true } : {}),
         ...(input.value !== undefined ? { value: input.value } : {}),
       }) as RoleExecutionResult<TValue>,
     };

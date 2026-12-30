@@ -48,7 +48,7 @@ function harness() {
     error: vi.fn((message: string, inChat = true) => { if (inChat && (contextWindow ?? selectedWindow)) ensureWindow(contextWindow ?? selectedWindow).error = message; }),
     busy: vi.fn((value: boolean) => { if (contextWindow ?? selectedWindow) ensureWindow(contextWindow ?? selectedWindow).busy = value; }), isBackdrop: (node: object) => node === query("space"), closeManage: vi.fn(), focusManage: vi.fn(), focusComposer: vi.fn(), focusAgent: vi.fn(), archive: vi.fn(), schedules: vi.fn(), migration: vi.fn(), recovered: vi.fn(), session: vi.fn(), hideHover: vi.fn(), hover: vi.fn(), wizard: vi.fn(),
     draft: vi.fn((value) => { ensureWindow(contextWindow ?? selectedWindow).draft = value; query('textarea[name="message"]').value = value.text; }) };
-  const detail = (id = "a") => ({ agent: { id, definition: { name: "Scout", modelProfileId: "local", basePrompt: "Research", icon: "pebbles-blue", toolPermissionMode: "ask" } }, revision: 1, status: "idle", messages: [], approvals: [], attempts: [], sessions: [], limits });
+  const detail = (id = "a") => ({ agent: { id, definition: { name: "Scout", modelProfileId: "local", basePrompt: "Research", icon: "pebbles-blue", toolPermissionMode: "ask" } }, revision: 1, status: "idle", messages: [], approvals: [], attempts: [], sessions: [] });
   const client = { previewAgentAuthoring, supportsAgents: () => true, listModels: vi.fn(async () => ({ profiles: [{ id: "local" }] })),
     listAgents: vi.fn(async (): Promise<{revision: number; agents: any[]}> => ({ revision: 1, agents: ["a", "b", "old-agent", "new-agent"].map(id => ({ ...detail(id).agent, status: "active", sessionCount: 0 })) })),
     getAgent: vi.fn(async (_id: string, _environment?: string): Promise<any> => detail(_id)),
@@ -83,6 +83,26 @@ function harness() {
 }
 
 describe("Agents browser lifecycle", () => {
+  test("a visible rail refreshes the roster off Home without refreshing or reading a hidden chat", async () => {
+    const h = harness();
+    await h.open();
+    h.client.getAgent.mockClear();
+    h.view.renderCatalog.mockClear();
+    h.controller.setActive(false, true);
+    await settle();
+    expect(h.view.renderCatalog).toHaveBeenCalledOnce();
+    expect(h.client.getAgent).not.toHaveBeenCalled();
+    expect(h.client.readAgentReplies).not.toHaveBeenCalled();
+    expect(h.controller.selectedId()).toBe("a");
+    expect(await h.controller.openRoute("b")).toBe(false);
+    h.controller.setActive(false, false);
+    await h.controller.refresh();
+    expect(h.view.renderCatalog).toHaveBeenCalledOnce();
+    h.controller.setActive(true, true);
+    await settle();
+    expect(h.client.getAgent).toHaveBeenCalledExactlyOnceWith("a", "dev");
+  });
+
   test("send feedback is immediate, stays bound to the receipt, and a late poll cannot relight it after a quick reply", async () => {
     const h = harness();
     await h.open(); await h.type("Hello");
@@ -164,7 +184,7 @@ describe("Agents browser lifecycle", () => {
     expect(await h.pressEnter(composer)).toBe(true);
     expect(submit).toHaveBeenCalledOnce();
     expect(h.client.sendAgentMessage).toHaveBeenCalledExactlyOnceWith("a", {
-      text: "מה מצאת?", intent: "auto", clientMessageId: "receipt-1", limits,
+      text: "מה מצאת?", intent: "auto", clientMessageId: "receipt-1",
     }, "dev");
   });
 
@@ -205,7 +225,7 @@ describe("Agents browser lifecycle", () => {
     h.client.getAgent.mockResolvedValue({ ...h.detail(), status: "working" }); await h.controller.refresh();
     await h.send("What did you find?");
     expect(h.client.sendAgentMessage).toHaveBeenCalledExactlyOnceWith("a", {
-      text: "What did you find?", clientMessageId: "receipt-1", intent: "auto", limits,
+      text: "What did you find?", clientMessageId: "receipt-1", intent: "auto",
     }, "dev");
   });
   test.each(["task", "message"])("unconfirmed legacy %s submission reuses its exact tuple", async (intent) => {
@@ -214,7 +234,7 @@ describe("Agents browser lifecycle", () => {
     await h.open();
     await h.send();
     expect(h.client.sendAgentMessage).toHaveBeenCalledExactlyOnceWith("a", {
-      text: "  Original text  ", clientMessageId: "old-receipt", intent, limits,
+      text: "  Original text  ", clientMessageId: "old-receipt", intent,
     }, "dev");
   });
   test.each([false, true])("preserves the explicit intent only while a restored unsent draft is untouched (edited: %s)", async (edited) => {
@@ -224,7 +244,7 @@ describe("Agents browser lifecycle", () => {
     if (edited) await h.type("Edited");
     await h.send();
     expect(h.client.sendAgentMessage).toHaveBeenCalledExactlyOnceWith("a", {
-      text: edited ? "Edited" : "Draft", clientMessageId: "receipt-1", intent: edited ? "auto" : "task", limits,
+      text: edited ? "Edited" : "Draft", clientMessageId: "receipt-1", intent: edited ? "auto" : "task",
     }, "dev");
   });
   test("a delayed receipt cannot erase the next draft after polling confirms acceptance", async () => {
@@ -447,7 +467,7 @@ test("paused chat keeps a blocked draft through Enter and submit, then sends it 
   h.client.getAgent.mockResolvedValue({ ...paused, recovery: { requiresNewBudget: false, pausedChatBlock: null } });
   await h.controller.refresh(); await h.pressEnter(composer);
   expect(h.client.sendAgentMessage).toHaveBeenCalledExactlyOnceWith("a", {
-    clientMessageId: "receipt-1", intent: "auto", limits, text: "מה מצאת עד עכשיו?",
+    clientMessageId: "receipt-1", intent: "auto", text: "מה מצאת עד עכשיו?",
   }, "dev");
   expect(h.client.actOnAgent).not.toHaveBeenCalled();
 });
@@ -471,7 +491,7 @@ describe("Agent multi-window controller regression", () => {
     expect(h.client.sendAgentMessage).not.toHaveBeenCalled();
     await h.send();
     expect(h.client.sendAgentMessage).toHaveBeenCalledExactlyOnceWith("a", {
-      text: "Recovered", intent: "message", clientMessageId: pendingId || "receipt-1", limits,
+      text: "Recovered", intent: "message", clientMessageId: pendingId || "receipt-1",
     }, "dev");
   });
   test("ordinary window activation does not reload the stored draft over the composer", async () => {
@@ -480,6 +500,36 @@ describe("Agent multi-window controller regression", () => {
     await h.controller.openRoute("b"); await h.controller.openRoute("a");
     expect(h.view.forWindow("a").query('textarea[name="message"]').value).toBe("Still typing");
     expect(h.drafts.read("dev", "a").text).toBe("Saved");
+  });
+  test("legacy default limits do not get copied to an interactive submission", async () => {
+    const h = harness();
+    h.client.getAgent.mockResolvedValue({ ...h.detail(), limits, settings: { limits } });
+    await h.open(); await h.send("Review the draft");
+    expect(h.client.sendAgentMessage).toHaveBeenCalledExactlyOnceWith("a", {
+      text: "Review the draft", intent: "auto", clientMessageId: "receipt-1",
+    }, "dev");
+    expect(h.client.listModels).not.toHaveBeenCalled();
+  });
+  test.each(["thinking", "working", "awaiting_approval", "awaiting_user_decision"])("Stop during %s targets only the originating window", async status => {
+    const h = harness();
+    h.client.getAgent.mockImplementation(async id => ({ ...h.detail(id), status,
+      mission: { id: "mission-" + id, status: status === "awaiting_user_decision" ? status : "active" } }));
+    await h.open(); await h.controller.openRoute("b");
+    const button = actionButton({ agentsAction: "cancel", missionId: "mission-a" });
+    const closest = button.closest;
+    button.closest = selector => h.windowTarget("a").closest(selector) || closest(selector);
+    await h.click(button);
+    expect(h.client.actOnAgent).toHaveBeenCalledExactlyOnceWith("a", { action: "cancel", expectedRevision: 1, expectedMissionId: "mission-a" }, "dev");
+    expect(h.client.decideAgentApproval).not.toHaveBeenCalled();
+    expect(h.client.sendAgentMessage).not.toHaveBeenCalled();
+  });
+  test("a stale Stop cannot cancel a replacement task", async () => {
+    const h = harness();
+    h.client.getAgent.mockResolvedValue({ ...h.detail(), status: "working", mission: { id: "next", status: "active" } });
+    await h.open();
+    await h.click(actionButton({ agentsAction: "cancel", missionId: "previous" }));
+    await h.click(actionButton({ agentsAction: "cancel" }));
+    expect(h.client.actOnAgent).not.toHaveBeenCalled();
   });
   test("keyboard focus and approval clicks select their originating window", async () => {
     const h = harness();
@@ -584,13 +634,13 @@ describe("Agent window asynchronous lifecycle regressions", () => {
     const pending = h.controller.refresh(); await settle();
     await h.controller.openRoute("b");
     await h.controller.openRoute("a");
-    const updatedLimits = { ...limits, maxAttempts: 7 };
-    const updated = { ...h.detail(), revision: 30, limits: updatedLimits };
+    const updated = { ...h.detail(), revision: 30, status: "awaiting_user_decision",
+      recovery: { pausedChatBlock: "Review the unknown outcome first." } };
     finish(updated); await pending;
     expect(h.controller.selectedId()).toBe("a");
     expect(h.windows.get("a")?.detail).toBe(updated);
     await h.send("Use the current active detail");
-    expect(h.client.sendAgentMessage.mock.calls.at(-1)?.[1].limits).toEqual(updatedLimits);
+    expect(h.client.sendAgentMessage).not.toHaveBeenCalled();
   });
 
   test.each([false, true])("reopened window releases pending send without stale detail or draft loss (reject: %s)", async rejectSend => {

@@ -16,29 +16,41 @@ type SelectionSchema = Record<string, unknown> & {
 };
 
 /** Project only the action discriminator. Capability IDs, controls and data are opaque. */
-export function projectFusedSelectionSchema(selection: SelectionSchema): SelectionSchema {
-  if (selection.anyOf) return { ...selection, anyOf: selection.anyOf.map(projectFusedSelectionSchema) };
+export function projectFusedSelectionSchema(selection: SelectionSchema, offerToolChange = false): SelectionSchema {
+  if (selection.anyOf) return {
+    ...selection, anyOf: selection.anyOf.map(item => projectFusedSelectionSchema(item, offerToolChange)),
+  };
   const field = selection.properties?.action;
   const values = field?.enum;
+  if (Array.isArray(values) && values.length === 1 && values[0] === "repair_capability") return selection;
   const action = Array.isArray(values) && values.length === 1 ? readWorkerDecisionAction(values[0]) : undefined;
   if (!action) throw new Error("worker_fused_selection_action_missing");
+  const actions = [FUSED_ACTION[action], ...(offerToolChange && action === "return_failure" ? ["change_tools"] : [])];
   return {
     ...selection,
-    properties: { ...selection.properties, action: { ...field, enum: [FUSED_ACTION[action]] } },
+    properties: { ...selection.properties, action: { ...field, enum: actions } },
   };
 }
 
 /** Keep every field for the standard strict validator, including unexpected ones. */
-export function readFusedSelection(value: unknown): Record<string, unknown> | undefined {
+export function readFusedSelection(value: unknown, offerToolChange = false): Readonly<{
+  choice: Record<string, unknown>;
+  toolChangeRequested?: true;
+}> | undefined {
   const selection = readWorkerDecisionRecord(value);
   if (!selection) return undefined;
   switch (selection.action) {
+    case "repair_capability":
+      return { choice: selection };
     case FUSED_ACTION.return_result:
-      return { ...selection, action: "return_result" };
+      return { choice: { ...selection, action: "return_result" } };
+    case "change_tools":
+      if (!offerToolChange) return undefined;
+      return { choice: { ...selection, action: "return_failure" }, toolChangeRequested: true };
     case FUSED_ACTION.return_failure:
-      return { ...selection, action: "return_failure" };
+      return { choice: { ...selection, action: "return_failure" } };
     case FUSED_ACTION.invoke_capability:
-      return { ...selection, action: Object.hasOwn(selection, "invocations") ? "invoke_capabilities" : "invoke_capability" };
+      return { choice: { ...selection, action: Object.hasOwn(selection, "invocations") ? "invoke_capabilities" : "invoke_capability" } };
     default:
       return undefined;
   }

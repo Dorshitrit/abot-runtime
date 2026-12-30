@@ -16,7 +16,7 @@ import {
 import { generateSuperCompactionCandidate } from "../context/super-compaction/run.js";
 import { projectSuperCompactionConfiguration } from "../context/super-compaction/configuration.js";
 import { projectSuperContinuation } from "../context/super-compaction/continuation-projection.js";
-import { runSupervisorResponse } from "../steps/supervisor-response/run.js";
+import { runSupervisorAuthoredResponse } from "../steps/supervisor-response/run.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
 import { mixedWorkerFixture, commit } from "./support/super-mixed-compaction-fixture.js";
 import { createCompactionRequest } from "./support/compaction-chunking-request-fixture.js";
@@ -87,9 +87,9 @@ test.each([false, true])("fresh Supervisor receipts compact and restore with dis
   expect(captureRequestContextCompaction(restored)).toEqual(snapshot);
 
   // The actual Supervisor path must count and send exactly the projected parent evidence.
-  expect(await runSupervisorResponse(request, {
+  expect(await runSupervisorAuthoredResponse(request, {
     call: f.identity, toolResults: f.toolResults, skillReadHead: f.head,
-  })).toBe("The inspected target is available.");
+  })).toMatchObject({ finalResponse: "The inspected target is available." });
   expect(f.responseInputs).toHaveLength(1);
   expect(JSON.stringify(f.responseInputs[0])).toContain(compactSummary);
   expect(JSON.stringify(f.responseInputs[0])).not.toContain(freshSummary);

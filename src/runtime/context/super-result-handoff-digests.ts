@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { ModelStep } from "../../shared/model-steps.js";
 import type { RoleCallFrame, RoleCallLedgerHead, RoleCallResult } from "../orchestration/role-calls/contracts.js";
 import { resolveWorkerReportDependencies } from "../orchestration/role-calls/worker-report-lineage.js";
 import type { SemanticCompactionCheckpoint, SemanticCompactionDigest } from "./semantic-compaction/contracts.js";
@@ -7,6 +9,23 @@ import { assertSuperCompactionCheckpointIntegrity } from "./semantic-compaction/
 import { RETAINED_PREFIX, RETAINED_SUFFIX } from "./super-compaction/checkpoint-excerpts.js";
 import { hasSuperContextContract } from "./super-context-policy.js";
 import { delegatedResultRefs, isBoundDependencyProducer } from "../orchestration/role-calls/dependency-scope.js";
+import { SEMANTIC_COMPACTION_EVIDENCE_SCOPE } from "./semantic-compaction/evidence-scope.js";
+
+// Compacted dependencies have no worker_result_summary pointer. Only the
+// intact, still applicable checkpoint can prove equality in that case.
+export function createStoredCheckpointMatcher(
+  head: RoleCallLedgerHead, context: { store: RequestContextCompactionStore; prompt: string; consumer: ModelStep },
+) {
+  const { store, prompt, consumer } = context;
+  return (checkpoint: Record<string, unknown>): boolean => {
+    if (typeof checkpoint.callId !== "string") return false;
+    const stored = store.findByCallIds([checkpoint.callId]).find(c => c.scopeId === checkpoint.scopeId);
+    if (!stored || !stored.allowedConsumers.includes(consumer) ||
+        !isDeepStrictEqual(checkpoint, { ...stored, evidenceScope: SEMANTIC_COMPACTION_EVIDENCE_SCOPE })) return false;
+    assertSuperCompactionCheckpointIntegrity({ head, store, prompt, requestId: head.state.requestId, checkpoint: stored });
+    return true;
+  };
+}
 
 type HandoffLookup = (result: RoleCallResult) => SemanticCompactionDigest | undefined;
 

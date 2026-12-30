@@ -10,13 +10,12 @@ import {
   captureRoleCallLedgerCheckpoint,
   restoreRoleCallLedgerCheckpoint,
 } from "../orchestration/role-calls/checkpoint.js";
-import { parsePlannerDecisionOutput } from "../steps/planner-decision/parser.js";
 import { parseSupervisorDecisionOutput } from "../steps/supervisor-decision/parser.js";
 
-test.each(["planner", "supervisor"] as const)(
-  "%s commits and restores only the normalized Worker selection",
-  async (role) => {
-    const requestId = `normalized-${role}-scope`;
+test.each(["planned", "direct"] as const)(
+  "the %s Worker commits and restores only the normalized selection",
+  async (route) => {
+    const requestId = `normalized-${route}-scope`;
     const policy = { limits: {
       maxDepth: 3, maxCalls: 5, maxCapabilityExecutions: 4,
       maxObjectiveChars: ROLE_CALL_OBJECTIVE_MAX_LENGTH,
@@ -29,16 +28,6 @@ test.each(["planner", "supervisor"] as const)(
       command: { authority: "runtime", type: "create_root" },
     });
     expect(root.ok).toBe(true);
-    if (role === "planner") {
-      const opened = await ledger.apply({
-        expectedHead: ledger.current(),
-        command: {
-          authority: "active_role", type: "open_child", callerCallId: "call-1",
-          roleId: "planner", objective: "Create the requested artifact.",
-        },
-      });
-      expect(opened.ok).toBe(true);
-    }
     const availableWorkerCapabilityCatalog = ["read", "write"].map((groupId) => ({
       groupId, memberCount: 1, effects: ["mutation" as const],
     }));
@@ -47,23 +36,15 @@ test.each(["planner", "supervisor"] as const)(
       objective: "Create the requested artifact.",
       workerCapabilityScope: { catalogGroupIds: ["write", "read", "write", "read"] },
     };
-    const parsed = role === "planner"
-      ? parsePlannerDecisionOutput(JSON.stringify({
-          decision: {
-            action: decision.action, roleId: decision.roleId,
-            workerCapabilityScope: decision.workerCapabilityScope,
-            plan: { summary: decision.objective, items: [
-              { title: "Create artifact", objective: decision.objective },
-            ] },
-            selectedItemIndexes: [0],
-          },
-        }), {
-          availableChildRoleIds: ["worker"], availableWorkerCapabilityCatalog,
-          planContext: { mode: "declare", maxItems: 8 },
-        })
-      : parseSupervisorDecisionOutput(JSON.stringify({ decision }), {
-          allowedRoleIds: ["worker"], availableWorkerCapabilityCatalog,
-        });
+    const proposal = route === "planned" ? {
+      action: "create_plan",
+      plan: { summary: decision.objective, items: [{
+        title: "Create artifact", objective: decision.objective, workerCapabilityScope: decision.workerCapabilityScope,
+      }] },
+    } : decision;
+    const parsed = parseSupervisorDecisionOutput(JSON.stringify({ decision: proposal }), {
+      allowedRoleIds: ["worker"], remainingRoleCalls: 4, availableWorkerCapabilityCatalog,
+    });
     if (!parsed.ok || parsed.decision.action !== "invoke_role" ||
         parsed.decision.roleId !== "worker") {
       throw new Error("expected_normalized_worker_decision");
@@ -73,7 +54,7 @@ test.each(["planner", "supervisor"] as const)(
       command: {
         authority: "active_role", type: "open_child",
         callerCallId: ledger.current().state.activeCallId!,
-        roleId: parsed.decision.roleId,
+        roleId: parsed.decision.roleId, workerSteeringVersion: 0,
         objective: parsed.decision.objective,
         workerCapabilityScope: parsed.decision.workerCapabilityScope,
         ...("plannerPlan" in parsed.decision
@@ -94,6 +75,13 @@ test.each(["planner", "supervisor"] as const)(
     expect(parked.ok).toBe(true);
     const checkpoint = JSON.parse(JSON.stringify(captureRoleCallLedgerCheckpoint(ledger)));
     const restored = restoreRoleCallLedgerCheckpoint(checkpoint, { requestId, policy });
+    const plans = restored.current().state.plans;
+    if (route === "planned") {
+      expect(plans).toMatchObject([{
+        definition: { plannerCallId: "call-1", items: [{ workerCapabilityScope: { catalogGroupIds: ["write", "read"] } }] },
+        itemStates: [{ childCallId: "call-2", status: "in_progress" }],
+      }]);
+    } else expect(plans).toEqual([]);
     expect(restored.current().state.calls.at(-1)?.workerCapabilityScope).toEqual({
       catalogGroupIds: ["write", "read"],
     });

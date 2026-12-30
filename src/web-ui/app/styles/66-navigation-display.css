@@ -27,7 +27,8 @@
     justify-content: center;
     padding-inline: 0;
   }
-  :root[data-navigation="icons"] .workspace-brand img { width: 18px; height: 18px; }
+  :root[data-navigation="icons"] .workspace-brand img { display: none; }
+  :root[data-navigation="icons"] .workspace-brand [data-rail-toggle] { margin: 0; }
   :root[data-navigation="icons"] .rail-actions { gap: 6px; }
   :root[data-navigation="icons"] .rail-runtime { margin-top: 0; }
 }

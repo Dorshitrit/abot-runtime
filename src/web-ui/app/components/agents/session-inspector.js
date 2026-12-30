@@ -1,8 +1,24 @@
 import { workSessionStatus } from "./conversation.js";
+import { createSessionRestore } from "../../controllers/session-restore.js";
 
-export function createSessionInspector({ client, view, getScope }) {
+export function createSessionInspector({ client, view, getScope, documentRoot }) {
   let open = null;
+  let recovery;
+  function restoreScope() {
+    if (!open?.session || open.session.sessionId !== open.id) return;
+    if (!client.supportsAgents?.() || !client.loadRestorePoints) return;
+    const { selected, environment } = getScope();
+    if (!selected || selected !== open.agent || environment !== open.environment) return;
+    return { agentId: selected, environmentId: environment, sessionId: open.id };
+  }
+  function restore() {
+    if (!restoreScope()) return;
+    recovery ??= createSessionRestore({ host: documentRoot.body, documentRoot, client,
+      getScope: restoreScope, isWorkFolder: () => !open?.session?.project });
+    return recovery.open();
+  }
   function close() {
+    recovery?.close();
     open = null;
     view.session(null);
   }
@@ -17,7 +33,7 @@ export function createSessionInspector({ client, view, getScope }) {
     const receipt = session.settledAttemptId ?? (attempt?.status === "settled" ? attempt.id : "");
     if (receipt && entry.receipt === receipt) return;
     const label = session.purpose?.trim() || "Work session";
-    const show = (value) => view.session({ label, status, ...value });
+    const show = (value) => view.session({ label, status, ...value, canRestore: Boolean(restoreScope()) });
     if (!entry.loaded) show({ loading: true });
     entry.pending = true;
     try {
@@ -25,6 +41,7 @@ export function createSessionInspector({ client, view, getScope }) {
       if (open !== entry) return;
       entry.loaded = true;
       entry.session = result.session;
+      recovery?.syncScope();
       entry.receipt = result.session ? receipt : "";
       show({ session: result.session });
     } catch {
@@ -32,8 +49,9 @@ export function createSessionInspector({ client, view, getScope }) {
     } finally { entry.pending = false; }
   }
   return {
-    close, refresh, active: () => Boolean(open),
+    close, refresh, restore, closeRestore: () => recovery?.close(), active: () => Boolean(open),
     async show(id, detail) {
+      recovery?.close();
       const { selected: agent, environment } = getScope();
       open = { id, agent, environment, pending: false, loaded: false, receipt: "" };
       await refresh(detail);

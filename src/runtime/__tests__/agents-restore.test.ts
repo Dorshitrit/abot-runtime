@@ -48,7 +48,7 @@ async function archiveWithRetainedWork(store: FileAgentStateStore) {
 test("restores archived identity after reload while preserving prior work, authority and history", async () => {
   const f = await fixture();
   const archived = await archiveWithRetainedWork(f.store);
-  expect(archived.schemaVersion).toBe(6);
+  expect(archived.schemaVersion).toBe(7);
   const restoreTime = "2026-11-17T10:05:00.000Z";
   const store = new FileAgentStateStore(f.filename, () => restoreTime);
   expect(await store.read()).toEqual(archived);

@@ -1,6 +1,7 @@
+import { isSupervisorPlanDispatch, isSupervisorPlanOwner } from "./supervisor-plan.js";
 import {
+  type OpenChildRoleCallCommand,
   type RoleCallFrame,
-  type RoleCallPlanBinding,
   type RoleCallPlanState,
   type RoleCallPolicy,
   type RoleCallState,
@@ -52,21 +53,23 @@ export function bindRoleCallPlanChild(params: {
   state: RoleCallState;
   caller: RoleCallFrame;
   childCallId: string;
-  childObjective: string;
-  binding?: RoleCallPlanBinding;
+  command: OpenChildRoleCallCommand;
   policy: RoleCallPolicy;
 }): RoleCallPlanBindingResult {
   const existing = findPlannerPlan(params.state, params.caller.callId);
-  if (!params.binding) {
-    return params.caller.roleId === "planner" || existing
+  const { plannerPlan: binding, objective: childObjective } = params.command;
+  if (!binding) {
+    return params.caller.roleId === "planner" || plannerPlanHasOpenItems(params.state.plans, params.caller.callId)
       ? { ok: false, code: "planner_plan_binding_invalid" }
       : { ok: true, plans: params.state.plans };
   }
-  if (params.caller.roleId !== "planner") {
+  if (params.caller.roleId !== "planner" &&
+      (!isSupervisorPlanOwner(params.state, params.caller, params.policy) ||
+       !isSupervisorPlanDispatch(params.state, params.command, existing))) {
     return { ok: false, code: "planner_plan_binding_invalid" };
   }
-  if (params.binding.mode === "declare") {
-    const declaration = params.binding;
+  if (binding.mode === "declare") {
+    const declaration = binding;
     if (existing) {
       return { ok: false, code: "planner_plan_already_declared" };
     }
@@ -74,7 +77,7 @@ export function bindRoleCallPlanChild(params: {
       state: params.state,
       caller: params.caller,
       binding: declaration,
-      childObjective: params.childObjective,
+      childObjective,
       policy: params.policy,
     });
     if (issues.length > 0) {
@@ -130,12 +133,17 @@ export function bindRoleCallPlanChild(params: {
   if (!existing) {
     return { ok: false, code: "planner_plan_missing" };
   }
-  if (params.binding.mode === "extend") {
-    const extension = params.binding;
+  if (binding.mode === "extend") {
+    const extension = binding;
+    const summary = extension.extension.summary?.trim();
+    if (summary !== undefined && (params.caller.callId !== params.state.rootCallId ||
+        !summary || summary.length > params.policy.limits.maxObjectiveChars)) {
+      return { ok: false, code: "planner_plan_binding_invalid" };
+    }
     const issues = validateRoleCallPlanExtension({
       state: params.state,
       binding: extension,
-      childObjective: params.childObjective,
+      childObjective,
       policy: params.policy,
       planItemStates: existing.itemStates,
     });
@@ -165,6 +173,7 @@ export function bindRoleCallPlanChild(params: {
     const replacement: RoleCallPlanState = Object.freeze({
       definition: Object.freeze({
         ...existing.definition,
+        summary: summary ?? existing.definition.summary,
         version: existing.definition.version + 1,
         items: Object.freeze([...existing.definition.items, ...addedItems]),
       }),
@@ -191,7 +200,7 @@ export function bindRoleCallPlanChild(params: {
   }
   const definitions = selectDefinedPlanItems(
     existing.definition,
-    params.binding.itemIds,
+    binding.itemIds,
   );
   const selectedItemIds = new Set(
     definitions?.map((item) => item.itemId) ?? [],
@@ -201,7 +210,7 @@ export function bindRoleCallPlanChild(params: {
     composeRoleCallPlanChildObjective(
       definitions,
       params.policy.limits.maxObjectiveChars,
-    ) !== params.childObjective.trim() ||
+    ) !== childObjective.trim() ||
     definitions.some((definition) => {
       const state = existing.itemStates.find(
         (item) => item.itemId === definition.itemId,
@@ -237,6 +246,7 @@ export function settleRoleCallPlanChild(params: {
   caller: RoleCallFrame;
   childCallId: string;
   outcome: "completed" | "failed";
+  toolChangeRequested?: true;
 }): RoleCallPlanSettlementResult {
   const existing = findPlannerPlan(params.state, params.caller.callId);
   if (!existing) return { ok: true, plans: params.state.plans };
@@ -249,20 +259,19 @@ export function settleRoleCallPlanChild(params: {
   ) {
     return { ok: false, code: "planner_plan_binding_invalid" };
   }
+  if (params.toolChangeRequested && (params.outcome !== "failed" || params.caller.callId !== params.state.rootCallId))
+    return { ok: false, code: "planner_plan_binding_invalid" };
+  const status = params.outcome === "completed" ? "done" : "blocked";
   const replacement: RoleCallPlanState = Object.freeze({
     ...existing,
     itemStates: Object.freeze(
-      existing.itemStates.map((item) =>
-        item.childCallId === params.childCallId
-          ? Object.freeze({
-              ...item,
-              status:
-                params.outcome === "completed"
-                  ? ("done" as const)
-                  : ("blocked" as const),
-            })
-          : item,
-      ),
+      existing.itemStates.map((item) => {
+        if (item.childCallId === params.childCallId) return Object.freeze({ ...item, status });
+        if (!params.toolChangeRequested || item.status !== "pending") return item;
+        return Object.freeze({
+          ...item, status: "retired" as const, retiredByToolChangeCallId: params.childCallId,
+        });
+      }),
     ),
   });
   return {

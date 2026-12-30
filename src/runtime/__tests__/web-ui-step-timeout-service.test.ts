@@ -110,6 +110,44 @@ async function editRunner(edit: (runner: any) => void) {
 }
 
 describe("observed model step timeout configuration", () => {
+  test("the first controls retry offers twice the effective local timeout and preserves other settings", async () => {
+    const controls = "capability.controls";
+    Object.assign(event, {
+      modelStep: controls, calibrationSlotId: controls, retryScheduled: true,
+      timeoutMs: 360_000, configuredTimeoutMs: 180_000, timeoutSource: "runner",
+    });
+    activeEvents = [event];
+    replay.events = [];
+    const before = await fixture.readModelProfile("default");
+    expect(await inspect()).toMatchObject({ canIncrease: true, proposedTimeoutMs: 720_000 });
+    expect(await fixture.readModelProfile("default")).toEqual(before);
+    expect(await increase()).toMatchObject({ status: "saved", timeoutMs: 720_000 });
+    before.calibration[controls] = { ...before.calibration[controls], timeoutMs: 720_000 };
+    expect(await fixture.readModelProfile("default")).toEqual(before);
+    expect(await inspect()).toMatchObject({ canIncrease: false, reason: "already_saved" });
+  });
+
+  test("an old three-minute receipt cannot mistake the new default for a saved change", async () => {
+    const controls = "capability.controls";
+    Object.assign(event, {
+      modelStep: controls, calibrationSlotId: controls, timeoutSource: "runner",
+      timeoutMs: 180_000, configuredTimeoutMs: 180_000,
+    });
+    const before = await fixture.readModelProfile("default");
+    expect(await inspect()).toMatchObject({ canIncrease: false, reason: "timeout_changed" });
+    expect(await fixture.readModelProfile("default")).toEqual(before);
+  });
+
+  test("a new manual runner timeout wins even if it matches the old generic default", async () => {
+    const controls = "capability.controls";
+    Object.assign(event, {
+      modelStep: controls, calibrationSlotId: controls, timeoutSource: "runner",
+      timeoutMs: 360_000, configuredTimeoutMs: 180_000,
+    });
+    await editRunner((runner) => { runner.steps[controls] = { timeoutMs: 180_000 }; });
+    expect(await inspect()).toMatchObject({ canIncrease: false, reason: "timeout_changed" });
+  });
+
   test("accepts the canonical persisted replay projection", async () => {
     replay.events = [
       toClientReplayEvent({

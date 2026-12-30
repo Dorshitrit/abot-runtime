@@ -34,10 +34,14 @@ export function resolveCanonicalResultReceiptForReturn(params: Readonly<{
   resultRef: string;
   outcome: RoleCallResult["outcome"];
   steeringVersion?: number;
+  toolChangeRequested?: true;
   suppliedReceipt?: RoleCallResultReceipt;
   policy: RoleCallPolicy;
   admittedHeadRevision?: number;
 }>): CanonicalResultReceiptResolution {
+  if (params.toolChangeRequested && !mustIssueSupervisorWorkResultReceipt(params)) {
+    return invalidResolution("work_result_lineage_invalid");
+  }
   if (params.suppliedReceipt?.kind === ROLE_CALL_WORK_RESULT_RECEIPT_KIND) {
     return invalidResolution("work_result_receipt_forged");
   }
@@ -81,6 +85,7 @@ function resolveRuntimeOwnedWorkReceipt(
     child: params.child,
     resultRef: params.resultRef,
     outcome: params.outcome,
+    ...(params.toolChangeRequested ? { toolChangeRequested: true } : {}),
     ...(params.steeringVersion !== undefined ? { steeringVersion: params.steeringVersion } : {}),
     admittedHeadRevision: params.admittedHeadRevision,
     policy: params.policy,

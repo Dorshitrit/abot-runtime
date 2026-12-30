@@ -1,5 +1,5 @@
 import type { ManagedLlamaClient } from "../../services/runtime-web-client/managed-llama.js";
-import type { LaunchSettings } from "../../../managed-llama/contracts.js";
+import type { LaunchSettings, Release } from "../../../managed-llama/contracts.js";
 
 export type ManagedLlamaSelection = {
   managedLlama: true; model: string; baseUrl: string; contextWindowTokens: number;
@@ -10,6 +10,7 @@ export type ManagedLlamaViewState = {
   status: null | {
     supported: boolean; closed: boolean; phase: string; installation: string;
     ownsProcess: boolean; preferences: LaunchSettings | null; errorCode?: string;
+    installedRelease?: Release;
   };
   capabilities: { release?: unknown } | null;
   busy: string; error: string; retry: string; ready: ManagedLlamaSelection | null;

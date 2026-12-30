@@ -11,6 +11,11 @@ export function automationCatalogOperation(reference, catalog) {
     item.operationId === reference?.operationId && item.contractVersion === reference?.contractVersion) || null;
 }
 
+export function unavailableAgentTools(node, catalog) {
+  return (node.tools || []).flatMap((tool, index) =>
+    automationCatalogOperation(tool.operation, catalog) ? [] : [{ ...tool, index }]);
+}
+
 /** Keep configured identity distinct from the user-authored step name. */
 export function renderAutomationToolIdentity(reference, catalog, { showPlugin = false } = {}) {
   const operation = automationCatalogOperation(reference, catalog);

@@ -4,6 +4,7 @@ import type {
   ModelProviderInputTokenCountResult,
 } from "../contracts.js";
 import { createProviderEnvelopeFingerprint } from "../envelope-budget.js";
+import { providerHttpFailure } from "../http-failure.js";
 import { observeParameterOmissions } from "../parameter-issues.js";
 import { resolveAnthropicInvocationReadiness } from "./invocation-readiness.js";
 import { buildAnthropicInputTokenCountPayload } from "./payload.js";
@@ -38,12 +39,16 @@ export async function countAnthropicInputTokens(
     return {
       kind: "error",
       statusCode: response.status || 502,
+      presentation: providerHttpFailure("anthropic", response.status, message),
       message: toolMediaSafeMessage(message || "anthropic input token count error", params.requestBody),
     };
   }
   const inputTokens = readInputTokenCount(await response.json().catch(() => undefined));
   if (inputTokens === undefined) {
-    return { kind: "error", statusCode: 502, message: "anthropic input token count response invalid" };
+    return {
+      kind: "error", statusCode: 502, message: "anthropic input token count response invalid",
+      presentation: { provider: "anthropic", code: "invalid_provider_response" },
+    };
   }
   return {
     kind: "counted",

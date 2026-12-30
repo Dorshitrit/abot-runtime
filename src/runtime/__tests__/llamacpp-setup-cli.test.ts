@@ -20,6 +20,10 @@ beforeEach(async () => {
 afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
 
 describe("llama.cpp CLI setup", () => {
+  test.each(["init-runtime.ts", "add-runtime-model.ts"])("%s documents the provider restriction on --api-key-env", async (script) => {
+    const { stdout } = await run(script, ["--help"]);
+    expect(stdout).toMatch(/--api-key-env <name>.*only with --provider llamacpp/);
+  });
   test.each([0, 512])("initializes an endpoint, optional env binding and per-model budget %s", async (tokens) => {
     await run("init-runtime.ts", [
       "--provider", "llamacpp", "--model", "gemma", "--base-url", "http://model-host:8080",

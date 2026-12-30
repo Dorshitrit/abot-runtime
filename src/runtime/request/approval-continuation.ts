@@ -1,3 +1,4 @@
+import { hasSuperContextContract } from "../context/super-context-policy.js";
 import type { RoleCallLedger } from "../orchestration/role-calls/index.js";
 import type { RoleCallLedgerCheckpoint } from "../orchestration/role-calls/checkpoint.js";
 import type {
@@ -61,6 +62,9 @@ export function validateRequestApprovalContinuation(
     group: continuation.preparedGroup,
     callers: continuation.callers,
   });
+  if (requiresRetiredSuperPlanner(continuation, ledger)) {
+    throw new Error("super_planner_approval_incompatible");
+  }
   // Validate every returning caller as well as the leaf before an approved
   // effect can run. Unrelated, already settled calls are not resumed.
   assertFilePayloadApprovalCompatible({
@@ -78,6 +82,15 @@ export function validateRequestApprovalContinuation(
       descriptorOf: (entry) => entry,
     });
   }
+}
+
+/** Only the validated return chain can require an executor. Completed calls stay historical. */
+function requiresRetiredSuperPlanner(
+  continuation: RequestApprovalContinuation,
+  ledger: RoleCallLedger,
+): boolean {
+  if (!hasSuperContextContract(ledger.current().policy.authority, "supervisor")) return false;
+  return continuation.callers.some(({ callerCall }) => callerCall.roleId === "planner");
 }
 
 export function createRoleApprovalContinuation(

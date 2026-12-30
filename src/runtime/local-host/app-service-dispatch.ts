@@ -1,5 +1,6 @@
 import type { InformationBasketService } from "../information-basket/contracts.js";
 import type { PersonalSkillManagementService } from "../knowledge-skills/personal-contracts.js";
+import type { BuiltinSkillManagementService } from "../knowledge-skills/builtin-management.js";
 import type { RuntimeEnvironmentServices } from "../composition.js";
 import type { RuntimeAttachmentStore } from "../attachments/store.js";
 import type { SessionStore } from "../ports.js";
@@ -97,6 +98,10 @@ export const LOCAL_AUTOMATION_METHODS = [
   "rerun",
 ] as const satisfies readonly (keyof AutomationService)[];
 
+export const LOCAL_BUILTIN_SKILL_METHODS = [
+  "list", "get", "setEnabled",
+] as const satisfies readonly (keyof BuiltinSkillManagementService)[];
+
 export const LOCAL_PERSONAL_SKILL_METHODS = [
   "list", "get", "create", "updateContent", "archive", "restore",
 ] as const satisfies readonly (keyof PersonalSkillManagementService)[];
@@ -134,6 +139,8 @@ export async function dispatchLocalServiceCall(
     return selectServiceMethod(services.informationBasket, operation, LOCAL_INFORMATION_BASKET_METHODS)(...args);
   if (service === "personalSkills")
     return selectServiceMethod(services.personalSkills, operation, LOCAL_PERSONAL_SKILL_METHODS)(...args);
+  if (service === "builtinSkills")
+    return selectServiceMethod(services.builtinSkills, operation, LOCAL_BUILTIN_SKILL_METHODS)(...args);
   if (method === "sessions.listOrdinary") return listOrdinarySessionPage(services.config.paths, args, customSessions);
   if (service === "sessions")
     return selectServiceMethod(

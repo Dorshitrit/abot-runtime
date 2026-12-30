@@ -26,6 +26,16 @@ const run = { id: "run-1", automationId: "automation-1", status: "failed", defin
     inputVersions: [], uncertainEffects: [], lateEvidence: [], artifacts: [] } };
 
 describe("Automation failure presentation", () => {
+  test("explains a changed publication before execution without blaming a workflow step", () => {
+    const error = "automation_contract_changed";
+    const presentation = automationFailurePresentation(error);
+    expect(presentation.scope).toBe("run");
+    expect(presentation.action).toMatch(/publish/i);
+    const markup = renderAutomationRunFailure({ ...run, error, report: null, nodes: [] });
+    expect(markup).toContain(presentation.reason);
+    expect(markup).not.toContain('class="automation-failure-step"');
+  });
+
   test("leads with the recorded cause, usage and published limit before saved output", () => {
     const markup = renderAutomationReport(run);
     expect(markup).toContain("Model call limit reached");

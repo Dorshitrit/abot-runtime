@@ -6,6 +6,7 @@ import type {
   PublicHttpResponse,
 } from "../../public-http.js";
 import type { LightConfig } from "../config.js";
+import type { LinkedSearch } from "../linked-search.js";
 import { createOriginGate } from "./origin-gate.js";
 import { createRobotsPolicy } from "./robots-policy.js";
 import {
@@ -58,6 +59,22 @@ function needsOriginCooldown(status: number): boolean {
   return status === 429 || status === 503;
 }
 
+function assertSameOrigin(initial: URL, target: URL): void {
+  if (initial.origin === target.origin) return;
+  throw new WebPluginError(
+    "web_search_source_blocked",
+    "Linked search cannot follow redirects to a different origin.",
+  );
+}
+
+function assertAdmittedPage(linked: LinkedSearch, url: URL): void {
+  if (linked.admits(url)) return;
+  throw new WebPluginError(
+    "web_search_source_blocked",
+    "This page is outside the current linked search.",
+  );
+}
+
 function cooldownDuration(
   response: PublicHttpResponse,
   fallback: number,
@@ -75,7 +92,12 @@ function cooldownDuration(
 export function createLightTransport(params: {
   httpClient: PublicHttpClient;
   config: LightConfig;
-}): Readonly<{ createSession(abortSignal?: AbortSignal): LightCrawlSession }> {
+}): Readonly<{
+  createSession(
+    abortSignal?: AbortSignal,
+    linked?: LinkedSearch,
+  ): LightCrawlSession;
+}> {
   const { config, httpClient } = params;
   const origins = new Set(
     config.sources.flatMap((source) => source.allowedOrigins),
@@ -108,7 +130,7 @@ export function createLightTransport(params: {
   };
 
   return Object.freeze({
-    createSession(abortSignal) {
+    createSession(abortSignal, linked) {
       const budget = createSessionBudget(config, abortSignal);
       const fetchHop = async (url: URL): Promise<PublicHttpResponse> => {
         budget.assertActive();
@@ -162,6 +184,7 @@ export function createLightTransport(params: {
       const fetchRobots = async (initial: URL): Promise<PublicHttpResponse> => {
         let current = initial;
         for (let redirects = 0; ; redirects += 1) {
+          if (linked) assertSameOrigin(initial, current);
           const response = await fetchHop(current);
           if (!REDIRECT_STATUSES.has(response.status)) return response;
           if (redirects >= config.maxRobotsRedirects) {
@@ -173,14 +196,21 @@ export function createLightTransport(params: {
           current = redirectTarget(response, current);
         }
       };
-      const policy = robots.createSession(fetchRobots, budget);
+      // Catalog robots may have been resolved through other origins. Linked
+      // searches must enforce their own redirect boundary even on a warm cache.
+      const sessionRobots = linked
+        ? createRobotsPolicy(config, new Set())
+        : robots;
+      const policy = sessionRobots.createSession(fetchRobots, budget);
 
       const get = async (rawUrl: string): Promise<PublicHttpResponse> => {
         const initial = parseLightUrl(rawUrl);
+        if (linked) assertAdmittedPage(linked, initial);
         let current = initial;
         for (let redirects = 0; ; redirects += 1) {
           budget.assertActive();
-          assertAdmittedOrigin(current);
+          if (linked) assertSameOrigin(initial, current);
+          else assertAdmittedOrigin(current);
           assertOriginReady(current.origin);
           // Robots checks run before transport permits are held, including after redirects.
           await policy.assertAllowed(current);

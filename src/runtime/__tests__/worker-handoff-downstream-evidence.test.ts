@@ -8,7 +8,7 @@ import {
   restoreRequestContextCompaction,
 } from "../context/semantic-compaction/snapshot.js";
 import { configureDebugLogger, resetDebugLoggerConfig } from "../observability/debug-logger.js";
-import { projectReviewerReviewSnapshot } from "../steps/reviewer-decision/projection.js";
+import { assertSuperCompactionCheckpointIntegrity } from "../context/semantic-compaction/super-source-integrity.js";
 import { buildWorkerDecisionInput } from "../steps/worker-decision/input.js";
 import { completeWorkerHandoffEvidence } from "../steps/worker-decision/worker-handoff-compaction.js";
 import { deriveTestRequestExecutionScope } from "./support/request-execution-scope.js";
@@ -98,32 +98,14 @@ test.each([false, true])("mixed Worker handoff preserves downstream receipt boun
   expect(JSON.stringify(supervisor)).not.toContain(ADAPTER_ONLY);
   expect(JSON.stringify(supervisor)).not.toContain(WRITE_BODY);
 
-  await commit(f.ledger, {
-    authority: "active_role", type: "open_child", callerCallId: call.parentCallId!,
-    roleId: "reviewer", objective: request.prompt,
-    dependencyResultRefs: [returned.state.results.at(-1)!.resultRef],
-  });
-  const reviewer = f.ledger.current().state.calls.at(-1)!;
-  const snapshot = projectReviewerReviewSnapshot({
-    requestId: request.requestId, requestObjective: request.prompt, ledger: f.ledger, call: reviewer,
-    contentBudget: { maxTokens: 10_000, tokenEstimation: { asciiCharactersPerToken: 4 } },
-    contextCompactionStore: store, trace: false,
-  });
-  const lateEvidence = snapshot.evidence.filter((evidence) => evidence.evidenceRef === executionId);
-  expect(lateEvidence).toEqual([expect.objectContaining({
-    evidenceRef: executionId, outcome: "succeeded", summary: WRITE_SUMMARY,
-    content: WRITE_BODY, references: [{ kind: "tool_target", target: TARGET }],
-  })]);
+  const checkpoint = store.get(f.checkpoint.scopeId)!;
+  assertSuperCompactionCheckpointIntegrity({ requestId: request.requestId, prompt: request.prompt,
+    head: returned, store, checkpoint });
   for (const old of f.view.results) {
-    const evidence = snapshot.evidence.filter((item) => item.evidenceRef === old.executionId);
-    expect(evidence).toHaveLength(1);
-    expect(JSON.parse(evidence[0]!.content!)).toMatchObject({
-      kind: "runtime_reviewer_compacted_evidence_v1",
-      source: { sourceRef: old.executionId, digest: "Preserved exact evidence." },
-    });
+    expect(checkpoint.sourceDigests.filter(item => item.sourceRef === old.executionId))
+      .toEqual([expect.objectContaining({ digest: "Preserved exact evidence." })]);
   }
-  expect(snapshot.projectionComplete).toBe(true);
-  expect(JSON.stringify(snapshot)).not.toContain(ADAPTER_ONLY);
+  expect(checkpoint.sourceDigests.some(item => item.sourceRef === executionId)).toBe(false);
   expect(JSON.stringify(captureRequestContextCompaction(store))).toBe(before);
   const settled = f.ledger.current().state.capabilityExecutions.find((execution) => execution.executionId === executionId)!;
   expect(settled.exactResult).toEqual(late.adapterResult);

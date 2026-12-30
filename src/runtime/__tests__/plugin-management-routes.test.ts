@@ -20,7 +20,7 @@ async function fixture() {
   const configPath = join(rootDir, "runtime.config.json");
   await writeFile(
     configPath,
-    JSON.stringify({ plugins: { allow: ["system-probe"] } }),
+    JSON.stringify({ plugins: { allow: ["local-search"] } }),
   );
   let selectedConfigPath = configPath;
   const routes = new PluginManagementRoutes({
@@ -62,10 +62,10 @@ describe("plugin management routes", () => {
     const { routes, rootDir, setPath } = await fixture();
     const first = await request(routes, "GET");
     expect(first.status).toBe(200);
-    expect(first.payload.selection.allow).toEqual(["system-probe"]);
+    expect(first.payload.selection.allow).toEqual(["local-search"]);
     expect(
       first.payload.plugins.find(
-        (plugin: { id: string }) => plugin.id === "system-probe",
+        (plugin: { id: string }) => plugin.id === "local-search",
       ).state,
     ).toBe("enabled");
 
@@ -82,7 +82,7 @@ describe("plugin management routes", () => {
   test("PUT persists configured state and reports pending application", async () => {
     const { routes, configPath } = await fixture();
     const result = await request(routes, "PUT", {
-      pluginId: "system-probe",
+      pluginId: "local-search",
       enabled: false,
     });
     expect(result.status).toBe(200);
@@ -93,7 +93,7 @@ describe("plugin management routes", () => {
     });
     expect(
       JSON.parse(await readFile(configPath, "utf8")).plugins.disabledPluginIds,
-    ).toEqual(["system-probe"]);
+    ).toEqual(["local-search"]);
     expect(result.payload).not.toHaveProperty("file");
   });
 
@@ -104,7 +104,7 @@ describe("plugin management routes", () => {
         .status,
     ).toBe(404);
     expect(
-      (await request(routes, "PUT", { pluginId: "system-probe", enabled: 1 }))
+      (await request(routes, "PUT", { pluginId: "local-search", enabled: 1 }))
         .status,
     ).toBe(400);
     expect((await request(routes, "POST")).status).toBe(405);
@@ -126,35 +126,35 @@ describe("plugin management routes", () => {
   test("capability PUT returns the scoped projection and preserves unrelated selections", async () => {
     const { routes, configPath } = await fixture();
     const result = await request(routes, "PUT", {
-      pluginId: "system-probe",
-      capabilityId: "system_probe",
+      pluginId: "local-search",
+      capabilityId: "local_search",
       enabled: false,
     });
     expect(result.status).toBe(200);
     expect(
       result.payload.plugins.find(
-        (plugin: { id: string }) => plugin.id === "system-probe",
+        (plugin: { id: string }) => plugin.id === "local-search",
       ),
     ).toMatchObject({
       pluginEnabled: true,
       selectedCapabilityCount: 0,
       capabilities: [
-        { id: "system_probe", enabled: false, blockedByPolicy: false },
+        { id: "local_search", enabled: false, blockedByPolicy: false },
       ],
     });
     expect(JSON.parse(await readFile(configPath, "utf8")).plugins).toEqual({
-      allow: ["system-probe"],
-      deny: ["system-probe.system_probe"],
+      allow: ["local-search"],
+      deny: ["local-search.local_search"],
     });
     const enabled = await request(routes, "PUT", {
-      pluginId: "system-probe",
-      capabilityId: "system_probe",
+      pluginId: "local-search",
+      capabilityId: "local_search",
       enabled: true,
     });
     expect(enabled.status).toBe(200);
     expect(
       enabled.payload.plugins.find(
-        (plugin: { id: string }) => plugin.id === "system-probe",
+        (plugin: { id: string }) => plugin.id === "local-search",
       ).capabilities[0].enabled,
     ).toBe(true);
   });
@@ -165,7 +165,7 @@ describe("plugin management routes", () => {
       const { routes, configPath } = await fixture();
       const before = await readFile(configPath, "utf8");
       const result = await request(routes, "PUT", {
-        pluginId: "system-probe",
+        pluginId: "local-search",
         capabilityId,
         enabled: true,
       });

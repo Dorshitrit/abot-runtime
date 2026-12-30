@@ -22,7 +22,6 @@ import {
   StructuredModelInvalidOutputError,
 } from "../model/invoke-structured-step.js";
 import type { RequestToolResultsView } from "../context/request-tool-results.js";
-import { createPlannerDecisionFormat } from "../steps/planner-decision/format.js";
 import {
   buildSupervisorDecisionInput as buildSupervisorDecisionInputCore,
   buildSupervisorDecisionInstructions,
@@ -201,7 +200,7 @@ describe("Supervisor decision feasibility contract", () => {
         path: "/properties/decision/anyOf/1/properties/objective/maxLength",
       },
     ]);
-    expect(variants).toHaveLength(3);
+    expect(variants).toHaveLength(2);
     expect(variants[0]).toMatchObject({
       required: ["action"],
       additionalProperties: false,
@@ -216,9 +215,7 @@ describe("Supervisor decision feasibility contract", () => {
         action: { type: "string", enum: ["invoke_role"] },
         roleId: {
           type: "string",
-          enum: SUPERVISOR_DELEGATE_ROLE_IDS.filter(
-            (roleId) => roleId !== "reviewer",
-          ),
+          enum: SUPERVISOR_DELEGATE_ROLE_IDS,
         },
         objective: {
           type: "string",
@@ -246,23 +243,18 @@ describe("Supervisor decision feasibility contract", () => {
     const projectedVariants = decisionVariants(
       ollama.format as Record<string, unknown>,
     );
-    expect(projectedVariants).toHaveLength(3);
+    expect(projectedVariants).toHaveLength(2);
     expect(projectedVariants[0]).toMatchObject({
       properties: { action: { enum: ["respond"] } },
     });
     expect(projectedVariants[1]).toMatchObject({
       properties: {
         roleId: {
-          enum: SUPERVISOR_DELEGATE_ROLE_IDS.filter(
-            (roleId) => roleId !== "reviewer",
-          ),
+          enum: SUPERVISOR_DELEGATE_ROLE_IDS,
         },
       },
     });
-    expect(projectedVariants[2]).toMatchObject({
-      required: ["action", "roleId"],
-      properties: { roleId: { enum: ["reviewer"] } },
-    });
+    expect(JSON.stringify(projectedVariants)).not.toContain("reviewer");
     expect(openai).toEqual({
       type: "json_schema",
       name: "supervisor_decision",
@@ -299,14 +291,6 @@ describe("Supervisor decision feasibility contract", () => {
       };
       required: string[];
     };
-    const reviewerVariant = variants.find((variant) =>
-      (
-        variant as {
-          properties?: { roleId?: { enum?: string[] } };
-        }
-      ).properties?.roleId?.enum?.includes("reviewer"),
-    ) as { properties: Record<string, unknown>; required: string[] };
-
     expect(workerVariant).toMatchObject({
       required: ["action", "roleId", "objective", "workerCapabilityScope"],
       properties: {
@@ -322,11 +306,7 @@ describe("Supervisor decision feasibility contract", () => {
         },
       },
     });
-    expect(reviewerVariant.properties).not.toHaveProperty("objective");
-    expect(reviewerVariant.properties).not.toHaveProperty(
-      "workerCapabilityScope",
-    );
-    expect(reviewerVariant.required).toEqual(["action", "roleId"]);
+    expect(JSON.stringify(variants)).not.toContain("reviewer");
 
     const accepted = parseSupervisorDecisionOutput(
       decisionText({
@@ -366,41 +346,19 @@ describe("Supervisor decision feasibility contract", () => {
     }
   });
 
-  test("uses the same Worker catalog-scope schema as Planner", () => {
-    const supervisorWorkerVariant = decisionVariants(
-      createSupervisorDecisionFormat({
-        allowedRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      }).schema,
-    ).find(
-      (variant) =>
-        (
-          variant as {
-            properties?: { workerCapabilityScope?: unknown };
-          }
-        ).properties?.workerCapabilityScope !== undefined,
-    ) as {
-      properties: { workerCapabilityScope: Record<string, unknown> };
-    };
-    const plannerWorkerVariant = decisionVariants(
-      createPlannerDecisionFormat({
-        availableChildRoleIds: ["worker"],
-        availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
-      }).schema as Record<string, unknown>,
-    ).find(
-      (variant) =>
-        (
-          variant as {
-            properties?: { workerCapabilityScope?: unknown };
-          }
-        ).properties?.workerCapabilityScope !== undefined,
-    ) as {
-      properties: { workerCapabilityScope: Record<string, unknown> };
-    };
-
-    expect(supervisorWorkerVariant.properties.workerCapabilityScope).toEqual(
-      plannerWorkerVariant.properties.workerCapabilityScope,
-    );
+  test("direct Worker assignments and ordered items share the same catalog-scope schema", () => {
+    const variants = decisionVariants(createSupervisorDecisionFormat({
+      allowedRoleIds: ["worker"], remainingRoleCalls: 2,
+      availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
+    }).schema);
+    const scopes = variants.map(variant => variant.properties as {
+      workerCapabilityScope?: unknown;
+      plan?: { properties: { items: { items: { properties: { workerCapabilityScope: unknown } } } } };
+    });
+    const direct = scopes.find(item => item.workerCapabilityScope)?.workerCapabilityScope;
+    expect(direct).toBeDefined();
+    const plan = scopes.find(item => item.plan)?.plan;
+    expect(plan?.properties.items.items.properties.workerCapabilityScope).toEqual(direct);
   });
 
   test("rejects missing, unknown, and non-Worker catalog-group scopes", () => {
@@ -513,13 +471,13 @@ describe("Supervisor decision feasibility contract", () => {
   });
 
   test("projects only mechanically available child roles and supports a respond-only boundary", () => {
-    const plannerOnly = createSupervisorDecisionFormat({
-      allowedRoleIds: ["planner"],
+    const researcherOnly = createSupervisorDecisionFormat({
+      allowedRoleIds: ["researcher"],
     });
-    const plannerVariants = decisionVariants(plannerOnly.schema);
-    expect(plannerVariants[1]).toMatchObject({
+    const researcherVariants = decisionVariants(researcherOnly.schema);
+    expect(researcherVariants[1]).toMatchObject({
       properties: {
-        roleId: { type: "string", enum: ["planner"] },
+        roleId: { type: "string", enum: ["researcher"] },
       },
     });
     expect(
@@ -529,7 +487,7 @@ describe("Supervisor decision feasibility contract", () => {
           roleId: "worker",
           objective: "Perform the operation.",
         }),
-        { allowedRoleIds: ["planner"] },
+        { allowedRoleIds: ["researcher"] },
       ),
     ).toMatchObject({
       ok: false,
@@ -545,16 +503,16 @@ describe("Supervisor decision feasibility contract", () => {
       parseSupervisorDecisionOutput(
         decisionText({
           action: "invoke_role",
-          roleId: "planner",
+          roleId: "researcher",
           objective: "Manage the coordinated process.",
         }),
-        { allowedRoleIds: ["planner"] },
+        { allowedRoleIds: ["researcher"] },
       ),
     ).toMatchObject({
       ok: true,
       decision: {
         action: "invoke_role",
-        roleId: "planner",
+        roleId: "researcher",
       },
     });
 
@@ -580,11 +538,11 @@ describe("Supervisor decision feasibility contract", () => {
         .decision,
     ).not.toHaveProperty("anyOf");
     expect(respondOnly.postValidatedSchemaConstraints).toEqual([]);
-    const plannerInstructions = buildSupervisorDecisionInstructions({
-      allowedRoleIds: ["planner"],
+    const researcherInstructions = buildSupervisorDecisionInstructions({
+      allowedRoleIds: ["researcher"],
     });
-    expect(plannerInstructions).toContain('"roleId":"planner"');
-    expect(plannerInstructions).not.toContain('"roleId":"worker"');
+    expect(researcherInstructions).toContain('"roleId":"researcher"');
+    expect(researcherInstructions).not.toContain('"roleId":"worker"');
     const respondInstructions = buildSupervisorDecisionInstructions({
       allowedRoleIds: [],
     });
@@ -594,7 +552,7 @@ describe("Supervisor decision feasibility contract", () => {
   test("requires one bounded first-session title and rejects title drift on follow-ups", () => {
     const format = createSupervisorDecisionFormat({
       includeTitle: true,
-      allowedRoleIds: ["planner"],
+      allowedRoleIds: ["researcher"],
     });
     const variants = decisionVariants(format.schema);
     expect(variants[0]).toMatchObject({
@@ -630,7 +588,7 @@ describe("Supervisor decision feasibility contract", () => {
           action: "respond",
           title: "Short greeting",
         }),
-        { includeTitle: true, allowedRoleIds: ["planner"] },
+        { includeTitle: true, allowedRoleIds: ["researcher"] },
       ),
     ).toEqual({
       ok: true,
@@ -672,7 +630,7 @@ describe("Supervisor decision feasibility contract", () => {
 
     const firstInput = buildSupervisorDecisionInput(
       createRequest({ shouldGenerateSessionTitle: true }),
-      { allowedRoleIds: ["planner"] },
+      { allowedRoleIds: ["researcher"] },
     );
     expect(firstInput.includeTitle).toBe(true);
   });
@@ -1195,10 +1153,7 @@ describe("Supervisor decision feasibility contract", () => {
 
     for (const roleId of SUPERVISOR_DELEGATE_ROLE_IDS) {
       const objective = `Return the bounded ${roleId} result.`;
-      const decision =
-        roleId === "reviewer"
-          ? { action: "invoke_role", roleId }
-          : { action: "invoke_role", roleId, objective };
+      const decision = { action: "invoke_role", roleId, objective };
       expect(parseSupervisorDecisionOutput(decisionText(decision))).toEqual({
         ok: true,
         decision,
@@ -1356,7 +1311,7 @@ describe("Supervisor decision feasibility contract", () => {
       parseSupervisorDecisionOutput(
         decisionText({
           action: "invoke_role",
-          roleId: "planner",
+          roleId: "worker",
           objective: "Coordinate one bounded outcome.",
         }),
         {
@@ -1435,7 +1390,7 @@ describe("Supervisor decision feasibility contract", () => {
           event: "decision.accepted",
           validationStage: "domain_parser",
           selectedAction: "invoke_role",
-          selectedRoleId: "planner",
+          selectedRoleId: "worker",
         }),
         expect.objectContaining({
           scope: "runtime.supervisor",
@@ -1798,7 +1753,7 @@ describe("Supervisor decision feasibility contract", () => {
           invocationAttempt: 1,
         },
         toolResults: EMPTY_REQUEST_TOOL_RESULTS,
-        allowedRoleIds: ["planner"],
+        allowedRoleIds: ["worker"],
       });
       logs = consoleLog.mock.calls.map(
         ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
@@ -1864,23 +1819,11 @@ describe("Supervisor decision feasibility contract", () => {
         decision: { action: "invoke_role" as const, roleId: "worker" as const, objective: "Read reports/latest.txt." },
       },
       {
-        allowedRoleIds: ["planner"] as const,
-        toolResults: REQUEST_TOOL_RESULTS,
-        decision: { action: "invoke_role" as const, roleId: "planner" as const, objective: "Create the requested files in reports/." },
-      },
-      {
         allowedRoleIds: ["researcher"] as const,
         decision: {
           action: "invoke_role" as const,
           roleId: "researcher" as const,
           objective: "Return the bounded research synthesis.",
-        },
-      },
-      {
-        allowedRoleIds: ["reviewer"] as const,
-        decision: {
-          action: "invoke_role" as const,
-          roleId: "reviewer" as const,
         },
       },
     ];
@@ -1893,11 +1836,6 @@ describe("Supervisor decision feasibility contract", () => {
       const request = createRequest({
         modelGatewayClient: { invoke, invokeRaw: vi.fn() },
       });
-      const expectedDecision =
-        scenario.decision.action === "invoke_role" &&
-        scenario.decision.roleId === "reviewer"
-          ? { ...scenario.decision, objective: request.prompt }
-          : scenario.decision;
       await expect(
         runSupervisorDecision(request, {
           call: {
@@ -1911,7 +1849,7 @@ describe("Supervisor decision feasibility contract", () => {
           allowedRoleIds: scenario.allowedRoleIds,
         }),
       ).resolves.toEqual({
-        decision: expectedDecision,
+        decision: scenario.decision,
         steeringVersion: 0,
       });
       expect(invoke).toHaveBeenCalledOnce();
@@ -1950,7 +1888,7 @@ describe("Supervisor decision feasibility contract", () => {
       toolResults: REQUEST_TOOL_RESULTS,
       includeAcknowledgement: true,
       includeTitle: true,
-      allowedRoleIds: ["worker", "planner"],
+      allowedRoleIds: ["worker"],
       availableWorkerCapabilityCatalog: AVAILABLE_WORKER_CAPABILITY_CATALOG,
     });
     expect(outcome).toEqual({ decision: routing, steeringVersion: 0 });
@@ -1974,9 +1912,8 @@ describe("Supervisor decision feasibility contract", () => {
         if (invocationCount === 1) {
           return {
             text: decisionText({
-              action: "invoke_role",
-              roleId: "planner",
-              objective: staleObjective,
+              action: "create_plan",
+              plan: { summary: "Update", items: [{ title: "Target", objective: staleObjective }] },
             }),
             meta: {},
           };
@@ -1990,9 +1927,8 @@ describe("Supervisor decision feasibility contract", () => {
           ).toBe(true);
           return {
             text: decisionText({
-              action: "invoke_role",
-              roleId: "planner",
-              objective: currentObjective,
+              action: "create_plan",
+              plan: { summary: "Update", items: [{ title: "Target", objective: currentObjective }] },
             }),
             meta: {},
           };
@@ -2031,7 +1967,7 @@ describe("Supervisor decision feasibility contract", () => {
           invocationAttempt: 1,
         },
         toolResults: REQUEST_TOOL_RESULTS,
-        allowedRoleIds: ["planner"],
+        allowedRoleIds: ["worker"], remainingRoleCalls: 2,
       });
       logs = consoleLog.mock.calls.map(
         ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
@@ -2043,8 +1979,10 @@ describe("Supervisor decision feasibility contract", () => {
     expect(decision).toEqual({
       decision: {
         action: "invoke_role",
-        roleId: "planner",
+        roleId: "worker",
         objective: currentObjective,
+        plannerPlan: { mode: "declare", selectedItemIndexes: [0],
+          plan: { summary: "Update", items: [{ title: "Target", objective: currentObjective, workerCapabilityScope: null }] } },
       },
       steeringVersion: 1,
     });

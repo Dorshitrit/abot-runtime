@@ -25,7 +25,7 @@ async function fixture(configured = true) {
   if (configured)
     await writeFile(
       join(rootDir, "runtime.config.json"),
-      JSON.stringify({ plugins: { allow: ["system-probe"] } }),
+      JSON.stringify({ plugins: { allow: ["local-search"] } }),
     );
   const archive = await communityArchive();
   const fetcher = vi.fn(async (url: string) =>

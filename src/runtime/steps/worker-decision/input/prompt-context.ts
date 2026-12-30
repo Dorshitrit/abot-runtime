@@ -9,6 +9,7 @@ import {
   projectRequestContext,
 } from "../../../context/request-context.js";
 import { buildSessionArtifactPathsMessage } from "../../../context/session-artifact-paths.js";
+import { withoutWorkerAttachmentReferences } from "../../../context/chat-attachment-reference.js";
 import { resolveModelContextBudget } from "../../../model/model-context-budget.js";
 import { hasSuperContextContract } from "../../../context/super-context-policy.js";
 import {
@@ -73,9 +74,10 @@ export function prepareWorkerPromptContext(
         hasDependencyResults: dependencyResults.length > 0,
         hasRequestToolResults: requestToolResultsMessage !== undefined,
         controlsOutputContractAvailable: controlsOutputContract !== undefined,
+        repairAvailable: session.contract.controlRepair !== undefined,
       })
     : options.evidenceAssessment
-      ? buildWorkerEvidenceCapabilitySelectionInstructions()
+      ? buildWorkerEvidenceCapabilitySelectionInstructions(capabilitySelectionRejection !== undefined)
       : buildWorkerDecisionInstructions({
         capabilitiesAvailable,
         hasCapabilityResult: resume !== undefined,
@@ -174,7 +176,7 @@ export function projectWorkerDecisionContext(
   // Keep the original catalog for reselection. Controls already describe each selected operation.
   const sharedMessages = options.evidenceAssessment?.contextMessages;
   const referencesForPhase = usesSharedEvidenceContext && capabilityExecutionPending && sharedMessages
-    ? sharedMessages.map(message => {
+    ? withoutWorkerAttachmentReferences(sharedMessages).map(message => {
         if (message.role !== "user") return message;
         const assignment = parseSharedWorkerAssignment(message.content, session.callIdentity);
         if (!assignment) return message;
@@ -285,6 +287,7 @@ export function buildWorkerAssignmentPrompt(
                 pendingCapabilitySelection,
                 capabilities,
                 includeControlsReference,
+                { repairAvailable: session.contract.controlRepair !== undefined },
               ),
           }
         : {}),
@@ -294,7 +297,7 @@ export function buildWorkerAssignmentPrompt(
               pendingCapabilityBatchSelection.map(
                 (pending, index) => projectPendingCapabilityExecutionAssignment(
                   pending, capabilities, includeControlsReference,
-                  `invocation_${index + 1}`,
+                  { slot: `invocation_${index + 1}` },
                 ),
               ),
           }
@@ -316,7 +319,7 @@ function projectPendingCapabilityExecutionAssignment(
   pending: WorkerPendingCapabilitySelection,
   capabilities: readonly WorkerCapabilityDescriptor[],
   includeControlsReference: boolean,
-  slot?: string,
+  { slot, repairAvailable }: { slot?: string; repairAvailable?: boolean },
 ) {
   const assignment = {
     capabilityId: pending.capabilityId,
@@ -341,7 +344,7 @@ function projectPendingCapabilityExecutionAssignment(
     ...assignment,
     ...(slot ? { slot } : {}),
     ...projectCapabilityControlsInputReference(
-      partition.value.remainingSchema, descriptor.controlDocumentation,
+      partition.value.remainingSchema, descriptor.controlDocumentation, repairAvailable,
     ),
   });
 }

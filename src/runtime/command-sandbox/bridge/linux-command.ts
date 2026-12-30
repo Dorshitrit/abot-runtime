@@ -14,7 +14,7 @@ export async function linuxScratch(): Promise<string> {
 }
 
 export type IsolatedExecution = {
-  command: string; relativeCwd: string; timeoutMs: number; signal: AbortSignal; trackProjectMutations?: boolean;
+  command: string; stdin?: string; relativeCwd: string; timeoutMs: number; signal: AbortSignal; trackProjectMutations?: boolean;
 };
 export type ChildWithChanges = Omit<SandboxCommandProcess, "completion"> & {
   completion: Promise<{exitCode: number | null; timedOut?: true; changes: GuestChange[]; omitted: number;

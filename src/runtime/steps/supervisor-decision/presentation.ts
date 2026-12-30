@@ -1,3 +1,4 @@
+import { SESSION_TITLE_INSTRUCTION } from "../session-title-instruction.js";
 import type { ModelGatewayJsonSchemaFormat } from "../../../model-gateway/types.js";
 import type { StructuredModelParseResult } from "../../model/invoke-structured-step.js";
 import { createStructuredDecisionEnvelopeSchema, readStructuredDecisionEnvelope } from "../../model/structured-decision-envelope.js";
@@ -26,7 +27,7 @@ export function buildSupervisorPresentationInstructions(options: SupervisorPrese
     "Write only the requested acknowledgement and title in the user's language. Follow the JSON schema.",
     "Skip plans, action choices, answers and completion claims.",
     ...(options.includeAcknowledgement ? [`Write acknowledgement in one short sentence, up to ${SUPERVISOR_ACKNOWLEDGEMENT_MAX_LENGTH} characters. State the goal without implementation details or promises about methods.`] : []),
-    ...(options.includeTitle ? [`Describe the request in title, up to ${SUPERVISOR_TITLE_MAX_LENGTH} characters.`] : []),
+    ...(options.includeTitle ? [`${SESSION_TITLE_INSTRUCTION} Limit the title to ${SUPERVISOR_TITLE_MAX_LENGTH} characters.`] : []),
   ].join("\n");
 }
 

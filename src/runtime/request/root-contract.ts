@@ -13,6 +13,7 @@ import type {
   RoleCallFrame,
   RoleCallLedger,
   RoleCallLedgerHead,
+  RoleCallPlanBinding,
   RoleCallWorkerCapabilityScope,
   RoleCapabilitySelectionProjection,
   RoleCapabilitySelectionReconsiderationCause,
@@ -59,6 +60,7 @@ type RootContractAction =
       acknowledgement?: string;
       title?: string;
       workerCapabilityScope?: RoleCallWorkerCapabilityScope;
+      plannerPlan?: RoleCallPlanBinding;
     }>
   | Readonly<{
       action: "update_capability_scope";

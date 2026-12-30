@@ -40,17 +40,8 @@ test.each([false, true])("SUPER preserves the explicit project-relative target t
       step: "supervisor.decision",
       format: "supervisor_fused_routing",
       output: decision({
-        action: "invoke_role",
-        roleId: "planner",
-        objective: "Create the exact LUNA artifact.",
+        action: "create_plan",
         acknowledgement: "I will create the requested file.",
-      }),
-    },
-    {
-      step: "planner.decision",
-      output: decision({
-        action: "invoke_role",
-        roleId: "worker",
         plan: {
           summary: "Create LUNA.",
           items: [{ workerCapabilityScope: { catalogGroupIds: ["write"] }, title: "Write", objective: "Write the exact LUNA file." }],
@@ -71,7 +62,8 @@ test.each([false, true])("SUPER preserves the explicit project-relative target t
     { step: "tool_payload.raw", output: body },
     { step: "worker.decision", output: (input) => workerFusedReply(input, { action: "return_result" }).text },
     {
-      step: "planner.decision",
+      step: "supervisor.decision",
+      format: "supervisor_decision",
       output: (input) => {
         const child = capsules(input, "runtime_child_result").at(-1)!;
         expect(child).toMatchObject({
@@ -80,81 +72,17 @@ test.each([false, true])("SUPER preserves the explicit project-relative target t
         });
         expect(JSON.parse(child.summary as string)).toMatchObject({ kind: "runtime_worker_execution_report_v1",
           executionOutcomes: [{ capabilityId: "write_complete_file", outcome: "succeeded" }] });
-        return decision({
-          action: "return_result",
-          result: "The requested artifact was created.",
+        expect(capsules(input, "runtime_request_tool_results_v1").at(-1)).toMatchObject({
+          results: [{ capabilityId: "write_complete_file", outcome: "succeeded" }],
         });
-      },
-    },
-    {
-      step: "supervisor.decision",
-      format: "supervisor_decision",
-      output: (input) => {
-        expect(capsules(input, "runtime_child_result").at(-1)).toMatchObject({
-          roleId: "planner",
-          outcome: "completed",
-        });
-        return decision({ action: "invoke_role", roleId: "reviewer" });
-      },
-    },
-    {
-      step: "reviewer.decision",
-      output: (input) => {
-        const audit = capsules(input, "runtime_reviewer_audit_v4")[0]!;
-        const effects = audit.effects as {
-          evidenceRef: string;
-          outcome: string;
-        }[];
-        expect(effects).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ outcome: "succeeded" }),
-          ]),
-        );
-        return decision({
-          action: "report_gaps",
-          reviewScopeId: (audit.auditScope as { reviewScopeId: string })
-            .reviewScopeId,
-          summary:
-            "The write succeeded; independent runtime readback was not requested.",
-          audit: {
-            evidenceAssessments: effects.map(({ evidenceRef }) => ({
-              evidenceRef,
-              status: "supports",
-              finding: "Successful write receipt.",
-            })),
-            completionAssessment: {
-              status: "gap",
-              evidenceRefs: effects.map(({ evidenceRef }) => evidenceRef),
-              finding: "No independent readback in supplied evidence.",
-            },
-          },
-          gaps: [
-            {
-              kind: "missing_evidence",
-              subjectRefs: [],
-              factRefs: [],
-              evidenceRefs: [],
-              summary: "No independent readback.",
-            },
-          ],
-        });
-      },
-    },
-    {
-      step: "supervisor.decision",
-      format: "supervisor_decision",
-      output: (input) => {
-        expect(capsules(input, "runtime_child_result").at(-1)).toMatchObject({
-          roleId: "reviewer",
-          outcome: "completed",
-        });
+        expect(JSON.stringify(input.format)).not.toContain('"reviewer"');
         return decision({ action: "respond" });
       },
     },
     {
       step: "supervisor.response",
       output:
-        "Created LUNA/index.html; independent readback remains outside the review evidence.",
+        "Created LUNA/index.html based on the write receipt.",
     },
   ];
   const scripted = fixture.script(calls, (input) => {
@@ -182,8 +110,9 @@ test.each([false, true])("SUPER preserves the explicit project-relative target t
     }
     if (input.modelStep === "worker.decision") {
       const assignments = capsules(input, "runtime_worker_assignment");
-      expect(assignments).toEqual([expect.objectContaining({ parentCallId: "call-2" })]);
+      expect(assignments).toEqual([expect.objectContaining({ parentCallId: "call-1" })]);
       expect(assignments[0]).not.toHaveProperty("workingDirectory");
+      expect(capsules(input, "runtime_request_source_v1")).toEqual([]);
     }
   });
   try {

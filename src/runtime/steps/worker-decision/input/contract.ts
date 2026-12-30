@@ -1,17 +1,19 @@
-import type { WorkerCapabilityDescriptor } from "../../../orchestration/worker-capabilities/index.js";
+import { canBatchDelegatedOperation } from "../../../capabilities/core-tool-contracts.js";
+import { canOfferWorkerCapabilityBatchSelection, type WorkerCapabilityDescriptor } from "../../../orchestration/worker-capabilities/index.js";
 import { projectCapabilityAffordances } from "../../capability-affordances.js";
 import { projectWorkerCapabilitySelectionCatalog } from "../capability-catalog.js";
 import { normalizeWorkerCapabilitySelectionRejection } from "../capability-selection-rejection.js";
 import { WORKER_DECISION_ACTIONS } from "../contracts.js";
+import { prepareWorkerControlRepair } from "../control-repair.js";
 import { createWorkerDecisionFormat } from "../format.js";
 import { resolveWorkerDecisionAllowedActions } from "./action-policy.js";
-import { canOfferCapabilityBatch } from "./capability-selection.js";
 import type {
   PreparedWorkerCapabilitySelection,
   PreparedWorkerDecisionContract,
   WorkerDecisionCapabilityResumeSource,
   WorkerDecisionCapabilitySource,
   WorkerDecisionInputOptions,
+  WorkerDecisionInputRequest,
   WorkerSelectedCapabilityBatchExecution,
   WorkerSelectedCapabilityExecution,
 } from "./types.js";
@@ -19,6 +21,7 @@ import type {
 export function prepareWorkerDecisionContract(
   params: Readonly<{
     options: WorkerDecisionInputOptions;
+    contextCompactionStore?: WorkerDecisionInputRequest["contextCompactionStore"];
     projectedCapabilities: readonly WorkerCapabilityDescriptor[];
     eligibleSessionArtifactPaths: readonly string[];
     canonicalSource:
@@ -66,20 +69,6 @@ export function prepareWorkerDecisionContract(
     : selectionCatalog.promptPayload;
   const canInvokeSingleCapability =
     capabilitiesAvailable && !selectedCapabilityBatchExecution;
-  const canInvokeCapabilityBatch = canOfferCapabilityBatch({
-    capabilities,
-    canonicalSource: params.canonicalSource,
-    selectedCapabilityExecution,
-    selectedCapabilityBatchExecution,
-  });
-  const allowedActions = resolveWorkerDecisionAllowedActions({
-    capabilityExecutionPending,
-    capabilitySelectionRejectionPresent: capabilitySelectionRejection !== undefined,
-    canInvokeSingleCapability,
-    canInvokeCapabilityBatch,
-    evidenceAssessmentRequiresExecution:
-      params.options.evidenceAssessment?.decision.requiresExecution,
-  });
   const remainingCapabilityExecutions = params.canonicalSource
     ? params.canonicalSource.head.policy.limits.maxCapabilityExecutions -
       params.canonicalSource.head.state.capabilityExecutions.length
@@ -88,8 +77,23 @@ export function prepareWorkerDecisionContract(
     selectedCapabilityExecution,
     selectedCapabilityBatchExecution,
     remainingCapabilityExecutions,
+    selectionReopened: capabilitySelectionRejection !== undefined,
   });
+  const canInvokeCapabilityBatch =
+    maxBatchCapabilityExecutions >= 2 && canOfferWorkerCapabilityBatchSelection(capabilities.filter(canBatchDelegatedOperation));
+  const allowedActions = resolveWorkerDecisionAllowedActions({
+    capabilityExecutionPending,
+    capabilitySelectionRejectionPresent: capabilitySelectionRejection !== undefined,
+    canInvokeSingleCapability,
+    canInvokeCapabilityBatch,
+    evidenceAssessmentRequiresExecution:
+      params.options.evidenceAssessment?.decision.requiresExecution,
+  });
+  const controlRepair = prepareWorkerControlRepair(
+    params.options, params.capabilitySelection, params.contextCompactionStore,
+  );
   const format = createWorkerDecisionFormat({
+    controlRepair: pendingCapabilitySelection ? controlRepair : undefined,
     capabilities,
     maxBatchCapabilityExecutions,
     allowSingleCapabilityInvocation: !selectedCapabilityBatchExecution,
@@ -103,6 +107,7 @@ export function prepareWorkerDecisionContract(
   });
 
   return Object.freeze({
+    ...(controlRepair ? { controlRepair } : {}),
     availableCapabilityIds,
     availableCapabilityAffordances,
     capabilitiesAvailable,
@@ -122,13 +127,16 @@ function resolveMaxBatchCapabilityExecutions(
     selectedCapabilityExecution?: WorkerSelectedCapabilityExecution;
     selectedCapabilityBatchExecution?: WorkerSelectedCapabilityBatchExecution;
     remainingCapabilityExecutions: number;
+    selectionReopened: boolean;
   }>,
 ): number {
   if (params.selectedCapabilityExecution) return 0;
   if (params.selectedCapabilityBatchExecution) {
     return params.selectedCapabilityBatchExecution.invocations.length;
   }
-  return Math.max(0, params.remainingCapabilityExecutions);
+  const remaining = Math.max(0, params.remainingCapabilityExecutions);
+  // Only the reopened selection is limited. Execution and later activations use the ledger budget.
+  return params.selectionReopened ? Math.min(1, remaining) : remaining;
 }
 
 function runtimePathSelectionWasDeferred(
